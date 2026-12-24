@@ -189,7 +189,11 @@ impl fmt::Display for PooledEnvelope {
             let tension = p.bezier_tension.unwrap_or(0.0);
             let selected = i32::from(p.selected.unwrap_or(false));
             // As REAPER writes them, to ten places (six lose a value it saved).
-            writeln!(f, "    PPT {:.10} {:.10} {} {:.6} {}", p.position, p.value, p.shape as i32, tension, selected)?;
+            writeln!(
+                f,
+                "    PPT {:.10} {:.10} {} {:.6} {}",
+                p.position, p.value, p.shape as i32, tension, selected
+            )?;
         }
         writeln!(f, "  >")
     }

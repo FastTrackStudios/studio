@@ -55,11 +55,7 @@ impl Editor {
     /// gesture relights the right button with nothing else to change.
     pub fn shown_tool(&self) -> Tool {
         self.mouse
-            .resolve(
-                mouse::Context::PianoRoll,
-                mouse::Gesture::Drag,
-                self.held_mods,
-            )
+            .resolve(mouse::Context::PianoRoll, mouse::Gesture::Drag, self.held_mods)
             .tool_preview()
             .unwrap_or(self.tool)
     }
@@ -193,9 +189,7 @@ impl Editor {
                 // A level, so it reads off the captured value at the
                 // scope's midpoint rather than restoring and shifting.
                 let mid = (t0 + t1) * 0.5;
-                let base = drag
-                    .base_of(dimension)
-                    .sample(mid, dimension.default_value());
+                let base = drag.base_of(dimension).sample(mid, dimension.default_value());
 
                 // Sibilant scope: the amplitude handle addresses only
                 // the unvoiced spans inside the scope. Each is written
@@ -235,9 +229,7 @@ impl Editor {
                         });
                         for (g0, g1) in [(a - eps * 2.0, a - eps), (b + eps, b + eps * 2.0)] {
                             if g0 > t0 && g1 < t1 {
-                                let held = drag
-                                    .base_of(dimension)
-                                    .sample(g0, dimension.default_value());
+                                let held = drag.base_of(dimension).sample(g0, dimension.default_value());
                                 self.apply_live(&Edit::SetDimensionLevel {
                                     note: id,
                                     dimension,
@@ -292,8 +284,6 @@ impl Editor {
         if !matches!(drag.handle, H::Pitch | H::FinePitch) {
             return false;
         }
-        self.apply_live(&Edit::NormalizeRow {
-            notes: vec![drag.note],
-        })
+        self.apply_live(&Edit::NormalizeRow { notes: vec![drag.note] })
     }
 }

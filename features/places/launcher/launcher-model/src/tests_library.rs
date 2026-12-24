@@ -11,11 +11,34 @@ use crate::library_looks::{band_at, hit_groups, hit_roles, in_band, intensity_at
 use crate::live_fx::{FxItem, FxKind, Tagged};
 
 fn entry(id: u32, name: &str, level: Option<f32>, off: bool, effect: Option<&str>) -> DeskEntry {
-    DeskEntry { id, name: name.into(), swatch: Vec::new(), flash: false, live: false, held: false, off, level, effect: effect.map(str::to_owned), tags: Vec::new() }
+    DeskEntry {
+        id,
+        name: name.into(),
+        swatch: Vec::new(),
+        flash: false,
+        live: false,
+        held: false,
+        off,
+        level,
+        effect: effect.map(str::to_owned),
+        tags: Vec::new(),
+    }
 }
 
 fn column(id: u32, family: Family, entries: Vec<DeskEntry>) -> DeskColumn {
-    DeskColumn { id, name: format!("{id}"), family, whose: Whose::Show, locked: false, active: false, level: 1.0, rate: 1.0, size: 1.0, phase: 0.0, entries }
+    DeskColumn {
+        id,
+        name: format!("{id}"),
+        family,
+        whose: Whose::Show,
+        locked: false,
+        active: false,
+        level: 1.0,
+        rate: 1.0,
+        size: 1.0,
+        phase: 0.0,
+        entries,
+    }
 }
 
 /// A desk like Room 138's: each group a level column (Low, Half, Full,
@@ -30,8 +53,26 @@ fn desk() -> PhoneDesk {
             DeskGroup {
                 name: (*name).to_owned(),
                 columns: vec![
-                    column(base + 1, Family::Level, vec![entry(1, "Low", Some(0.25), false, None), entry(2, "Half", Some(0.5), false, None), entry(3, "Full", Some(1.0), false, None), entry(4, "OFF", None, true, None)]),
-                    column(base + 2, Family::Colour, vec![entry(1, "Primary", None, false, None), entry(2, "Secondary", None, false, None), entry(3, "Tertiary", None, false, None), entry(4, "Deep Blue", None, false, None)]),
+                    column(
+                        base + 1,
+                        Family::Level,
+                        vec![
+                            entry(1, "Low", Some(0.25), false, None),
+                            entry(2, "Half", Some(0.5), false, None),
+                            entry(3, "Full", Some(1.0), false, None),
+                            entry(4, "OFF", None, true, None),
+                        ],
+                    ),
+                    column(
+                        base + 2,
+                        Family::Colour,
+                        vec![
+                            entry(1, "Primary", None, false, None),
+                            entry(2, "Secondary", None, false, None),
+                            entry(3, "Tertiary", None, false, None),
+                            entry(4, "Deep Blue", None, false, None),
+                        ],
+                    ),
                     column(base + 3, Family::Fx, vec![entry(1, "Glow", None, false, Some("dtla glow"))]),
                 ],
             }
@@ -52,10 +93,17 @@ fn desk() -> PhoneDesk {
 
 /// Room 138's bindings, profile role → groups.
 fn bindings() -> BTreeMap<String, Vec<String>> {
-    [("Key", "Tree Faces"), ("Wash", "Tree Colour"), ("Back", "Wall Bars"), ("Towers", "Tower Lamps"), ("Movers", "Movers"), ("Floor", "RockStrips")]
-        .iter()
-        .map(|(r, g)| ((*r).to_owned(), vec![(*g).to_owned()]))
-        .collect()
+    [
+        ("Key", "Tree Faces"),
+        ("Wash", "Tree Colour"),
+        ("Back", "Wall Bars"),
+        ("Towers", "Tower Lamps"),
+        ("Movers", "Movers"),
+        ("Floor", "RockStrips"),
+    ]
+    .iter()
+    .map(|(r, g)| ((*r).to_owned(), vec![(*g).to_owned()]))
+    .collect()
 }
 
 #[test]
@@ -77,36 +125,76 @@ fn a_library_look_seeds_a_desk_look_through_the_roles() {
     let seeded = seed(library, "cinematic-hang", &desk, &roles, None).unwrap_or_else(|| panic!("no look"));
     assert_eq!(seeded.name, "Cinematic Hang");
     let names: Vec<&str> = seeded.steps.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Glow", "Bloom", "Bright", "Slam"], "no black step: the fader fades Glow to dark below it");
+    assert_eq!(
+        names,
+        ["Glow", "Bloom", "Bright", "Slam"],
+        "no black step: the fader fades Glow to dark below it"
+    );
     assert!((seeded.steps[0].at - 0.2).abs() < 1e-6);
     assert_eq!(seeded.cells.len(), 4 * 4, "each step at dark, silhouette, ambient and all");
     assert_eq!(seeded.focus, Focus::Dark.at(), "it opens dark");
     assert_eq!(seeded.preset.as_deref(), Some("night"));
-    let cell = |step: u8, focus: Focus| seeded.cells.iter().find(|c| c.step == step && c.focus == focus).unwrap_or_else(|| panic!("no cell"));
-    let level_of = |step: u8, focus: Focus, column: u32| cell(step, focus).columns.iter().find(|c| c.column == column).map(|c| (c.entry, c.level));
+    let cell = |step: u8, focus: Focus| {
+        seeded
+            .cells
+            .iter()
+            .find(|c| c.step == step && c.focus == focus)
+            .unwrap_or_else(|| panic!("no cell"))
+    };
+    let level_of = |step: u8, focus: Focus, column: u32| {
+        cell(step, focus)
+            .columns
+            .iter()
+            .find(|c| c.column == column)
+            .map(|c| (c.entry, c.level))
+    };
     // Glow: the back (Wall Bars, 11) at its level on Full (3), the master
     // making it exact: every step on one entry, so a fade between steps fades.
     let (entry, level) = level_of(0, Focus::All, 11).unwrap_or_default();
     assert_eq!(entry, 3);
     assert!(level.is_some_and(|l| l > 0.0 && l < 1.0), "{level:?}");
-    let entries: std::collections::BTreeSet<u32> = (0..4).flat_map(|step| [Focus::Dark, Focus::Silhouette, Focus::Ambient, Focus::All].into_iter().filter_map(move |focus| level_of(step, focus, 11).map(|(e, _)| e))).collect();
+    let entries: std::collections::BTreeSet<u32> = (0..4)
+        .flat_map(|step| {
+            [Focus::Dark, Focus::Silhouette, Focus::Ambient, Focus::All]
+                .into_iter()
+                .filter_map(move |focus| level_of(step, focus, 11).map(|(e, _)| e))
+        })
+        .collect();
     assert_eq!(entries, std::collections::BTreeSet::from([3]), "one entry in every cell");
     // The key (Tree Faces, 21): never in the dark (Full at a master of 0); at Slam and All, lit.
     assert_eq!(level_of(3, Focus::Dark, 21), Some((3, Some(0.0))));
     assert!(level_of(3, Focus::All, 21).is_some_and(|(_, l)| l.is_some_and(|l| l > 0.0)));
     // Silhouette lifts the back from Glow on: half, on Full.
     let (lifted, master) = level_of(0, Focus::Silhouette, 11).unwrap_or_default();
-    assert_eq!((lifted, master.map(|m| (m * 100.0).round())), (3, Some(50.0)), "back at half in silhouette");
+    assert_eq!(
+        (lifted, master.map(|m| (m * 100.0).round())),
+        (3, Some(50.0)),
+        "back at half in silhouette"
+    );
     // Colour from the role's slot of the look's preset (Night).
-    assert!(cell(2, Focus::All).columns.iter().any(|c| c.column == 12 && c.entry == 4), "Night's back, Deep Blue, by name");
+    assert!(
+        cell(2, Focus::All).columns.iter().any(|c| c.column == 12 && c.entry == 4),
+        "Night's back, Deep Blue, by name"
+    );
     // A colour the desk has no entry for: the scheme slot it's written to.
-    assert!(cell(2, Focus::All).columns.iter().any(|c| c.column == 32 && c.entry == 2), "the wash's accent (Amber): Secondary");
+    assert!(
+        cell(2, Focus::All).columns.iter().any(|c| c.column == 32 && c.entry == 2),
+        "the wash's accent (Amber): Secondary"
+    );
     // The continuous glow runs on the back from Glow, its first step.
     assert!(cell(0, Focus::All).columns.iter().any(|c| c.column == 13 && c.entry == 1));
     assert!(seeded.missing.is_empty(), "{:?}", seeded.missing);
     // Its palettes become the desk look's include and exclude.
-    let include = seeded.fx.iter().find(|(k, _, _)| *k == FxKind::Hit).map(|(_, i, _)| i.clone()).unwrap_or_default();
-    assert!(include.iter().any(|t| t == "glimmer") && include.iter().any(|t| t == "blast"), "{include:?}");
+    let include = seeded
+        .fx
+        .iter()
+        .find(|(k, _, _)| *k == FxKind::Hit)
+        .map(|(_, i, _)| i.clone())
+        .unwrap_or_default();
+    assert!(
+        include.iter().any(|t| t == "glimmer") && include.iter().any(|t| t == "blast"),
+        "{include:?}"
+    );
 }
 
 #[test]
@@ -130,8 +218,20 @@ fn hits_follow_the_looks_bands_and_strength_curve() {
     assert_eq!(band_at(hang, "hit", 0.2).map(|b| b.weight.as_str()), Some("light"));
     assert_eq!(band_at(hang, "hit", 0.7).map(|b| b.weight.as_str()), Some("medium"));
     assert_eq!(band_at(hang, "hit", 0.95).map(|b| b.weight.as_str()), Some("heavy"));
-    let choices: Vec<Tagged> = desk().library.iter().map(|(name, tags)| Tagged { item: FxItem::Effect(name.clone()), tags: tags.clone() }).collect();
-    let names = |energy: f32| in_band(hang, FxKind::Hit, energy, &choices).into_iter().map(|t| t.item.name().to_owned()).collect::<Vec<_>>();
+    let choices: Vec<Tagged> = desk()
+        .library
+        .iter()
+        .map(|(name, tags)| Tagged {
+            item: FxItem::Effect(name.clone()),
+            tags: tags.clone(),
+        })
+        .collect();
+    let names = |energy: f32| {
+        in_band(hang, FxKind::Hit, energy, &choices)
+            .into_iter()
+            .map(|t| t.item.name().to_owned())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(names(0.2), ["glimmer"], "low: a glimmer");
     assert_eq!(names(0.7), ["soft bump"], "the middle: a soft bump");
     assert_eq!(names(1.0), ["blast"], "the top: a blast");
@@ -146,7 +246,10 @@ fn hits_follow_the_looks_bands_and_strength_curve() {
     assert_eq!(intensity_at(hang, 0.8), 1.0);
     // Every look fades in from dark, not only the hang: Groove at 0.2.
     let (_, groove) = library.look_named("Groove Drive").unwrap_or_else(|| panic!("no look"));
-    assert_eq!((intensity_at(groove, 0.0), intensity_at(groove, 0.1), intensity_at(groove, 0.2)), (0.0, 0.5, 1.0));
+    assert_eq!(
+        (intensity_at(groove, 0.0), intensity_at(groove, 0.1), intensity_at(groove, 0.2)),
+        (0.0, 0.5, 1.0)
+    );
     assert_eq!(strength_at(groove, 0.0), 0.0);
 }
 
@@ -170,15 +273,32 @@ fn the_next_fx_shown_is_the_band_pick_a_press_fires() {
     let mut desk = desk();
     desk.live_fx = vec![(FxKind::Hit, vec!["hit".into()])];
     let mut busk = Busk::default();
-    busk.press(BuskPress::Change { change: Change::Look(Some("Cinematic Hang".into())), at: 0.0 });
-    busk.press(BuskPress::Change { change: Change::Energy(0.2), at: 0.0 });
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Cinematic Hang".into())),
+        at: 0.0,
+    });
+    busk.press(BuskPress::Change {
+        change: Change::Energy(0.2),
+        at: 0.0,
+    });
     let low = desk.choices_at(FxKind::Hit, busk.look.as_deref(), busk.energy);
     let shown = next_fx(&busk, FxKind::Hit, &low, 5_000.0).unwrap_or_else(|| panic!("nothing to hit"));
     assert_eq!(shown.item, FxItem::Effect("glimmer".into()), "low energy: a glimmer");
-    assert_eq!(next_fx(&busk, FxKind::Hit, &low, 5_000.0), Some(shown.clone()), "shown twice, the same");
-    busk.press(BuskPress::Change { change: Change::Energy(1.0), at: 0.0 });
+    assert_eq!(
+        next_fx(&busk, FxKind::Hit, &low, 5_000.0),
+        Some(shown.clone()),
+        "shown twice, the same"
+    );
+    busk.press(BuskPress::Change {
+        change: Change::Energy(1.0),
+        at: 0.0,
+    });
     let top = desk.choices_at(FxKind::Hit, busk.look.as_deref(), busk.energy);
-    assert_eq!(next_fx(&busk, FxKind::Hit, &top, 5_000.0).map(|t| t.item), Some(FxItem::Effect("blast".into())), "the top: a blast");
+    assert_eq!(
+        next_fx(&busk, FxKind::Hit, &top, 5_000.0).map(|t| t.item),
+        Some(FxItem::Effect("blast".into())),
+        "the top: a blast"
+    );
     // A look not from the library: the whole palette.
     assert_eq!(desk.choices_at(FxKind::Hit, Some("Verse"), 0.2).len(), 3);
 }
@@ -192,11 +312,20 @@ fn every_looks_first_step_picks_its_lowest_band() {
     for (id, look) in library.looks.iter().filter(|(_, l)| l.kind == "look") {
         let first = look.steps.first().map_or(0.0, |s| s.at);
         for (action, bands) in &look.palettes {
-            let Some(lowest) = bands.iter().min_by(|a, b| a.energy[0].total_cmp(&b.energy[0])) else { continue };
-            assert_eq!(band_at(look, action, first), Some(lowest), "{id}: {action} at its first step ({first})");
+            let Some(lowest) = bands.iter().min_by(|a, b| a.energy[0].total_cmp(&b.energy[0])) else {
+                continue;
+            };
+            assert_eq!(
+                band_at(look, action, first),
+                Some(lowest),
+                "{id}: {action} at its first step ({first})"
+            );
         }
         let curve_start = look.hit_strength.first().map_or(0.0, |p| p[0]);
-        assert!(curve_start <= first + 1e-6, "{id}: the hit strength curve starts above the first step");
+        assert!(
+            curve_start <= first + 1e-6,
+            "{id}: the hit strength curve starts above the first step"
+        );
     }
 }
 
@@ -205,8 +334,14 @@ fn every_looks_first_step_picks_its_lowest_band() {
 fn talking_lights_a_talking_point_else_the_centre_else_the_lead() {
     use crate::talking::point;
     let points = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<String>>();
-    assert_eq!(point(&points(&["Drums", "Talking Mic", "Centre"]), &[]).as_deref(), Some("Talking Mic"));
-    assert_eq!(point(&points(&["Drums", "Center Vocal"]), &points(&["Drums"])).as_deref(), Some("Center Vocal"));
+    assert_eq!(
+        point(&points(&["Drums", "Talking Mic", "Centre"]), &[]).as_deref(),
+        Some("Talking Mic")
+    );
+    assert_eq!(
+        point(&points(&["Drums", "Center Vocal"]), &points(&["Drums"])).as_deref(),
+        Some("Center Vocal")
+    );
     assert_eq!(point(&points(&["Drums", "Keys"]), &points(&["Keys"])).as_deref(), Some("Keys"));
     assert_eq!(point(&[], &[]), None);
 }
@@ -229,8 +364,19 @@ fn the_talking_light_is_its_own_layer_at_its_own_level() {
     assert_eq!(level("Movers"), None, "only the key groups covering the point");
     let on = presses(&desk, &lit, library.presets.get(&talking.default_preset));
     use crate::desk::{DeskParam, DeskPress};
-    assert!(on.contains(&DeskPress::Select { column: 21, entry: 3 }) && on.contains(&DeskPress::Param { column: 21, param: DeskParam::Level, value: 1.0 }), "{on:?}");
-    assert!(on.contains(&DeskPress::Select { column: 22, entry: 3 }), "white is the front slot: Tertiary on this desk");
+    assert!(
+        on.contains(&DeskPress::Select { column: 21, entry: 3 })
+            && on.contains(&DeskPress::Param {
+                column: 21,
+                param: DeskParam::Level,
+                value: 1.0
+            }),
+        "{on:?}"
+    );
+    assert!(
+        on.contains(&DeskPress::Select { column: 22, entry: 3 }),
+        "white is the front slot: Tertiary on this desk"
+    );
     let off = released(&desk, &lit);
     assert!(off.contains(&DeskPress::Release { column: 21 }) && off.contains(&DeskPress::Release { column: 32 }));
 }
@@ -242,16 +388,34 @@ fn talking_is_a_toggle_over_the_stage_not_a_focus_or_an_energy_step() {
     use crate::busk::{Busk, BuskPress, Change, Drive};
     let mut busk = Busk::default();
     busk.hold = None;
-    busk.press(BuskPress::Change { change: Change::Look(Some("Groove Drive".into())), at: 0.0 });
-    busk.press(BuskPress::Change { change: Change::Energy(0.0), at: 0.0 });
-    busk.press(BuskPress::Change { change: Change::Focus(0.0), at: 0.0 });
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Groove Drive".into())),
+        at: 0.0,
+    });
+    busk.press(BuskPress::Change {
+        change: Change::Energy(0.0),
+        at: 0.0,
+    });
+    busk.press(BuskPress::Change {
+        change: Change::Focus(0.0),
+        at: 0.0,
+    });
     assert_eq!(busk.press(BuskPress::Talking), vec![Drive::Talking(true)]);
-    let moved = busk.press(BuskPress::Change { change: Change::Energy(0.6), at: 0.0 });
-    assert!(busk.talking && moved.iter().any(Drive::replaces_stage), "the stage driven again: the app lays talking back over it");
+    let moved = busk.press(BuskPress::Change {
+        change: Change::Energy(0.6),
+        at: 0.0,
+    });
+    assert!(
+        busk.talking && moved.iter().any(Drive::replaces_stage),
+        "the stage driven again: the app lays talking back over it"
+    );
     let off = busk.press(BuskPress::Talking);
     assert_eq!(off[0], Drive::Talking(false));
     assert!(matches!(&off[1], Drive::Look { look, .. } if look == "Groove Drive"), "{off:?}");
-    assert!((busk.energy - 0.6).abs() < 1e-6 && busk.focus == 0.0, "the energy and focus untouched");
+    assert!(
+        (busk.energy - 0.6).abs() < 1e-6 && busk.focus == 0.0,
+        "the energy and focus untouched"
+    );
 }
 
 mod plan {
@@ -268,13 +432,24 @@ mod plan {
             .map(|(name, bars)| {
                 let start = at;
                 at += bars * 4.0;
-                Section { name: (*name).to_owned(), start, end: at, start_bar: start / 4.0 + 1.0, end_bar: at / 4.0 + 1.0 }
+                Section {
+                    name: (*name).to_owned(),
+                    start,
+                    end: at,
+                    start_bar: start / 4.0 + 1.0,
+                    end_bar: at / 4.0 + 1.0,
+                }
             })
             .collect()
     }
 
     fn clock(beat: f64) -> Clock {
-        Clock { beat, bar: beat / 4.0 + 1.0, beats_per_bar: 4.0, sections: sections() }
+        Clock {
+            beat,
+            bar: beat / 4.0 + 1.0,
+            beats_per_bar: 4.0,
+            sections: sections(),
+        }
     }
 
     fn template() -> String {
@@ -303,21 +478,59 @@ mod plan {
     fn a_plan_presses_each_sections_look_preset_ramp_and_timed_actions() {
         let mut player = PlanPlayer::new(&template(), "");
         let acts = play(&mut player, 0.0, 70.0, None);
-        let looks: Vec<(f64, &str, f32)> = acts.iter().filter_map(|(at, a)| match a {
-            PlanAct::Look { name, energy, .. } => Some((*at, name.as_str(), *energy)),
-            _ => None,
-        }).collect();
-        assert_eq!(looks.iter().map(|(at, n, _)| (*at, *n)).collect::<Vec<_>>(), [(0.0, "Riff Hammer"), (16.0, "Groove Drive"), (48.0, "Groove Drive"), (64.0, "Driving Chorus")]);
+        let looks: Vec<(f64, &str, f32)> = acts
+            .iter()
+            .filter_map(|(at, a)| match a {
+                PlanAct::Look { name, energy, .. } => Some((*at, name.as_str(), *energy)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            looks.iter().map(|(at, n, _)| (*at, *n)).collect::<Vec<_>>(),
+            [
+                (0.0, "Riff Hammer"),
+                (16.0, "Groove Drive"),
+                (48.0, "Groove Drive"),
+                (64.0, "Driving Chorus")
+            ]
+        );
         // The intro in silhouette, the song's preset Warm; the verse Cool.
-        assert!(acts.iter().any(|(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { focus: Some(f), .. } if (*f - Focus::Silhouette.at()).abs() < 1e-6)));
-        assert!(acts.iter().any(|(at, a)| *at == 0.0 && *a == PlanAct::Preset { preset: "warm".into(), variant: None }));
-        assert!(acts.iter().any(|(at, a)| *at == 16.0 && *a == PlanAct::Preset { preset: "cool".into(), variant: None }));
+        assert!(
+            acts.iter().any(
+                |(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { focus: Some(f), .. } if (*f - Focus::Silhouette.at()).abs() < 1e-6)
+            )
+        );
+        assert!(acts.iter().any(|(at, a)| *at == 0.0
+            && *a
+                == PlanAct::Preset {
+                    preset: "warm".into(),
+                    variant: None
+                }));
+        assert!(acts.iter().any(|(at, a)| *at == 16.0
+            && *a
+                == PlanAct::Preset {
+                    preset: "cool".into(),
+                    variant: None
+                }));
         // The pre-chorus ramps 0.3 → 0.9 across its bars.
-        let ramp: Vec<f32> = acts.iter().filter(|(at, _)| (48.0..64.0).contains(at)).filter_map(|(_, a)| if let PlanAct::Energy(e) = a { Some(*e) } else { None }).collect();
-        assert!(ramp.len() > 5 && ramp.windows(2).all(|w| w[1] > w[0]) && *ramp.last().unwrap_or(&0.0) > 0.8, "{ramp:?}");
+        let ramp: Vec<f32> = acts
+            .iter()
+            .filter(|(at, _)| (48.0..64.0).contains(at))
+            .filter_map(|(_, a)| if let PlanAct::Energy(e) = a { Some(*e) } else { None })
+            .collect();
+        assert!(
+            ramp.len() > 5 && ramp.windows(2).all(|w| w[1] > w[0]) && *ramp.last().unwrap_or(&0.0) > 0.8,
+            "{ramp:?}"
+        );
         // A riser build a bar before its end; the chorus's downbeat hit.
-        assert!(acts.iter().any(|(at, a)| *at == 60.0 && matches!(a, PlanAct::Action { action, fx: Some(fx), .. } if action == "build" && fx.tags == ["riser"])));
-        assert!(acts.iter().any(|(at, a)| *at == 64.0 && matches!(a, PlanAct::Action { action, .. } if action == "hit")));
+        assert!(
+            acts.iter().any(|(at, a)| *at == 60.0
+                && matches!(a, PlanAct::Action { action, fx: Some(fx), .. } if action == "build" && fx.tags == ["riser"]))
+        );
+        assert!(
+            acts.iter()
+                .any(|(at, a)| *at == 64.0 && matches!(a, PlanAct::Action { action, .. } if action == "hit"))
+        );
     }
 
     #[test]
@@ -329,7 +542,10 @@ mod plan {
         assert!(!held.iter().any(|(_, a)| matches!(a, PlanAct::Energy(_))), "{held:?}");
         // The chorus is the plan's again.
         let next = play(&mut player, 64.0, 64.0, Some(0.1));
-        assert!(next.iter().any(|(_, a)| matches!(a, PlanAct::Look { name, .. } if name == "Driving Chorus")));
+        assert!(
+            next.iter()
+                .any(|(_, a)| matches!(a, PlanAct::Look { name, .. } if name == "Driving Chorus"))
+        );
     }
 
     #[test]
@@ -341,11 +557,24 @@ mod plan {
         ]}"#;
         let mut player = PlanPlayer::new("", cues);
         let acts = play(&mut player, 0.0, 70.0, None);
-        assert!(acts.contains(&(10.0, PlanAct::Hold { hold: Hold::BlackOut, beats: 2.0 })));
+        assert!(acts.contains(&(
+            10.0,
+            PlanAct::Hold {
+                hold: Hold::BlackOut,
+                beats: 2.0
+            }
+        )));
         assert!(acts.contains(&(12.0, PlanAct::Unhold(Hold::BlackOut))));
-        let stabs: Vec<f64> = acts.iter().filter(|(_, a)| matches!(a, PlanAct::Action { id, strength: Some(s), .. } if id == "stabs" && (*s - 1.0).abs() < 1e-6)).map(|(at, _)| *at).collect();
+        let stabs: Vec<f64> = acts
+            .iter()
+            .filter(|(_, a)| matches!(a, PlanAct::Action { id, strength: Some(s), .. } if id == "stabs" && (*s - 1.0).abs() < 1e-6))
+            .map(|(at, _)| *at)
+            .collect();
         assert_eq!(stabs, [16.0, 16.5]);
-        let falls = acts.iter().filter(|(_, a)| matches!(a, PlanAct::Action { id, .. } if id == "fall")).count();
+        let falls = acts
+            .iter()
+            .filter(|(_, a)| matches!(a, PlanAct::Action { id, .. } if id == "fall"))
+            .count();
         assert_eq!(falls, 16, "every beat of the pre-chorus");
         // Played again from the top (a loop): the cues fire again.
         let again = play(&mut player, 0.0, 12.0, None);
@@ -365,10 +594,20 @@ mod plan {
         ]}"#;
         let mut player = PlanPlayer::new(plan, "");
         let acts = play(&mut player, 0.0, 70.0, None);
-        let talking: Vec<(f64, bool)> = acts.iter().filter_map(|(at, a)| if let PlanAct::Talking(on) = a { Some((*at, *on)) } else { None }).collect();
+        let talking: Vec<(f64, bool)> = acts
+            .iter()
+            .filter_map(|(at, a)| if let PlanAct::Talking(on) = a { Some((*at, *on)) } else { None })
+            .collect();
         assert_eq!(talking, [(0.0, true), (16.0, true), (48.0, false)], "{acts:?}");
-        assert!(acts.iter().any(|(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { name, focus: None, .. } if name == "Groove Drive")), "talking isn't a focus");
-        assert!(!acts.iter().any(|(at, a)| *at == 16.0 && matches!(a, PlanAct::Look { .. })), "the overlay never replaces the look");
+        assert!(
+            acts.iter()
+                .any(|(at, a)| *at == 0.0 && matches!(a, PlanAct::Look { name, focus: None, .. } if name == "Groove Drive")),
+            "talking isn't a focus"
+        );
+        assert!(
+            !acts.iter().any(|(at, a)| *at == 16.0 && matches!(a, PlanAct::Look { .. })),
+            "the overlay never replaces the look"
+        );
     }
 
     /// The plan drives the busk with a person's presses: the look lands at
@@ -381,7 +620,10 @@ mod plan {
         let mut player = PlanPlayer::new(&template(), "");
         let mut busk = Busk::default();
         busk.hold = None;
-        let riser = vec![Tagged { item: FxItem::Effect("riser".into()), tags: vec!["build".into(), "riser".into()] }];
+        let riser = vec![Tagged {
+            item: FxItem::Effect("riser".into()),
+            tags: vec!["build".into(), "riser".into()],
+        }];
         let mut drives = Vec::new();
         let mut beat = 0.0;
         while beat <= 61.0 {
@@ -398,10 +640,22 @@ mod plan {
             _ => None,
         });
         let (energy, focus) = first.unwrap_or_else(|| panic!("no look: {drives:?}"));
-        assert!((energy - 0.44).abs() < 1e-6 && (focus - Focus::Silhouette.at()).abs() < 1e-6, "{energy} {focus}");
+        assert!(
+            (energy - 0.44).abs() < 1e-6 && (focus - Focus::Silhouette.at()).abs() < 1e-6,
+            "{energy} {focus}"
+        );
         assert_eq!(busk.look.as_deref(), Some("Groove Drive"), "the pre-chorus's look");
-        assert!(busk.energy > 0.75, "the ramp moved the fader (0.44 to 0.92, 13 of 16 beats in): {}", busk.energy);
-        assert!(drives.iter().any(|d| matches!(d, Drive::Build { item, .. } if *item == FxItem::Effect("riser".into()))), "{drives:?}");
+        assert!(
+            busk.energy > 0.75,
+            "the ramp moved the fader (0.44 to 0.92, 13 of 16 beats in): {}",
+            busk.energy
+        );
+        assert!(
+            drives
+                .iter()
+                .any(|d| matches!(d, Drive::Build { item, .. } if *item == FxItem::Effect("riser".into()))),
+            "{drives:?}"
+        );
     }
 }
 
@@ -412,7 +666,10 @@ mod plan {
 #[test]
 fn every_look_has_all_five_fx_actions_on_a_bare_desk() {
     use ignition_library::actions::Source;
-    let bare = PhoneDesk { library: Vec::new(), ..desk() };
+    let bare = PhoneDesk {
+        library: Vec::new(),
+        ..desk()
+    };
     let mut looks: Vec<Option<String>> = Library::shared().looks.values().map(|l| Some(l.name.clone())).collect();
     looks.extend([None, Some("A desk look".to_owned())]);
     for look in &looks {
@@ -426,8 +683,15 @@ fn every_look_has_all_five_fx_actions_on_a_bare_desk() {
         }
     }
     let hit = bare.action_choices(FxKind::Hit, Some("Groove Drive"), 1.0);
-    assert!(hit.choices.iter().all(|t| matches!(&t.item, FxItem::Effect(_))), "named library effects");
-    assert!(hit.choices.iter().any(|t| t.item == FxItem::Effect("flash".into())), "the top: a flash: {:?}", hit.choices);
+    assert!(
+        hit.choices.iter().all(|t| matches!(&t.item, FxItem::Effect(_))),
+        "named library effects"
+    );
+    assert!(
+        hit.choices.iter().any(|t| t.item == FxItem::Effect("flash".into())),
+        "the top: a flash: {:?}",
+        hit.choices
+    );
 }
 
 /// Look → user → factory on the desk: the look's own pick wins when it
@@ -438,15 +702,27 @@ fn the_look_wins_then_the_users_generic_then_the_factorys() {
     let mut desk = desk();
     desk.live_fx = vec![(FxKind::Hit, vec!["hit".into()])];
     let own = desk.action_choices(FxKind::Hit, Some("Cinematic Hang"), 0.2);
-    assert_eq!((own.source, own.choices.first().map(|t| t.item.clone())), (Some(Source::Look), Some(FxItem::Effect("glimmer".into()))));
+    assert_eq!(
+        (own.source, own.choices.first().map(|t| t.item.clone())),
+        (Some(Source::Look), Some(FxItem::Effect("glimmer".into())))
+    );
     // Nothing on the desk is a fill: the generic one.
-    assert_eq!(desk.action_choices(FxKind::Fill, Some("Cinematic Hang"), 0.5).source, Some(Source::Factory));
+    assert_eq!(
+        desk.action_choices(FxKind::Fill, Some("Cinematic Hang"), 0.5).source,
+        Some(Source::Factory)
+    );
     let mine = r#"{"name":"My Fill","action":"fill","about":"mine","palettes":[],"effects":[{"energy":[0,1],"weight":"heavy","names":["strobe"]}]}"#;
     desk.user_actions = ignition_library::actions::read_user([("fill.json", mine)]).0;
     let fill = desk.action_choices(FxKind::Fill, Some("Cinematic Hang"), 0.5);
     assert_eq!((fill.source, fill.name.as_str()), (Some(Source::User), "My Fill"));
-    assert_eq!(fill.choices.iter().map(|t| t.item.clone()).collect::<Vec<_>>(), vec![FxItem::Effect("strobe".into())]);
-    assert_eq!(desk.generic_action("stop-groove").map(|(s, a)| (s, a.timing.ring_beats)), Some((Source::Factory, Some(2.0))));
+    assert_eq!(
+        fill.choices.iter().map(|t| t.item.clone()).collect::<Vec<_>>(),
+        vec![FxItem::Effect("strobe".into())]
+    );
+    assert_eq!(
+        desk.generic_action("stop-groove").map(|(s, a)| (s, a.timing.ring_beats)),
+        Some((Source::Factory, Some(2.0)))
+    );
 }
 
 #[test]
@@ -454,7 +730,11 @@ fn a_key_says_where_its_fx_comes_from() {
     use crate::console::sourced;
     assert_eq!(sourced("", Some("glimmer".into()), false).as_deref(), Some("glimmer"));
     assert_eq!(sourced("Generic", Some("flash".into()), false).as_deref(), Some("Generic · flash"));
-    assert_eq!(sourced("Generic", Some("flash".into()), true).as_deref(), Some("flash"), "running: what plays");
+    assert_eq!(
+        sourced("Generic", Some("flash".into()), true).as_deref(),
+        Some("flash"),
+        "running: what plays"
+    );
     assert_eq!(sourced("Generic", None, false).as_deref(), Some("Generic"));
     assert_eq!(sourced("", None, false), None);
 }

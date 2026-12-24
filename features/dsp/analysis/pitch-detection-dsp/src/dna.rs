@@ -144,8 +144,7 @@ impl DnaEngine {
                 if fundamental >= self.cfg.salience_floor * peak {
                     let mut score = 2.0 * fundamental; // weight the fundamental
                     for h in 2..=self.cfg.harmonics {
-                        let bin = (h as f64 * f * self.cfg.window as f64 / self.sample_rate).round()
-                            as usize;
+                        let bin = (h as f64 * f * self.cfg.window as f64 / self.sample_rate).round() as usize;
                         if bin < residual.len() {
                             score += residual[bin] / h as f64;
                         }
@@ -168,12 +167,8 @@ impl DnaEngine {
             for h in 1..=self.cfg.harmonics {
                 let center = h as f64 * best_f0;
                 let bw = center * (2f64.powf(self.cfg.mask_sigma_semitones / 12.0) - 1.0);
-                let lo = ((center - 2.0 * bw) * self.cfg.window as f64 / self.sample_rate)
-                    .floor()
-                    .max(0.0) as usize;
-                let hi = (((center + 2.0 * bw) * self.cfg.window as f64 / self.sample_rate).ceil()
-                    as usize)
-                    .min(residual.len() - 1);
+                let lo = ((center - 2.0 * bw) * self.cfg.window as f64 / self.sample_rate).floor().max(0.0) as usize;
+                let hi = (((center + 2.0 * bw) * self.cfg.window as f64 / self.sample_rate).ceil() as usize).min(residual.len() - 1);
                 #[allow(clippy::needless_range_loop)]
                 for bin in lo..=hi {
                     residual[bin] = 0.0;
@@ -317,11 +312,7 @@ impl DnaEngine {
     #[inline]
     pub fn frame_count(&self, len: usize) -> usize {
         let n = self.cfg.window;
-        if len < n {
-            0
-        } else {
-            (len - n) / self.hop() + 1
-        }
+        if len < n { 0 } else { (len - n) / self.hop() + 1 }
     }
 
     /// Estimate the fundamentals present in *every* analysis frame. Frame `i`

@@ -19,8 +19,19 @@ use crate::touch_edit::{Choices, Pane};
 const SIDE: f64 = 44.0;
 
 const COPY: Icon = Icon(&["M8 8h12v12H8z", "M16 8V4H4v12h4"]);
-const CUT: Icon = Icon(&["M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", "M20 4 8.1 15.9", "M14.5 14.5 20 20", "M8.1 8.1 12 12"]);
-const PASTE: Icon = Icon(&["M9 3h6v4H9z", "M15 5h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3", "M12 11v6", "M9 14l3 3 3-3"]);
+const CUT: Icon = Icon(&[
+    "M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    "M20 4 8.1 15.9",
+    "M14.5 14.5 20 20",
+    "M8.1 8.1 12 12",
+]);
+const PASTE: Icon = Icon(&[
+    "M9 3h6v4H9z",
+    "M15 5h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3",
+    "M12 11v6",
+    "M9 14l3 3 3-3",
+]);
 const ERASE: Icon = Icon(&["M20 5H9l-7 7 7 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "m16 9-5 6", "m11 9 5 6"]);
 const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
 const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
@@ -28,7 +39,12 @@ const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
-pub(crate) const EDIT: Icon = Icon(&["M12.4 17.5a3.4 2.6 0 1 1-6.8 0 3.4 2.6 0 0 1 6.8 0z", "M12.4 17.5V4", "M16 8h6", "M19 5v6"]);
+pub(crate) const EDIT: Icon = Icon(&[
+    "M12.4 17.5a3.4 2.6 0 1 1-6.8 0 3.4 2.6 0 0 1 6.8 0z",
+    "M12.4 17.5V4",
+    "M16 8h6",
+    "M19 5v6",
+]);
 
 /// One key.
 #[component]
@@ -46,7 +62,11 @@ pub(crate) fn Key(
     strong: bool,
     #[props(default)] wide: f64,
 ) -> Element {
-    let (ground, ink) = if lit { (ACCENT, "#ffffff") } else { ("rgba(255,255,255,0.07)", "#EDEDEF") };
+    let (ground, ink) = if lit {
+        (ACCENT, "#ffffff")
+    } else {
+        ("rgba(255,255,255,0.07)", "#EDEDEF")
+    };
     let font = if strong { 18 } else { 15 };
     let grows = if wide == 0.0 { 1.0 } else { wide };
     rsx! {
@@ -170,7 +190,12 @@ fn TouchBar(pane: Pane) -> Element {
 
 /// A key that runs an action, lit as the palette's cell for it is.
 #[component]
-fn Does(action: Action, #[props(into)] says: String, #[props(default)] glyph: Option<Glyph>, #[props(default)] icon: Option<Icon>) -> Element {
+fn Does(
+    action: Action,
+    #[props(into)] says: String,
+    #[props(default)] glyph: Option<Glyph>,
+    #[props(default)] icon: Option<Icon>,
+) -> Element {
     let keyflow: Keyflow = use_context();
     let lit = crate::palette::lit(action, &keyflow.page.read(), &[]);
     rsx! {
@@ -193,7 +218,12 @@ fn Opens(choices: Choices, #[props(into)] says: String, lit: bool) -> Element {
 fn ChoiceRow(choices: Choices) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
-    let dynamics = ["pp", "p", "mp", "mf", "f", "ff"].into_iter().filter_map(|level| chart::DYNAMICS.iter().position(|had| *had == level).map(|n| (level, Mark::Dynamic(n as u8))));
+    let dynamics = ["pp", "p", "mp", "mf", "f", "ff"].into_iter().filter_map(|level| {
+        chart::DYNAMICS
+            .iter()
+            .position(|had| *had == level)
+            .map(|n| (level, Mark::Dynamic(n as u8)))
+    });
     rsx! {
         Line {
             Key { mark: "choices-back", says: "Back", lit: false, icon: BACK, onpress: move |()| touch.write().choices = None }

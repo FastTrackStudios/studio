@@ -8,13 +8,7 @@
 ///
 /// `mask` (same length as item count) filters candidates — this is the XO rule:
 /// active filters re-scope every similarity list.
-pub fn similar(
-    features: &[f32],
-    dim: usize,
-    query_idx: usize,
-    k: usize,
-    mask: impl Fn(usize) -> bool,
-) -> Vec<(usize, f32)> {
+pub fn similar(features: &[f32], dim: usize, query_idx: usize, k: usize, mask: impl Fn(usize) -> bool) -> Vec<(usize, f32)> {
     let count = features.len() / dim;
     let q = &features[query_idx * dim..(query_idx + 1) * dim];
     let qn = norm(q);

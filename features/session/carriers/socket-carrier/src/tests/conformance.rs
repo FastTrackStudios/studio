@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use carrier::PeerId;
 use crate::{Admit, Relay, SocketCarrier, Traffic, door::Pass, join_with};
+use carrier::PeerId;
 
 struct Socket {
     _folder: tempfile::TempDir,

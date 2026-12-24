@@ -50,7 +50,10 @@ pub struct Detected {
 /// A section named that the song hasn't, with the ones it has.
 pub fn span_of(sections: &[Section], names: &[String], from: Option<f64>, to: Option<f64>) -> Result<(f64, f64), String> {
     if !names.is_empty() {
-        let chosen: Vec<&Section> = sections.iter().filter(|s| names.iter().any(|n| n.eq_ignore_ascii_case(&s.name))).collect();
+        let chosen: Vec<&Section> = sections
+            .iter()
+            .filter(|s| names.iter().any(|n| n.eq_ignore_ascii_case(&s.name)))
+            .collect();
         if chosen.len() != names.len() {
             let known: Vec<&str> = sections.iter().map(|s| s.name.as_str()).collect();
             return Err(format!("no such section among {known:?}"));

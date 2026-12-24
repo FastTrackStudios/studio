@@ -51,11 +51,20 @@ fn note_ink(shadow: &Shadow, colour: &str) -> Element {
 pub(crate) fn LoupeOver(loupe: Signal<Option<Loupe>>, shown: Same<Option<Shown>>) -> Element {
     let look = ::theme::current::use_look();
     let colour = look.chrome.accent.css();
-    let Some(Loupe { finger, shadow, word, .. }) = loupe() else { return rsx! {} };
+    let Some(Loupe { finger, shadow, word, .. }) = loupe() else {
+        return rsx! {};
+    };
     // Over the finger; under it at the window's top.
-    let top = if finger.y > TALL + OVER { finger.y - TALL - OVER } else { finger.y + OVER };
+    let top = if finger.y > TALL + OVER {
+        finger.y - TALL - OVER
+    } else {
+        finger.y + OVER
+    };
     let left = finger.x - WIDE / 2.0;
-    let placed = format!("position:fixed; z-index:40; pointer-events:none; left:clamp(8px, {left:.0}px, calc(100vw - {}px));", WIDE + 8.0);
+    let placed = format!(
+        "position:fixed; z-index:40; pointer-events:none; left:clamp(8px, {left:.0}px, calc(100vw - {}px));",
+        WIDE + 8.0
+    );
     let Some(shadow) = shadow else {
         let top = (finger.y - 92.0).max(8.0);
         return rsx! {
@@ -65,7 +74,10 @@ pub(crate) fn LoupeOver(loupe: Signal<Option<Loupe>>, shown: Same<Option<Shown>>
         };
     };
     let near = (SPACE / shadow.space.max(0.5)).max(ZOOM.0);
-    let at = Point { x: shadow.x + shadow.space * 0.6, y: shadow.top + f64::from(shadow.line) * shadow.space / 2.0 };
+    let at = Point {
+        x: shadow.x + shadow.space * 0.6,
+        y: shadow.top + f64::from(shadow.line) * shadow.space / 2.0,
+    };
     let (across, down) = (WIDE / 2.0 - at.x * near, (TALL - 26.0) / 2.0 - at.y * near);
     rsx! {
         div {
@@ -107,7 +119,10 @@ pub(crate) fn Handles(at: [Rect; 2], zoom: f64) -> Element {
     let (knob, line) = (14.0 / zoom, 2.0 / zoom);
     let stand = KNOB / zoom;
     let [first, last] = at;
-    let ends = [("first", first.x, first.y, first.h + stand, first.h + stand - knob / 2.0), ("last", last.x, last.y, last.h + stand, last.h + stand - knob / 2.0)];
+    let ends = [
+        ("first", first.x, first.y, first.h + stand, first.h + stand - knob / 2.0),
+        ("last", last.x, last.y, last.h + stand, last.h + stand - knob / 2.0),
+    ];
     let (left, beside) = (line / 2.0, (line - knob) / 2.0);
     rsx! {
         for (name, x, top, tall, round) in ends {

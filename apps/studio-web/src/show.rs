@@ -74,7 +74,11 @@ impl RemotePlayer {
 
 /// `position` as of `now` on this clock: where it is now, stamped now.
 pub fn restamped(position: &ShowPosition, now: f64) -> ShowPosition {
-    ShowPosition { seconds: position.seconds, stamp: now, ..position.clone() }
+    ShowPosition {
+        seconds: position.seconds,
+        stamp: now,
+        ..position.clone()
+    }
 }
 
 impl ShowPlayer for RemotePlayer {
@@ -102,14 +106,27 @@ mod tests {
     fn the_clock_player_applies_presses_and_plays_on() {
         let player = ClockPlayer::default();
         assert_eq!(player.act(&ShowAction::Play), Err(ShowError::NothingOpen));
-        player.act(&ShowAction::PlayFrom { song: SongOf { setlist: "s".into(), song: 1 }, seconds: 2.0 }).unwrap();
+        player
+            .act(&ShowAction::PlayFrom {
+                song: SongOf {
+                    setlist: "s".into(),
+                    song: 1,
+                },
+                seconds: 2.0,
+            })
+            .unwrap();
         let at = player.position();
         assert!(at.playing && at.at(at.stamp + 500.0) == 2.5);
     }
 
     #[test]
     fn a_heard_position_is_taken_as_of_now() {
-        let heard = ShowPosition { seconds: 12.0, stamp: 99_999.0, playing: true, ..ShowPosition::default() };
+        let heard = ShowPosition {
+            seconds: 12.0,
+            stamp: 99_999.0,
+            playing: true,
+            ..ShowPosition::default()
+        };
         let here = restamped(&heard, 5.0);
         assert_eq!((here.at(1_005.0), here.playing), (13.0, true));
     }

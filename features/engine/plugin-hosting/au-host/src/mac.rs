@@ -13,9 +13,9 @@ use std::{
 
 use objc2_audio_toolbox::{
     AudioComponent, AudioComponentCopyName, AudioComponentDescription, AudioComponentFindNext, AudioComponentGetVersion,
-    AudioComponentInstanceDispose, AudioComponentInstanceNew, AudioUnit, AudioUnitGetParameter, AudioUnitGetProperty, AudioUnitGetPropertyInfo,
-    AudioUnitInitialize, AudioUnitParameterInfo, AudioUnitParameterOptions, AudioUnitReset, AudioUnitSetParameter, AudioUnitSetProperty,
-    AudioUnitUninitialize, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_Latency,
+    AudioComponentInstanceDispose, AudioComponentInstanceNew, AudioUnit, AudioUnitGetParameter, AudioUnitGetProperty,
+    AudioUnitGetPropertyInfo, AudioUnitInitialize, AudioUnitParameterInfo, AudioUnitParameterOptions, AudioUnitReset,
+    AudioUnitSetParameter, AudioUnitSetProperty, AudioUnitUninitialize, kAudioUnitProperty_ClassInfo, kAudioUnitProperty_Latency,
     kAudioUnitProperty_ParameterInfo, kAudioUnitProperty_ParameterList, kAudioUnitProperty_TailTime, kAudioUnitScope_Global,
     kAudioUnitType_Effect, kAudioUnitType_MusicDevice, kAudioUnitType_MusicEffect,
 };
@@ -24,15 +24,14 @@ use objc2_core_foundation::{
 };
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 use plugin_host::{
-    AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, ParameterChange, PluginError,
-    PluginHost, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
+    AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, ParameterChange,
+    PluginError, PluginHost, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
 };
 
 use crate::{
     Setup,
     audio::{self, AuProcessor},
-    editor,
-    codes_of, id_text,
+    codes_of, editor, id_text,
 };
 
 /// A component instance, ours to dispose of.
@@ -146,7 +145,9 @@ fn name_of(component: AudioComponent) -> String {
 fn describe(component: AudioComponent, description: &AudioComponentDescription) -> Descriptor {
     let full = name_of(component);
     // "Maker: Name", as AudioToolbox gives it.
-    let (vendor, name) = full.split_once(": ").map_or((String::new(), full.clone()), |(vendor, name)| (vendor.into(), name.into()));
+    let (vendor, name) = full
+        .split_once(": ")
+        .map_or((String::new(), full.clone()), |(vendor, name)| (vendor.into(), name.into()));
     let mut version = 0;
     // SAFETY: a live component writing into ours.
     unsafe { AudioComponentGetVersion(component, NonNull::from(&mut version)) };
@@ -157,7 +158,14 @@ fn describe(component: AudioComponent, description: &AudioComponentDescription) 
         main: true,
     };
     Descriptor {
-        id: PluginId::new(Format::Au, id_text(description.componentType, description.componentSubType, description.componentManufacturer)),
+        id: PluginId::new(
+            Format::Au,
+            id_text(
+                description.componentType,
+                description.componentSubType,
+                description.componentManufacturer,
+            ),
+        ),
         name,
         vendor,
         version: format!("{}.{}.{}", version >> 16, (version >> 8) & 0xff, version & 0xff),
@@ -178,25 +186,53 @@ fn property<T: Copy>(unit: AudioUnit, id: u32, empty: T) -> Option<T> {
     let mut value = empty;
     let mut size = std::mem::size_of::<T>() as u32;
     // SAFETY: a live unit writing at most `size` bytes into ours.
-    let said = unsafe { AudioUnitGetProperty(unit, id, kAudioUnitScope_Global, 0, NonNull::from(&mut value).cast(), NonNull::from(&mut size)) };
+    let said = unsafe {
+        AudioUnitGetProperty(
+            unit,
+            id,
+            kAudioUnitScope_Global,
+            0,
+            NonNull::from(&mut value).cast(),
+            NonNull::from(&mut size),
+        )
+    };
     (said == 0).then_some(value)
 }
 
 fn parameters_of(unit: AudioUnit) -> Vec<(u32, Parameter)> {
     let mut size = 0u32;
     // SAFETY: a live unit telling the list's size.
-    if unsafe { AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &mut size, std::ptr::null_mut()) } != 0 {
+    if unsafe {
+        AudioUnitGetPropertyInfo(
+            unit,
+            kAudioUnitProperty_ParameterList,
+            kAudioUnitScope_Global,
+            0,
+            &mut size,
+            std::ptr::null_mut(),
+        )
+    } != 0
+    {
         return Vec::new();
     }
     let mut ids = vec![0u32; size as usize / 4];
     // SAFETY: a live unit writing `size` bytes into ours, as long.
     let said = unsafe {
-        AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, NonNull::new_unchecked(ids.as_mut_ptr().cast()), NonNull::from(&mut size))
+        AudioUnitGetProperty(
+            unit,
+            kAudioUnitProperty_ParameterList,
+            kAudioUnitScope_Global,
+            0,
+            NonNull::new_unchecked(ids.as_mut_ptr().cast()),
+            NonNull::from(&mut size),
+        )
     };
     if said != 0 {
         return Vec::new();
     }
-    ids.into_iter().filter_map(|id| parameter(unit, id).map(|parameter| (id, parameter))).collect()
+    ids.into_iter()
+        .filter_map(|id| parameter(unit, id).map(|parameter| (id, parameter)))
+        .collect()
 }
 
 fn parameter(unit: AudioUnit, id: u32) -> Option<Parameter> {
@@ -204,7 +240,16 @@ fn parameter(unit: AudioUnit, id: u32) -> Option<Parameter> {
     let mut info: AudioUnitParameterInfo = unsafe { std::mem::zeroed() };
     let mut size = std::mem::size_of::<AudioUnitParameterInfo>() as u32;
     // SAFETY: a live unit filling ours; `id` is one of its parameters.
-    let said = unsafe { AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id, NonNull::from(&mut info).cast(), NonNull::from(&mut size)) };
+    let said = unsafe {
+        AudioUnitGetProperty(
+            unit,
+            kAudioUnitProperty_ParameterInfo,
+            kAudioUnitScope_Global,
+            id,
+            NonNull::from(&mut info).cast(),
+            NonNull::from(&mut size),
+        )
+    };
     if said != 0 {
         return None;
     }
@@ -224,11 +269,21 @@ fn parameter(unit: AudioUnit, id: u32) -> Option<Parameter> {
             String::from_utf8_lossy(&bytes).into_owned()
         }
     };
-    let (min, max) = (f64::from(info.minValue.min(info.maxValue)), f64::from(info.minValue.max(info.maxValue)));
+    let (min, max) = (
+        f64::from(info.minValue.min(info.maxValue)),
+        f64::from(info.minValue.max(info.maxValue)),
+    );
     if min >= max {
         return None;
     }
-    let mut described = Parameter::new(id, if name.is_empty() { format!("Parameter {id}") } else { name }, Unit::Number { decimals: 2 }, min, max, f64::from(info.defaultValue).clamp(min, max));
+    let mut described = Parameter::new(
+        id,
+        if name.is_empty() { format!("Parameter {id}") } else { name },
+        Unit::Number { decimals: 2 },
+        min,
+        max,
+        f64::from(info.defaultValue).clamp(min, max),
+    );
     described.automatable = true;
     Some(described)
 }
@@ -246,14 +301,26 @@ fn save(unit: AudioUnit) -> Option<Vec<u8>> {
 fn load(unit: AudioUnit, bytes: &[u8]) -> Result<(), String> {
     let data = CFData::from_bytes(bytes);
     // SAFETY: our bytes read as an immutable property list.
-    let info = unsafe { CFPropertyListCreateWithData(None, Some(&data), 0, std::ptr::null_mut(), std::ptr::null_mut()) }.ok_or("not a property list")?;
+    let info = unsafe { CFPropertyListCreateWithData(None, Some(&data), 0, std::ptr::null_mut(), std::ptr::null_mut()) }
+        .ok_or("not a property list")?;
     let pointer: *const CFPropertyList = &*info;
     // SAFETY: a live unit reading a pointer to a live property list, which
     // it retains if it keeps it.
     let said = unsafe {
-        AudioUnitSetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &pointer as *const _ as *const c_void, std::mem::size_of::<*const CFPropertyList>() as u32)
+        AudioUnitSetProperty(
+            unit,
+            kAudioUnitProperty_ClassInfo,
+            kAudioUnitScope_Global,
+            0,
+            &pointer as *const _ as *const c_void,
+            std::mem::size_of::<*const CFPropertyList>() as u32,
+        )
     };
-    if said == 0 { Ok(()) } else { Err(format!("it refused the state ({said})")) }
+    if said == 0 {
+        Ok(())
+    } else {
+        Err(format!("it refused the state ({said})"))
+    }
 }
 
 fn seconds_in_frames(seconds: Option<f64>, rate: u32) -> u32 {
@@ -291,7 +358,10 @@ impl AuHost {
     }
 
     fn with_instance<R>(&self, instance: InstanceId, job: impl FnOnce(&mut Hosted) -> Result<R, PluginError>) -> Result<R, PluginError> {
-        job(lock(&self.0.known).instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?)
+        job(lock(&self.0.known)
+            .instances
+            .get_mut(&instance)
+            .ok_or(PluginError::NoSuchInstance { id: instance })?)
     }
 
     /// The sound of `instance`, as its own type: refused unless it's active.
@@ -319,7 +389,10 @@ impl AuHost {
                 rate: f64::from(rate),
                 latency,
             })
-            .map_err(|why| PluginError::LoadFailed { id: hosted.plugin.to_string(), why })
+            .map_err(|why| PluginError::LoadFailed {
+                id: hosted.plugin.to_string(),
+                why,
+            })
         })
     }
 }
@@ -335,11 +408,19 @@ fn known_parameter<'a>(hosted: &'a Hosted, parameter: &ParameterId) -> Result<(u
 
 impl PluginHost for AuHost {
     fn scan(&self, formats: Vec<Format>) -> ScanReport {
-        if formats.contains(&Format::Au) { self.scan_all() } else { ScanReport::default() }
+        if formats.contains(&Format::Au) {
+            self.scan_all()
+        } else {
+            ScanReport::default()
+        }
     }
 
     fn plugins(&self) -> Vec<Descriptor> {
-        lock(&self.0.known).found.values().map(|(descriptor, _)| descriptor.clone()).collect()
+        lock(&self.0.known)
+            .found
+            .values()
+            .map(|(descriptor, _)| descriptor.clone())
+            .collect()
     }
 
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
@@ -349,7 +430,11 @@ impl PluginHost for AuHost {
         if !lock(&self.0.known).scanned {
             self.scan_all();
         }
-        lock(&self.0.known).found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })
+        lock(&self.0.known)
+            .found
+            .get(&id)
+            .map(|(descriptor, _)| descriptor.clone())
+            .ok_or(PluginError::NoSuchPlugin { id: id.to_string() })
     }
 
     fn find(&self, id: PluginId) -> Option<Descriptor> {
@@ -361,7 +446,11 @@ impl PluginHost for AuHost {
             return Err(PluginError::Blocked { id: id.to_string(), why });
         }
         let descriptor = self.describe(id.clone())?;
-        let mut description = lock(&self.0.known).found.get(&id).map(|(_, description)| *description).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
+        let mut description = lock(&self.0.known)
+            .found
+            .get(&id)
+            .map(|(_, description)| *description)
+            .ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
         let failed = |why: String| PluginError::LoadFailed { id: id.to_string(), why };
         // SAFETY: our description, for the call.
         let component = unsafe { AudioComponentFindNext(std::ptr::null_mut(), NonNull::from(&mut description)) };
@@ -396,7 +485,10 @@ impl PluginHost for AuHost {
     }
 
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
-        let hosted = lock(&self.0.known).instances.remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        let hosted = lock(&self.0.known)
+            .instances
+            .remove(&instance)
+            .ok_or(PluginError::NoSuchInstance { id: instance })?;
         // Its view goes first (at the main loop's next step), before the unit it draws.
         drop(hosted.editor);
         if matches!(hosted.lifecycle, Lifecycle::Active { .. } | Lifecycle::Processing { .. }) {
@@ -423,7 +515,10 @@ impl PluginHost for AuHost {
                 id: instance,
                 plugin: hosted.plugin.clone(),
                 lifecycle: hosted.lifecycle.clone(),
-                latency: Latency(seconds_in_frames(property::<f64>(hosted.unit.0, kAudioUnitProperty_Latency, 0.0), rate)),
+                latency: Latency(seconds_in_frames(
+                    property::<f64>(hosted.unit.0, kAudioUnitProperty_Latency, 0.0),
+                    rate,
+                )),
                 tail,
                 editor: hosted.editor.as_ref().filter(|editor| editor.open()).map(|editor| editor.token),
             })
@@ -435,7 +530,10 @@ impl PluginHost for AuHost {
             let next = hosted.lifecycle.apply(&action)?;
             match action {
                 InstanceAction::Activate { rate, max_frames, .. } => {
-                    audio::prepare(hosted.unit.0, rate, max_frames, !hosted.instrument).map_err(|why| PluginError::LoadFailed { id: hosted.plugin.to_string(), why })?;
+                    audio::prepare(hosted.unit.0, rate, max_frames, !hosted.instrument).map_err(|why| PluginError::LoadFailed {
+                        id: hosted.plugin.to_string(),
+                        why,
+                    })?;
                     // SAFETY: a live unit, prepared above.
                     let said = unsafe { AudioUnitInitialize(hosted.unit.0) };
                     if said != 0 {
@@ -461,7 +559,9 @@ impl PluginHost for AuHost {
     }
 
     fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError> {
-        self.with_instance(instance, |hosted| Ok(hosted.parameters.iter().map(|(_, parameter)| parameter.clone()).collect()))
+        self.with_instance(instance, |hosted| {
+            Ok(hosted.parameters.iter().map(|(_, parameter)| parameter.clone()).collect())
+        })
     }
 
     fn value(&self, instance: InstanceId, parameter: ParameterId) -> Result<Normalized, PluginError> {
@@ -501,17 +601,25 @@ impl PluginHost for AuHost {
     fn text_value(&self, instance: InstanceId, parameter: ParameterId, text: String) -> Result<Normalized, PluginError> {
         self.with_instance(instance, |hosted| {
             let (_, described) = known_parameter(hosted, &parameter)?;
-            let plain = described.parse(&text).map_err(|_| PluginError::UnreadableValue { text: text.clone() })?;
+            let plain = described
+                .parse(&text)
+                .map_err(|_| PluginError::UnreadableValue { text: text.clone() })?;
             Ok(described.normalize(plain))
         })
     }
 
     fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
-        self.with_instance(instance, |hosted| Ok(hosted.listening.as_ref().map(crate::listener::Listening::take).unwrap_or_default()))
+        self.with_instance(instance, |hosted| {
+            Ok(hosted.listening.as_ref().map(crate::listener::Listening::take).unwrap_or_default())
+        })
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
-        self.with_instance(instance, |hosted| save(hosted.unit.0).map(State).ok_or(PluginError::BadState { why: "it gave no state".into() }))
+        self.with_instance(instance, |hosted| {
+            save(hosted.unit.0).map(State).ok_or(PluginError::BadState {
+                why: "it gave no state".into(),
+            })
+        })
     }
 
     /// No layouts of its own: it keeps its ports.
@@ -529,7 +637,9 @@ impl PluginHost for AuHost {
     }
 
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
-        self.with_instance(instance, |hosted| load(hosted.unit.0, &state.0).map_err(|why| PluginError::BadState { why }))
+        self.with_instance(instance, |hosted| {
+            load(hosted.unit.0, &state.0).map_err(|why| PluginError::BadState { why })
+        })
     }
 
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
@@ -543,7 +653,10 @@ impl PluginHost for AuHost {
             if !self.0.setup.editors {
                 return Err(PluginError::NoEditor);
             }
-            let title = known.found.get(&hosted.plugin).map_or_else(|| hosted.plugin.to_string(), |(descriptor, _)| descriptor.name.clone());
+            let title = known
+                .found
+                .get(&hosted.plugin)
+                .map_or_else(|| hosted.plugin.to_string(), |(descriptor, _)| descriptor.name.clone());
             (Arc::clone(&hosted.unit), title)
         };
         // Its view, where it has one and there are windows; otherwise its
@@ -559,7 +672,9 @@ impl PluginHost for AuHost {
     }
 
     fn close_editor(&self, instance: InstanceId) -> Result<(), PluginError> {
-        self.with_instance(instance, |hosted| hosted.editor.take().filter(Editor::open).map(drop).ok_or(PluginError::EditorClosed))
+        self.with_instance(instance, |hosted| {
+            hosted.editor.take().filter(Editor::open).map(drop).ok_or(PluginError::EditorClosed)
+        })
     }
 
     fn health(&self, id: PluginId) -> Health {
@@ -612,7 +727,9 @@ mod tests {
     fn what_its_own_ui_does_reaches_the_host_as_its_changes() {
         let host = AuHost::new(Setup::default());
         let instance = host.instantiate(delay()).unwrap();
-        let (unit, (id, described)) = host.with_instance(instance, |hosted| Ok((hosted.unit.0 as usize, hosted.parameters[0].clone()))).unwrap();
+        let (unit, (id, described)) = host
+            .with_instance(instance, |hosted| Ok((hosted.unit.0 as usize, hosted.parameters[0].clone())))
+            .unwrap();
         let value = described.min + (described.max - described.min) / 4.0;
         crate::listener::as_its_ui(unit as AudioUnit, id, value as f32);
         // Heard on the listener's own run loop: until all three came.
@@ -626,7 +743,9 @@ mod tests {
         assert_eq!(
             heard,
             [
-                ParameterChange::Begin { parameter: parameter.clone() },
+                ParameterChange::Begin {
+                    parameter: parameter.clone()
+                },
                 ParameterChange::Value {
                     parameter: parameter.clone(),
                     value: described.normalize(f64::from(value as f32)),

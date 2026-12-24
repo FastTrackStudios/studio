@@ -74,7 +74,10 @@ mod tests {
     use editing::EditGroupId;
 
     fn about(group: u64) -> Option<EditQuery> {
-        Some(EditQuery::Audit { group: EditGroupId(group), span: None })
+        Some(EditQuery::Audit {
+            group: EditGroupId(group),
+            span: None,
+        })
     }
 
     #[test]
@@ -96,7 +99,11 @@ mod tests {
         asking.want(about(1), true);
         asking.answered(1);
         assert!(asking.shows(1));
-        assert_eq!(asking.want(about(1), true).map(|(n, _)| n), Some(2), "the project changed: asked again");
+        assert_eq!(
+            asking.want(about(1), true).map(|(n, _)| n),
+            Some(2),
+            "the project changed: asked again"
+        );
         assert!(!asking.shows(1) && asking.shows(2));
         assert_eq!(asking.want(None, false), None);
         assert!(!asking.shows(2));

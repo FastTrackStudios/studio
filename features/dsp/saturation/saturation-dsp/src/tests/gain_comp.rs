@@ -7,12 +7,12 @@
 //! ceiling is fixed and its drive is genuinely a level control
 //! (`fx.gain-comp.exempt`, `Makeup::None` in the profile table).
 
-use effect_stack::Stage;
-use effect_stack::verify::{self, FULL_RANGE_BOUND_DB};
 use crate::digital::DigitalStage;
 use crate::preamp::ClassAPreamp;
-use saturation::profiles::{Controls, profile_by_id};
 use crate::profiles::apply;
+use effect_stack::Stage;
+use effect_stack::verify::{self, FULL_RANGE_BOUND_DB};
+use saturation::profiles::{Controls, profile_by_id};
 
 /// One saturate voicing as a harness [`Stage`].
 struct SatStage {

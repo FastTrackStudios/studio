@@ -7,12 +7,12 @@
 
 use super::support;
 
+use crate::{Sampler, SamplerController};
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Rig};
 use sampler::id;
-use crate::{Sampler, SamplerController};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 

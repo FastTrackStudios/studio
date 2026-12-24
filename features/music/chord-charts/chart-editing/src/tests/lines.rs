@@ -13,15 +13,51 @@ fn edited(text: &str, action: ChartAction) -> String {
 
 #[test]
 fn a_text_cue_goes_before_the_bars_chords_and_an_instruments_on_the_line_above() {
-    let cued = edited(CHART, ChartAction::SetCue { bar: 1, cue: "Tracks only".into() });
+    let cued = edited(
+        CHART,
+        ChartAction::SetCue {
+            bar: 1,
+            cue: "Tracks only".into(),
+        },
+    );
     assert!(cued.contains("\nVS 2\n\"Tracks only\" C\n"), "{cued}");
-    let drums = edited(CHART, ChartAction::SetCue { bar: 3, cue: "@drums Fill".into() });
+    let drums = edited(
+        CHART,
+        ChartAction::SetCue {
+            bar: 3,
+            cue: "@drums Fill".into(),
+        },
+    );
     assert!(drums.contains("\nCH 2\n@drums \"Fill\"\nG\n"), "{drums}");
     // Again: the cue replaced, never stacked; blank: gone.
-    let again = edited(&drums, ChartAction::SetCue { bar: 3, cue: "@drums Build".into() });
+    let again = edited(
+        &drums,
+        ChartAction::SetCue {
+            bar: 3,
+            cue: "@drums Build".into(),
+        },
+    );
     assert!(again.contains("@drums \"Build\"\nG\n") && !again.contains("Fill"), "{again}");
-    assert_eq!(edited(&again, ChartAction::SetCue { bar: 3, cue: String::new() }), CHART);
-    assert_eq!(edited(&cued, ChartAction::SetCue { bar: 1, cue: String::new() }), CHART);
+    assert_eq!(
+        edited(
+            &again,
+            ChartAction::SetCue {
+                bar: 3,
+                cue: String::new()
+            }
+        ),
+        CHART
+    );
+    assert_eq!(
+        edited(
+            &cued,
+            ChartAction::SetCue {
+                bar: 1,
+                cue: String::new()
+            }
+        ),
+        CHART
+    );
 }
 
 #[test]
@@ -30,9 +66,15 @@ fn a_bar_keeps_a_cue_for_each_instrument_and_words_over_and_under_it() {
     let both = cue(&cue(CHART, 3, "@drums Fill"), 3, "@keys Pad");
     assert!(both.contains("\nCH 2\n@drums \"Fill\"\n@keys \"Pad\"\nG\n"), "{both}");
     let again = cue(&both, 3, "@Drum Build");
-    assert!(again.contains("\n@Drum \"Build\"\n@keys \"Pad\"\nG\n"), "the drums' own replaced, by any of their names: {again}");
+    assert!(
+        again.contains("\n@Drum \"Build\"\n@keys \"Pad\"\nG\n"),
+        "the drums' own replaced, by any of their names: {again}"
+    );
     let on_three = cue(&both, 3, "@drums:3 Crash");
-    assert!(on_three.contains("@drums \"Fill\"\n@keys \"Pad\"\n@drums:3 \"Crash\"\nG\n"), "{on_three}");
+    assert!(
+        on_three.contains("@drums \"Fill\"\n@keys \"Pad\"\n@drums:3 \"Crash\"\nG\n"),
+        "{on_three}"
+    );
     assert!(!cue(&both, 3, "@drums").contains("drums"), "theirs alone taken off");
     let words = cue(&cue(&both, 3, "Quietly"), 3, "^Lift");
     assert!(words.contains("@keys \"Pad\"\n\"Quietly\" ^\"Lift\" G\n"), "{words}");
@@ -47,50 +89,157 @@ fn a_cue_goes_after_the_marks_a_bar_opens_with() {
     let chart = "Song\n#C 120bpm 4/4\n\nVS 3\n->84bpm ^\"D.S.\" \"Big\" C\nF | G\n";
     let small = cue(chart, 1, "Small");
     assert!(small.contains("\n->84bpm ^\"D.S.\" \"Small\" C\n"), "{small}");
-    assert!(cue(chart, 1, "^Lift").contains("->84bpm ^\"D.S.\" \"Big\" ^\"Lift\" C\n"), "a road sign isn't a cue");
+    assert!(
+        cue(chart, 1, "^Lift").contains("->84bpm ^\"D.S.\" \"Big\" ^\"Lift\" C\n"),
+        "a road sign isn't a cue"
+    );
     assert_eq!(cue(&small, 1, ""), chart.replace("\"Big\" ", ""));
     // A bar after another on its line: words in it, an instrument's on a line of its own.
     assert!(cue(chart, 3, "Tag").contains("\nF | \"Tag\" G\n"), "{}", cue(chart, 3, "Tag"));
-    assert!(cue(chart, 3, "@bass Walk").contains("\nF\n@bass \"Walk\"\nG\n"), "{}", cue(chart, 3, "@bass Walk"));
+    assert!(
+        cue(chart, 3, "@bass Walk").contains("\nF\n@bass \"Walk\"\nG\n"),
+        "{}",
+        cue(chart, 3, "@bass Walk")
+    );
 }
 
 #[test]
 fn an_accent_and_a_staccato_go_on_and_come_off_a_chord_its_push_kept() {
-    let accented = edited(CHART, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Accent, on: true });
+    let accented = edited(
+        CHART,
+        ChartAction::SetArticulation {
+            bar: 4,
+            beat: 3,
+            articulation: Articulation::Accent,
+            on: true,
+        },
+    );
     assert!(accented.contains(">'G"), "{accented}");
-    let both = edited(&accented, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Staccato, on: true });
+    let both = edited(
+        &accented,
+        ChartAction::SetArticulation {
+            bar: 4,
+            beat: 3,
+            articulation: Articulation::Staccato,
+            on: true,
+        },
+    );
     assert!(both.contains(">.'G"), "{both}");
-    let back = edited(&both, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Accent, on: false });
-    let back = edited(&back, ChartAction::SetArticulation { bar: 4, beat: 3, articulation: Articulation::Staccato, on: false });
+    let back = edited(
+        &both,
+        ChartAction::SetArticulation {
+            bar: 4,
+            beat: 3,
+            articulation: Articulation::Accent,
+            on: false,
+        },
+    );
+    let back = edited(
+        &back,
+        ChartAction::SetArticulation {
+            bar: 4,
+            beat: 3,
+            articulation: Articulation::Staccato,
+            on: false,
+        },
+    );
     assert_eq!(back, CHART);
 }
 
 #[test]
 fn a_new_section_is_its_header_and_empty_bars_where_asked() {
-    let added = edited(CHART, ChartAction::AddSection { after: 1, name: "Chorus (down)".into(), bars: 3 });
-    let page = crate::page_of(&added, &tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let added = edited(
+        CHART,
+        ChartAction::AddSection {
+            after: 1,
+            name: "Chorus (down)".into(),
+            bars: 3,
+        },
+    );
+    let page = crate::page_of(
+        &added,
+        &tempo_map::TempoMap::constant(
+            120.0,
+            tempo_map::TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
     assert_eq!(page.sections.len(), 3, "{added}");
     assert!(added.contains("\n\nCH 3 (down)\n"), "{added}");
     assert_eq!(page.bars().count(), 7);
-    let custom = edited(CHART, ChartAction::AddSection { after: 2, name: "Break".into(), bars: 2 });
+    let custom = edited(
+        CHART,
+        ChartAction::AddSection {
+            after: 2,
+            name: "Break".into(),
+            bars: 2,
+        },
+    );
     assert!(custom.contains("\n\n[Break] 2\n"), "{custom}");
-    let first = edited(CHART, ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 1 });
+    let first = edited(
+        CHART,
+        ChartAction::AddSection {
+            after: 0,
+            name: "Intro".into(),
+            bars: 1,
+        },
+    );
     assert!(first.contains("4/4\n\nIN 1\n"), "{first}");
 }
 
 #[test]
 fn the_header_lines_are_written_replaced_and_taken_off() {
-    let titled = edited(CHART, ChartAction::SetHeader { field: HeaderField::Title, value: "Drive To LA".into() });
+    let titled = edited(
+        CHART,
+        ChartAction::SetHeader {
+            field: HeaderField::Title,
+            value: "Drive To LA".into(),
+        },
+    );
     assert!(titled.starts_with("Drive To LA\n#C"), "{titled}");
-    let credited = edited(&titled, ChartAction::SetHeader { field: HeaderField::Credit, value: "Cody Wright".into() });
+    let credited = edited(
+        &titled,
+        ChartAction::SetHeader {
+            field: HeaderField::Credit,
+            value: "Cody Wright".into(),
+        },
+    );
     assert!(credited.starts_with("Drive To LA\nTranscribed By Cody Wright\n#C"), "{credited}");
-    let counted = edited(&credited, ChartAction::SetHeader { field: HeaderField::CountIn, value: "2".into() });
+    let counted = edited(
+        &credited,
+        ChartAction::SetHeader {
+            field: HeaderField::CountIn,
+            value: "2".into(),
+        },
+    );
     assert!(counted.contains("4/4\n\nCount 2\n\nVS 2"), "{counted}");
-    let recounted = edited(&counted, ChartAction::SetHeader { field: HeaderField::CountIn, value: "1".into() });
+    let recounted = edited(
+        &counted,
+        ChartAction::SetHeader {
+            field: HeaderField::CountIn,
+            value: "1".into(),
+        },
+    );
     assert!(recounted.contains("Count 1\n") && !recounted.contains("Count 2"), "{recounted}");
-    let uncounted = edited(&recounted, ChartAction::SetHeader { field: HeaderField::CountIn, value: "0".into() });
+    let uncounted = edited(
+        &recounted,
+        ChartAction::SetHeader {
+            field: HeaderField::CountIn,
+            value: "0".into(),
+        },
+    );
     assert_eq!(uncounted, credited);
-    let uncredited = edited(&credited, ChartAction::SetHeader { field: HeaderField::Credit, value: String::new() });
+    let uncredited = edited(
+        &credited,
+        ChartAction::SetHeader {
+            field: HeaderField::Credit,
+            value: String::new(),
+        },
+    );
     assert_eq!(uncredited, titled);
 }
 
@@ -99,50 +248,130 @@ fn a_subtitle_is_written_as_its_own_directive_with_the_title() {
     let chart = "Fire (Nights Out)\nTranscribed By Cody Wright\n#D 120bpm 4/4\n\nVS 1\nG\n";
     let header = crate::header_of(chart);
     assert_eq!((header.title.as_str(), header.subtitle.as_str()), ("Fire", "Nights Out"));
-    let subtitled = edited(chart, ChartAction::SetHeader { field: HeaderField::Subtitle, value: "Nights Out".into() });
-    assert!(subtitled.starts_with("Fire\nTranscribed By Cody Wright\n\\title \"Fire\"\n\\subtitle \"Nights Out\"\n#D 120bpm 4/4\n"), "{subtitled}");
+    let subtitled = edited(
+        chart,
+        ChartAction::SetHeader {
+            field: HeaderField::Subtitle,
+            value: "Nights Out".into(),
+        },
+    );
+    assert!(
+        subtitled.starts_with("Fire\nTranscribed By Cody Wright\n\\title \"Fire\"\n\\subtitle \"Nights Out\"\n#D 120bpm 4/4\n"),
+        "{subtitled}"
+    );
     assert_eq!(crate::header_of(&subtitled), header, "read back the same");
-    let retitled = edited(&subtitled, ChartAction::SetHeader { field: HeaderField::Title, value: "Blaze".into() });
-    assert!(retitled.starts_with("Blaze\nTranscribed By Cody Wright\n\\title \"Blaze\"\n\\subtitle \"Nights Out\"\n"), "{retitled}");
-    let unsubtitled = edited(&retitled, ChartAction::SetHeader { field: HeaderField::Subtitle, value: String::new() });
+    let retitled = edited(
+        &subtitled,
+        ChartAction::SetHeader {
+            field: HeaderField::Title,
+            value: "Blaze".into(),
+        },
+    );
+    assert!(
+        retitled.starts_with("Blaze\nTranscribed By Cody Wright\n\\title \"Blaze\"\n\\subtitle \"Nights Out\"\n"),
+        "{retitled}"
+    );
+    let unsubtitled = edited(
+        &retitled,
+        ChartAction::SetHeader {
+            field: HeaderField::Subtitle,
+            value: String::new(),
+        },
+    );
     assert_eq!(crate::header_of(&unsubtitled).subtitle, "");
     assert!(!unsubtitled.contains("subtitle"), "{unsubtitled}");
     // A title typed over one with its subtitle on the line keeps it.
-    let kept = edited(chart, ChartAction::SetHeader { field: HeaderField::Title, value: "Blaze - The Band".into() });
+    let kept = edited(
+        chart,
+        ChartAction::SetHeader {
+            field: HeaderField::Title,
+            value: "Blaze - The Band".into(),
+        },
+    );
     assert!(kept.starts_with("Blaze (Nights Out) - The Band\n"), "{kept}");
 }
 
 #[test]
 fn a_chart_retitled_keeps_its_subtitle_its_artist_and_its_bars() {
     let chart = "; mine\nFire (Nights Out) - The Band\n#D 120bpm 4/4\n\nVS 1\nG\n";
-    assert_eq!(crate::retitled(chart, "Fire copy").expect("retitled"), chart.replace("Fire (", "Fire copy ("));
+    assert_eq!(
+        crate::retitled(chart, "Fire copy").expect("retitled"),
+        chart.replace("Fire (", "Fire copy (")
+    );
     assert_eq!(crate::retitled(CHART, " "), Err(ChartRefusal::NoName));
 }
 
 #[test]
 fn a_section_renamed_with_a_note_keeps_its_kind_and_count() {
-    let noted = edited(CHART, ChartAction::NameSection { section: 2, name: "Chorus (band in)".into() });
+    let noted = edited(
+        CHART,
+        ChartAction::NameSection {
+            section: 2,
+            name: "Chorus (band in)".into(),
+        },
+    );
     assert!(noted.contains("\nCH 2 (band in)\n"), "{noted}");
-    let again = edited(&noted, ChartAction::NameSection { section: 2, name: "Chorus (down)".into() });
+    let again = edited(
+        &noted,
+        ChartAction::NameSection {
+            section: 2,
+            name: "Chorus (down)".into(),
+        },
+    );
     assert!(again.contains("\nCH 2 (down)\n"), "{again}");
-    let renamed = edited(&again, ChartAction::NameSection { section: 2, name: "Tag".into() });
+    let renamed = edited(
+        &again,
+        ChartAction::NameSection {
+            section: 2,
+            name: "Tag".into(),
+        },
+    );
     assert!(renamed.contains("\n[Tag] 2 (down)\n"), "{renamed}");
 }
 
 #[test]
 fn words_typed_with_a_place_are_stamped_there() {
-    let sung = edited(CHART, ChartAction::SetLyric { bar: 1, words: ":2 I know it's been some time".into() });
+    let sung = edited(
+        CHART,
+        ChartAction::SetLyric {
+            bar: 1,
+            words: ":2 I know it's been some time".into(),
+        },
+    );
     assert!(sung.contains("[lyrics lrc]\n@1:2 I know it's been some time\n"), "{sung}");
-    let more = edited(&sung, ChartAction::SetLyric { bar: 2, words: ":1.5 and more".into() });
+    let more = edited(
+        &sung,
+        ChartAction::SetLyric {
+            bar: 2,
+            words: ":1.5 and more".into(),
+        },
+    );
     assert!(more.contains("@1:2 I know it's been some time\n@2:1.5 and more\n"), "{more}");
 }
 
 #[test]
 fn a_section_added_to_a_chart_with_nothing_written_starts_it() {
-    let started = edited("", ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 2 });
+    let started = edited(
+        "",
+        ChartAction::AddSection {
+            after: 0,
+            name: "Intro".into(),
+            bars: 2,
+        },
+    );
     assert_eq!(started, "Untitled\n#C 120bpm 4/4\n\nIN 2\nr1\nr1\n");
     // Whitespace alone is nothing written too.
-    assert_eq!(edited("\n  \n", ChartAction::AddSection { after: 0, name: "Verse".into(), bars: 1 }), "Untitled\n#C 120bpm 4/4\n\nVS 1\nr1\n");
+    assert_eq!(
+        edited(
+            "\n  \n",
+            ChartAction::AddSection {
+                after: 0,
+                name: "Verse".into(),
+                bars: 1
+            }
+        ),
+        "Untitled\n#C 120bpm 4/4\n\nVS 1\nr1\n"
+    );
 }
 
 #[test]
@@ -152,17 +381,56 @@ fn the_first_bars_key_is_the_charts_on_its_header_line() {
     assert_eq!(keyed, "Hey!\n#E 120bpm 4/4\n\nCount 1\n\nIN 2\nr1\nr1\n");
     // A key change once written on the first section is taken off.
     let changed = "Hey!\n#C 120bpm 4/4\n\nIN 2 #E\nr1\nr1\n";
-    assert_eq!(edited(changed, ChartAction::SetKey { bar: 1, key: "Ab".into() }), "Hey!\nbAb 120bpm 4/4\n\nIN 2\nr1\nr1\n");
+    assert_eq!(
+        edited(changed, ChartAction::SetKey { bar: 1, key: "Ab".into() }),
+        "Hey!\nbAb 120bpm 4/4\n\nIN 2\nr1\nr1\n"
+    );
 }
 
 #[test]
 fn a_split_sections_number_and_letter_are_kept() {
     let chart = "Song\n#E 87bpm 4/4\n\nCH 2\nr1\n\nCH 1\nr1\n";
-    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "Chorus 2A".into() }), "Song\n#E 87bpm 4/4\n\nCH 2A 2\nr1\n\nCH 1\nr1\n");
-    assert_eq!(edited(chart, ChartAction::NameSection { section: 2, name: "CH 2b".into() }), "Song\n#E 87bpm 4/4\n\nCH 2\nr1\n\nCH 2B 1\nr1\n");
+    assert_eq!(
+        edited(
+            chart,
+            ChartAction::NameSection {
+                section: 1,
+                name: "Chorus 2A".into()
+            }
+        ),
+        "Song\n#E 87bpm 4/4\n\nCH 2A 2\nr1\n\nCH 1\nr1\n"
+    );
+    assert_eq!(
+        edited(
+            chart,
+            ChartAction::NameSection {
+                section: 2,
+                name: "CH 2b".into()
+            }
+        ),
+        "Song\n#E 87bpm 4/4\n\nCH 2\nr1\n\nCH 2B 1\nr1\n"
+    );
     // A plain number is the chart's own count; a short kind is its kind.
-    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "Verse 3".into() }), "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n");
-    assert_eq!(edited(chart, ChartAction::NameSection { section: 1, name: "vs".into() }), "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n");
+    assert_eq!(
+        edited(
+            chart,
+            ChartAction::NameSection {
+                section: 1,
+                name: "Verse 3".into()
+            }
+        ),
+        "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n"
+    );
+    assert_eq!(
+        edited(
+            chart,
+            ChartAction::NameSection {
+                section: 1,
+                name: "vs".into()
+            }
+        ),
+        "Song\n#E 87bpm 4/4\n\nVS 2\nr1\n\nCH 1\nr1\n"
+    );
 }
 
 #[test]
@@ -178,13 +446,27 @@ fn a_chord_taken_out_lets_the_one_before_carry_on() {
     let chart = "Song\n#E 87bpm 4/4\n\nCH 2\n6m\n1 / 1 / 1 / '37 /\n";
     let carried = edited(chart, ChartAction::CarryOver { bar: 2, beat: 3 });
     assert_eq!(carried.lines().last(), Some("1 / 1 // '37 /"));
-    assert_eq!(edit_text(&carried, &ChartAction::CarryOver { bar: 2, beat: 1 }), Err(ChartRefusal::NothingToCarry { bar: 2, beat: 1 }));
+    assert_eq!(
+        edit_text(&carried, &ChartAction::CarryOver { bar: 2, beat: 1 }),
+        Err(ChartRefusal::NothingToCarry { bar: 2, beat: 1 })
+    );
 }
 
 #[test]
 fn a_section_named_pre_and_its_kind_is_the_charts_own() {
     let chart = "Song\n#D 120bpm 4/4\n\nPRE 1\nG\n";
-    let named = |name: &str| edited(chart, ChartAction::NameSection { section: 1, name: name.into() }).lines().nth(3).map(str::to_owned);
+    let named = |name: &str| {
+        edited(
+            chart,
+            ChartAction::NameSection {
+                section: 1,
+                name: name.into(),
+            },
+        )
+        .lines()
+        .nth(3)
+        .map(str::to_owned)
+    };
     assert_eq!(named("PRE-CH").as_deref(), Some("PRE-CH 1"));
     assert_eq!(named("Pre-Verse").as_deref(), Some("PRE-VS 1"));
     assert_eq!(named("Pre-chorus").as_deref(), Some("PRE 1"));
@@ -193,15 +475,47 @@ fn a_section_named_pre_and_its_kind_is_the_charts_own() {
 #[test]
 fn a_fermata_and_a_stop_are_written_after_the_chord_and_taken_off_again() {
     let chart = "Song\n#D 120bpm 4/4\n\nCH 2\n6m7\n4maj7_8 4maj7_8 4maj7_2.\n";
-    let stopped = edited(chart, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: true });
+    let stopped = edited(
+        chart,
+        ChartAction::SetArticulation {
+            bar: 1,
+            beat: 1,
+            articulation: Articulation::Stop,
+            on: true,
+        },
+    );
     assert_eq!(stopped.lines().nth(4), Some("6m7 !STOP"));
     assert_eq!(crate::articulations_at(&stopped, 1, 1), vec![Articulation::Stop]);
-    let held = edited(chart, ChartAction::SetArticulation { bar: 2, beat: 2, articulation: Articulation::Fermata, on: true });
+    let held = edited(
+        chart,
+        ChartAction::SetArticulation {
+            bar: 2,
+            beat: 2,
+            articulation: Articulation::Fermata,
+            on: true,
+        },
+    );
     assert_eq!(held.lines().last(), Some("4maj7_8 4maj7_8 4maj7_2. \\fermata"), "{held}");
-    let hit = edited(&held, ChartAction::SetArticulation { bar: 2, beat: 1, articulation: Articulation::Marcato, on: true });
+    let hit = edited(
+        &held,
+        ChartAction::SetArticulation {
+            bar: 2,
+            beat: 1,
+            articulation: Articulation::Marcato,
+            on: true,
+        },
+    );
     assert_eq!(hit.lines().last(), Some("4maj7_8 \\marcato 4maj7_8 4maj7_2. \\fermata"), "{hit}");
     assert_eq!(crate::articulations_at(&hit, 2, 1), vec![Articulation::Marcato]);
-    let back = edited(&stopped, ChartAction::SetArticulation { bar: 1, beat: 1, articulation: Articulation::Stop, on: false });
+    let back = edited(
+        &stopped,
+        ChartAction::SetArticulation {
+            bar: 1,
+            beat: 1,
+            articulation: Articulation::Stop,
+            on: false,
+        },
+    );
     assert_eq!(back.lines().nth(4), Some("6m7"));
 }
 
@@ -212,44 +526,103 @@ fn a_second_verse_is_a_lane_of_its_own_under_the_first() {
     let both = sing(&sing(&first, 1, "2. Then I came"), 2, "2. :3 with the rain");
     let lanes = "F\n[lyrics lrc]\n@1 First I went\n@2 to the sea\n[lyrics 2]\n@1 Then I came\n@2:3 with the rain\n\nCH 2\n";
     assert!(both.contains(lanes), "{both}");
-    let page = crate::page_of(&both, &tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let page = crate::page_of(
+        &both,
+        &tempo_map::TempoMap::constant(
+            120.0,
+            tempo_map::TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
     let bar = page.bar(2).unwrap();
-    assert_eq!((bar.lyric.as_deref(), bar.verses.as_slice()), (Some("to the sea"), &[(2, "with the rain".to_owned())][..]));
+    assert_eq!(
+        (bar.lyric.as_deref(), bar.verses.as_slice()),
+        (Some("to the sea"), &[(2, "with the rain".to_owned())][..])
+    );
 
     // Typed with a beat selected, the place is there before the verse is.
     assert_eq!(sing(&sing(&first, 1, "2. Then I came"), 2, ":3 2. with the rain"), both);
 
     // Retyping one verse leaves the other.
     let retyped = sing(&both, 1, "Once I went");
-    assert!(retyped.contains("@1 Once I went\n@2 to the sea\n[lyrics 2]\n@1 Then I came\n"), "{retyped}");
+    assert!(
+        retyped.contains("@1 Once I went\n@2 to the sea\n[lyrics 2]\n@1 Then I came\n"),
+        "{retyped}"
+    );
     // A bar put in or taken out moves the words of both.
     let longer = edited(&both, ChartAction::AddBar { after: 1 });
-    assert!(longer.contains("@3 to the sea\n[lyrics 2]\n@1 Then I came\n@3:3 with the rain\n"), "{longer}");
+    assert!(
+        longer.contains("@3 to the sea\n[lyrics 2]\n@1 Then I came\n@3:3 with the rain\n"),
+        "{longer}"
+    );
     let shorter = edited(&both, ChartAction::RemoveBar { bar: 1 });
-    assert!(shorter.contains("[lyrics lrc]\n@1 to the sea\n[lyrics 2]\n@1:3 with the rain\n\nCH 2\n"), "{shorter}");
+    assert!(
+        shorter.contains("[lyrics lrc]\n@1 to the sea\n[lyrics 2]\n@1:3 with the rain\n\nCH 2\n"),
+        "{shorter}"
+    );
     // Its words taken off one by one, the verse goes.
     let gone = sing(&sing(&both, 1, "2. -"), 2, "2.");
     assert_eq!(gone, first);
 
     // No verse 3 without a second.
-    let refused = edit_text(&first, &ChartAction::SetLyric { bar: 1, words: "3. Last".into() });
-    assert_eq!(refused, Err(ChartRefusal::CannotEdit { bar: 1, why: "its section has no verse 2 yet".into() }));
+    let refused = edit_text(
+        &first,
+        &ChartAction::SetLyric {
+            bar: 1,
+            words: "3. Last".into(),
+        },
+    );
+    assert_eq!(
+        refused,
+        Err(ChartRefusal::CannotEdit {
+            bar: 1,
+            why: "its section has no verse 2 yet".into()
+        })
+    );
 }
 
 #[test]
 fn a_bar_of_seven_with_one_chord_takes_another() {
     let chart = "Song\n#G 97bpm 7/8\n\nVS 2\nG\nC // D /////\n";
-    let split = edited(chart, ChartAction::SetChord { bar: 1, beat: 5, chord: "Em".into() });
+    let split = edited(
+        chart,
+        ChartAction::SetChord {
+            bar: 1,
+            beat: 5,
+            chord: "Em".into(),
+        },
+    );
     assert!(split.contains("\nG //// Em ///\n"), "{split}");
-    let tempo = tempo_map::TempoMap::constant(97.0, tempo_map::TimeSignature { numerator: 7, denominator: 8 });
+    let tempo = tempo_map::TempoMap::constant(
+        97.0,
+        tempo_map::TimeSignature {
+            numerator: 7,
+            denominator: 8,
+        },
+    );
     let page = crate::page_of(&split, &tempo, "x").expect("a page");
-    let starts = |bar: u32| page.bar(bar).map(|bar| bar.slots.iter().filter(|slot| matches!(slot.kind, chart::SlotKind::Chord { .. })).map(|slot| slot.at / bar.beat_ticks() + 1).collect::<Vec<_>>());
+    let starts = |bar: u32| {
+        page.bar(bar).map(|bar| {
+            bar.slots
+                .iter()
+                .filter(|slot| matches!(slot.kind, chart::SlotKind::Chord { .. }))
+                .map(|slot| slot.at / bar.beat_ticks() + 1)
+                .collect::<Vec<_>>()
+        })
+    };
     assert_eq!((starts(1), starts(2)), (Some(vec![1, 5]), Some(vec![1, 3])));
 }
 
 #[test]
 fn a_clef_goes_on_the_header_line_and_comes_off_it() {
-    let clef = |value: &str| ChartAction::SetHeader { field: HeaderField::Clef, value: value.into() };
+    let clef = |value: &str| ChartAction::SetHeader {
+        field: HeaderField::Clef,
+        value: value.into(),
+    };
     let treble = edited(CHART, clef("treble"));
     assert!(treble.starts_with("Song\n#C 120bpm 4/4 treble\n\nVS 2"), "{treble}");
     assert_eq!(crate::header_of(&treble).clef, "treble");
@@ -259,7 +632,12 @@ fn a_clef_goes_on_the_header_line_and_comes_off_it() {
     let bare = "Song\nTranscribed By Me\n\nVS 1\nG\n";
     let named = edited(bare, clef("treble"));
     assert!(named.starts_with("Song\nTranscribed By Me\n4/4 treble\n\nVS 1"), "{named}");
-    assert_eq!(edit_text(CHART, &clef("soprano")), Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".into() }));
+    assert_eq!(
+        edit_text(CHART, &clef("soprano")),
+        Err(ChartRefusal::NotAMark {
+            why: "a chart's clef is bass, treble, alto or tenor".into()
+        })
+    );
     assert_eq!(crate::header_of("Song\n\nVS 1\nbass\n").clef, "", "a cue's word isn't the clef");
 }
 
@@ -268,13 +646,39 @@ fn a_clef_goes_on_the_header_line_and_comes_off_it() {
 #[test]
 fn bars_under_no_section_are_edited_like_any_others() {
     let bare = "Song\n#C 120bpm 4/4\n\nC\nF\nG\n\nAm\nF\n";
-    assert_eq!(edited(bare, ChartAction::NameSection { section: 1, name: "Verse".into() }), bare.replacen("C\nF\nG", "VS\nC\nF\nG", 1));
-    assert_eq!(edited(bare, ChartAction::SetKey { bar: 1, key: "D".into() }), bare.replace("#C", "#D"));
-    let read = |text: &str| keyflow_lang::text::chart::parse_chart(text).expect("reads").sections.iter().map(|s| s.measures().len()).sum::<usize>();
+    assert_eq!(
+        edited(
+            bare,
+            ChartAction::NameSection {
+                section: 1,
+                name: "Verse".into()
+            }
+        ),
+        bare.replacen("C\nF\nG", "VS\nC\nF\nG", 1)
+    );
+    assert_eq!(
+        edited(bare, ChartAction::SetKey { bar: 1, key: "D".into() }),
+        bare.replace("#C", "#D")
+    );
+    let read = |text: &str| {
+        keyflow_lang::text::chart::parse_chart(text)
+            .expect("reads")
+            .sections
+            .iter()
+            .map(|s| s.measures().len())
+            .sum::<usize>()
+    };
     let added = edited(bare, ChartAction::AddBar { after: 3 });
     assert_eq!(read(&added), read(bare) + 1, "{added}");
     assert_eq!(edited(&added, ChartAction::RemoveBar { bar: 4 }), bare);
     // A section before them would take them in: refused, with why.
-    let before = edit_text(bare, &ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 2 });
+    let before = edit_text(
+        bare,
+        &ChartAction::AddSection {
+            after: 0,
+            name: "Intro".into(),
+            bars: 2,
+        },
+    );
     assert!(before.is_err(), "{before:?}");
 }

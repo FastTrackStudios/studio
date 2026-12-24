@@ -20,7 +20,7 @@ use launcher_model::RunningOrder;
 use setlist::SetlistId;
 
 use crate::files::SongFiles;
-use crate::{read_song, SongRead};
+use crate::{SongRead, read_song};
 
 /// A song read: which, of which setlist, and what it says.
 #[derive(Debug)]
@@ -56,10 +56,15 @@ pub struct SongLoader {
 impl SongLoader {
     /// The reader, started on `files`, waiting for a setlist.
     pub fn start(files: Arc<dyn SongFiles + Send + Sync>) -> SongLoader {
-        let shared = Arc::new(Shared { queue: Mutex::new(Queue::default()), wake: Condvar::new() });
+        let shared = Arc::new(Shared {
+            queue: Mutex::new(Queue::default()),
+            wake: Condvar::new(),
+        });
         let (send, arrived) = mpsc::channel();
         let reader = shared.clone();
-        let spawned = std::thread::Builder::new().name("setlist songs".into()).spawn(move || read_all(&*files, &reader, &send));
+        let spawned = std::thread::Builder::new()
+            .name("setlist songs".into())
+            .spawn(move || read_all(&*files, &reader, &send));
         if let Err(why) = spawned {
             tracing::warn!(%why, "home: no thread to read the setlist's songs; Chart waits");
         }
@@ -86,7 +91,9 @@ impl SongLoader {
     /// Song `song` wanted next, ahead of the rest (it's shown, or played).
     pub fn show(&self, song: usize) {
         let mut queue = self.queue();
-        let Some(count) = queue.order.as_ref().map(|order| order.songs().len()) else { return };
+        let Some(count) = queue.order.as_ref().map(|order| order.songs().len()) else {
+            return;
+        };
         if song >= count {
             return;
         }
@@ -150,7 +157,14 @@ fn read_all(files: &dyn SongFiles, shared: &Shared, send: &mpsc::Sender<Arrived>
         if shared.queue.lock().unwrap_or_else(PoisonError::into_inner).opening != opening {
             continue;
         }
-        if send.send(Arrived { setlist: order.id.clone(), song, read }).is_err() {
+        if send
+            .send(Arrived {
+                setlist: order.id.clone(),
+                song,
+                read,
+            })
+            .is_err()
+        {
             return;
         }
     }
@@ -169,7 +183,14 @@ mod tests {
         let rows = (0..3)
             .map(|n| Row {
                 entry: setlist::EntryId(n),
-                what: RowKind::Song { number: n as usize + 1, artist: None, key: None, tempo: None, length: None, folder: Some(format!("/nowhere/song {n}")) },
+                what: RowKind::Song {
+                    number: n as usize + 1,
+                    artist: None,
+                    key: None,
+                    tempo: None,
+                    length: None,
+                    folder: Some(format!("/nowhere/song {n}")),
+                },
                 title: format!("Song {n}"),
                 notes: String::new(),
                 segue: false,
@@ -219,7 +240,13 @@ mod tests {
         let order = order();
         // No reader: the queue alone.
         let (_send, arrived) = mpsc::channel();
-        let idle = SongLoader { shared: Arc::new(Shared { queue: Mutex::new(Queue::default()), wake: Condvar::new() }), arrived };
+        let idle = SongLoader {
+            shared: Arc::new(Shared {
+                queue: Mutex::new(Queue::default()),
+                wake: Condvar::new(),
+            }),
+            arrived,
+        };
         idle.show(1);
         assert!(idle.queue().wanted.is_empty(), "no setlist open: nothing wanted");
         idle.open(&order, 0);
@@ -241,7 +268,10 @@ mod tests {
     fn a_song_still_being_read_shows_its_head_and_its_read_fills_its_row() {
         let order = order();
         let coming = crate::coming(&order, 1).expect("a song");
-        assert!(coming.loading && coming.none.as_deref().is_some_and(|words| words.contains("Song 1")), "{coming:?}");
+        assert!(
+            coming.loading && coming.none.as_deref().is_some_and(|words| words.contains("Song 1")),
+            "{coming:?}"
+        );
         assert_eq!(coming.entry, Some(setlist::EntryId(1)));
         assert!(order.rows.iter().all(crate::wants_chart), "no key, tempo or length yet");
         let loader = SongLoader::start(Arc::new(Disk));
@@ -257,9 +287,19 @@ mod tests {
         assert_eq!(first.song, 2, "the song shown first");
         assert!(first.read.none.is_some() && !first.read.loading, "{:?}", first.read.none);
         let mut row = order.rows[2].clone();
-        let read = SongRead { page: chart::ChartPage { key: Some("D".into()), tempo: Some(120.0), ..chart::ChartPage::default() }, ..first.read };
+        let read = SongRead {
+            page: chart::ChartPage {
+                key: Some("D".into()),
+                tempo: Some(120.0),
+                ..chart::ChartPage::default()
+            },
+            ..first.read
+        };
         assert!(crate::fill_from(&mut row, &read), "its key and tempo, from its chart");
-        assert!(matches!(&row.what, RowKind::Song { key: Some(key), tempo: Some(_), .. } if key == "D"), "{row:?}");
+        assert!(
+            matches!(&row.what, RowKind::Song { key: Some(key), tempo: Some(_), .. } if key == "D"),
+            "{row:?}"
+        );
         assert!(!crate::fill_from(&mut row, &read), "nothing new the second time");
     }
 }

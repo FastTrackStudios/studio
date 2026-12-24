@@ -23,7 +23,11 @@ fn main() {
         setlist: None,
         make_rig: Arc::new(|profile: &Profile| {
             println!("load: {}", profile.name);
-            Ok(Made { rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())), device: "No sound card".to_owned(), block: 128 })
+            Ok(Made {
+                rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),
+                device: "No sound card".to_owned(),
+                block: 128,
+            })
         }),
         session_pass: None,
         rig_pass_file: root.path().join("rig-link.pass"),

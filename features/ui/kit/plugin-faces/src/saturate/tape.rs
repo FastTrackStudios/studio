@@ -65,13 +65,7 @@ fn a(s: &str) -> String {
 /// the oxide pack wound to `fill`, a spun aluminium flange with three
 /// windows, the big NAB hub. The flange and hub turn (`spin`, turns a
 /// second); the light on them — the stage's `reel lit` frame — does not.
-fn reel(
-    b: &mut Builder<'_>,
-    deck: NodeId,
-    (cx, cy, r): (f64, f64, f64),
-    (fill, rot): (f64, f64),
-    (spin, name): (&str, &str),
-) {
+fn reel(b: &mut Builder<'_>, deck: NodeId, (cx, cy, r): (f64, f64, f64), (fill, rot): (f64, f64), (spin, name): (&str, &str)) {
     let side = 2.0 * r + 10.0;
     let c = side / 2.0;
     let root = b.add(deck, draw::frame("reel", cx - c, cy - c, side, side));
@@ -94,12 +88,7 @@ fn reel(
             0.5,
             0.5,
             0.5,
-            &[
-                (0.0, "#1e120a"),
-                (0.4, "#3a2416"),
-                (0.93, "#5a3a24"),
-                (1.0, "#24160c"),
-            ],
+            &[(0.0, "#1e120a"), (0.4, "#3a2416"), (0.93, "#5a3a24"), (1.0, "#24160c")],
         ),
     );
     b.add(lit, pack);
@@ -107,15 +96,7 @@ fn reel(
         .map(|k| circle_d(c, c, r * 0.36 + (rp - r * 0.36) * f64::from(k) / 7.0, false))
         .collect();
     let mut bands = draw::stroked(
-        draw::path(
-            "pack bands",
-            0.0,
-            0.0,
-            side,
-            side,
-            bands,
-            draw::solid("#000000"),
-        ),
+        draw::path("pack bands", 0.0, 0.0, side, side, bands, draw::solid("#000000")),
         "#000000",
         0.6,
     );
@@ -127,15 +108,7 @@ fn reel(
     let mut d = circle_d(c, c, r, false);
     for i in 0..3 {
         let w0 = rot + 120.0 * f64::from(i);
-        d.push_str(&sector_d(
-            c,
-            c,
-            r * 0.42,
-            r * 0.88,
-            w0 + 14.0,
-            w0 + 106.0,
-            true,
-        ));
+        d.push_str(&sector_d(c, c, r * 0.42, r * 0.88, w0 + 14.0, w0 + 106.0, true));
     }
     d.push_str(&circle_d(c, c, r * 0.31, true));
     let spun = draw::conic(
@@ -165,15 +138,7 @@ fn reel(
         rings.push_str(&circle_d(c, c, r * k, false));
     }
     let mut rings = draw::stroked(
-        draw::path(
-            "turned rings",
-            0.0,
-            0.0,
-            side,
-            side,
-            rings,
-            draw::solid("#000000"),
-        ),
+        draw::path("turned rings", 0.0, 0.0, side, side, rings, draw::solid("#000000")),
         "#00000060",
         0.7,
     );
@@ -183,30 +148,11 @@ fn reel(
     let mut rim = ring_d(c, c, r - 1.1, r);
     for i in 0..3 {
         let w0 = rot + 120.0 * f64::from(i);
-        rim.push_str(&sector_d(
-            c,
-            c,
-            r * 0.88,
-            r * 0.88 + 0.9,
-            w0 + 14.0,
-            w0 + 106.0,
-            false,
-        ));
+        rim.push_str(&sector_d(c, c, r * 0.88, r * 0.88 + 0.9, w0 + 14.0, w0 + 106.0, false));
     }
     b.add(
         turning,
-        draw::with_opacity(
-            draw::path(
-                "flange rim",
-                0.0,
-                0.0,
-                side,
-                side,
-                rim,
-                draw::solid("#ffffff"),
-            ),
-            0.55,
-        ),
+        draw::with_opacity(draw::path("flange rim", 0.0, 0.0, side, side, rim, draw::solid("#ffffff")), 0.55),
     );
     // The NAB hub: a black centre with three keyways, the spindle cap.
     b.add(
@@ -216,27 +162,16 @@ fn reel(
             c,
             c,
             r * 0.31,
-            draw::radial_at(
-                0.4,
-                0.35,
-                0.9,
-                &[(0.0, "#4a4c50"), (0.7, "#1c1d1f"), (1.0, "#0b0b0c")],
-            ),
+            draw::radial_at(0.4, 0.35, 0.9, &[(0.0, "#4a4c50"), (0.7, "#1c1d1f"), (1.0, "#0b0b0c")]),
         ),
     );
     let keys: Vec<Vec<(f64, f64)>> = (0..3)
         .map(|i| {
             let k = rot + 60.0 + 120.0 * f64::from(i);
-            vec![
-                draw::polar(c, c, r * 0.13, k),
-                draw::polar(c, c, r * 0.27, k),
-            ]
+            vec![draw::polar(c, c, r * 0.13, k), draw::polar(c, c, r * 0.27, k)]
         })
         .collect();
-    b.add(
-        turning,
-        parts::lines_node("keyways", &keys, r * 0.06, "#050505"),
-    );
+    b.add(turning, parts::lines_node("keyways", &keys, r * 0.06, "#050505"));
     b.add(
         turning,
         draw::circle(
@@ -244,12 +179,7 @@ fn reel(
             c,
             c,
             r * 0.1,
-            draw::radial_at(
-                0.35,
-                0.3,
-                0.8,
-                &[(0.0, "#ffffff"), (0.5, "#b8babd"), (1.0, "#4c4e52")],
-            ),
+            draw::radial_at(0.35, 0.3, 0.8, &[(0.0, "#ffffff"), (0.5, "#b8babd"), (1.0, "#4c4e52")]),
         ),
     );
     motion::add(b, turning, motion::spin(spin).named(name));
@@ -258,13 +188,7 @@ fn reel(
 /// The transport in the window `(x, y, w, h)` of `pic`: two reels, the
 /// tape path, guides, heads, capstan and pinch roller.
 fn transport(b: &mut Builder<'_>, pic: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
-    let deck = hw::window(
-        b,
-        pic,
-        "Deck window",
-        (x, y, w, h),
-        &[(0.0, "#36383b"), (1.0, "#1d1e20")],
-    );
+    let deck = hw::window(b, pic, "Deck window", (x, y, w, h), &[(0.0, "#36383b"), (1.0, "#1d1e20")]);
     // Brushed deck plate.
     let streaks: Vec<Vec<(f64, f64)>> = (0..)
         .map(|i| 1.5 + 2.1 * f64::from(i))
@@ -274,14 +198,7 @@ fn transport(b: &mut Builder<'_>, pic: NodeId, (x, y, w, h): (f64, f64, f64, f64
     b.add(
         deck,
         draw::with_opacity(
-            parts::stroke_path(
-                "brushing",
-                (0.0, 0.0, w, h),
-                &streaks,
-                0.5,
-                "#ffffff",
-                false,
-            ),
+            parts::stroke_path("brushing", (0.0, 0.0, w, h), &streaks, 0.5, "#ffffff", false),
             0.05,
         ),
     );
@@ -311,20 +228,8 @@ fn transport(b: &mut Builder<'_>, pic: NodeId, (x, y, w, h): (f64, f64, f64, f64
         2.6,
         "#4a2c18",
     );
-    reel(
-        b,
-        deck,
-        (lx, ly, r),
-        (fs, 10.0),
-        (&format!("{speed} / {fs}"), "supply"),
-    );
-    reel(
-        b,
-        deck,
-        (rx, ly, r),
-        (ft, 70.0),
-        (&format!("{speed} / {ft}"), "take-up"),
-    );
+    reel(b, deck, (lx, ly, r), (fs, 10.0), (&format!("{speed} / {fs}"), "supply"));
+    reel(b, deck, (rx, ly, r), (ft, 70.0), (&format!("{speed} / {ft}"), "take-up"));
     // Guides at the corners, the head block between, capstan at the right.
     for g in [g1, g2] {
         art::post(b, deck, g, 4.2);
@@ -354,14 +259,7 @@ fn transport(b: &mut Builder<'_>, pic: NodeId, (x, y, w, h): (f64, f64, f64, f64
     for (i, label) in ["E", "R", "P"].iter().enumerate() {
         let hx = bx + bw * (0.2 + 0.3 * i as f64);
         art::head(b, deck, (hx, gy + 11.0), 13.0, 12.0);
-        parts::silk(
-            b,
-            deck,
-            label,
-            hx,
-            gy + 22.0,
-            Ink::new(5.0, "#b9b4aa").weight(800.0).track(0.0),
-        );
+        parts::silk(b, deck, label, hx, gy + 22.0, Ink::new(5.0, "#b9b4aa").weight(800.0).track(0.0));
     }
     let cap = w * 0.8;
     art::post(b, deck, (cap, gy + 5.0), 3.2);
@@ -370,13 +268,7 @@ fn transport(b: &mut Builder<'_>, pic: NodeId, (x, y, w, h): (f64, f64, f64, f64
 }
 
 /// One VU on the bridge, reading channel `ch` of the output.
-fn vu(
-    b: &mut Builder<'_>,
-    bridge: NodeId,
-    ch: u8,
-    (cx, cy, size): (f64, f64, f64),
-    legend: &str,
-) -> f64 {
+fn vu(b: &mut Builder<'_>, bridge: NodeId, ch: u8, (cx, cy, size): (f64, f64, f64), legend: &str) -> f64 {
     let binding = Binding {
         source: Source::Stream {
             id: EntryId::new(a("out")),
@@ -447,14 +339,7 @@ fn front(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), (x0, x1): (f64,
     let mid = (bx0 + bx1) / 2.0;
     let ry = (cy + vh / 2.0 + 30.0).min(top + band - 6.0);
     parts::lamp(b, pic, (mid - 40.0, ry), 8.0, "#ff4a36", true);
-    parts::silk_left(
-        b,
-        pic,
-        "Record",
-        mid - 30.0,
-        ry,
-        Ink::new(6.4, DIM).weight(800.0).track(0.24),
-    );
+    parts::silk_left(b, pic, "Record", mid - 30.0, ry, Ink::new(6.4, DIM).weight(800.0).track(0.24));
     parts::silk_left(
         b,
         pic,
@@ -463,32 +348,14 @@ fn front(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), (x0, x1): (f64,
         ry,
         Ink::new(6.4, "#9a9184").weight(700.0).track(0.18),
     );
-    super::emphasis_eq(
-        b,
-        panel,
-        "tape_sat",
-        (x0, top - 5.0, bx1 - x0, band + 10.0),
-        LAMP,
-    );
+    super::emphasis_eq(b, panel, "tape_sat", (x0, top - 5.0, bx1 - x0, band + 10.0), LAMP);
 
     // ── Badge, EMPHASIS, speed ────────────────────────────────────────
     let cx = x1 - col / 2.0;
-    hw::badge(
-        b,
-        panel,
-        (x1 - col, 18.0, col, 38.0),
-        ("Tape Machine", 10.5),
-        "Record electronics",
-    );
+    hw::badge(b, panel, (x1 - col, 18.0, col, 38.0), ("Tape Machine", 10.5), "Record electronics");
     super::emphasis_key(b, panel, "tape_sat", (cx, 78.0), 62.0, "black", LAMP);
     let speed = hw_selector(b, panel, ("Speed", &a("speed")), (cx, 148.0), SPEEDS);
-    parts::legend_at(
-        b,
-        speed,
-        "Speed in/s",
-        180.0,
-        Ink::new(6.6, DIM).weight(800.0).track(0.2),
-    );
+    parts::legend_at(b, speed, "Speed in/s", 180.0, Ink::new(6.6, DIM).weight(800.0).track(0.2));
 
     // ── Record electronics ────────────────────────────────────────────
     parts::groove(b, panel, x0, x1, 190.0);
@@ -501,31 +368,13 @@ fn front(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), (x0, x1): (f64,
     };
     let span = x1 - x0;
     let at = |f: f64| x0 + span * f;
-    let tape = hw_selector(
-        b,
-        panel,
-        ("Tape", &a("formulation")),
-        (at(0.07), row.y),
-        FORMULATIONS,
-    );
-    parts::legend_at(
-        b,
-        tape,
-        "Formulation",
-        row.legend_y,
-        Ink::new(8.2, INK).weight(800.0).track(0.16),
-    );
+    let tape = hw_selector(b, panel, ("Tape", &a("formulation")), (at(0.07), row.y), FORMULATIONS);
+    parts::legend_at(b, tape, "Formulation", row.legend_y, Ink::new(8.2, INK).weight(800.0).track(0.16));
     let knobs: [hw::Spec<'_>; 6] = [
         ("drive", "Record Level", at(0.215), 76.0, parts::PCT_MARKS),
         ("bias", "Bias", at(0.36), 62.0, super::TRIM_MARKS),
         ("emphasis", "Emphasis", at(0.48), 60.0, super::TRIM_MARKS),
-        (
-            "compression",
-            "Compression",
-            at(0.6),
-            60.0,
-            super::TRIM_MARKS,
-        ),
+        ("compression", "Compression", at(0.6), 60.0, super::TRIM_MARKS),
         ("mix", "Mix", at(0.775), 62.0, parts::PCT_MARKS),
         ("output", "Output", at(0.93), 72.0, super::OUT_MARKS),
     ];
@@ -537,13 +386,7 @@ fn front(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), (x0, x1): (f64,
 
 /// A rotary selector of the family's moulding: a black chicken-head, its
 /// positions printed round it.
-fn hw_selector(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (name, addr): (&str, &str),
-    (cx, cy): (f64, f64),
-    labels: &[&str],
-) -> NodeId {
+fn hw_selector(b: &mut Builder<'_>, panel: NodeId, (name, addr): (&str, &str), (cx, cy): (f64, f64), labels: &[&str]) -> NodeId {
     hw::selector(b, panel, (name, addr), (cx, cy, 50.0), labels, INK)
 }
 
@@ -593,12 +436,7 @@ pub fn tall_face() -> Face {
         parts::fit_root(b, root, w, h);
         let panel = parts::panel(b, root, "panel.painted", "charcoal", w, h, "none");
         parts::repaint(b, panel, PAINT);
-        for (x, y) in [
-            (10.0, 10.0),
-            (10.0, h - 10.0),
-            (w - 10.0, 10.0),
-            (w - 10.0, h - 10.0),
-        ] {
+        for (x, y) in [(10.0, 10.0), (10.0, h - 10.0), (w - 10.0, 10.0), (w - 10.0, h - 10.0)] {
             art::screw(b, panel, (x, y), 4.0, 30.0);
         }
         front(b, panel, (w, h), (24.0, w - 24.0));

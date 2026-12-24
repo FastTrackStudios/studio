@@ -25,11 +25,18 @@ impl Runner for Fake {
         match &request.action {
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => {
                 let since = since.unwrap_or(changes.len() as u64) as usize;
-                let steps: Vec<_> = changes.iter().enumerate().skip(since).map(|(at, name)| json!({ "revision": at, "name": name })).collect();
+                let steps: Vec<_> = changes
+                    .iter()
+                    .enumerate()
+                    .skip(since)
+                    .map(|(at, name)| json!({ "revision": at, "name": name }))
+                    .collect();
                 Ok(Some(json!({ "next": changes.len(), "actions": steps, "lost": false })))
             }
             // The project as its edits left it (the history's own step marks aren't edits).
-            Action::Read(actions::read::ReadAction::GetProject) => Ok(Some(json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }))),
+            Action::Read(actions::read::ReadAction::GetProject) => Ok(Some(
+                json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }),
+            )),
             Action::ProjectHistoryRead(_) => Ok(Some(json!({ "changes": { "revision": changes.len() } }))),
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
@@ -56,7 +63,11 @@ fn every_action_in_the_table_is_an_op_and_every_op_an_action() {
     assert_eq!(ops, table);
     for (op, entry) in surface.ops().iter().zip(CATALOG) {
         assert_eq!(op.input["type"], "object", "{}", op.name);
-        assert!(op.input["properties"].get("action").is_none(), "{} doesn't ask for its own name", op.name);
+        assert!(
+            op.input["properties"].get("action").is_none(),
+            "{} doesn't ask for its own name",
+            op.name
+        );
         let effect = match entry.effect {
             actions::Effect::Reads => Effect::Reads,
             actions::Effect::Changes => Effect::Changes,
@@ -69,21 +80,44 @@ fn every_action_in_the_table_is_an_op_and_every_op_an_action() {
 #[test]
 fn every_windows_own_name_is_in_the_table_and_unavailable_without_a_window() {
     for own in WINDOWS_OWN {
-        assert!(CATALOG.iter().any(|entry| entry.name.to_string() == *own || entry.name.contract == *own), "{own} is in the table");
+        assert!(
+            CATALOG
+                .iter()
+                .any(|entry| entry.name.to_string() == *own || entry.name.contract == *own),
+            "{own} is in the table"
+        );
     }
     let alone = ActionSurface::new(Fake::default(), Author::LOCAL);
-    assert_eq!(alone.op("workspace.recall_screenset").unwrap().unavailable.as_deref(), Some(NO_WINDOW));
-    assert!(alone.op("timeline.set_edit_cursor").unwrap().is_available(), "presence runs without a window");
-    let windowed = ActionSurface::new(Fake { window: true, ..Fake::default() }, Author::LOCAL);
+    assert_eq!(
+        alone.op("workspace.recall_screenset").unwrap().unavailable.as_deref(),
+        Some(NO_WINDOW)
+    );
+    assert!(
+        alone.op("timeline.set_edit_cursor").unwrap().is_available(),
+        "presence runs without a window"
+    );
+    let windowed = ActionSurface::new(
+        Fake {
+            window: true,
+            ..Fake::default()
+        },
+        Author::LOCAL,
+    );
     assert!(windowed.ops().iter().all(|op| op.is_available()));
 }
 
 #[test]
 fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() {
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
-    assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
+    assert_eq!(
+        surface.call("transport.play", json!({})).unwrap(),
+        json!({ "ran": "transport.play" })
+    );
     let fault = surface.call("mixer.set_volume", json!({ "id": 4, "gain": 0.5 })).unwrap_err();
-    assert_eq!((fault.class, fault.detail["contract"].clone(), fault.detail["error"].clone()), (Class::NotFound, json!("mixer"), json!("no_such_track")));
+    assert_eq!(
+        (fault.class, fault.detail["contract"].clone(), fault.detail["error"].clone()),
+        (Class::NotFound, json!("mixer"), json!("no_such_track"))
+    );
     assert_eq!(fault.see, ["read.get_project"]);
     let fault = surface.call("play", json!({ "loudly": true })).unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
@@ -94,9 +128,18 @@ fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() 
 
 #[test]
 fn an_effect_or_a_parameter_that_isnt_there_is_not_found_with_what_there_is() {
-    let why = signal::SignalError::UnknownParameter { block: "3".into(), kind: "reverb".into(), parameter: "decya".into(), nearest: ["decay".into()].into(), has: ["mix".into(), "decay".into()].into() };
+    let why = signal::SignalError::UnknownParameter {
+        block: "3".into(),
+        kind: "reverb".into(),
+        parameter: "decya".into(),
+        nearest: ["decay".into()].into(),
+        has: ["mix".into(), "decay".into()].into(),
+    };
     let fault = fault_of(&Refusal::Effects(why.into()));
-    assert_eq!((fault.class, fault.detail["error"].clone(), fault.detail["nearest"].clone()), (Class::NotFound, json!("unknown_parameter"), json!(["decay"])));
+    assert_eq!(
+        (fault.class, fault.detail["error"].clone(), fault.detail["nearest"].clone()),
+        (Class::NotFound, json!("unknown_parameter"), json!(["decay"]))
+    );
     assert!(fault.message.contains("did you mean decay?"), "{}", fault.message);
     assert_eq!(fault.see, ["effects_read.list_chains"]);
 }
@@ -104,9 +147,18 @@ fn an_effect_or_a_parameter_that_isnt_there_is_not_found_with_what_there_is() {
 #[test]
 fn a_refused_batch_is_classed_as_the_step_that_was_and_says_which() {
     let why = Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) });
-    let fault = fault_of_batch(&actions::BatchError::Refused { step: 3, why: Box::new(why) });
-    assert_eq!((fault.class, fault.see.as_slice()), (Class::NotFound, ["read.get_project".to_owned()].as_slice()));
-    assert_eq!((&fault.detail["step"], &fault.detail["why"]["contract"]), (&json!(3), &json!("mixer")));
+    let fault = fault_of_batch(&actions::BatchError::Refused {
+        step: 3,
+        why: Box::new(why),
+    });
+    assert_eq!(
+        (fault.class, fault.see.as_slice()),
+        (Class::NotFound, ["read.get_project".to_owned()].as_slice())
+    );
+    assert_eq!(
+        (&fault.detail["step"], &fault.detail["why"]["contract"]),
+        (&json!(3), &json!("mixer"))
+    );
     assert!(fault.message.contains("step 3"), "{}", fault.message);
 }
 
@@ -117,20 +169,34 @@ fn written_for_http_a_fault_is_what_mcp_answers_with_the_refusals_own_fields_bes
     for (field, value) in serde_json::to_value(&fault).unwrap().as_object().unwrap() {
         assert_eq!(&http[field], value, "{field}");
     }
-    assert_eq!((&http["contract"], &http["error"], &http["id"]), (&json!("mixer"), &json!("no_such_track"), &json!(4)));
+    assert_eq!(
+        (&http["contract"], &http["error"], &http["id"]),
+        (&json!("mixer"), &json!("no_such_track"), &json!(4))
+    );
 }
 
 #[test]
 fn arguments_an_action_wont_take_point_at_the_action_and_busy_says_how_long() {
-    let bad = fault_of(&Refusal::Action(actions::ActionError::BadArguments { name: "mixer.set_volume".into(), why: "no gain".into() }));
-    assert_eq!((bad.class, bad.see.as_slice()), (Class::BadCall, ["mixer.set_volume".to_owned()].as_slice()));
+    let bad = fault_of(&Refusal::Action(actions::ActionError::BadArguments {
+        name: "mixer.set_volume".into(),
+        why: "no gain".into(),
+    }));
+    assert_eq!(
+        (bad.class, bad.see.as_slice()),
+        (Class::BadCall, ["mixer.set_volume".to_owned()].as_slice())
+    );
     let busy = fault_of(&Refusal::Transport(transport::TransportError::Busy));
-    assert!(matches!(busy.retry, architect_surface::Retry::Later { after_ms } if after_ms > 0), "{busy:?}");
+    assert!(
+        matches!(busy.retry, architect_surface::Retry::Later { after_ms } if after_ms > 0),
+        "{busy:?}"
+    );
 }
 
 #[test]
 fn a_window_refusal_says_no_window_is_attached() {
-    let fault = fault_of(&Refusal::Action(actions::ActionError::WindowsOwn { name: "dock.toggle_dock".into() }));
+    let fault = fault_of(&Refusal::Action(actions::ActionError::WindowsOwn {
+        name: "dock.toggle_dock".into(),
+    }));
     assert_eq!(fault.class, Class::Unavailable);
     assert!(fault.message.contains("no window is attached"), "{}", fault.message);
 }
@@ -139,7 +205,9 @@ fn a_window_refusal_says_no_window_is_attached() {
 fn a_group_is_a_history_step_and_a_discarded_one_is_undone_only_if_it_changed_something() {
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
     surface.begin_group("Script: a").unwrap();
-    surface.call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } }))
+        .unwrap();
     surface.end_group("Script: a", false).unwrap();
     let log = surface.runner().log.lock().unwrap().clone();
     assert_eq!(log.last().map(String::as_str), Some("history.undo"));
@@ -147,17 +215,27 @@ fn a_group_is_a_history_step_and_a_discarded_one_is_undone_only_if_it_changed_so
     surface.begin_group("Script: b").unwrap();
     surface.end_group("Script: b", false).unwrap();
     let log = surface.runner().log.lock().unwrap().clone();
-    assert_eq!(log.iter().filter(|name| *name == "history.undo").count(), 1, "nothing changed: nothing undone");
+    assert_eq!(
+        log.iter().filter(|name| *name == "history.undo").count(),
+        1,
+        "nothing changed: nothing undone"
+    );
     assert_eq!(surface.end_group("Script: c", true).unwrap_err().class, Class::Conflict);
 }
 
 #[test]
 fn watch_changes_gives_each_step_from_now_on() {
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
-    surface.call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } }))
+        .unwrap();
     let mut changes = surface.subscribe("watch.changes", json!({})).unwrap();
-    surface.call("track.add_track", json!({ "track": { "id": 2, "name": "Snare" } })).unwrap();
-    let Next::Event(step) = changes.next_within(std::time::Duration::from_millis(100)) else { panic!("a step") };
+    surface
+        .call("track.add_track", json!({ "track": { "id": 2, "name": "Snare" } }))
+        .unwrap();
+    let Next::Event(step) = changes.next_within(std::time::Duration::from_millis(100)) else {
+        panic!("a step")
+    };
     assert_eq!(step["name"], "track.add_track");
     assert_eq!(changes.next_within(std::time::Duration::ZERO), Next::Quiet);
 }
@@ -165,45 +243,97 @@ fn watch_changes_gives_each_step_from_now_on() {
 #[test]
 fn an_old_name_runs_the_new_action_and_says_what_to_call_it() {
     const RENAMED: &[actions::Alias] = &[
-        actions::Alias { old: "transport.start", new: "transport.play", since: actions::API_VERSION, removed_in: 2 },
-        actions::Alias { old: "track.put_track", new: "track.add_track", since: actions::API_VERSION, removed_in: 2 },
+        actions::Alias {
+            old: "transport.start",
+            new: "transport.play",
+            since: actions::API_VERSION,
+            removed_in: 2,
+        },
+        actions::Alias {
+            old: "track.put_track",
+            new: "track.add_track",
+            since: actions::API_VERSION,
+            removed_in: 2,
+        },
     ];
     let surface = ActionSurface::with_aliases(Fake::default(), Author::LOCAL, RENAMED);
     let deprecated = json!({ "use": "transport.play", "removed_in": 2 });
-    assert_eq!(surface.call("transport.start", json!({})).unwrap(), json!({ "ran": "transport.play", "deprecated": deprecated }));
+    assert_eq!(
+        surface.call("transport.start", json!({})).unwrap(),
+        json!({ "ran": "transport.play", "deprecated": deprecated })
+    );
     // One that answers nothing answers the notice.
-    let added = surface.call("track.put_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    let added = surface
+        .call("track.put_track", json!({ "track": { "id": 1, "name": "Kick" } }))
+        .unwrap();
     assert_eq!(added, json!({ "deprecated": { "use": "track.add_track", "removed_in": 2 } }));
     // Its arguments are the new one's, checked as they are.
-    assert_eq!(surface.call("transport.start", json!({ "loudly": true })).unwrap_err().class, Class::BadCall);
+    assert_eq!(
+        surface.call("transport.start", json!({ "loudly": true })).unwrap_err().class,
+        Class::BadCall
+    );
     // Never listed, and the new name says nothing.
     assert!(surface.ops().iter().all(|op| op.name != "transport.start"));
-    assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
+    assert_eq!(
+        surface.call("transport.play", json!({})).unwrap(),
+        json!({ "ran": "transport.play" })
+    );
     assert_eq!(surface.call("transport.begin", json!({})).unwrap_err().class, Class::NotFound);
 }
 
 #[test]
 fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to_where_it_began() {
-    let surface = ActionSurface::new(Fake { alone: true, ..Fake::default() }, Author::LOCAL);
-    let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } })).unwrap();
+    let surface = ActionSurface::new(
+        Fake {
+            alone: true,
+            ..Fake::default()
+        },
+        Author::LOCAL,
+    );
+    let add = |id: u64| {
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }))
+            .unwrap()
+    };
     let count = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
-    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    surface
+        .call("project_history.begin_history_step", json!({ "name": "Agent: a" }))
+        .unwrap();
     for id in 1..=3 {
         surface.begin_group("Batch").unwrap();
         add(id);
         surface.end_group("Batch", true).unwrap();
     }
     // Each asks for the step by its name again, which changes nothing while it is open.
-    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (4, 0), "one step, still open");
+    assert_eq!(
+        (
+            count("project_history.begin_history_step"),
+            count("project_history.end_history_step")
+        ),
+        (4, 0),
+        "one step, still open"
+    );
     surface.begin_group("Batch").unwrap();
     add(4);
     surface.end_group("Batch", false).unwrap();
-    assert_eq!((count("project_history.restore_history"), count("history.undo")), (1, 0), "its own part alone is taken back");
-    surface.call("project_history.end_history_step", json!({ "name": "Agent: a" })).unwrap();
+    assert_eq!(
+        (count("project_history.restore_history"), count("history.undo")),
+        (1, 0),
+        "its own part alone is taken back"
+    );
+    surface
+        .call("project_history.end_history_step", json!({ "name": "Agent: a" }))
+        .unwrap();
     // The step ended: the next group is a step of its own again.
     surface.begin_group("Batch").unwrap();
     surface.end_group("Batch", true).unwrap();
-    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (6, 2));
+    assert_eq!(
+        (
+            count("project_history.begin_history_step"),
+            count("project_history.end_history_step")
+        ),
+        (6, 2)
+    );
 }
 
 /// Where others edit too, taking a group back would take their edits with
@@ -212,9 +342,14 @@ fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to
 #[test]
 fn a_group_where_others_edit_never_joins_a_step() {
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
-    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    surface
+        .call("project_history.begin_history_step", json!({ "name": "Agent: a" }))
+        .unwrap();
     surface.begin_group("Batch").unwrap();
     surface.end_group("Batch", false).unwrap();
     let ran = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
-    assert_eq!((ran("project_history.begin_history_step"), ran("project_history.restore_history")), (2, 0));
+    assert_eq!(
+        (ran("project_history.begin_history_step"), ran("project_history.restore_history")),
+        (2, 0)
+    );
 }

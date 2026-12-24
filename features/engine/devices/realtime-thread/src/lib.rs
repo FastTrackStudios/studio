@@ -242,7 +242,10 @@ mod linux {
         if ok {
             Granted::Normal(format!("nice {NICE}: a thread of throughput"))
         } else {
-            Granted::Normal(format!("nice {NICE} refused ({}): a thread of throughput", std::io::Error::last_os_error()))
+            Granted::Normal(format!(
+                "nice {NICE} refused ({}): a thread of throughput",
+                std::io::Error::last_os_error()
+            ))
         }
     }
 
@@ -294,7 +297,14 @@ mod mac {
 
     #[link(name = "CoreAudio", kind = "framework")]
     unsafe extern "C" {
-        fn AudioObjectGetPropertyData(object: u32, address: *const PropertyAddress, qualifier_size: u32, qualifier: *const c_void, size: *mut u32, data: *mut c_void) -> i32;
+        fn AudioObjectGetPropertyData(
+            object: u32,
+            address: *const PropertyAddress,
+            qualifier_size: u32,
+            qualifier: *const c_void,
+            size: *mut u32,
+            data: *mut c_void,
+        ) -> i32;
     }
 
     /// `mach_timebase_info_data_t` (`mach/mach_time.h`).
@@ -322,7 +332,16 @@ mod mac {
         let mut size = u32::try_from(size_of::<T>()).ok()?;
         // SAFETY: `value` has room for `size` bytes; the call writes at most
         // that and says how many it wrote.
-        let status = unsafe { AudioObjectGetPropertyData(object, &raw const address, 0, std::ptr::null(), &raw mut size, value.as_mut_ptr().cast()) };
+        let status = unsafe {
+            AudioObjectGetPropertyData(
+                object,
+                &raw const address,
+                0,
+                std::ptr::null(),
+                &raw mut size,
+                value.as_mut_ptr().cast(),
+            )
+        };
         // SAFETY: on success it wrote a whole `T`.
         (status == 0 && size as usize == size_of::<T>()).then(|| unsafe { value.assume_init() })
     }
@@ -353,7 +372,11 @@ mod mac {
     pub(super) fn interactive() -> Promoted {
         // SAFETY: the calling thread's own class.
         let status = unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
-        let why = if status == 0 { "user-interactive QoS: a thread of throughput".to_string() } else { format!("the user-interactive QoS class refused: {status}") };
+        let why = if status == 0 {
+            "user-interactive QoS: a thread of throughput".to_string()
+        } else {
+            format!("the user-interactive QoS class refused: {status}")
+        };
         Promoted {
             granted: Granted::Normal(why),
             joined: None,
@@ -388,7 +411,9 @@ mod mac {
         };
         if status != 0 {
             return Promoted {
-                granted: Granted::Normal(format!("thread_policy_set refused the time-constraint policy: kern_return {status}")),
+                granted: Granted::Normal(format!(
+                    "thread_policy_set refused the time-constraint policy: kern_return {status}"
+                )),
                 joined: None,
             };
         }
@@ -423,18 +448,25 @@ mod tests {
     /// policy is always given; elsewhere it's real-time or says why not.
     #[test]
     fn a_thread_is_told_what_it_got() {
-        let got = std::thread::spawn(|| promote_current(Role::Worker, Duration::from_micros(2_667), None).granted.clone()).join().unwrap();
+        let got = std::thread::spawn(|| promote_current(Role::Worker, Duration::from_micros(2_667), None).granted.clone())
+            .join()
+            .unwrap();
         #[cfg(target_os = "macos")]
         assert_eq!(got, Granted::TimeConstraint);
         #[cfg(not(target_os = "macos"))]
-        assert!(got.is_realtime() || matches!(&got, Granted::Normal(why) if !why.is_empty()), "{got}");
+        assert!(
+            got.is_realtime() || matches!(&got, Granted::Normal(why) if !why.is_empty()),
+            "{got}"
+        );
     }
 
     /// With the device's workgroup, a thread joins it and leaves when its
     /// promotion is dropped (on a machine with an output device).
     #[test]
     fn a_thread_joins_the_devices_workgroup_where_there_is_one() {
-        let Some(workgroup) = Workgroup::of_default_output().map(Arc::new) else { return };
+        let Some(workgroup) = Workgroup::of_default_output().map(Arc::new) else {
+            return;
+        };
         let got = std::thread::spawn(move || {
             let promoted = promote_current(Role::Worker, Duration::from_micros(2_667), Some(&workgroup));
             let granted = promoted.granted.clone();

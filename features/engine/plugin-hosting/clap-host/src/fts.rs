@@ -31,9 +31,9 @@ use clap_extensions::{
     sys::{FTS_EXT_HOST_ACTIONS, FTS_EXT_HOST_TIMELINE, fts_host_actions, fts_host_timeline},
     timeline::{Control as ClapControl, Ctrl, Note, Tempo, TempoShape, Timeline},
     timeline_notes::{
-        FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotes, HostTimelineNotes2Vtable, HostTimelineNotesLookup, HostTimelineNotesVtable,
-        NotesTimeline, Region, TimelineExpression,
-        PluginTimelineNotesClient, ReadRange, TimelineCtrl, TimelineNote, fts_host_timeline_notes, qn_at, seconds_at,
+        FTS_EXT_TIMELINE_NOTES, FTS_EXT_TIMELINE_NOTES_2, HostTimelineNotes, HostTimelineNotes2Vtable, HostTimelineNotesLookup,
+        HostTimelineNotesVtable, NotesTimeline, PluginTimelineNotesClient, ReadRange, Region, TimelineCtrl, TimelineExpression,
+        TimelineNote, fts_host_timeline_notes, qn_at, seconds_at,
     },
 };
 use clap_sys::{host::clap_host, plugin::clap_plugin};
@@ -94,7 +94,11 @@ impl Fts {
         if converted.as_ref().map(without_revision) == held.as_ref().map(without_revision) {
             return false;
         }
-        let revision = if converted.is_some() { self.revision.load(Ordering::Acquire) + 1 } else { 0 };
+        let revision = if converted.is_some() {
+            self.revision.load(Ordering::Acquire) + 1
+        } else {
+            0
+        };
         *held = converted.map(|timeline| Timeline { revision, ..timeline });
         let notes = timeline.map(|t| NotesTimeline { revision, ..notes_of(t) });
         let changed = {
@@ -129,7 +133,10 @@ impl Fts {
 }
 
 fn without_revision(timeline: &Timeline) -> Timeline {
-    Timeline { revision: 0, ..timeline.clone() }
+    Timeline {
+        revision: 0,
+        ..timeline.clone()
+    }
 }
 
 /// The contract's timeline as the extension's.
@@ -213,7 +220,13 @@ fn notes_of(timeline: &TrackTimeline) -> NotesTimeline {
         ctrls: converted
             .ctrls
             .iter()
-            .map(|c| TimelineCtrl { qn: c.qn, seconds: seconds(c.qn), port: 0, channel: c.channel, control: c.control })
+            .map(|c| TimelineCtrl {
+                qn: c.qn,
+                seconds: seconds(c.qn),
+                port: 0,
+                channel: c.channel,
+                control: c.control,
+            })
             .collect(),
         expressions: timeline
             .expressions
@@ -229,7 +242,12 @@ fn notes_of(timeline: &TrackTimeline) -> NotesTimeline {
         regions: timeline
             .regions
             .iter()
-            .map(|r| Region { start_qn: r.start_qn, end_qn: r.end_qn, start_seconds: seconds(r.start_qn), end_seconds: seconds(r.end_qn) })
+            .map(|r| Region {
+                start_qn: r.start_qn,
+                end_qn: r.end_qn,
+                start_seconds: seconds(r.start_qn),
+                end_seconds: seconds(r.end_qn),
+            })
             .collect(),
         articulations: timeline.articulations.clone(),
         tempo,
@@ -317,7 +335,10 @@ impl HostActions for Fts {
     }
 
     fn load_file(&self, reference: &str, blake3: Option<&str>) -> Result<Vec<u8>, ExtError> {
-        self.actions.as_ref().ok_or_else(|| ExtError::NotFound(reference.into()))?.load_file(reference, blake3)
+        self.actions
+            .as_ref()
+            .ok_or_else(|| ExtError::NotFound(reference.into()))?
+            .load_file(reference, blake3)
     }
 }
 
@@ -400,8 +421,7 @@ unsafe impl Extension for TimelineNotesExtension {
 // SAFETY: the implementation is `timeline-notes.draft/1`'s host vtable, answering
 // through this host's wrapper.
 unsafe impl ExtensionImplementation<Host> for TimelineNotesExtension {
-    const IMPLEMENTATION: RawExtensionImplementation =
-        RawExtensionImplementation::new(&HostTimelineNotesVtable::<Lookup>::VTABLE);
+    const IMPLEMENTATION: RawExtensionImplementation = RawExtensionImplementation::new(&HostTimelineNotesVtable::<Lookup>::VTABLE);
 }
 
 /// `timeline-notes.draft/2`'s host side: version 1's calls, its `read`

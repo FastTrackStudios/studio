@@ -48,12 +48,7 @@ fn band(b: &mut Builder<'_>, panel: NodeId, band: &str, unit: &str, freqs: &[&st
         .inner(freq);
     let root = ui::put(b, panel, "knob.winged_pair", &p, W / 2.0, cy);
     // The module prints its own captions: no legends from the kit.
-    let pair: Vec<NodeId> = b
-        .scene
-        .walk(root)
-        .into_iter()
-        .filter(|id| b.controls.contains_key(id))
-        .collect();
+    let pair: Vec<NodeId> = b.scene.walk(root).into_iter().filter(|id| b.controls.contains_key(id)).collect();
     for c in pair {
         ui::strip_legend(b, c);
     }
@@ -65,36 +60,9 @@ fn band(b: &mut Builder<'_>, panel: NodeId, band: &str, unit: &str, freqs: &[&st
         "HF"
     };
     ui::silk_left(b, panel, name, 18.0, cy + KNOB * 1.12, 13.0, WHITE, 500.0);
-    ui::plain(
-        b,
-        panel,
-        unit,
-        W - 34.0,
-        cy + KNOB * 1.12,
-        13.0,
-        BLUE,
-        600.0,
-    );
-    ui::plain(
-        b,
-        panel,
-        "−",
-        W / 2.0 - KNOB * 0.5,
-        cy - KNOB * 1.02,
-        16.0,
-        WHITE,
-        600.0,
-    );
-    ui::plain(
-        b,
-        panel,
-        "+",
-        W / 2.0 + KNOB * 0.5,
-        cy - KNOB * 1.02,
-        16.0,
-        WHITE,
-        600.0,
-    );
+    ui::plain(b, panel, unit, W - 34.0, cy + KNOB * 1.12, 13.0, BLUE, 600.0);
+    ui::plain(b, panel, "−", W / 2.0 - KNOB * 0.5, cy - KNOB * 1.02, 16.0, WHITE, 600.0);
+    ui::plain(b, panel, "+", W / 2.0 + KNOB * 0.5, cy - KNOB * 1.02, 16.0, WHITE, 600.0);
 }
 
 /// Gain in the module's clicks: 2, 4, 6, 9, 12 dB each way.
@@ -113,11 +81,7 @@ fn push(b: &mut Builder<'_>, panel: NodeId, addr: &str, name: &str, lamp: bool, 
     };
     let p = Place {
         options: Some(opts),
-        ..Place::new(name)
-            .size(58.0)
-            .variant("cream")
-            .legend(name)
-            .bind(bind(addr))
+        ..Place::new(name).size(58.0).variant("cream").legend(name).bind(bind(addr))
     };
     // The cap's centre sits `1.5 d` (lamp) or `0.55 d` below the box top.
     let top = if lamp { 1.5 * 58.0 } else { 0.55 * 58.0 };
@@ -133,11 +97,7 @@ pub fn face() -> Face {
     let scene = canvas("Proportional EQ", |b, root| {
         ui::fit_root(b, root, W, H);
         let panel = ui::panel(b, root, "panel.painted", "black", W, H, "none");
-        paint(
-            b,
-            panel,
-            &[(0.0, "#1f1f22"), (0.5, "#19191b"), (1.0, "#141416")],
-        );
+        paint(b, panel, &[(0.0, "#1f1f22"), (0.5, "#19191b"), (1.0, "#141416")]);
 
         // The rack screws, top and bottom centre, in their holes.
         for y in [26.0, H - 26.0] {
@@ -160,25 +120,11 @@ pub fn face() -> Face {
             );
             b.add(
                 panel,
-                draw::rect(
-                    "recess",
-                    W / 2.0 - 5.5,
-                    y - 1.0,
-                    11.0,
-                    2.0,
-                    draw::solid("#000000"),
-                ),
+                draw::rect("recess", W / 2.0 - 5.5, y - 1.0, 11.0, 2.0, draw::solid("#000000")),
             );
             b.add(
                 panel,
-                draw::rect(
-                    "recess",
-                    W / 2.0 - 1.0,
-                    y - 5.5,
-                    2.0,
-                    11.0,
-                    draw::solid("#000000"),
-                ),
+                draw::rect("recess", W / 2.0 - 1.0, y - 5.5, 2.0, 11.0, draw::solid("#000000")),
             );
         }
         ui::silk_left(b, panel, "EQ", 22.0, 30.0, 15.0, BLUE, 600.0);
@@ -202,10 +148,7 @@ pub fn face() -> Face {
         push(b, panel, "propeq/high_peak", "HF Peak", false, W / 2.0);
         let inb = push(b, panel, "propeq/eq_in", "In", true, W - 74.0);
         let _ = inb;
-        for (x, g, letters) in [
-            (74.0, Glyph::LowShelf, ("L", "F")),
-            (W / 2.0, Glyph::HighShelf, ("H", "F")),
-        ] {
+        for (x, g, letters) in [(74.0, Glyph::LowShelf, ("L", "F")), (W / 2.0, Glyph::HighShelf, ("H", "F"))] {
             ui::silk(b, panel, letters.0, x - 20.0, 886.0, 14.0, WHITE, 800.0);
             ui::glyph(b, panel, g, x, 886.0, 22.0, WHITE);
             ui::silk(b, panel, letters.1, x + 21.0, 886.0, 14.0, WHITE, 800.0);
@@ -216,27 +159,21 @@ pub fn face() -> Face {
         ui::choice(
             "propeq/low_freq",
             "Low Freq",
-            &[
-                "30 Hz", "40 Hz", "50 Hz", "100 Hz", "200 Hz", "300 Hz", "400 Hz",
-            ],
+            &["30 Hz", "40 Hz", "50 Hz", "100 Hz", "200 Hz", "300 Hz", "400 Hz"],
             3,
         ),
         gain("propeq/low_gain", "Low Gain"),
         ui::choice(
             "propeq/mid_freq",
             "Mid Freq",
-            &[
-                "200 Hz", "400 Hz", "600 Hz", "800 Hz", "1.5 kHz", "3 kHz", "5 kHz",
-            ],
+            &["200 Hz", "400 Hz", "600 Hz", "800 Hz", "1.5 kHz", "3 kHz", "5 kHz"],
             4,
         ),
         gain("propeq/mid_gain", "Mid Gain"),
         ui::choice(
             "propeq/high_freq",
             "High Freq",
-            &[
-                "2.5 kHz", "5 kHz", "7 kHz", "10 kHz", "12.5 kHz", "15 kHz", "20 kHz",
-            ],
+            &["2.5 kHz", "5 kHz", "7 kHz", "10 kHz", "12.5 kHz", "15 kHz", "20 kHz"],
             3,
         ),
         gain("propeq/high_gain", "High Gain"),

@@ -1,11 +1,11 @@
 //! The Hall engines' output, pinned: a cost optimisation of the network,
 //! its allpasses or the delay lines under them must not change the sound.
 
+use crate::chain::ReverbChain;
 use dsp_core::assert_golden;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::signal::{noise, widen};
 use reverb::AlgorithmType;
-use crate::chain::ReverbChain;
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 1024;

@@ -60,7 +60,11 @@ static MAIN_WINDOWS: std::sync::OnceLock<plugin_window::MainWindows> = std::sync
 #[cfg(target_os = "linux")]
 pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
     let ended = plugin_scan::helper::read_apart(&std::env::current_exe()?, format, bundle, io::stdin())?;
-    if ended.success() { Ok(()) } else { Err(io::Error::other(format!("reading {}: {ended}", bundle.display()))) }
+    if ended.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("reading {}: {ended}", bundle.display())))
+    }
 }
 
 /// Read one bundle as the scan asked.
@@ -150,7 +154,10 @@ fn au_setup() -> au_host::Setup {
         windows: Arc::new(main.clone()),
         main_loop: Arc::new(main.clone()),
     });
-    au_host::Setup { editors: shown.is_some(), shown }
+    au_host::Setup {
+        editors: shown.is_some(),
+        shown,
+    }
 }
 
 /// A VST3 host that knows only what it's told to read, its editors in
@@ -176,7 +183,9 @@ fn open(plugin: &Descriptor, actions: Arc<dyn clap_extensions::host::HostActions
         id: plugin.id.to_string(),
         why: why.into(),
     };
-    let bundles = || -> Result<[PathBuf; 1], PluginError> { Ok([plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?]) };
+    let bundles = || -> Result<[PathBuf; 1], PluginError> {
+        Ok([plugin.path.as_ref().map(PathBuf::from).ok_or_else(|| unhosted("it has no file"))?])
+    };
     match plugin.id.format {
         Format::Clap => {
             let host = clap_alone(Some(actions));

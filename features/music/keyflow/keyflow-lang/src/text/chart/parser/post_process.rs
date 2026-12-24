@@ -190,9 +190,12 @@ impl<'a> ChartParser<'a> {
                                 let before = if e > 0 {
                                     Some((m, e - 1))
                                 } else {
-                                    m.checked_sub(1).and_then(|p| measures[p].rhythm_elements.len().checked_sub(1).map(|last| (p, last)))
+                                    m.checked_sub(1)
+                                        .and_then(|p| measures[p].rhythm_elements.len().checked_sub(1).map(|last| (p, last)))
                                 };
-                                before.filter(|(bm, be)| matches!(measures[*bm].rhythm_elements[*be], RhythmElement::Rest(_) | RhythmElement::Space(_)))
+                                before.filter(|(bm, be)| {
+                                    matches!(measures[*bm].rhythm_elements[*be], RhythmElement::Rest(_) | RhythmElement::Space(_))
+                                })
                             })
                             .collect()
                     })
@@ -209,7 +212,11 @@ impl<'a> ChartParser<'a> {
                 let mut pushed = 0;
                 for chord in &mut measure.chords {
                     let is_moved = chord.push_pull.is_some() && chord.full_symbol != "s";
-                    rest_before.push(if is_moved { after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten() } else { None });
+                    rest_before.push(if is_moved {
+                        after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten()
+                    } else {
+                        None
+                    });
                     if is_moved {
                         pushed += 1;
                     }

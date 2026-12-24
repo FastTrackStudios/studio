@@ -16,8 +16,8 @@ use media::MediaId;
 use video::{FrameHandle, FramePool};
 use video_decoder::writer::CaptureError;
 use video_device::VideoDevice;
-use video_item::{RecordAction, VideoInfo};
 use video_item::recording::{RecordState, Recording};
+use video_item::{RecordAction, VideoInfo};
 
 /// The video part's name, as a refusal says it.
 pub const VIDEO: &str = "video";

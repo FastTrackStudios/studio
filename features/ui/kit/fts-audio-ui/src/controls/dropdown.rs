@@ -45,10 +45,7 @@ pub fn Dropdown(
     };
     let is_open = *open.read();
     let testid = testid.unwrap_or_else(|| "dropdown".to_string());
-    let current = options
-        .get(selected)
-        .cloned()
-        .unwrap_or_else(|| "—".to_string());
+    let current = options.get(selected).cloned().unwrap_or_else(|| "—".to_string());
 
     rsx! {
         div {

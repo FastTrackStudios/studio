@@ -124,7 +124,10 @@ impl Duration {
     }
 
     pub const fn dotted(self) -> Duration {
-        Duration { value: self.value, dots: self.dots + 1 }
+        Duration {
+            value: self.value,
+            dots: self.dots + 1,
+        }
     }
 
     /// Whether it's one a page can write: a power of two to 64, up to
@@ -166,47 +169,91 @@ pub enum Element {
         spelling: Option<Spelling>,
         duration: Duration,
     },
-    Rest { duration: Duration },
+    Rest {
+        duration: Duration,
+    },
     /// A chart's beat slash, carrying the chord symbol over it.
-    Slash { duration: Duration },
+    Slash {
+        duration: Duration,
+    },
     /// A chord symbol, as written (`Bbmaj7/D`).
-    ChordSymbol { symbol: String },
+    ChordSymbol {
+        symbol: String,
+    },
     /// On a note: tied into `to`.
-    Tie { to: ElementId },
+    Tie {
+        to: ElementId,
+    },
     /// On a note: slurred to `to`.
-    Slur { to: ElementId },
+    Slur {
+        to: ElementId,
+    },
     /// On the first note of a tuplet: `actual` notes in the time of
     /// `normal`, over `notes` notes.
-    Tuplet { actual: u8, normal: u8, notes: u8 },
+    Tuplet {
+        actual: u8,
+        normal: u8,
+        notes: u8,
+    },
     /// On a note: its beam starts again here.
     BeamBreak,
     /// On a note: `staccato`, `accent`, `marcato`, `tenuto`, `fermata`…
-    Articulation { name: String },
+    Articulation {
+        name: String,
+    },
     /// On a note (or at a place): `pp` … `fff`, `sfz`.
-    Dynamic { level: String },
+    Dynamic {
+        level: String,
+    },
     /// On a note: opening (`<`) or closing, lasting `ticks`.
-    Hairpin { opening: bool, ticks: u32 },
+    Hairpin {
+        opening: bool,
+        ticks: u32,
+    },
     Text {
         text: String,
         #[serde(default)]
         above: bool,
     },
     /// On a note: a syllable of verse `verse` (from 1).
-    Lyric { syllable: String, verse: u8 },
+    Lyric {
+        syllable: String,
+        verse: u8,
+    },
     /// `treble`, `bass`, `alto`, `tenor`, `percussion`.
-    Clef { name: String },
+    Clef {
+        name: String,
+    },
     /// Fifths from C (−7 to 7), minor or not.
-    Key { fifths: i8, minor: bool },
-    Meter { beats: u8, unit: u8 },
-    Tempo { bpm: u16 },
-    Barline { kind: Barline },
+    Key {
+        fifths: i8,
+        minor: bool,
+    },
+    Meter {
+        beats: u8,
+        unit: u8,
+    },
+    Tempo {
+        bpm: u16,
+    },
+    Barline {
+        kind: Barline,
+    },
     /// The endings it is (1, 2…).
-    Volta { endings: Vec<u8> },
+    Volta {
+        endings: Vec<u8>,
+    },
     /// `segno`, `coda`, `fine`, `to coda`.
-    Marker { name: String },
-    LayoutBreak { kind: BreakKind },
+    Marker {
+        name: String,
+    },
+    LayoutBreak {
+        kind: BreakKind,
+    },
     /// `bars` bars of rest, drawn as one.
-    MultiRest { bars: u32 },
+    MultiRest {
+        bars: u32,
+    },
 }
 
 /// Where an element is kept (the vocabulary table, crate docs).
@@ -230,9 +277,26 @@ impl Element {
     pub fn kept_in(&self) -> KeptIn {
         match self {
             Element::Note { .. } => KeptIn::MidiNote,
-            Element::Rest { .. } | Element::Slash { .. } | Element::ChordSymbol { .. } | Element::Text { .. } | Element::Lyric { .. } | Element::Clef { .. } | Element::MultiRest { .. } => KeptIn::PlaceEvent,
-            Element::Tie { .. } | Element::Slur { .. } | Element::Tuplet { .. } | Element::BeamBreak | Element::Articulation { .. } | Element::Dynamic { .. } | Element::Hairpin { .. } => KeptIn::NoteEvent,
-            Element::Key { .. } | Element::Meter { .. } | Element::Barline { .. } | Element::Volta { .. } | Element::Marker { .. } | Element::LayoutBreak { .. } => KeptIn::ChartEvent,
+            Element::Rest { .. }
+            | Element::Slash { .. }
+            | Element::ChordSymbol { .. }
+            | Element::Text { .. }
+            | Element::Lyric { .. }
+            | Element::Clef { .. }
+            | Element::MultiRest { .. } => KeptIn::PlaceEvent,
+            Element::Tie { .. }
+            | Element::Slur { .. }
+            | Element::Tuplet { .. }
+            | Element::BeamBreak
+            | Element::Articulation { .. }
+            | Element::Dynamic { .. }
+            | Element::Hairpin { .. } => KeptIn::NoteEvent,
+            Element::Key { .. }
+            | Element::Meter { .. }
+            | Element::Barline { .. }
+            | Element::Volta { .. }
+            | Element::Marker { .. }
+            | Element::LayoutBreak { .. } => KeptIn::ChartEvent,
             Element::Tempo { .. } => KeptIn::TempoMap,
         }
     }
@@ -285,7 +349,13 @@ pub struct Part {
 impl Part {
     /// The chart part.
     pub fn chart() -> Part {
-        Part { id: PartId::CHART, name: "Chart".into(), range: (0, 127), transposition: 0, chart_only: true }
+        Part {
+            id: PartId::CHART,
+            name: "Chart".into(),
+            range: (0, 127),
+            transposition: 0,
+            chart_only: true,
+        }
     }
 }
 
@@ -309,7 +379,12 @@ impl Default for Score {
 impl Score {
     /// `bars` empty bars in `meter`, the chart part only.
     pub fn new(bars: u32, meter: (u8, u8)) -> Score {
-        Score { parts: alloc::vec![Part::chart()], bars, meter, elements: Vec::new() }
+        Score {
+            parts: alloc::vec![Part::chart()],
+            bars,
+            meter,
+            elements: Vec::new(),
+        }
     }
 
     pub fn part(&self, id: PartId) -> Option<&Part> {
@@ -347,7 +422,9 @@ impl Score {
     /// The elements in `part`'s voice `voice` of bar `bar` that take time,
     /// in order.
     pub fn in_voice(&self, part: PartId, bar: u32, voice: u8) -> impl Iterator<Item = &Placed> {
-        self.elements.iter().filter(move |p| p.at.part == part && p.at.bar == bar && p.at.voice == voice && p.on.is_none() && p.element.duration().is_some())
+        self.elements.iter().filter(move |p| {
+            p.at.part == part && p.at.bar == bar && p.at.voice == voice && p.on.is_none() && p.element.duration().is_some()
+        })
     }
 }
 

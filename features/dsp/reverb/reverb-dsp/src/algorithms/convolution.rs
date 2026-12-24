@@ -229,7 +229,8 @@ impl PartitionedConv {
         let zero = Complex::new(0.0, 0.0);
         let have = self.ir_partitions.len().saturating_add(self.spare_partitions.len());
         self.ir_partitions.reserve(partitions.saturating_sub(self.ir_partitions.len()));
-        self.spare_partitions.reserve(partitions.saturating_sub(self.spare_partitions.len()));
+        self.spare_partitions
+            .reserve(partitions.saturating_sub(self.spare_partitions.len()));
         for _ in have..partitions {
             self.spare_partitions.push(vec![zero; SPECTRUM_LEN]);
         }
@@ -246,7 +247,12 @@ impl PartitionedConv {
         len > 0
             && n <= self.ir_partitions.len().saturating_add(self.spare_partitions.len())
             && n <= self.ir_partitions.capacity()
-            && self.ir_partitions.len().saturating_sub(n).saturating_add(self.spare_partitions.len()) <= self.spare_partitions.capacity()
+            && self
+                .ir_partitions
+                .len()
+                .saturating_sub(n)
+                .saturating_add(self.spare_partitions.len())
+                <= self.spare_partitions.capacity()
             && n <= self.input_history.len().saturating_add(self.spare_history.len())
             && n <= self.input_history.capacity()
     }
@@ -1184,7 +1190,10 @@ impl Convolution {
     /// with the new IR. Otherwise made anew, from silence.
     fn rebuild_synth_ir(&mut self, seconds: f64) {
         let sample_rate = self.sample_rate;
-        for (slot, pair, (seed_l, seed_r)) in [(IrSlot::A, &mut self.direct_a, SYNTH_SEEDS[0]), (IrSlot::B, &mut self.direct_b, SYNTH_SEEDS[1])] {
+        for (slot, pair, (seed_l, seed_r)) in [
+            (IrSlot::A, &mut self.direct_a, SYNTH_SEEDS[0]),
+            (IrSlot::B, &mut self.direct_b, SYNTH_SEEDS[1]),
+        ] {
             let state = &mut self.slots[slot];
             if state.user_loaded {
                 continue;
@@ -1702,7 +1711,11 @@ mod tests {
         assert!(built.iter().any(|y| y.abs() > 0.1), "silent");
         for (n, want) in want.iter().enumerate() {
             assert!((want - built[n]).abs() < 1e-12, "built: {} at {n}, {want} summed", built[n]);
-            assert!((want - in_place[n]).abs() < 1e-12, "in place: {} at {n}, {want} summed", in_place[n]);
+            assert!(
+                (want - in_place[n]).abs() < 1e-12,
+                "in place: {} at {n}, {want} summed",
+                in_place[n]
+            );
             assert_eq!(built[n].to_bits(), in_place[n].to_bits(), "the two ways differ at {n}");
         }
     }
@@ -1739,7 +1752,15 @@ mod tests {
         let mut highest: f64 = 0.0;
         for seed in seeds {
             for rate in [44_100.0, 48_000.0] {
-                for (size, decay) in [(0.0, 0.0), (0.13, 0.1), (0.35, 0.2), (0.5, 0.25), (0.5, 0.5), (0.8, 0.6), (1.0, 1.0)] {
+                for (size, decay) in [
+                    (0.0, 0.0),
+                    (0.13, 0.1),
+                    (0.35, 0.2),
+                    (0.5, 0.25),
+                    (0.5, 0.5),
+                    (0.8, 0.6),
+                    (1.0, 1.0),
+                ] {
                     highest = highest.max(crest(rate, synth_seconds(size, decay), seed));
                 }
             }
@@ -1776,7 +1797,11 @@ mod tests {
         for block in 0..length {
             conv.process_block(&silence);
             let (into, from) = (f64::from(block) / f64::from(length) * FRAC_PI_2).sin_cos();
-            assert!((conv.heard_peak - (into * new + from * made)).abs() < 1e-9, "block {block}: {}", conv.heard_peak);
+            assert!(
+                (conv.heard_peak - (into * new + from * made)).abs() < 1e-9,
+                "block {block}: {}",
+                conv.heard_peak
+            );
         }
         conv.process_block(&silence);
         assert_eq!(conv.heard_peak.to_bits(), new.to_bits());

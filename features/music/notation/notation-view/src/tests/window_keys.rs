@@ -54,7 +54,13 @@ fn an_action_runs_on_the_chart_shown_and_is_refused_with_none() {
         true
     });
     assert!(!keys.type_key("x", crate::keys::Held::default()), "no chart shown: nothing typed");
-    keys.serve(&serving, &selecting, &typing, &(Rc::new(|_: i32, _: bool| {}) as Rc<dyn Fn(i32, bool)>), true);
+    keys.serve(
+        &serving,
+        &selecting,
+        &typing,
+        &(Rc::new(|_: i32, _: bool| {}) as Rc<dyn Fn(i32, bool)>),
+        true,
+    );
     assert!(keys.is_editing());
     assert!(keys.type_key("C", crate::keys::Held::default()), "a field open takes a key");
     assert_eq!(*typed.borrow(), "C");

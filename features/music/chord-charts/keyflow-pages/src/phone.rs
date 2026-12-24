@@ -12,8 +12,8 @@
 //! palette's are.
 
 use app_frame::look::{DIM, FAINT, INK, RIM};
-use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_frame::slots::SlotAction;
+use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
 use dioxus::prelude::*;
@@ -57,7 +57,12 @@ impl Keyflow {
     /// progress over it and the transport under it.
     #[must_use]
     pub fn chart_only(&self) -> bool {
-        self.phone() && (self.bare)() && (self.touch)().pane.is_none() && self.space() == SpaceId::Chart && (self.sheet)().is_none() && self.pages_turn()
+        self.phone()
+            && (self.bare)()
+            && (self.touch)().pane.is_none()
+            && self.space() == SpaceId::Chart
+            && (self.sheet)().is_none()
+            && self.pages_turn()
     }
 
     /// Whether a phone's chart is one to read page by page: it has bars, and
@@ -80,7 +85,11 @@ impl Keyflow {
     /// sheet over it, and no notes going in.
     #[must_use]
     pub fn taps_toggle(&self) -> bool {
-        self.phone() && (self.sheet)().is_none() && (self.touch)().pane.is_none() && self.pages_turn() && !self.page.read().input.mode.is_input()
+        self.phone()
+            && (self.sheet)().is_none()
+            && (self.touch)().pane.is_none()
+            && self.pages_turn()
+            && !self.page.read().input.mode.is_input()
     }
 
     /// The width the engraved chart has, px: the window's less the sidebars
@@ -141,7 +150,6 @@ impl Keyflow {
     }
 }
 
-
 /// The rows over and under the chart alone, px, less the screen's own insets:
 /// the first as tall as the shell's top bar, so the chart stays put as they
 /// change places.
@@ -153,7 +161,11 @@ const TRANSPORT_ROW: f64 = 52.0;
 #[component]
 fn SongProgress() -> Element {
     let keyflow: Keyflow = use_context();
-    let song = use_memo(move || crate::playback::song_of(&keyflow.chart.read()).map(std::borrow::Cow::into_owned).unwrap_or_default());
+    let song = use_memo(move || {
+        crate::playback::song_of(&keyflow.chart.read())
+            .map(std::borrow::Cow::into_owned)
+            .unwrap_or_default()
+    });
     let at = use_memo(move || keyflow.at() as f32);
     let wide = (*keyflow.viewport.peek()).map(|(width, _)| width - 16.0);
     rsx! {
@@ -184,7 +196,11 @@ fn Transport() -> Element {
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
     let mut practising = keyflow.practising;
     let practice = keyflow.practice();
-    let slower = if practice.speed == 1.0 { String::new() } else { format!(" · {:.0}%", practice.speed * 100.0) };
+    let slower = if practice.speed == 1.0 {
+        String::new()
+    } else {
+        format!(" · {:.0}%", practice.speed * 100.0)
+    };
     rsx! {
         div {
             "data-phone": "transport-row",
@@ -234,7 +250,11 @@ fn Lead() -> Element {
     let keyflow: Keyflow = use_context();
     let space = keyflow.space();
     let title = navigation::title(space, &keyflow.last_page.read().title);
-    let title = if space == SpaceId::Chart { (keyflow.shown_for)().titled(&title) } else { title };
+    let title = if space == SpaceId::Chart {
+        (keyflow.shown_for)().titled(&title)
+    } else {
+        title
+    };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
             if let Some(back) = navigation::back(space) {
@@ -332,7 +352,11 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
         Some((_, dy)) => arrangement::sheet_dragged(detent(), dy, area),
         None => arrangement::sheet_height(detent(), area),
     };
-    let transition = if drag().is_some() { "none" } else { "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)" };
+    let transition = if drag().is_some() {
+        "none"
+    } else {
+        "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)"
+    };
     // The input modes beside the title need a thumb's height.
     let title_room = if sheet == Sheet::Palette { TOUCH } else { 0.0 };
     let mut let_go = move |event: &PointerEvent| {

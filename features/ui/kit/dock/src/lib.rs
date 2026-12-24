@@ -44,9 +44,7 @@ pub use history::LayoutHistory;
 pub use id::*;
 pub use layout::{DockLayout, DockZoneMode, FlatNode, LayoutRegion};
 pub use panel::PanelId;
-pub use persistence::{
-    load_presets_from_file, save_presets_to_file, workspace_from_json, workspace_to_json,
-};
+pub use persistence::{load_presets_from_file, save_presets_to_file, workspace_from_json, workspace_to_json};
 pub use preset::{DockPreset, PresetCollection};
 pub use registry::{DockPosition, PanelConstraints, PanelDescriptor, PanelRegistry};
 pub use tab_group::TabGroup;

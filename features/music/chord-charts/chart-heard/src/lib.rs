@@ -41,7 +41,12 @@ fn notes_of(state: &ProjectState, item: &Item, content: &MidiItem) -> Vec<chart_
         .filter(|n| !n.muted && n.channel != DRUM_CHANNEL)
         .map(|n| (start + n.start as f64 / ticks, (start + n.end() as f64 / ticks).min(end), n))
         .filter(|(from, to, _)| from < to)
-        .map(|(from, to, n)| chart_reader::Heard { start: from, end: to, pitch: n.pitch, velocity: n.velocity })
+        .map(|(from, to, n)| chart_reader::Heard {
+            start: from,
+            end: to,
+            pitch: n.pitch,
+            velocity: n.velocity,
+        })
         .collect()
 }
 

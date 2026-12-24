@@ -263,7 +263,11 @@ pub(crate) struct Playing {
 }
 
 impl Playing {
-    pub(crate) fn new(effects: std::sync::Arc<dyn PerFrameEffects>, clips: std::sync::Arc<[std::sync::Arc<PerFrameClip>]>, music: Option<&Music>) -> Playing {
+    pub(crate) fn new(
+        effects: std::sync::Arc<dyn PerFrameEffects>,
+        clips: std::sync::Arc<[std::sync::Arc<PerFrameClip>]>,
+        music: Option<&Music>,
+    ) -> Playing {
         let player = effects.player(&clips);
         Playing {
             effects,

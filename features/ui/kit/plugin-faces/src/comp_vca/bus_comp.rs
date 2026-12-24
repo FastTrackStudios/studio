@@ -59,29 +59,14 @@ fn knob(b: &mut Builder<'_>, panel: NodeId, p: Place, header: &str, cx: f64) -> 
 
 /// A rotary switch through printed detents.
 fn switch(b: &mut Builder<'_>, panel: NodeId, addr: &str, header: &str, labels: &[&str], cx: f64) {
-    knob(
-        b,
-        panel,
-        Place::new(header).options(labels).bind(bind(addr)),
-        header,
-        cx,
-    );
+    knob(b, panel, Place::new(header).options(labels).bind(bind(addr)), header, cx);
 }
 
 /// A square backlit key in its raised grey bezel, with a header above it.
 fn key(b: &mut Builder<'_>, panel: NodeId, addr: &str, header: &[&str], legend: &str, cx: f64) {
     let n = header.len() as f64;
     for (i, l) in header.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
-        ui::silk(
-            b,
-            panel,
-            l,
-            cx,
-            LABEL - 4.0 * (n - 1.0) + i as f64 * 10.0,
-            9.0,
-            INK,
-            800.0,
-        );
+        ui::silk(b, panel, l, cx, LABEL - 4.0 * (n - 1.0) + i as f64 * 10.0, 9.0, INK, 800.0);
     }
     let s = 38.0;
     let bz = draw::rect(
@@ -90,10 +75,7 @@ fn key(b: &mut Builder<'_>, panel: NodeId, addr: &str, header: &[&str], legend: 
         ROW - s * 0.66,
         s * 1.32,
         s * 1.32,
-        draw::linear(
-            180.0,
-            &[(0.0, "#e6e8ea"), (0.5, "#c3c6ca"), (1.0, "#9ea2a7")],
-        ),
+        draw::linear(180.0, &[(0.0, "#e6e8ea"), (0.5, "#c3c6ca"), (1.0, "#9ea2a7")]),
     );
     b.add(
         panel,
@@ -105,11 +87,7 @@ fn key(b: &mut Builder<'_>, panel: NodeId, addr: &str, header: &[&str], legend: 
             ],
         ),
     );
-    let p = Place::new(legend)
-        .size(s)
-        .variant("white")
-        .legend(legend)
-        .bind(bind(addr));
+    let p = Place::new(legend).size(s).variant("white").legend(legend).bind(bind(addr));
     ui::put(b, panel, "button.square", &p, cx, ROW);
 }
 
@@ -125,10 +103,7 @@ pub fn face() -> Face {
         let panel = ui::panel(b, root, "panel.painted", "api", W, H, "ears");
         // The unit's paint: a pale, faintly cool silver-grey.
         if let Some(n) = b.scene.node_mut(panel) {
-            n.fills = vec![draw::linear(
-                178.0,
-                &[(0.0, "#dde1e5"), (0.5, "#cdd1d6"), (1.0, "#b4b9bf")],
-            )];
+            n.fills = vec![draw::linear(178.0, &[(0.0, "#dde1e5"), (0.5, "#cdd1d6"), (1.0, "#b4b9bf")])];
         }
 
         // ── The maker's corner: the name stacked in three lines, as the
@@ -140,17 +115,7 @@ pub fn face() -> Face {
             tracking: -0.01,
         };
         for (i, l) in ["Stereo", "Bus", "Comp"].iter().enumerate() {
-            logo::mark(
-                b,
-                panel,
-                l,
-                52.0,
-                50.0 + i as f64 * 16.0,
-                80.0,
-                stack,
-                INK,
-                TextAlign::Left,
-            );
+            logo::mark(b, panel, l, 52.0, 50.0 + i as f64 * 16.0, 80.0, stack, INK, TextAlign::Left);
         }
 
         // ── Gain reduction: a tall black housing ───────────────────────
@@ -159,14 +124,7 @@ pub fn face() -> Face {
             .legend("Compression")
             .options(&["glass"])
             .bind(Binding::stream("buscomp/gr"));
-        ui::put(
-            b,
-            panel,
-            "meter.gr_compression",
-            &meter,
-            fx(0.1435),
-            H / 2.0,
-        );
+        ui::put(b, panel, "meter.gr_compression", &meter, fx(0.1435), H / 2.0);
 
         // ── The five controls ─────────────────────────────────────────
         knob(
@@ -178,23 +136,9 @@ pub fn face() -> Face {
             "Threshold",
             fx(0.249),
         );
-        switch(
-            b,
-            panel,
-            "buscomp/attack",
-            "Attack - mS",
-            ATTACKS,
-            fx(0.329),
-        );
+        switch(b, panel, "buscomp/attack", "Attack - mS", ATTACKS, fx(0.329));
         switch(b, panel, "buscomp/ratio", "Ratio", RATIOS, fx(0.409));
-        switch(
-            b,
-            panel,
-            "buscomp/release",
-            "Release - S",
-            RELEASES,
-            fx(0.490),
-        );
+        switch(b, panel, "buscomp/release", "Release - S", RELEASES, fx(0.490));
         knob(
             b,
             panel,
@@ -208,26 +152,10 @@ pub fn face() -> Face {
         // ── The keys and the auto fade ─────────────────────────────────
         key(b, panel, "buscomp/in", &["Compressor"], "In", fx(0.652));
         divider(b, panel, fx(0.692));
-        key(
-            b,
-            panel,
-            "buscomp/ext_sc",
-            &["External", "Side - Chain"],
-            "In",
-            fx(0.733),
-        );
+        key(b, panel, "buscomp/ext_sc", &["External", "Side - Chain"], "In", fx(0.733));
         divider(b, panel, fx(0.772));
-        key(
-            b,
-            panel,
-            "buscomp/autofade",
-            &["Auto Fade"],
-            "In",
-            fx(0.813),
-        );
-        let rate = Place::new("Rate")
-            .scale(RATES)
-            .bind(bind("buscomp/fade_rate"));
+        key(b, panel, "buscomp/autofade", &["Auto Fade"], "In", fx(0.813));
+        let rate = Place::new("Rate").scale(RATES).bind(bind("buscomp/fade_rate"));
         knob(b, panel, rate, "Rate - S", fx(0.894));
         // The line tying AUTO FADE to its RATE, under both.
         let (l, r, y) = (fx(0.813), fx(0.894), ROW + 36.0);
@@ -245,23 +173,10 @@ pub fn face() -> Face {
             italic: true,
             tracking: -0.02,
         };
-        logo::mark(
-            b,
-            panel,
-            "Bus",
-            bx - 36.0,
-            56.0,
-            72.0,
-            big,
-            INK,
-            TextAlign::Center,
-        );
+        logo::mark(b, panel, "Bus", bx - 36.0, 56.0, 72.0, big, INK, TextAlign::Center);
         ui::rule(b, panel, bx - 34.0, 70.0, 68.0, 1.2, INK);
         ui::silk(b, panel, "Stereo", bx, 76.0, 6.0, INK, 600.0);
-        b.add(
-            panel,
-            draw::rect("badge tag", bx - 34.0, 81.0, 68.0, 9.0, draw::solid(INK)),
-        );
+        b.add(panel, draw::rect("badge tag", bx - 34.0, 81.0, 68.0, 9.0, draw::solid(INK)));
         ui::silk(b, panel, "Compressor", bx, 86.0, 5.8, "#dde1e5", 700.0);
     });
 
@@ -274,22 +189,12 @@ pub fn face() -> Face {
             &["0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"],
             3,
         ),
-        ui::choice(
-            "buscomp/release",
-            "Release",
-            &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"],
-            4,
-        ),
+        ui::choice("buscomp/release", "Release", &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"], 4),
         ui::db("buscomp/makeup", "Make-up", 0.0, 18.0, 4.0).featured(),
         ui::toggle("buscomp/in", "Compressor In", true).featured(),
         ui::toggle("buscomp/ext_sc", "External Side-Chain", false),
         ui::toggle("buscomp/autofade", "Auto Fade", false),
-        ui::param(
-            "buscomp/fade_rate",
-            "Fade Rate",
-            ui::printed(RATE_VALUES, Unit::Seconds),
-            10.0,
-        ),
+        ui::param("buscomp/fade_rate", "Fade Rate", ui::printed(RATE_VALUES, Unit::Seconds), 10.0),
     ];
     let streams = vec![ui::gr_stream("buscomp/gr", "Gain Reduction")];
     Face {

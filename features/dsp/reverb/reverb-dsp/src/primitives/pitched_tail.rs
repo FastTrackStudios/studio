@@ -54,7 +54,11 @@ pub fn t60s<P: Fn(f64) -> f64>(tank: impl Fn(f64) -> Tank, voices: &[Voice<P>]) 
             for (k, p) in power.iter_mut().enumerate() {
                 *p = (voice.power)(bin_hz(k));
             }
-            (voice.speed.max(1e-3).log2() / octaves_a_bin, power, num::f64_to_index((voice.delay / dt).max(0.0)))
+            (
+                voice.speed.max(1e-3).log2() / octaves_a_bin,
+                power,
+                num::f64_to_index((voice.delay / dt).max(0.0)),
+            )
         })
         .collect();
     // An impulse: the same energy in every Hz.
@@ -109,7 +113,9 @@ fn fall(energy: &mut [f64], dt: f64) -> f64 {
             .windows(2)
             .enumerate()
             .find_map(|(k, w)| match w {
-                [a, b] if *b <= goal && *b > 0.0 => Some(num::count_to_f64(k) + ((a / goal).ln() / (a / b).ln().max(1e-12)).clamp(0.0, 1.0)),
+                [a, b] if *b <= goal && *b > 0.0 => {
+                    Some(num::count_to_f64(k) + ((a / goal).ln() / (a / b).ln().max(1e-12)).clamp(0.0, 1.0))
+                }
                 _ => None,
             })
             .unwrap_or(num::count_to_f64(energy.len()))

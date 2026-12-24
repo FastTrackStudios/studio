@@ -4,20 +4,44 @@
 
 use std::path::{Path, PathBuf};
 
-use chart::{ChartPage, SlotKind};
 use crate::engraving::{Room, engrave};
-use tool::Point;
+use chart::{ChartPage, SlotKind};
 use tempo_map::{TempoMap, TimeSignature};
+use tool::Point;
 
 fn fixtures() -> Vec<(String, String)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(&folder).expect("the fixture charts").flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "kf")).collect();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .expect("the fixture charts")
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "kf"))
+        .collect();
     found.sort();
-    found.into_iter().map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap())).collect()
+    found
+        .into_iter()
+        .map(|p| {
+            (
+                p.file_stem().unwrap().to_string_lossy().into_owned(),
+                std::fs::read_to_string(&p).unwrap(),
+            )
+        })
+        .collect()
 }
 
 fn page(text: &str) -> ChartPage {
-    chart_editing::page_of(text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page")
+    chart_editing::page_of(
+        text,
+        &TempoMap::constant(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page")
 }
 
 #[test]
@@ -45,12 +69,18 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
             // A bar whose chord line doesn't fill it is the page's own bug
             // (keyflow's ChordBar in 6/8 with a push, a pull or triplets:
             // #956), so it can't judge where a symbol belongs.
-            if page.bar(bar).is_some_and(|b| b.slots.iter().map(|s| s.length).sum::<u32>() != b.beats() * b.beat_ticks()) {
+            if page
+                .bar(bar)
+                .is_some_and(|b| b.slots.iter().map(|s| s.length).sum::<u32>() != b.beats() * b.beat_ticks())
+            {
                 unjudged.push(bar);
                 continue;
             }
             let written = page.bar(bar).is_some_and(|b| {
-                b.slots.iter().any(|slot| matches!(slot.kind, SlotKind::Chord { .. }) && ((f64::from(slot.at) / f64::from(b.beat_ticks()) + 1.0) - beat).abs() < 0.26)
+                b.slots.iter().any(|slot| {
+                    matches!(slot.kind, SlotKind::Chord { .. })
+                        && ((f64::from(slot.at) / f64::from(b.beat_ticks()) + 1.0) - beat).abs() < 0.26
+                })
             });
             if !written {
                 wrong.push(format!("{} ({}) at bar {bar} beat {beat}", chord.id, chord.text("written")));
@@ -73,18 +103,32 @@ fn a_press_at_an_anchor_finds_it_and_ids_are_unique() {
         ids.dedup();
         assert_eq!(ids.len(), before, "{name}: ids are unique");
         for anchor in &geometry.anchors {
-            let middle = Point { x: anchor.rect.x + anchor.rect.w / 2.0, y: anchor.rect.y + anchor.rect.h / 2.0 };
-            assert!(geometry.at(middle).iter().any(|a| a.id == anchor.id), "{name}: {} is under its own middle", anchor.id);
+            let middle = Point {
+                x: anchor.rect.x + anchor.rect.w / 2.0,
+                y: anchor.rect.y + anchor.rect.h / 2.0,
+            };
+            assert!(
+                geometry.at(middle).iter().any(|a| a.id == anchor.id),
+                "{name}: {} is under its own middle",
+                anchor.id
+            );
         }
     }
 }
 
 #[test]
 fn ids_survive_an_edit_elsewhere() {
-    let (_, text) = fixtures().into_iter().find(|(name, _)| name == "steady-ground").expect("the number chart");
+    let (_, text) = fixtures()
+        .into_iter()
+        .find(|(name, _)| name == "steady-ground")
+        .expect("the number chart");
     let before = engrave(&text, 1, Room::FULL).unwrap().geometry;
     // A chord changed in the last chorus: the verse's bars and chords keep their ids and boxes.
-    let edited = text.replacen("4 5 1_4. 1_4. 5'\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", "4 5 1_4. 1_4. 6m\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", 1);
+    let edited = text.replacen(
+        "4 5 1_4. 1_4. 5'\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _",
+        "4 5 1_4. 1_4. 6m\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _",
+        1,
+    );
     assert_ne!(edited, text, "the edit applies");
     let after = engrave(&edited, 2, Room::FULL).unwrap().geometry;
     for id in ["bar:1", "bar:5", "chord:5.0", "bar:16"] {
@@ -97,8 +141,6 @@ fn a_text_that_does_not_read_is_an_error_not_a_page() {
     assert!(engrave("Broken\n120bpm 4/4\n\nVS 1\nG\nC\n", 1, Room::FULL).is_err());
 }
 
-
-
 #[test]
 fn a_page_fitted_to_a_width_scales_its_geometry_with_it() {
     let (_, text) = fixtures().into_iter().next().unwrap();
@@ -107,25 +149,50 @@ fn a_page_fitted_to_a_width_scales_its_geometry_with_it() {
     assert!(zoom < 1.0, "{zoom}");
     assert_eq!(Room::for_width(700.0), Room::Page { zoom });
     let fitted = engrave(&text, 1, Room::Page { zoom }).unwrap();
-    assert!(fitted.pages[0].width <= 700.0 - 2.0 * crate::engraving::FIT_MARGIN + 0.5, "{}", fitted.pages[0].width);
+    assert!(
+        fitted.pages[0].width <= 700.0 - 2.0 * crate::engraving::FIT_MARGIN + 0.5,
+        "{}",
+        fitted.pages[0].width
+    );
     for id in ["bar:1", "bar:5"] {
         let (a, b) = (full.geometry.get(id).unwrap().rect, fitted.geometry.get(id).unwrap().rect);
-        assert!((b.x - a.x * zoom).abs() < 0.01 && (b.w - a.w * zoom).abs() < 0.01, "{id} scales: {a:?} {b:?}");
+        assert!(
+            (b.x - a.x * zoom).abs() < 0.01 && (b.w - a.w * zoom).abs() < 0.01,
+            "{id} scales: {a:?} {b:?}"
+        );
     }
-    assert_eq!(crate::engraving::fit_width(5000.0, crate::engraving::A4_WIDTH), 1.0, "never above 100%");
+    assert_eq!(
+        crate::engraving::fit_width(5000.0, crate::engraving::A4_WIDTH),
+        1.0,
+        "never above 100%"
+    );
 }
 
 #[test]
 fn a_phone_s_width_lays_the_chart_out_again_as_one_column_that_fits() {
     let room = Room::for_width(390.0);
-    let Room::Reflow { width } = room else { panic!("a phone reflows: {room:?}") };
+    let Room::Reflow { width } = room else {
+        panic!("a phone reflows: {room:?}")
+    };
     let column = width * crate::engraving::SCALE;
     for (name, text) in fixtures() {
         let engraved = engrave(&text, 1, room).unwrap_or_else(|why| panic!("{name}: {why}"));
         assert_eq!(engraved.pages.len(), 1, "{name}: one column, no page breaks");
-        assert!((engraved.pages[0].width - column).abs() < 0.5, "{name}: the column is the room's width");
-        assert_eq!(engraved.geometry.of_kind("bar").count(), page(&text).bars().count(), "{name}: every bar still there");
-        let off: Vec<&str> = engraved.geometry.of_kind("bar").filter(|bar| bar.rect.x + bar.rect.w > column + 0.5).map(|bar| bar.id.as_str()).collect();
+        assert!(
+            (engraved.pages[0].width - column).abs() < 0.5,
+            "{name}: the column is the room's width"
+        );
+        assert_eq!(
+            engraved.geometry.of_kind("bar").count(),
+            page(&text).bars().count(),
+            "{name}: every bar still there"
+        );
+        let off: Vec<&str> = engraved
+            .geometry
+            .of_kind("bar")
+            .filter(|bar| bar.rect.x + bar.rect.w > column + 0.5)
+            .map(|bar| bar.id.as_str())
+            .collect();
         assert!(off.is_empty(), "{name}: bars off the column: {off:?}");
     }
 }
@@ -134,7 +201,9 @@ fn a_phone_s_width_lays_the_chart_out_again_as_one_column_that_fits() {
 fn a_phone_s_column_is_as_wide_as_the_screen_and_a_page_keeps_its_margin() {
     use crate::engraving::{COLUMN_MARGIN, SCALE, VIEW_MARGIN};
     let (room, margin) = Room::for_view(390.0);
-    let Room::Reflow { width } = room else { panic!("a phone reflows: {room:?}") };
+    let Room::Reflow { width } = room else {
+        panic!("a phone reflows: {room:?}")
+    };
     assert_eq!(margin, COLUMN_MARGIN);
     assert!((width * SCALE + 2.0 * margin - 390.0).abs() < 0.01, "{width}");
     let (room, margin) = Room::for_view(1000.0);
@@ -162,22 +231,40 @@ fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
     use crate::engraving::{COLUMN_GAP, NEXT_PAGE_SHOWS};
     let (width, height) = (390.0, 690.0);
     // Upright, and on its side.
-    for ((name, text), (width, height)) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), (width, height)), (fixture, (844.0, 293.0))]) {
+    for ((name, text), (width, height)) in fixtures()
+        .into_iter()
+        .flat_map(|fixture| [(fixture.clone(), (width, height)), (fixture, (844.0, 293.0))])
+    {
         let engraved = engrave(&text, 1, Room::paged(width, height)).unwrap();
         for page in &engraved.pages {
-            assert!(page.width <= width && page.height + COLUMN_GAP + NEXT_PAGE_SHOWS <= height, "{name}: {} by {}", page.width, page.height);
+            assert!(
+                page.width <= width && page.height + COLUMN_GAP + NEXT_PAGE_SHOWS <= height,
+                "{name}: {} by {}",
+                page.width,
+                page.height
+            );
         }
-        assert_eq!(engraved.geometry.of_kind("bar").count(), page(&text).bars().count(), "{name}: every bar still there");
+        assert_eq!(
+            engraved.geometry.of_kind("bar").count(),
+            page(&text).bars().count(),
+            "{name}: every bar still there"
+        );
         for bar in engraved.geometry.of_kind("bar") {
             assert!(
-                engraved.pages.iter().any(|page| bar.rect.y >= page.top && bar.rect.y + bar.rect.h <= page.top + page.height),
+                engraved
+                    .pages
+                    .iter()
+                    .any(|page| bar.rect.y >= page.top && bar.rect.y + bar.rect.h <= page.top + page.height),
                 "{name}: {} is on one page: {:?}",
                 bar.id,
                 bar.rect
             );
         }
         for page in &engraved.pages {
-            let holds = engraved.geometry.of_kind("bar").any(|bar| bar.rect.y >= page.top && bar.rect.y < page.top + page.height);
+            let holds = engraved
+                .geometry
+                .of_kind("bar")
+                .any(|bar| bar.rect.y >= page.top && bar.rect.y < page.top + page.height);
             assert!(holds, "{name} at {width} by {height}: no page without music, the title's too");
         }
     }
@@ -209,15 +296,27 @@ fn a_turn_the_browser_never_set_out_on_is_finished_and_any_other_is_left() {
 
 #[test]
 fn every_section_label_names_its_section_and_its_first_bar() {
-    for ((name, text), room) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), Room::FULL), (fixture, Room::for_view(390.0).0)]) {
+    for ((name, text), room) in fixtures()
+        .into_iter()
+        .flat_map(|fixture| [(fixture.clone(), Room::FULL), (fixture, Room::for_view(390.0).0)])
+    {
         let geometry = engrave(&text, 1, room).unwrap().geometry;
         let page = page(&text);
         let labels: Vec<_> = geometry.of_kind("section").collect();
         assert!(!labels.is_empty(), "{name} has section labels");
         for label in labels {
             let n = label.num("section") as usize;
-            let section = page.sections.get(n.wrapping_sub(1)).unwrap_or_else(|| panic!("{name}: {} names section {n}", label.id));
-            assert_eq!(label.num("bar") as u32, section.bars[0].number, "{name}: {} is left of {}'s first bar", label.id, section.name);
+            let section = page
+                .sections
+                .get(n.wrapping_sub(1))
+                .unwrap_or_else(|| panic!("{name}: {} names section {n}", label.id));
+            assert_eq!(
+                label.num("bar") as u32,
+                section.bars[0].number,
+                "{name}: {} is left of {}'s first bar",
+                label.id,
+                section.name
+            );
         }
         for bar in page.bars() {
             let anchored = geometry.get(&format!("bar:{}", bar.number)).map(|a| a.num("section") as u32);
@@ -226,7 +325,6 @@ fn every_section_label_names_its_section_and_its_first_bar() {
     }
 }
 
-
 #[test]
 fn every_measure_number_names_the_bar_it_numbers() {
     for (name, text) in fixtures() {
@@ -234,8 +332,15 @@ fn every_measure_number_names_the_bar_it_numbers() {
         let numbers: Vec<_> = geometry.of_kind("measure-number").collect();
         assert!(!numbers.is_empty(), "{name} has measure numbers");
         for number in numbers {
-            let bar = geometry.get(&format!("bar:{}", number.num("bar") as u32)).unwrap_or_else(|| panic!("{name}: {} names no bar", number.id));
-            assert!(bar.rect.x > number.rect.x && (bar.rect.y - number.rect.y).abs() < 60.0, "{name}: {} is beside bar {}", number.id, bar.num("number"));
+            let bar = geometry
+                .get(&format!("bar:{}", number.num("bar") as u32))
+                .unwrap_or_else(|| panic!("{name}: {} names no bar", number.id));
+            assert!(
+                bar.rect.x > number.rect.x && (bar.rect.y - number.rect.y).abs() < 60.0,
+                "{name}: {} is beside bar {}",
+                number.id,
+                bar.num("number")
+            );
         }
     }
 }
@@ -245,17 +350,27 @@ fn every_measure_number_names_the_bar_it_numbers() {
 #[test]
 fn a_stands_page_and_the_next_pages_first_line_fill_the_height() {
     use crate::engraving::{PAGE_GAP, standing_zoom};
-    let (_, text) = fixtures().into_iter().map(|(_, text)| (engrave(&text, 1, Room::FULL).map(|e| e.pages.len()).unwrap_or(0), text)).find(|(pages, _)| *pages >= 2).expect("a fixture of two pages");
+    let (_, text) = fixtures()
+        .into_iter()
+        .map(|(_, text)| (engrave(&text, 1, Room::FULL).map(|e| e.pages.len()).unwrap_or(0), text))
+        .find(|(pages, _)| *pages >= 2)
+        .expect("a fixture of two pages");
     let full = engrave(&text, 1, Room::FULL).expect("engraved");
     let (width, height, margin) = (1440.0, 1690.0, 16.0);
     let zoom = standing_zoom(&full, width, height, margin);
     assert!(zoom > 1.0, "a tall pane: above 100% ({zoom})");
     let page = &full.pages[0];
     assert!(page.height * zoom < height - 2.0 * margin, "the whole first page shows");
-    assert!(page.height * zoom + PAGE_GAP > height * 0.8, "and fills most of it, the rest for the next page's first line");
+    assert!(
+        page.height * zoom + PAGE_GAP > height * 0.8,
+        "and fills most of it, the rest for the next page's first line"
+    );
     assert!(page.width * zoom <= width - 2.0 * margin, "never wider than the pane");
     let narrow = standing_zoom(&full, 600.0, height, margin);
-    assert!((full.pages[0].width * narrow - (600.0 - 2.0 * margin)).abs() < 1.0, "a narrow pane: fitted to its width");
+    assert!(
+        (full.pages[0].width * narrow - (600.0 - 2.0 * margin)).abs() < 1.0,
+        "a narrow pane: fitted to its width"
+    );
 }
 
 #[test]
@@ -293,11 +408,21 @@ fn a_snippet_is_one_sheet_its_musics_size_with_its_bars_on_it() {
     assert_eq!(bars.len(), 4);
     for bar in bars {
         let (top, bottom) = (bar.rect.y, bar.rect.y + bar.rect.h);
-        assert!(top >= sheet.top && bottom <= sheet.top + sheet.height, "bar {} at {top}..{bottom}, the sheet {}..{}", bar.num("number"), sheet.top, sheet.top + sheet.height);
+        assert!(
+            top >= sheet.top && bottom <= sheet.top + sheet.height,
+            "bar {} at {top}..{bottom}, the sheet {}..{}",
+            bar.num("number"),
+            sheet.top,
+            sheet.top + sheet.height
+        );
         // Its staff, not its chord symbols: the staff's lines are drawn
         // across its box (the music sits in the sheet's lower part, under
         // the symbols).
-        assert!(top > sheet.top + 20.0, "bar {} sits under its chord symbols: {top}", bar.num("number"));
+        assert!(
+            top > sheet.top + 20.0,
+            "bar {} sits under its chord symbols: {top}",
+            bar.num("number")
+        );
     }
 }
 
@@ -323,9 +448,14 @@ fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
                 // A dynamic or a text at a line's start is drawn before its
                 // first bar (left of the clef): the bar it comes before.
                 let before = ["dynamic", "text"].contains(&element.kind.as_ref()) && middle.0 < rect.x && middle.0 >= rect.x - 50.0;
-                let inside = (before || middle.0 >= rect.x - 2.0) && middle.0 <= rect.x + rect.w + 2.0 && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
+                let inside = (before || middle.0 >= rect.x - 2.0)
+                    && middle.0 <= rect.x + rect.w + 2.0
+                    && (middle.1 - (rect.y + rect.h / 2.0)).abs() < 80.0;
                 if !inside {
-                    strays.push(format!("{name}: bar {number} takes {id} ({}) drawn at {middle:?}, outside {rect:?}", element.kind));
+                    strays.push(format!(
+                        "{name}: bar {number} takes {id} ({}) drawn at {middle:?}, outside {rect:?}",
+                        element.kind
+                    ));
                 }
             }
             let chords = geometry.of_kind("chord").filter(|c| c.num("bar") as u32 == number).count();
@@ -368,14 +498,23 @@ fn two_charts_engrave_the_same() {
     let (pages_b, named_b) = read(b);
     let only_a: Vec<&String> = named_a.iter().filter(|n| !named_b.contains(n)).collect();
     let only_b: Vec<&String> = named_b.iter().filter(|n| !named_a.contains(n)).collect();
-    eprintln!("pages {pages_a} / {pages_b}; elements {} / {}; differ {} / {}", named_a.len(), named_b.len(), only_a.len(), only_b.len());
+    eprintln!(
+        "pages {pages_a} / {pages_b}; elements {} / {}; differ {} / {}",
+        named_a.len(),
+        named_b.len(),
+        only_a.len(),
+        only_b.len()
+    );
     for n in only_a.iter().take(40) {
         eprintln!("  only in {a}: {n}");
     }
     for n in only_b.iter().take(40) {
         eprintln!("  only in {b}: {n}");
     }
-    assert!(pages_a == pages_b && only_a.is_empty() && only_b.is_empty(), "the two charts engrave differently");
+    assert!(
+        pages_a == pages_b && only_a.is_empty() && only_b.is_empty(),
+        "the two charts engrave differently"
+    );
 }
 
 /// A chart's pages as Keyflow engraves them, written as SVG
@@ -402,10 +541,20 @@ fn a_selection_of_every_note_of_a_beam_draws_the_beam() {
     let colour = peniko::Color::from_rgb8(0, 120, 215);
     let taken = elements_of(&engraved.geometry, Selected::Bar(1));
     let ids: Vec<&str> = taken.iter().map(String::as_str).collect();
-    let together = crate::engraving::highlight(&engraved, &ids, colour).expect("the bar drawn").commands.len();
+    let together = crate::engraving::highlight(&engraved, &ids, colour)
+        .expect("the bar drawn")
+        .commands
+        .len();
     // One at a time, no beam is all chosen: the bar's beam is what's more.
-    let alone: usize = ids.iter().filter_map(|id| crate::engraving::highlight(&engraved, &[id], colour)).map(|scene| scene.commands.len()).sum();
-    assert!(together > alone, "the bar's elements together draw {together} paints, one by one {alone}: no beam");
+    let alone: usize = ids
+        .iter()
+        .filter_map(|id| crate::engraving::highlight(&engraved, &[id], colour))
+        .map(|scene| scene.commands.len())
+        .sum();
+    assert!(
+        together > alone,
+        "the bar's elements together draw {together} paints, one by one {alone}: no beam"
+    );
 }
 
 #[test]
@@ -415,15 +564,38 @@ fn every_notehead_and_rest_is_its_own_anchor_where_its_music_is() {
     let of = |kind: &str| -> Vec<String> { engraved.geometry.of_kind(kind).map(|a| a.id.to_string()).collect() };
     let notes = of("note");
     let first: Vec<&str> = notes.iter().map(String::as_str).filter(|id| id.starts_with("note:1.")).collect();
-    assert_eq!(first, ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2", "note:1.0.960.0", "note:1.0.1200.0", "note:1.0.1440.0", "note:1.0.1440.1"], "all: {notes:?}");
-    assert!(notes.contains(&"note:2.0.0.0".to_owned()) && notes.contains(&"note:2.1.0.0".to_owned()), "a high note is its own staff's: {notes:?}");
+    assert_eq!(
+        first,
+        [
+            "note:1.0.0.0",
+            "note:1.0.0.1",
+            "note:1.0.0.2",
+            "note:1.0.960.0",
+            "note:1.0.1200.0",
+            "note:1.0.1440.0",
+            "note:1.0.1440.1"
+        ],
+        "all: {notes:?}"
+    );
+    assert!(
+        notes.contains(&"note:2.0.0.0".to_owned()) && notes.contains(&"note:2.1.0.0".to_owned()),
+        "a high note is its own staff's: {notes:?}"
+    );
     assert_eq!(of("rest").len(), 3, "{:?}", of("rest"));
     // A chord's heads are one above another, each a space high.
     let at = |id: &str| engraved.geometry.get(id).expect(id).rect;
     let (low, mid) = (at("note:1.0.0.0"), at("note:1.0.0.1"));
-    assert!((low.y - mid.y - low.h).abs() < 0.1 && low.x == mid.x && low.h > 2.0, "{low:?} {mid:?}");
+    assert!(
+        (low.y - mid.y - low.h).abs() < 0.1 && low.x == mid.x && low.h > 2.0,
+        "{low:?} {mid:?}"
+    );
     // Chosen whole, a chord is drawn with its stem; one head, without.
-    let paints = |ids: &[&str]| crate::engraving::highlight(&engraved, ids, peniko::Color::from_rgb8(0, 120, 215)).expect("drawn").commands.len();
+    let paints = |ids: &[&str]| {
+        crate::engraving::highlight(&engraved, ids, peniko::Color::from_rgb8(0, 120, 215))
+            .expect("drawn")
+            .commands
+            .len()
+    };
     let heads = ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2"];
     assert!(paints(&heads) > heads.iter().map(|id| paints(&[id])).sum::<usize>());
 }
@@ -432,7 +604,13 @@ fn every_notehead_and_rest_is_its_own_anchor_where_its_music_is() {
 fn a_bars_selection_takes_its_accents() {
     use crate::gesture::{Selected, elements_of};
     let engraved = engrave("Song\n\nVS 2\n>Dm_2 ~ Dm_8 >C/D_4 >Dm_8 ~\nDm\n", 1, Room::FULL).expect("it engraves");
-    let marks: Vec<String> = engraved.geometry.anchors.iter().filter(|a| a.kind.as_ref() == "mark").map(|a| format!("{} bar {} at {:?}", a.id, a.num("bar"), a.rect)).collect();
+    let marks: Vec<String> = engraved
+        .geometry
+        .anchors
+        .iter()
+        .filter(|a| a.kind.as_ref() == "mark")
+        .map(|a| format!("{} bar {} at {:?}", a.id, a.num("bar"), a.rect))
+        .collect();
     let taken = elements_of(&engraved.geometry, Selected::Bar(1));
     let accents = taken.iter().filter(|id| id.starts_with("mark:")).count();
     assert_eq!(accents, 3, "bar 1 takes {taken:?}; the marks: {marks:#?}");
@@ -440,7 +618,9 @@ fn a_bars_selection_takes_its_accents() {
 
 /// A long chart: `sections` verses of eight bars.
 fn long(sections: usize) -> String {
-    std::iter::once("Long\n120bpm 4/4 #G\n".to_owned()).chain((0..sections).map(|_| "\nVS 8\nG | D | Em | C | G | D | Em | C\n".to_owned())).collect()
+    std::iter::once("Long\n120bpm 4/4 #G\n".to_owned())
+        .chain((0..sections).map(|_| "\nVS 8\nG | D | Em | C | G | D | Em | C\n".to_owned()))
+        .collect()
 }
 
 #[test]
@@ -448,14 +628,25 @@ fn a_chord_written_changes_a_few_pieces_of_its_page_and_none_of_another() {
     let text = long(19);
     let at = text.find("Em").expect("a chord");
     let after = format!("{}Bm7{}", &text[..at], &text[at + 2..]);
-    let (before, after) = (engrave(&text, 1, Room::FULL).expect("engraves"), engrave(&after, 2, Room::FULL).expect("engraves"));
+    let (before, after) = (
+        engrave(&text, 1, Room::FULL).expect("engraves"),
+        engrave(&after, 2, Room::FULL).expect("engraves"),
+    );
     assert!(before.pages.len() > 1 && before.pages.len() == after.pages.len());
     let new_on = |n: usize| {
         let had: std::collections::HashSet<&str> = before.pages[n].pieces.iter().map(|piece| piece.key.as_str()).collect();
-        after.pages[n].pieces.iter().filter(|piece| !had.contains(piece.key.as_str())).count()
+        after.pages[n]
+            .pieces
+            .iter()
+            .filter(|piece| !had.contains(piece.key.as_str()))
+            .count()
     };
     let first = new_on(0);
-    assert!((1..=before.pages[0].pieces.len() / 4).contains(&first), "{first} of {} pieces are new", before.pages[0].pieces.len());
+    assert!(
+        (1..=before.pages[0].pieces.len() / 4).contains(&first),
+        "{first} of {} pieces are new",
+        before.pages[0].pieces.len()
+    );
     for n in 1..before.pages.len() {
         assert_eq!(new_on(n), 0, "page {}", n + 1);
     }
@@ -480,7 +671,11 @@ fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
     for (text, meters) in [(sevens, [7, 7, 4]), (fours, [4, 7, 4])] {
         let geometry = engrave(text, 1, Room::FULL).unwrap().geometry;
         let of = |kind: &str, bar: usize| {
-            let mut found: Vec<(f64, f64)> = geometry.of_kind(kind).filter(|a| a.num("bar") as usize == bar).map(|a| (a.num("beat"), a.rect.x)).collect();
+            let mut found: Vec<(f64, f64)> = geometry
+                .of_kind(kind)
+                .filter(|a| a.num("bar") as usize == bar)
+                .map(|a| (a.num("beat"), a.rect.x))
+                .collect();
             found.sort_by(|a, b| a.0.total_cmp(&b.0));
             found
         };
@@ -490,7 +685,11 @@ fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
         }
         for bar in [2, 3] {
             let (beats, chords) = (of("beat", bar), of("chord", bar));
-            assert_eq!(chords.iter().map(|(beat, _)| *beat).collect::<Vec<_>>(), [1.0, 3.0], "bar {bar} of {text}");
+            assert_eq!(
+                chords.iter().map(|(beat, _)| *beat).collect::<Vec<_>>(),
+                [1.0, 3.0],
+                "bar {bar} of {text}"
+            );
             let off = |beat: &(f64, f64)| (beat.1 - chords[1].1).abs();
             let nearest = beats.iter().min_by(|a, b| off(a).total_cmp(&off(b))).unwrap();
             assert_eq!(nearest.0, 3.0, "bar {bar}: D over the third slash: {beats:?} {chords:?}");
@@ -505,11 +704,21 @@ fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
     for height in [40.0, 101.0, 260.0, 700.0] {
         for span in [(700.0, 717.0), (700.0, 760.0), (10.0, 27.0)] {
             let to = brought_in(span, height);
-            assert!(in_view(span, to, height) || span.0 < 60.0 || span.1 - span.0 > height, "{span:?} at {to} in {height}");
-            assert!(to <= span.0 && (span.1 <= to + height || span.1 - span.0 > height), "{span:?} at {to} in {height}");
+            assert!(
+                in_view(span, to, height) || span.0 < 60.0 || span.1 - span.0 > height,
+                "{span:?} at {to} in {height}"
+            );
+            assert!(
+                to <= span.0 && (span.1 <= to + height || span.1 - span.0 > height),
+                "{span:?} at {to} in {height}"
+            );
         }
     }
-    assert_eq!(brought_in((700.0, 717.0), 700.0), 580.0, "a tall view shows the lines before it too");
+    assert_eq!(
+        brought_in((700.0, 717.0), 700.0),
+        580.0,
+        "a tall view shows the lines before it too"
+    );
     assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
 }
 
@@ -522,9 +731,19 @@ fn a_tuplet_of_any_size_adds_up_and_the_beat_after_it_is_on_the_beat() {
     let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
     let ticks: Vec<i32> = engraved.geometry.of_kind("note").map(|a| a.num("tick") as i32).collect();
     let sevenths = (0..7).map(|n| n * 480 / 7);
-    assert_eq!(ticks, sevenths.chain([480]).chain((0..5).map(|n| 960 + n * 96)).chain([1440]).collect::<Vec<_>>());
+    assert_eq!(
+        ticks,
+        sevenths
+            .chain([480])
+            .chain((0..5).map(|n| 960 + n * 96))
+            .chain([1440])
+            .collect::<Vec<_>>()
+    );
     // Each is found again as the note it is.
     let model = Model::read(&text).expect("it reads");
     let starts = model.score.bars[0].starts();
-    assert_eq!(ticks.iter().map(|tick| pos(&model.score, 1, *tick).tick).collect::<Vec<_>>(), starts);
+    assert_eq!(
+        ticks.iter().map(|tick| pos(&model.score, 1, *tick).tick).collect::<Vec<_>>(),
+        starts
+    );
 }

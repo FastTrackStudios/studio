@@ -14,7 +14,6 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
-
 pub mod bbd_core;
 pub mod bbd_delay;
 pub mod chain;
@@ -34,9 +33,9 @@ pub mod reverb_delay;
 pub mod reverse_delay;
 pub mod rhythm_delay;
 pub mod shimmer_delay;
+pub mod smear;
 pub mod spectral_delay;
 pub mod tape_delay;
-pub mod smear;
 pub mod taps;
 pub mod tilt;
 

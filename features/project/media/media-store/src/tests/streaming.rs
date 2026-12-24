@@ -7,8 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use media::{Frames, MediaId, MediaStore, Shape};
 use crate::{FileStore, Streaming};
+use media::{Frames, MediaId, MediaStore, Shape};
 use time::SampleRate;
 
 const HZ: u32 = 48_000;
@@ -33,7 +33,11 @@ fn write(path: &Path, rate: u32, frames: u32, bits: u16) {
 fn store(folder: &Path) -> FileStore {
     let store = FileStore::new(SampleRate::constant(HZ)).streaming(Streaming {
         longer_than: 2 * u64::from(HZ),
-        shape: Shape { head: 4_800, ring: 24_000, behind: 4_800 },
+        shape: Shape {
+            head: 4_800,
+            ring: 24_000,
+            behind: 4_800,
+        },
         rest: Duration::from_millis(1),
         waits: false,
     });
@@ -45,7 +49,11 @@ fn store(folder: &Path) -> FileStore {
 fn offline_store(folder: &Path) -> FileStore {
     let store = FileStore::new(SampleRate::constant(HZ)).streaming(Streaming {
         longer_than: 2 * u64::from(HZ),
-        shape: Shape { head: 4_800, ring: 24_000, behind: 4_800 },
+        shape: Shape {
+            head: 4_800,
+            ring: 24_000,
+            behind: 4_800,
+        },
         rest: Duration::from_millis(1),
         waits: true,
     });
@@ -60,7 +68,11 @@ fn a_long_wav_at_any_rate_streams_and_anything_else_loads_whole() {
     write(&folder.path().join("short.wav"), HZ, HZ, 16);
     write(&folder.path().join("other-rate.wav"), 44_100, 3 * 44_100, 16);
     write(&folder.path().join("short-other-rate.wav"), 44_100, 44_100, 16);
-    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.flac"), folder.path().join("tone.flac")).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.flac"),
+        folder.path().join("tone.flac"),
+    )
+    .unwrap();
     let store = store(folder.path());
     for name in ["long.wav", "other-rate.wav"] {
         assert!(store.stream(MediaId(name.into()), 0, media::Way::FORWARD).is_some(), "{name}");
@@ -68,7 +80,16 @@ fn a_long_wav_at_any_rate_streams_and_anything_else_loads_whole() {
     for name in ["short.wav", "short-other-rate.wav", "tone.flac", "missing.wav"] {
         assert!(store.stream(MediaId(name.into()), 0, media::Way::FORWARD).is_none(), "{name}");
     }
-    assert!(FileStore::new(SampleRate::constant(HZ)).stream(MediaId(folder.path().join("long.wav").display().to_string()), 0, media::Way::FORWARD).is_none(), "a store not told to stream");
+    assert!(
+        FileStore::new(SampleRate::constant(HZ))
+            .stream(
+                MediaId(folder.path().join("long.wav").display().to_string()),
+                0,
+                media::Way::FORWARD
+            )
+            .is_none(),
+        "a store not told to stream"
+    );
 }
 
 #[test]
@@ -93,7 +114,11 @@ fn the_reader_fills_a_window_with_what_decoding_whole_gives() {
         };
         for f in at..(at + 2_000).min(3 * u64::from(HZ)) {
             for channel in 0..2 {
-                assert_eq!(reading.sample(f, channel).to_bits(), whole.channel(channel)[f as usize].to_bits(), "frame {f}");
+                assert_eq!(
+                    reading.sample(f, channel).to_bits(),
+                    whole.channel(channel)[f as usize].to_bits(),
+                    "frame {f}"
+                );
             }
         }
         assert!(reading.kept());
@@ -134,14 +159,36 @@ fn the_reader_fills_a_reversed_and_a_looped_window_the_way_they_play() {
                 std::thread::sleep(Duration::from_millis(1));
             };
             for f in from..until {
-                assert_eq!(reading.sample(f, 0).to_bits(), whole.channel(0)[(f % frames) as usize].to_bits(), "position {f}");
+                assert_eq!(
+                    reading.sample(f, 0).to_bits(),
+                    whole.channel(0)[(f % frames) as usize].to_bits(),
+                    "position {f}"
+                );
             }
             assert!(reading.kept());
         }
     };
-    let reversed = store.stream("long.wav".into(), 140_000, media::Way { reversed: true, looped: false }).unwrap();
+    let reversed = store
+        .stream(
+            "long.wav".into(),
+            140_000,
+            media::Way {
+                reversed: true,
+                looped: false,
+            },
+        )
+        .unwrap();
     walk(&reversed, &[139_000, 120_000, 90_000, 50_000]);
-    let looped = store.stream("long.wav".into(), 140_000, media::Way { reversed: false, looped: true }).unwrap();
+    let looped = store
+        .stream(
+            "long.wav".into(),
+            140_000,
+            media::Way {
+                reversed: false,
+                looped: true,
+            },
+        )
+        .unwrap();
     walk(&looped, &[143_000, 146_000, 150_000, 200_000]);
     assert_eq!(store.underruns(), 0);
 }
@@ -166,18 +213,31 @@ fn rendering_offline_a_read_waits_for_its_frames_and_gets_what_decoding_whole_gi
         let reading = window.read_waiting(at, at + 1_024).expect("waited for");
         for f in at..at + 1_024 {
             for channel in 0..2 {
-                assert_eq!(reading.sample(f, channel).to_bits(), whole.channel(channel)[f as usize].to_bits(), "frame {f}");
+                assert_eq!(
+                    reading.sample(f, channel).to_bits(),
+                    whole.channel(channel)[f as usize].to_bits(),
+                    "frame {f}"
+                );
             }
         }
         assert!(reading.kept());
     }
     assert_eq!(store.underruns(), 0, "nothing missed");
     // Playing, a store's windows never wait.
-    let playing = streaming_store(folder.path()).stream("long.wav".into(), 0, media::Way::FORWARD).unwrap();
+    let playing = streaming_store(folder.path())
+        .stream("long.wav".into(), 0, media::Way::FORWARD)
+        .unwrap();
     assert!(!playing.waits());
-    let (offline, at) = (crate::Streaming::offline(SampleRate::constant(HZ)), crate::Streaming::at(SampleRate::constant(HZ)));
+    let (offline, at) = (
+        crate::Streaming::offline(SampleRate::constant(HZ)),
+        crate::Streaming::at(SampleRate::constant(HZ)),
+    );
     assert!(offline.waits && !at.waits);
-    assert_eq!(offline.shape, Shape::offline(HZ), "a small window: offline, a read waits for the reader");
+    assert_eq!(
+        offline.shape,
+        Shape::offline(HZ),
+        "a small window: offline, a read waits for the reader"
+    );
     // A locate offline needs no landing: the read after it waits.
     let mut source = crate::stream::WavFrames::open(&folder.path().join("long.wav")).unwrap();
     window.land(&mut source, 120_000);
@@ -196,7 +256,11 @@ fn rendering_offline_again_and_again_holds_a_window_of_a_long_file_never_all_of_
     write(&folder.path().join("long.wav"), HZ, SECONDS * HZ, 24);
     let store = offline_store(folder.path());
     let whole_bytes = (SECONDS * HZ) as usize * 2 * size_of::<f32>();
-    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    let shape = Shape {
+        head: 4_800,
+        ring: 24_000,
+        behind: 4_800,
+    };
     // A waiting window holds its head and its ring (no landing), each
     // frame's samples.
     let window_bytes = (shape.head + shape.ring) as usize * 2 * size_of::<f32>();
@@ -205,7 +269,11 @@ fn rendering_offline_again_and_again_holds_a_window_of_a_long_file_never_all_of_
         for at in (0..u64::from(SECONDS * HZ)).step_by(512) {
             assert!(window.read_waiting(at, at + 512).is_some(), "render {render}, frame {at}");
         }
-        assert!(window.bytes() <= window_bytes, "render {render}: {} bytes held, a window is {window_bytes}", window.bytes());
+        assert!(
+            window.bytes() <= window_bytes,
+            "render {render}: {} bytes held, a window is {window_bytes}",
+            window.bytes()
+        );
         assert!(window.bytes() * 10 < whole_bytes, "a window is a small part of the file");
         assert!(store.audio("long.wav".into()).is_none(), "render {render}: never decoded whole");
         drop(window);
@@ -259,10 +327,23 @@ fn a_window_is_given_to_the_reader_while_it_is_reading() {
     let reader = crate::stream::Reader::start(Duration::from_millis(1)).unwrap();
     let (reading, read) = std::sync::mpsc::channel();
     let go = Go::default();
-    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    let shape = Shape {
+        head: 4_800,
+        ring: 24_000,
+        behind: 4_800,
+    };
     let open = |reading: std::sync::mpsc::Sender<()>| {
-        let mut source = Held { reading, go: go.clone(), opened: false };
-        let info = media::MediaInfo { source_rate: HZ, rate: HZ, channels: 1, frames: source.frames() };
+        let mut source = Held {
+            reading,
+            go: go.clone(),
+            opened: false,
+        };
+        let info = media::MediaInfo {
+            source_rate: HZ,
+            rate: HZ,
+            channels: 1,
+            frames: source.frames(),
+        };
         let window = std::sync::Arc::new(media::Window::open(info, &mut source, 0, shape));
         (window, Box::new(source))
     };
@@ -311,7 +392,11 @@ fn a_wav_at_another_rate_streams_what_decoding_it_whole_and_resampling_gives() {
         };
         for f in at..(at + 2_000).min(frames) {
             for channel in 0..2 {
-                assert_eq!(reading.sample(f, channel).to_bits(), whole.channel(channel)[f as usize].to_bits(), "frame {f}");
+                assert_eq!(
+                    reading.sample(f, channel).to_bits(),
+                    whole.channel(channel)[f as usize].to_bits(),
+                    "frame {f}"
+                );
             }
         }
     }

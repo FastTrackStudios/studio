@@ -15,7 +15,9 @@ pub const INSTALLED_SETTING: &str = "FTS_TEST_INSTALLED_PLUGINS";
 /// Whether this program is a test, or was started by one, and hasn't been
 /// told to read the installed plug-ins.
 pub fn in_a_test() -> bool {
-    let set = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).collect::<Vec<_>>();
+    let set = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .collect::<Vec<_>>();
     is_a_test(std::env::current_exe().ok().as_deref(), &set)
 }
 
@@ -32,7 +34,11 @@ fn is_a_test(program: Option<&Path>, set: &[String]) -> bool {
 /// them, or in a test those a test makes.
 #[must_use]
 pub fn readable(folders: Vec<PathBuf>) -> Vec<PathBuf> {
-    if in_a_test() { made_by_tests(folders, &std::env::temp_dir()) } else { folders }
+    if in_a_test() {
+        made_by_tests(folders, &std::env::temp_dir())
+    } else {
+        folders
+    }
 }
 
 fn made_by_tests(mut folders: Vec<PathBuf>, temporary: &Path) -> Vec<PathBuf> {
@@ -59,7 +65,17 @@ mod tests {
 
     #[test]
     fn a_test_reads_only_folders_tests_make() {
-        let folders = ["/home/me/.vst3", "/usr/lib/vst3", "/tmp/x/Plug-ins", "/work/target/debug/test-plugins"].map(PathBuf::from).to_vec();
-        assert_eq!(made_by_tests(folders, Path::new("/tmp")), ["/tmp/x/Plug-ins", "/work/target/debug/test-plugins"].map(PathBuf::from));
+        let folders = [
+            "/home/me/.vst3",
+            "/usr/lib/vst3",
+            "/tmp/x/Plug-ins",
+            "/work/target/debug/test-plugins",
+        ]
+        .map(PathBuf::from)
+        .to_vec();
+        assert_eq!(
+            made_by_tests(folders, Path::new("/tmp")),
+            ["/tmp/x/Plug-ins", "/work/target/debug/test-plugins"].map(PathBuf::from)
+        );
     }
 }

@@ -32,7 +32,9 @@ impl Processor for Scaled {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
-        let (Some(heard), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(heard), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for c in 0..heard.channels().min(out.channels()) {
             for (into, from) in out.channel_mut(c)[..frames].iter_mut().zip(&heard.channel(c)[..frames]) {
                 *into = from * self.gain;

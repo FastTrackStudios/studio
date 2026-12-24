@@ -9,7 +9,9 @@ fn at(x: f64, y: f64) -> Point {
 #[test]
 fn a_finger_that_moves_before_it_rests_scrolls_and_edits_nothing() {
     let mut fingers = Fingers::default();
-    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else { panic!("waits") };
+    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else {
+        panic!("waits")
+    };
     assert_eq!(fingers.moved(&[at(100.0, 130.0)]), Said::Nothing);
     assert!(!fingers.are_ours(), "the browser scrolls");
     assert_eq!(fingers.rested(turn), Said::Nothing);
@@ -19,7 +21,9 @@ fn a_finger_that_moves_before_it_rests_scrolls_and_edits_nothing() {
 #[test]
 fn a_finger_that_rests_holds_until_it_lifts() {
     let mut fingers = Fingers::default();
-    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else { panic!("waits") };
+    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else {
+        panic!("waits")
+    };
     // A tremble is still a rest.
     assert_eq!(fingers.moved(&[at(103.0, 98.0)]), Said::Nothing);
     assert_eq!(fingers.rested(turn), Said::Rested(HERE));
@@ -31,7 +35,9 @@ fn a_finger_that_rests_holds_until_it_lifts() {
 #[test]
 fn a_tap_is_a_tap_and_an_old_wait_holds_nothing() {
     let mut fingers = Fingers::default();
-    let Said::Wait(old) = fingers.down(&[HERE], 0.0, None) else { panic!("waits") };
+    let Said::Wait(old) = fingers.down(&[HERE], 0.0, None) else {
+        panic!("waits")
+    };
     assert_eq!(fingers.up(0, 50.0), Said::Tapped(HERE));
     fingers.down(&[HERE], 100.0, None);
     assert_eq!(fingers.rested(old), Said::Nothing);
@@ -58,7 +64,14 @@ fn two_fingers_that_move_pinch_and_undo_nothing() {
     fingers.down(&[HERE], 0.0, None);
     fingers.down(&[HERE, at(200.0, 100.0)], 10.0, None);
     let said = fingers.moved(&[at(50.0, 100.0), at(250.0, 100.0)]);
-    assert_eq!(said, Said::Pinched { by: 2.0, from: at(150.0, 100.0), to: at(150.0, 100.0) });
+    assert_eq!(
+        said,
+        Said::Pinched {
+            by: 2.0,
+            from: at(150.0, 100.0),
+            to: at(150.0, 100.0)
+        }
+    );
     assert_eq!(fingers.up(1, 100.0), Said::PinchEnded);
     assert_eq!(fingers.moved(&[at(90.0, 180.0)]), Said::Nothing, "the finger left does nothing");
     assert_eq!(fingers.up(0, 120.0), Said::Nothing);
@@ -67,7 +80,9 @@ fn two_fingers_that_move_pinch_and_undo_nothing() {
 #[test]
 fn a_second_finger_or_the_browser_drops_what_one_held() {
     let mut fingers = Fingers::default();
-    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else { panic!("waits") };
+    let Said::Wait(turn) = fingers.down(&[HERE], 0.0, None) else {
+        panic!("waits")
+    };
     fingers.rested(turn);
     assert_eq!(fingers.down(&[HERE, at(200.0, 100.0)], 300.0, None), Said::Dropped);
     let mut fingers = Fingers::default();
@@ -78,7 +93,10 @@ fn a_second_finger_or_the_browser_drops_what_one_held() {
 const CHART: &str = "S\n120bpm 4/4 #G\n\nVS 4\nG\nD\nEm\nC\n";
 
 fn entering() -> Context {
-    let mut context = Context { model: Some(std::rc::Rc::new(Model::read(CHART).expect("reads"))), ..Context::default() };
+    let mut context = Context {
+        model: Some(std::rc::Rc::new(Model::read(CHART).expect("reads"))),
+        ..Context::default()
+    };
     context.input.state.mode = Mode::NoteName;
     context.input.state.target = Target::Notes;
     context
@@ -86,7 +104,9 @@ fn entering() -> Context {
 
 /// What `action` wrote, read by the next key.
 fn written(context: &mut Context, action: Option<ChartAction>) -> String {
-    let Some(ChartAction::SetChartText { text }) = action else { panic!("an edit") };
+    let Some(ChartAction::SetChartText { text }) = action else {
+        panic!("an edit")
+    };
     context.model = Some(std::rc::Rc::new(Model::read(&text).expect("reads")));
     text
 }
@@ -95,7 +115,10 @@ fn written(context: &mut Context, action: Option<ChartAction>) -> String {
 fn a_piano_key_is_spelled_in_the_key_and_entered_at_its_own_octave() {
     let score = Model::read(CHART).expect("reads").score;
     let named = |midi| spelled(&score, midi).name();
-    assert_eq!([named(60), named(66), named(67), named(61)], ["C4", "F♯4", "G4", "C♯4"].map(str::to_owned));
+    assert_eq!(
+        [named(60), named(66), named(67), named(61)],
+        ["C4", "F♯4", "G4", "C♯4"].map(str::to_owned)
+    );
     let mut context = entering();
     for (n, midi) in [66, 78, 65].into_iter().enumerate() {
         let action = play(&mut context, midi, false);
@@ -116,7 +139,10 @@ fn a_joined_piano_key_makes_a_chord_of_the_note_before_it() {
     let mut notes: Vec<i32> = bar.events[0].notes().into_iter().map(Pitch::midi).collect();
     notes.sort_unstable();
     assert_eq!(notes, [67, 71, 74]);
-    assert_eq!(context.input.state.cursor.tick, TICKS_PER_QUARTER, "the next note goes after the chord");
+    assert_eq!(
+        context.input.state.cursor.tick, TICKS_PER_QUARTER,
+        "the next note goes after the chord"
+    );
 }
 
 const TICKS_PER_QUARTER: u32 = keyflow_lang::edit::TICKS_PER_WHOLE / 4;
@@ -126,17 +152,58 @@ fn anchors() -> Geometry {
     let bar = |n: u32| {
         let left = f64::from(n - 1) * 100.0;
         [
-            Anchor::new(format!("bar:{n}"), "bar", Rect { x: left, y: 100.0, w: 100.0, h: 16.0 }).with("number", Value::Num(f64::from(n))),
-            Anchor::new(format!("chord:{n}.0"), "chord", Rect { x: left + 4.0, y: 76.0, w: 12.0, h: 12.0 }).with("bar", Value::Num(f64::from(n))).with("beat", Value::Num(1.0)),
+            Anchor::new(
+                format!("bar:{n}"),
+                "bar",
+                Rect {
+                    x: left,
+                    y: 100.0,
+                    w: 100.0,
+                    h: 16.0,
+                },
+            )
+            .with("number", Value::Num(f64::from(n))),
+            Anchor::new(
+                format!("chord:{n}.0"),
+                "chord",
+                Rect {
+                    x: left + 4.0,
+                    y: 76.0,
+                    w: 12.0,
+                    h: 12.0,
+                },
+            )
+            .with("bar", Value::Num(f64::from(n)))
+            .with("beat", Value::Num(1.0)),
         ]
     };
-    Geometry { view: "keyflow".into(), anchors: (1..=4).flat_map(bar).collect(), ..Geometry::default() }
+    Geometry {
+        view: "keyflow".into(),
+        anchors: (1..=4).flat_map(bar).collect(),
+        ..Geometry::default()
+    }
 }
 
 fn reading() -> Context {
-    let bars = (1..=4).map(|number| chart::PageBar { number, meter: (4, 4), ..chart::PageBar::default() }).collect();
-    let page = chart::ChartPage { sections: vec![chart::PageSection { name: "Verse".into(), bars }], ..chart::ChartPage::default() };
-    Context { page, model: Some(std::rc::Rc::new(Model::read(CHART).expect("reads"))), ..Context::default() }
+    let bars = (1..=4)
+        .map(|number| chart::PageBar {
+            number,
+            meter: (4, 4),
+            ..chart::PageBar::default()
+        })
+        .collect();
+    let page = chart::ChartPage {
+        sections: vec![chart::PageSection {
+            name: "Verse".into(),
+            bars,
+        }],
+        ..chart::ChartPage::default()
+    };
+    Context {
+        page,
+        model: Some(std::rc::Rc::new(Model::read(CHART).expect("reads"))),
+        ..Context::default()
+    }
 }
 
 #[test]
@@ -145,7 +212,10 @@ fn a_chord_held_is_carried_to_the_beat_under_the_finger() {
     let mut held = Held::begin(&mut context, &geometry, at(10.0, 90.0), 20.0).expect("holds the chord");
     assert_eq!(held, Held::Chord { from: (1, 1), to: (1, 1) });
     held.moved(&mut context, &geometry, at(150.0, 0.0), 1.0);
-    assert_eq!(held.clone().lifted(&mut context, None), Made::ChordMoved { from: (1, 1), to: (2, 3) });
+    assert_eq!(
+        held.clone().lifted(&mut context, None),
+        Made::ChordMoved { from: (1, 1), to: (2, 3) }
+    );
     // Back where it was: nothing.
     held.moved(&mut context, &geometry, at(2.0, 0.0), 1.0);
     assert_eq!(held.lifted(&mut context, None), Made::Nothing);
@@ -153,7 +223,10 @@ fn a_chord_held_is_carried_to_the_beat_under_the_finger() {
 
 #[test]
 fn a_finger_is_told_no_keys() {
-    assert_eq!(without_keys("Notes · Eighth note · bar 4, beat 1 · A–G enter · Y: chords · Esc: done"), "Notes · Eighth note · bar 4, beat 1");
+    assert_eq!(
+        without_keys("Notes · Eighth note · bar 4, beat 1 · A–G enter · Y: chords · Esc: done"),
+        "Notes · Eighth note · bar 4, beat 1"
+    );
     assert_eq!(without_keys("Normal mode · Bars 2 to 3"), "Bars 2 to 3");
 }
 

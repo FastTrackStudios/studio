@@ -48,7 +48,11 @@ impl Loudness {
     #[must_use]
     pub fn of(chart: &Chart) -> Loudness {
         let placed = written_bars(chart);
-        let measure = |n: usize| placed.get(n).and_then(|bar| chart.sections.get(bar.section)?.measures().get(bar.index));
+        let measure = |n: usize| {
+            placed
+                .get(n)
+                .and_then(|bar| chart.sections.get(bar.section)?.measures().get(bar.index))
+        };
         let key = |at: f64| (at * 960.0).round() as i64;
         let mut set: BTreeMap<i64, f64> = BTreeMap::new();
         let mut hairpins = Vec::new();
@@ -68,8 +72,15 @@ impl Loudness {
                 let start = bar.at + f64::from(hairpin.start_beat.max(1) - 1) * beat;
                 let last = (n + usize::from(hairpin.end_measure_offset)).min(placed.len() - 1);
                 // To the end of its last beat, or its last bar's.
-                let ends = measure(last).map_or(start, |bar| placed[last].at + (f64::from(hairpin.end_beat) * 4.0 / f64::from(bar.time_signature.1.max(1))).min(quarters(bar.time_signature)));
-                hairpins.push((key(start), key(ends.max(start + beat)), if hairpin.kind == HairpinKind::Crescendo { STEP } else { -STEP }));
+                let ends = measure(last).map_or(start, |bar| {
+                    placed[last].at
+                        + (f64::from(hairpin.end_beat) * 4.0 / f64::from(bar.time_signature.1.max(1))).min(quarters(bar.time_signature))
+                });
+                hairpins.push((
+                    key(start),
+                    key(ends.max(start + beat)),
+                    if hairpin.kind == HairpinKind::Crescendo { STEP } else { -STEP },
+                ));
             }
         }
         let mut ramps = Vec::new();
@@ -125,7 +136,10 @@ pub fn louder(marcato: bool, accent: bool) -> f64 {
 /// [`louder`], for a chord.
 #[must_use]
 pub fn chord_louder(marks: &[Command]) -> f64 {
-    louder(marks.contains(&Command::Marcato), marks.contains(&Command::Accent) || marks.contains(&Command::AccentOnPush))
+    louder(
+        marks.contains(&Command::Marcato),
+        marks.contains(&Command::Accent) || marks.contains(&Command::AccentOnPush),
+    )
 }
 
 /// `level` as a velocity in the chart's own MIDI, where a note nothing marks
@@ -133,6 +147,10 @@ pub fn chord_louder(marks: &[Command]) -> f64 {
 #[must_use]
 pub fn struck(level: f64) -> u8 {
     let unmarked = f64::from(midi_conventions::chart::VELOCITY);
-    let velocity = if level <= UNMARKED { level * unmarked / UNMARKED } else { unmarked + (level - UNMARKED) * (127.0 - unmarked) / (MOST - UNMARKED) };
+    let velocity = if level <= UNMARKED {
+        level * unmarked / UNMARKED
+    } else {
+        unmarked + (level - UNMARKED) * (127.0 - unmarked) / (MOST - UNMARKED)
+    };
     velocity.round().clamp(1.0, 127.0) as u8
 }

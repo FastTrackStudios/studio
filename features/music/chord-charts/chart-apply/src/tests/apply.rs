@@ -407,13 +407,21 @@ fn sections_and_song_markers_wear_old_studio_s_colours() {
 #[test]
 fn a_dal_segno_is_followed_and_each_bar_is_in_its_own_key() {
     // 2 s bars: the verse in C, the chorus in D, back to the segno (bar 2), out at To Coda, the coda in D.
-    let text = "Song - Test\n120bpm 4/4 #C\n\nVS 3\nI | ^\"Segno\" IV | ^\"To Coda\" V\n\nCH 1 #D\n^\"D.S. al Coda\" I\n\nOUT 1\n^\"Coda\" I\n";
+    let text =
+        "Song - Test\n120bpm 4/4 #C\n\nVS 3\nI | ^\"Segno\" IV | ^\"To Coda\" V\n\nCH 1 #D\n^\"D.S. al Coda\" I\n\nOUT 1\n^\"Coda\" I\n";
     let (state, applied) = laid(text, &ProjectState::default());
     let layout = &applied.layout;
     let played: Vec<(usize, usize, u32)> = layout.bars.iter().map(|bar| (bar.section, bar.index, bar.pass)).collect();
-    assert_eq!(played, [(0, 0, 1), (0, 1, 1), (0, 2, 1), (1, 0, 1), (0, 1, 2), (0, 2, 2), (2, 0, 1)]);
+    assert_eq!(
+        played,
+        [(0, 0, 1), (0, 1, 1), (0, 2, 1), (1, 0, 1), (0, 1, 2), (0, 2, 2), (2, 0, 1)]
+    );
     assert_eq!(layout.song_end - layout.song_start, 14.0);
-    let sections: Vec<(&str, f64)> = layout.sections.iter().map(|section| (section.name.as_str(), section.start)).collect();
+    let sections: Vec<(&str, f64)> = layout
+        .sections
+        .iter()
+        .map(|section| (section.name.as_str(), section.start))
+        .collect();
     assert_eq!(sections, [("VS 1", 0.0), ("CH", 6.0), ("VS 2", 8.0), ("OUT", 12.0)]);
     // In D for the chorus, C again back in the verse, D for the coda.
     let keys: Vec<(f64, Key)> = layout.key_changes.iter().map(|change| (change.at, change.key)).collect();

@@ -89,7 +89,9 @@ pub fn quality(now: &str, pressed: &str) -> String {
     // An alteration's own digits aren't the chord's number.
     let altered: Vec<&str> = ALTERED.into_iter().filter(|alter| now.contains(alter)).collect();
     let plain = altered.iter().fold(now.to_owned(), |now, alter| now.replace(alter, ""));
-    let number = ["13", "11", "9", "7"].into_iter().find(|number| plain.contains(number) && !plain.contains("add"));
+    let number = ["13", "11", "9", "7"]
+        .into_iter()
+        .find(|number| plain.contains(number) && !plain.contains("add"));
     match pressed {
         "9" | "11" | "13" => match number {
             // The same again: the seventh it was over.
@@ -108,7 +110,13 @@ pub fn quality(now: &str, pressed: &str) -> String {
                 format!("{now}7{alter}")
             }
         }
-        "6" | "add9" if now.starts_with('m') && !now.starts_with("maj") => if now == format!("m{pressed}") { "m".to_owned() } else { format!("m{pressed}") },
+        "6" | "add9" if now.starts_with('m') && !now.starts_with("maj") => {
+            if now == format!("m{pressed}") {
+                "m".to_owned()
+            } else {
+                format!("m{pressed}")
+            }
+        }
         whole if whole == now => String::new(),
         whole => whole.to_owned(),
     }
@@ -172,9 +180,16 @@ pub fn chord_moved(page: &ChartPage, from: (u32, u32), to: (u32, u32)) -> Vec<Ch
             _ => None,
         })
     };
-    let Some(moved) = on(from).filter(|_| from != to) else { return Vec::new() };
+    let Some(moved) = on(from).filter(|_| from != to) else {
+        return Vec::new();
+    };
     let put = |(bar, beat): (u32, u32), (chord, pushed): (String, Option<chart::Push>)| {
-        let push = pushed.map(|by| ChartAction::SetPush { bar, beat, pushed: true, by });
+        let push = pushed.map(|by| ChartAction::SetPush {
+            bar,
+            beat,
+            pushed: true,
+            by,
+        });
         [ChartAction::SetChord { bar, beat, chord }].into_iter().chain(push)
     };
     let there = on(to);
@@ -185,7 +200,11 @@ pub fn chord_moved(page: &ChartPage, from: (u32, u32), to: (u32, u32)) -> Vec<Ch
             let (bar, beat) = from;
             let bars = page.sections.iter().flat_map(|section| &section.bars);
             let before = bars
-                .flat_map(|bar| bar.slots.iter().map(move |slot| ((bar.number, slot.at / bar.beat_ticks().max(1) + 1), &slot.kind)))
+                .flat_map(|bar| {
+                    bar.slots
+                        .iter()
+                        .map(move |slot| ((bar.number, slot.at / bar.beat_ticks().max(1) + 1), &slot.kind))
+                })
                 .take_while(|(at, _)| *at < from)
                 .filter_map(|(at, kind)| match kind {
                     SlotKind::Chord { symbol, .. } => Some((at.0, symbol.clone())),
@@ -215,7 +234,15 @@ impl Keyflow {
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
         let mode = self.page.peek().input.mode;
-        self.touch.with_mut(|touch| *touch = Touch { pane: Some(pane), choices: None, bass: false, extends: false, ..*touch });
+        self.touch.with_mut(|touch| {
+            *touch = Touch {
+                pane: Some(pane),
+                choices: None,
+                bass: false,
+                extends: false,
+                ..*touch
+            }
+        });
         self.sheet.set(None);
         match pane {
             Pane::Notes if mode != Mode::NoteName => self.touch_does(ChartViewAction::NoteInputByName),
@@ -328,7 +355,13 @@ mod tests {
         assert_eq!(presses(&["7", "b9", "13"]), "13b9");
         assert_eq!(presses(&["sus4", "9"]), "9sus4");
         assert_eq!([presses(&["m", "6"]), presses(&["m", "6", "6"])], ["m6", "m"].map(str::to_owned));
-        let on = |now: &str| crate::chord_pad::EXTENSIONS.iter().map(|key| key.0).filter(|key| is_on(now, key)).collect::<Vec<_>>();
+        let on = |now: &str| {
+            crate::chord_pad::EXTENSIONS
+                .iter()
+                .map(|key| key.0)
+                .filter(|key| is_on(now, key))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(on("m9"), ["9"]);
         assert_eq!(on("7b9"), ["b9"]);
         assert_eq!(on("13b9"), ["13", "b9"]);
@@ -342,7 +375,14 @@ mod tests {
             for over in crate::chord_pad::EXTENSIONS.iter().map(|q| q.0).chain([""]) {
                 let made = if over.is_empty() { whole.to_owned() } else { quality(whole, over) };
                 let chord = format!("Bb{made}/D");
-                let written = chart_editing::edit_text("S\n120bpm 4/4 #Bb\n\nVS 2\nBb | F\n", &ChartAction::SetChord { bar: 1, beat: 1, chord: chord.clone() });
+                let written = chart_editing::edit_text(
+                    "S\n120bpm 4/4 #Bb\n\nVS 2\nBb | F\n",
+                    &ChartAction::SetChord {
+                        bar: 1,
+                        beat: 1,
+                        chord: chord.clone(),
+                    },
+                );
                 let text = written.unwrap_or_else(|why| panic!("{whole:?} then {over:?} made {chord}: {why}"));
                 assert!(text.contains(&chord), "{text}");
                 keyflow_lang::text::chart::read_document(&text).unwrap_or_else(|why| panic!("{chord}: {why}"));
@@ -365,28 +405,74 @@ mod tests {
 
     fn page() -> ChartPage {
         let beat = chart::TICKS_PER_WHOLE / 4;
-        let chord = |at: u32, symbol: &str| Slot { at: at * beat, length: beat, kind: SlotKind::Chord { symbol: symbol.into(), pushed: None } };
-        let bar = |number, slots| PageBar { number, meter: (4, 4), slots, ..PageBar::default() };
-        ChartPage { sections: vec![PageSection { name: "Verse".into(), bars: vec![bar(1, vec![chord(0, "G"), chord(2, "D")]), bar(2, vec![chord(0, "Em")])] }], ..ChartPage::default() }
+        let chord = |at: u32, symbol: &str| Slot {
+            at: at * beat,
+            length: beat,
+            kind: SlotKind::Chord {
+                symbol: symbol.into(),
+                pushed: None,
+            },
+        };
+        let bar = |number, slots| PageBar {
+            number,
+            meter: (4, 4),
+            slots,
+            ..PageBar::default()
+        };
+        ChartPage {
+            sections: vec![PageSection {
+                name: "Verse".into(),
+                bars: vec![bar(1, vec![chord(0, "G"), chord(2, "D")]), bar(2, vec![chord(0, "Em")])],
+            }],
+            ..ChartPage::default()
+        }
     }
 
     #[test]
     fn a_chord_moved_leaves_the_one_before_it_sounding() {
-        let set = |bar, beat, chord: &str| ChartAction::SetChord { bar, beat, chord: chord.into() };
-        assert_eq!(chord_moved(&page(), (1, 3), (1, 4)), [set(1, 4, "D"), ChartAction::CarryOver { bar: 1, beat: 3 }]);
+        let set = |bar, beat, chord: &str| ChartAction::SetChord {
+            bar,
+            beat,
+            chord: chord.into(),
+        };
+        assert_eq!(
+            chord_moved(&page(), (1, 3), (1, 4)),
+            [set(1, 4, "D"), ChartAction::CarryOver { bar: 1, beat: 3 }]
+        );
         assert_eq!(chord_moved(&page(), (2, 1), (2, 3)), [set(2, 3, "Em"), set(2, 1, "D")]);
-        assert_eq!(chord_moved(&page(), (1, 1), (1, 2)), [set(1, 2, "G"), ChartAction::SetRest { bar: 1, beat: 1 }]);
-        assert_eq!(chord_moved(&page(), (1, 3), (2, 1)), [set(2, 1, "D"), set(1, 3, "Em")], "they change places");
+        assert_eq!(
+            chord_moved(&page(), (1, 1), (1, 2)),
+            [set(1, 2, "G"), ChartAction::SetRest { bar: 1, beat: 1 }]
+        );
+        assert_eq!(
+            chord_moved(&page(), (1, 3), (2, 1)),
+            [set(2, 1, "D"), set(1, 3, "Em")],
+            "they change places"
+        );
         assert!(chord_moved(&page(), (1, 2), (2, 1)).is_empty(), "no chord there to move");
     }
 
     #[test]
     fn a_phone_has_the_bar_while_editing_and_a_tablet_when_a_finger_selects() {
-        let (reading, editing) = (Touch::default(), Touch { pane: Some(Pane::Select), ..Touch::default() });
-        let picked = PageState { touched: true, selected: Selected::Bar(2), ..PageState::default() };
+        let (reading, editing) = (
+            Touch::default(),
+            Touch {
+                pane: Some(Pane::Select),
+                ..Touch::default()
+            },
+        );
+        let picked = PageState {
+            touched: true,
+            selected: Selected::Bar(2),
+            ..PageState::default()
+        };
         assert_eq!(reading.shown(true, &picked), None);
         assert_eq!(editing.shown(true, &picked), Some(Pane::Select));
         assert_eq!(reading.shown(false, &picked), Some(Pane::Select));
-        assert_eq!(reading.shown(false, &PageState { touched: false, ..picked }), None, "by mouse the toolbar does");
+        assert_eq!(
+            reading.shown(false, &PageState { touched: false, ..picked }),
+            None,
+            "by mouse the toolbar does"
+        );
     }
 }

@@ -19,7 +19,9 @@ use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch};
 #[serde(rename_all = "snake_case", tag = "edit")]
 pub enum ProfileEdit {
     /// The profile's own name.
-    RenameProfile { name: String },
+    RenameProfile {
+        name: String,
+    },
     /// A stack, last, with one patch: from `from` (an empty one by
     /// default), named as the stack when empty, else as it is.
     NewStack {
@@ -28,27 +30,62 @@ pub enum ProfileEdit {
         #[serde(default)]
         from: PatchFrom,
     },
-    RenameStack { stack: StackId, name: String },
+    RenameStack {
+        stack: StackId,
+        name: String,
+    },
     /// A copy of `stack`, every patch of it, named `name`, just after it.
-    DuplicateStack { stack: StackId, name: String },
+    DuplicateStack {
+        stack: StackId,
+        name: String,
+    },
     /// Refused for the last stack. Its switches go empty; the playing patch,
     /// if it was here, becomes the first stack's.
-    DeleteStack { stack: StackId },
+    DeleteStack {
+        stack: StackId,
+    },
     /// The stack to place `to` (0 first), the others keeping their order.
-    MoveStack { stack: StackId, to: usize },
+    MoveStack {
+        stack: StackId,
+        to: usize,
+    },
     /// A patch, last in `stack`, from `from`.
-    NewPatch { stack: StackId, name: String, from: PatchFrom },
-    RenamePatch { stack: StackId, patch: PatchId, name: String },
+    NewPatch {
+        stack: StackId,
+        name: String,
+        from: PatchFrom,
+    },
+    RenamePatch {
+        stack: StackId,
+        patch: PatchId,
+        name: String,
+    },
     /// Refused for a stack's last patch.
-    DeletePatch { stack: StackId, patch: PatchId },
+    DeletePatch {
+        stack: StackId,
+        patch: PatchId,
+    },
     /// The patch to place `to` in stack `into` (its own or another), moved
     /// or, when `copy`, copied (a copy into its own stack is a duplicate,
     /// named afresh).
-    MovePatch { stack: StackId, patch: PatchId, into: StackId, to: usize, copy: bool },
+    MovePatch {
+        stack: StackId,
+        patch: PatchId,
+        into: StackId,
+        to: usize,
+        copy: bool,
+    },
     /// The patch a stack plays when it's chosen.
-    OpensOn { stack: StackId, patch: PatchId },
+    OpensOn {
+        stack: StackId,
+        patch: PatchId,
+    },
     /// A change to the blocks of patch `patch` ([`BlockEdit`]).
-    Blocks { stack: StackId, patch: PatchId, change: BlockEdit },
+    Blocks {
+        stack: StackId,
+        patch: PatchId,
+        change: BlockEdit,
+    },
 }
 
 /// Where a new patch comes from.
@@ -111,7 +148,11 @@ impl Profile {
         match edit {
             ProfileEdit::RenameProfile { name } => {
                 self.name = named(&name)?;
-                Ok(Edited { stack: None, patch: None, block: None })
+                Ok(Edited {
+                    stack: None,
+                    patch: None,
+                    block: None,
+                })
             }
             ProfileEdit::NewStack { name, colour, from } => self.new_stack(&name, colour, from),
             ProfileEdit::RenameStack { stack, name } => {
@@ -135,7 +176,12 @@ impl Profile {
                 let name = named(&name)?;
                 let at = self.stack_at(&stack)?;
                 let patch = match from {
-                    PatchFrom::Empty => Patch { id: PatchId(String::new()), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() },
+                    PatchFrom::Empty => Patch {
+                        id: PatchId(String::new()),
+                        name: name.clone(),
+                        chain: signal::Chain::serial(name.clone(), Vec::new()),
+                        modules: Vec::new(),
+                    },
                     PatchFrom::Copy { stack: from, patch } => self.patch(&from, &patch)?.clone(),
                     PatchFrom::Given(patch) => patch,
                 };
@@ -146,14 +192,25 @@ impl Profile {
                 let name = named(&name)?;
                 let at = self.stack_at(&stack)?;
                 let p = self.patch_at(at, &patch)?;
-                if self.stacks[at].patches.iter().enumerate().any(|(i, q)| i != p && same(&q.name, &name)) {
+                if self.stacks[at]
+                    .patches
+                    .iter()
+                    .enumerate()
+                    .any(|(i, q)| i != p && same(&q.name, &name))
+                {
                     return Err(EditError::Taken(name));
                 }
                 self.stacks[at].patches[p].name = name;
                 Ok(about(stack, Some(patch)))
             }
             ProfileEdit::DeletePatch { stack, patch } => self.delete_patch(&stack, &patch),
-            ProfileEdit::MovePatch { stack, patch, into, to, copy } => self.move_patch(&stack, &patch, &into, to, copy),
+            ProfileEdit::MovePatch {
+                stack,
+                patch,
+                into,
+                to,
+                copy,
+            } => self.move_patch(&stack, &patch, &into, to, copy),
             ProfileEdit::OpensOn { stack, patch } => {
                 let at = self.stack_at(&stack)?;
                 self.stacks[at].playing_patch = self.patch_at(at, &patch)?;
@@ -163,7 +220,10 @@ impl Profile {
                 let at = self.stack_at(&stack)?;
                 let p = self.patch_at(at, &patch)?;
                 let block = edit_blocks(&mut self.stacks[at].patches[p].chain, change)?;
-                Ok(Edited { block, ..about(stack, Some(patch)) })
+                Ok(Edited {
+                    block,
+                    ..about(stack, Some(patch))
+                })
             }
         }
     }
@@ -174,7 +234,12 @@ impl Profile {
             return Err(EditError::Taken(name));
         }
         let mut patch = match from {
-            PatchFrom::Empty => Patch { id: PatchId(slug(&name)), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() },
+            PatchFrom::Empty => Patch {
+                id: PatchId(slug(&name)),
+                name: name.clone(),
+                chain: signal::Chain::serial(name.clone(), Vec::new()),
+                modules: Vec::new(),
+            },
             PatchFrom::Copy { stack, patch } => self.patch(&stack, &patch)?.clone(),
             PatchFrom::Given(patch) => patch,
         };
@@ -184,7 +249,13 @@ impl Profile {
         let taken: Vec<&str> = self.stacks.iter().map(|s| s.id.0.as_str()).collect();
         let id = StackId(free_id(&name, &taken));
         let first = patch.id.clone();
-        self.stacks.push(Stack { id: id.clone(), name, colour, patches: alloc::vec![patch], playing_patch: 0 });
+        self.stacks.push(Stack {
+            id: id.clone(),
+            name,
+            colour,
+            patches: alloc::vec![patch],
+            playing_patch: 0,
+        });
         Ok(about(id, Some(first)))
     }
 
@@ -196,7 +267,11 @@ impl Profile {
         }
         let taken: Vec<&str> = self.stacks.iter().map(|s| s.id.0.as_str()).collect();
         let id = StackId(free_id(&name, &taken));
-        let copy = Stack { id: id.clone(), name, ..self.stacks[at].clone() };
+        let copy = Stack {
+            id: id.clone(),
+            name,
+            ..self.stacks[at].clone()
+        };
         let opens = copy.patches.get(copy.playing_patch).map(|patch| patch.id.clone());
         self.stacks.insert(at + 1, copy);
         Ok(about(id, opens))
@@ -216,7 +291,11 @@ impl Profile {
         if &self.playing.stack == stack {
             self.playing = opening(&self.stacks[0]);
         }
-        Ok(Edited { stack: Some(self.playing.stack.clone()), patch: None, block: None })
+        Ok(Edited {
+            stack: Some(self.playing.stack.clone()),
+            patch: None,
+            block: None,
+        })
     }
 
     fn delete_patch(&mut self, stack: &StackId, patch: &PatchId) -> Result<Edited, EditError> {
@@ -241,7 +320,11 @@ impl Profile {
         if copy {
             let mut moved = self.stacks[from].patches[p].clone();
             let taken: Vec<&str> = self.stacks[target].patches.iter().map(|q| q.name.as_str()).collect();
-            let name = if taken.iter().any(|n| same(n, &moved.name)) { free_name(&moved.name, &taken) } else { moved.name.clone() };
+            let name = if taken.iter().any(|n| same(n, &moved.name)) {
+                free_name(&moved.name, &taken)
+            } else {
+                moved.name.clone()
+            };
             moved.name = name.clone();
             let id = self.put_patch(target, moved, name, Some(to))?;
             return Ok(about(into.clone(), Some(id)));
@@ -257,7 +340,11 @@ impl Profile {
         if self.stacks[from].patches.len() < 2 {
             return Err(EditError::LastPatch);
         }
-        if self.stacks[target].patches.iter().any(|q| same(&q.name, &self.stacks[from].patches[p].name)) {
+        if self.stacks[target]
+            .patches
+            .iter()
+            .any(|q| same(&q.name, &self.stacks[from].patches[p].name))
+        {
             return Err(EditError::Taken(self.stacks[from].patches[p].name.clone()));
         }
         let moved = self.stacks[from].patches.remove(p);
@@ -266,7 +353,10 @@ impl Profile {
         let name = moved.name.clone();
         let id = self.put_patch(target, moved, name, Some(to))?;
         if &self.playing.stack == stack && &self.playing.patch == patch {
-            self.playing = Playing { stack: into.clone(), patch: id.clone() };
+            self.playing = Playing {
+                stack: into.clone(),
+                patch: id.clone(),
+            };
         }
         Ok(about(into.clone(), Some(id)))
     }
@@ -290,11 +380,21 @@ impl Profile {
     }
 
     fn stack_at(&self, id: &StackId) -> Result<usize, EditError> {
-        self.stacks.iter().position(|s| &s.id == id).ok_or_else(|| EditError::NoStack(id.clone()))
+        self.stacks
+            .iter()
+            .position(|s| &s.id == id)
+            .ok_or_else(|| EditError::NoStack(id.clone()))
     }
 
     fn patch_at(&self, at: usize, id: &PatchId) -> Result<usize, EditError> {
-        self.stacks[at].patches.iter().position(|p| &p.id == id).ok_or_else(|| EditError::NoPatch { stack: self.stacks[at].id.clone(), patch: id.clone() })
+        self.stacks[at]
+            .patches
+            .iter()
+            .position(|p| &p.id == id)
+            .ok_or_else(|| EditError::NoPatch {
+                stack: self.stacks[at].id.clone(),
+                patch: id.clone(),
+            })
     }
 
     fn patch(&self, stack: &StackId, patch: &PatchId) -> Result<&Patch, EditError> {
@@ -311,23 +411,44 @@ pub fn free_name(base: &str, taken: &[&str]) -> String {
     if !taken.iter().any(|t| same(t, base)) {
         return base.into();
     }
-    (2..).map(|n| format!("{base} {n}")).find(|name| !taken.iter().any(|t| same(t, name))).unwrap_or_default()
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|name| !taken.iter().any(|t| same(t, name)))
+        .unwrap_or_default()
 }
 
 /// What an edit is about.
 fn about(stack: StackId, patch: Option<PatchId>) -> Edited {
-    Edited { stack: Some(stack), patch, block: None }
+    Edited {
+        stack: Some(stack),
+        patch,
+        block: None,
+    }
 }
 
 /// The stack's opening patch, as the one playing.
 fn opening(stack: &Stack) -> Playing {
-    let patch = stack.patches.get(stack.playing_patch).or(stack.patches.first()).map(|p| p.id.clone()).unwrap_or(PatchId(String::new()));
-    Playing { stack: stack.id.clone(), patch }
+    let patch = stack
+        .patches
+        .get(stack.playing_patch)
+        .or(stack.patches.first())
+        .map(|p| p.id.clone())
+        .unwrap_or(PatchId(String::new()));
+    Playing {
+        stack: stack.id.clone(),
+        patch,
+    }
 }
 
 /// A stack's opening patch once patch `removed` is gone (`left` remain).
 fn opens_after_removing(opens: usize, removed: usize, left: usize) -> usize {
-    let opens = if removed < opens { opens - 1 } else if removed == opens { 0 } else { opens };
+    let opens = if removed < opens {
+        opens - 1
+    } else if removed == opens {
+        0
+    } else {
+        opens
+    };
     opens.min(left.saturating_sub(1))
 }
 
@@ -360,7 +481,10 @@ fn free_id(base: &str, taken: &[&str]) -> String {
     if !taken.contains(&base.as_str()) {
         return base;
     }
-    (2..).map(|n| format!("{base}-{n}")).find(|id| !taken.contains(&id.as_str())).unwrap_or_default()
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !taken.contains(&id.as_str()))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

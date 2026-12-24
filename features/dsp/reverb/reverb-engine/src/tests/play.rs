@@ -12,12 +12,12 @@ use std::{
     thread,
 };
 
+use crate::{Reverb, ReverbError, Values};
 use audio::Audio;
 use dsp_core::audio::Processor as _;
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use reverb::id;
-use crate::{Reverb, ReverbError, Values};
 use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
@@ -53,7 +53,9 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a reverb parameter");
+            controller
+                .set(&ParameterId::name(*name), Normalized::new(*value))
+                .expect("a reverb parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -126,8 +128,15 @@ fn it_plays_what_reverb_dsp_plays_called_directly_through_parameter_and_profile_
     let direct = by_hand(80, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -161,8 +170,15 @@ fn it_plays_what_reverb_dsp_plays_through_size_decay_and_reflections_changes() {
     let direct = by_hand(80, &changes);
     assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
     for channel in 0..2 {
-        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        if let Some(k) = engine[channel]
+            .iter()
+            .zip(&direct[channel])
+            .position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            panic!(
+                "channel {channel}: first difference at frame {k}: {} against {}",
+                engine[channel][k], direct[channel][k]
+            );
         }
     }
 }
@@ -186,25 +202,47 @@ fn its_declared_latency_is_what_an_impulse_measures() {
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
         block = block.next();
     }
-    let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
-    assert_eq!(peak.0 as u32 - (FRAMES + 100), reverb.latency(), "the impulse lands {} frames late", peak.0 as i64 - i64::from(FRAMES + 100));
+    let peak = heard
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+    assert_eq!(
+        peak.0 as u32 - (FRAMES + 100),
+        reverb.latency(),
+        "the impulse lands {} frames late",
+        peak.0 as i64 - i64::from(FRAMES + 100)
+    );
     assert_eq!(reverb.latency(), 0);
 }
 
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Reverb::new(RATE, FRAMES);
-    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(ReverbError::NoSuchParameter { .. })));
+    assert!(matches!(
+        controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)),
+        Err(ReverbError::NoSuchParameter { .. })
+    ));
     assert!(controller.set_index(reverb::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
-    controller.set_index(reverb::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    controller
+        .set_index(reverb::position(id::MIX).unwrap() as u32, Normalized::new(0.25))
+        .unwrap();
     assert_eq!(controller.values().get(id::MIX), 0.25);
 }
 
 #[test]
 fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
     let (controller, _) = Reverb::new(RATE, FRAMES);
-    let (mix, decay) = (reverb::position(id::MIX).unwrap() as u32, reverb::position(id::DECAY).unwrap() as u32);
-    controller.set_all([(mix, Normalized::new(1.0)), (decay, Normalized::new(0.9)), (9_999, Normalized::new(0.1))]).unwrap();
+    let (mix, decay) = (
+        reverb::position(id::MIX).unwrap() as u32,
+        reverb::position(id::DECAY).unwrap() as u32,
+    );
+    controller
+        .set_all([
+            (mix, Normalized::new(1.0)),
+            (decay, Normalized::new(0.9)),
+            (9_999, Normalized::new(0.1)),
+        ])
+        .unwrap();
     assert_eq!((controller.values().get(id::MIX), controller.values().get(id::DECAY)), (1.0, 0.9));
     controller.set_all([(decay, Normalized::new(0.9))]).unwrap();
     assert_eq!(controller.values().get(id::MIX), 0.5, "the contract's default mix");
@@ -241,7 +279,9 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
                 }
             }
             rig.run(&mut reverb, &block);
-            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            peak = rig
+                .output::<Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
             block = block.next();
         }
         peak
@@ -277,7 +317,11 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
                     }
                 });
                 if calls > 0 {
-                    allocated.push(format!("{} {:?} = {value}: {calls}", reverb::profiles::PROFILES[profile].id, reverb::parameters()[index as usize].id));
+                    allocated.push(format!(
+                        "{} {:?} = {value}: {calls}",
+                        reverb::profiles::PROFILES[profile].id,
+                        reverb::parameters()[index as usize].id
+                    ));
                 }
             }
         }
@@ -303,8 +347,11 @@ fn sweeping_every_parameter_of_every_profile_while_it_plays_allocates_nothing() 
             // Every parameter to a new value each block, from the control
             // side, the profile kept.
             let profile = Normalized::new(profile as f64 / (reverb::profiles::PROFILES.len() - 1) as f64);
-            let sweep = (1..reverb::PARAMETER_COUNT as u32).map(|index| (index, Normalized::new(((n * 37 + index as usize * 11) % 101) as f64 / 100.0)));
-            controller.set_all(std::iter::once((0, profile)).chain(sweep)).expect("room for a new chain");
+            let sweep = (1..reverb::PARAMETER_COUNT as u32)
+                .map(|index| (index, Normalized::new(((n * 37 + index as usize * 11) % 101) as f64 / 100.0)));
+            controller
+                .set_all(std::iter::once((0, profile)).chain(sweep))
+                .expect("room for a new chain");
             rig.clear_inputs(FRAMES);
             if let Some(sound) = rig.input::<Audio>(0) {
                 for channel in 0..2 {
@@ -317,7 +364,12 @@ fn sweeping_every_parameter_of_every_profile_while_it_plays_allocates_nothing() 
             block = block.next();
             controller.collect();
         }
-        assert_eq!(calls, 0, "{}: the audio thread called the allocator {calls} time(s)", reverb::profiles::PROFILES[profile].id);
+        assert_eq!(
+            calls,
+            0,
+            "{}: the audio thread called the allocator {calls} time(s)",
+            reverb::profiles::PROFILES[profile].id
+        );
     }
 }
 
@@ -331,7 +383,9 @@ fn its_spectra_survive_a_new_profile_and_are_taken_without_allocating() {
     let mut block = Block::new(0, FRAMES, RATE);
     let seconds = f64::from(FRAMES) / f64::from(RATE.hz());
     for name in ["hall_concert", "plate_classic", "room_medium"] {
-        controller.set(&ParameterId::name(id::PROFILE), Normalized::new(profile(name))).expect("room for a new chain");
+        controller
+            .set(&ParameterId::name(id::PROFILE), Normalized::new(profile(name)))
+            .expect("room for a new chain");
         // Long enough for the last profile's bars to have fallen.
         let mut frame = spectra.read(seconds);
         for n in 0..600 {
@@ -361,18 +415,29 @@ fn its_spectra_survive_a_new_profile_and_are_taken_without_allocating() {
 #[test]
 fn its_feeds_are_the_spectra_and_the_tail_and_a_held_tail_is_finite() {
     let (controller, _reverb) = Reverb::new(RATE, FRAMES);
-    let sizes = [("spectrum", 128), ("spectrum_input", 128), ("spectrum_wet", 128), ("tail_curve", 128), ("tail_seconds", 1)];
+    let sizes = [
+        ("spectrum", 128),
+        ("spectrum_input", 128),
+        ("spectrum_wet", 128),
+        ("tail_curve", 128),
+        ("tail_seconds", 1),
+    ];
     let settled = || {
         let _ = controller.feeds(0.02);
         controller.tails.lock().clone().wait();
         controller.feeds(0.02)
     };
     let of = |name: &str| settled().into_iter().find(|(id, _)| id == name).expect("a feed").1;
-    assert_eq!(settled().iter().map(|(id, values)| (id.as_str(), values.len())).collect::<Vec<_>>(), sizes);
+    assert_eq!(
+        settled().iter().map(|(id, values)| (id.as_str(), values.len())).collect::<Vec<_>>(),
+        sizes
+    );
     let rings = of("tail_seconds")[0];
     assert!(rings > 0.05 && rings < 60.0, "{rings} s");
 
-    controller.set(&ParameterId::name(id::FREEZE), Normalized::new(1.0)).expect("a switch");
+    controller
+        .set(&ParameterId::name(id::FREEZE), Normalized::new(1.0))
+        .expect("a switch");
     assert!(f64::from(controller.tail().overall) > crate::LONGEST_TAIL_S, "it holds");
     assert_eq!(of("tail_seconds"), [crate::LONGEST_TAIL_S]);
     assert!(of("tail_curve").iter().all(|s| s.is_finite() && *s <= crate::LONGEST_TAIL_S));

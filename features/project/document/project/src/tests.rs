@@ -144,7 +144,11 @@ fn the_description_reads_as_json_and_back() {
     assert_eq!(project.tracks.len(), 2);
     assert_eq!(project.tracks.get(TrackId(2)).unwrap().parent, Some(TrackId(1)));
     assert_eq!(project.items.all().len(), 1);
-    assert_eq!(project.mixer.strip(TrackId(2)).gain, 0.5, "a track's strip is read from it, as step 2 wrote it");
+    assert_eq!(
+        project.mixer.strip(TrackId(2)).gain,
+        0.5,
+        "a track's strip is read from it, as step 2 wrote it"
+    );
     let again: ProjectState = serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
     assert_eq!(again, project);
 }
@@ -157,12 +161,30 @@ fn every_action_reads_as_json_and_the_schema_lists_them_all() {
         parse(r#"{"action": "set_solo", "id": 1, "soloed": true}"#),
         ProjectAction::Mixer(_)
     ));
-    assert!(matches!(parse(r#"{"action": "rename_track", "id": 1, "name": "x"}"#), ProjectAction::Track(_)));
-    assert!(matches!(parse(r#"{"action": "set_tempo_at", "at": 1, "bpm": 90}"#), ProjectAction::Tempo(_)));
-    assert!(matches!(parse(r#"{"action": "move_marker", "id": 1, "at": 2}"#), ProjectAction::Marker(_)));
-    assert!(matches!(parse(r#"{"action": "set_send_level", "id": 1, "gain": 0.5}"#), ProjectAction::Routing(_)));
-    assert!(matches!(parse(r#"{"action": "set_effect_wet", "id": 1, "wet": 0.5}"#), ProjectAction::Fx(_)));
-    assert!(matches!(parse(r#"{"action": "clear_points", "id": 1}"#), ProjectAction::Automation(_)));
+    assert!(matches!(
+        parse(r#"{"action": "rename_track", "id": 1, "name": "x"}"#),
+        ProjectAction::Track(_)
+    ));
+    assert!(matches!(
+        parse(r#"{"action": "set_tempo_at", "at": 1, "bpm": 90}"#),
+        ProjectAction::Tempo(_)
+    ));
+    assert!(matches!(
+        parse(r#"{"action": "move_marker", "id": 1, "at": 2}"#),
+        ProjectAction::Marker(_)
+    ));
+    assert!(matches!(
+        parse(r#"{"action": "set_send_level", "id": 1, "gain": 0.5}"#),
+        ProjectAction::Routing(_)
+    ));
+    assert!(matches!(
+        parse(r#"{"action": "set_effect_wet", "id": 1, "wet": 0.5}"#),
+        ProjectAction::Fx(_)
+    ));
+    assert!(matches!(
+        parse(r#"{"action": "clear_points", "id": 1}"#),
+        ProjectAction::Automation(_)
+    ));
     assert!(matches!(
         parse(r#"{"action": "set_fades", "id": 1, "fade_in": 0, "fade_out": 1}"#),
         ProjectAction::Item(_)
@@ -180,7 +202,10 @@ fn every_action_reads_as_json_and_the_schema_lists_them_all() {
 /// (`engine-listen/src/mix_measure.rs:954` and `:326` at `6985ad98f`).
 #[test]
 fn the_song_ends_where_its_last_item_does_muted_or_not() {
-    assert_eq!((ProjectState::default().end(), ProjectState::default().song_frames(48_000)), (0.0, 0));
+    assert_eq!(
+        (ProjectState::default().end(), ProjectState::default().song_frames(48_000)),
+        (0.0, 0)
+    );
     let mut late = Item::new(ItemId(12), TrackId(1), "audio", 15.0, 1.0);
     late.muted = true;
     let project = ProjectState::from_parts([track(1)], [item(10, 1), late]);
@@ -237,7 +262,11 @@ fn full() -> ProjectState {
             ..TempoPoint::new(4.0, 120.0)
         }],
     );
-    parts.marks = Marks::from_parts([Marker::new(MarkId(1), 0.0, "=START")], [Region::new(MarkId(2), 2.0, 6.0, "Verse")], ["Sections".into()]);
+    parts.marks = Marks::from_parts(
+        [Marker::new(MarkId(1), 0.0, "=START")],
+        [Region::new(MarkId(2), 2.0, 6.0, "Verse")],
+        ["Sections".into()],
+    );
     parts.sends = vec![Send::to_track(SendId(1), TrackId(3), TrackId(2))];
     parts.parent_send_off = vec![TrackId(2)];
     parts.master.gain = 0.8;
@@ -279,18 +308,24 @@ fn full() -> ProjectState {
             },
         )
         .and_then(|groups| {
-            groups.apply(&Tracks::from_tracks([track(1), track(2), track(3)]), &GroupAction::AddMember {
-                id: group::GroupId(1),
-                track: TrackId(3),
-                role: group::Role::Lead,
-            })
+            groups.apply(
+                &Tracks::from_tracks([track(1), track(2), track(3)]),
+                &GroupAction::AddMember {
+                    id: group::GroupId(1),
+                    track: TrackId(3),
+                    role: group::Role::Lead,
+                },
+            )
         })
         .and_then(|groups| {
-            groups.apply(&Tracks::from_tracks([track(1), track(2), track(3)]), &GroupAction::AssignVca {
-                id: group::GroupId(1),
-                track: TrackId(2),
-                lead: false,
-            })
+            groups.apply(
+                &Tracks::from_tracks([track(1), track(2), track(3)]),
+                &GroupAction::AssignVca {
+                    id: group::GroupId(1),
+                    track: TrackId(2),
+                    lead: false,
+                },
+            )
         })
         .unwrap();
     parts.fx = vec![
@@ -309,7 +344,13 @@ fn full() -> ProjectState {
             ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(3)))
         },
         Envelope::new(EnvelopeId(2), Target::SendVolume(SendId(1))),
-        Envelope::new(EnvelopeId(3), Target::Parameter { slot: BlockId(1), index: 0 }),
+        Envelope::new(
+            EnvelopeId(3),
+            Target::Parameter {
+                slot: BlockId(1),
+                index: 0,
+            },
+        ),
         Envelope::new(EnvelopeId(4), Target::ItemVolume(ItemId(10))),
     ];
     let project: ProjectState = parts.into();
@@ -374,7 +415,15 @@ fn a_folder_move_that_closes_a_loop_through_a_send_is_refused() {
         .into(),
     );
     assert!(off.is_ok());
-    let on = full().apply(&RoutingAction::SetParentSend { track: TrackId(2), on: true }.into()).unwrap();
+    let on = full()
+        .apply(
+            &RoutingAction::SetParentSend {
+                track: TrackId(2),
+                on: true,
+            }
+            .into(),
+        )
+        .unwrap();
     let refused = on.apply(
         &TrackAction::MoveTrack {
             id: TrackId(2),
@@ -399,10 +448,24 @@ fn each_part_is_changed_by_its_own_rule() {
     assert_eq!(faster.tempo.bpm, 90.0);
     let moved = project.apply(&MarkerAction::MoveMarker { id: MarkId(1), at: 1.0 }.into()).unwrap();
     assert_eq!(moved.marks.marker(MarkId(1)).unwrap().at, 1.0);
-    let louder = project.apply(&MixerAction::SetVolume { id: StripId::MASTER, gain: 1.0 }.into()).unwrap();
+    let louder = project
+        .apply(
+            &MixerAction::SetVolume {
+                id: StripId::MASTER,
+                gain: 1.0,
+            }
+            .into(),
+        )
+        .unwrap();
     assert_eq!(louder.mixer.master.gain, 1.0);
     assert_eq!(
-        project.apply(&MixerAction::SetVolume { id: TrackId(9).into(), gain: 1.0 }.into()),
+        project.apply(
+            &MixerAction::SetVolume {
+                id: TrackId(9).into(),
+                gain: 1.0
+            }
+            .into()
+        ),
         Err(ProjectError::Mixer(MixerError::NoSuchTrack { id: TrackId(9) }))
     );
     assert_eq!(
@@ -413,7 +476,10 @@ fn each_part_is_changed_by_its_own_rule() {
 
 #[test]
 fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
-    let target = Target::Parameter { slot: BlockId(9), index: 0 };
+    let target = Target::Parameter {
+        slot: BlockId(9),
+        index: 0,
+    };
     assert_eq!(
         full().apply(
             &AutomationAction::AddEnvelope {
@@ -491,16 +557,56 @@ mod lane_rules {
     #[test]
     fn an_item_placed_on_a_track_without_its_lane_lands_on_no_lane() {
         // Track 2 has no lanes: item 10 (lane 1 of track 1) dragged there plays on it.
-        let two = laned().apply(&track::TrackAction::AddTrack { track: Track::new(TrackId(2), "Gtr") }.into()).unwrap();
-        let moved = two.apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(2), position: 4.0, copy: None }.into()).expect("placed");
+        let two = laned()
+            .apply(
+                &track::TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "Gtr"),
+                }
+                .into(),
+            )
+            .unwrap();
+        let moved = two
+            .apply(
+                &ItemAction::PlaceItem {
+                    id: ItemId(10),
+                    track: TrackId(2),
+                    position: 4.0,
+                    copy: None,
+                }
+                .into(),
+            )
+            .expect("placed");
         let item = moved.items.get(ItemId(10)).unwrap();
         assert_eq!((item.track, item.position, item.lane), (TrackId(2), 4.0, None));
         // A copy too, the original left on its lane.
-        let copied = two.apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(2), position: 4.0, copy: Some(ItemId(20)) }.into()).expect("copied");
-        assert_eq!(copied.items.get(ItemId(20)).map(|item| (item.track, item.lane)), Some((TrackId(2), None)));
+        let copied = two
+            .apply(
+                &ItemAction::PlaceItem {
+                    id: ItemId(10),
+                    track: TrackId(2),
+                    position: 4.0,
+                    copy: Some(ItemId(20)),
+                }
+                .into(),
+            )
+            .expect("copied");
+        assert_eq!(
+            copied.items.get(ItemId(20)).map(|item| (item.track, item.lane)),
+            Some((TrackId(2), None))
+        );
         assert_eq!(copied.items.get(ItemId(10)).map(|item| item.lane), Some(Some(l(1))));
         // On its own track it keeps its lane.
-        let along = laned().apply(&ItemAction::PlaceItem { id: ItemId(10), track: TrackId(1), position: 12.0, copy: None }.into()).expect("placed");
+        let along = laned()
+            .apply(
+                &ItemAction::PlaceItem {
+                    id: ItemId(10),
+                    track: TrackId(1),
+                    position: 12.0,
+                    copy: None,
+                }
+                .into(),
+            )
+            .expect("placed");
         assert_eq!(along.items.get(ItemId(10)).map(|item| item.lane), Some(Some(l(1))));
     }
 
@@ -570,9 +676,24 @@ mod lane_rules {
             ),
             Err(ProjectError::Project(ProjectRefusal::NoSuchLane { owner: TRACK, lane: l(9) }))
         );
-        let two = laned().apply(&ItemAction::SetItemLane { id: ItemId(10), lane: Some(l(2)) }.into()).unwrap();
+        let two = laned()
+            .apply(
+                &ItemAction::SetItemLane {
+                    id: ItemId(10),
+                    lane: Some(l(2)),
+                }
+                .into(),
+            )
+            .unwrap();
         assert_eq!(two.items.get(ItemId(10)).unwrap().lane, Some(l(2)));
-        let other = laned().apply(&crate::TrackAction::AddTrack { track: Track::new(TrackId(2), "B") }.into()).unwrap();
+        let other = laned()
+            .apply(
+                &crate::TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "B"),
+                }
+                .into(),
+            )
+            .unwrap();
         assert_eq!(
             other.apply(
                 &ItemAction::MoveItem {
@@ -603,7 +724,9 @@ mod lane_rules {
 
     #[test]
     fn removing_a_take_lane_takes_its_content() {
-        let state = with_takes().apply(&on(Owner::Item(ItemId(10)), C::RemoveLane { id: l(7) })).unwrap();
+        let state = with_takes()
+            .apply(&on(Owner::Item(ItemId(10)), C::RemoveLane { id: l(7) }))
+            .unwrap();
         let item = state.items.get(ItemId(10)).unwrap();
         assert_eq!(item.takes.iter().map(|take| take.lane).collect::<Vec<_>>(), [l(5), l(6)]);
     }
@@ -714,7 +837,12 @@ mod lane_rules {
         assert!(exploded.compings.get(Owner::Item(ItemId(10))).is_none());
 
         let imploded = exploded
-            .apply(&TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(11), ItemId(12)] }.into())
+            .apply(
+                &TakesAction::ImplodeTakes {
+                    items: vec![ItemId(10), ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
             .unwrap();
         assert_eq!(imploded.comping(Owner::Item(ItemId(10))), start.comping(Owner::Item(ItemId(10))));
         assert!(imploded.compings.get(TRACK).is_none(), "the track's lanes went back");
@@ -767,18 +895,34 @@ mod lane_rules {
             .unwrap();
         let on_track = exploded.comping(TRACK);
         let area = on_track.comp(CompId(3)).unwrap().areas[0];
-        assert_eq!((area.start, area.end, area.lane), (3.0, 5.0, l(7)), "content seconds to the timeline: +2 s");
+        assert_eq!(
+            (area.start, area.end, area.lane),
+            (3.0, 5.0, l(7)),
+            "content seconds to the timeline: +2 s"
+        );
         assert_eq!(on_track.active(), Some(Choice::Comp(CompId(3))));
     }
 
     #[test]
     fn explode_and_implode_are_refused_when_they_can_t_be_done() {
         assert_eq!(
-            laned().apply(&TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![] }.into()),
+            laned().apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![]
+                }
+                .into()
+            ),
             Err(ProjectError::Project(ProjectRefusal::NoTakes { item: ItemId(10) }))
         );
         assert_eq!(
-            with_takes().apply(&TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![ItemId(11)] }.into()),
+            with_takes().apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11)]
+                }
+                .into()
+            ),
             Err(ProjectError::Project(ProjectRefusal::WrongIdCount { expected: 2, got: 1 }))
         );
         let moved = laned()
@@ -792,7 +936,12 @@ mod lane_rules {
             )
             .unwrap();
         assert_eq!(
-            moved.apply(&TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(11)] }.into()),
+            moved.apply(
+                &TakesAction::ImplodeTakes {
+                    items: vec![ItemId(10), ItemId(11)]
+                }
+                .into()
+            ),
             Err(ProjectError::Project(ProjectRefusal::CantImplode)),
             "not exactly over each other"
         );
@@ -858,7 +1007,11 @@ fn a_recorded_take_lands_on_a_new_lane_of_its_track() {
         ItemId(50),
         "audio",
         Default::default(),
-        &project.compings.get(Owner::Track(TrackId(1))).cloned().unwrap_or_else(Comping::default),
+        &project
+            .compings
+            .get(Owner::Track(TrackId(1)))
+            .cloned()
+            .unwrap_or_else(Comping::default),
         project.items.all(),
         recording::LanePolicy::LowestFree,
         LaneId(1),
@@ -866,7 +1019,12 @@ fn a_recorded_take_lands_on_a_new_lane_of_its_track() {
     let mut actions: Vec<ProjectAction> = placed
         .lane
         .into_iter()
-        .map(|action| ProjectAction::Lanes(LaneAction { owner: Owner::Track(TrackId(1)), action }))
+        .map(|action| {
+            ProjectAction::Lanes(LaneAction {
+                owner: Owner::Track(TrackId(1)),
+                action,
+            })
+        })
         .collect();
     actions.push(placed.item.into());
     let after = project.apply_all(&actions).expect("the lane, then the item on it");
@@ -889,10 +1047,21 @@ fn a_grouped_gesture_moves_the_followers_and_a_plain_one_doesnt() {
     };
     let project = project.apply(&follower.into()).unwrap();
     assert!(rhythm.members.contains_key(&TrackId(3)));
-    let plain = project.apply(&MixerAction::SetVolume { id: TrackId(3).into(), gain: 1.0 }.into()).unwrap();
+    let plain = project
+        .apply(
+            &MixerAction::SetVolume {
+                id: TrackId(3).into(),
+                gain: 1.0,
+            }
+            .into(),
+        )
+        .unwrap();
     assert_eq!(gain(&plain, 1), 1.0, "a plain action moves its own strip");
     let grouped = ProjectAction::Grouped {
-        grouped: MixerAction::SetVolume { id: TrackId(3).into(), gain: 1.0 },
+        grouped: MixerAction::SetVolume {
+            id: TrackId(3).into(),
+            gain: 1.0,
+        },
     };
     let moved = project.apply(&grouped).unwrap();
     assert_eq!(gain(&moved, 3), 1.0);
@@ -901,9 +1070,18 @@ fn a_grouped_gesture_moves_the_followers_and_a_plain_one_doesnt() {
     // Past the fader's end: refused as the plain action is, not brought into
     // range by the group it moves.
     for gain in [5.0, -1.0, f64::NAN] {
-        let set = MixerAction::SetVolume { id: TrackId(3).into(), gain };
+        let set = MixerAction::SetVolume {
+            id: TrackId(3).into(),
+            gain,
+        };
         let why = project.apply(&set.clone().into()).expect_err("out of range");
-        assert_eq!(project.apply(&ProjectAction::Grouped { grouped: set }).map_err(|why| why.to_string()), Err(why.to_string()), "{gain}");
+        assert_eq!(
+            project
+                .apply(&ProjectAction::Grouped { grouped: set })
+                .map_err(|why| why.to_string()),
+            Err(why.to_string()),
+            "{gain}"
+        );
     }
     let json = serde_json::to_string(&grouped).unwrap();
     assert_eq!(serde_json::from_str::<ProjectAction>(&json).unwrap(), grouped);
@@ -914,9 +1092,17 @@ fn a_snapshot_recall_is_one_action_and_puts_the_mix_back() {
     let project = full();
     let changed = project
         .apply_all(&[
-            MixerAction::SetVolume { id: TrackId(3).into(), gain: 2.0 }.into(),
+            MixerAction::SetVolume {
+                id: TrackId(3).into(),
+                gain: 2.0,
+            }
+            .into(),
             RoutingAction::SetSendLevel { id: SendId(1), gain: 0.25 }.into(),
-            FxAction::SetEffectEnabled { id: BlockId(1), enabled: false }.into(),
+            FxAction::SetEffectEnabled {
+                id: BlockId(1),
+                enabled: false,
+            }
+            .into(),
         ])
         .unwrap();
     let recall: ProjectAction = SnapshotAction::RecallSnapshot {
@@ -943,14 +1129,34 @@ fn removing_a_track_takes_it_out_of_its_groups() {
 fn group_and_snapshot_refusals_are_the_projects() {
     let refused = full().apply(&GroupAction::DeleteGroup { id: group::GroupId(9) }.into());
     assert_eq!(refused, Err(ProjectError::Group(GroupError::NoSuchGroup { id: group::GroupId(9) })));
-    let refused = full().apply(&SnapshotAction::DeleteSnapshot { id: mix_snapshot::SnapshotId(9) }.into());
-    assert_eq!(refused, Err(ProjectError::Snapshot(SnapshotError::NoSuchSnapshot { id: mix_snapshot::SnapshotId(9) })));
+    let refused = full().apply(
+        &SnapshotAction::DeleteSnapshot {
+            id: mix_snapshot::SnapshotId(9),
+        }
+        .into(),
+    );
+    assert_eq!(
+        refused,
+        Err(ProjectError::Snapshot(SnapshotError::NoSuchSnapshot {
+            id: mix_snapshot::SnapshotId(9)
+        }))
+    );
 }
 
 /// The reference session `markers-only`: no items, regions to 12 s.
 #[test]
 fn a_song_of_markers_alone_ends_at_its_last_region() {
-    let parts = Parts { marks: Marks::from_parts([], [Region::new(MarkId(1), 0.0, 8.0, "Verse 1"), Region::new(MarkId(2), 8.0, 12.0, "Bridge")], []), ..Parts::default() };
+    let parts = Parts {
+        marks: Marks::from_parts(
+            [],
+            [
+                Region::new(MarkId(1), 0.0, 8.0, "Verse 1"),
+                Region::new(MarkId(2), 8.0, 12.0, "Bridge"),
+            ],
+            [],
+        ),
+        ..Parts::default()
+    };
     let project: ProjectState = parts.into();
     assert_eq!(project.end(), 12.0);
     assert_eq!(project.song_frames(48_000), 576_000);
@@ -969,7 +1175,11 @@ fn timed() -> ProjectState {
 #[test]
 fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
     let project = timed();
-    assert_eq!(project.items.get(ItemId(10)).unwrap().beats.map(|beats| beats.position), Some(2.0), "pinned at 1 s at 120");
+    assert_eq!(
+        project.items.get(ItemId(10)).unwrap().beats.map(|beats| beats.position),
+        Some(2.0),
+        "pinned at 1 s at 120"
+    );
     assert_eq!(project.items.get(ItemId(11)).unwrap().beats, None);
     let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
     let (beats, time) = (slower.items.get(ItemId(10)).unwrap(), slower.items.get(ItemId(11)).unwrap());
@@ -982,21 +1192,50 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
 #[test]
 fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
     let moved = timed()
-        .apply(&ItemAction::MoveItem { id: ItemId(10), track: TrackId(1), position: 3.0 }.into())
+        .apply(
+            &ItemAction::MoveItem {
+                id: ItemId(10),
+                track: TrackId(1),
+                position: 3.0,
+            }
+            .into(),
+        )
         .unwrap();
     assert_eq!(moved.items.get(ItemId(10)).unwrap().beats.map(|beats| beats.position), Some(6.0));
     let to_time = moved
-        .apply(&ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 3.0 }.into())
+        .apply(
+            &ItemAction::MoveItem {
+                id: ItemId(10),
+                track: TrackId(2),
+                position: 3.0,
+            }
+            .into(),
+        )
         .unwrap();
-    assert_eq!(to_time.items.get(ItemId(10)).unwrap().beats, None, "on a time track it has no beats");
+    assert_eq!(
+        to_time.items.get(ItemId(10)).unwrap().beats,
+        None,
+        "on a time track it has no beats"
+    );
 }
 
 #[test]
 fn timebase_actions_set_each_level_and_a_removed_track_takes_its_own() {
     let project = song()
-        .apply(&TimebaseAction::SetProjectTimebase { timebase: Timebase::BeatsPosition }.into())
+        .apply(
+            &TimebaseAction::SetProjectTimebase {
+                timebase: Timebase::BeatsPosition,
+            }
+            .into(),
+        )
         .unwrap()
-        .apply(&TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(Timebase::Time) }.into())
+        .apply(
+            &TimebaseAction::SetTrackTimebase {
+                track: TrackId(2),
+                timebase: Some(Timebase::Time),
+            }
+            .into(),
+        )
         .unwrap();
     assert_eq!(project.timebases.resolve(None, TrackId(1)), Timebase::BeatsPosition);
     assert_eq!(project.timebases.resolve(None, TrackId(2)), Timebase::Time);
@@ -1004,10 +1243,19 @@ fn timebase_actions_set_each_level_and_a_removed_track_takes_its_own() {
     let removed = project.apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
     assert_eq!(removed.timebases.track(TrackId(2)), None);
     assert_eq!(
-        song().apply(&TimebaseAction::SetTrackTimebase { track: TrackId(9), timebase: None }.into()),
+        song().apply(
+            &TimebaseAction::SetTrackTimebase {
+                track: TrackId(9),
+                timebase: None
+            }
+            .into()
+        ),
         Err(ProjectError::Timebase(TimebaseError::NoSuchTrack { track: TrackId(9) }))
     );
-    assert_eq!(ProjectAction::from(TimebaseAction::SetProjectTimebase { timebase: Timebase::Time }).undo(), Undo::Step("Timebase"));
+    assert_eq!(
+        ProjectAction::from(TimebaseAction::SetProjectTimebase { timebase: Timebase::Time }).undo(),
+        Undo::Step("Timebase")
+    );
 }
 
 #[test]
@@ -1016,7 +1264,10 @@ fn a_merged_beats_item_takes_its_seconds_from_its_beats() {
     // the document holds the move's beats and the tempo edit's map.
     let mut parts: Parts = timed().into();
     parts.tempo = TempoMap::constant(60.0, TimeSignature::COMMON);
-    parts.items[0].beats = Some(timebase::BeatPlace { position: 4.0, length: 4.0 });
+    parts.items[0].beats = Some(timebase::BeatPlace {
+        position: 4.0,
+        length: 4.0,
+    });
     let merged = ProjectState::from(parts);
     let item = merged.items.get(ItemId(10)).unwrap();
     assert_eq!((item.position, item.length), (4.0, 4.0));
@@ -1036,12 +1287,24 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         )
         .unwrap();
     let moved = with
-        .apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: Target::Pan(TrackId(2)).into() }.into())
+        .apply(
+            &AutomationAction::RemapEnvelope {
+                id: EnvelopeId(1),
+                to: Target::Pan(TrackId(2)).into(),
+            }
+            .into(),
+        )
         .unwrap();
     assert!(moved.automation.on(&Target::Pan(TrackId(2)).address()).is_some());
     let nowhere = Target::Pan(TrackId(9));
     assert_eq!(
-        with.apply(&AutomationAction::RemapEnvelope { id: EnvelopeId(1), to: nowhere.clone().into() }.into()),
+        with.apply(
+            &AutomationAction::RemapEnvelope {
+                id: EnvelopeId(1),
+                to: nowhere.clone().into()
+            }
+            .into()
+        ),
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
 }
@@ -1174,12 +1437,19 @@ mod edit_groups {
     /// and "Take 2" on lanes of their own ids (the snare's numbered apart),
     /// and an Overhead (3) outside it with the same takes.
     fn kit() -> ProjectState {
-        let tracks = [track::Track::new(TrackId(1), "Kick"), track::Track::new(TrackId(2), "Snare"), track::Track::new(TrackId(3), "Overhead")];
+        let tracks = [
+            track::Track::new(TrackId(1), "Kick"),
+            track::Track::new(TrackId(2), "Snare"),
+            track::Track::new(TrackId(3), "Overhead"),
+        ];
         let mut project = ProjectState::from_parts(tracks, []);
         for (track, first) in [(1, 1), (2, 11), (3, 21)] {
             for take in 0..2 {
                 let lane = Lane::new(LaneId(first + take), alloc::format!("Take {}", take + 1));
-                let action = LaneAction { owner: Owner::Track(TrackId(track)), action: C::AddLane { lane, at: None } };
+                let action = LaneAction {
+                    owner: Owner::Track(TrackId(track)),
+                    action: C::AddLane { lane, at: None },
+                };
                 project = project.apply(&ProjectAction::Lanes(action)).unwrap();
             }
         }
@@ -1198,20 +1468,49 @@ mod edit_groups {
         use comping::{Area, Choice, CompId};
         let kit = kit();
         let swipe = [
-            C::CreateComp { id: CompId(1), name: "Comp".into() },
+            C::CreateComp {
+                id: CompId(1),
+                name: "Comp".into(),
+            },
             C::SetActiveComp { id: Some(CompId(1)) },
-            C::AddCompArea { comp: CompId(1), area: Area { fade_in: 0.01, fade_out: 0.02, ..Area::new(1.0, 3.0, LaneId(2)) } },
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area {
+                    fade_in: 0.01,
+                    fade_out: 0.02,
+                    ..Area::new(1.0, 3.0, LaneId(2))
+                },
+            },
         ];
         let comped = done(&kit, &kit.comped_across_group(TrackId(1), &swipe).unwrap());
         let snare = comped.comping(Owner::Track(TrackId(2)));
-        let Some(Choice::Comp(id)) = snare.active() else { panic!("the snare plays its comp: {:?}", snare.active()) };
+        let Some(Choice::Comp(id)) = snare.active() else {
+            panic!("the snare plays its comp: {:?}", snare.active())
+        };
         let comp = snare.comp(id).unwrap();
         assert_eq!(comp.name, "Comp");
-        let area = Area { fade_in: 0.01, fade_out: 0.02, ..Area::new(1.0, 3.0, LaneId(12)) };
+        let area = Area {
+            fade_in: 0.01,
+            fade_out: 0.02,
+            ..Area::new(1.0, 3.0, LaneId(12))
+        };
         assert_eq!(comp.areas, [area], "the same times and fades, from its own Take 2");
-        assert!(comped.comping(Owner::Track(TrackId(3))).comps().is_empty(), "the overhead isn't in the group");
+        assert!(
+            comped.comping(Owner::Track(TrackId(3))).comps().is_empty(),
+            "the overhead isn't in the group"
+        );
         // An edge moved on the snare: the kick's area moves with it.
-        let moved = comped.comped_across_group(TrackId(2), &[C::MoveCompAreaEdge { comp: id, index: 0, edge: comping::Edge::End, to: 2.5 }]).unwrap();
+        let moved = comped
+            .comped_across_group(
+                TrackId(2),
+                &[C::MoveCompAreaEdge {
+                    comp: id,
+                    index: 0,
+                    edge: comping::Edge::End,
+                    to: 2.5,
+                }],
+            )
+            .unwrap();
         let moved = done(&comped, &moved);
         let kick = moved.comping(Owner::Track(TrackId(1)));
         assert_eq!(kick.comp(CompId(1)).unwrap().areas[0].end, 2.5);
@@ -1224,11 +1523,25 @@ mod edit_groups {
         use comping::{Area, CompId};
         let mut actions = vec::Vec::new();
         for (track, comp, first, areas) in [(1, CompId(1), 0, kick), (2, CompId(5), 10, snare)] {
-            let on = |action| LaneAction { owner: Owner::Track(TrackId(track)), action };
-            actions.push(on(C::CreateComp { id: comp, name: "Comp".into() }));
-            actions.extend(areas.iter().map(|(start, end, take)| on(C::AddCompArea { comp, area: Area::new(*start, *end, LaneId(first + take)) })));
+            let on = |action| LaneAction {
+                owner: Owner::Track(TrackId(track)),
+                action,
+            };
+            actions.push(on(C::CreateComp {
+                id: comp,
+                name: "Comp".into(),
+            }));
+            actions.extend(areas.iter().map(|(start, end, take)| {
+                on(C::AddCompArea {
+                    comp,
+                    area: Area::new(*start, *end, LaneId(first + take)),
+                })
+            }));
         }
-        actions.push(LaneAction { owner: Owner::Track(TrackId(2)), action: C::PlayLane { lane: LaneId(12) } });
+        actions.push(LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: C::PlayLane { lane: LaneId(12) },
+        });
         done(&kit(), &actions)
     }
 
@@ -1237,7 +1550,16 @@ mod edit_groups {
     fn snare_after(kit: &ProjectState, action: C) -> (vec::Vec<(f64, f64, u64)>, Option<comping::Choice>) {
         let after = done(kit, &kit.comped_across_group(TrackId(1), &[action]).unwrap());
         let snare = after.comping(Owner::Track(TrackId(2)));
-        (snare.comp(comping::CompId(5)).unwrap().areas.iter().map(|area| (area.start, area.end, area.lane.0 - 10)).collect(), snare.active())
+        (
+            snare
+                .comp(comping::CompId(5))
+                .unwrap()
+                .areas
+                .iter()
+                .map(|area| (area.start, area.end, area.lane.0 - 10))
+                .collect(),
+            snare.active(),
+        )
     }
 
     /// Only what's swiped is the group's: the pieces a swipe leaves of an old
@@ -1246,17 +1568,27 @@ mod edit_groups {
     #[test]
     fn a_swipe_is_only_itself_on_a_track_comped_otherwise() {
         use comping::{Area, Choice, CompId};
-        let swipe = |start, end, take| C::AddCompArea { comp: CompId(1), area: Area::new(start, end, LaneId(take)) };
+        let swipe = |start, end, take| C::AddCompArea {
+            comp: CompId(1),
+            area: Area::new(start, end, LaneId(take)),
+        };
         let kit = comped(&[(0.0, 10.0, 1), (20.0, 24.0, 2)], &[(0.0, 10.0, 2), (20.0, 22.0, 1)]);
         let (areas, plays) = snare_after(&kit, swipe(4.0, 6.0, 1));
         assert_eq!(areas, [(0.0, 4.0, 2), (4.0, 6.0, 1), (6.0, 10.0, 2), (20.0, 22.0, 1)]);
-        assert_eq!(plays, Some(Choice::Lane(LaneId(12))), "the gesture chose nothing: it plays what it played");
+        assert_eq!(
+            plays,
+            Some(Choice::Lane(LaneId(12))),
+            "the gesture chose nothing: it plays what it played"
+        );
         // The kick swiped as it already is: the snare comes along all the same.
         let (areas, _) = snare_after(&kit, swipe(0.0, 10.0, 1));
         assert_eq!(areas, [(0.0, 10.0, 1), (20.0, 22.0, 1)]);
         // Only chosen: nothing else is touched.
         let (areas, plays) = snare_after(&kit, C::SetActiveComp { id: Some(CompId(1)) });
-        assert_eq!((areas, plays), (vec![(0.0, 10.0, 2), (20.0, 22.0, 1)], Some(Choice::Comp(CompId(5)))));
+        assert_eq!(
+            (areas, plays),
+            (vec![(0.0, 10.0, 2), (20.0, 22.0, 1)], Some(Choice::Comp(CompId(5))))
+        );
     }
 
     /// Every other gesture on an area, on a track with the same areas and on
@@ -1267,24 +1599,73 @@ mod edit_groups {
         let comp = CompId(1);
         let same = comped(&[(0.0, 2.0, 1), (2.0, 4.0, 2)], &[(0.0, 2.0, 1), (2.0, 4.0, 2)]);
         let apart = comped(&[(0.0, 2.0, 1), (2.0, 4.0, 2)], &[(1.0, 3.0, 1), (3.0, 6.0, 2)]);
-        let swap = || C::SwapCompArea { comp, index: 1, back: false };
+        let swap = || C::SwapCompArea {
+            comp,
+            index: 1,
+            back: false,
+        };
         assert_eq!(snare_after(&same, swap()).0, [(0.0, 2.0, 1), (2.0, 4.0, 1)]);
-        assert_eq!(snare_after(&apart, swap()).0, [(1.0, 2.0, 1), (2.0, 4.0, 1), (4.0, 6.0, 2)], "that stretch from that take");
+        assert_eq!(
+            snare_after(&apart, swap()).0,
+            [(1.0, 2.0, 1), (2.0, 4.0, 1), (4.0, 6.0, 2)],
+            "that stretch from that take"
+        );
         let remove = || C::RemoveCompArea { comp, index: 1 };
         assert_eq!(snare_after(&same, remove()).0, [(0.0, 2.0, 1)]);
         assert_eq!(snare_after(&apart, remove()).0, [(1.0, 2.0, 1), (4.0, 6.0, 2)], "that stretch out");
-        let edge = || C::MoveCompAreaEdge { comp, index: 0, edge: Edge::End, to: 1.5 };
+        let edge = || C::MoveCompAreaEdge {
+            comp,
+            index: 0,
+            edge: Edge::End,
+            to: 1.5,
+        };
         assert_eq!(snare_after(&same, edge()).0, [(0.0, 1.5, 1), (1.5, 4.0, 2)]);
-        assert_eq!(snare_after(&apart, edge()).0, [(1.0, 3.0, 1), (3.0, 6.0, 2)], "it has no edge there");
+        assert_eq!(
+            snare_after(&apart, edge()).0,
+            [(1.0, 3.0, 1), (3.0, 6.0, 2)],
+            "it has no edge there"
+        );
         let split = || C::SplitCompArea { comp, index: 1, at: 2.5 };
         assert_eq!(snare_after(&same, split()).0, [(0.0, 2.0, 1), (2.0, 2.5, 2), (2.5, 4.0, 2)]);
-        assert_eq!(snare_after(&apart, split()).0, [(1.0, 2.5, 1), (2.5, 3.0, 1), (3.0, 6.0, 2)], "cut at the same time");
+        assert_eq!(
+            snare_after(&apart, split()).0,
+            [(1.0, 2.5, 1), (2.5, 3.0, 1), (3.0, 6.0, 2)],
+            "cut at the same time"
+        );
         assert_eq!(snare_after(&same, C::ClearComp { id: comp }).0, []);
-        assert_eq!(snare_after(&apart, C::CompWholeLane { comp, lane: LaneId(2), start: 0.0, end: 8.0 }).0, [(0.0, 8.0, 2)]);
+        assert_eq!(
+            snare_after(
+                &apart,
+                C::CompWholeLane {
+                    comp,
+                    lane: LaneId(2),
+                    start: 0.0,
+                    end: 8.0
+                }
+            )
+            .0,
+            [(0.0, 8.0, 2)]
+        );
         // Cut and joined again across the group: back as it was.
         let cut = done(&same, &same.comped_across_group(TrackId(1), &[split()]).unwrap());
-        assert_eq!(snare_after(&cut, C::JoinCompAreas { comp, index: 1 }).0, [(0.0, 2.0, 1), (2.0, 4.0, 2)]);
-        let faded = done(&same, &same.comped_across_group(TrackId(1), &[C::SetCompAreaFades { comp, index: 1, fade_in: 0.1, fade_out: 0.2 }]).unwrap());
+        assert_eq!(
+            snare_after(&cut, C::JoinCompAreas { comp, index: 1 }).0,
+            [(0.0, 2.0, 1), (2.0, 4.0, 2)]
+        );
+        let faded = done(
+            &same,
+            &same
+                .comped_across_group(
+                    TrackId(1),
+                    &[C::SetCompAreaFades {
+                        comp,
+                        index: 1,
+                        fade_in: 0.1,
+                        fade_out: 0.2,
+                    }],
+                )
+                .unwrap(),
+        );
         let snare = faded.comping(Owner::Track(TrackId(2)));
         let area = snare.comp(CompId(5)).unwrap().areas[1];
         assert_eq!((area.fade_in, area.fade_out), (0.1, 0.2));
@@ -1295,20 +1676,51 @@ mod edit_groups {
     #[test]
     fn a_track_new_to_the_comp_gets_all_of_it_and_plays_it_if_the_first_does() {
         use comping::{Area, Choice, CompId};
-        let on = |action| LaneAction { owner: Owner::Track(TrackId(1)), action };
+        let on = |action| LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action,
+        };
         let comp = CompId(1);
-        let playing = done(&kit(), &[
-            on(C::CreateComp { id: comp, name: "Comp".into() }),
-            on(C::AddCompArea { comp, area: Area { fade_out: 0.1, ..Area::new(0.0, 2.0, LaneId(1)) } }),
-            on(C::AddCompArea { comp, area: Area { fade_in: 0.1, ..Area::new(2.0, 4.0, LaneId(2)) } }),
-        ]);
+        let playing = done(
+            &kit(),
+            &[
+                on(C::CreateComp {
+                    id: comp,
+                    name: "Comp".into(),
+                }),
+                on(C::AddCompArea {
+                    comp,
+                    area: Area {
+                        fade_out: 0.1,
+                        ..Area::new(0.0, 2.0, LaneId(1))
+                    },
+                }),
+                on(C::AddCompArea {
+                    comp,
+                    area: Area {
+                        fade_in: 0.1,
+                        ..Area::new(2.0, 4.0, LaneId(2))
+                    },
+                }),
+            ],
+        );
         let idle = done(&playing, &[on(C::PlayLane { lane: LaneId(1) })]);
         for (kit, plays) in [(playing, Some(Choice::Comp(CompId(1)))), (idle, None)] {
-            let split = done(&kit, &kit.comped_across_group(TrackId(1), &[C::SplitCompArea { comp, index: 1, at: 3.0 }]).unwrap());
+            let split = done(
+                &kit,
+                &kit.comped_across_group(TrackId(1), &[C::SplitCompArea { comp, index: 1, at: 3.0 }])
+                    .unwrap(),
+            );
             let theirs = split.comping(Owner::Track(TrackId(2)));
             let areas = [
-                Area { fade_out: 0.1, ..Area::new(0.0, 2.0, LaneId(11)) },
-                Area { fade_in: 0.1, ..Area::new(2.0, 3.0, LaneId(12)) },
+                Area {
+                    fade_out: 0.1,
+                    ..Area::new(0.0, 2.0, LaneId(11))
+                },
+                Area {
+                    fade_in: 0.1,
+                    ..Area::new(2.0, 3.0, LaneId(12))
+                },
                 Area::new(3.0, 4.0, LaneId(12)),
             ];
             assert_eq!(theirs.comp(CompId(1)).unwrap().areas, areas);
@@ -1320,14 +1732,41 @@ mod edit_groups {
     fn a_track_of_the_group_without_the_take_is_refused_and_one_outside_a_group_comps_alone() {
         use comping::{Area, CompId};
         let mut kit = kit();
-        let rename = LaneAction { owner: Owner::Track(TrackId(2)), action: C::RenameLane { id: LaneId(12), name: "Spare".into() } };
+        let rename = LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: C::RenameLane {
+                id: LaneId(12),
+                name: "Spare".into(),
+            },
+        };
         kit = kit.apply(&ProjectAction::Lanes(rename)).unwrap();
-        let swipe = [C::CreateComp { id: CompId(1), name: "Comp".into() }, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 1.0, LaneId(2)) }];
+        let swipe = [
+            C::CreateComp {
+                id: CompId(1),
+                name: "Comp".into(),
+            },
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(0.0, 1.0, LaneId(2)),
+            },
+        ];
         assert_eq!(
             kit.comped_across_group(TrackId(1), &swipe),
-            Err(ProjectError::Project(ProjectRefusal::LanesDiffer { lane: "Take 2".into(), tracks: vec![TrackId(2)] }))
+            Err(ProjectError::Project(ProjectRefusal::LanesDiffer {
+                lane: "Take 2".into(),
+                tracks: vec![TrackId(2)]
+            }))
         );
-        let alone = [C::CreateComp { id: CompId(1), name: "Comp".into() }, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 1.0, LaneId(22)) }];
+        let alone = [
+            C::CreateComp {
+                id: CompId(1),
+                name: "Comp".into(),
+            },
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(0.0, 1.0, LaneId(22)),
+            },
+        ];
         let actions = kit.comped_across_group(TrackId(3), &alone).unwrap();
         assert!(actions.iter().all(|action| action.owner == Owner::Track(TrackId(3))), "{actions:?}");
     }
@@ -1371,13 +1810,22 @@ mod lighting {
             actions.push(
                 P::AddFixture {
                     fixture: par(chan),
-                    address: Some(DmxAddress { universe: 1, start_channel: start }),
+                    address: Some(DmxAddress {
+                        universe: 1,
+                        start_channel: start,
+                    }),
                     force: true,
                 }
                 .into(),
             );
         }
-        actions.push(P::SetGel { chan: 2, gel: "R02".into() }.into());
+        actions.push(
+            P::SetGel {
+                chan: 2,
+                gel: "R02".into(),
+            }
+            .into(),
+        );
         actions.push(
             P::AddFixtureGroup {
                 group: Group {
@@ -1400,7 +1848,10 @@ mod lighting {
         let project = lit();
         assert_eq!(
             project.apply(&F::RemoveType { name: "par".into() }.into()),
-            Err(ProjectError::Patch(PatchError::TypeInUse { name: "Par".into(), chan: 1 }))
+            Err(ProjectError::Patch(PatchError::TypeInUse {
+                name: "Par".into(),
+                chan: 1
+            }))
         );
         let unpatched = project
             .apply_all(&[P::RemoveFixture { chan: 1 }.into(), P::RemoveFixture { chan: 2 }.into()])
@@ -1439,7 +1890,7 @@ mod the_rest {
     use render_ahead::LiveTrackAction;
     use song_key::{Key, KeyChange, SongKeyAction as K};
     use track::{Track, TrackAction, TrackError, TrackId};
-    use vocal_leveling::{LevelerAction as L, LeveledItem, Stages};
+    use vocal_leveling::{LeveledItem, LevelerAction as L, Stages};
 
     use crate::{CompHoldsAction, Parts, ProjectError, ProjectState};
 
@@ -1448,13 +1899,20 @@ mod the_rest {
     fn song() -> ProjectState {
         let project = ProjectState::from_parts(
             [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
-            [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0), Item::new(ItemId(2), TrackId(2), "audio", 0.0, 1.0)],
+            [
+                Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0),
+                Item::new(ItemId(2), TrackId(2), "audio", 0.0, 1.0),
+            ],
         );
         project
             .apply_all(&[
                 T::AddTrackMarker {
                     track: TrackId(2),
-                    marker: TrackMarker { id: MarkId(1), at: 1.0, name: "in".into() },
+                    marker: TrackMarker {
+                        id: MarkId(1),
+                        at: 1.0,
+                        name: "in".into(),
+                    },
                 }
                 .into(),
                 L::SetLeveledItem {
@@ -1467,16 +1925,26 @@ mod the_rest {
                     },
                 }
                 .into(),
-                LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+                LiveTrackAction::SetTrackRenderLive {
+                    track: TrackId(2),
+                    live: true,
+                }
+                .into(),
                 CompHoldsAction {
                     group: TrackId(1),
-                    action: comping::CompHoldAction::SetMainTake { take: Some(comping::Take("1".into())) },
+                    action: comping::CompHoldAction::SetMainTake {
+                        take: Some(comping::Take("1".into())),
+                    },
                 }
                 .into(),
                 K::SetKeyChange {
                     change: KeyChange {
                         at: 0.0,
-                        key: Key { root: 0, minor: false, sharps: false },
+                        key: Key {
+                            root: 0,
+                            minor: false,
+                            sharps: false,
+                        },
                     },
                 }
                 .into(),
@@ -1489,13 +1957,42 @@ mod the_rest {
         let gone = song().apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
         assert!(gone.track_marks.is_empty() && gone.levelers.tracks().count() == 0 && gone.live_tracks.tracks().count() == 0);
         let unleveled = song().apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap();
-        assert!(unleveled.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "a removed item leaves its leveler");
-        let along = song().apply_all(&[ItemAction::MoveItem { id: ItemId(2), track: TrackId(2), position: 5.0 }.into()]).unwrap();
-        assert!(!along.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "moved along its track, still leveled");
-        let across = song().apply_all(&[ItemAction::MoveItem { id: ItemId(2), track: TrackId(1), position: 5.0 }.into()]).unwrap();
-        assert!(across.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "moved to another track, it leaves its leveler");
+        assert!(
+            unleveled.levelers.leveler(TrackId(2)).unwrap().items.is_empty(),
+            "a removed item leaves its leveler"
+        );
+        let along = song()
+            .apply_all(&[ItemAction::MoveItem {
+                id: ItemId(2),
+                track: TrackId(2),
+                position: 5.0,
+            }
+            .into()])
+            .unwrap();
+        assert!(
+            !along.levelers.leveler(TrackId(2)).unwrap().items.is_empty(),
+            "moved along its track, still leveled"
+        );
+        let across = song()
+            .apply_all(&[ItemAction::MoveItem {
+                id: ItemId(2),
+                track: TrackId(1),
+                position: 5.0,
+            }
+            .into()])
+            .unwrap();
+        assert!(
+            across.levelers.leveler(TrackId(2)).unwrap().items.is_empty(),
+            "moved to another track, it leaves its leveler"
+        );
         assert_eq!(
-            song().apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(9), live: true }.into()),
+            song().apply(
+                &LiveTrackAction::SetTrackRenderLive {
+                    track: TrackId(9),
+                    live: true
+                }
+                .into()
+            ),
             Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
         );
     }
@@ -1524,8 +2021,8 @@ mod take_envelopes {
     use std::vec;
 
     use automation::{AutomationAction, Envelope, EnvelopeId, Target};
-use curve::Point;
     use comping::LaneId;
+    use curve::Point;
     use item::{Item, ItemAction, ItemId, Take};
     use track::{Track, TrackId};
 
@@ -1534,25 +2031,52 @@ use curve::Point;
     /// A kick item with two takes, on lanes 5 and 6.
     fn kick() -> ProjectState {
         let mut item = Item::new(ItemId(10), TrackId(1), "audio", 0.0, 4.0);
-        item.takes = vec![Take::new(LaneId(5), 0.0, Default::default()), Take::new(LaneId(6), 0.0, Default::default())];
+        item.takes = vec![
+            Take::new(LaneId(5), 0.0, Default::default()),
+            Take::new(LaneId(6), 0.0, Default::default()),
+        ];
         ProjectState::from_parts([Track::new(TrackId(1), "Kick In")], [item])
     }
 
     #[test]
     fn a_take_has_a_volume_envelope_of_its_own_while_it_is_there() {
-        let mut envelope = Envelope::new(EnvelopeId(1), Target::TakeVolume { item: ItemId(10), lane: LaneId(6) });
+        let mut envelope = Envelope::new(
+            EnvelopeId(1),
+            Target::TakeVolume {
+                item: ItemId(10),
+                lane: LaneId(6),
+            },
+        );
         envelope.points = vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)];
-        let leveled = kick().apply(&AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()).unwrap();
+        let leveled = kick()
+            .apply(
+                &AutomationAction::AddEnvelope {
+                    envelope: envelope.clone(),
+                }
+                .into(),
+            )
+            .unwrap();
         // Kept as added, its points numbered from 1.
         envelope.point_ids = vec![automation::PointId(1), automation::PointId(2)];
         assert_eq!(leveled.automation.get(EnvelopeId(1)), Some(&envelope));
-        let nowhere = Target::TakeVolume { item: ItemId(10), lane: LaneId(9) };
+        let nowhere = Target::TakeVolume {
+            item: ItemId(10),
+            lane: LaneId(9),
+        };
         assert_eq!(
-            kick().apply(&AutomationAction::AddEnvelope { envelope: Envelope::new(EnvelopeId(2), nowhere.clone()) }.into()),
+            kick().apply(
+                &AutomationAction::AddEnvelope {
+                    envelope: Envelope::new(EnvelopeId(2), nowhere.clone())
+                }
+                .into()
+            ),
             Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.address() }))
         );
         let gone = leveled.apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
-        assert!(gone.automation.get(EnvelopeId(1)).is_none(), "the take's envelope goes with its item");
+        assert!(
+            gone.automation.get(EnvelopeId(1)).is_none(),
+            "the take's envelope goes with its item"
+        );
     }
 }
 
@@ -1561,10 +2085,10 @@ mod effects_as_chains {
     use std::vec;
 
     use automation::{AutomationAction, Envelope, EnvelopeId, Target};
-    use effect_chains::{EffectsAction, EffectsError, Owner};
     use effect_chains::BlockId;
     use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
     use effect_chains::slots::flat_view;
+    use effect_chains::{EffectsAction, EffectsError, Owner};
     use signal::{ChainAction as C, Layer, MAIN};
     use track::{Track, TrackAction, TrackId};
 
@@ -1580,7 +2104,10 @@ mod effects_as_chains {
     fn vocal() -> ProjectState {
         let mut parts = Parts::from(ProjectState::from_parts([Track::new(TrackId(1), "Vocal")], []));
         parts.effects = vec![];
-        parts.fx = vec![ChainSlots { chain: T1, slots: vec![slot(7)] }];
+        parts.fx = vec![ChainSlots {
+            chain: T1,
+            slots: vec![slot(7)],
+        }];
         ProjectState::from(parts)
     }
 
@@ -1588,7 +2115,11 @@ mod effects_as_chains {
     fn a_description_written_with_slots_reads_as_chains_and_is_written_as_chains_only() {
         let project = vocal();
         assert_eq!(project.effects.block(7).map(|(owner, layer, _)| (owner, layer)), Some((T1, MAIN)));
-        assert_eq!(flat_view(&project.effects).slot(BlockId(7)).map(|(owner, _)| owner), Some(T1), "seen as slots");
+        assert_eq!(
+            flat_view(&project.effects).slot(BlockId(7)).map(|(owner, _)| owner),
+            Some(T1),
+            "seen as slots"
+        );
         let parts = Parts::from(project.clone());
         assert_eq!(parts.effects.len(), 1, "written as chains");
         let json = serde_json::to_value(&parts).unwrap();
@@ -1611,20 +2142,66 @@ mod effects_as_chains {
         let blocks: std::vec::Vec<(&str, bool, f64)> = chain.lanes[0].blocks.iter().map(|b| (b.id.as_str(), b.bypass, b.wet)).collect();
         assert_eq!(blocks, [("7", false, 1.0), ("8", true, 0.5)]);
         assert_eq!(chain.lanes[0].blocks[0].params.get("2"), Some(&0.25));
-        assert_eq!(opened, vocal().apply(&FxAction::AddEffect { chain: T1, slot: Slot { enabled: false, wet: 0.5, ..Slot::new(BlockId(8), EffectId::new("clap:com.x.verb"), "Verb") }, at: None }.into()).unwrap().apply(&FxAction::SetParameter { id: BlockId(7), index: 2, value: 0.25 }.into()).unwrap());
+        assert_eq!(
+            opened,
+            vocal()
+                .apply(
+                    &FxAction::AddEffect {
+                        chain: T1,
+                        slot: Slot {
+                            enabled: false,
+                            wet: 0.5,
+                            ..Slot::new(BlockId(8), EffectId::new("clap:com.x.verb"), "Verb")
+                        },
+                        at: None
+                    }
+                    .into()
+                )
+                .unwrap()
+                .apply(
+                    &FxAction::SetParameter {
+                        id: BlockId(7),
+                        index: 2,
+                        value: 0.25
+                    }
+                    .into()
+                )
+                .unwrap()
+        );
     }
 
     #[test]
     fn an_old_slot_action_is_refused_as_before_and_runs_as_its_chain_change() {
-        let bypassed = vocal().apply(&FxAction::SetEffectEnabled { id: BlockId(7), enabled: false }.into()).unwrap();
+        let bypassed = vocal()
+            .apply(
+                &FxAction::SetEffectEnabled {
+                    id: BlockId(7),
+                    enabled: false,
+                }
+                .into(),
+            )
+            .unwrap();
         assert!(bypassed.effects.block(7).unwrap().2.bypass);
-        assert!(!flat_view(&bypassed.effects).slot(BlockId(7)).unwrap().1.enabled, "and seen as slots");
+        assert!(
+            !flat_view(&bypassed.effects).slot(BlockId(7)).unwrap().1.enabled,
+            "and seen as slots"
+        );
         assert_eq!(
             vocal().apply(&FxAction::RemoveEffect { id: BlockId(9) }.into()),
             Err(ProjectError::Effects(EffectsError::NoSuchBlock { block: "9".into() }))
         );
         let by_chain = vocal()
-            .apply(&EffectsAction { owner: T1, action: C::BypassBlock { layer: MAIN.into(), block: "7".into(), bypass: true } }.into())
+            .apply(
+                &EffectsAction {
+                    owner: T1,
+                    action: C::BypassBlock {
+                        layer: MAIN.into(),
+                        block: "7".into(),
+                        bypass: true,
+                    },
+                }
+                .into(),
+            )
             .unwrap();
         assert_eq!(by_chain, bypassed, "the same edit either way");
     }
@@ -1632,23 +2209,61 @@ mod effects_as_chains {
     #[test]
     fn a_layered_chain_is_the_projects_but_not_in_the_slot_view() {
         let layered = vocal()
-            .apply(&EffectsAction { owner: T1, action: C::AddLayer { layer: Layer { name: "Parallel".into(), ..Layer::default() }, at: None } }.into())
+            .apply(
+                &EffectsAction {
+                    owner: T1,
+                    action: C::AddLayer {
+                        layer: Layer {
+                            name: "Parallel".into(),
+                            ..Layer::default()
+                        },
+                        at: None,
+                    },
+                }
+                .into(),
+            )
             .unwrap();
         assert!(flat_view(&layered.effects).slot(BlockId(7)).is_none(), "slots can't hold layers");
         assert_eq!(layered.effects.chain(T1).map(|chain| chain.lanes.len()), Some(2));
         assert_eq!(
-            layered.apply(&FxAction::AddEffect { chain: Owner::Master, slot: slot(7), at: None }.into()),
+            layered.apply(
+                &FxAction::AddEffect {
+                    chain: Owner::Master,
+                    slot: slot(7),
+                    at: None
+                }
+                .into()
+            ),
             Err(ProjectError::Effects(EffectsError::BlockExists { block: "7".into() })),
             "ids are the project's, layered chains included"
         );
-        let envelope = Envelope::new(EnvelopeId(1), Target::Parameter { slot: BlockId(7), index: 3 });
-        assert!(layered.apply(&AutomationAction::AddEnvelope { envelope }.into()).is_ok(), "a block's parameter is a target");
+        let envelope = Envelope::new(
+            EnvelopeId(1),
+            Target::Parameter {
+                slot: BlockId(7),
+                index: 3,
+            },
+        );
+        assert!(
+            layered.apply(&AutomationAction::AddEnvelope { envelope }.into()).is_ok(),
+            "a block's parameter is a target"
+        );
     }
 
     #[test]
     fn effects_are_built_cleared_and_go_with_their_track() {
         let project = vocal()
-            .apply(&EffectsAction { owner: Owner::Master, action: C::AddBlock { layer: MAIN.into(), block: signal::Block::new("8", signal::BlockKind::Signal("gain".into())), at: None } }.into())
+            .apply(
+                &EffectsAction {
+                    owner: Owner::Master,
+                    action: C::AddBlock {
+                        layer: MAIN.into(),
+                        block: signal::Block::new("8", signal::BlockKind::Signal("gain".into())),
+                        at: None,
+                    },
+                }
+                .into(),
+            )
             .unwrap();
         let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
         assert_eq!(built.effects, project.effects);
@@ -1671,26 +2286,77 @@ fn a_batch_pins_what_one_action_at_a_time_pins() {
     let mut batch: Vec<ProjectAction> = vec![
         TrackAction::AddTrack { track: track(1) }.into(),
         TrackAction::AddTrack { track: track(2) }.into(),
-        TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(Timebase::Beats) }.into(),
+        TimebaseAction::SetTrackTimebase {
+            track: TrackId(2),
+            timebase: Some(Timebase::Beats),
+        }
+        .into(),
     ];
     for n in 0..40 {
-        batch.push(ItemAction::AddItem { item: Item::new(ItemId(100 + n), TrackId(1 + n % 2), "audio", f64::from(n as u32) * 0.5, 0.4) }.into());
+        batch.push(
+            ItemAction::AddItem {
+                item: Item::new(ItemId(100 + n), TrackId(1 + n % 2), "audio", f64::from(n as u32) * 0.5, 0.4),
+            }
+            .into(),
+        );
     }
     batch.extend([
-        ProjectAction::from(ItemAction::MoveItem { id: ItemId(103), track: TrackId(2), position: 9.0 }),
-        ItemAction::SplitItem { id: ItemId(105), at: 2.7, new_id: ItemId(200) }.into(),
-        ItemAction::TrimItem { id: ItemId(107), start: 3.55, end: 3.8 }.into(),
-        TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 140.0) }.into(),
-        ItemAction::MoveItem { id: ItemId(110), track: TrackId(2), position: 6.25 }.into(),
-        MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into(),
+        ProjectAction::from(ItemAction::MoveItem {
+            id: ItemId(103),
+            track: TrackId(2),
+            position: 9.0,
+        }),
+        ItemAction::SplitItem {
+            id: ItemId(105),
+            at: 2.7,
+            new_id: ItemId(200),
+        }
+        .into(),
+        ItemAction::TrimItem {
+            id: ItemId(107),
+            start: 3.55,
+            end: 3.8,
+        }
+        .into(),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint::new(4.0, 140.0),
+        }
+        .into(),
+        ItemAction::MoveItem {
+            id: ItemId(110),
+            track: TrackId(2),
+            position: 6.25,
+        }
+        .into(),
+        MixerAction::SetMute {
+            id: TrackId(1).into(),
+            muted: true,
+        }
+        .into(),
         ItemAction::RemoveItem { id: ItemId(111) }.into(),
     ]);
     let batch_built = ProjectState::default().apply_all(&batch).expect("the batch");
-    let one_at_a_time = batch.iter().try_fold(ProjectState::default(), |project, action| project.apply(action)).expect("each action");
+    let one_at_a_time = batch
+        .iter()
+        .try_fold(ProjectState::default(), |project, action| project.apply(action))
+        .expect("each action");
     assert_eq!(batch_built, one_at_a_time);
-    let beats = batch_built.items.all().iter().filter(|item| item.track == TrackId(2) && item.beats.is_some()).count();
+    let beats = batch_built
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.track == TrackId(2) && item.beats.is_some())
+        .count();
     assert!(beats > 10, "a beats track's items have beats: {beats}");
-    let renamed = batch_built.apply(&TrackAction::RenameTrack { id: TrackId(1), name: "again".into() }.into()).expect("a rename");
+    let renamed = batch_built
+        .apply(
+            &TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "again".into(),
+            }
+            .into(),
+        )
+        .expect("a rename");
     assert_eq!(renamed.items, batch_built.items, "every item was pinned already");
 }
 
@@ -1699,11 +2365,30 @@ fn a_batch_pins_what_one_action_at_a_time_pins() {
 #[test]
 fn an_edit_that_moves_nothing_leaves_the_items_and_a_refusal_leaves_the_start() {
     let start = song();
-    let muted = start.apply(&MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into()).unwrap();
+    let muted = start
+        .apply(
+            &MixerAction::SetMute {
+                id: TrackId(1).into(),
+                muted: true,
+            }
+            .into(),
+        )
+        .unwrap();
     assert_eq!(muted.items, start.items);
-    let batch = [ProjectAction::from(ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }), ItemAction::RemoveItem { id: ItemId(99) }.into()];
+    let batch = [
+        ProjectAction::from(ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: 4.0,
+        }),
+        ItemAction::RemoveItem { id: ItemId(99) }.into(),
+    ];
     assert!(start.apply_all(&batch).is_err());
-    assert_eq!(start.items.get(ItemId(10)).map(|item| (item.track, item.position)), Some((TrackId(1), 1.0)), "the start is untouched");
+    assert_eq!(
+        start.items.get(ItemId(10)).map(|item| (item.track, item.position)),
+        Some((TrackId(1), 1.0)),
+        "the start is untouched"
+    );
 }
 
 /// In place, as `apply` does it: an item edit and a refused one (the
@@ -1714,14 +2399,48 @@ fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
     let refused: Vec<ProjectAction> = vec![
         ItemAction::AddItem { item: item(10, 1) }.into(),
         ItemAction::AddItem { item: item(12, 9) }.into(),
-        ItemAction::MoveItem { id: ItemId(10), track: TrackId(9), position: 2.0 }.into(),
-        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: f64::NAN }.into(),
-        ItemAction::TrimItem { id: ItemId(10), start: 2.5, end: 2.0 }.into(),
-        ItemAction::SetFades { id: ItemId(10), fade_in: 1.5, fade_out: 1.5 }.into(),
-        ItemAction::SplitItem { id: ItemId(10), at: 9.0, new_id: ItemId(20) }.into(),
-        ItemAction::SplitItem { id: ItemId(10), at: 2.0, new_id: ItemId(11) }.into(),
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(9),
+            position: 2.0,
+        }
+        .into(),
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: f64::NAN,
+        }
+        .into(),
+        ItemAction::TrimItem {
+            id: ItemId(10),
+            start: 2.5,
+            end: 2.0,
+        }
+        .into(),
+        ItemAction::SetFades {
+            id: ItemId(10),
+            fade_in: 1.5,
+            fade_out: 1.5,
+        }
+        .into(),
+        ItemAction::SplitItem {
+            id: ItemId(10),
+            at: 9.0,
+            new_id: ItemId(20),
+        }
+        .into(),
+        ItemAction::SplitItem {
+            id: ItemId(10),
+            at: 2.0,
+            new_id: ItemId(11),
+        }
+        .into(),
         ItemAction::RemoveItem { id: ItemId(99) }.into(),
-        MixerAction::SetMute { id: TrackId(9).into(), muted: true }.into(),
+        MixerAction::SetMute {
+            id: TrackId(9).into(),
+            muted: true,
+        }
+        .into(),
     ];
     for action in &refused {
         let mut project = song();
@@ -1730,11 +2449,25 @@ fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
         assert_eq!(project, song(), "{action:?}: the project is as it was");
     }
     let done: Vec<ProjectAction> = vec![
-        ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }.into(),
-        ItemAction::SplitItem { id: ItemId(11), at: 2.0, new_id: ItemId(30) }.into(),
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: 4.0,
+        }
+        .into(),
+        ItemAction::SplitItem {
+            id: ItemId(11),
+            at: 2.0,
+            new_id: ItemId(30),
+        }
+        .into(),
         ItemAction::AddItem { item: item(5, 2) }.into(),
         ItemAction::RemoveItem { id: ItemId(10) }.into(),
-        MixerAction::SetMute { id: TrackId(1).into(), muted: true }.into(),
+        MixerAction::SetMute {
+            id: TrackId(1).into(),
+            muted: true,
+        }
+        .into(),
     ];
     let mut project = song();
     let mut expected = song();
@@ -1749,7 +2482,10 @@ fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
 /// same refusal, as one at a time.
 #[test]
 fn a_run_of_removals_is_each_of_them() {
-    let one_by_one = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).and_then(|p| p.apply(&ItemAction::RemoveItem { id: ItemId(11) }.into())).unwrap();
+    let one_by_one = full()
+        .apply(&ItemAction::RemoveItem { id: ItemId(10) }.into())
+        .and_then(|p| p.apply(&ItemAction::RemoveItem { id: ItemId(11) }.into()))
+        .unwrap();
     let run = [ItemId(10), ItemId(11)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));
     assert_eq!(full().apply_all(&run).unwrap(), one_by_one);
     let twice = [ItemId(10), ItemId(10)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));

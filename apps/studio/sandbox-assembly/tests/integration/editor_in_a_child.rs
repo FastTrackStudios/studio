@@ -39,7 +39,10 @@ fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
         .or_else(|| catalog.plugins().into_iter().next())
         .expect("a CLAP plug-in in the folder");
     let sandbox = SandboxHost::new(Setup {
-        launch: Arc::new(Program { program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin"), offline: false }),
+        launch: Arc::new(Program {
+            program: test_plugins::binary("sandboxed-plugin", "sandboxed-plugin"),
+            offline: false,
+        }),
         catalog: Arc::new(catalog),
         wait: plugin_sandbox::Wait::Offline,
         answer_within: Duration::from_secs(20),
@@ -59,7 +62,10 @@ fn a_sandboxed_plug_ins_editor_is_drawn_in_its_childs_window() {
         .find(|colours| *colours > 16)
         .unwrap_or_else(colours_on_screen);
     if colours <= 16 {
-        let tree = Command::new("xwininfo").args(["-root", "-tree"]).output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+        let tree = Command::new("xwininfo")
+            .args(["-root", "-tree"])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
         eprintln!("{tree:?}");
     }
     assert!(colours > 16, "{}'s editor drew {colours} colours", plugin.name);
@@ -74,6 +80,11 @@ fn colours_on_screen() -> usize {
     let header = u32::from_be_bytes(shot.stdout[0..4].try_into().unwrap()) as usize;
     let colours = u32::from_be_bytes(shot.stdout[76..80].try_into().unwrap()) as usize;
     let pixels = &shot.stdout[header + colours * 12..];
-    pixels.as_chunks::<4>().0.iter().map(|pixel| u32::from_ne_bytes(*pixel)).collect::<std::collections::BTreeSet<_>>().len()
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| u32::from_ne_bytes(*pixel))
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
 }
-

@@ -307,8 +307,6 @@ impl AuthoredLooks {
     }
 }
 
-
-
 /// What a page fader plays.
 // r[impl profile.pages]
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -881,7 +879,6 @@ impl Profile {
         fader
     }
 }
-
 
 // Moved up into the `show` contract; these names keep their old paths.
 pub type MacroStep = show::MacroStep;

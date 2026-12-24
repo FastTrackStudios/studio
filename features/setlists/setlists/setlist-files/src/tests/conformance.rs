@@ -1,7 +1,7 @@
 //! The files keep the store's promises, each test in a fresh folder.
 
-use setlist::{FileProblem, Resolved, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists};
 use crate::{FolderStore, Folders};
+use setlist::{FileProblem, Resolved, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists};
 use song::{Library, LibraryAction};
 
 /// A store in folders of its own, removed with it.

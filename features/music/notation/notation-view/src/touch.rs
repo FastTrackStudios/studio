@@ -53,7 +53,11 @@ pub enum Said {
     TappedBy(usize),
     /// Two moved: so much nearer than before they began, and where the
     /// middle of them was and is.
-    Pinched { by: f64, from: Point, to: Point },
+    Pinched {
+        by: f64,
+        from: Point,
+        to: Point,
+    },
     PinchEnded,
 }
 
@@ -75,8 +79,16 @@ enum Doing {
     /// One holding what it edits.
     Holding(Point),
     /// Two or more down, not moved yet; since.
-    Several { count: usize, since: f64, apart: f64, middle: Point },
-    Pinching { apart: f64, middle: Point },
+    Several {
+        count: usize,
+        since: f64,
+        apart: f64,
+        middle: Point,
+    },
+    Pinching {
+        apart: f64,
+        middle: Point,
+    },
 }
 
 /// The fingers on the page.
@@ -88,7 +100,10 @@ pub struct Fingers {
 
 fn middle(fingers: &[Point]) -> Point {
     let n = fingers.len().max(1) as f64;
-    Point { x: fingers.iter().map(|at| at.x).sum::<f64>() / n, y: fingers.iter().map(|at| at.y).sum::<f64>() / n }
+    Point {
+        x: fingers.iter().map(|at| at.x).sum::<f64>() / n,
+        y: fingers.iter().map(|at| at.y).sum::<f64>() / n,
+    }
 }
 
 fn apart(fingers: &[Point]) -> f64 {
@@ -123,7 +138,12 @@ impl Fingers {
                     Doing::Several { since, .. } => since,
                     _ => now,
                 };
-                self.doing = Doing::Several { count: several.len(), since, apart: apart(several), middle: middle(several) };
+                self.doing = Doing::Several {
+                    count: several.len(),
+                    since,
+                    apart: apart(several),
+                    middle: middle(several),
+                };
                 if held { Said::Dropped } else { Said::Nothing }
             }
         }
@@ -141,18 +161,33 @@ impl Fingers {
     }
 
     pub fn moved(&mut self, fingers: &[Point]) -> Said {
-        let Some(first) = fingers.first().copied() else { return Said::Nothing };
+        let Some(first) = fingers.first().copied() else {
+            return Said::Nothing;
+        };
         match self.doing {
             Doing::Waiting(from) if far(from, first) => {
                 self.doing = Doing::Scrolling;
                 Said::Nothing
             }
-            Doing::Holding(from) => Said::Moved(Point { x: first.x - from.x, y: first.y - from.y }),
-            Doing::Several { apart: was, middle: from, .. } if fingers.len() > 1 && (far(from, middle(fingers)) || (was - apart(fingers)).abs() > STILL) => {
+            Doing::Holding(from) => Said::Moved(Point {
+                x: first.x - from.x,
+                y: first.y - from.y,
+            }),
+            Doing::Several {
+                apart: was, middle: from, ..
+            } if fingers.len() > 1 && (far(from, middle(fingers)) || (was - apart(fingers)).abs() > STILL) => {
                 self.doing = Doing::Pinching { apart: was, middle: from };
-                Said::Pinched { by: apart(fingers) / was, from, to: middle(fingers) }
+                Said::Pinched {
+                    by: apart(fingers) / was,
+                    from,
+                    to: middle(fingers),
+                }
             }
-            Doing::Pinching { apart: was, middle: from } if fingers.len() > 1 => Said::Pinched { by: apart(fingers) / was, from, to: middle(fingers) },
+            Doing::Pinching { apart: was, middle: from } if fingers.len() > 1 => Said::Pinched {
+                by: apart(fingers) / was,
+                from,
+                to: middle(fingers),
+            },
             _ => Said::Nothing,
         }
     }
@@ -228,7 +263,10 @@ pub enum Made {
     Nothing,
     Edit(ChartAction),
     /// The chord on a beat moved to another.
-    ChordMoved { from: (u32, u32), to: (u32, u32) },
+    ChordMoved {
+        from: (u32, u32),
+        to: (u32, u32),
+    },
 }
 
 /// How far `rect` is from `at`.
@@ -252,14 +290,21 @@ pub fn aimed(geometry: &Geometry, at: Point, reach: f64) -> Point {
             .min_by(|(a, _), (b, _)| a.total_cmp(b))
     };
     let on = near(&["chord", "section", "note", "rest", "cue", "text", "dynamic", "mark"], 0.0);
-    on.or_else(|| near(&["chord", "section", "note", "rest"], reach / 2.0)).map_or(at, |(_, rect)| Point { x: rect.x + rect.w / 2.0, y: rect.y + rect.h / 2.0 })
+    on.or_else(|| near(&["chord", "section", "note", "rest"], reach / 2.0))
+        .map_or(at, |(_, rect)| Point {
+            x: rect.x + rect.w / 2.0,
+            y: rect.y + rect.h / 2.0,
+        })
 }
 
 /// The clef-free place of `pick`'s note on the page, moved `by` steps up.
 fn shadow_of(geometry: &Geometry, model: &Model, pick: Pick, by: i32) -> Option<Shadow> {
     let event = keyflow_lang::edit::notes::event_of(&model.score, pick)?;
     let pitches = event.notes();
-    let pitch = pick.head.and_then(|head| pitches.get(usize::from(head)).copied()).or(event.pitch())?;
+    let pitch = pick
+        .head
+        .and_then(|head| pitches.get(usize::from(head)).copied())
+        .or(event.pitch())?;
     let drawn = picks::drawn(geometry, &model.score, &[pick]);
     let anchor = drawn.first()?;
     let bar = geometry.of_kind("bar").find(|bar| bar.num("number") as usize == pick.bar + 1)?;
@@ -268,7 +313,17 @@ fn shadow_of(geometry: &Geometry, model: &Model, pick: Pick, by: i32) -> Option<
     let line = ((anchor.rect.y + anchor.rect.h / 2.0 - bar.rect.y) / (space / 2.0)).round() as i32;
     let step = pitch.step() + by;
     let natural = Pitch::from_step(step);
-    Some(Shadow { at: pick.pos(), line: line - by, step, x: anchor.rect.x, top: bar.rect.y, space, duration: event.duration, accidental: (by == 0 && pitch.alter != model.score.key_alter(natural.letter)).then_some(pitch.alter), rest: false })
+    Some(Shadow {
+        at: pick.pos(),
+        line: line - by,
+        step,
+        x: anchor.rect.x,
+        top: bar.rect.y,
+        space,
+        duration: event.duration,
+        accidental: (by == 0 && pitch.alter != model.score.key_alter(natural.letter)).then_some(pitch.alter),
+        rest: false,
+    })
 }
 
 /// How far down the page a finger's `dy` on screen goes at `zoom`: a staff
@@ -292,9 +347,15 @@ impl Held {
             if let Some(last) = context.input.state.selected.filter(|_| context.input.state.target == Target::Notes)
                 && let Some(pick) = keyflow_lang::edit::notes::drawn(&model.score, last, context.input.state.voice, None)
                 && let Some(shown) = shadow_of(geometry, &model, pick, 0)
-                && picks::drawn(geometry, &model.score, &[pick]).iter().any(|anchor| away(&anchor.rect, at) <= reach / 2.0)
+                && picks::drawn(geometry, &model.score, &[pick])
+                    .iter()
+                    .any(|anchor| away(&anchor.rect, at) <= reach / 2.0)
             {
-                return Some(Held::Moving { picks: vec![pick], shown, by: 0 });
+                return Some(Held::Moving {
+                    picks: vec![pick],
+                    shown,
+                    by: 0,
+                });
             }
             return context.shadow(geometry, at).map(|_| Held::Placing { from: at });
         }
@@ -305,12 +366,19 @@ impl Held {
             // One of the notes selected: all of them; another: it alone.
             let selected = context.has_notes() && context.input.state.picks.iter().any(|had| had.covers(pick));
             if selected && let Some(shown) = shadow_of(geometry, &model, pick, 0) {
-                return Some(Held::Moving { picks: context.input.state.picks.clone(), shown, by: 0 });
+                return Some(Held::Moving {
+                    picks: context.input.state.picks.clone(),
+                    shown,
+                    by: 0,
+                });
             }
         }
         if let Some(chord) = geometry.of_kind("chord").find(|chord| away(&chord.rect, at) <= 0.0) {
             let from = (chord.num("bar") as u32, (chord.num("beat").floor() as u32).max(1));
-            context.editing = Editing { selected: Selected::Beat { bar: from.0, beat: from.1 }, typing: None };
+            context.editing = Editing {
+                selected: Selected::Beat { bar: from.0, beat: from.1 },
+                typing: None,
+            };
             context.input.state.picks.clear();
             return Some(Held::Chord { from, to: from });
         }
@@ -327,7 +395,10 @@ impl Held {
     #[must_use]
     pub fn grab(context: &Context, end: End, at: Point) -> Option<Held> {
         let stays = if end == End::First { End::Last } else { End::First };
-        Some(Held::Selecting { pivot: pivot_of(context, stays)?, from: at })
+        Some(Held::Selecting {
+            pivot: pivot_of(context, stays)?,
+            from: at,
+        })
     }
 
     /// The finger moved by `by` on screen since it rested.
@@ -345,12 +416,23 @@ impl Held {
                 *steps = to;
                 if !context.input.mode().is_input() {
                     context.input.state.picks.clone_from(picks);
-                    context.dragging = Some(Drag::Notes { by: to, step: shown.space / 2.0 });
+                    context.dragging = Some(Drag::Notes {
+                        by: to,
+                        step: shown.space / 2.0,
+                    });
                 }
             }
             Held::Chord { from, to } => {
-                let Some(chord) = geometry.of_kind("chord").find(|a| (a.num("bar") as u32, (a.num("beat").floor() as u32).max(1)) == *from) else { return };
-                let at = Point { x: chord.rect.x + chord.rect.w / 2.0 + by.x / zoom, y: chord.rect.y + chord.rect.h / 2.0 + by.y / zoom };
+                let Some(chord) = geometry
+                    .of_kind("chord")
+                    .find(|a| (a.num("bar") as u32, (a.num("beat").floor() as u32).max(1)) == *from)
+                else {
+                    return;
+                };
+                let at = Point {
+                    x: chord.rect.x + chord.rect.w / 2.0 + by.x / zoom,
+                    y: chord.rect.y + chord.rect.h / 2.0 + by.y / zoom,
+                };
                 if by.x.hypot(by.y) <= STILL {
                     *to = *from;
                 } else if let Some(beat) = beat_under(geometry, &context.page, at) {
@@ -358,7 +440,10 @@ impl Held {
                 }
             }
             Held::Selecting { pivot, from } => {
-                let at = Point { x: from.x + by.x / zoom, y: from.y + by.y / zoom };
+                let at = Point {
+                    x: from.x + by.x / zoom,
+                    y: from.y + by.y / zoom,
+                };
                 select_to(context, geometry, &model, Some(*pivot), at);
             }
         }
@@ -370,7 +455,13 @@ impl Held {
         match self {
             Held::Placing { from } => {
                 let space = context.shadow(geometry, *from)?.space;
-                context.shadow(geometry, Point { x: from.x + by.x / zoom, y: from.y + eased(by.y, space, zoom) })
+                context.shadow(
+                    geometry,
+                    Point {
+                        x: from.x + by.x / zoom,
+                        y: from.y + eased(by.y, space, zoom),
+                    },
+                )
             }
             Held::Moving { shown, .. } => Some(shown.clone()),
             Held::Chord { .. } | Held::Selecting { .. } => None,
@@ -385,10 +476,21 @@ impl Held {
             return None;
         }
         let bar_rect = geometry.of_kind("bar").find(|anchor| anchor.num("number") as u32 == *bar)?.rect;
-        let slot = geometry.of_kind("beat").find(|a| a.num("bar") as u32 == *bar && a.num("beat").floor() as u32 == *beat).map(|a| a.rect);
-        let slot = slot.unwrap_or(Rect { w: bar_rect.w / 4.0, ..bar_rect });
+        let slot = geometry
+            .of_kind("beat")
+            .find(|a| a.num("bar") as u32 == *bar && a.num("beat").floor() as u32 == *beat)
+            .map(|a| a.rect);
+        let slot = slot.unwrap_or(Rect {
+            w: bar_rect.w / 4.0,
+            ..bar_rect
+        });
         let lift = bar_rect.h;
-        Some(Rect { x: slot.x, y: bar_rect.y - lift, w: slot.w.max(bar_rect.h / 2.0), h: bar_rect.h + lift })
+        Some(Rect {
+            x: slot.x,
+            y: bar_rect.y - lift,
+            w: slot.w.max(bar_rect.h / 2.0),
+            h: bar_rect.h + lift,
+        })
     }
 
     /// Lifted, `shadow` drawn: the edit.
@@ -397,7 +499,9 @@ impl Held {
         context.dragging = None;
         match self {
             Held::Placing { .. } => {
-                let (Some(shadow), Some(model)) = (shadow, context.model.clone()) else { return Made::Nothing };
+                let (Some(shadow), Some(model)) = (shadow, context.model.clone()) else {
+                    return Made::Nothing;
+                };
                 let step = modes::put(&model, &context.input, shadow.at, shadow.step, Put::Add);
                 context.take(step).map_or(Made::Nothing, Made::Edit)
             }
@@ -420,7 +524,11 @@ impl Held {
 /// The beat of the bar at `at`, by how far across the bar's beats it is.
 fn beat_under(geometry: &Geometry, page: &chart::ChartPage, at: Point) -> Option<(u32, u32)> {
     let (bar, across, _) = gesture::pointer_at(geometry, at)?;
-    let mut beats: Vec<(u32, f64)> = geometry.of_kind("beat").filter(|a| a.num("bar") as u32 == bar).map(|a| ((a.num("beat").floor() as u32).max(1), a.rect.x)).collect();
+    let mut beats: Vec<(u32, f64)> = geometry
+        .of_kind("beat")
+        .filter(|a| a.num("bar") as u32 == bar)
+        .map(|a| ((a.num("beat").floor() as u32).max(1), a.rect.x))
+        .collect();
     beats.sort_by(|a, b| a.1.total_cmp(&b.1));
     let found = page.bar(bar)?;
     let count = u32::from(found.meter.0).max(1);
@@ -437,7 +545,9 @@ fn beat_under(geometry: &Geometry, page: &chart::ChartPage, at: Point) -> Option
 fn pivot_of(context: &Context, end: End) -> Option<Pivot> {
     if context.has_notes() {
         let picks = &context.input.state.picks;
-        return if end == End::First { picks.first() } else { picks.last() }.copied().map(Pivot::Note);
+        return if end == End::First { picks.first() } else { picks.last() }
+            .copied()
+            .map(Pivot::Note);
     }
     match context.editing.selected {
         Selected::Bars { from, to } => Some(Pivot::Bar(if end == End::First { from } else { to })),
@@ -449,20 +559,45 @@ fn pivot_of(context: &Context, end: End) -> Option<Pivot> {
 fn select_to(context: &mut Context, geometry: &Geometry, model: &Model, pivot: Option<Pivot>, at: Point) {
     let note = note_near(geometry, &model.score, at);
     match (pivot, note) {
-        (None, Some(pick)) => context.press_note(model, pick, crate::keys::Held { shift: false, ctrl: false, alt: false }),
+        (None, Some(pick)) => context.press_note(
+            model,
+            pick,
+            crate::keys::Held {
+                shift: false,
+                ctrl: false,
+                alt: false,
+            },
+        ),
         (Some(Pivot::Note(from)), Some(to)) => {
             context.input.state.pivot = Some(from);
             context.input.state.picks = vec![from];
-            context.press_note(model, to, crate::keys::Held { shift: true, ctrl: false, alt: false });
+            context.press_note(
+                model,
+                to,
+                crate::keys::Held {
+                    shift: true,
+                    ctrl: false,
+                    alt: false,
+                },
+            );
         }
         (pivot, _) => {
-            let Some((to, ..)) = gesture::pointer_at(geometry, at) else { return };
+            let Some((to, ..)) = gesture::pointer_at(geometry, at) else {
+                return;
+            };
             let from = match pivot {
                 Some(Pivot::Bar(bar)) => bar,
                 Some(Pivot::Note(pick)) => pick.bar as u32 + 1,
                 None => to,
             };
-            let selected = if from == to { Selected::Bar(to) } else { Selected::Bars { from: from.min(to), to: from.max(to) } };
+            let selected = if from == to {
+                Selected::Bar(to)
+            } else {
+                Selected::Bars {
+                    from: from.min(to),
+                    to: from.max(to),
+                }
+            };
             if context.editing.selected != selected {
                 context.editing = Editing { selected, typing: None };
                 context.pick_bars();
@@ -480,8 +615,15 @@ fn note_near(geometry: &Geometry, score: &Score, at: Point) -> Option<Pick> {
     let (bar, ..) = gesture::pointer_at(geometry, at)?;
     let in_bar = |anchor: &&Anchor| anchor.num("bar") as u32 == bar;
     let across = |rect: &Rect| (rect.x + rect.w / 2.0 - at.x).abs();
-    let nearest = geometry.of_kind("note").chain(geometry.of_kind("rest")).filter(in_bar).min_by(|a, b| across(&a.rect).total_cmp(&across(&b.rect)))?;
-    let middle = Point { x: nearest.rect.x + nearest.rect.w / 2.0, y: nearest.rect.y + nearest.rect.h / 2.0 };
+    let nearest = geometry
+        .of_kind("note")
+        .chain(geometry.of_kind("rest"))
+        .filter(in_bar)
+        .min_by(|a, b| across(&a.rect).total_cmp(&across(&b.rect)))?;
+    let middle = Point {
+        x: nearest.rect.x + nearest.rect.w / 2.0,
+        y: nearest.rect.y + nearest.rect.h / 2.0,
+    };
     picks::at(geometry, score, middle).map(|(pick, _)| pick)
 }
 
@@ -492,7 +634,12 @@ pub fn handles(context: &Context, geometry: &Geometry) -> Option<[Rect; 2]> {
     if context.input.mode().is_input() || context.editing.typing.is_some() {
         return None;
     }
-    let staff = |bar: u32| geometry.of_kind("bar").find(|anchor| anchor.num("number") as u32 == bar).map(|anchor| anchor.rect);
+    let staff = |bar: u32| {
+        geometry
+            .of_kind("bar")
+            .find(|anchor| anchor.num("number") as u32 == bar)
+            .map(|anchor| anchor.rect)
+    };
     if context.has_notes() {
         let model = context.model.as_ref()?;
         let picks = &context.input.state.picks;
@@ -504,19 +651,41 @@ pub fn handles(context: &Context, geometry: &Geometry) -> Option<[Rect; 2]> {
         };
         let ((first, one), (last, other)) = (end(picks.first()?)?, end(picks.last()?)?);
         let beside = one.h / 8.0;
-        return Some([Rect { x: first.x - beside, w: 0.0, ..one }, Rect { x: last.x + last.w + beside, w: 0.0, ..other }]);
+        return Some([
+            Rect {
+                x: first.x - beside,
+                w: 0.0,
+                ..one
+            },
+            Rect {
+                x: last.x + last.w + beside,
+                w: 0.0,
+                ..other
+            },
+        ]);
     }
     let (first, last) = match context.editing.selected {
         Selected::Bar(bar) => (staff(bar)?, staff(bar)?),
         Selected::Bars { from, to } => (staff(from)?, staff(to)?),
         selected @ Selected::Beat { bar, .. } => {
             let (rect, bar) = (gesture::rect_of(geometry, selected)?, staff(bar)?);
-            let rect = Rect { y: bar.y, h: bar.h, ..rect };
+            let rect = Rect {
+                y: bar.y,
+                h: bar.h,
+                ..rect
+            };
             (rect, rect)
         }
         Selected::Nothing | Selected::Section(_) => return None,
     };
-    Some([Rect { w: 0.0, ..first }, Rect { x: last.x + last.w, w: 0.0, ..last }])
+    Some([
+        Rect { w: 0.0, ..first },
+        Rect {
+            x: last.x + last.w,
+            w: 0.0,
+            ..last
+        },
+    ])
 }
 
 /// The handle a finger at `at` takes, by its knob: under the staff, clear
@@ -546,10 +715,16 @@ pub fn near_enough(geometry: &Geometry) -> Option<f64> {
 #[must_use]
 pub fn spelled(score: &Score, midi: i32) -> Pitch {
     let near = |alter_of: &dyn Fn(char) -> i8| {
-        (midi / 12 - 2..=midi / 12).flat_map(|octave| ('A'..='G').map(move |letter| (letter, octave))).map(|(letter, octave)| Pitch::new(letter, alter_of(letter), octave as i8)).find(|pitch| pitch.midi() == midi)
+        (midi / 12 - 2..=midi / 12)
+            .flat_map(|octave| ('A'..='G').map(move |letter| (letter, octave)))
+            .map(|(letter, octave)| Pitch::new(letter, alter_of(letter), octave as i8))
+            .find(|pitch| pitch.midi() == midi)
     };
     let flats = score.key.iter().any(|alter| *alter < 0);
-    near(&|letter| score.key_alter(letter)).or_else(|| near(&|_| 0)).or_else(|| near(&|_| if flats { -1 } else { 1 })).unwrap_or(score.middle)
+    near(&|letter| score.key_alter(letter))
+        .or_else(|| near(&|_| 0))
+        .or_else(|| near(&|_| if flats { -1 } else { 1 }))
+        .unwrap_or(score.middle)
 }
 
 /// The key `midi` of the piano pressed in note input: its note entered at
@@ -567,7 +742,9 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
         if let Some(at) = had {
             let (cursor, duration) = (state.cursor, state.duration);
             // Joined whatever the next note's length is.
-            if let Some(event) = keyflow_lang::edit::notes::drawn(score, at, state.voice, None).and_then(|pick| keyflow_lang::edit::notes::event_of(score, pick)) {
+            if let Some(event) = keyflow_lang::edit::notes::drawn(score, at, state.voice, None)
+                .and_then(|pick| keyflow_lang::edit::notes::event_of(score, pick))
+            {
                 state.duration = event.duration;
             }
             state.accidental = Some(pitch.alter);
@@ -588,14 +765,24 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
 /// Whether an accidental earlier in the bar changes `pitch`'s line.
 fn carries(score: &Score, at: Pos, pitch: Pitch) -> bool {
     let Some(bar) = score.bars.get(at.bar) else { return false };
-    bar.events.iter().zip(bar.starts()).filter(|(_, start)| *start < at.tick).flat_map(|(event, _)| event.notes()).any(|had| had.step() == pitch.step() && had.alter != pitch.alter)
+    bar.events
+        .iter()
+        .zip(bar.starts())
+        .filter(|(_, start)| *start < at.tick)
+        .flat_map(|(event, _)| event.notes())
+        .any(|had| had.step() == pitch.step() && had.alter != pitch.alter)
 }
 
 /// Where the fingers of `event` are in the window, the one that came first first.
 #[must_use]
 pub fn points(event: &dioxus::prelude::TouchEvent) -> Vec<Point> {
     use dioxus::html::InteractionLocation as _;
-    event.touches().iter().map(|finger| finger.client_coordinates()).map(|at| Point { x: at.x, y: at.y }).collect()
+    event
+        .touches()
+        .iter()
+        .map(|finger| finger.client_coordinates())
+        .map(|at| Point { x: at.x, y: at.y })
+        .collect()
 }
 
 /// The chord written on `beat` of `bar`.
@@ -615,7 +802,9 @@ pub fn said_note(context: &Context, shadow: &Shadow) -> String {
         return "Rest".to_owned();
     }
     let natural = Pitch::from_step(shadow.step);
-    let alter = shadow.accidental.unwrap_or_else(|| context.model.as_ref().map_or(0, |model| model.score.key_alter(natural.letter)));
+    let alter = shadow
+        .accidental
+        .unwrap_or_else(|| context.model.as_ref().map_or(0, |model| model.score.key_alter(natural.letter)));
     let sign = match alter {
         2.. => "𝄪",
         1 => "♯",
@@ -629,7 +818,8 @@ pub fn said_note(context: &Context, shadow: &Shadow) -> String {
 /// The status line's words without its keys, which a finger hasn't got.
 #[must_use]
 pub fn without_keys(status: &str) -> String {
-    let keys = |part: &&str| !["Normal mode", "A–G enter"].contains(part) && !["Esc", "Y:", "Enter "].iter().any(|key| part.starts_with(key));
+    let keys =
+        |part: &&str| !["Normal mode", "A–G enter"].contains(part) && !["Esc", "Y:", "Enter "].iter().any(|key| part.starts_with(key));
     status.split(" · ").filter(keys).collect::<Vec<_>>().join(" · ")
 }
 
@@ -637,7 +827,11 @@ pub fn without_keys(status: &str) -> String {
 /// starts at `left`, and some way before and after it.
 #[must_use]
 pub fn brought_across(left: f64, at: f64, width: f64) -> f64 {
-    if left >= at + 8.0 && left <= at + width * 0.7 { at } else { (left - width * 0.15).max(0.0) }
+    if left >= at + 8.0 && left <= at + width * 0.7 {
+        at
+    } else {
+        (left - width * 0.15).max(0.0)
+    }
 }
 
 #[cfg(test)]

@@ -20,9 +20,8 @@ use frame::surface::proto::{Binding, MeterTap, ParamInfo, SlotRole, SourceSelect
 use frame::surface::widgets::Builder;
 
 use super::{
-    ATTACK, ATTEN, BLACK, INPUT, LATE, Layout, METER, METER_SRC, OUTPUT, POWER, Plate, RATIO,
-    RATIOS, RELEASE, SILVER, TIMES, centre_knob, ink, kit, move_to, params, screw, size_of,
-    streams,
+    ATTACK, ATTEN, BLACK, INPUT, LATE, Layout, METER, METER_SRC, OUTPUT, POWER, Plate, RATIO, RATIOS, RELEASE, SILVER, TIMES, centre_knob,
+    ink, kit, move_to, params, screw, size_of, streams,
 };
 use crate::face::{Face, canvas};
 use crate::lane::Shape;
@@ -106,36 +105,23 @@ fn unit(b: &mut Builder<'_>, root: NodeId, f: &Layout, shape: Shape) {
     let (w, h) = shape.size();
     let s = spots(shape);
     if let Some(n) = b.scene.node_mut(root) {
-        n.size = Size {
-            width: w,
-            height: h,
-        };
+        n.size = Size { width: w, height: h };
     }
     let panel = kit(
         b,
         root,
         "panel.brushed",
-        &Place::new("Faceplate").variant(f.panel).options(&[
-            &format!("w={w}"),
-            &format!("h={h}"),
-            "ends=none",
-        ]),
+        &Place::new("Faceplate")
+            .variant(f.panel)
+            .options(&[&format!("w={w}"), &format!("h={h}"), "ends=none"]),
     );
     if let Some(n) = b.scene.node_mut(panel) {
         if f.plate != Plate::Black {
-            n.fills = vec![draw::linear(
-                178.0,
-                &[(0.0, "#dddedc"), (0.48, "#d1d2d0"), (1.0, "#c2c3c1")],
-            )];
+            n.fills = vec![draw::linear(178.0, &[(0.0, "#dddedc"), (0.48, "#d1d2d0"), (1.0, "#c2c3c1")])];
         }
         n.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
     }
-    for (x, y) in [
-        (10.0, 10.0),
-        (w - 10.0, 10.0),
-        (10.0, h - 10.0),
-        (w - 10.0, h - 10.0),
-    ] {
+    for (x, y) in [(10.0, 10.0), (w - 10.0, 10.0), (10.0, h - 10.0), (w - 10.0, h - 10.0)] {
         screw(b, panel, (x, y), 4.2, f.plate == Plate::Black);
     }
     match f.plate {
@@ -181,16 +167,9 @@ fn unit(b: &mut Builder<'_>, root: NodeId, f: &Layout, shape: Shape) {
 /// A knob legend: bold, a size a lane reads, on the shape's legend line.
 fn legend(b: &mut Builder<'_>, k: NodeId, y: f64, size: f64) {
     let ty = b.scene.node(k).map_or(0.0, |n| n.transform.ty);
-    let label = b
-        .controls
-        .get(&k)
-        .and_then(|c| c.slots_of(SlotRole::Label).next());
+    let label = b.controls.get(&k).and_then(|c| c.slots_of(SlotRole::Label).next());
     if let Some(n) = label.and_then(|l| b.scene.node_mut(NodeId(l))) {
-        let old = if let NodeKind::Text(t) = &n.kind {
-            t.font_size
-        } else {
-            size
-        };
+        let old = if let NodeKind::Text(t) = &n.kind { t.font_size } else { size };
         if let NodeKind::Text(t) = &mut n.kind {
             t.font_size = size;
             t.font_weight = Some(800.0);
@@ -206,14 +185,7 @@ fn legend(b: &mut Builder<'_>, k: NodeId, y: f64, size: f64) {
 }
 
 /// INPUT / OUTPUT on their dial discs.
-fn big_knob(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    f: &Layout,
-    s: &Spots,
-    (name, addr): (&str, &str),
-    c: (f64, f64),
-) {
+fn big_knob(b: &mut Builder<'_>, panel: NodeId, f: &Layout, s: &Spots, (name, addr): (&str, &str), c: (f64, f64)) {
     let p = Place::new(name)
         .size(s.big_d)
         .legend(name)
@@ -228,14 +200,7 @@ fn big_knob(
 }
 
 /// ATTACK / RELEASE: bare caps, 1…7 over 270°.
-fn time_knob(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    f: &Layout,
-    s: &Spots,
-    (name, addr): (&str, &str),
-    c: (f64, f64),
-) {
+fn time_knob(b: &mut Builder<'_>, panel: NodeId, f: &Layout, s: &Spots, (name, addr): (&str, &str), c: (f64, f64)) {
     let p = Place::new(name)
         .size(s.time_d)
         .legend(name)
@@ -264,13 +229,7 @@ struct Bank<'a> {
 /// A key column whose keys are `kw × kh` (finger-sized), centred on `cx`
 /// from `top`, its title over it and its position legends beside it at a
 /// size the lane reads.
-fn bank(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    f: &Layout,
-    k: &Bank<'_>,
-    (cx, top, kw, kh): (f64, f64, f64, f64),
-) {
+fn bank(b: &mut Builder<'_>, panel: NodeId, f: &Layout, k: &Bank<'_>, (cx, top, kw, kh): (f64, f64, f64, f64)) {
     let label_opt = format!("labels={}", k.labels);
     let aspect = format!("aspect={:.3}", kh / kw);
     let mut opts: Vec<&str> = k.options.to_vec();
@@ -298,18 +257,8 @@ fn bank(
     let (w, h) = size_of(b, id);
     let slot_w = kw + 2.0 * pad;
     let left = k.labels == "left";
-    for row in b
-        .scene
-        .node(id)
-        .map(|n| n.children.clone())
-        .unwrap_or_default()
-    {
-        for t in b
-            .scene
-            .node(row)
-            .map(|n| n.children.clone())
-            .unwrap_or_default()
-        {
+    for row in b.scene.node(id).map(|n| n.children.clone()).unwrap_or_default() {
+        for t in b.scene.node(row).map(|n| n.children.clone()).unwrap_or_default() {
             let Some(n) = b.scene.node_mut(t) else {
                 continue;
             };
@@ -323,32 +272,14 @@ fn bank(
             let lw = 34.0;
             n.size.width = lw;
             n.size.height = size * 1.4;
-            n.transform.tx = if left {
-                w - slot_w - gap - lw
-            } else {
-                slot_w + gap
-            };
+            n.transform.tx = if left { w - slot_w - gap - lw } else { slot_w + gap };
             n.transform.ty = kh / 2.0 - size * 0.7;
         }
     }
-    let x = if left {
-        cx + slot_w / 2.0 - w
-    } else {
-        cx - slot_w / 2.0
-    };
+    let x = if left { cx + slot_w / 2.0 - w } else { cx - slot_w / 2.0 };
     move_to(b, id, x, top + 14.0);
     let _ = h;
-    b.add(
-        panel,
-        ink(
-            "title",
-            k.title,
-            (cx, top + 4.0),
-            10.5,
-            f.ink,
-            (800.0, 0.06),
-        ),
-    );
+    b.add(panel, ink("title", k.title, (cx, top + 4.0), 10.5, f.ink, (800.0, 0.06)));
 }
 
 /// The movement on the plate's own card. The tall shape's meter keys switch
@@ -381,33 +312,14 @@ fn lettering(b: &mut Builder<'_>, panel: NodeId, f: &Layout, (cx, y): (f64, f64)
     let (lines, colors) = match f.plate {
         Plate::Black => (["Peak Limiter", "Limiting Amplifier"], [f.ink, f.ink]),
         Plate::Silver if tall => (["Limiting Amplifier", "Peak Limiter"], [f.ink, f.ink]),
-        Plate::Silver => (
-            ["Limiting Amplifier", "Peak Limiter"],
-            ["#e6f0f5", "#ffffff"],
-        ),
+        Plate::Silver => (["Limiting Amplifier", "Peak Limiter"], ["#e6f0f5", "#ffffff"]),
         Plate::Late => return,
     };
     if tall {
-        b.add(
-            panel,
-            ink("model", lines[0], (cx, y), 10.5, colors[0], (700.0, 0.32)),
-        );
-        b.add(
-            panel,
-            ink(
-                "maker",
-                lines[1],
-                (cx, y + 22.0),
-                16.0,
-                colors[1],
-                (800.0, 0.06),
-            ),
-        );
+        b.add(panel, ink("model", lines[0], (cx, y), 10.5, colors[0], (700.0, 0.32)));
+        b.add(panel, ink("maker", lines[1], (cx, y + 22.0), 16.0, colors[1], (800.0, 0.06)));
     } else {
-        b.add(
-            panel,
-            ink("maker", lines[1], (cx, y), 12.0, colors[1], (800.0, 0.06)),
-        );
+        b.add(panel, ink("maker", lines[1], (cx, y), 12.0, colors[1], (800.0, 0.06)));
     }
 }
 
@@ -441,17 +353,7 @@ fn fields(b: &mut Builder<'_>, panel: NodeId, shape: Shape, s: &Spots) {
         Some((cx, cy)) => ((cx, cy + 10.0), 15.0, (cx, cy + 44.0)),
         None => ((mx, h - 13.0), 11.0, (mx + mw / 2.0 - 20.0, h - 13.0)),
     };
-    b.add(
-        panel,
-        ink(
-            "model",
-            "Peak Limiter",
-            name_at,
-            size,
-            "#26272a",
-            (700.0, 0.10),
-        ),
-    );
+    b.add(panel, ink("model", "Peak Limiter", name_at, size, "#26272a", (700.0, 0.10)));
     let (bx, by, bw, bh) = (badge_at.0, badge_at.1, 34.0, 15.0);
     let badge = draw::rect(
         "badge",
@@ -468,10 +370,7 @@ fn fields(b: &mut Builder<'_>, panel: NodeId, shape: Shape, s: &Spots) {
             vec![draw::drop_shadow("#00000059", 0.0, 1.0, 1.5)],
         ),
     );
-    b.add(
-        panel,
-        ink("badge", "FET", (bx, by), 8.5, "#ffffff", (800.0, 0.12)),
-    );
+    b.add(panel, ink("badge", "FET", (bx, by), 8.5, "#ffffff", (800.0, 0.12)));
 }
 
 /// The early plate's painted blue band behind the meter (and, on the
@@ -492,23 +391,13 @@ fn blue_band(b: &mut Builder<'_>, panel: NodeId, shape: Shape, s: &Spots) {
             .options(&[&format!("w={}", x1 - x0), &format!("h={bh}")]),
     );
     if let Some(n) = b.scene.node_mut(band) {
-        n.fills = vec![draw::linear(
-            90.0,
-            &[(0.0, "#1f6a92"), (0.5, "#2675a0"), (1.0, "#1f6a92")],
-        )];
-        n.corner_radii = frame::document::proto::CornerRadii::uniform(if shape == Shape::Tall {
-            4.0
-        } else {
-            0.0
-        });
+        n.fills = vec![draw::linear(90.0, &[(0.0, "#1f6a92"), (0.5, "#2675a0"), (1.0, "#1f6a92")])];
+        n.corner_radii = frame::document::proto::CornerRadii::uniform(if shape == Shape::Tall { 4.0 } else { 0.0 });
     }
     move_to(b, band, x0, if shape == Shape::Tall { 4.0 } else { 0.0 });
     if shape == Shape::Lane {
         for x in [0.0, x1 - x0 - 1.0] {
-            b.add(
-                band,
-                draw::rect("seam", x, 0.0, 1.0, bh, draw::solid("#0000004d")),
-            );
+            b.add(band, draw::rect("seam", x, 0.0, 1.0, bh, draw::solid("#0000004d")));
         }
     }
     // The pilot jewel: low in the band's corner on the lane; under the
@@ -520,10 +409,7 @@ fn blue_band(b: &mut Builder<'_>, panel: NodeId, shape: Shape, s: &Spots) {
                 b,
                 panel,
                 "button.jewel",
-                &Place::new("Power")
-                    .size(d + 4.0)
-                    .variant("red")
-                    .bind(Binding::param(POWER)),
+                &Place::new("Power").size(d + 4.0).variant("red").bind(Binding::param(POWER)),
             );
             move_to(b, jewel, cx - (d + 4.0) / 2.0, cy + 46.0);
         }
@@ -532,10 +418,7 @@ fn blue_band(b: &mut Builder<'_>, panel: NodeId, shape: Shape, s: &Spots) {
                 b,
                 band,
                 "button.jewel",
-                &Place::new("Power")
-                    .size(d)
-                    .variant("red")
-                    .bind(Binding::param(POWER)),
+                &Place::new("Power").size(d).variant("red").bind(Binding::param(POWER)),
             );
             move_to(b, jewel, x1 - x0 - 10.0 - d, bh - 10.0 - d);
         }

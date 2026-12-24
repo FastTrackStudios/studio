@@ -73,7 +73,9 @@ where
 
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
-        let Some(name) = span.extensions().get::<Named>().map(|named| named.0.clone()) else { return };
+        let Some(name) = span.extensions().get::<Named>().map(|named| named.0.clone()) else {
+            return;
+        };
         COUNTED.with(|counted| {
             if let Some(counted) = counted.borrow_mut().as_mut() {
                 *counted.entry(name).or_default() += 1;

@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::midi::import::{MidiFile, normalize_chord_name};
 use chord_chart::chord::{Chord, DetectedChord, MidiNote as KeyflowMidiNote, detect_chords_from_midi_notes_with_spelling};
 use chord_chart::key::KeySpelling;
 use chord_chart::primitives::MusicalNote;
-use crate::midi::import::{MidiFile, normalize_chord_name};
 
 const SAMPLE_LIMIT: usize = 25;
 

@@ -86,11 +86,11 @@ impl FramePool {
 
     /// A free slot to write, if there is one. Never waits.
     pub fn take(&self) -> Option<Writing<'_>> {
-        let (n, slot) = self
-            .slots
-            .iter()
-            .enumerate()
-            .find(|(_, slot)| slot.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok())?;
+        let (n, slot) = self.slots.iter().enumerate().find(|(_, slot)| {
+            slot.held
+                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+        })?;
         slot.generation.fetch_add(1, Ordering::Relaxed);
         fence(Ordering::Release);
         Some(Writing { pool: self, slot: n })
@@ -215,7 +215,10 @@ mod tests {
         let writing = pool.take().expect("a free slot");
         writing.fill(rgba(10, 20, 30, 255));
         let handle = writing.finish(7);
-        assert_eq!(pool.read(handle, |frame| (frame.index, frame.pixel(3, 1))), Some((7, rgba(10, 20, 30, 255))));
+        assert_eq!(
+            pool.read(handle, |frame| (frame.index, frame.pixel(3, 1))),
+            Some((7, rgba(10, 20, 30, 255)))
+        );
         assert_eq!(pool.held(), 1);
         pool.release(handle);
         assert_eq!(pool.held(), 0);

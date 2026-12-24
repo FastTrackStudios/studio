@@ -34,7 +34,11 @@ impl Song {
         let seconds = seconds.max(0.0);
         let step = self.last.map_or(0.0, |last| (seconds - last).abs().min(0.1));
         self.last = Some(seconds);
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a frame number from a non-negative time")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a frame number from a non-negative time"
+        )]
         let k = (seconds * f64::from(HZ)) as u64;
         #[expect(clippy::cast_possible_truncation, reason = "a step of at most a tenth of a second")]
         self.lights.evaluate_with(k, step as f32)
@@ -56,18 +60,48 @@ impl Ignition {
         // The venue's palettes over the show's, by name.
         let mut document = project.show.clone();
         for palette in &self.venue_palettes.palettes {
-            match document.palettes.palettes.iter().position(|p| p.kind() == palette.kind() && p.name == palette.name) {
+            match document
+                .palettes
+                .palettes
+                .iter()
+                .position(|p| p.kind() == palette.kind() && p.name == palette.name)
+            {
                 Some(at) => document.palettes.palettes[at] = palette.clone(),
                 None => document.palettes.palettes.push(palette.clone()),
             }
         }
         let mut stage = Stage::from_project(&self.patch, &self.fixtures, &document);
-        effect_library_show::lay(&mut stage, &light_effect_library::Library::shipped(), &effect_library_show::LastGood::default());
-        let timeline: Vec<item::Item> = project.items.all().iter().filter(|item| item.kind == lighting_item::KIND && !item.muted).cloned().collect();
+        effect_library_show::lay(
+            &mut stage,
+            &light_effect_library::Library::shipped(),
+            &effect_library_show::LastGood::default(),
+        );
+        let timeline: Vec<item::Item> = project
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.kind == lighting_item::KIND && !item.muted)
+            .cloned()
+            .collect();
         let count = timeline.len();
-        let items = desk_items::played(&timeline, &document.desk, &playback::Live::default(), &document.palettes, &project.tempo, DESK);
+        let items = desk_items::played(
+            &timeline,
+            &document.desk,
+            &playback::Live::default(),
+            &document.palettes,
+            &project.tempo,
+            DESK,
+        );
         let lists = show_cook::items::lists(&document.lists);
-        let playing = PlayingItems { stage: Arc::new(stage), lists: &lists, items: &items, tempo: &project.tempo, rate: self.rate, hz: HZ, hand: None };
+        let playing = PlayingItems {
+            stage: Arc::new(stage),
+            lists: &lists,
+            items: &items,
+            tempo: &project.tempo,
+            rate: self.rate,
+            hz: HZ,
+            hand: None,
+        };
         let lights = ItemLights::rebuild(&playing, 0).with_safety(&project.safety);
         self.song = Some(Song { lights, last: None });
         Ok(count)

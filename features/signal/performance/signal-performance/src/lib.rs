@@ -27,10 +27,10 @@ mod rig;
 pub mod setup;
 mod starter;
 mod template;
-pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
 pub use blocks::{BlockEdit, BlockError};
 pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name};
 pub use guitar::worship_guitar;
+pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
 pub use starter::worship_bass;
 pub use template::Template;
 
@@ -222,7 +222,11 @@ impl Profile {
             // macros, or with what an earlier build filled in from the
             // bass's (its Gate, Comp, Boost and Output, all of the bass's
             // knobs a guitar chain had): old Signal's sixteen, at rest.
-            let bass = chain.lanes.iter().flat_map(|lane| &lane.blocks).any(|b| starter::BASS_BLOCKS.contains(&b.id.as_str()));
+            let bass = chain
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.blocks)
+                .any(|b| starter::BASS_BLOCKS.contains(&b.id.as_str()));
             let starters = !chain.macros.is_empty() && chain.macros.iter().all(|m| starter::BASS_KNOBS.contains(&m.name.as_str()));
             if !bass && (chain.macros.is_empty() || starters) {
                 chain.macros = macros::chain_macros(chain);
@@ -243,14 +247,29 @@ impl Profile {
             .iter_mut()
             .find(|stack| stack.id == playing.stack)
             .and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == playing.patch))
-            .ok_or_else(|| PerformError::NoPatch { stack: playing.stack.clone(), patch: playing.patch.clone() })?;
+            .ok_or_else(|| PerformError::NoPatch {
+                stack: playing.stack.clone(),
+                patch: playing.patch.clone(),
+            })?;
         let chain = &mut patch.chain;
-        let knob = chain.macros.iter_mut().find(|knob| knob.name == name).ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
+        let knob = chain
+            .macros
+            .iter_mut()
+            .find(|knob| knob.name == name)
+            .ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
         knob.value = parameters::Normalized::new(value.clamp(0.0, 1.0));
-        let moved: Vec<(String, String, f64)> =
-            knob.targets.iter().map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value)))).collect();
+        let moved: Vec<(String, String, f64)> = knob
+            .targets
+            .iter()
+            .map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value))))
+            .collect();
         for (block, param, plain) in &moved {
-            if let Some(found) = chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|b| &b.id == block) {
+            if let Some(found) = chain
+                .lanes
+                .iter_mut()
+                .flat_map(|lane| lane.blocks.iter_mut())
+                .find(|b| &b.id == block)
+            {
                 found.params.insert(param.clone(), *plain);
             }
         }

@@ -21,7 +21,16 @@ fn pair(network: &FakeNetwork) -> (ShowHost, ShowLink) {
 fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
     Cue {
         entry: Some(entry),
-        position: ShowPosition { song: Some(SongOf { setlist: "recital".into(), song: 1 }), seconds, stamp, playing, ..ShowPosition::default() },
+        position: ShowPosition {
+            song: Some(SongOf {
+                setlist: "recital".into(),
+                song: 1,
+            }),
+            seconds,
+            stamp,
+            playing,
+            ..ShowPosition::default()
+        },
         section: None,
     }
 }
@@ -48,7 +57,11 @@ fn the_offset_between_the_clocks_comes_from_the_pings() {
     link.poll(0.0);
     host.poll(5_010.0);
     link.poll(20.0);
-    assert!((link.offset() - 5_000.0).abs() < 1e-9, "the host's clock minus ours: {}", link.offset());
+    assert!(
+        (link.offset() - 5_000.0).abs() < 1e-9,
+        "the host's clock minus ours: {}",
+        link.offset()
+    );
     assert_eq!(link.status(20.0), Status::Up { rtt_ms: 20.0 });
     host.publish(cue(1, 30.0, true, 6_000.0), 6_000.0);
     link.poll(1_000.0);
@@ -103,7 +116,10 @@ fn a_followers_presses_go_to_the_host_in_order_and_nowhere_without_it() {
     host.poll(0.0);
     link.poll(0.0);
     assert!(link.ask(Ask::Seek { seconds: 42.5 }) && link.ask(Ask::Play) && link.ask(Ask::GoToSong { entry: 3 }));
-    assert_eq!(host.poll(10.0), [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]);
+    assert_eq!(
+        host.poll(10.0),
+        [Ask::Seek { seconds: 42.5 }, Ask::Play, Ask::GoToSong { entry: 3 }]
+    );
     assert_eq!(host.poll(20.0), [], "each once");
     drop(host);
     link.poll(30.0);
@@ -115,14 +131,32 @@ fn a_new_section_is_sent_at_once_and_read_by_the_follower() {
     let network = FakeNetwork::new();
     let (mut host, mut link) = pair(&network);
     host.poll(0.0);
-    host.publish(Cue { section: Some("Verse 1".into()), ..cue(1, 0.0, true, 0.0) }, 0.0);
+    host.publish(
+        Cue {
+            section: Some("Verse 1".into()),
+            ..cue(1, 0.0, true, 0.0)
+        },
+        0.0,
+    );
     assert!(link.poll(0.0));
     assert_eq!(link.section(), Some("Verse 1"));
     // The same section playing on: no news before the heartbeat.
-    host.publish(Cue { section: Some("Verse 1".into()), ..cue(1, 0.05, true, 50.0) }, 50.0);
+    host.publish(
+        Cue {
+            section: Some("Verse 1".into()),
+            ..cue(1, 0.05, true, 50.0)
+        },
+        50.0,
+    );
     assert!(!link.poll(50.0), "the same section isn't news");
     // Into the chorus, well before the heartbeat: sent now.
-    host.publish(Cue { section: Some("Chorus".into()), ..cue(1, 0.1, true, 100.0) }, 100.0);
+    host.publish(
+        Cue {
+            section: Some("Chorus".into()),
+            ..cue(1, 0.1, true, 100.0)
+        },
+        100.0,
+    );
     assert!(link.poll(100.0), "a new section is a change");
     assert_eq!(link.section(), Some("Chorus"));
 }
@@ -140,11 +174,21 @@ fn followers_and_hosts_from_before_sections_travelled_read_each_other() {
         position: ShowPosition,
     }
     // A new host's cue, section and all, read by an old follower.
-    let new = serde_json::to_vec(&ToFollower::Cue(Cue { section: Some("Bridge".into()), ..cue(3, 1.0, true, 0.0) })).unwrap();
+    let new = serde_json::to_vec(&ToFollower::Cue(Cue {
+        section: Some("Bridge".into()),
+        ..cue(3, 1.0, true, 0.0)
+    }))
+    .unwrap();
     let OldToFollower::Cue(old) = serde_json::from_slice::<OldToFollower>(&new).expect("an old follower reads it");
     assert_eq!((old.entry, old.position.seconds), (Some(3), 1.0));
     // An old host's cue read by a new follower: no section.
-    let old = serde_json::to_vec(&OldToFollower::Cue(OldCue { entry: Some(4), position: ShowPosition::default() })).unwrap();
-    let Ok(ToFollower::Cue(read)) = serde_json::from_slice::<ToFollower>(&old) else { panic!("a new follower reads it") };
+    let old = serde_json::to_vec(&OldToFollower::Cue(OldCue {
+        entry: Some(4),
+        position: ShowPosition::default(),
+    }))
+    .unwrap();
+    let Ok(ToFollower::Cue(read)) = serde_json::from_slice::<ToFollower>(&old) else {
+        panic!("a new follower reads it")
+    };
     assert_eq!((read.entry, read.section), (Some(4), None));
 }

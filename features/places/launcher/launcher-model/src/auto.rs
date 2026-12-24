@@ -79,33 +79,59 @@ impl Auto {
     /// energy away from now (up from calm, down from wild).
     #[must_use]
     pub fn pick_next(&self, looks: &[String], playing: Option<&str>, energy: f32, roll: f64) -> Option<(String, f32)> {
-        let fresh: Vec<&String> = looks.iter().filter(|name| Some(name.as_str()) != playing && !self.recent.iter().rev().take(2).any(|r| r == *name)).collect();
+        let fresh: Vec<&String> = looks
+            .iter()
+            .filter(|name| Some(name.as_str()) != playing && !self.recent.iter().rev().take(2).any(|r| r == *name))
+            .collect();
         let others: Vec<&String> = looks.iter().filter(|name| Some(name.as_str()) != playing).collect();
-        let from = if !fresh.is_empty() { fresh } else if !others.is_empty() { others } else { looks.iter().collect() };
+        let from = if !fresh.is_empty() {
+            fresh
+        } else if !others.is_empty() {
+            others
+        } else {
+            looks.iter().collect()
+        };
         let at = ((roll.clamp(0.0, 0.999_999) * from.len() as f64) as usize).min(from.len().checked_sub(1)?);
         let lift = 0.2 + 0.3 * roll as f32;
-        let next_energy = if energy < 0.5 { (energy + lift).min(1.0) } else { (energy - lift).max(0.0) };
+        let next_energy = if energy < 0.5 {
+            (energy + lift).min(1.0)
+        } else {
+            (energy - lift).max(0.0)
+        };
         Some((from[at].clone(), next_energy))
     }
 
     /// Another pick for the next look (REROLL): not the one queued.
     pub fn reroll(&mut self, looks: &[String], playing: Option<&str>, energy: f32, roll: f64) -> Vec<Act> {
         let was = self.next.take();
-        let without: Vec<String> = looks.iter().filter(|name| was.as_ref().is_none_or(|(queued, _)| queued != *name)).cloned().collect();
+        let without: Vec<String> = looks
+            .iter()
+            .filter(|name| was.as_ref().is_none_or(|(queued, _)| queued != *name))
+            .cloned()
+            .collect();
         let pool = if without.is_empty() { looks.to_vec() } else { without };
         self.next = self.pick_next(&pool, playing, energy, roll);
-        self.next.clone().map(|(look, energy)| Act::Queue { look, energy }).into_iter().collect()
+        self.next
+            .clone()
+            .map(|(look, energy)| Act::Queue { look, energy })
+            .into_iter()
+            .collect()
     }
 
     /// The queued look fired now (GO in auto, or its moment come), the
     /// next picked.
     pub fn fire(&mut self, heard: &Heard<'_>, roll: f64) -> Vec<Act> {
-        let Some((look, energy)) = self.next.take() else { return Vec::new() };
+        let Some((look, energy)) = self.next.take() else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         if let Some(item) = self.filling.take() {
             out.push(Act::Fill { item, down: false });
         }
-        out.push(Act::Fire { look: look.clone(), energy });
+        out.push(Act::Fire {
+            look: look.clone(),
+            energy,
+        });
         self.recent.push(look.clone());
         if self.recent.len() > 4 {
             self.recent.remove(0);
@@ -148,7 +174,11 @@ impl Auto {
         let into = bar - started;
         let by_bars = heard.section.is_none();
         // The last beat before the next look: a fill.
-        if by_bars && into == i64::from(BARS_A_LOOK) - 1 && beat_in_bar == 3 && self.filling.is_none() && !quiet
+        if by_bars
+            && into == i64::from(BARS_A_LOOK) - 1
+            && beat_in_bar == 3
+            && self.filling.is_none()
+            && !quiet
             && let Some(item) = pick(heard.fills, &[], roll, false)
         {
             self.filling = Some(item.clone());
@@ -167,11 +197,14 @@ impl Auto {
         }
         // The bar before a lift: a build over it.
         let lifts = self.next.as_ref().is_some_and(|(_, energy)| *energy > heard.energy + 0.25);
-        if by_bars && into == i64::from(BARS_A_LOOK) - 1 && lifts
+        if by_bars
+            && into == i64::from(BARS_A_LOOK) - 1
+            && lifts
             && let Some(item) = pick(heard.builds, &[], roll, false)
         {
             out.push(Act::Build { item, bars: 1.0 });
-        } else if into % 2 == 1 && roll < f64::from(heard.energy)
+        } else if into % 2 == 1
+            && roll < f64::from(heard.energy)
             && let Some(item) = pick(heard.hits, &[], roll, false)
             && let Some(hit) = heard.hits.iter().find(|each| each.item == item)
         {

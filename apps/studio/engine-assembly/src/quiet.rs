@@ -43,14 +43,22 @@ pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
             let through_fader = fader_open
                 && (pass(n) == Pass::Monitor
                     || (project.routing.parent_send(track.id)
-                        && track.parent.filter(|parent| project.tracks.get(*parent).is_some()).is_none_or(|parent| heard.contains(&parent))));
-            let through_send = project.routing.sends().iter().filter(|send| send.from == track.id && !send.muted && send.audio.is_some()).any(|send| {
-                (fader_open || send.tap != Tap::PostFader)
-                    && match send.to {
-                        Destination::Track { track: to, .. } => heard.contains(&to),
-                        Destination::Hardware { .. } => true,
-                    }
-            });
+                        && track
+                            .parent
+                            .filter(|parent| project.tracks.get(*parent).is_some())
+                            .is_none_or(|parent| heard.contains(&parent))));
+            let through_send = project
+                .routing
+                .sends()
+                .iter()
+                .filter(|send| send.from == track.id && !send.muted && send.audio.is_some())
+                .any(|send| {
+                    (fader_open || send.tap != Tap::PostFader)
+                        && match send.to {
+                            Destination::Track { track: to, .. } => heard.contains(&to),
+                            Destination::Hardware { .. } => true,
+                        }
+                });
             if through_fader || through_send {
                 heard.insert(track.id);
             }

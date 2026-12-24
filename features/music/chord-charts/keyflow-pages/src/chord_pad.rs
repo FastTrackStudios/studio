@@ -9,16 +9,37 @@ use crate::touch_bar::{Key, Line};
 use crate::touch_edit::{is_on, quality, rooted, signed};
 
 /// Whole qualities, as written and as the key says them.
-pub(crate) const QUALITIES: [(&str, &str); 9] = [("m", "m"), ("7", "7"), ("maj7", "maj7"), ("m7", "m7"), ("sus4", "sus4"), ("sus2", "sus2"), ("dim", "dim"), ("aug", "aug"), ("m7b5", "ø")];
+pub(crate) const QUALITIES: [(&str, &str); 9] = [
+    ("m", "m"),
+    ("7", "7"),
+    ("maj7", "maj7"),
+    ("m7", "m7"),
+    ("sus4", "sus4"),
+    ("sus2", "sus2"),
+    ("dim", "dim"),
+    ("aug", "aug"),
+    ("m7b5", "ø"),
+];
 /// What goes over them.
-pub(crate) const EXTENSIONS: [(&str, &str); 8] = [("6", "6"), ("9", "9"), ("11", "11"), ("13", "13"), ("add9", "add9"), ("b9", "♭9"), ("#9", "♯9"), ("#11", "♯11")];
+pub(crate) const EXTENSIONS: [(&str, &str); 8] = [
+    ("6", "6"),
+    ("9", "9"),
+    ("11", "11"),
+    ("13", "13"),
+    ("add9", "add9"),
+    ("b9", "♭9"),
+    ("#9", "♯9"),
+    ("#11", "♯11"),
+];
 
 #[component]
 pub fn ChordPad() -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     let page = keyflow.last_page.read().clone();
-    let symbol = keyflow.chord_at().and_then(|(bar, beat)| notation_view::touch::chord_on(page.bar(bar)?, beat));
+    let symbol = keyflow
+        .chord_at()
+        .and_then(|(bar, beat)| notation_view::touch::chord_on(page.bar(bar)?, beat));
     let bass = touch().bass;
     // Another beat: its root first again.
     let at = keyflow.chord_at();
@@ -28,10 +49,18 @@ pub fn ChordPad() -> Element {
             touch.write().bass = false;
         }
     }));
-    let (root, had, under) = symbol.as_deref().and_then(chords::parts).map(|(_, root, quality, under)| (root.to_owned(), quality.to_owned(), under.trim_start_matches('/').to_owned())).unwrap_or_default();
+    let (root, had, under) = symbol
+        .as_deref()
+        .and_then(chords::parts)
+        .map(|(_, root, quality, under)| (root.to_owned(), quality.to_owned(), under.trim_start_matches('/').to_owned()))
+        .unwrap_or_default();
     let shown = if bass { under.clone() } else { root.clone() };
     let bare = shown.trim_matches(|c| matches!(c, '#' | 'b')).to_owned();
-    let roots = if page.in_numbers() { ["1", "2", "3", "4", "5", "6", "7"] } else { ["C", "D", "E", "F", "G", "A", "B"] };
+    let roots = if page.in_numbers() {
+        ["1", "2", "3", "4", "5", "6", "7"]
+    } else {
+        ["C", "D", "E", "F", "G", "A", "B"]
+    };
     let write = move |chord: Option<String>, else_say: &str| match chord {
         Some(chord) => keyflow.write_chord(chord),
         None => {
