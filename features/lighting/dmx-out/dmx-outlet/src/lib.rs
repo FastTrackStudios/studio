@@ -17,7 +17,12 @@
 //! [`OnStop::FadeToBlack`]'s seconds, counted in the blocks' frames (wall
 //! time: blocks run while stopped). Play again, and the show's frame at
 //! the playhead is back on that block. (Hold as the frame at the stop is
-//! the default taken on #1159 until the owner says otherwise.) An engine that never played has had no stop: its
+//! the default taken on #1159 until the owner says otherwise.) Every channel
+//! is dimmed but the [`Steady`] ones (none, unless the safety rules'
+//! `on_stop_keeps_heads` asks: where a head points, its wheels, its shutter),
+//! which stay as they were at the stop. Scaled with the rest, a head swings
+//! to the end of its travel and a shutter goes through its strobe range on
+//! the way down, lit. An engine that never played has had no stop: its
 //! lights (a cue taken by hand) are as they are.
 //!
 //! The **control side** ([`Forwarding`]) is one thread that offers the
@@ -97,6 +102,39 @@ impl Lights {
     }
 }
 
+/// The channels an on-stop leaves as they are, by universe. None: every
+/// channel is dimmed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Steady {
+    /// Which universe each slot is; `0` is a free slot.
+    numbers: [u16; MAX_UNIVERSES],
+    /// A bit a channel.
+    channels: [[u64; CHANNELS / 64]; MAX_UNIVERSES],
+}
+
+impl Steady {
+    /// These channels (universe, channel from 0). One past the universe, or
+    /// on a universe past [`MAX_UNIVERSES`], is left out: it isn't sent.
+    #[must_use]
+    pub fn new(channels: impl IntoIterator<Item = (u16, u16)>) -> Steady {
+        let mut steady = Steady::default();
+        for (universe, channel) in channels {
+            let slot = steady.numbers.iter().position(|n| *n == universe).filter(|_| universe != 0);
+            let Some(slot) = slot.or_else(|| steady.numbers.iter().position(|n| *n == 0).filter(|_| universe != 0)) else { continue };
+            steady.numbers[slot] = universe;
+            if let Some(bits) = steady.channels[slot].get_mut(usize::from(channel) / 64) {
+                *bits |= 1 << (channel % 64);
+            }
+        }
+        steady
+    }
+
+    /// Universe `number`'s, a bit a channel.
+    fn of(&self, number: u16) -> [u64; CHANNELS / 64] {
+        self.numbers.iter().position(|n| *n == number && number != 0).map_or([0; CHANNELS / 64], |slot| self.channels[slot])
+    }
+}
+
 /// The lighting outlet.
 #[architect::processor(name = "lighting outlet")]
 pub struct DmxOutlet {
@@ -107,6 +145,10 @@ pub struct DmxOutlet {
     /// brings down.
     #[init(Box::default())]
     at_stop: Box<Lights>,
+    /// What wasn't to be dimmed then: that frame's channels, whatever is
+    /// patched since.
+    #[init(Steady::default())]
+    steady_at_stop: Steady,
     /// What's published while an on-stop dims the show (scratch, kept so
     /// a block never allocates).
     #[init(Box::default())]
@@ -116,6 +158,11 @@ pub struct DmxOutlet {
     #[value]
     #[init(OnStop::Hold)]
     pub on_stop: OnStop,
+    /// What an on-stop doesn't dim, taken with the frame the wire has when
+    /// the transport stops.
+    #[value]
+    #[init(Steady::default())]
+    pub steady: Steady,
     /// The transport played on the last block that said.
     #[init(false)]
     was_playing: bool,
@@ -179,10 +226,15 @@ impl Processor for DmxOutletProcessor {
             return;
         };
         if self.dimmed.is_none_or(|was| (gain - was).abs() > f32::EPSILON) {
-            let (at_stop, shown) = (&*self.at_stop, &mut *self.shown);
+            let (at_stop, steady, shown) = (&*self.at_stop, &self.steady_at_stop, &mut *self.shown);
             shown.numbers = at_stop.numbers;
-            for (into, from) in shown.levels.iter_mut().zip(&at_stop.levels) {
-                for (level, show) in into.iter_mut().zip(from) {
+            for ((number, into), from) in at_stop.numbers.iter().zip(shown.levels.iter_mut()).zip(&at_stop.levels) {
+                let steady = steady.of(*number);
+                for (channel, (level, show)) in into.iter_mut().zip(from).enumerate() {
+                    if steady[channel / 64] >> (channel % 64) & 1 == 1 {
+                        *level = *show;
+                        continue;
+                    }
                     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a level scaled by a share from 0 to 1")]
                     let dimmed = (f32::from(*show) * gain) as u8;
                     *level = dimmed;
@@ -238,6 +290,7 @@ impl DmxOutletProcessor {
             (Some(false), None) if self.was_playing => {
                 self.stopped_for = Some(0);
                 *self.at_stop = *self.held;
+                self.steady_at_stop = *self.steady.read();
             }
             (Some(false) | None, Some(frames)) => self.stopped_for = Some(frames + u64::from(block.frames)),
             (Some(false) | None, None) => {}
@@ -331,10 +384,18 @@ impl Target {
 }
 
 /// The outlet whose universes are forwarded; replaced when the graph makes
-/// a new one, which is given the on-stop rule the last one had. Cheap to
-/// clone.
+/// a new one, which is given the on-stop rule (and what it leaves alone) the
+/// last one had. Cheap to clone.
 #[derive(Clone, Default)]
-pub struct Source(Arc<RwLock<(Option<DmxOutletController>, OnStop)>>, Arc<RwLock<Held>>);
+pub struct Source(Arc<RwLock<Outlet>>, Arc<RwLock<Held>>);
+
+/// The current outlet, and what a new one is told.
+#[derive(Default)]
+struct Outlet {
+    current: Option<DmxOutletController>,
+    on_stop: OnStop,
+    steady: Steady,
+}
 
 /// What's held over the show (a fixture under test), and what the safety
 /// rules let through of it: panic lets none of it through, and with
@@ -390,18 +451,33 @@ impl Source {
     pub fn set(&self, outlet: Option<DmxOutletController>) {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(outlet) = &outlet {
-            outlet.set_on_stop(source.1);
+            outlet.set_on_stop(source.on_stop);
+            outlet.set_steady(source.steady);
         }
-        source.0 = outlet;
+        source.current = outlet;
     }
 
     /// What the rig does when the transport stops, from the next block on
     /// (the project's safety rules' on-stop).
     pub fn set_on_stop(&self, on_stop: OnStop) {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        source.1 = on_stop;
-        if let Some(outlet) = &source.0 {
+        source.on_stop = on_stop;
+        if let Some(outlet) = &source.current {
             outlet.set_on_stop(on_stop);
+        }
+    }
+
+    /// The channels (universe, channel from 0) an on-stop leaves where they
+    /// are, from the next stop on; none: it dims every one.
+    pub fn set_steady(&self, channels: impl IntoIterator<Item = (u16, u16)>) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let steady = Steady::new(channels);
+        if source.steady == steady {
+            return;
+        }
+        source.steady = steady;
+        if let Some(outlet) = &source.current {
+            outlet.set_steady(source.steady);
         }
     }
 
@@ -409,7 +485,7 @@ impl Source {
     /// bytes over them (only those, when no outlet plays).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).0.as_ref().map(DmxOutletController::lights);
+        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).current.as_ref().map(DmxOutletController::lights);
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
         let published = match (&held.master, published) {
             (Some((level, channels)), Some(mut lights)) => {

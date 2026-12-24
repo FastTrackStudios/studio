@@ -48,8 +48,10 @@ impl<'a> ChartParser<'a> {
         let mut out = String::with_capacity(input.len());
         let mut chars = input.chars().peekable();
         let mut parallel_depth = 0usize;
+        let mut in_cue = false;
 
         while let Some(ch) = chars.next() {
+            in_cue ^= ch == '"';
             if ch == '<' && chars.peek() == Some(&'<') {
                 chars.next();
                 parallel_depth += 1;
@@ -62,7 +64,7 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
-            if parallel_depth > 0 && ch == ';' {
+            if parallel_depth > 0 && ch == ';' && !in_cue {
                 out.push(' ');
             } else {
                 out.push(ch);
@@ -565,13 +567,15 @@ impl<'a> ChartParser<'a> {
         let mut brace_depth = 0usize;
         let bytes = input.as_bytes();
         let mut i = 0;
+        let mut in_cue = false;
 
         while i < bytes.len() {
             let b = bytes[i];
+            in_cue ^= b == b'"';
             match b {
                 b'{' => brace_depth += 1,
                 b'}' => brace_depth = brace_depth.saturating_sub(1),
-                b';' if brace_depth == 0 => {
+                b';' if brace_depth == 0 && !in_cue => {
                     if !current.trim().is_empty() {
                         parts.push((current_start, std::mem::take(&mut current)));
                     } else {

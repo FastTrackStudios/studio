@@ -30,6 +30,10 @@ theme.workspace = true
 # The pointer's tool runs on the tool host, as the MIDI editor's.
 tool.workspace = true
 tool-host.workspace = true
+# A number dragged, reset and typed as every other is.
+value-drag.workspace = true
+# The menus.
+components.workspace = true
 # A pinch's step.
 timeline-editing.workspace = true
 dioxus.workspace = true

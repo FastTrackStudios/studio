@@ -1815,6 +1815,7 @@ dependencies = [
  "audio-editor-canvas",
  "audio-item",
  "comping",
+ "components",
  "dioxus",
  "edit-classes-dsp",
  "editing",
@@ -1828,6 +1829,7 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "track",
+ "value-drag",
  "web-time",
 ]
 
@@ -12925,6 +12927,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 
@@ -23225,6 +23228,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23241,7 +23245,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",
