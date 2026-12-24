@@ -430,6 +430,32 @@ fn a_bundle_reloaded_while_its_sound_plays_takes_over_at_the_next_block_with_its
     assert!(host.instance(instance).unwrap().lifecycle.is_processing());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_bundle_that_cant_be_copied_keeps_the_old_build_and_says_why() {
+    use plugin_host::Reloading as _;
+    // A link to the bundle, taken away as a failed build does.
+    let real = &test_plugins::bundles().gain_delay;
+    let folder = std::env::temp_dir().join(format!("clap-host-uncopied-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let link = folder.join(real.file_name().unwrap());
+    std::os::unix::fs::symlink(real, &link).unwrap();
+    let host = host_of(vec![folder.clone()]);
+    let instance = host.instantiate(gain()).unwrap();
+    std::fs::remove_file(&link).unwrap();
+    let (path, reason) = (link.display().to_string(), std::fs::File::open(&link).unwrap_err().to_string());
+    let report = host.reload(path.clone()).unwrap();
+    assert_eq!((report.instances, report.reloaded, report.copy.as_str()), (1, 0, ""));
+    let [(failed, why)] = report.failed.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(*failed, instance);
+    assert!(why.contains(&path) && why.contains(&reason), "{why}");
+    assert!(host.instance(instance).is_ok(), "the old build is kept");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn hosted_plugin_load_goes_through_the_host_once_installed() {
     use plugin_instance::HostedPlugin;

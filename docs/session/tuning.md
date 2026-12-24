@@ -51,4 +51,4 @@ How it's heard and played, with the measurements: [`features/dsp/vocal-tuning/RE
 - **How:** `speed` (0 ms is the hard-tuned sound, with `vibrato` at 0), `humanise` (long notes slower), `vibrato` (how much of the singer's stays), `amount`, `formant`, `mix`.
 - **`latency`:** Playback is exact, a few milliseconds late by `voice`, and the graph makes up for it. Live is half a millisecond late, the correction following a period behind.
 
-A Signal rig passes its blocks no MIDI and no song, so there the notes are always the key's.
+In a Signal rig the notes can be the key's or MIDI's (what the rig's track plays). A rig's blocks aren't told the song, so there `Chords` is the key.
