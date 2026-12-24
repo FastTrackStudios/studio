@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use chord_chart::chart::Feel;
 use roxmltree::Node;
 use spelling::{Letter, Spelling};
 
@@ -506,12 +507,7 @@ impl Reader {
             bar.tempos.push((at, tempo));
         }
         if let Some(sound) = sound {
-            self.swing(sound);
-            // Its "Swing" is the setting's own word.
-            if child(sound, "swing").is_some() {
-                bar.words
-                    .retain(|words| !(words.at == at && words.text.eq_ignore_ascii_case("swing")));
-            }
+            self.swing(sound, at, bar);
             // Words that aren't a sign's own, with a sign's sound.
             if !signed {
                 bar.signs.extend(sign_of(sound));
@@ -521,7 +517,7 @@ impl Reader {
 
     /// A `<sound>` of the bar's own: a jump, when no words of the bar say it.
     fn sound(&mut self, node: Node, at: Ticks, bar: &mut Bar) {
-        self.swing(node);
+        self.swing(node, at, bar);
         if let Some(tempo) = node
             .attribute("tempo")
             .and_then(|tempo| tempo.parse().ok())
@@ -538,8 +534,29 @@ impl Reader {
         }
     }
 
-    fn swing(&mut self, sound: Node) {
+    /// How the eighths are played: the chart's own setting where the music
+    /// starts, words over the bar where it changes.
+    fn swing(&mut self, sound: Node, at: Ticks, bar: &mut Bar) {
         let Some(swing) = child(sound, "swing") else { return };
+        let feel = if child(swing, "straight").is_some() {
+            Feel::Straight
+        } else {
+            Feel::Swing
+        };
+        if !self.out.bars.is_empty() || at > 0 {
+            if !bar.words.iter().any(|words| Feel::read(&words.text) == Some(feel)) {
+                bar.words.push(Words {
+                    at,
+                    text: if feel == Feel::Swing { "Swing" } else { "Straight" }.to_owned(),
+                    above: true,
+                    boxed: false,
+                    cue: None,
+                });
+            }
+            return;
+        }
+        // The word is the setting's own.
+        bar.words.retain(|words| words.at != at || Feel::read(&words.text) != Some(feel));
         if let (Some(first), Some(second)) = (number_in::<f64>(swing, "first"), number_in::<f64>(swing, "second"))
             && first > 0.0
             && second > 0.0

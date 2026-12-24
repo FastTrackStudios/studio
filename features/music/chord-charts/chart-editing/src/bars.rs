@@ -231,11 +231,12 @@ impl Left {
             .map(|(numbers, bars)| written_ending(numbers, bars - 1));
         let meter = last(&|word| matches!(read_prefix(word), Some(BarMark::Meter { once: false, .. })));
         let tempo = last(&|word| matches!(read_prefix(word), Some(BarMark::Tempo { .. })));
+        let feel = last(&|word| matches!(read_prefix(word), Some(BarMark::Feel { .. })));
         let starts = last(&|word| parse_break(word).is_some());
         let opens = repeat_start_at(text, start).is_some();
         let closes = repeat_end_at(text, end).map(|(_, times)| times);
         Left {
-            next: [ending.filter(|_| more), meter, tempo, starts.filter(|_| more)]
+            next: [ending.filter(|_| more), meter, tempo, feel, starts.filter(|_| more)]
                 .into_iter()
                 .flatten()
                 .collect(),
