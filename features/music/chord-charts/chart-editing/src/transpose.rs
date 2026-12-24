@@ -98,7 +98,7 @@ pub(crate) fn transpose_to(text: &str, key: &str, way: Way, bars: Option<BarRang
         Way::Down if up == 0 => 0,
         Way::Down => up - 12,
     };
-    let spelled = Spelled { from, to };
+    let spelled = AskedKey { from, to };
     match bars {
         None => whole(text, by, Some(&spelled)),
         Some(bars) => part(text, by, Some(&spelled), bars),
@@ -116,7 +116,7 @@ pub fn key_at(text: &str, bar: u32) -> Option<String> {
     Force::all(&chart).into_iter().nth(bar.checked_sub(1)? as usize)?.key
 }
 
-fn whole(text: &str, by: i8, spelled: Option<&Spelled>) -> Result<String, ChartRefusal> {
+fn whole(text: &str, by: i8, spelled: Option<&AskedKey>) -> Result<String, ChartRefusal> {
     reads(text)?;
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
     let keys = Keys::of(text, &chart, by, spelled);
@@ -147,18 +147,28 @@ fn music_edits(
             .into_iter()
             .map(move |((a, b), new)| ((from + a, from + b), new))
     };
-    edits.extend(chords(text, chart).into_iter().filter(|(from, _)| wanted(*from)).flat_map(of_chord));
+    edits.extend(
+        chords(text, chart, is_chord)
+            .into_iter()
+            .filter(|(from, _)| wanted(*from))
+            .flat_map(of_chord),
+    );
     for (from, to) in melodies(text).into_iter().filter(|(from, _)| wanted(*from)) {
         edits.push(((from, to), move_melody(&text[from..to], &keys.at(from))));
     }
-    edits.extend(lyric_chords(text)?.into_iter().filter(|(from, _)| wanted(*from)).flat_map(of_chord));
+    edits.extend(
+        lyric_chords(text, |word| is_chord(word) && plain_chord(word))?
+            .into_iter()
+            .filter(|(from, _)| wanted(*from))
+            .flat_map(of_chord),
+    );
     Ok(edits)
 }
 
 /// Bars `bars` of `text` moved, the others byte for byte (but for a line or
 /// a section that plays one of them again, written out). With `spelled`
 /// their keys move too, and the one after them is written again.
-fn part(text: &str, by: i8, spelled: Option<&Spelled>, bars: BarRange) -> Result<String, ChartRefusal> {
+fn part(text: &str, by: i8, spelled: Option<&AskedKey>, bars: BarRange) -> Result<String, ChartRefusal> {
     let (first, last) = (bars.from.min(bars.to), bars.from.max(bars.to));
     if blocks(text).len() > 1 {
         return Err(cannot(first, "a chart with its words in a part of their own is transposed whole"));
@@ -229,12 +239,12 @@ fn part(text: &str, by: i8, spelled: Option<&Spelled>, bars: BarRange) -> Result
 }
 
 /// The key asked for: from which, and what it's called.
-struct Spelled {
+pub(crate) struct AskedKey {
     from: Key,
     to: MusicalNote,
 }
 
-impl Spelled {
+impl AskedKey {
     /// What a tonic on `semitone` is called beside it, when it has two names
     /// as good (`F#` and `Gb`, `D#m` and `Ebm`).
     fn name(&self, semitone: u8, is_minor: bool) -> Option<MusicalNote> {
@@ -249,14 +259,14 @@ impl Spelled {
 
 /// From one key to the one `by` semitones away.
 #[derive(Clone)]
-struct Move {
+pub(crate) struct Move {
     by: i8,
-    from: Key,
+    pub(crate) from: Key,
     to: Key,
 }
 
 impl Move {
-    fn new(from: Key, by: i8, spelled: Option<&Spelled>) -> Move {
+    fn new(from: Key, by: i8, spelled: Option<&AskedKey>) -> Move {
         let to = up(from.root.semitone, by);
         let names = if minor(&from) { MINORS } else { MAJORS };
         let name = spelled
@@ -325,13 +335,13 @@ fn flat(key: &Key) -> bool {
 }
 
 /// Every key written in a text, where, and the one before the first.
-struct Keys {
+pub(crate) struct Keys {
     opening: Move,
     written: BTreeMap<usize, (usize, Move)>,
 }
 
 impl Keys {
-    fn of(text: &str, chart: &Chart, by: i8, spelled: Option<&Spelled>) -> Keys {
+    pub(crate) fn of(text: &str, chart: &Chart, by: i8, spelled: Option<&AskedKey>) -> Keys {
         let mut written = BTreeMap::new();
         for (at, line) in music_lines(text) {
             for (from, to) in music_words(line) {
@@ -366,7 +376,7 @@ impl Keys {
         }
     }
 
-    fn at(&self, at: usize) -> Move {
+    pub(crate) fn at(&self, at: usize) -> Move {
         self.written
             .range(..at)
             .next_back()
@@ -376,7 +386,7 @@ impl Keys {
 
     /// Whether the chart's opening key is written: one it doesn't name is
     /// the parser's own C, which nothing moves.
-    fn opens(&self, text: &str, chart: &Chart) -> bool {
+    pub(crate) fn opens(&self, text: &str, chart: &Chart) -> bool {
         let headers = headers(text, chart);
         let first = headers.iter().next().copied().unwrap_or(text.len());
         self.written.keys().any(|at| *at < first)
@@ -437,7 +447,7 @@ pub(crate) fn blocks(text: &str) -> Vec<(String, usize, usize)> {
 
 /// The chords over words: `[lyrics] {Gm}Slow down`, and a ChordPro
 /// block's `[G]Worthy` and `{key: G}`.
-fn lyric_chords(text: &str) -> Result<Vec<(usize, usize)>, ChartRefusal> {
+pub(crate) fn lyric_chords(text: &str, is: impl Fn(&str) -> bool) -> Result<Vec<(usize, usize)>, ChartRefusal> {
     let mut out = Vec::new();
     let mut between = |at: usize, line: &str, open: char, close: char| {
         let mut from = 0;
@@ -447,7 +457,7 @@ fn lyric_chords(text: &str) -> Result<Vec<(usize, usize)>, ChartRefusal> {
             if let Some(key) = inside.strip_prefix("key:") {
                 let a = b - key.trim_start().len();
                 out.push((at + a, at + b));
-            } else if is_chord(inside) && plain_chord(inside) {
+            } else if is(inside) {
                 out.push((at + a, at + b));
             }
             from = b;
@@ -498,7 +508,7 @@ fn words(line: &str) -> Vec<(usize, usize)> {
 
 /// Every chord written, as byte ranges: the words that read as one on the
 /// lines of the sections' bars, of `\progression G B C` and of `C = Cmaj7`.
-fn chords(text: &str, chart: &Chart) -> Vec<(usize, usize)> {
+pub(crate) fn chords(text: &str, chart: &Chart, is: impl Fn(&str) -> bool) -> Vec<(usize, usize)> {
     let headers = headers(text, chart);
     let bars = headers.iter().next().copied().unwrap_or(text.len());
     let mut out = Vec::new();
@@ -516,19 +526,24 @@ fn chords(text: &str, chart: &Chart) -> Vec<(usize, usize)> {
             0
         };
         if loose || (at >= bars && !words_only) {
-            let found = music_words(line).into_iter().filter(|&(a, b)| a >= from && is_chord(&line[a..b]));
+            let found = music_words(line).into_iter().filter(|&(a, b)| a >= from && is(&line[a..b]));
             out.extend(found.map(|(a, b)| (at + a, at + b)));
         }
     }
     out
 }
 
-/// Where each section's header line starts.
-pub(crate) fn headers(text: &str, chart: &Chart) -> BTreeSet<usize> {
-    let offset = blocks(text)
+/// Where the chart's own text starts, which the parser's places count from.
+fn keyflow_from(text: &str) -> usize {
+    blocks(text)
         .into_iter()
         .find(|(name, ..)| name == "keyflow")
-        .map_or(0, |(_, from, _)| from);
+        .map_or(0, |(_, from, _)| from)
+}
+
+/// Where each section's header line starts.
+pub(crate) fn headers(text: &str, chart: &Chart) -> BTreeSet<usize> {
+    let offset = keyflow_from(text);
     let line = |at: usize| text.get(..at + offset).map(|before| before.rfind('\n').map_or(0, |n| n + 1));
     chart
         .sections
@@ -539,7 +554,7 @@ pub(crate) fn headers(text: &str, chart: &Chart) -> BTreeSet<usize> {
 }
 
 /// Whether a word is a chord a letter names (its root or its bass).
-fn is_chord(word: &str) -> bool {
+pub(crate) fn is_chord(word: &str) -> bool {
     let from = root_at(word);
     letter_at(word, from).is_some_and(|(to, _)| !word[to..].starts_with(|c: char| c.is_ascii_uppercase() && c != 'M'))
         || (chart::is_chord(&word[from..]) && word[from..].contains('/'))
@@ -547,7 +562,7 @@ fn is_chord(word: &str) -> bool {
 
 /// Whether all of `word` is a chord's symbol: `[Chorus]` and `[Bridge]`
 /// in ChordPro are names.
-fn plain_chord(word: &str) -> bool {
+pub(crate) fn plain_chord(word: &str) -> bool {
     let Some((to, _)) = letter_at(word, 0) else { return false };
     let quality = word[to..].split('/').next().unwrap_or_default().to_ascii_lowercase();
     let left = ["maj", "min", "dim", "aug", "sus", "add", "alt", "omit", "no", "m"]
@@ -624,7 +639,7 @@ fn chord_edits(token: &str, key: &Move) -> Vec<((usize, usize), String)> {
 
 /// Where a chord token's root starts, after its accent, staccato, literal
 /// and push marks (`>`, `.`, `!`, `''`, `'t`, `':5`).
-fn root_at(token: &str) -> usize {
+pub(crate) fn root_at(token: &str) -> usize {
     let bytes = token.as_bytes();
     let mut at = 0;
     while bytes.get(at).is_some_and(|b| b">.!~".contains(b)) {
@@ -647,7 +662,7 @@ fn root_at(token: &str) -> usize {
 
 /// The note a letter names at `at` of `token`, and where its name ends. A
 /// `b` before a degree or a numeral is its flat, not the note.
-fn letter_at(token: &str, at: usize) -> Option<(usize, MusicalNote)> {
+pub(crate) fn letter_at(token: &str, at: usize) -> Option<(usize, MusicalNote)> {
     let bytes = token.as_bytes();
     let letter = *bytes.get(at)?;
     if !matches!(letter, b'A'..=b'G' | b'a'..=b'g') {
@@ -1045,7 +1060,7 @@ fn put_chord_back(after: &mut ChordInstance, before: &ChordInstance, by: i8) -> 
 }
 
 /// The same chord on another root.
-fn same_quality(a: &Chord, b: &Chord) -> bool {
+pub(crate) fn same_quality(a: &Chord, b: &Chord) -> bool {
     (
         a.quality,
         &a.family,

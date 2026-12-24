@@ -39,6 +39,7 @@ pub mod notes;
 mod now;
 pub mod palette;
 pub mod parts;
+pub mod paste;
 pub mod phone;
 pub mod piano;
 pub mod playback;
