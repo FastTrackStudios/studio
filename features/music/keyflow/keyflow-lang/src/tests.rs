@@ -69,3 +69,5 @@ mod round_trip;
 mod simile_in_parallel_line;
 mod slash_repro;
 mod snapshot_harness;
+
+mod typing;

@@ -90,6 +90,11 @@ impl SvgExportConfig {
         }
     }
 
+    /// What is in view, when only that is written.
+    fn view(&self) -> Option<(f64, f64, f64, f64)> {
+        self.view_box.filter(|_| self.only_in_view)
+    }
+
     /// Only the drawing: no `data-*` attribute says what a node is. For a
     /// view that has the scene itself, whose marks (each one's place in the
     /// text) would make every element after an edit a different one.
@@ -248,15 +253,33 @@ impl SvgSerializer {
     /// are the caller's.
     #[must_use]
     pub fn pieces(&mut self, scene: &SceneNode) -> Vec<String> {
+        let config = self.config.clone();
+        self.pages(scene, [config]).pop().unwrap_or_default()
+    }
+
+    /// [`Self::pieces`] of each of the scene's pages, one for each config.
+    /// How far each piece reaches is measured once for them all, so a page
+    /// writes only what is on it: a long chart's pages each cost their own.
+    #[must_use]
+    pub fn pages(&mut self, scene: &SceneNode, configs: impl IntoIterator<Item = SvgExportConfig>) -> Vec<Vec<String>> {
+        let reaches: Vec<Reach> = scene.children.iter().map(|child| Reach::of(child, scene.transform)).collect();
+        configs.into_iter().map(|config| self.on_page(config).page(scene, &reaches)).collect()
+    }
+
+    /// The pieces of the page this is writing, `reaches` being how far each
+    /// of the root's children does.
+    fn page(&mut self, scene: &SceneNode, reaches: &[Reach]) -> Vec<String> {
         self.output.clear();
         if !scene.visible {
             return Vec::new();
         }
+        let view = self.config.view();
         // The root's own commands are a piece of their own, under its
         // transform as every child is.
         let own = SceneNode { transform: scene.transform, commands: scene.commands.clone(), ..SceneNode::new() };
         let mut pieces = Vec::new();
-        for (node, is_root) in std::iter::once((&own, true)).chain(scene.children.iter().map(|child| (child, false))) {
+        let on_page = scene.children.iter().zip(reaches).filter(|(_, reach)| reach.meets(view)).map(|(child, _)| (child, false));
+        for (node, is_root) in std::iter::once((&own, true)).chain(on_page) {
             let before = self.written;
             if is_root || is_identity(&scene.transform) {
                 self.write_node(node, Affine::IDENTITY);
@@ -276,17 +299,8 @@ impl SvgSerializer {
     /// Whether `command` (placed by `transform`) draws in the view, as near
     /// as can be told without the fonts: what might is kept.
     fn in_view(&self, command: &PaintCommand, transform: Affine) -> bool {
-        let Some((x, y, w, h)) = self.config.view_box.filter(|_| self.config.only_in_view) else { return true };
-        let Some(bounds) = command.estimated_bounds() else { return true };
-        // Estimated from the size alone, so well over: a wide name, a tall
-        // clef. Pages are far apart beside it.
-        let over = match command {
-            PaintCommand::Text { font_size, .. } => (bounds.width() / 2.0 + font_size, *font_size),
-            PaintCommand::Glyph { size, .. } => (size * 4.0, size * 4.0),
-            _ => (4.0, 4.0),
-        };
-        let bounds = transform.transform_rect_bbox(bounds.inflate(over.0, over.1));
-        bounds.x0 <= x + w && bounds.x1 >= x && bounds.y0 <= y + h && bounds.y1 >= y
+        let view = self.config.view();
+        view.is_none() || reach(command, transform).is_none_or(|bounds| Reach::Within(bounds).meets(view))
     }
 
     /// Collect all glyphs used in the scene.
@@ -478,11 +492,13 @@ impl SvgSerializer {
         // Add metadata attributes (escape values for XML safety), in key
         // order: the metadata is a hash map, and the same scene must write
         // the same SVG (a snapshot of it changed from run to run).
-        let mut metadata: Vec<(&String, &String)> = node.metadata.iter().filter(|_| self.config.include_metadata).collect();
-        metadata.sort_unstable();
-        for (key, value) in metadata {
-            let escaped_value = escape_xml(value);
-            write!(self.output, r#" data-{key}="{escaped_value}""#).unwrap();
+        if self.config.include_metadata {
+            let mut metadata: Vec<(&String, &String)> = node.metadata.iter().collect();
+            metadata.sort_unstable();
+            for (key, value) in metadata {
+                let escaped_value = escape_xml(value);
+                write!(self.output, r#" data-{key}="{escaped_value}""#).unwrap();
+            }
         }
 
         // Add transform if non-identity
@@ -542,10 +558,9 @@ impl SvgSerializer {
                     let d = self
                         .glyph_paths
                         .entry((*codepoint, (*size * 4.0).to_bits()))
-                        .or_insert_with(|| outline(*codepoint, *size * 4.0).map(|path| path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision)))
-                        .clone();
+                        .or_insert_with(|| outline(*codepoint, *size * 4.0).map(|path| path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision)));
                     if let Some(d) = d {
-                        let (x, y) = (self.format_coord(position.x), self.format_coord(position.y));
+                        let (x, y) = (fixed(position.x, precision), fixed(position.y, precision));
                         writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
                         return;
                     }
@@ -583,14 +598,13 @@ impl SvgSerializer {
                         .or_insert_with(|| {
                             let (path, width) = outline(text, font_family, *font_size, italic);
                             (path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision), width)
-                        })
-                        .clone();
+                        });
                     let shift = match anchor {
                         TextAnchor::Start => 0.0,
-                        TextAnchor::Middle => -width / 2.0,
-                        TextAnchor::End => -width,
+                        TextAnchor::Middle => -*width / 2.0,
+                        TextAnchor::End => -*width,
                     };
-                    let (x, y) = (self.format_coord(position.x + shift), self.format_coord(position.y));
+                    let (x, y) = (fixed(position.x + shift, precision), fixed(position.y, precision));
                     writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
                     return;
                 }
@@ -729,8 +743,68 @@ impl SvgSerializer {
 
     /// Format a coordinate with the configured precision.
     fn format_coord(&self, value: f64) -> String {
-        format!("{:.prec$}", value, prec = self.config.precision as usize)
+        fixed(value, self.config.precision)
     }
+}
+
+/// `x` with `digits` after the point.
+fn fixed(x: f64, digits: u8) -> String {
+    let mut out = String::with_capacity(10);
+    push_fixed(&mut out, x, digits);
+    out
+}
+
+/// Where a piece of a scene draws, as near as can be told without the fonts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reach {
+    /// Nothing is drawn.
+    Nothing,
+    /// All of it is in here.
+    Within(kurbo::Rect),
+    /// Something in it can't be told: anywhere.
+    Anywhere,
+}
+
+impl Reach {
+    /// All `node` draws, under `parent`.
+    fn of(node: &SceneNode, parent: Affine) -> Self {
+        if !node.visible {
+            return Self::Nothing;
+        }
+        let transform = parent * node.transform;
+        let commands = node.commands.iter().map(|command| reach(command, transform).map_or(Self::Anywhere, Self::Within));
+        commands.chain(node.children.iter().map(|child| Self::of(child, transform))).fold(Self::Nothing, Self::and)
+    }
+
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Nothing, reach) | (reach, Self::Nothing) => reach,
+            (Self::Within(a), Self::Within(b)) => Self::Within(a.union(b)),
+            _ => Self::Anywhere,
+        }
+    }
+
+    /// Whether some of it may draw in `view` (none: everything is in view).
+    fn meets(self, view: Option<(f64, f64, f64, f64)>) -> bool {
+        match (self, view) {
+            (Self::Nothing, _) => false,
+            (Self::Anywhere, _) | (_, None) => true,
+            (Self::Within(bounds), Some((x, y, w, h))) => bounds.x0 <= x + w && bounds.x1 >= x && bounds.y0 <= y + h && bounds.y1 >= y,
+        }
+    }
+}
+
+/// How far `command` (placed by `transform`) reaches, from its size alone and
+/// so well over: a wide name, a tall clef. Pages are far apart beside it.
+/// None when it can't be told.
+fn reach(command: &PaintCommand, transform: Affine) -> Option<kurbo::Rect> {
+    let bounds = command.estimated_bounds()?;
+    let over = match command {
+        PaintCommand::Text { font_size, .. } => (bounds.width() / 2.0 + font_size, *font_size),
+        PaintCommand::Glyph { size, .. } => (size * 4.0, size * 4.0),
+        _ => (4.0, 4.0),
+    };
+    Some(transform.transform_rect_bbox(bounds.inflate(over.0, over.1)))
 }
 
 /// Convert a Color to SVG color string.
@@ -753,11 +827,26 @@ fn transform_to_svg(transform: &Affine) -> String {
     let ty = translation.y;
 
     if (tx.abs() > 0.001 || ty.abs() > 0.001) && (a - 1.0).abs() < 0.001 && (d - 1.0).abs() < 0.001 && b.abs() < 0.001 && c.abs() < 0.001 {
-        return format!("translate({:.2},{:.2})", tx, ty);
+        let mut out = String::with_capacity(28);
+        out.push_str("translate(");
+        push_fixed(&mut out, tx, 2);
+        out.push(',');
+        push_fixed(&mut out, ty, 2);
+        out.push(')');
+        return out;
     }
 
     // General matrix
-    format!("matrix({:.4},{:.4},{:.4},{:.4},{:.2},{:.2})", a, b, c, d, e, f)
+    let mut out = String::with_capacity(56);
+    out.push_str("matrix(");
+    for (n, (value, digits)) in [(a, 4), (b, 4), (c, 4), (d, 4), (e, 2), (f, 2)].into_iter().enumerate() {
+        if n > 0 {
+            out.push(',');
+        }
+        push_fixed(&mut out, value, digits);
+    }
+    out.push(')');
+    out
 }
 
 /// Convert a BezPath to SVG path data.

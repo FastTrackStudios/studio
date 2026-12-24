@@ -164,10 +164,11 @@ pub fn selectables(layout: &ChartLayoutResult) -> Vec<Selectable> {
     // from 0 too, and would take `bar#0` from the chart's first bar
     // (`export::follow::bar_boxes` leaves them out the same way).
     let bar_beats = || layout.beat_positions.iter().filter(|b| b.absolute_tick >= 0);
+    let place = |r: &Rect| [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits);
+    let mut boxes = std::collections::HashSet::new();
     for beat in bar_beats() {
         let rect = Rect::new(beat.measure_x0, beat.staff_y, beat.measure_x1, beat.staff_y + beat.staff_height);
-        let seen = found.iter().any(|(kind, r, _, _, _)| *kind == Kind::Bar && *r == rect);
-        if !seen && rect.width() > 0.0 {
+        if rect.width() > 0.0 && boxes.insert(place(&rect)) {
             found.push((Kind::Bar, rect, None, None, None));
         }
     }
@@ -186,31 +187,27 @@ pub fn selectables(layout: &ChartLayoutResult) -> Vec<Selectable> {
             })
             .map_or(0, |(i, _)| i)
     };
-    found.sort_by(|a, b| {
-        (page_of(&a.1), system_of(&a.1))
-            .cmp(&(page_of(&b.1), system_of(&b.1)))
-            .then(a.1.x0.total_cmp(&b.1.x0))
-            .then(a.0.cmp(&b.0))
-    });
+    // Where each is, asked once: a comparison reads it.
+    let mut placed: Vec<((usize, usize), Found)> = found.into_iter().map(|one| ((page_of(&one.1), system_of(&one.1)), one)).collect();
+    placed.sort_by(|(at, a), (to, b)| at.cmp(to).then(a.1.x0.total_cmp(&b.1.x0)).then(a.0.cmp(&b.0)));
 
     let mut counts = std::collections::HashMap::<Kind, usize>::new();
-    let bars: Vec<(Rect, usize)> = bar_beats()
-        .map(|b| {
-            (
-                Rect::new(b.measure_x0, b.staff_y, b.measure_x1, b.staff_y + b.staff_height),
-                b.measure,
-            )
-        })
-        .collect();
-    found
+    // Each box's bar, the first beat's in it, and how many beats each bar has.
+    let mut bars = std::collections::HashMap::new();
+    let mut beats = std::collections::HashMap::<usize, usize>::new();
+    for b in bar_beats() {
+        bars.entry(place(&Rect::new(b.measure_x0, b.staff_y, b.measure_x1, b.staff_y + b.staff_height))).or_insert(b.measure);
+        *beats.entry(b.measure).or_default() += 1;
+    }
+    placed
         .into_iter()
-        .map(|(kind, bounds, span, node, voice)| {
+        .map(|(_, (kind, bounds, span, node, voice))| {
             let key = if kind == Kind::Bar {
-                let measure = bars.iter().find(|(r, _)| *r == bounds).map_or(0, |(_, m)| *m);
+                let measure = bars.get(&place(&bounds)).copied().unwrap_or(0);
                 let n = counts.entry(kind).or_default();
                 *n += 1;
                 // A wrapped measure's second box is `bar#7.2`.
-                let parts = bars.iter().filter(|(_, m)| *m == measure).count();
+                let parts = beats.get(&measure).copied().unwrap_or(0);
                 if parts > 1 {
                     format!("bar#{measure}.{n}")
                 } else {
