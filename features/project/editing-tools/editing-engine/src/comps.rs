@@ -19,19 +19,28 @@
 //!
 //! The contract has no group of its own and no service: the engine is
 //! asked directly ([`EditingEngine::analyse_comps`]).
+//!
+//! Also here: a group's lanes set up from what its items play, the take or
+//! comp chosen in each laid out first ([`set_up_lanes`]), and which older
+//! item each new one plays on from ([`carried`]).
 
 use std::collections::BTreeMap;
 
 use comping::{
     AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit,
-    LaneId, SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank,
+    Lane, LaneId, SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank,
 };
-use editing::{RequestError, Song};
+use editing::{EditGroup, EditOutcome, RequestError, Song, service::SOURCE};
 use hits_dsp::gate::{Gate, gate};
+use item::{Item, ItemAction, ItemId};
 use quantize_dsp::comp::{Candidate, Reference, Strike, rank, typical};
 use track::TrackId;
 
-use crate::{EditingEngine, audio};
+use crate::{
+    EditingEngine, audio,
+    cut::{self, Ids},
+    judge,
+};
 
 /// How a lone mic's strokes are found: over −40 dBFS, 5 dB of crest.
 const GATE: Gate = Gate {
@@ -136,6 +145,187 @@ fn playing(comping: &Comping, at: f64) -> Option<LaneId> {
             comp.area_at(at).and_then(|k| comp.areas.get(k)).map(|area| area.lane)
         }
     }
+}
+
+/// The lanes of `group` set up ([`cut::set_up_lanes`]) from what each item
+/// plays: one with a take or a comp of its own chosen (`takes`, by item) is
+/// laid out as ordinary items first, and kept whole on a lane beside them.
+///
+/// # Errors
+///
+/// An item that plays backwards, which no edit cuts yet.
+pub fn set_up_lanes(
+    song: &Song,
+    takes: &BTreeMap<ItemId, Comping>,
+    group: &EditGroup,
+    reset: bool,
+    ids: &mut Ids,
+) -> Result<EditOutcome, RequestError> {
+    let mut out = takes_laid_out(song, takes, group, reset, ids);
+    let made = if out.is_empty() {
+        cut::set_up_lanes(song, group, reset, ids)
+    } else {
+        cut::set_up_lanes(&song.after(&out)?, group, reset, ids)
+    };
+    for action in &made.items {
+        if let ItemAction::AddItem { item } = action {
+            judge::forwards(item.track, std::slice::from_ref(item))?;
+        }
+    }
+    out.comping.extend(made.comping);
+    out.items.extend(made.items);
+    out.editing.extend(made.editing);
+    Ok(out)
+}
+
+/// Every item the lanes will be cut from that plays another take than its
+/// own content, or a comp of them, made what it plays: each piece an
+/// ordinary item where it was, the item itself moved to a `Takes` lane, so
+/// none of its takes is lost.
+fn takes_laid_out(song: &Song, takes: &BTreeMap<ItemId, Comping>, group: &EditGroup, reset: bool, ids: &mut Ids) -> EditOutcome {
+    let mut out = EditOutcome::default();
+    for track in &group.tracks {
+        let comping = song.lanes.get(&track.track).cloned().unwrap_or_default();
+        let cut_from: Vec<LaneId> = match track.lanes {
+            Some(lanes) if reset => vec![lanes.source],
+            Some(_) => continue,
+            None => match comping.active() {
+                Some(_) => comping.segments().iter().map(|segment| segment.lane).collect(),
+                None => comping.lanes().first().map(|lane| lane.id).into_iter().collect(),
+            },
+        };
+        // What is on no lane sounds whatever plays, and is cut with the rest.
+        let used = |item: &Item| item.lane.map_or(track.lanes.is_none(), |lane| cut_from.contains(&lane));
+        let chosen: Vec<(ItemId, Vec<Item>)> = song
+            .items
+            .on(track.track)
+            .filter(|item| item.kind == audio_item::KIND && used(item))
+            .filter_map(|item| {
+                let pieces = audio_item::comp::take_pieces(item, Some(takes.get(&item.id)?));
+                (!plays_itself(item, &pieces)).then_some((item.id, pieces))
+            })
+            .collect();
+        if chosen.is_empty() {
+            continue;
+        }
+        let mut last = comping.lanes().iter().map(|lane| lane.id.0).max().unwrap_or(0);
+        let mut fresh = |name: &str| {
+            last += 1;
+            let lane = Lane::new(LaneId(last), name);
+            out.comping.push((track.track, CompingAction::AddLane { lane, at: None }));
+            LaneId(last)
+        };
+        // The first lane is the one cut from.
+        if comping.lanes().is_empty() {
+            fresh("Source");
+        }
+        let kept = fresh("Takes");
+        for (id, pieces) in chosen {
+            out.items.push(ItemAction::SetItemLane { id, lane: Some(kept) });
+            out.items.extend(pieces.into_iter().map(|piece| ItemAction::AddItem {
+                item: Item { id: ids.take(), ..piece },
+            }));
+        }
+    }
+    out
+}
+
+/// Whether `pieces`, what `item`'s takes come to, is the item's own content
+/// from end to end.
+fn plays_itself(item: &Item, pieces: &[Item]) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    matches!(pieces, [one] if one.data == item.data
+        && near(one.offset, item.offset)
+        && near(one.position, item.position)
+        && near(one.length, item.length))
+}
+
+/// An item an edit makes that plays on from an older one, whose envelopes
+/// go with it: at `t` seconds into the new one, the older one's are read at
+/// `starts + t * rate`, as far as `starts + lasts`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Carried {
+    pub from: ItemId,
+    pub to: ItemId,
+    /// Seconds after the older item's start.
+    pub starts: f64,
+    pub lasts: f64,
+    pub rate: f64,
+}
+
+/// Every item `outcome` adds to a group's lanes, with the item of `song` it
+/// is cut from: for whoever holds the project to copy that one's envelopes
+/// (an envelope belongs to an item by its id, so a new item has none). One
+/// that plays what no item of the track did isn't named.
+///
+/// # Errors
+///
+/// An action the document refuses.
+pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, RequestError> {
+    let after = song.after(outcome)?;
+    // Each track's edit lane, and what is on its source lane.
+    let lanes: BTreeMap<TrackId, (LaneId, Vec<Item>)> = after
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| &group.tracks)
+        .filter_map(|track| {
+            let lanes = track.lanes?;
+            Some((track.track, (lanes.edit, after.on_lane(track.track, Some(lanes.source)))))
+        })
+        .collect();
+    let added = outcome.items.iter().filter_map(|action| match action {
+        // As the outcome leaves it: one may be trimmed once it's there.
+        ItemAction::AddItem { item } => after.items.get(item.id),
+        _ => None,
+    });
+    Ok(added
+        .filter_map(|item| {
+            let (edit, source) = lanes.get(&item.track)?;
+            if item.lane != Some(*edit) {
+                return older(song, item);
+            }
+            let content = item.content_time(item.position + item.length / 2.0);
+            let cut_from = source
+                .iter()
+                .filter(|from| from.data.get(SOURCE) == item.data.get(SOURCE))
+                .map(|from| (from, from.timeline_time(content)))
+                .filter(|(from, at)| from.position <= *at && *at <= from.end())
+                .min_by(|(_, a), (_, b)| (a - item.position).abs().total_cmp(&(b - item.position).abs()))
+                .map(|(from, _)| from)?;
+            // The source lane's may be new too, laid out from an older one.
+            let (from, starts) = if song.items.get(cut_from.id).is_some() {
+                (cut_from.id, 0.0)
+            } else {
+                older(song, cut_from).map(|was| (was.from, was.starts))?
+            };
+            let rate = item.rate / cut_from.rate;
+            Some(Carried {
+                from,
+                to: item.id,
+                starts: starts + cut_from.timeline_time(item.offset) - cut_from.position,
+                lasts: item.length * rate,
+                rate,
+            })
+        })
+        .collect())
+}
+
+/// The item of `song` that `piece`, laid out where it was, is a piece of.
+fn older(song: &Song, piece: &Item) -> Option<Carried> {
+    let recording = piece.data.get(SOURCE)?;
+    let middle = piece.position + piece.length / 2.0;
+    let was = song.items.on(piece.track).find(|was| {
+        let mut contents = std::iter::once(&was.data).chain(was.takes.iter().map(|take| &take.data));
+        was.position <= middle && middle < was.end() && contents.any(|data| data.get(SOURCE) == Some(recording))
+    })?;
+    Some(Carried {
+        from: was.id,
+        to: piece.id,
+        starts: piece.position - was.position,
+        lasts: piece.length,
+        rate: 1.0,
+    })
 }
 
 impl EditingEngine {

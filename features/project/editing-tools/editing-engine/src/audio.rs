@@ -1,9 +1,11 @@
 //! Hearing a lane: what a list of audio items sounds like over a stretch
 //! of the timeline, mono, read through the `media` contract (never a file
 //! path of its own). Each item plays its media from its offset at its
-//! rate, scaled by its gain and faded (linearly) at its ends; overlapping
-//! items (a crossfade) add.
+//! rate, through its stretch markers and backwards where it does
+//! (`audio_item::warp`), scaled by its gain and faded (linearly) at its
+//! ends; overlapping items (a crossfade) add.
 
+use audio_item::warp::Warp;
 use editing::{RequestError, service::source_of};
 use item::{Item, KindValue};
 use media::{MediaId, MediaStore as _, MediaStoreRef};
@@ -81,9 +83,14 @@ pub fn hear(media: &MediaStoreRef, items: &[Item], (from, to): (f64, f64)) -> Re
         let gain = gain_of(item);
         let first = (((item.position - from) * rate).ceil().max(0.0)) as usize;
         let last = (((item.end() - from) * rate).ceil().max(0.0) as usize).min(frames);
+        // Only one that needs it: a plain item's frames are its content's.
+        let warp = (item.reversed || !item.stretch_markers.is_empty()).then(|| Warp::of(item));
         for (i, out) in samples.iter_mut().enumerate().take(last).skip(first) {
             let t = from + i as f64 / rate;
-            let at = item.content_time(t) * rate;
+            let at = match &warp {
+                None => item.content_time(t) * rate,
+                Some(warp) => warp.at(t - item.position) * rate,
+            };
             if at < 0.0 {
                 continue;
             }
