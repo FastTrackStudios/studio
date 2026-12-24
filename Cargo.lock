@@ -12073,6 +12073,7 @@ dependencies = [
  "deterministic",
  "dioxus",
  "dioxus-native",
+ "dirs",
  "fontique 0.12.0",
  "futures-channel",
  "futures-util",
@@ -14538,6 +14539,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "signal",
  "strip-art",
  "theme",
  "theme-widget",
@@ -14553,10 +14555,13 @@ dependencies = [
 name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
+ "automation",
+ "curve",
  "effect-chains",
  "group",
  "key-bindings",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -17545,6 +17550,7 @@ version = "26.12.3"
 dependencies = [
  "plugin-host",
  "plugin-host-conformance",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
 ]
@@ -21512,6 +21518,7 @@ dependencies = [
  "mic-modeling",
  "mic-modeling-view",
  "mixer-view",
+ "mixer-view-model",
  "modulation",
  "modulation-view",
  "nam",
@@ -22560,6 +22567,7 @@ dependencies = [
  "audio-files",
  "audio-item",
  "audio-session",
+ "automation-writing",
  "base64 0.22.1",
  "blitz-dom",
  "blitz-shell",
@@ -22656,6 +22664,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "palette 26.12.3",
+ "parameters",
  "patch",
  "peniko 0.6.1",
  "playback",

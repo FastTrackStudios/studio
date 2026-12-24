@@ -34,6 +34,9 @@ pub struct Supply {
     pub hand_out: Option<crate::handout::HandsOut>,
     /// Keeps the person's own marks over each chart; none: they last as long as the window.
     pub marks: Option<MarksKept>,
+    /// The folder a new chart is kept in when no chart is open or listed to
+    /// keep it beside (the desktop's own, opened with nothing named).
+    pub folder: Option<std::path::PathBuf>,
 }
 
 /// The marks kept, or why they couldn't be.

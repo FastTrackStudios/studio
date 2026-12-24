@@ -169,7 +169,7 @@ fn selection_comes_from_the_timelines_presence() {
 fn unavailable_values_read_as_none() {
     let kick = strip("2");
     assert_eq!(kick.color, None);
-    assert_eq!(kick.automation_mode, crate::AutomationMode::Unavailable);
+    assert_eq!(kick.automation_mode, automation::Mode::TrimRead);
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn a_chain_with_two_layers_lists_and_counts_the_blocks_of_both() {
     let project = project().apply(&replace.into()).expect("allowed");
     let rows = crate::fx_rows(&project, Chain::Track(BASS));
     let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(names, ["FTS EQ", "fts:reverb"]);
+    assert_eq!(names, ["FTS EQ", "Reverb"]);
     let bass = crate::strips(&project, None).into_iter().find(|strip| strip.name == "Bass").expect("its strip");
     assert_eq!(bass.fx_count, 2);
 }

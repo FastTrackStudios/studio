@@ -1221,6 +1221,22 @@ mod import {
     }
 
     #[test]
+    fn a_new_chart_with_none_to_keep_it_beside_goes_in_the_apps_folder() {
+        thread_local!(static KEYFLOW: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) });
+        #[component]
+        fn Empty() -> Element {
+            let supply = Supply { folder: Some("/charts".into()), ..Supply::default() };
+            rsx! { KeyflowWindow { title: "Keyflow", library: Vec::new(), open: None, supply: Some(supply), ready: |keyflow| KEYFLOW.with(|cell| cell.set(Some(keyflow))) } }
+        }
+        let mut window = Headless::new(VirtualDom::new(Empty), SIZE, 0.0);
+        window.settle(10.0);
+        let keyflow = KEYFLOW.with(std::cell::Cell::get).expect("the window said its state");
+        window.in_runtime(|| keyflow.new_chart("Lantern Road")).expect("made");
+        let from = window.in_runtime(|| keyflow.chart.peek().from.clone());
+        assert_eq!(from, "/charts/lantern-road.kf");
+    }
+
+    #[test]
     fn a_window_that_is_told_to_opens_on_home_though_it_has_charts() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         #[component]
