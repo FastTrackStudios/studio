@@ -19,9 +19,8 @@ fn a_cue_line_is_read_and_a_played_line_is_not_one() {
 
 #[test]
 fn a_cue_line_longer_than_a_bar_is_a_cue_in_each() {
-    let text = CHART.replace("B:44 }", "B:44 C:54 D:54 E:54 F:54 }").replace("VS 2", "VS 3");
-    let read = cues(&parse_chart(&text).unwrap());
-    assert!(read.len() >= 3 && read[0] && read[1], "{read:?}");
+    let text = "Cues\n120bpm 4/4 #C\n\nVS 2\n<< r1 | r1 ; m{ cue E:44 F:44 G:44 A:44 B:44 C:54 D:54 E:54 } >>\n";
+    assert_eq!(cues(&parse_chart(text).unwrap()), [true, true]);
 }
 
 #[test]
