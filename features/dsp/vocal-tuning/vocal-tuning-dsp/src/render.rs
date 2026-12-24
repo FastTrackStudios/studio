@@ -101,7 +101,7 @@ impl Plan {
             let rise = if away < 0.0 { away / grain.before } else { away / grain.after };
             let half = (rise * std::f64::consts::FRAC_PI_2).cos() as f32;
             let value = match (steady, &still) {
-                (Some((whole, aside)), _) if aside == 0.0 => sample(samples, whole + n as i64),
+                (Some((whole, 0.0)), _) => sample(samples, whole + n as i64),
                 (Some((whole, _)), Some(weights)) => read(samples, whole + n as i64, weights),
                 _ => {
                     let (below, aside) = split(grain.place(at));
