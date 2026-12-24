@@ -1605,18 +1605,87 @@ async function signedOut(root, node) {
   }
 }
 
+// A person's own marks: the pen out, a line drawn on the page (a finger's on a phone, the mouse's on a
+// desktop), taken back and drawn again, there when the page is opened again, and all cleared.
+async function marks(origin, size) {
+  const { page, errors, close } = await browser();
+  const at = (what) => `${size.name}: ${what}`;
+  const evaluate = async (expression) => (await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
+  const until = async (expression, ms = 15000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await evaluate(`!!(${expression})`)) return true;
+    return false;
+  };
+  const press = (selector) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e?.click(); return !!e; })()`);
+  const count = () => evaluate(`Number(document.querySelector("[data-overlay=ink]")?.dataset.marks ?? -1)`);
+  const drawn = (n) => until(`document.querySelector("[data-overlay=ink]")?.dataset.marks === "${n}"`, 4000);
+  const shot = async (name) => writeFile(join(shots, `${size.name}-${name}.png`), Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  const open = async () => {
+    await page("Page.navigate", { url: `${origin}/?fixture` });
+    if (!(await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 40000))) return false;
+    if (isPhone(size.width, size.height)) await press('[data-library-kind="chart"]');
+    return until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 20000);
+  };
+  const draw = async (down) => {
+    const r = await evaluate(`(() => { const r = document.querySelector("[data-ink-press]").getBoundingClientRect(); return { x: Math.max(r.x, 0), y: Math.max(r.y, 0), right: Math.min(r.right, innerWidth) }; })()`);
+    const y = r.y + down, points = Array.from({ length: 12 }, (_, i) => ({ x: r.x + 60 + ((r.right - r.x - 120) * i) / 11, y: y + (i % 2) * 6 }));
+    if (size.mobile) {
+      await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [points[0]] });
+      for (const point of points.slice(1)) await page("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
+      await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      const mouse = (type, { x, y }) => page("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 });
+      await mouse("mousePressed", points[0]);
+      for (const point of points.slice(1)) await mouse("mouseMoved", point);
+      await mouse("mouseReleased", points[11]);
+    }
+  };
+  try {
+    if (size.mobile) await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
+    check(at("a chart to write on opens"), await open());
+    await press('[data-action="view.annotate"], [data-title-button="annotate"]');
+    check(at("the pen brings its tools"), await until(`document.querySelector("[data-pen-tools]")`, 4000));
+    const tools = await evaluate(`[...document.querySelectorAll("[data-pen], [data-colour]")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.pen ?? e.dataset.colour, x: r.x, right: r.right, bottom: r.bottom, h: r.height }; })`);
+    check(at("all of them in the window, a finger's size"), tools.length === 12 && tools.every((t) => t.x >= 0 && t.right <= size.width && t.bottom <= size.height && t.h >= TOUCH), JSON.stringify(tools.filter((t) => t.x < 0 || t.right > size.width || t.bottom > size.height || t.h < TOUCH)));
+    await draw(90);
+    check(at("a line drawn is a mark on the page"), await drawn(1), `${await count()}`);
+    await press('[data-pen="highlighter"]');
+    await wait(100);
+    await draw(130);
+    check(at("and a highlighter's another"), await drawn(2), `${await count()}`);
+    await shot("marks");
+    await press('[data-pen="undo"]');
+    check(at("Undo takes the last back"), await drawn(1), `${await count()}`);
+    await press('[data-pen="done"]');
+    check(at("Done puts the pen away, the mark still there"), (await until(`!document.querySelector("[data-pen-tools]")`, 4000)) && (await count()) === 1);
+    await wait(500);
+    check(at("and there when the page is opened again"), (await open()) && (await drawn(1)), `${await count()}`);
+    await press('[data-action="view.annotate"], [data-title-button="annotate"]');
+    await until(`document.querySelector('[data-pen="clear"]')`, 4000);
+    await press('[data-pen="clear"]');
+    await until(`document.querySelector('[data-pen="clear-sure"]')`, 4000);
+    await press('[data-pen="clear-sure"]');
+    check(at("Clear, pressed twice, clears them"), await drawn(0), `${await count()}`);
+    check(at("writing on it left no error in the console"), errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
 await Promise.all(sizes.filter((size) => part("walks") && (!only || only.includes(size.name))).map((size) => walk(origin, size).catch((why) => check(`${size.name}: the walk went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 // Playback, a phone's and a desktop's (each its own browser), after the walks.
 await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only || only.includes(name))).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+// Writing on a chart, the same.
+await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);
