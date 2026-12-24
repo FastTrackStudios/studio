@@ -441,7 +441,11 @@ pub fn ImportReport() -> Element {
                     button {
                         "data-action": "import.dismiss",
                         style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:transparent; color:{DIM}; font-size:12px; cursor:pointer;",
-                        onclick: move |_| dismissed.set(Imports { round: imports.round, ..Imports::default() }),
+                        onclick: move |_| {
+                            dismissed.set(Imports { round: imports.round, ..Imports::default() });
+                            // The button goes, and would take the keyboard with it.
+                            keyflow.page_takes_keys();
+                        },
                         "Dismiss"
                     }
                 }
