@@ -5,7 +5,7 @@
 use app_frame::look::{DIM, FAINT, INK, RIM};
 use dioxus::prelude::*;
 
-use crate::parts::ACCENT;
+use crate::parts::{ACCENT, ON_ACCENT};
 use crate::state::Keyflow;
 use crate::supply::{Opening, Saving};
 
@@ -25,12 +25,12 @@ pub fn LibraryNotes() -> Element {
         if let Some(banner) = banner {
             div {
                 "data-library-banner": "",
-                style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:10px; border:1px solid {RIM}; background:#171016; color:{INK};",
+                style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22; color:{INK};",
                 span { style: "flex:1 1 220px; min-width:0; color:{DIM};", "{banner.text}" }
                 if let Some(offer) = banner.offer {
                     button {
                         "data-action": "library.offer",
-                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:#0B0B0F; font:700 12px system-ui, sans-serif; cursor:pointer;",
+                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:{ON_ACCENT}; font:700 12px system-ui, sans-serif; cursor:pointer;",
                         onclick: move |_| (offer.press)(),
                         "{offer.label}"
                     }
@@ -41,7 +41,7 @@ pub fn LibraryNotes() -> Element {
             div {
                 "data-opening-song": if matches!(opening, Opening::Failed { .. }) { "failed" } else { "reading" },
                 role: "status",
-                style: "display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:8px; border:1px solid {RIM}; background:#171016; color:{INK};",
+                style: "display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK};",
                 span { style: "flex:1 1 0; min-width:0;", "{said}" }
                 if matches!(opening, Opening::Failed { .. }) {
                     button {
