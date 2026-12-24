@@ -236,11 +236,11 @@ impl Place {
         let anywhere = [Marquee, MarqueeAdd, SelectTime, Razor, RazorAdd];
         let own: &[Does] = match self {
             Place::EmptyLane => &[],
-            Place::Item => &[MoveItem, CopyItem, Slip],
+            Place::Item => &[MoveItem, CopyItem, Slip, Pull],
             Place::ItemEdge => &[Trim, Stretch, MoveItem, CopyItem, Slip],
             Place::FadeHandle => &[Fade, FadeCurve, NextFadeShape, Trim, MoveItem, CopyItem],
-            Place::Fade => &[FadeCurve, NextFadeShape, MoveItem, CopyItem, Slip],
-            Place::GainLine => &[Gain, MoveItem, CopyItem, Slip],
+            Place::Fade => &[FadeCurve, NextFadeShape, MoveItem, CopyItem, Slip, Pull],
+            Place::GainLine => &[Gain, MoveItem, CopyItem, Slip, Pull],
             Place::Crossfade => &[Crossfade, Roll, MoveItem, CopyItem, Slip],
             Place::Boundary => &[Roll, MoveItem, CopyItem, Slip],
             Place::RazorArea => &[MoveRazor],
