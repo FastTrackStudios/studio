@@ -285,7 +285,7 @@ impl Processor for AmpSimProcessor {
             sync(models, self.values.read());
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let frames = (block.frames as usize).min(out.frames()).min(input.frames());
+        let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.spare.len());
         let last = input.channels().saturating_sub(1);
         let (in_left, in_right) = (&input.channel(0)[..frames], &input.channel(1.min(last))[..frames]);
         let mut channels = out.channels_mut();
