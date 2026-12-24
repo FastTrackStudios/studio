@@ -3,8 +3,8 @@ mod bars_beside;
 mod clef;
 mod editing;
 mod lines;
-mod pickup;
 mod part;
+mod pickup;
 mod spelled;
 mod syllables;
 

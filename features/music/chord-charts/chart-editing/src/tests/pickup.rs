@@ -90,7 +90,10 @@ fn a_section_played_again_by_its_name_plays_no_pickup_and_is_left_as_written() {
 #[test]
 fn the_bar_it_leads_into_goes_only_with_it() {
     let text = format!("{HEAD}VS 1\n!T1/4 pickup G_4\nC\n\nCH 1\nD\n");
-    assert_eq!(edit_text(&text, &ChartAction::RemoveBar { bar: 2 }), Err(ChartRefusal::OnlyBar { bar: 2 }));
+    assert_eq!(
+        edit_text(&text, &ChartAction::RemoveBar { bar: 2 }),
+        Err(ChartRefusal::OnlyBar { bar: 2 })
+    );
     assert!(edit_text(&text, &ChartAction::RemoveBars { from: 2, to: 2 }).is_err());
     let both = edit_text(&text, &ChartAction::RemoveBars { from: 1, to: 2 }).unwrap();
     assert!(!both.contains("pickup") && both.contains("CH 1"), "{both}");

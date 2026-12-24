@@ -205,7 +205,9 @@ fn SongProgress() -> Element {
 fn Transport() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
-    let bar = at.bar.map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
+    let bar = at
+        .bar
+        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
     let mut practising = keyflow.practising;
@@ -463,7 +465,9 @@ fn InputModes() -> Element {
 pub fn Playing() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
-    let bar = at.bar.map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
+    let bar = at
+        .bar
+        .map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let width = at.fraction * 100.0;
     rsx! {
         div { "data-phone": "transport", style: "padding:10px 14px 0;",

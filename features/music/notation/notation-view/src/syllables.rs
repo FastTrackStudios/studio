@@ -804,7 +804,11 @@ pub fn status(context: &Context) -> Option<String> {
         } else {
             String::new()
         };
-        format!("{}, beat {}{verse}", context.page.called(spot.bar), beat.trim_end_matches('0').trim_end_matches('.'))
+        format!(
+            "{}, beat {}{verse}",
+            context.page.called(spot.bar),
+            beat.trim_end_matches('0').trim_end_matches('.')
+        )
     };
     if let Some((spot, _)) = field(&context.editing) {
         let typed = shown(&context.editing).unwrap_or_default();

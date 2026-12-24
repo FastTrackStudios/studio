@@ -21,11 +21,7 @@ pub(crate) fn set_pickup(text: &str, chart: &Chart, length: (u8, u8)) -> Result<
     let refused = |why: String| ChartRefusal::CannotEdit { bar: 1, why };
     let there = first.pickup.is_some();
     if length.0 == 0 {
-        return if there {
-            remove(text, 1, 1)
-        } else {
-            Err(ChartRefusal::NoPickup)
-        };
+        return if there { remove(text, 1, 1) } else { Err(ChartRefusal::NoPickup) };
     }
     let full = match first.drawn_meter() {
         (0, _) => (4, 4),
