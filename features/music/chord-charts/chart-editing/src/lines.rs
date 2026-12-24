@@ -162,6 +162,7 @@ pub fn setting_of(text: &str, field: HeaderField) -> String {
 /// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
 ///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
 ///   alone takes theirs off.
+/// - `""`: the words under the bar gone, and nothing else.
 /// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
     use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
@@ -171,6 +172,7 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
         .strip_prefix('@')
         .map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
     let text = match (instrument, cue.strip_prefix('^')) {
+        _ if cue == "\"\"" => words_cue_replaced(text, start, end, Some(("", false))),
         (Some(_), _) => text.to_owned(),
         (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
         (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),

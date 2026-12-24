@@ -266,8 +266,8 @@ impl Score {
     }
 }
 
-/// What a letter enters: a chord symbol (these charts are chord charts
-/// first) or a note of the melody. Shown on the toolbar and the status line.
+/// What a letter enters: a note of the melody, which note input starts with,
+/// or a chord symbol (Y). Shown on the toolbar and the status line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Target {
     /// A–G a chord symbol's root at the duration, the cursor moving on.
@@ -753,11 +753,10 @@ impl InputState {
                 if mode == Mode::Duration || score.pitch_before(self.cursor).is_none() {
                     self.pitch = score.pitch_before(self.cursor).unwrap_or(score.middle);
                 }
-                // On chord symbols, what a chart is made of, unless notes
-                // are selected or the bar has a melody; Y for the other.
+                // Notes, as MuseScore's: the bar's chords stay over them. Y
+                // for chord symbols in durations.
                 if self.mode == Mode::Normal && matches!(mode, Mode::NoteName | Mode::Duration) {
-                    let notes = !self.picks.is_empty() || score.bars[self.cursor.bar].written;
-                    self.target = if notes { Target::Notes } else { Target::Chords };
+                    self.target = Target::Notes;
                 }
                 self.mode = mode;
                 Outcome::default()
@@ -2437,13 +2436,13 @@ mod tests {
     }
 
     #[test]
-    fn note_input_starts_on_chord_symbols() {
+    fn note_input_starts_on_notes() {
         let mut s = score(1);
         let mut i = input(Mode::NoteName);
-        i.apply(&mut s, Op::Target(Target::Notes));
+        i.apply(&mut s, Op::Target(Target::Chords));
         i.apply(&mut s, Op::Escape);
         i.apply(&mut s, Op::Mode(Mode::NoteName));
-        assert_eq!(i.target, Target::Chords);
+        assert_eq!(i.target, Target::Notes);
     }
 
     #[test]

@@ -247,6 +247,8 @@ fn run_document(
         | Action::Recording(_)
         | Action::Edit(_)
         | Action::EditRead(_)
+        | Action::Arrange(_)
+        | Action::ArrangeRead(_)
         | Action::CompAnalysis(_)
         | Action::Tuner(_)
         | Action::TuningRead(_) => Err(needs_the_song_open(&action, folder)),

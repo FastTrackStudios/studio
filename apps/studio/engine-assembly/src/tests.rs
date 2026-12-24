@@ -6,6 +6,7 @@ mod old_support;
 #[path = "../tests/studio_parts/mod.rs"]
 mod studio_parts;
 // Shared with the `ignition` bench, which includes it by path as an outside user of this crate.
+mod arranging;
 mod automation;
 mod chains;
 mod chart;

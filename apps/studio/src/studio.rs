@@ -121,15 +121,15 @@ impl Apart {
     /// The answer, and whether the copy took a step.
     fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
         match action {
-            Action::Edit(edit) => {
-                let worked = self.engine.work_out(self.project.state(), &edit)?;
+            Action::Edit(_) | Action::Arrange(_) => {
+                let worked = self.engine.work_out(self.project.state(), &action)?;
                 let steps = !worked.actions.is_empty();
                 if steps {
                     self.project.execute_all(worked.actions)?;
                 }
                 Ok((Some(worked.answer), steps))
             }
-            Action::EditRead(query) => Ok((Some(self.engine.read_edit(self.project.state(), &query)?), false)),
+            Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), false)),
             action => match action.project() {
                 Some(step) => {
                     self.project.execute(step)?;
@@ -213,9 +213,9 @@ pub trait Recording {
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
-    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal>;
+    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal>;
     /// What a read of `project` answers.
-    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal>;
+    fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
@@ -240,11 +240,11 @@ impl Recording for studio_engine::Engine {
         self.run(request)
     }
 
-    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
         studio_engine::Engine::work_out(self, project, edit)
     }
 
-    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal> {
+    fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
         studio_engine::Engine::read_edit(self, project, query)
     }
 

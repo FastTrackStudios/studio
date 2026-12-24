@@ -42,6 +42,9 @@ pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
+/// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
+pub const CLEAN_UP: &str = "clean up";
+
 /// The Action List's panel kind, which [`Command::ToggleActionList`] shows
 /// or hides (REAPER's Actions window, with its Mouse Modifiers).
 pub const ACTION_LIST: &str = "action list";
@@ -110,6 +113,45 @@ pub enum Command {
     DeleteSelectedItems,
     /// The selected items under the edit cursor split there (40757).
     SplitAtCursor,
+    /// Hold a copy of the selected items, or of what the razor areas cover (40698).
+    CopyItems,
+    /// The same, taken out (40699).
+    CutItems,
+    /// What was copied or cut, at the edit cursor (42398).
+    PasteItems,
+    /// The selected items again, right after themselves (41295).
+    DuplicateItems,
+    /// The selected items `by` steps later (earlier below zero; 40118, 40119).
+    NudgeItems { by: i32, step: Step },
+    /// The sound in the selected items `by` steps on under their edges (40123, 40124).
+    SlipItems { by: i32, step: Step },
+    /// The selected items' starts at the edit cursor (41305).
+    TrimStartToCursor,
+    /// The selected items' ends at the edit cursor (41311).
+    TrimEndToCursor,
+    /// The selected items fade in up to the edit cursor (40509).
+    FadeInToCursor,
+    /// The selected items fade out from the edit cursor (40510).
+    FadeOutFromCursor,
+    /// A crossfade wherever two of the selected items meet (40916).
+    CrossfadeItems,
+    /// Selected pieces of one recording that still line up made one again (40548).
+    JoinItems,
+    /// The selected items moved up to each other, track by track.
+    CloseItemGaps,
+    /// What's selected taken out and what's later on its tracks moved up.
+    RippleDelete,
+    /// The selected items `db` louder (quieter below zero; 41925, 41924).
+    ChangeItemGain { db: i32 },
+    /// The selected items played backwards, or forwards again (41051).
+    ReverseItems,
+    /// The selected items split before each note or word.
+    SplitAtAttacks,
+    /// The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376).
+    NextAttack {
+        #[serde(default)]
+        back: bool,
+    },
     /// Quick-swap: on each selected track, the area of its comp under the
     /// edit cursor taken from the next lane down (or, `back`, up).
     SwapCompArea {
@@ -180,6 +222,8 @@ pub enum Command {
     ToggleFxBay,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
+    /// Clean Up: silence, breaths, timing and levels of the selected parts (E).
+    ToggleCleanUp,
     /// The routing matrix: every track against where its sound goes (REAPER's).
     ToggleRoutingMatrix,
     /// A kind of instrument's tracks added at the selection, its folder and
@@ -231,6 +275,27 @@ pub enum Command {
     MidiSpellFlats,
     /// The selected notes written as the key's rule writes them.
     MidiSpellByRule,
+}
+
+/// How far one step of a nudge is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// The arrangement's grid as it is.
+    Grid,
+    Milliseconds,
+    Samples,
+}
+
+impl Step {
+    /// Its name as JSON says it.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Step::Grid => "grid",
+            Step::Milliseconds => "milliseconds",
+            Step::Samples => "samples",
+        }
+    }
 }
 
 /// The kinds of instrument a [`Command::CreateNewTracks`] adds, in the
@@ -383,6 +448,24 @@ impl Command {
             Command::ClearSelection => "command.clear_selection",
             Command::DeleteSelectedItems => "command.delete_selected_items",
             Command::SplitAtCursor => "command.split_at_cursor",
+            Command::CopyItems => "command.copy_items",
+            Command::CutItems => "command.cut_items",
+            Command::PasteItems => "command.paste_items",
+            Command::DuplicateItems => "command.duplicate_items",
+            Command::NudgeItems { .. } => "command.nudge_items",
+            Command::SlipItems { .. } => "command.slip_items",
+            Command::TrimStartToCursor => "command.trim_start_to_cursor",
+            Command::TrimEndToCursor => "command.trim_end_to_cursor",
+            Command::FadeInToCursor => "command.fade_in_to_cursor",
+            Command::FadeOutFromCursor => "command.fade_out_from_cursor",
+            Command::CrossfadeItems => "command.crossfade_items",
+            Command::JoinItems => "command.join_items",
+            Command::CloseItemGaps => "command.close_item_gaps",
+            Command::RippleDelete => "command.ripple_delete",
+            Command::ChangeItemGain { .. } => "command.change_item_gain",
+            Command::ReverseItems => "command.reverse_items",
+            Command::SplitAtAttacks => "command.split_at_attacks",
+            Command::NextAttack { .. } => "command.next_attack",
             Command::SwapCompArea { .. } => "command.swap_comp_area",
             Command::FlattenComp => "command.flatten_comp",
             Command::RateTake { .. } => "command.rate_take",
@@ -412,6 +495,7 @@ impl Command {
             Command::ToggleMediaBay => "command.toggle_media_bay",
             Command::ToggleFxBay => "command.toggle_fx_bay",
             Command::ToggleTrackManager => "command.toggle_track_manager",
+            Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
@@ -449,7 +533,11 @@ impl Command {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
-            Command::SwapCompArea { back } => call.with("back", Value::Bool(back)),
+            Command::SwapCompArea { back } | Command::NextAttack { back } => call.with("back", Value::Bool(back)),
+            Command::NudgeItems { by, step } | Command::SlipItems { by, step } => {
+                call.with("by", int(by)).with("step", Value::Text(String::from(step.slug())))
+            }
+            Command::ChangeItemGain { db } => call.with("db", int(db)),
             Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
@@ -477,6 +565,20 @@ impl Command {
             | Command::ClearSelection
             | Command::DeleteSelectedItems
             | Command::SplitAtCursor
+            | Command::CopyItems
+            | Command::CutItems
+            | Command::PasteItems
+            | Command::DuplicateItems
+            | Command::TrimStartToCursor
+            | Command::TrimEndToCursor
+            | Command::FadeInToCursor
+            | Command::FadeOutFromCursor
+            | Command::CrossfadeItems
+            | Command::JoinItems
+            | Command::CloseItemGaps
+            | Command::RippleDelete
+            | Command::ReverseItems
+            | Command::SplitAtAttacks
             | Command::FlattenComp
             | Command::MuteSelectedItems
             | Command::SoloSelectedTracks
@@ -502,6 +604,7 @@ impl Command {
             | Command::ToggleMediaBay
             | Command::ToggleFxBay
             | Command::ToggleTrackManager
+            | Command::ToggleCleanUp
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
@@ -556,6 +659,7 @@ impl Command {
             Command::ToggleMediaBay => Some(MEDIA_BAY),
             Command::ToggleFxBay => Some(FX_BAY),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),
             Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,
