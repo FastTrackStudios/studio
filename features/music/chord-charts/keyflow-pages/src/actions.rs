@@ -749,7 +749,7 @@ impl Action {
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
             Action::AddBarBefore => "Add a bar before".into(),
-            Action::RemoveBar => "Remove the bars".into(),
+            Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
             Action::SectionAgain => "The section again (linked)".into(),
             Action::RemoveSection => "Take the section out".into(),

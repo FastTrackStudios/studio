@@ -132,10 +132,10 @@ bindings (
     {keys "T", action "chart_view.toggle_tie", context @Custom"chart", desc "Tie"}
     {keys "<delete>", action "chart_view.chart_delete", context @Custom"chart", desc "Delete"}
     {keys "<backspace>", action "chart_view.chart_delete", context @Custom"chart", desc "Delete"}
-    {keys "<C-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
-    {keys "<C-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
-    {keys "<D-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
-    {keys "<D-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
+    {keys "<C-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
+    {keys "<C-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
+    {keys "<D-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
+    {keys "<D-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
     {keys "a", action "chart_view.chart_letter letter=A", context @Custom"chart", desc "A"}
     {keys "b", action "chart_view.chart_letter letter=B", context @Custom"chart", desc "B"}
     {keys "c", action "chart_view.chart_letter letter=C", context @Custom"chart", desc "C"}
