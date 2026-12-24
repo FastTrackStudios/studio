@@ -21,7 +21,7 @@ use crate::{AMBER, AMBER_INK, STYLE};
 pub enum Page {
     /// Busking.
     #[default]
-    Live,
+    Busk,
     /// The song's show: following the playback, or its cues stepped.
     Show,
     /// Looks, colours and the groups.
@@ -31,12 +31,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [Page::Live, Page::Show, Page::Looks, Page::Fx, Page::Rig];
+    pub const ALL: [Page; 5] = [Page::Busk, Page::Show, Page::Looks, Page::Fx, Page::Rig];
 
     #[must_use]
     pub fn id(self) -> &'static str {
         match self {
-            Page::Live => "live",
+            Page::Busk => "busk",
             Page::Show => "show",
             Page::Looks => "looks",
             Page::Fx => "fx",
@@ -52,7 +52,7 @@ impl Page {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Page::Live => "Live",
+            Page::Busk => "Busk",
             Page::Show => "Show",
             Page::Looks => "Looks",
             Page::Fx => "FX",
@@ -64,7 +64,7 @@ impl Page {
     #[must_use]
     pub fn tab(self) -> Tab {
         match self {
-            Page::Live => Tab::Ignition,
+            Page::Busk => Tab::Ignition,
             Page::Show => Tab::Cues,
             Page::Looks => Tab::Looks,
             Page::Fx => Tab::LightFx,
@@ -80,7 +80,7 @@ impl Page {
             Tab::Looks | Tab::LightColours | Tab::LightMacros => Page::Looks,
             Tab::LightFx => Page::Fx,
             Tab::Rig => Page::Rig,
-            _ => Page::Live,
+            _ => Page::Busk,
         }
     }
 
@@ -88,7 +88,7 @@ impl Page {
     pub fn icon(self) -> ShellIcon {
         match self {
             // A bolt.
-            Page::Live => ShellIcon(&["M13 2 4 14h7l-1 8 9-12h-7z"]),
+            Page::Busk => ShellIcon(&["M13 2 4 14h7l-1 8 9-12h-7z"]),
             // A list with a play mark.
             Page::Show => ShellIcon(&["M3 6h18", "M12 12h9", "M12 18h9", "m3 11 6 4-6 4z"]),
             // Three overlapping gels.
@@ -105,7 +105,7 @@ impl Page {
 pub enum Output {
     /// What plays goes out.
     #[default]
-    Live,
+    Busk,
     /// The room holds what it saw when it was pressed.
     Blind,
     /// This device sends nothing (a browser, no output started).
@@ -196,7 +196,7 @@ pub struct Shell {
 
 impl Shell {
     fn new(size: ReadSignal<Option<(f64, f64)>>) -> Shell {
-        Shell { size, page: Signal::new(Page::Live), home: Signal::new(false), strip: Signal::new(Strip::default()), on: Signal::new(None) }
+        Shell { size, page: Signal::new(Page::Busk), home: Signal::new(false), strip: Signal::new(Strip::default()), on: Signal::new(None) }
     }
 
     pub fn press(self, press: ShellPress) {

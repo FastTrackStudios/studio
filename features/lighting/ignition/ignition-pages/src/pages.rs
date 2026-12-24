@@ -203,10 +203,10 @@ pub fn Pages(
                 }
             }
             ShellPress::Master => {
-                let open = page == Page::Live && !home() && ui.peek().more;
+                let open = page == Page::Busk && !home() && ui.peek().more;
                 home.set(false);
                 ui.write().more = !open;
-                if page != Page::Live {
+                if page != Page::Busk {
                     light.call(LightAsk::Open(Tab::Ignition));
                 }
             }
@@ -230,7 +230,7 @@ pub fn Pages(
         rsx! { HomePage { venue: venue.clone(), on_light: light } }
     } else {
         match page {
-            Page::Live => rsx! {
+            Page::Busk => rsx! {
                 if matches!(mode, Mode::Synced | Mode::Cues) {
                     ShowBar { name: shows.loaded.clone().unwrap_or_default(), synced: mode == Mode::Synced, press }
                 }
@@ -245,18 +245,18 @@ pub fn Pages(
         }
     };
     // An action's controls open where the stage was: the pads don't move.
-    let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Live && ui.read().controls_open());
+    let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Busk && ui.read().controls_open());
     // A wide window's transport is on its control bar.
-    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Live | Page::Show) || home } });
+    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Busk | Page::Show) || home } });
     rsx! {
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
                 if staged {
-                    div { class: if matches!(page, Page::Live | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                    div { class: if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else { "gn-body" },
-                    if page != Page::Live && !home {
+                    if page != Page::Busk && !home {
                         ViewBar { send }
                     }
                     {body}

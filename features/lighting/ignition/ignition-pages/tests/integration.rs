@@ -4,4 +4,5 @@ mod made_up;
 
 mod integration {
     mod same_commands;
+    mod touch;
 }

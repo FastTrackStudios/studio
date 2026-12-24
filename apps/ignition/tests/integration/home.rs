@@ -160,9 +160,9 @@ fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it()
     let mut run = open(root.path());
 
     run.step = "the set, opened";
-    run.until("Ignition's live page", Duration::from_secs(30), |run| run.showing("live"));
+    run.until("Ignition's live page", Duration::from_secs(30), |run| run.showing("busk"));
     let tree = run.harness.people[0].window.tree();
-    for page in ["Live", "Show", "Looks", "FX", "Rig"] {
+    for page in ["Busk", "Show", "Looks", "FX", "Rig"] {
         assert!(in_the_foot(&tree, page).is_some(), "Ignition's bottom bar has {page}");
     }
     for gone in ["[data-home-sets]", "[data-home-press=open-view]", "[data-home-press=back]", "[data-home-sidebar]", "[data-home-tab]"] {
@@ -177,8 +177,8 @@ fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it()
     run.step = "Looks, then back";
     run.go_to("Looks");
     run.until("Looks", Duration::from_secs(10), |run| run.showing("looks"));
-    run.go_to("Live");
-    run.until("the live page again", Duration::from_secs(10), |run| run.showing("live"));
+    run.go_to("Busk");
+    run.until("the live page again", Duration::from_secs(10), |run| run.showing("busk"));
 
     run.step = "Home, its songs and the sets";
     run.tap("[data-strip-press=home]");

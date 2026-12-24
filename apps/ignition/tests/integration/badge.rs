@@ -193,14 +193,15 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
         ..Options::default()
     };
     let mut harness = Harness::open(&first, options).expect("the engine opens a song");
+    harness.engine.open_library(&config);
     harness.join("Phone").expect("the phone's window");
     harness.setlist(&folders.songs.display().to_string(), &folders.setlists.display().to_string(), &set.0).expect("the recital opened");
     let mut run = Run { harness, step: "Open Ignition".to_owned() };
 
-    run.until("the live page", Duration::from_secs(30), |run| run.has("[data-page-shown=live] [data-console]"));
+    run.until("the live page", Duration::from_secs(30), |run| run.has("[data-page-shown=busk] [data-console]"));
 
-    run.step = "Live".to_owned();
-    run.one_badge("Live");
+    run.step = "Busk".to_owned();
+    run.one_badge("Busk");
     for page in ["Show", "Looks", "FX", "Rig"] {
         run.go_to(page);
         run.one_badge(page);
@@ -210,7 +211,7 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
     // Blind, from the live page's badge: a tap only hints; held, it moves
     // on. Still one badge, on every page, the page ringed.
     run.step = "Blind".to_owned();
-    run.go_to("Live");
+    run.go_to("Busk");
     run.tap(BADGE);
     for _ in 0..30 {
         run.frame();
@@ -220,7 +221,7 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
         run.hold(BADGE, Duration::from_millis(900));
     }
     run.until("Blind", Duration::from_secs(5), |run| run.has("[data-view=Blind]"));
-    run.one_badge("Live");
+    run.one_badge("Busk");
     for page in ["Show", "Looks", "FX", "Rig"] {
         run.go_to(page);
         run.one_badge(page);
