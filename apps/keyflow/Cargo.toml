@@ -67,4 +67,3 @@ fontique.workspace = true
 # tests/integration.rs: the first-run journeys (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
 # The saver's tests write real files.
-tempfile = "3"

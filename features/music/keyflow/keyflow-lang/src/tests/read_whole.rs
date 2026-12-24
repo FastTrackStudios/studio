@@ -77,7 +77,7 @@ fn the_first_line_under_a_title_is_read_for_what_it_is() {
     assert_eq!(read("My Song\nbridge 2\nC D\n"), named(&[("Bridge", &["C", "D"])]));
     let parsed = parse_chart("My Song\nWords by Bob\n120bpm 4/4 #C\nVS 1\nC\n").unwrap();
     assert_eq!(parsed.tempo.map(|tempo| tempo.bpm), Some(120.0));
-    let parsed = parse_chart("Song\n120bpm 4/4 #C\nm{ C:4 D:4 E:2 }\n").unwrap();
+    let parsed = parse_chart("Song\n120bpm 4/4 #C\nm{ C:44 D:44 E:42 }\n").unwrap();
     assert_eq!(
         parsed
             .sections
@@ -136,6 +136,6 @@ fn every_ending_is_played() {
     assert_eq!(played("VS\n|: C | [1] G :| [2] F :| [3] D | A"), "C G C F C D A");
     assert_eq!(played("VS\n|: C | [1,2] G :| [3] F"), "C G C G C F");
     assert_eq!(played("VS\n|: C | [1] G :| [2] F :|x3 [3] D"), "C G C F C D");
-    assert_eq!(played("VS\n|: C | G :|x3 F | |: D :| A"), "C G C G C G F D D A");
-    assert_eq!(played("VS\n|: C | [1] G :| [2] F | |: D | [1] A :| [2] E"), "C G C F D A D E");
+    assert_eq!(played("VS\n|: C | G :|x3 F |: D :| A"), "C G C G C G F D D A");
+    assert_eq!(played("VS\n|: C | [1] G :| [2] F |: D | [1] A :| [2] E"), "C G C F D A D E");
 }

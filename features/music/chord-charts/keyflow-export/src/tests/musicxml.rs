@@ -176,8 +176,9 @@ fn six_eight_counts_dotted_quarters() {
     let text = "Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n";
     assert_eq!(texts(text, "beat-unit"), ["quarter"]);
     assert_eq!(count(text, "beat-unit-dot"), 1);
-    // Heard: quarters a minute.
-    assert!(xml(text).contains("tempo=\"90\""));
+    // `60bpm` is quarters a minute, as the app plays it: 40 dotted ones.
+    assert_eq!(texts(text, "per-minute"), ["40"]);
+    assert!(xml(text).contains("tempo=\"60\""));
 }
 
 /// `symbol` as (kind, degrees, bass).
