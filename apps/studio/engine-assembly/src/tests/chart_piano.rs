@@ -3,7 +3,8 @@
 //! mute, and never anything in the project.
 
 use super::instruments::{RATE, Sine, by_hand, engine_with, left, play};
-use crate::{ChartPiano, Plays};
+use crate::ChartPiano;
+use chart_playback::Plays;
 
 use item::{ItemAction, ItemId};
 use midi::MidiEvent;

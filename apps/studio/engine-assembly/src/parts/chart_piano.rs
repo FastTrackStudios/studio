@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use crate::*;
 
-pub use chart_playback::{ChartPiano, Plays};
+pub use chart_playback::ChartPiano;
 
 impl Engine {
     /// The piano the song's chart is played on, if it is.
