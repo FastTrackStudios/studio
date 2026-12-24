@@ -60,3 +60,11 @@ fn one_bar_of_five_holds_five_beats_of_slashes() {
     // Over in one bar, on the same line as what follows it.
     assert_eq!(read("VS 3\nE !T2/4 C / D / E // F //"), sections(&[("Verse", &["E=4", "C=1 D=1", "E=2 F=2"])]));
 }
+
+/// The `~` before a barline took a share of the bar, and was no tie.
+#[test]
+fn a_tie_before_a_barline_is_one() {
+    let bars = |text: &str| parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\nVS 2\n{text}\n")).unwrap().sections[0].measures().iter().map(|bar| bar.chords.iter().map(|chord| (chord.full_symbol.clone(), chord.rhythm.clone())).collect::<Vec<_>>()).collect::<Vec<_>>();
+    assert_eq!(bars("F_2. C_4 ~ | C_8 G_4. F_2"), bars("F_2. C_4 ~ C_8 G_4. F_2"));
+    assert_ne!(bars("F_2. C_4 ~ | C_8 G_4. F_2"), bars("F_2. C_4 | C_8 G_4. F_2"));
+}

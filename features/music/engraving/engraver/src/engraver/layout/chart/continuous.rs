@@ -196,7 +196,7 @@ impl ChartLayoutEngine {
                 // One chord-symbol baseline for the line, raised for any
                 // articulations on it. A tight column's lines leave no slack
                 // for that, so the line makes the room itself.
-                let system_artic_lift = chord_renderer::system_articulation_lift(system_measures.iter(), self.config.spatium);
+                let system_artic_lift = chord_renderer::system_articulation_lift(system_measures.iter(), plan.pushed_into(measure_indices.last().copied()), self.config.spatium);
                 let fermata = if system_measures.iter().any(holds_a_fermata) { self.config.spatium } else { 0.0 };
                 let raised = if self.config.section_labels_over_staff { system_artic_lift + fermata } else { 0.0 };
                 let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
