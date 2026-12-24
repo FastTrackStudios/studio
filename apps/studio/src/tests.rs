@@ -32,6 +32,7 @@ mod rerenders;
 mod seeing;
 mod setlist_show;
 mod stage_keys;
+mod staging;
 mod strip_lists;
 #[cfg(feature = "showcase")]
 mod showcase;
@@ -47,6 +48,7 @@ mod two_studios;
 mod render_window;
 mod drawn_copy;
 mod drum_edit;
+mod agent_asks;
 mod window_point;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

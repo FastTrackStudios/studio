@@ -273,6 +273,8 @@ pub struct Screen {
     /// bar's mode selector (`link_mode`).
     pub link: Signal<transport_link::Following>,
     pub hearing: Signal<setlist::Hearing>,
+    /// The mix against its reference, as the engine has it.
+    pub compared: Signal<reference_compare::Compared>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -581,6 +583,7 @@ impl Screen {
             playhead: Signal::new(0.0),
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
+            compared: Signal::new(reference_compare::Compared::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -1061,6 +1064,12 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if *asked == mixer::MixerViewAction::ResetLoudness {
+                if let Some(meters) = &self.meters {
+                    meters.measure_master_afresh();
+                }
+                return Ok(None);
+            }
             return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // The 3D stage's camera: the viewer keys were last pressed in.
@@ -2136,6 +2145,12 @@ impl Screen {
                         }
                     }
                 }
+                (Ok(Some(value)), AskedFor::Staging) => {
+                    // Set here, not in the engine: one step this window undoes.
+                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                    }
+                }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
                     if let Ok(finding) = serde_json::from_value(value) {
                         self.media_looked_for(finding);
@@ -2172,6 +2187,13 @@ impl Screen {
         if *shown.peek() != name {
             shown.set(name);
         }
+    }
+
+    /// Tracks brought to a loudness: the engine listens, off this thread,
+    /// and what it proposes is set as this window's own step.
+    pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
+        let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
+        self.ask_apart(vec![(gain_staging::GainStagingAction::MatchLoudness(measured).into(), AskedFor::Staging)]);
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -2726,6 +2748,10 @@ impl Screen {
             let following = engine.following();
             let offset = engine.follow_offset_ms();
             let hearing = engine.hearing();
+            let (compared, mut shown) = (engine.compared(), self.compared);
+            if *shown.peek() != compared {
+                shown.set(compared);
+            }
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -4033,6 +4059,8 @@ enum AskedFor {
     BestComp(track::TrackId),
     /// The files found are played from where they are.
     MissingMedia,
+    /// The gains proposed are set.
+    Staging,
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -4960,7 +4988,10 @@ pub fn MixerPanelHere() -> Element {
     // The inserts' presets, and their own windows.
     let (presets, opening) = (screen.presets, screen.clone());
     let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
-    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open });
+    // Gain staging measures: asked of the engine apart, off this thread.
+    let staging = screen.clone();
+    let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
     // A held fader, heard as it moves and written where its strip's mode writes.
     let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
@@ -4973,17 +5004,28 @@ pub fn MixerPanelHere() -> Element {
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();
+    // The master at the right, its inserts' rack as tall as the tracks'.
+    let inserts_shown = use_signal(Vec::new);
+    use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
+    let length = use_memo(move || project_now.read().end());
+    let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        MixerPanel {
-            project,
-            timeline: Some(timeline),
+        div { style: "display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
+            project: project.clone(),
+            timeline: Some(timeline.clone()),
             levels: None,
             execute,
             on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
             meter: Some(screen.mixer.clone()),
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
+        } }
+        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
+        }
+        crate::reference::LoudnessHere { length }
         }
     }
 }
