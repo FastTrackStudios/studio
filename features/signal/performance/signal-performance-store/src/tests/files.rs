@@ -157,3 +157,30 @@ fn a_module_preset_is_saved_renamed_and_deleted_aside() {
     let aside = std::fs::read_dir(folder.path().join("presets/modules/Time")).expect("the folder").count();
     assert_eq!(aside, 1, "kept aside, never removed");
 }
+
+/// A rig whose playing patch links a module preset, saved with that module
+/// edited: the edit is what's read back, not the preset laid over it. One
+/// left alone still follows its preset.
+#[test]
+fn a_knob_turned_in_a_linked_module_is_kept_and_an_untouched_link_stays() {
+    use signal_performance::presets::{ModuleLink, ModulePreset};
+    let home = tempfile::tempdir().expect("a folder");
+    let files = Files::under(home.path().to_owned(), home.path().join("profiles/Linked.json"));
+    let mut rig = signal_performance::worship_guitar("/made/up");
+    rig.name = "Linked".into();
+    let held = |rig: &signal_performance::Profile, ids: &[&str]| ModulePreset { blocks: rig.blocks().into_iter().filter(|block| ids.contains(&block.id.as_str())).collect() };
+    files.save_module_preset("Delay", "Mine", &held(&rig, &["delay", "delay2"])).expect("kept");
+    files.save_module_preset("Reverb", "Mine", &held(&rig, &["verb", "verb2"])).expect("kept");
+    let link = |module: &str| ModuleLink { module: module.into(), preset: "Mine".into() };
+    rig.playing_patch_mut().expect("a patch").modules = vec![link("Delay"), link("Reverb")];
+    let path = crate::profile_path_in(home.path(), "Linked");
+    crate::save_profile(&path, &rig).expect("saved");
+    let mut read = crate::load_profile(&path).expect("read");
+    assert_eq!(read.playing_patch().modules, [link("Delay"), link("Reverb")], "both still followed");
+
+    read.block_mut("delay").expect("a delay").params.insert("mix".into(), 0.123);
+    crate::save_profile(&path, &read).expect("saved");
+    let again = crate::load_profile(&path).expect("read");
+    assert_eq!(again.playing_patch().chain, read.playing_patch().chain, "as it was left");
+    assert_eq!(again.playing_patch().modules, [link("Reverb")]);
+}

@@ -1,10 +1,11 @@
 //! Which tracks are edited together, and what each plays.
 
 use audio_editor::{AudioView, Side};
+use comping::{Choice, Comping, CompingAction};
 use edit_classes_dsp as classes;
 use editing::{ClassLabel, EditGroup, EditGroupId, Preset};
 use item::{Item, ItemId};
-use project::{ProjectState, lanes::Owner};
+use project::{ProjectState, lanes::{LaneAction, Owner}};
 use track::TrackId;
 
 /// One track's row.
@@ -123,11 +124,17 @@ fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
     format!("{around} {name}")
 }
 
+/// Whether the hits of `class` are looked for.
+fn detects(preset: &Preset, class: &ClassLabel) -> bool {
+    preset.classes.iter().find(|spec| spec.label == *class).is_none_or(|spec| spec.detects)
+}
+
 fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
     let name = called(project, preset, track);
     let held = group.and_then(|group| group.tracks.iter().find(|held| held.track == track));
     let (class, trigger) = match held {
-        Some(held) => (held.classes.first().cloned(), held.key),
+        // On a drum nobody listens for (a hat, a ride), it's on none.
+        Some(held) => (held.classes.iter().find(|class| detects(preset, class)).cloned(), held.key),
         None => (
             class_of(project, preset, track),
             classes::is_key_name(preset, name_of(project, track)),
@@ -225,4 +232,31 @@ pub fn playing(project: &ProjectState, track: TrackId, side: Side) -> Vec<Item> 
     };
     out.sort_by(|a, b| a.position.total_cmp(&b.position));
     out
+}
+
+/// Which side of its edit `group` plays: the recording, when a track of it
+/// plays the lane its edit was cut from.
+#[must_use]
+pub fn sounding(project: &ProjectState, group: Option<EditGroupId>) -> Side {
+    let recorded = group.and_then(|id| project.editing.group(id)).is_some_and(|group| {
+        group.tracks.iter().any(|held| {
+            let source = held.lanes.map(|lanes| Choice::Lane(lanes.source));
+            source.is_some() && project.compings.get(Owner::Track(held.track)).and_then(Comping::active) == source
+        })
+    });
+    if recorded { Side::Recorded } else { Side::Playing }
+}
+
+/// Every track of `group` playing that side.
+#[must_use]
+pub fn turned_to(group: &EditGroup, side: Side) -> Vec<LaneAction> {
+    group
+        .tracks
+        .iter()
+        .filter_map(|held| {
+            let lanes = held.lanes?;
+            let lane = if side == Side::Recorded { lanes.source } else { lanes.edit };
+            Some(LaneAction { owner: Owner::Track(held.track), action: CompingAction::PlayLane { lane } })
+        })
+        .collect()
 }

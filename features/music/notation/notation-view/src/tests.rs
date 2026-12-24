@@ -2,7 +2,9 @@
 //! over the fixture charts (`geometry`).
 
 mod geometry;
+mod ink;
 mod modes;
 mod playing;
+mod redrawn;
 mod spoken;
 mod window_keys;

@@ -3,7 +3,7 @@
 //! a block at a time. Hold keeps the frame sent before the stop, whatever
 //! the show sends after; Black is zero from the block that stops; FadeToBlack brings the frame on the wire at the stop down
 //! over its seconds of blocks; play again and the show's frame is back on
-//! that block. What it publishes is what every output sends, whatever its
+//! that block. Where a head points stays as it was. What it publishes is what every output sends, whatever its
 //! kind.
 
 use dmx::{Dmx, DmxEvent};
@@ -44,6 +44,19 @@ impl Outlet {
     /// One block, the transport `playing` or not, with `level` on universe
     /// 1's first channel if given. Universe 1's first channel as published.
     fn block(&mut self, playing: bool, level: Option<u8>) -> u8 {
+        match level {
+            Some(level) => self.block_with(playing, &[(0, level)]),
+            None => self.block_with(playing, &[]),
+        }
+    }
+
+    /// Universe 1's first three channels as published.
+    fn sent(&self) -> [u8; 3] {
+        self.processor.lights().universe(1).unwrap()[..3].try_into().unwrap()
+    }
+
+    /// [`Outlet::block`] with these levels on universe 1's channels.
+    fn block_with(&mut self, playing: bool, levels: &[(u16, u8)]) -> u8 {
         self.rig.clear_inputs(FRAMES);
         let timeline = self.rig.input::<Timeline>(1).expect("the outlet follows the timeline");
         assert!(timeline.push(TimelineEvent {
@@ -57,12 +70,12 @@ impl Outlet {
             looping: Default::default(),
             meter: Default::default(),
         }));
-        if let Some(level) = level {
+        for (channel, level) in levels.iter().copied() {
             let dmx = self.rig.input::<Dmx>(0).unwrap();
             assert!(dmx.push(DmxEvent {
                 offset: 0,
                 universe: 1,
-                channel: 0,
+                channel,
                 level
             }));
         }
@@ -133,6 +146,62 @@ fn fade_to_black_comes_down_over_its_seconds() {
     assert_eq!(end, 0, "black after its second");
     assert_eq!(outlet.stopped_for(10), 0);
     assert_eq!(outlet.block(true, None), 200);
+}
+
+/// A head at the front of the room: its pan (channel 1, and 70, past the
+/// mask's first word) isn't light, its dimmer (channel 0) is.
+#[test]
+fn a_stop_dims_the_light_and_leaves_heads_where_they_point() {
+    for (on_stop, blocks) in [(OnStop::Black, 1), (OnStop::FadeToBlack { seconds: 1.0 }, 101)] {
+        let mut outlet = Outlet::new(on_stop);
+        outlet.controller.set_steady(crate::Steady::new([(1, 1), (1, 70), (1, 900), (0, 3)]));
+        outlet.rig.clear_inputs(FRAMES);
+        let dmx = outlet.rig.input::<Dmx>(0).unwrap();
+        for (channel, level) in [(1, 180), (70, 90), (2, 60)] {
+            assert!(dmx.push(DmxEvent { offset: 0, universe: 1, channel, level }));
+        }
+        outlet.rig.run(&mut outlet.processor, &outlet.block);
+        outlet.block = outlet.block.next();
+        assert_eq!(outlet.block(true, Some(200)), 200);
+        for n in 0..blocks {
+            outlet.block(false, None);
+            let lights = outlet.processor.lights();
+            let sent = lights.universe(1).unwrap();
+            assert_eq!((sent[1], sent[70]), (180, 90), "{on_stop:?}, block {n}");
+        }
+        let lights = outlet.processor.lights();
+        let sent = lights.universe(1).unwrap();
+        assert_eq!((sent[0], sent[2]), (0, 0), "{on_stop:?}: dark");
+    }
+}
+
+/// Universe 1's second and third channels after a stop with nothing kept
+/// steady: down with the rest, as every show without `on_stop_keeps_heads` is.
+#[test]
+fn with_nothing_steady_every_channel_goes_down() {
+    let mut outlet = Outlet::new(OnStop::FadeToBlack { seconds: 1.0 });
+    outlet.block_with(true, &[(0, 200), (1, 180), (2, 60)]);
+    outlet.stopped_for(51); // 0.5 s after the stop
+    let half = |level: u8| (f32::from(level) * 0.5) as u8;
+    assert_eq!(outlet.sent(), [half(200), half(180), half(60)]);
+    outlet.stopped_for(60);
+    assert_eq!(outlet.sent(), [0; 3]);
+}
+
+/// A rig patched again during a fade: the frame going down is the old rig's,
+/// so what was steady in it stays so, and the new rig's isn't held in it.
+#[test]
+fn a_repatch_during_a_fade_waits_for_the_next_stop() {
+    let mut outlet = Outlet::new(OnStop::FadeToBlack { seconds: 1.0 });
+    outlet.controller.set_steady(crate::Steady::new([(1, 1)]));
+    outlet.block_with(true, &[(0, 200), (1, 180), (2, 60)]);
+    outlet.stopped_for(10);
+    outlet.controller.set_steady(crate::Steady::new([(1, 0), (1, 2)]));
+    outlet.stopped_for(100);
+    assert_eq!(outlet.sent(), [0, 180, 0], "the light out, the head where it was");
+    outlet.block_with(true, &[]);
+    outlet.stopped_for(110);
+    assert_eq!(outlet.sent(), [200, 0, 60], "the next stop: the new rig's");
 }
 
 #[test]

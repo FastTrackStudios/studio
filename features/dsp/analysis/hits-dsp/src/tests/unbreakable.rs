@@ -164,6 +164,7 @@ fn against_the_triggers() {
         .map(|i| Piece {
             mic: signal(2 * i),
             trigger: Some(signal(2 * i + 1)),
+            settings: None,
         })
         .collect();
     let extra: Vec<&[f32]> = (0..EXTRA.len())

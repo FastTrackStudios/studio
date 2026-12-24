@@ -82,7 +82,6 @@ fn every_action_changes_its_own_part_of_the_view() {
     let kick = TrackId(3);
     let after = [
         AudioEditorAction::SetEditTool { tool: EditTool::Slice },
-        AudioEditorAction::ShowSide { side: Side::Recorded },
         AudioEditorAction::OpenFolder { folder: Some(kick) },
         AudioEditorAction::SetTrackAlone { track: kick, alone: true },
         AudioEditorAction::ShowQuantise { on: true },
@@ -91,7 +90,7 @@ fn every_action_changes_its_own_part_of_the_view() {
         AudioEditorAction::SetFollow { on: true },
         AudioEditorAction::SetQuantise {
             quantise: Quantise {
-                grid: 12,
+                grid: Some(12),
                 ..Quantise::default()
             },
         },
@@ -100,11 +99,11 @@ fn every_action_changes_its_own_part_of_the_view() {
     .try_fold(view.clone(), |view, action| view.apply(action))
     .expect("all taken");
     assert_eq!(
-        (after.tool, after.side, after.folder),
-        (EditTool::Slice, Side::Recorded, Some(kick))
+        (after.tool, after.folder),
+        (EditTool::Slice, Some(kick))
     );
     assert!(after.alone.contains(&kick) && after.quantising && after.judging && after.looping && after.following);
-    assert_eq!(after.quantise.grid, 12);
+    assert_eq!(after.quantise.grid, Some(12));
     let back = after
         .apply(&AudioEditorAction::SetTrackAlone { track: kick, alone: false })
         .expect("taken");
@@ -116,7 +115,7 @@ fn quantise_settings_that_make_no_sense_are_refused() {
     let set = |quantise| AudioView::default().apply(&AudioEditorAction::SetQuantise { quantise });
     assert_eq!(
         set(Quantise {
-            grid: 0,
+            grid: Some(0),
             ..Quantise::default()
         }),
         Err(AudioEditorError::NoGrid)
@@ -146,8 +145,8 @@ fn quantise_settings_that_make_no_sense_are_refused() {
 
 #[test]
 fn every_key_is_called_by_a_name_of_its_own() {
-    for key in AudioKey::ALL {
-        assert_eq!(AudioKey::named(key.name()), Some(key));
+    for (key, name) in AudioKey::NAMES {
+        assert_eq!(AudioKey::named(name), Some(key));
     }
     assert_eq!(AudioKey::named("audio_editor.fly"), None);
 }

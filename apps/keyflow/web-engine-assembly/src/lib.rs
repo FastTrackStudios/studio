@@ -237,6 +237,10 @@ impl KeyflowEngine {
         self.items
             .play(midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate));
         chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
+        if follow.click {
+            self.metronome.only_between(None);
+        }
+        chain::go_round(&self.transport, follow.looped);
         let named: HashSet<&str> = follow.media().into_iter().collect();
         self.media.retain(|id, _| named.contains(id.as_str()));
         self.followed = Some(follow);

@@ -48,6 +48,8 @@
 //!    than the floor. With no decay at all (strokes a few ms apart), what
 //!    the piece plays past its transient is stretched. No silence is ever
 //!    left: [`Filled::left`] is 0.
+//!    Two pieces meet only where they share enough to crossfade, 2 ms (or
+//!    half [`Fill::crossfade`], if that is less): a shorter one is a click.
 //! 7. At a take switch a side first stops at its take's end; if that
 //!    leaves a stretch or a silence, it plays on through the comp's own
 //!    switch there instead (the comp as recorded, never past an attack):
@@ -62,6 +64,10 @@ use editing::placement::{Cut, Fill, Filled, Hit, Piece, Stretched, Take, TakeSwi
 
 /// Shifts this close are one shift, seconds.
 const SAME: f64 = 1e-6;
+
+/// Two pieces that share less than this don't meet: a shorter crossfade
+/// between two places of the recording is a click, seconds.
+const SHORTEST_CROSSFADE: f64 = 0.002;
 
 /// A move later than this opens a gap worth reporting, seconds.
 const GAP: f64 = 1e-4;
@@ -428,14 +434,15 @@ impl Rules<'_> {
         // 2–4. It stops short; the piece after reaches back to meet it —
         // past the guard into the previous stroke's decay if it must — and
         // they crossfade over what they share.
-        if reaches_to <= runs_to {
+        let least = SHORTEST_CROSSFADE.min(self.fill.crossfade / 2.0);
+        if reaches_to + least <= runs_to {
             let crossfade = (runs_to - reaches_to).min(self.fill.most_crossfade);
             return seam(Done::met(runs_to, runs_to - crossfade, crossfade), None);
         }
         // Replaying no nearer the attack than `keep`: it meets.
         let (keep_rec, _) = self.reaches_back(after, self.fill.keep, within);
         let keeps_to = (keep_rec + after.shift).min(reaches_to);
-        if keeps_to <= runs_to {
+        if keeps_to + least <= runs_to {
             let crossfade = (runs_to - keeps_to).min(self.fill.crossfade);
             return seam(Done::met(runs_to, runs_to - crossfade, crossfade), None);
         }
@@ -461,7 +468,7 @@ impl Rules<'_> {
         }
         // 4'. Replaying nearer the attack, down to the least keep, only as
         // near as meeting needs.
-        if replays_to <= runs_to {
+        if replays_to + least <= runs_to {
             let crossfade = (runs_to - replays_to).min(xf);
             return seam(Done::met(runs_to, runs_to - crossfade, crossfade), None);
         }

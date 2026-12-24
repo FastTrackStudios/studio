@@ -13,6 +13,8 @@
 //! offsets and fades, exactly), and the delay between the mics is what it
 //! was, to the sample.
 
+mod judging;
+
 use super::support;
 
 use std::time::Instant;
@@ -191,7 +193,17 @@ fn kit() -> Kit {
         strike(&mut close_kick, *at, 200.0, 0.06, 0.20, 50 + n as u64);
         strike(&mut overhead, at + late, 200.0, 0.3, 0.20, 50 + n as u64);
     }
-    let media = Memory::with([("kick.wav", close_kick), ("snare.wav", close_snare), ("overheads.wav", overhead)]);
+    // Outside the kit: a shaker 15 ms behind every line, a groove to play with.
+    let mut shaker = silence(9.0, 4);
+    for (n, line) in lines.iter().enumerate() {
+        strike(&mut shaker, line + 0.015, 900.0, 0.6, 0.08, 90 + n as u64);
+    }
+    let media = Memory::with([
+        ("kick.wav", close_kick),
+        ("snare.wav", close_snare),
+        ("overheads.wav", overhead),
+        ("shaker.wav", shaker),
+    ]);
     let mut drums = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
     drums.tracks = vec![
         GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
@@ -375,6 +387,50 @@ fn a_reverted_stretch_plays_as_recorded_again() {
         outcome.editing.iter().any(|a| matches!(a, EditingAction::AddZone { .. })),
         "held: a protect zone over it"
     );
+}
+
+#[test]
+fn a_revert_keeps_what_a_hand_placed_only_when_asked() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let chosen = group(&edited).events.iter().find(|e| e.at > 2.6 && e.at < 4.7).unwrap().clone();
+    let to = plays(&edited, &chosen.id) + 0.02;
+    let placing = EditRequest::Place {
+        group: GROUP,
+        ids: vec![chosen.id.clone()],
+        to: editing::Shift::To { seconds: to },
+        snap: false,
+    };
+    let (placed, ..) = run(&engine, &edited, placing);
+    let revert = |keep_manual| EditRequest::Revert {
+        group: GROUP,
+        place: Where::span(2.5, 4.75),
+        hold: false,
+        keep_manual,
+    };
+    let (kept, ..) = run(&engine, &placed, revert(true));
+    assert!((plays(&kept, &chosen.id) - to).abs() < 1e-6, "where the hand put it");
+    let g = group(&kept);
+    let others = g.events.iter().filter(|e| e.at > 2.6 && e.at < 4.7 && (e.at - chosen.at).abs() > 0.05);
+    for e in others {
+        assert!((plays(&kept, &e.id) - e.at).abs() < 1e-6, "{} as recorded", e.id.0);
+    }
+    let (back, ..) = run(&engine, &placed, revert(false));
+    assert!((plays(&back, &chosen.id) - chosen.at).abs() < 1e-6, "as recorded");
+    assert_eq!(group(&back).event(&chosen.id).unwrap().placed, None, "and forgotten");
+}
+
+#[test]
+fn detecting_on_every_take_says_it_cant_yet() {
+    let (song, _, _, engine) = prepared();
+    let every = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: true,
+        settings: editing::DetectPatch::default(),
+    };
+    assert!(matches!(engine.edit(song, every), Err(editing::RequestError::NotYet { .. })));
 }
 
 // ── a plucked part, no drums anywhere ───────────────────────────────────

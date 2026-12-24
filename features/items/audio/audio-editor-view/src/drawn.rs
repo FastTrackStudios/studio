@@ -120,18 +120,19 @@ pub struct Marks {
     pub moves: Rc<[Move]>,
 }
 
+/// Every class with a mic or a hit, as the kit's written: from the kick up.
+#[must_use]
+pub fn classes(shown: &Shown, heard: impl IntoIterator<Item = ClassLabel>) -> Vec<ClassLabel> {
+    let mut out: Vec<ClassLabel> = shown.mics.iter().filter_map(|mic| mic.class.clone()).chain(heard).collect();
+    out.sort_by_key(|class| (rank(&class.0), class.0.clone()));
+    out.dedup();
+    out
+}
+
 /// The lanes as drawn: each mic with what plays on it.
 #[must_use]
-pub fn sheet(
-    project: &ProjectState,
-    look: &Look,
-    shown: &Shown,
-    playing: &[Rc<Vec<Item>>],
-    selected: &[item::ItemId],
-    sounds: Option<&Sounds>,
-    marks: Marks,
-) -> Sheet {
-    let lanes = shown
+pub fn lanes(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<Vec<Item>>], selected: &[item::ItemId], sounds: Option<&Sounds>) -> Vec<Lane> {
+    shown
         .mics
         .iter()
         .zip(playing)
@@ -140,7 +141,25 @@ pub fn sheet(
             pieces: items.iter().map(|item| piece(item, sounds, selected.contains(&item.id))).collect(),
             alone: mic.alone,
         })
-        .collect();
+        .collect()
+}
+
+/// `lanes` with each `(row, items gone, items there now)` of `changed`.
+#[must_use]
+pub fn redrawn(lanes: &[Lane], changed: &[(usize, Vec<item::ItemId>, Vec<Item>)], selected: &[item::ItemId], sounds: Option<&Sounds>) -> Vec<Lane> {
+    let mut out = lanes.to_vec();
+    for (row, gone, now) in changed {
+        let Some(lane) = out.get_mut(*row) else { continue };
+        lane.pieces.retain(|piece| !gone.iter().any(|id| id.0 == piece.item));
+        lane.pieces.extend(now.iter().map(|item| piece(item, sounds, selected.contains(&item.id))));
+        lane.pieces.sort_by(|a, b| a.from.total_cmp(&b.from));
+    }
+    out
+}
+
+/// The lanes with the hits over them.
+#[must_use]
+pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<Lane>>, marks: Marks) -> Sheet {
     let classes = marks
         .classes
         .iter()

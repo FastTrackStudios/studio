@@ -1,5 +1,5 @@
 //! **The lights, read back** (#1151): what the rig got, for anyone who
-//! can't see it (an agent over MCP, a test, a script). Two reads, both
+//! can't see it (an agent over MCP, a test, a script). Two of the reads are
 //! answered from the bytes the lighting outlet last published and the
 //! patch, so they say what went out, not what was meant:
 //!
@@ -8,8 +8,10 @@
 //!   asked.
 //! - [`LightsRead::Picture`]: the stage seen from above, as a PNG
 //!   ([`StagePng`]), drawn without a window.
+//! - [`LightsRead::Safety`]: what the safety rules are holding back
+//!   ([`LightsSafety`]), why the lights aren't doing what the show asks.
 //!
-//! Both answer `null` when the project has no lighting. The one rule:
+//! All answer `null` when the project has no lighting. The one rule:
 //! a picture is 1 to [`MOST_PICTURE`] pixels each way
 //! ([`LightsReadError::PictureSize`], [`check`]).
 //!
@@ -52,6 +54,43 @@ pub enum LightsRead {
     /// level it shows; a mover's beam a line the way it points. Fixtures
     /// with no place in the room aren't drawn.
     Picture { width: u32, height: u32 },
+    /// What the safety rules hold the lights back from ([`LightsSafety`]):
+    /// panic, strobes off, and how many fixtures were held in the last frame
+    /// and ever.
+    Safety,
+}
+
+/// [`LightsRead::Safety`]'s answer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LightsSafety {
+    /// Blacked out until `light_safety.clear_panic`.
+    pub panic: bool,
+    /// No shutter strobe opens ("no strobes" for the room).
+    pub strobes_off: bool,
+    /// Fixtures held in the last frame.
+    pub now: Held,
+    /// Fixtures held, a frame at a time, since the engine started: read
+    /// again, a number that grew says it happened in between (a held flash
+    /// is one frame long).
+    pub ever: Held,
+}
+
+/// How many fixtures the safety rules held back, by which rule.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Held {
+    /// A flash over the strobe ceiling.
+    pub flashes: u64,
+    /// A protected fixture asked past its levels.
+    pub levels: u64,
+    /// A moving head asked to point where it may not: at the edge.
+    pub heads_stopped: u64,
+    /// A moving head kept dark: on its way through a keep-out zone, or with
+    /// nowhere it may point.
+    pub heads_dark: u64,
+    /// A moving head its limits would have dark, lit: it has no dimmer, and
+    /// no shutter known to close.
+    #[serde(default)]
+    pub heads_lit: u64,
 }
 
 /// One fixture as the rig got it.
@@ -168,6 +207,8 @@ mod tests {
         assert_eq!(frame, LightsRead::Frame { universe: None, bytes: false });
         let picture: LightsRead = serde_json::from_str(r#"{"action": "picture", "width": 640, "height": 360}"#).unwrap();
         assert_eq!(picture, LightsRead::Picture { width: 640, height: 360 });
+        let safety: LightsRead = serde_json::from_str(r#"{"action": "safety"}"#).unwrap();
+        assert_eq!((safety, check(&safety)), (LightsRead::Safety, Ok(())));
         let refused = serde_json::to_value(LightsReadError::PictureSize { width: 0, height: 1 }).unwrap();
         assert_eq!(refused["error"], "picture_size");
     }

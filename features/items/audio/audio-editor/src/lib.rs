@@ -60,14 +60,14 @@ impl EditTool {
     }
 }
 
-/// Which of a group's lanes is on show.
+/// Which of a group's lanes its tracks play: what's heard is what's shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
-    /// What plays: the edit, once there is one.
+    /// The edit, once there is one.
     #[default]
     Playing,
-    /// What was recorded, whatever plays.
+    /// What was recorded.
     Recorded,
 }
 
@@ -86,8 +86,9 @@ pub enum Method {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Quantise {
-    /// A whole note's division: 16 a sixteenth, 12 an eighth triplet.
-    pub grid: u32,
+    /// A whole note's division: 16 a sixteenth, 12 an eighth triplet. None:
+    /// the lines the playing itself is on, as the engine reads them.
+    pub grid: Option<u32>,
     /// How late every other line is, percent of a step: 0 straight, 33 a
     /// triplet's shuffle.
     pub swing: f64,
@@ -103,7 +104,7 @@ pub struct Quantise {
 impl Default for Quantise {
     fn default() -> Quantise {
         Quantise {
-            grid: 16,
+            grid: None,
             swing: 0.0,
             strength: 100.0,
             leave_ms: 3.0,
@@ -129,9 +130,9 @@ pub const GRIDS: [(u32, &str); 8] = [
 impl Quantise {
     fn fault(&self) -> Option<AudioEditorError> {
         let within = |value: f64, most: f64| (0.0..=most).contains(&value);
-        if self.grid == 0 || self.grid > 192 {
+        if self.grid.is_some_and(|grid| grid == 0 || grid > 192) {
             Some(AudioEditorError::NoGrid)
-        } else if !within(self.swing, 75.0) || !within(self.strength, 100.0) || !within(self.leave_ms, 100.0) {
+        } else if !within(self.swing, 50.0) || !within(self.strength, 100.0) || !within(self.leave_ms, 100.0) {
             Some(AudioEditorError::OutOfRange)
         } else {
             None
@@ -144,7 +145,6 @@ impl Quantise {
 #[serde(default)]
 pub struct AudioView {
     pub tool: EditTool,
-    pub side: Side,
     /// The folder opened, when one was: every audio track in it.
     pub folder: Option<TrackId>,
     /// Tracks edited on their own; every other is edited with its group.
@@ -166,10 +166,6 @@ pub struct AudioView {
 pub enum AudioEditorAction {
     SetEditTool {
         tool: EditTool,
-    },
-    /// The edit or the recording on show.
-    ShowSide {
-        side: Side,
     },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
@@ -204,7 +200,7 @@ pub enum AudioEditorAction {
 pub enum AudioEditorError {
     #[error("a grid is 1 to 192 of a whole note")]
     NoGrid,
-    #[error("swing goes to 75 %, strength to 100 %, and hits within at most 100 ms are left")]
+    #[error("swing goes to 50 %, strength to 100 %, and hits within at most 100 ms are left")]
     OutOfRange,
 }
 
@@ -218,7 +214,6 @@ impl AudioView {
         let mut next = self.clone();
         match *action {
             AudioEditorAction::SetEditTool { tool } => next.tool = tool,
-            AudioEditorAction::ShowSide { side } => next.side = side,
             AudioEditorAction::OpenFolder { folder } => next.folder = folder,
             AudioEditorAction::SetTrackAlone { track, alone: true } => {
                 next.alone.insert(track);

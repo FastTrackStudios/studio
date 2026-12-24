@@ -205,7 +205,8 @@ fn StepKeys(look: PhoneLook, step: u8, on_light: Callback<LightAsk>) -> Element 
     let look = use_memo(use_reactive((&look,), |(look,)| look));
     let commit = use_callback(move |()| {
         if let Some(name) = naming.take().filter(|name| !name.trim().is_empty()) {
-            on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps: look.peek().step_renamed(step, &name) }));
+            let steps = look.peek().step_renamed(step, &name);
+            on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps }));
         }
     });
     let put = move |steps| on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps }));
@@ -276,6 +277,9 @@ fn Colours(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     let added = presets.clone();
     rsx! {
         div { class: "gn-scroll", "data-colour-presets": "{added.len()}",
+            if added.is_empty() {
+                div { class: "gn-empty small", b { "No colours" } }
+            }
             for (n , preset) in presets.into_iter().enumerate() {
                 button { key: "{n}", class: "gn-preset", "aria-pressed": "{n == playing}", "data-waits": "{waits && n == playing}", "data-colour-preset": "{preset.name}",
                     onclick: move |_| if editing() {

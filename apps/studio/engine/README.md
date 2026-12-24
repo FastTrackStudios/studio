@@ -25,6 +25,7 @@ An agent lights a rig and reads back what the rig got with `lights_read`:
 
 - `lights_read_frame {universe?, bytes?}`: every patched fixture's level, colour, pan, tilt and strobe level, as worked out from the bytes the engine last sent and the patch (and the universes' bytes with `bytes`); `null` with no lighting.
 - `lights_read_picture {width, height}`: the stage from above as a base64 PNG (1 to 4096 pixels each way).
+- `lights_read_safety`: what the safety rules hold back: panic, strobes off, and the flashes, levels and moving heads held in the last frame and since the engine started.
 
 The whole walk (a fixture type, two pars patched, hung and grouped, a colour in the show's library, a lighting item with one lane and one clip, play, read back) is the test `an_agent_lights_a_rig_over_mcp_and_reads_it_back` in `tests/engine.rs`, and the same walk against a real-time engine sending sACN to this machine is `examples/light_a_rig.sh`:
 

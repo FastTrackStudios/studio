@@ -55,7 +55,7 @@ fn a_new_stack_comes_last_with_one_empty_patch_and_a_taken_name_is_refused() {
     assert_eq!((stack.id.0.as_str(), stack.name.as_str(), stack.colour.as_str()), ("swell-pads", "Swell Pads", "#123456"));
     assert_eq!(names(stack), ["Swell Pads"]);
     assert!(stack.patches[0].chain.lanes.iter().all(|lane| lane.blocks.is_empty()), "nothing in it");
-    assert_eq!(made, Edited { stack: Some(sid("swell-pads")), patch: Some(stack.patches[0].id.clone()) });
+    assert_eq!(made, Edited { stack: Some(sid("swell-pads")), patch: Some(stack.patches[0].id.clone()), block: None });
     let taken = p.stacks[0].name.to_uppercase();
     refused(&p, ProfileEdit::NewStack { name: taken.clone(), colour: "#000000".into(), from: PatchFrom::Empty }, EditError::Taken(taken));
 }
@@ -228,4 +228,23 @@ fn a_stack_duplicated_comes_just_after_it_with_every_patch_and_a_name_of_its_own
     assert_eq!(made.stack, Some(sid("clean-two")));
     refused(&p, ProfileEdit::DuplicateStack { stack: from.id.clone(), name: from.name.to_lowercase() }, EditError::Taken(from.name.to_lowercase()));
     refused(&p, ProfileEdit::DuplicateStack { stack: sid("nope"), name: "X".into() }, EditError::NoStack(sid("nope")));
+}
+
+#[test]
+fn a_blocks_edit_names_the_block_and_a_refused_one_changes_nothing() {
+    use crate::blocks::{BlockEdit, BlockError};
+    let mut profile = crate::worship_guitar("/c");
+    let (stack, patch) = (profile.playing.stack.clone(), profile.playing.patch.clone());
+    let edit = |change| ProfileEdit::Blocks { stack: stack.clone(), patch: patch.clone(), change };
+    let made = profile.edit(edit(BlockEdit::Stack { block: "delay".into() })).expect("copied");
+    let copy = made.block.expect("the copy");
+    assert_eq!((made.stack, made.patch), (Some(stack.clone()), Some(patch.clone())));
+    assert!(profile.blocks().iter().any(|block| block.id == copy) && copy != "delay");
+    profile.validate().expect("valid");
+    let before = profile.clone();
+    let refused = profile.edit(edit(BlockEdit::Delete { block: "gone".into() }));
+    assert_eq!(refused, Err(EditError::Block(BlockError::NoBlock("gone".into()))));
+    assert_eq!(profile, before);
+    let words = serde_json::to_string(&edit(BlockEdit::Delete { block: "delay".into() })).expect("written");
+    assert_eq!(serde_json::from_str::<ProfileEdit>(&words).expect("read"), edit(BlockEdit::Delete { block: "delay".into() }), "{words}");
 }

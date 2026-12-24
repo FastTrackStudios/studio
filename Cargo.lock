@@ -267,6 +267,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -697,6 +698,16 @@ dependencies = [
  "anstyle",
  "memchr",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "annotations"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1805,6 +1816,7 @@ dependencies = [
  "audio-editor-canvas",
  "audio-item",
  "comping",
+ "components",
  "dioxus",
  "edit-classes-dsp",
  "editing",
@@ -1818,6 +1830,7 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "track",
+ "value-drag",
  "web-time",
 ]
 
@@ -7800,6 +7813,7 @@ name = "edit-classes-dsp"
 version = "26.12.3"
 dependencies = [
  "editing",
+ "track",
 ]
 
 [[package]]
@@ -11419,12 +11433,15 @@ version = "26.12.3"
 dependencies = [
  "app-frame",
  "app-shell",
+ "carrier",
+ "carrier-fake",
  "dioxus",
  "dmx-out",
  "fixture-test",
  "futures-timer",
  "headless-window",
  "ignition-library",
+ "ignition-link",
  "launcher-model",
  "launcher-view",
  "playback",
@@ -12057,6 +12074,7 @@ version = "26.12.3"
 name = "keyflow-app"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-shell",
  "app-shell-native",
  "deterministic",
@@ -12064,11 +12082,13 @@ dependencies = [
  "dioxus-native",
  "dirs",
  "fontique 0.12.0",
+ "futures-channel",
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
  "keyflow-web-assembly",
  "project",
+ "serde_json",
  "session-chart",
  "session-text",
  "song-chart",
@@ -12119,6 +12139,7 @@ dependencies = [
 name = "keyflow-drive"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "chart",
  "chart-apply",
  "chart-editing",
@@ -12128,6 +12149,7 @@ dependencies = [
  "pollster",
  "project",
  "serde",
+ "serde_json",
  "session-chart",
  "session-text",
  "tempo-map",
@@ -12194,6 +12216,7 @@ dependencies = [
 name = "keyflow-pages"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-frame",
  "app-shell",
  "audio-item",
@@ -12246,6 +12269,7 @@ dependencies = [
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "architect",
  "audio-item",
  "chart",
@@ -12460,17 +12484,12 @@ name = "launcher-dev"
 version = "26.12.3"
 dependencies = [
  "base64 0.22.1",
- "carrier",
- "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
- "ignition-library",
- "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",
- "serde_json",
  "setlist",
  "setlist-files",
  "song",
@@ -12519,7 +12538,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",
@@ -12907,6 +12925,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 
@@ -13977,12 +13996,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -15234,6 +15263,7 @@ dependencies = [
 name = "notation-view"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "anyrender",
  "anyrender_vello",
  "blitz-dom",
@@ -21004,6 +21034,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21358,6 +21390,8 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",
@@ -21727,6 +21761,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",
@@ -22574,6 +22609,8 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "effect-library",
  "effect-panel",
@@ -22626,6 +22663,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22967,6 +23005,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",
@@ -23200,6 +23239,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23216,7 +23256,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",

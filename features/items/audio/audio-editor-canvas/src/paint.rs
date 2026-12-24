@@ -8,13 +8,13 @@ use peniko::{Brush, Color, Fill};
 use tempo_map::{BarPosition, TempoMap};
 use time::{Beats, Seconds};
 
-use crate::sheet::{Hit, Lane, Live, Piece, Sheet, Standing};
+use crate::sheet::{Hit, Lane, Live, Move, Piece, Sheet, Standing};
 use crate::trace::{Traces, level_for, step_of};
 
 /// The ruler's height: bars over seconds.
 pub const RULER: f64 = 34.0;
 /// A hit row's, one a class.
-pub const HIT_ROW: f64 = 16.0;
+pub const HIT_ROW: f64 = 20.0;
 
 /// How far down the lanes begin, over `classes` hit rows.
 #[must_use]
@@ -353,16 +353,15 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
     let crowd = (width / (hits.len().max(1) as f64) / 6.0).clamp(0.12, 1.0) as f32;
     for (n, class) in sheet.classes.iter().enumerate() {
         for standing in [Standing::Ghost, Standing::Unsure, Standing::Found, Standing::Locked] {
-            let (mut faint, mut strong, mut picked) = (BezPath::new(), BezPath::new(), BezPath::new());
+            // Those picked in the text's ink, the rest in the drum's.
+            let mut plain = (BezPath::new(), BezPath::new());
+            let mut picked = (BezPath::new(), BezPath::new());
             let mut ink = 0.0;
             for hit in hits.iter().filter(|hit| hit.class == n && hit.standing == standing) {
                 let x = camera.x_of(hit.at).round();
                 ink = strength(hit);
-                if hit.selected {
-                    add(&mut picked, Rect::new(x - 1.0, 0.0, x + 2.0, height));
-                    continue;
-                }
-                add(&mut faint, Rect::new(x, 0.0, x + 1.0, height));
+                let (faint, strong) = if hit.selected { &mut picked } else { &mut plain };
+                add(faint, Rect::new(x, 0.0, x + 1.0, height));
                 for lane in &class.lanes {
                     let y = camera.y_of(*lane);
                     if y > height || y + camera.lane < 0.0 {
@@ -371,12 +370,12 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
                     if standing == Standing::Unsure {
                         let mut dash = y;
                         while dash < y + camera.lane - 1.0 {
-                            add(&mut strong, Rect::new(x, dash, x + 2.0, (dash + 5.0).min(y + camera.lane - 1.0)));
+                            add(strong, Rect::new(x, dash, x + 2.0, (dash + 5.0).min(y + camera.lane - 1.0)));
                             dash += 9.0;
                         }
                     } else {
                         add(
-                            &mut strong,
+                            strong,
                             Rect::new(
                                 x,
                                 y,
@@ -387,31 +386,33 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
                     }
                 }
             }
-            fill(canvas, at, class.ink.multiply_alpha(0.28 * ink * crowd), &faint);
-            fill(canvas, at, class.ink.multiply_alpha(ink * crowd.max(0.35)), &strong);
-            fill(canvas, at, sheet.inks.text, &picked);
+            fill(canvas, at, class.ink.multiply_alpha(0.28 * ink * crowd), &plain.0);
+            fill(canvas, at, class.ink.multiply_alpha(ink * crowd.max(0.35)), &plain.1);
+            fill(canvas, at, sheet.inks.text.multiply_alpha(0.55 * crowd), &picked.0);
+            fill(canvas, at, sheet.inks.text.multiply_alpha(crowd.max(0.6)), &picked.1);
         }
     }
     hits.len()
 }
 
-/// A quantise's moves: where each hit would play drawn full, joined to
-/// where it plays now.
+/// A quantise's moves, on the drum's own lanes: a bright line where each hit
+/// would play, and the way there from where it plays now.
 fn moves(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Affine, canvas: &mut dyn Canvas) {
     let (from, to) = camera.shown(width);
-    let on_screen = || sheet.moves.iter().filter(|m| m.from.max(m.to) >= from && m.from.min(m.to) <= to);
+    let shown: Vec<&Move> = sheet.moves.iter().filter(|m| m.from.max(m.to) >= from && m.from.min(m.to) <= to).collect();
+    let crowd = (width / (shown.len().max(1) as f64) / 12.0).clamp(0.15, 1.0) as f32;
     for (n, class) in sheet.classes.iter().enumerate() {
-        let (mut targets, mut ties) = (BezPath::new(), BezPath::new());
-        for m in on_screen().filter(|m| m.class == n) {
+        let (mut targets, mut ways) = (BezPath::new(), BezPath::new());
+        for m in shown.iter().filter(|m| m.class == n) {
             let (a, b) = (camera.x_of(m.from).round(), camera.x_of(m.to).round());
-            add(&mut targets, Rect::new(b, 0.0, b + 2.0, height));
-            for lane in &class.lanes {
-                let y = camera.y_of(*lane) + camera.lane / 2.0;
-                add(&mut ties, Rect::new(a.min(b), y - 1.0, a.max(b) + 1.0, y + 1.0));
+            for y in class.lanes.iter().map(|lane| camera.y_of(*lane)).filter(|y| *y < height && *y + camera.lane > 0.0) {
+                let deep = y + camera.lane - 1.0;
+                add(&mut targets, Rect::new(b, y, b + 1.5, deep));
+                add(&mut ways, Rect::new(a.min(b), y, a.max(b), deep));
             }
         }
-        fill(canvas, at, class.ink.multiply_alpha(0.8), &targets);
-        fill(canvas, at, sheet.inks.text.multiply_alpha(0.8), &ties);
+        fill(canvas, at, class.ink.multiply_alpha(0.22 * crowd), &ways);
+        fill(canvas, at, sheet.inks.text.multiply_alpha(0.85 * crowd), &targets);
     }
 }
 
@@ -514,10 +515,19 @@ pub fn paint_over(live: &Live, camera: &Camera, head: f64, (width, height): (f64
     }
     if let Some(band) = live.marquee {
         let (a, b) = across(band.from.min(band.to), band.from.max(band.to));
-        let box_ = Rect::new(a, head + band.top.min(band.bottom), b, head + band.top.max(band.bottom));
-        rect(canvas, at, inks.accent.multiply_alpha(0.16), box_);
-        canvas.stroke(at, &Stroke::new(1.0), &Brush::Solid(inks.accent), &box_.to_path(0.1));
+        let shape = Rect::new(a, band.top.min(band.bottom).max(RULER), b, band.top.max(band.bottom).min(height));
+        rect(canvas, at, inks.accent.multiply_alpha(0.16), shape);
+        canvas.stroke(at, &Stroke::new(1.0), &Brush::Solid(inks.accent), &shape.to_path(0.1));
     }
+    let mut carried = BezPath::new();
+    for (second, class) in &live.carried {
+        let x = camera.x_of(*second);
+        if (0.0..=width).contains(&x) {
+            add(&mut carried, Rect::new(x.round(), head, x.round() + 2.0, height));
+            carried.extend(diamond((x, RULER + (*class as f64 + 0.5) * HIT_ROW - 0.5), 6.0));
+        }
+    }
+    fill(canvas, at, inks.accent, &carried);
     if let Some((second, lane)) = live.line {
         let x = camera.x_of(second).round();
         let (top, bottom) = lane.map_or((head, height), |lane| (head + camera.y_of(lane), head + camera.y_of(lane + 1)));

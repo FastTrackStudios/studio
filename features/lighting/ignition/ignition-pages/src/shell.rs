@@ -112,6 +112,12 @@ pub enum Output {
     Off,
     /// An output isn't getting through: why, in words.
     Fault(String),
+    /// Another machine sends the lights, this device plays it.
+    Linked,
+    /// That machine is being reached.
+    Linking,
+    /// That machine isn't answering: what the link says.
+    Lost(String),
 }
 
 impl Output {
@@ -122,16 +128,19 @@ impl Output {
             Output::Blind => "HELD",
             Output::Off => "NO OUT",
             Output::Fault(_) => "FAULT",
+            Output::Linked => "LINKED",
+            Output::Linking => "LINKING",
+            Output::Lost(_) => "NO LINK",
         }
     }
 
     #[must_use]
     pub fn class(&self) -> &'static str {
         match self {
-            Output::Live => "live",
+            Output::Live | Output::Linked => "live",
             Output::Blind => "blind",
-            Output::Off => "off",
-            Output::Fault(_) => "fault",
+            Output::Off | Output::Linking => "off",
+            Output::Fault(_) | Output::Lost(_) => "fault",
         }
     }
 }
@@ -220,6 +229,12 @@ pub fn form_factor(width: f64, height: f64) -> FormFactor {
     if width < 600.0 || (height < 480.0 && width < 1000.0) { FormFactor::Phone } else { FormFactor::Desktop }
 }
 
+/// A phone held sideways: one bar and no foot, its height the page's.
+#[must_use]
+pub fn on_its_side(size: Option<(f64, f64)>) -> bool {
+    size.is_some_and(|(width, height)| width > height && form_factor(width, height) == FormFactor::Phone)
+}
+
 /// The shell's theme: the family's greys, the accent amber.
 #[must_use]
 pub fn theme(phone: bool) -> Theme {
@@ -256,6 +271,7 @@ pub fn IgnitionFrame(
     let shell = use_context_provider(|| Shell::new(size));
     let form = use_memo(move || size().map_or(FormFactor::Phone, |(width, height)| form_factor(width, height)));
     let phone = form() == FormFactor::Phone;
+    let side = use_memo(move || on_its_side(size()));
     let page = shell.page;
     let home = shell.home;
     // No room for the song on a narrow window's bar: it's the window's title.
@@ -265,18 +281,22 @@ pub fn IgnitionFrame(
     });
     let title = song().unwrap_or(title);
     // On a phone's side the notch is beside the page.
-    let sides = if phone { "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);" } else { "" };
+    let sides = match (phone, side()) {
+        (true, true) => "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px); bottom:env(safe-area-inset-bottom, 0px);",
+        (true, false) => "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);",
+        _ => "",
+    };
     rsx! {
         style { {STYLE} }
-        div { class: "gn-window", "data-ignition-window": page().id(), "data-form": if phone { "phone" } else { "desktop" }, style: "{sides}",
+        div { class: if side() { "gn-window side" } else { "gn-window" }, "data-ignition-window": page().id(), "data-form": if phone { "phone" } else { "desktop" }, style: "{sides}",
             Frame { title, window, phone,
                 form: form(),
                 theme: theme(phone),
                 inside: tabs,
-                phone_top_bar: phone.then(|| rsx! { LiveStrip {} }),
+                phone_top_bar: phone.then(|| if side() { rsx! { DeskBar {} } } else { rsx! { LiveStrip {} } }),
                 control_bar: (!phone).then(|| rsx! { DeskBar { status } }),
                 over,
-                destinations: if phone { Page::ALL.into_iter().map(|page| Destination::new(page.id(), page.label(), page.icon())).collect() } else { Vec::new() },
+                destinations: if phone && !side() { Page::ALL.into_iter().map(|page| Destination::new(page.id(), page.label(), page.icon())).collect() } else { Vec::new() },
                 destination: (!home()).then(|| page().id().to_owned()),
                 on_destination: move |id: String| {
                     if let Some(page) = Page::named(&id) {
@@ -287,6 +307,23 @@ pub fn IgnitionFrame(
             }
         }
     }
+}
+
+/// A desktop's title strip: the set's songs as tabs, the one open lit.
+/// Given to [`IgnitionFrame`]'s `tabs` (a window with documents of its own
+/// gives its own strip).
+#[component]
+pub fn SongTabs(songs: ReadSignal<Vec<String>>, open: ReadSignal<Option<usize>>, on_song: EventHandler<usize>) -> Element {
+    app_frame::frame::use_strip("ignition/songs", move || {
+        rsx! {
+            div { class: "gn-song-tabs",
+                for (n, title) in songs().into_iter().enumerate() {
+                    app_frame::tabs::TabFace { key: "{n}", title, colour: None, open: open() == Some(n), onpress: move |()| on_song.call(n) }
+                }
+            }
+        }
+    });
+    rsx! {}
 }
 
 /// A phone's top: the song (Home), the stage's switch and the live state.
@@ -325,7 +362,7 @@ fn LiveState(strip: Strip) -> Element {
     let beat_ms = 60_000.0 / strip.bpm.max(20.0);
     let master = (strip.master * 100.0).round();
     let fault = match &strip.output {
-        Output::Fault(why) => why.clone(),
+        Output::Fault(why) | Output::Lost(why) => why.clone(),
         _ => String::new(),
     };
     rsx! {
@@ -361,10 +398,10 @@ pub fn bar_has_transport(size: Option<(f64, f64)>) -> bool {
     size.is_some_and(|(width, height)| width >= TRANSPORT_IN_THE_BAR && form_factor(width, height) != app_shell::ui::FormFactor::Phone)
 }
 
-/// A desktop's control bar: the pages, the song and its transport, the
+/// A desktop's control bar (and a phone's on its side): the pages, the song and its transport, the
 /// live state.
 #[component]
-fn DeskBar(status: Option<Element>) -> Element {
+fn DeskBar(#[props(default)] status: Option<Element>) -> Element {
     let shell = use_shell();
     let strip = shell.strip.read().clone();
     let (page, home) = ((shell.page)(), (shell.home)());

@@ -34,13 +34,15 @@ pub mod audio;
 pub mod comps;
 pub mod cut;
 pub mod detect;
+pub mod judge;
+pub mod lines;
 pub mod quantize;
 pub mod written;
 
 use std::{collections::BTreeMap, time::Instant};
 
 use editing::{
-    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, Editor, EditingAction, EventId, RequestError, Song, Span,
+    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, Editor, EditingAction, EventId, Method, RequestError, Song, Span, Target,
     request::{BenchFrom, Fix, FixTo},
     service::read_document,
 };
@@ -51,8 +53,10 @@ use slip_dsp::{
     solve::Edit,
 };
 
-use crate::cut::{Base, Ids};
-
+use crate::{
+    cut::{Base, Ids},
+    lines::Lines,
+};
 
 /// The action names this engine doesn't work out yet, each with what it
 /// waits on. Every other `edit.*` and `edit_read.*` name is served.
@@ -124,6 +128,22 @@ fn group(song: &Song, request: &EditRequest) -> Result<EditGroup, RequestError> 
     song.group(request.group()).cloned()
 }
 
+/// A folder's tracks as an edit group with its lanes set up.
+fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::TrackId>) -> Result<EditOutcome, RequestError> {
+    let preset = edit_classes_dsp::presets::drums();
+    let folder = folder.or_else(|| edit_classes_dsp::kit::kit_folder(&preset, &song.tracks)).ok_or(RequestError::NoKit)?;
+    let holds = |track| song.items.on(track).any(|item| editing::service::source_of(item).is_some());
+    let mut made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
+    // A kit is quantized as an editor would, on sixteenths where told a grid.
+    made.settings = made.settings.with(&editing::Patch { target: Some(Target::Planned), grid: Some(16), ..editing::Patch::default() });
+    if made.tracks.is_empty() {
+        return Err(RequestError::EmptyFolder { folder });
+    }
+    let mut outcome = cut::set_up_lanes(song, &made, false, &mut Ids::of(song));
+    outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
+    Ok(outcome)
+}
+
 fn editing_only(actions: Vec<EditingAction>) -> EditOutcome {
     EditOutcome {
         editing: actions,
@@ -138,7 +158,7 @@ fn timed(report: &mut editing::Report, stage: &str, since: Instant) {
 impl EditingEngine {
     /// Detect, as [`EditRequest::Detect`] asks.
     fn detect(&self, song: &Song, group: &EditGroup, span: Option<Span>, classes: &[ClassLabel], patch: &editing::DetectPatch) -> Result<EditOutcome, RequestError> {
-        let found = detect::detect(&self.media, song, group, span, classes, group.detect.with(patch))?;
+        let found = detect::detect(&self.media, song, group, span, classes, patch)?;
         let mut outcome = editing_only(vec![found]);
         if let Some(EditingAction::ReplaceFound { events, .. }) = outcome.editing.first() {
             outcome.report.events = events.len() as u32;
@@ -151,12 +171,22 @@ impl EditingEngine {
         let strokes = cut::strokes(song, group, base);
         let targets = quantize::targets(song, group, &strokes, asked)?;
         let settings = group.settings.with(asked.patch);
-        let edit = Edit {
+        let stretching = settings.method == Method::Stretch;
+        let mut edit = Edit {
             targets: targets.targets,
             ..Edit::default()
         };
-        let mut outcome = cut::cut(song, group, &settings, &edit, base, ids)?;
+        if let Some(plan) = asked.lines.planned.as_ref().filter(|_| settings.target == Target::Planned) {
+            let planned = written::decisions(plan);
+            edit.remove = planned.remove;
+            edit.delete = planned.delete;
+            // Only what rides an event this moves.
+            edit.rides = planned.rides.into_iter().filter(|(_, lead)| edit.targets.contains_key(lead)).collect();
+        }
+        let (edit, kept) = cut::settled(song, group, &settings, edit, base);
+        let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
         outcome.report.notes.extend(targets.notes);
+        outcome.report.notes.extend(kept);
         Ok(outcome)
     }
 
@@ -194,12 +224,21 @@ impl EditingEngine {
     }
 
     fn work(&self, song: &Song, request: &EditRequest, work: &mut Work<'_>) -> Result<EditOutcome, RequestError> {
+        if let EditRequest::SetUpKit { group, folder } = request {
+            return set_up_kit(song, *group, *folder);
+        }
         let group = group(song, request)?;
         let mut ids = Ids::of(song);
         let started = Instant::now();
         let mut outcome = match request {
+            EditRequest::SetUpKit { .. } => unreachable!("answered above: its group isn't there yet"),
             EditRequest::SetUpLanes { reset, .. } => cut::set_up_lanes(song, &group, *reset, &mut ids),
             EditRequest::MarkKinds { .. } => editing_only(editing::service::kinds_marked(song, &group)),
+            EditRequest::Detect { all_takes: true, .. } => {
+                return Err(RequestError::NotYet {
+                    why: "hits are found on the take that plays, not on every take at once: choose a take and detect on it".into(),
+                });
+            }
             EditRequest::Detect {
                 span, classes, settings, ..
             } => {
@@ -229,7 +268,9 @@ impl EditingEngine {
                 cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
             }
             EditRequest::QuantizeEvents { place, settings, lock, plan, .. } => {
+                let lines = Lines::read(&self.media, song, &group, &group.settings.with(settings), plan)?;
                 let asked = quantize::Asked {
+                    lines: &lines,
                     place,
                     patch: settings,
                     lock: lock.as_ref(),
@@ -240,7 +281,9 @@ impl EditingEngine {
             }
             EditRequest::Requantize { plan, keep_manual, .. } => {
                 let steps = plan.clone().unwrap_or_else(|| group.plan.clone());
+                let lines = Lines::read(&self.media, song, &group, &group.settings, &steps)?;
                 let asked = quantize::Asked {
+                    lines: &lines,
                     place: &editing::Where::everywhere(),
                     patch: &editing::Patch::default(),
                     lock: None,
@@ -253,12 +296,35 @@ impl EditingEngine {
                 }
                 outcome
             }
-            EditRequest::Revert { place, hold, .. } => {
+            EditRequest::Revert { place, hold, keep_manual, .. } => {
                 let spans = song.spans(place)?;
                 let mut outcome = EditOutcome {
                     items: cut::revert(song, &group, &spans, group.settings.xfade_ms / 1000.0, &mut ids),
                     ..EditOutcome::default()
                 };
+                let by_hand: Vec<(&EventId, f64)> = group
+                    .events
+                    .iter()
+                    .filter(|e| spans.iter().any(|s| s.from <= e.at && e.at < s.to))
+                    .filter_map(|e| Some((&e.id, e.placed?)))
+                    .collect();
+                if *keep_manual && !by_hand.is_empty() {
+                    // Cut again where the hand placed them, from the stretch as recorded.
+                    let edit = Edit {
+                        targets: by_hand.iter().map(|(id, at)| (id.0.clone(), *at)).collect(),
+                        ..Edit::default()
+                    };
+                    let again = cut::cut(&song.after(&outcome)?, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                    outcome.items.extend(again.items);
+                    outcome.editing.extend(again.editing);
+                    outcome.report = again.report;
+                } else if !by_hand.is_empty() {
+                    // As recorded: a requantize that keeps hand placements doesn't bring these back.
+                    outcome.editing.push(EditingAction::SetPlaced {
+                        id: group.id,
+                        placed: by_hand.iter().map(|(id, _)| ((*id).clone(), None)).collect(),
+                    });
+                }
                 if *hold {
                     let mut next = group.zones.iter().map(|z| z.id.0).max().unwrap_or(0);
                     for span in spans {
@@ -281,9 +347,10 @@ impl EditingEngine {
             }
             EditRequest::Place { ids: named, to, snap, .. } => {
                 let mut edit = Edit::default();
+                let playing = song.playing(&group);
                 for id in named {
                     let event = group.event(id).ok_or_else(|| editing::EditingError::NoSuchEvent { id: id.clone() })?;
-                    let Some(now) = song.plays(&group, event) else { continue };
+                    let Some(now) = playing.plays(event) else { continue };
                     let goes = to.from(now);
                     edit.targets.insert(id.0.clone(), if *snap { quantize::snap(song, goes) } else { goes });
                 }
@@ -315,12 +382,13 @@ impl EditingEngine {
             } => level(song, &group, place, classes, *consistency, *range_db, *whole_song)?,
             EditRequest::EventsToNotes { track, classes, .. } => {
                 let events: Vec<editing::Event> = group.events.iter().filter(|e| classes.is_empty() || classes.contains(&e.class)).cloned().collect();
+                let playing = song.playing(&group);
                 let plays = |at: f64| {
                     group
                         .events
                         .iter()
                         .find(|e| (e.at - at).abs() < 1e-9)
-                        .and_then(|e| song.plays(&group, e))
+                        .and_then(|e| playing.plays(e))
                         .unwrap_or(at)
                 };
                 EditOutcome {
@@ -402,10 +470,13 @@ impl EditingEngine {
                 }
             }
             EditRequest::Plan { place, settings, apply, .. } => {
-                let (request, plan) = written::plan(song, &group, place, settings)?;
+                let (request, plan) = written::plan(song, &group, place, settings, Base::Now)?;
                 work.step()?;
                 let mut outcome = if *apply {
-                    cut::cut(song, &group, &group.settings, &written::decisions(&plan), Base::Now, &mut ids)?
+                    let (edit, kept) = cut::settled(song, &group, &group.settings, written::decisions(&plan), Base::Now);
+                    let mut made = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                    made.report.notes.extend(kept);
+                    made
                 } else {
                     EditOutcome::default()
                 };
@@ -561,6 +632,22 @@ impl Editor for EditingEngine {
                 band_hz,
                 ..
             } => Ok(EditAnswer::Fundamental(detect::fundamental(&self.media, &song, &group(id)?, &class, &sources, band_hz)?)),
+            EditQuery::Judge { group: id, place, settings, kinds, limit } => {
+                let group = group(id)?;
+                let settings = group.settings.with(&settings);
+                let lines = judge::lines(&self.media, &song, &group, &settings)?;
+                let against = judge::Against { place: &place, settings: &settings, lines: &lines };
+                Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
+            }
+            EditQuery::Preview { request, items, limit } => {
+                let outcome = self.edit(song.clone(), (*request).clone())?;
+                let group = group(request.group())?;
+                let (place, patch) = judge::terms(&request);
+                let settings = group.settings.with(&patch);
+                let lines = judge::lines(&self.media, &song, &group, &settings)?;
+                let against = judge::Against { place: &place, settings: &settings, lines: &lines };
+                Ok(EditAnswer::Preview(judge::preview(&song, &group, outcome, &against, items, limit)?))
+            }
             EditQuery::Review { group: id, place, fills, limit } => written::review(&song, &group(id)?, &place, fills, limit),
             EditQuery::Compare {
                 group: id,

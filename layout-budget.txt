@@ -20,6 +20,7 @@
   15 amp-sim-view
    9 analysis
    0 analysis-dsp
+  25 annotations
   10 app-frame
   26 arrangement-canvas
    0 arrangement-raw
@@ -33,7 +34,7 @@
    7 audio-editor
    5 audio-editor-canvas
    4 audio-editor-view
-  75 audio-item
+  76 audio-item
    7 audio-item-document
   10 audio-item-player
   10 audio-session
@@ -75,7 +76,7 @@
   11 comp-engine
  194 comping
    8 comping-dsp
-  22 components
+  23 components
   23 control-surface
    0 cradle-mix
    4 crash-report
@@ -261,9 +262,10 @@
   21 macro-modulation
  132 marker
    3 mcp-client
-  80 media
+  81 media
    4 media-bay
    3 media-conformance
+  23 media-finding
    7 media-store
   26 media-streaming
    2 media-streaming-conformance
@@ -560,7 +562,7 @@
   10 tuner-dsp
   41 unison
   10 unison-engine
-  35 value-drag
+  37 value-drag
    0 valverig-nam
   55 video
   30 video-decoder

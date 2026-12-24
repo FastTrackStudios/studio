@@ -403,7 +403,8 @@ fn create_accent_marker(segment_x: f64, chord_y: f64, spatium: f64, above_stacca
 /// The marks a chord carries on its attack — accent, marcato, staccato —
 /// over the slash it is played on. Drawn whether or not the chord's symbol
 /// prints: `>X_4 >X_4 r2` names X once and accents both attacks.
-fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderContext<'_>, id_counter: &mut u64) -> Vec<SceneNode> {
+/// `at_its_push`: `chord_x` is where the chord is played, ahead of its beat.
+fn articulation_markers(chord: &ChordInstance, chord_x: f64, at_its_push: bool, ctx: &ChordRenderContext<'_>, id_counter: &mut u64) -> Vec<SceneNode> {
     let has = |wanted: fn(&Command) -> bool| chord.commands.iter().any(wanted);
     let staccato = has(|c| matches!(c, Command::Staccato));
     let y = ctx.chord_y + ctx.articulation_lift;
@@ -416,7 +417,10 @@ fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderCo
     // A marcato is already an accent, and a stronger one: `>` with it says
     // nothing more, and the two marks share one place.
     let marcato = has(|c| matches!(c, Command::Marcato));
-    if has(|c| matches!(c, Command::Accent)) && !marcato {
+    // An accent on the push (`>'G`) is where the chord is played. One pushed
+    // out of its bar has it there (`render_spillback_chords`).
+    let on_push = has(|c| matches!(c, Command::AccentOnPush)) && at_its_push;
+    if (on_push || has(|c| matches!(c, Command::Accent))) && !marcato {
         nodes.push(create_accent_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
     if marcato {
@@ -702,9 +706,11 @@ const VERTICAL_BASS_LIFT_ROOTS: f64 = 0.65;
 
 /// How far a system's chord symbols rise to clear the articulation marks
 /// between them and the staff: the most any chord on the line needs, so the
-/// line keeps one baseline.
+/// line keeps one baseline. `pushed_in` are the chords the bars after push
+/// into these: an accent on one is on this line.
 #[must_use]
-pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measure>, spatium: f64) -> f64 {
+pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measure>, pushed_in: &[PushSpillback], spatium: f64) -> f64 {
+    let pushed = if pushed_in.iter().any(|chord| chord.has_accent) { spatium * ARTICULATION_CLEARANCE_SPATIUMS } else { 0.0 };
     measures
         .into_iter()
         .flat_map(|m| m.chords.iter())
@@ -720,7 +726,7 @@ pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measu
                 (false, false) => 0.0,
             }
         })
-        .fold(0.0, f64::max)
+        .fold(pushed, f64::max)
 }
 
 /// Determine if a chord should be skipped (is a space/rest placeholder).
@@ -1069,7 +1075,9 @@ pub fn render_chord_symbols(
             // against the chord's *written* beat would reject a push (its
             // anticipation sits before that beat) and fall back to the
             // written beat, printing the symbol past its note.
-            let chord_x = if has_precomputed_position && segment_idx < ctx.segment_positions.len() {
+            // A chord pushed out of the bar is named over beat 1 here, whatever
+            // silence stands before it for the push.
+            let chord_x = if (has_precomputed_position || is_pushed_at_boundary) && segment_idx < ctx.segment_positions.len() {
                 ctx.measure_x + segment_x
             } else {
                 chord_render_x(ctx, segment_idx, segment_x, local_beat)
@@ -1079,14 +1087,15 @@ pub fn render_chord_symbols(
 
         let has_fermata = chord.commands.iter().any(|c| matches!(c, Command::Fermata));
 
-        // In Hits sections: show chord name only for the first chord, then just accents/staccatos
-        let skip_chord_name = is_hits && hits_chord_shown;
+        // In Hits sections: a chord is named once, then its accents and
+        // staccatos say the rest. Another chord is named: it is what's hit.
+        let skip_chord_name = is_hits && hits_chord_shown && last_chord_symbol.as_deref() == Some(current_symbol.as_str());
 
         if skip_chord_name {
             // Hits: skip chord name but still render articulation markers
             last_chord_symbol = Some(current_symbol.clone());
 
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             // Stop signs in Hits: use a synthetic bounds around the beat position
             let synth_bounds = Rect::new(chord_x, ctx.chord_y - ctx.spatium * 1.5, chord_x + ctx.spatium * 2.0, ctx.chord_y);
             for cmd in &chord.commands {
@@ -1118,7 +1127,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1130,7 +1139,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1144,7 +1153,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
         same_bar_symbol = Some(current_symbol.clone());
@@ -1165,7 +1174,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1289,7 +1298,7 @@ pub fn render_chord_symbols(
 
         // Accent, marcato and staccato on the attack. (AccentOnPush accents
         // are rendered on the spillback chord instead.)
-        nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+        nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
 
         // Fermata: over the chord symbol, the hold read before the chord is.
         if has_fermata {
