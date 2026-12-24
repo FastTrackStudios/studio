@@ -230,7 +230,7 @@ impl ChartLayoutEngine {
                     // Track the page X offset for this page
                     current_page_x = page_x;
                     self.add_page_background(&mut root, page_x, page_offset_y, page_width, page_height);
-                    self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, &chart.metadata);
+                    self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, chart, page_number);
 
                     // Add title header on first page only
                     // Include count-in snippet in header instead of on first system
@@ -247,6 +247,7 @@ impl ChartLayoutEngine {
                             page_width,
                             &engine_helpers::header_metadata(chart),
                             chart.opening_tempo().as_ref(),
+                            chart.settings.swings(),
                             count_in_measures,
                             time_signature,
                             has_pushed_first_chord,

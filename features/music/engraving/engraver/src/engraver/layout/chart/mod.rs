@@ -391,7 +391,11 @@ impl ChartLayoutEngine {
         };
 
         // Apply chart settings to a temporary config
-        let config_with_settings = self.config.clone().with_chart_settings(&chart.settings);
+        let mut config_with_settings = self.config.clone().with_chart_settings(&chart.settings);
+        let mode = &mode.on_paper(chart.settings.paper().as_deref());
+        if matches!(mode, LayoutMode::Paginated { .. }) {
+            config_with_settings = config_with_settings.with_printed_page(&chart.settings);
+        }
         let temp_engine = ChartLayoutEngine {
             config: config_with_settings,
             style: Arc::clone(&self.style),
