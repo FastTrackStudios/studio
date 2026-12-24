@@ -232,9 +232,11 @@ dependencies = [
  "actions",
  "architect-surface",
  "changes",
+ "effect-chains",
  "mixer",
  "serde_json",
  "session",
+ "signal",
  "track",
 ]
 
@@ -8023,6 +8025,7 @@ name = "effect-making"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "effect-chains",
  "parameters",
  "plugin-host",
  "processor",

@@ -54,6 +54,7 @@ mod old_render_graph;
 mod old_sessions;
 mod old_sleep;
 mod other_song;
+mod outside;
 mod peaks;
 mod perf;
 mod playback_position;

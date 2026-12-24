@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use crate::block::{BlockProcessor, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
-const PARAMS: &[ParamSpec] = &[
+pub(super) const PARAMS: &[ParamSpec] = &[
     ParamSpec::new("level", "Level", Unit::Db, -48.0, 12.0, 0.0),
     ParamSpec::new("dynamics", "Dynamics", Unit::Percent, 0.0, 1.0, 0.8),
 ];
