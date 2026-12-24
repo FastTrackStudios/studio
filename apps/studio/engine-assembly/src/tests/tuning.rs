@@ -114,12 +114,12 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
     assert_eq!(render(&engine).0, recorded, "analysing moves nothing");
 
     let analysed = engine.project.state();
-    run(
-        &engine,
-        "tuning.snap_tuned_notes",
-        json!({ "id": 1, "snap": { "scale": { "root": 9, "kind": "major" }, "strength": 1.0 } }),
-    )
-    .unwrap();
+    // 40 cents off is about as near B flat as A: a doubtful note stays as
+    // sung until it's named.
+    let snap = json!({ "scale": { "root": 9, "kind": "major" }, "strength": 1.0 });
+    run(&engine, "tuning.snap_tuned_notes", json!({ "id": 1, "snap": snap })).unwrap();
+    assert_eq!(engine.project.state().items, analysed.items, "a doubtful note is left alone");
+    run(&engine, "tuning.snap_tuned_notes", json!({ "id": 1, "notes": [1], "snap": snap })).unwrap();
     let (tuned, now) = render(&engine);
     assert!((now - 57.0).abs() < 0.02, "it's sung at {now}");
     let measured = run(&engine, "tuning_read.measure_tuning", json!({ "id": 1 })).unwrap().unwrap();
