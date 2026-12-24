@@ -37,7 +37,9 @@ pub mod modes;
 pub mod picks;
 pub mod pictures;
 pub mod playing;
+mod rhythm;
 pub mod shadow;
+pub mod symbols;
 pub mod tools;
 
 use std::cell::RefCell;
@@ -499,6 +501,7 @@ pub fn EngravedPage(
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => Some(w - size.0 - 2.0 * engraving::VIEW_MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
         _ => None,
@@ -759,7 +762,8 @@ pub fn EngravedPage(
             if !reading && !quiet {
                 StatusLine {
                     over: line.is_some(),
-                    text: if editing || refused.read().is_some() || problem.is_some() {
+                    width: pane().map(|(w, _)| w),
+                    text: if editing || told || refused.read().is_some() || problem.is_some() {
                         match line.as_ref().unwrap_or(&song) {
                             named if named.is_empty() => status.clone(),
                             named => format!("{named} · {status}"),
@@ -1612,9 +1616,10 @@ fn lit(look: &Look, role: &str, rect: Rect, key: &str, alpha: f64) -> Element {
 
 /// The status line, drawn again only when what it says changes. `over` the
 /// page, it takes no room (so nothing moves as it comes and goes), lets every
-/// press through, and isn't there while it says nothing.
+/// press through, and isn't there while it says nothing; what doesn't fit the
+/// page's `width` goes on to the next line.
 #[component]
-fn StatusLine(text: String, over: bool) -> Element {
+fn StatusLine(text: String, over: bool, width: Option<f64>) -> Element {
     let look = ::theme::current::use_look();
     if !over {
         return status_line(&look, &text);
@@ -1623,8 +1628,34 @@ fn StatusLine(text: String, over: bool) -> Element {
         return rsx! {};
     }
     rsx! {
-        div { style: "position:absolute; left:0; right:0; top:0; z-index:2; overflow:hidden; pointer-events:none;", {status_line(&look, &text)} }
+        div { style: "position:absolute; left:0; right:0; top:0; z-index:2; overflow:hidden; pointer-events:none;",
+            for line in status_lines(&text, width) {
+                {status_line(&look, &line)}
+            }
+        }
     }
+}
+
+/// A letter's width in the status line, pixels: a little over what its 11 px
+/// letters take on average.
+const STATUS_LETTER: f64 = 6.2;
+
+/// `text` broken between words into lines that fit `width` pixels.
+fn status_lines(text: &str, width: Option<f64>) -> Vec<String> {
+    let room = width.map_or(usize::MAX, |width| ((width - 20.0) / STATUS_LETTER).max(16.0) as usize);
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("one line at least");
+        if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= room {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(word.to_owned());
+        }
+    }
+    lines
 }
 
 /// The anchors scripts find things by, placed: the same list, nothing done;

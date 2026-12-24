@@ -625,6 +625,26 @@ fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
     assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
 }
 
+#[test]
+fn a_bar_of_notes_takes_a_meter_and_a_break_and_lets_them_go() {
+    use chart::{BarMark, Starts};
+    const NOTES: &str = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 3\nG\n<< C ; m{ C:52 r4 } >>\nD\n";
+    let once = |numerator| BarMark::Meter { numerator, denominator: 4, once: true };
+    let three = marked(NOTES, 2, once(3), true);
+    assert!(three.contains("\n<< !T3/4 C ; m{ C:52 r4 } >>\n"), "{three}");
+    assert_eq!(crate::bar_marks(&three, 2), [once(3)]);
+    let page = page_of(&three, &tempo(), "Lantern Marks").expect("it reads");
+    assert_eq!([1, 2, 3].map(|n| page.bar(n).expect("the bar").meter), [(4, 4), (3, 4), (4, 4)], "that bar only");
+    for starts in [Starts::Line, Starts::Page] {
+        let both = marked(&three, 2, BarMark::Break { starts }, true);
+        assert_eq!(crate::bar_marks(&both, 2), [BarMark::Break { starts }, once(3)], "{both}");
+        assert_eq!(marked(&both, 2, BarMark::Break { starts }, false), three);
+    }
+    assert_eq!(marked(&three, 2, once(3), false), NOTES, "taken off: the text as it was");
+    let long = edit_text(NOTES, &ChartAction::SetBarMark { bar: 2, mark: once(2), on: true }).expect_err("three beats of notes");
+    assert!(long.to_string().contains("longer than a bar of 2/4"), "{long}");
+}
+
 /// The clef is the chart's own: it comes back from the notated MIDI the
 /// song keeps.
 #[test]

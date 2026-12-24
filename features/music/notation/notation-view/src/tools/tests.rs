@@ -204,6 +204,7 @@ fn entering() -> (Shared, ChartTool) {
         let mut context = context.borrow_mut();
         context.model = Some(Rc::new(Model::read("Song\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n").expect("reads")));
         context.input.state.mode = Mode::NoteName;
+        context.input.state.target = Target::Notes;
     }
     let tool = ChartTool::new(context.clone());
     (context, tool)
@@ -247,10 +248,26 @@ fn input_begun_on_an_empty_bar_keeps_the_length_chosen_and_on_a_note_takes_its_o
 }
 
 #[test]
-fn chord_symbols_keep_their_presses_while_chords_are_entered() {
+fn an_action_that_needs_a_note_says_so() {
+    let context = shared();
+    let mut context = context.borrow_mut();
+    context.editing.selected = Selected::Beat { bar: 2, beat: 1 };
+    let needing = [ChartViewAction::ToggleTie, ChartViewAction::ToggleDot, ChartViewAction::MakeTuplet { notes: 3 }, ChartViewAction::SetAccidental { by: 1 }];
+    for action in needing {
+        assert_eq!(run(&mut context, action), None);
+        assert_eq!(context.said.as_deref(), Some("Select a note first"), "{action:?}");
+    }
+    run(&mut context, ChartViewAction::StepChart { by: 1 });
+    assert_eq!(context.said, None, "said until the next thing done");
+}
+
+#[test]
+fn no_note_is_offered_while_chord_symbols_are_entered() {
     let (context, _) = entering();
     let (geometry, on_symbol) = (geometry(), Point { x: 155.0, y: -10.0 });
+    context.borrow_mut().input.state.target = Target::Chords;
     assert_eq!(context.borrow().shadow(&geometry, on_symbol), None);
+    assert_eq!(context.borrow().shadow(&geometry, Point { x: 152.0, y: 20.0 }), None, "nor over the slashes");
     context.borrow_mut().input.state.target = Target::Notes;
     assert!(context.borrow().shadow(&geometry, on_symbol).is_some(), "entering notes, a note over the staff");
     context.borrow_mut().input.state.mode = Mode::Normal;

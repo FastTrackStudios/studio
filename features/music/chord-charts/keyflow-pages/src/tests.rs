@@ -353,6 +353,14 @@ mod window {
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
         window.move_to(top_line, false, at + 10.0);
+        window.settle(at + 20.0);
+        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        at += 20.0;
+        window.key("y", at);
+        window.settle(at + 10.0);
+        window.move_to((x + 4.0, y), false, at + 15.0);
+        at += 20.0;
+        window.move_to(top_line, false, at + 10.0);
         at += 20.0;
         window.settle(at);
         let line = |window: &Headless| says(window, SHADOW, "data-line");
@@ -1571,7 +1579,7 @@ fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
 mod palette {
     use crate::actions::Action;
     use crate::actions::Mark;
-    use crate::palette::{lit, matching, needs_selection, sections, tooltip};
+    use crate::palette::{lit, matching, needs_first, needs_selection, place, sections, tooltip};
     use chart::{BarMark, Navigation, Push};
     use crate::theory::Key;
     use keyflow_lang::edit::Value;
@@ -1630,6 +1638,31 @@ mod palette {
         assert_eq!(tooltip(dot), format!("{} (.)", Action::Dot.label()));
         let chord = &sections(Key::read("C"), false, 120, &[])[0].cells[0];
         assert!(!tooltip(chord).contains("palette"), "a cell with no key names none: {}", tooltip(chord));
+    }
+
+    #[test]
+    fn what_cant_act_on_the_selection_says_what_to_select() {
+        use notation_view::gesture::Selected;
+        let beat = Selected::Beat { bar: 1, beat: 1 };
+        let chord = PageState { selected: beat, ..PageState::default() };
+        let note = PageState { selected: beat, notes: Some(Common::default()), ..PageState::default() };
+        for action in [Action::Tie, Action::Slur, Action::Rest, Action::Tenuto, Action::Tuplet(3), Action::Accidental(1)] {
+            assert_eq!(needs_first(action, &chord), Some("select a note first"), "{action:?}");
+            assert_eq!(needs_first(action, &note), None, "{action:?}");
+        }
+        assert!(needs_first(Action::SilentSpace, &note).is_some(), "entered in note input only");
+        assert_eq!(needs_first(Action::Articulate(chart::Articulation::Stop), &chord), None);
+        assert!(needs_first(Action::Degree(1), &PageState::default()).is_some());
+    }
+
+    #[test]
+    fn the_palettes_place_in_note_input_is_the_cursors() {
+        let page = chart::ChartPage::default();
+        let mut state = PageState { selected: notation_view::gesture::Selected::Bar(1), ..PageState::default() };
+        assert_eq!(place(&state, &page), "Bar 1");
+        state.input.mode = keyflow_lang::edit::Mode::NoteName;
+        state.input.cursor = keyflow_lang::edit::Pos { bar: 2, tick: chart::TICKS_PER_WHOLE / 2 };
+        assert_eq!(place(&state, &page), "Bar 3, beat 3");
     }
 
     #[test]

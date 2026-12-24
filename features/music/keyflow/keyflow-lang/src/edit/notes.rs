@@ -366,7 +366,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
 }
 
 /// Why `voice`'s line in `bar` takes no edit, if it does not.
-fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
+pub(super) fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
     if let Some(why) = score.read_only.get(bar).and_then(Option::as_ref) {
         return Err(format!("Bar {} is read-only: {why}", bar + 1));
     }
@@ -875,14 +875,14 @@ pub fn carry(score: &mut Score, picks: &mut Vec<Pick>, held: Pos, to: Pos, keep:
 }
 
 /// How far into the chart `at` is, in ticks.
-fn ticks_to(score: &Score, voice: u8, at: Pos) -> i64 {
+pub(super) fn ticks_to(score: &Score, voice: u8, at: Pos) -> i64 {
     let before: u32 = score.voice_bars(voice).iter().take(at.bar).map(|bar| bar.length).sum();
     i64::from(before + at.tick)
 }
 
 /// The place `ticks` into the chart; none before it. Past its end is the
 /// bar after the last.
-fn pos_at(score: &Score, voice: u8, ticks: i64) -> Option<Pos> {
+pub(super) fn pos_at(score: &Score, voice: u8, ticks: i64) -> Option<Pos> {
     let mut tick = u32::try_from(ticks).ok()?;
     let bars = score.voice_bars(voice);
     for (bar, line) in bars.iter().enumerate() {
