@@ -599,13 +599,36 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
     out
 }
 
+/// How a kit is cut now, by one of its tracks (every track is cut alike).
+struct AsCut {
+    slices: Vec<item::Item>,
+    /// What they are cut from.
+    whole: Vec<item::Item>,
+    /// What each mic keeps in phase with where it is drawn out.
+    guide: Vec<item::Item>,
+}
+
+impl AsCut {
+    fn of(song: &Song, group: &EditGroup) -> Option<AsCut> {
+        let tracks = cut_tracks(group);
+        let (track, lanes) = guide(&tracks).or(tracks.first())?;
+        let on = |lane| song.on_lane(track.track, Some(lane));
+        Some(AsCut {
+            slices: on(lanes.edit),
+            whole: on(lanes.source),
+            guide: on(lanes.source),
+        })
+    }
+}
+
 /// Every track of the group given a source lane (the comp that plays,
 /// or a new lane holding what it has) and an edit lane holding a copy of
-/// it, playing; with `reset`, a group already set up has its source
+/// it, playing (cut as the others are, where they are cut already); with `reset`, a group already set up has its source
 /// copied onto its edit lane again (old `DRUMS_EDIT_LANES`).
 #[must_use]
 pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) -> EditOutcome {
     let mut out = EditOutcome::default();
+    let cut_already = AsCut::of(song, group);
     for track in &group.tracks {
         let copy_onto = |lane: LaneId, from: &[item::Item], ids: &mut Ids| -> Vec<ItemAction> {
             from.iter()
@@ -694,7 +717,18 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             held.sort_by(|a, b| a.position.total_cmp(&b.position));
         }
         let edit = fresh("Edit", &mut out);
-        out.items.extend(copy_onto(edit, &held, ids));
+        // A mic that joins a kit already cut is cut as the kit is.
+        match cut_already.as_ref().filter(|_| !reset) {
+            Some(kit) => out.items.extend(slicing_dsp::items::alike(
+                &kit.slices,
+                &kit.whole,
+                &held,
+                edit,
+                &kit.guide,
+                &mut || ids.take(),
+            )),
+            None => out.items.extend(copy_onto(edit, &held, ids)),
+        }
         out.comping.push((track.track, CompingAction::PlayLane { lane: edit }));
         out.editing.push(EditingAction::SetTrackLanes {
             id: group.id,
