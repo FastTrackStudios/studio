@@ -336,7 +336,7 @@ fn a_held_head_goes_on_from_the_frame_on_the_wire() {
     for _ in 0..6 {
         frame(&slow, &mut now, (0.0, 100.0));
     }
-    now.hold(Some(2)); // The frame at 20 degrees of the six to 30.
+    now.hold(Some(2)); // Worked out to 30 degrees; the wire has 20.
     now.hold(Some(0)); // Held already.
     for _ in 0..40 {
         assert_eq!(frame(&slow, &mut now, (0.0, 0.0)).0, (0.0, 20.0));
@@ -360,32 +360,32 @@ fn a_held_head_goes_on_from_the_frame_on_the_wire() {
 #[test]
 fn a_head_with_no_level_is_darkened_by_its_shutter() {
     let rules = limited(&[kept_out()]);
-    let sent = |darkens, state: &mut SafetyState, tilt: f32| {
+    let sent = |state: &mut SafetyState, tilt: f32| {
         let mut map = values(&[], &[(1, 1.0)]);
         map.insert((1, Attribute::Pan), 180.0);
         map.insert((1, Attribute::Tilt), tilt);
         let reading = clamp(&mut map, &rules, state, FRAME);
-        (map[&(1, Attribute::Tilt)], map[&(1, Attribute::Strobe)], reading, darkens)
+        (map[&(1, Attribute::Tilt)], map[&(1, Attribute::Strobe)], reading)
     };
     let head = |darkens| Head { darkens, ..hung() };
     let mut shut = state(&rules, head(Darkens::ByShutter));
-    assert_eq!(sent(Darkens::ByShutter, &mut shut, 0.0).1, 1.0);
-    let way: Vec<f32> = (0..20).map(|_| sent(Darkens::ByShutter, &mut shut, 100.0).1).collect();
+    assert_eq!(sent(&mut shut, 0.0).1, 1.0);
+    let way: Vec<f32> = (0..20).map(|_| sent(&mut shut, 100.0).1).collect();
     assert_eq!(way.iter().filter(|shutter| **shutter == 0.0).count(), 10, "closed over the zone: {way:?}");
     // Nothing darkens it: it stays on its own side of the zone, lit.
     let mut open = state(&rules, head(Darkens::Not));
-    sent(Darkens::Not, &mut open, 0.0);
+    sent(&mut open, 0.0);
     for _ in 0..60 {
-        let (tilt, shutter, reading, _) = sent(Darkens::Not, &mut open, 100.0);
+        let (tilt, shutter, reading) = sent(&mut open, 100.0);
         assert!(tilt < NEAR_EDGE && shutter == 1.0 && reading.lit == 0, "{tilt}");
     }
-    assert_eq!(sent(Darkens::Not, &mut open, 100.0).2.stopped, 1);
+    assert_eq!(sent(&mut open, 100.0).2.stopped, 1);
     assert!(!open.moving());
     // It can go back, and one nobody can keep out is counted.
-    let back = (0..20).map(|_| sent(Darkens::Not, &mut open, 0.0).0).last();
+    let back = (0..20).map(|_| sent(&mut open, 0.0).0).last();
     assert_eq!(back, Some(0.0));
     let mut lost = state(&rules, Head { darkens: Darkens::Not, ..Head::default() });
-    let reading = sent(Darkens::Not, &mut lost, 0.0).2;
+    let reading = sent(&mut lost, 0.0).2;
     assert_eq!((reading.lit, reading.darkened), (1, 0));
 }
 

@@ -394,9 +394,9 @@ fn a_head_with_no_dimmer_closes_its_shutter_or_does_not_cross() {
         assert!(shutter == 255 || shutter == 0);
         assert!(shutter == 0 || !(30.97..76.86).contains(&tilt), "open at {tilt} in frame {k}");
         closed += u32::from(shutter == 0);
+        assert!(k != 79 || tilt.round() == 100.0, "across: {tilt}");
     }
     assert!((8..=12).contains(&closed), "{closed}");
-    assert_eq!(head(shut.evaluate(80)).1.round(), 100.0);
     let (stage, rules) = house_of(200.0, Attribute::Strobe, &[]);
     let mut open = aimed(&stage, &[0.0, 100.0], &rules);
     for k in 0..80 {
