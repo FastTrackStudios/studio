@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError};
+use futures_util::lock::Mutex;
 use kept_drive_access::Device;
 use keyflow_drive::{Account, Debounce, Listed, Saved};
 use keyflow_pages::chart::OpenChart;
@@ -122,6 +123,8 @@ pub struct Keeper<D, S> {
     account: Account<D>,
     /// Where each is put away until it is written.
     unwritten: Unwritten<S>,
+    /// Held while the device is told, so what it keeps last is what is true last.
+    telling: Mutex<()>,
     keyflow: Keyflow,
     unsaved: Unsaved,
     /// Whether a failed write is waiting to be tried again.
@@ -147,6 +150,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         Rc::new(Keeper {
             account,
             unwritten,
+            telling: Mutex::default(),
             keyflow,
             unsaved,
             again: Cell::new(false),
@@ -162,14 +166,27 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         if self.said.borrow().is_none() {
             saving.set(Saving::Saving);
         }
-        let ticket = self.unsaved.changed(&chart.from.clone(), chart);
+        let song = chart.from.clone();
+        let ticket = self.unsaved.changed(&song, chart);
         let this = self.clone();
         dioxus::core::spawn_forever(async move {
             web_page::sleep(SAVE_AFTER_MS).await;
             if this.unsaved.due(ticket) {
+                // Before the write: one still under way may take long, or never end.
+                this.put_away(&song).await;
                 this.flush().await;
             }
         });
+    }
+
+    /// The device keeps the song at `at` as it is here while that isn't
+    /// written, and nothing of it once it is.
+    pub async fn put_away(&self, at: &str) {
+        let _telling = self.telling.lock().await;
+        match self.unsaved.latest(at) {
+            Some(chart) => self.unwritten.put(&self.account, at, &chart).await,
+            None => self.unwritten.done(at).await,
+        }
     }
 
     /// What an earlier page put away, if anything, written now.
@@ -190,12 +207,8 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            self.unwritten.put(&self.account, &song, &chart).await;
-            let wrote = self.write(&song, &chart).await;
-            if !matches!(wrote, Err(NotKept::Yet(_))) {
-                self.unwritten.done(&song).await;
-            }
-            let said = match wrote {
+            self.put_away(&song).await;
+            let said = match self.write(&song, &chart).await {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
                 Ok(Some(said)) => {
@@ -215,6 +228,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 saving.set(said);
             }
             next = self.unsaved.done();
+            self.put_away(&song).await;
         }
     }
 
@@ -243,6 +257,14 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         // the document of the tab it's open in, or, when that has been closed since, the song alone.
         let mut closed = (*song).clone();
         let mut merged = |actions: Vec<project::ProjectAction>| {
+            // Changed here since: written next, over what this leaves, so it takes theirs too.
+            self.unsaved.amend(at, |later| {
+                if let Some(song) = &mut later.song
+                    && let Ok(both) = song.apply_all(&actions)
+                {
+                    **song = both;
+                }
+            });
             if self.keyflow.is_open(at) {
                 let live = self.keyflow.live_of(at)?;
                 live.project.execute_all(actions).ok()?;
