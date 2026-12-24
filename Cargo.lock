@@ -22864,6 +22864,7 @@ dependencies = [
  "item",
  "item-editing",
  "jiff 0.2.46",
+ "jobs",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",

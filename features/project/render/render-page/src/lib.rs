@@ -1,6 +1,6 @@
 //! A render's statistics as people read them: each file's row of the
 //! table as text ([`row`], what the Render window's table and the page
-//! both show: File, Length, Peak, Clips, max LUFS-M, max LUFS-S, LUFS-I,
+//! both show: File, Length, Peak, True peak, Clips, max LUFS-M, max LUFS-S, LUFS-I,
 //! LRA), and the whole render as a page of its own ([`page`]), as REAPER
 //! writes one: the table, then for each file its peak waveform with
 //! momentary and short-term loudness over time, the integrated loudness and
@@ -15,6 +15,7 @@ pub struct Row {
     pub file: String,
     pub length: String,
     pub peak: String,
+    pub true_peak: String,
     pub clips: String,
     pub max_momentary: String,
     pub max_short_term: String,
@@ -23,16 +24,17 @@ pub struct Row {
 }
 
 /// The table's heads, in order.
-pub const HEADS: [&str; 8] = ["File", "Length", "Peak", "Clips", "Max LUFS-M", "Max LUFS-S", "LUFS-I", "LRA"];
+pub const HEADS: [&str; 9] = ["File", "Length", "Peak", "True peak", "Clips", "Max LUFS-M", "Max LUFS-S", "LUFS-I", "LRA"];
 
 impl Row {
     /// The cells, in [`HEADS`]' order.
     #[must_use]
-    pub fn cells(&self) -> [&str; 8] {
+    pub fn cells(&self) -> [&str; 9] {
         [
             &self.file,
             &self.length,
             &self.peak,
+            &self.true_peak,
             &self.clips,
             &self.max_momentary,
             &self.max_short_term,
@@ -53,6 +55,7 @@ pub fn row(file: &FileReport) -> Row {
             file: name,
             length: length(file.length_s),
             peak: signed(stats.peak_dbfs),
+            true_peak: signed(stats.true_peak_dbtp),
             clips: stats.clips.to_string(),
             max_momentary: lufs(stats.max_momentary_lufs),
             max_short_term: lufs(stats.max_short_term_lufs),
@@ -63,6 +66,7 @@ pub fn row(file: &FileReport) -> Row {
             file: name,
             length: length(file.length_s),
             peak: dash(),
+            true_peak: dash(),
             clips: dash(),
             max_momentary: dash(),
             max_short_term: dash(),

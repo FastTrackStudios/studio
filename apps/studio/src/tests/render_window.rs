@@ -31,3 +31,11 @@ fn a_render_is_followed_and_its_checkboxes_say_what_happens_after() {
         "opened again, its boxes as they were"
     );
 }
+
+#[test]
+fn a_bounce_is_followed_on_its_own_page() {
+    let open = RenderSheet::default().opened();
+    let asked = Ask::Bounce(render::BounceRequest::default());
+    assert_eq!(open.after(&asked, Some(1)).page, Page::Bounce);
+    assert_eq!(open.after(&asked, None).page, Page::Setup, "one refused leaves the setup up");
+}

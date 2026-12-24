@@ -2,7 +2,7 @@
 //! heard, over what, in what format, brought to what level, and named how;
 //! each choice one of a short list, and the request it makes ([`Setup::request`]).
 
-use render::{Channels, FileType, Format, Naming, Normalize, Range, RenderRequest, Sample, Source};
+use render::{BounceRequest, BounceSongs, Channels, FileType, Format, Naming, Normalize, Range, RenderRequest, Sample, Source};
 use track::TrackId;
 
 /// What's heard.
@@ -11,8 +11,20 @@ pub enum Heard {
     /// The whole mix, at the master.
     #[default]
     Master,
+    /// The mix, and a file per bus, in one pass.
+    MixAndBuses,
     /// A file per track.
     Stems,
+}
+
+/// Of which songs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Songs {
+    /// The one open.
+    #[default]
+    This,
+    /// Every one of the set being played: the album.
+    Set,
 }
 
 /// Over what.
@@ -39,10 +51,15 @@ pub enum Level {
 /// The form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Setup {
+    pub songs: Songs,
     pub heard: Heard,
     pub over: Over,
     pub sample: Sample,
     pub rate: u32,
+    /// A bounce's rate; none: the project's.
+    pub bounce_rate: Option<u32>,
+    /// Whether it plays on past the song's end until it has rung out.
+    pub tail: bool,
     pub mono: bool,
     pub level: Level,
     /// The name, wildcards and all (`$project`, `$track`, `$region`).
@@ -52,14 +69,17 @@ pub struct Setup {
 }
 
 impl Default for Setup {
-    /// The master, the whole song, 24-bit 48 kHz stereo WAV as it is,
-    /// `Renders/<song>.wav`.
+    /// The master, the whole song until it has rung out, 24-bit 48 kHz
+    /// stereo WAV as it is, `Renders/<song>.wav`.
     fn default() -> Setup {
         Setup {
+            songs: Songs::This,
             heard: Heard::Master,
             over: Over::WholeSong,
             sample: Sample::Int24,
             rate: 48_000,
+            bounce_rate: None,
+            tail: true,
             mono: false,
             level: Level::AsItIs,
             pattern: "$project".into(),
@@ -69,7 +89,13 @@ impl Default for Setup {
 }
 
 /// The choices each list offers, with what the form says for each.
-pub const HEARD: [(Heard, &str); 2] = [(Heard::Master, "Master mix"), (Heard::Stems, "Stems (each track)")];
+pub const SONGS: [(Songs, &str); 2] = [(Songs::This, "This song"), (Songs::Set, "Every song in the set")];
+pub const HEARD: [(Heard, &str); 3] = [
+    (Heard::Master, "Master mix"),
+    (Heard::MixAndBuses, "Mix and stems (each bus)"),
+    (Heard::Stems, "Stems (each track)"),
+];
+pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
 pub const OVER: [(Over, &str); 3] = [
     (Over::WholeSong, "Entire song"),
     (Over::TimeSelection, "Time selection"),
@@ -88,13 +114,36 @@ pub const LEVELS: [(Level, &str); 3] = [
 ];
 
 impl Setup {
+    /// The bounce the form asks for, when it's one: a whole set, or the mix
+    /// and its buses together. The bounds, channels, level and names are a
+    /// render's: a bounce is each whole song, stereo, as it is, under its
+    /// own name.
+    #[must_use]
+    pub fn bounce(&self) -> Option<BounceRequest> {
+        if self.songs == Songs::This && self.heard != Heard::MixAndBuses {
+            return None;
+        }
+        let asked = BounceRequest::default();
+        Some(BounceRequest {
+            songs: match self.songs {
+                Songs::This => BounceSongs::Open,
+                Songs::Set => BounceSongs::Setlist { setlist: None },
+            },
+            stems: self.heard != Heard::Master,
+            sample: self.sample,
+            sample_rate: self.bounce_rate,
+            tail_ms: if self.tail { asked.tail_ms } else { 0 },
+            ..asked
+        })
+    }
+
     /// The request the form makes, `tracks` its stems when it's stems: a
     /// stem's name gets the track's (`$track`) unless the pattern names it,
     /// a region's (`$region`) likewise.
     #[must_use]
     pub fn request(&self, tracks: &[TrackId]) -> RenderRequest {
         let source = match self.heard {
-            Heard::Master => Source::Master,
+            Heard::Master | Heard::MixAndBuses => Source::Master,
             Heard::Stems => Source::Stems {
                 tracks: tracks.iter().copied().collect(),
             },
@@ -122,8 +171,13 @@ impl Setup {
         if self.heard == Heard::Stems && !pattern.contains("$track") {
             pattern.push_str(" $tracknumber $track");
         }
+        // Only the song's end rings out: a span or a region stops where it does.
+        let rings_out = self.tail && self.over == Over::WholeSong;
+        let bounced = BounceRequest::default();
         RenderRequest {
             source,
+            tail_ms: if rings_out { bounced.tail_ms } else { 0 },
+            tail_until_db: bounced.tail_until_db.filter(|_| rings_out),
             range,
             format: Format {
                 sample_rate: self.rate,

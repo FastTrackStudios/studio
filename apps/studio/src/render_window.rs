@@ -5,13 +5,16 @@
 //! while it renders, and the files it made opened by the system.
 
 use dioxus::prelude::*;
-use render::{ListenAction, RenderId, RenderMix, RenderReport};
+use render::{BounceReport, ListenAction, RenderId, RenderMix, RenderReport};
 use render_view::{Ask, Page, RenderWindow};
 
 use crate::screen::Screen;
 
 /// How often the report is read while it renders: the window's frames.
 const READ_MS: u64 = 33;
+
+/// How often a bounce's report is read: a line and a table, not a waveform.
+const READ_BOUNCE_MS: u64 = 250;
 
 /// What the window's Render sheet shows: whether it's open, its page, the
 /// render it follows and the file picked, and what to do when a render
@@ -59,6 +62,11 @@ impl RenderSheet {
             Ask::Render(_) => {
                 if let Some(id) = started {
                     (next.page, next.id, next.selected) = (Page::Status, Some(id), 0);
+                }
+            }
+            Ask::Bounce(_) => {
+                if started.is_some() {
+                    next.page = Page::Bounce;
                 }
             }
             Ask::Select(file) => next.selected = *file,
@@ -131,6 +139,23 @@ fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
     serde_json::from_value(answer).ok()
 }
 
+/// The latest bounce's report.
+fn read_bounce(screen: &Screen) -> Option<BounceReport> {
+    let answer = screen
+        .run_request(actions::Action::Listen(ListenAction::ReadBounce { id: None }))
+        .ok()??;
+    serde_json::from_value(answer).ok()
+}
+
+/// Whether a set is being played here, whose songs can all be bounced.
+fn in_a_set(screen: &Screen) -> bool {
+    use setlist::SetPerformer as _;
+    let Some(hub) = &screen.hub else { return false };
+    // Asked while the hub is at work: as when there's none.
+    hub.try_borrow()
+        .is_ok_and(|hub| hub.engine.performer().is_some_and(|performer| performer.performance().is_some()))
+}
+
 /// `path` opened by the system: its player for a file, its file browser
 /// for a folder. Nothing where there's no desktop to open it on.
 fn open_with_system(path: &std::path::Path) {
@@ -185,6 +210,26 @@ pub fn RenderHere() -> Element {
             }
         });
     }
+    // The bounce it follows (the latest), read until it's over.
+    let mut bounce = use_signal(|| None::<BounceReport>);
+    {
+        let screen = screen.clone();
+        use_future(move || {
+            let screen = screen.clone();
+            async move {
+                loop {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(READ_BOUNCE_MS)).await;
+                    let now = sheet.peek().clone();
+                    if !now.open || now.page != Page::Bounce || bounce.peek().as_ref().is_some_and(|seen| !seen.running()) {
+                        continue;
+                    }
+                    if let Some(fresh) = read_bounce(&screen) {
+                        bounce.set(Some(fresh));
+                    }
+                }
+            }
+        });
+    }
     // The renders from before, read each time the setup shows (a hook, so
     // before the closed sheet's early return: hooks run in the same order
     // every render).
@@ -233,6 +278,27 @@ pub fn RenderHere() -> Element {
                         report.set(Some(started.clone()));
                     }
                     started.map(|report| report.id)
+                }
+                Ask::Bounce(asked) => {
+                    let started = listen(&screen, ListenAction::StartBounce(asked.clone()))
+                        .and_then(|answer| serde_json::from_value::<BounceReport>(answer).ok());
+                    if let Some(started) = &started {
+                        bounce.set(Some(started.clone()));
+                    }
+                    started.map(|report| report.id)
+                }
+                Ask::Cancel if now.page == Page::Bounce => {
+                    if let Some(id) = bounce.peek().as_ref().and_then(|report| report.job) {
+                        // It may have just finished: nothing to stop then.
+                        let _ = screen.run_request(actions::Action::Jobs(jobs::JobsAction::CancelJob { id: jobs::JobId(id) }));
+                    }
+                    None
+                }
+                Ask::OpenFolder if now.page == Page::Bounce => {
+                    if let Some(report) = bounce.peek().as_ref() {
+                        open_with_system(std::path::Path::new(&report.folder));
+                    }
+                    None
                 }
                 Ask::Cancel => {
                     if let Some(id) = now.id {
@@ -297,7 +363,7 @@ pub fn RenderHere() -> Element {
             div {
                 "data-render-sheet": "",
                 style: "width:min(980px, calc(100% - 32px)); height:min(720px, calc(100% - 32px)); border:1px solid #2e2e33; border-radius:10px; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,0.6);",
-                RenderWindow { page: now.page, report: shown, past: past(), selected: now.selected, tracks, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past: past(), selected: now.selected, tracks, close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
             }
         }
     }
