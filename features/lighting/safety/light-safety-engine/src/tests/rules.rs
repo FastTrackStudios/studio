@@ -289,3 +289,87 @@ fn a_panic_with_no_dimmer_in_the_frame_is_remembered_as_dark() {
     assert_eq!(clamp(&mut again, &lit, &mut state, FRAME).strobe_limited, 1);
     assert_eq!(again[&(1, Attribute::Dimmer)], 0.0, "one flash a second: this one waits");
 }
+
+/// One fixture under a ceiling of 3 Hz, `frames` of its dimmer and its red:
+/// the light that comes out.
+fn lights(frames: impl Iterator<Item = (f32, f32)>) -> Vec<f32> {
+    let rules = SafetyRules {
+        venue_ceiling_hz: 3.0,
+        ..SafetyRules::default()
+    };
+    let mut state = SafetyState::new([1], []);
+    let red = (
+        1,
+        Attribute::ColorAdd {
+            channel: fixture::ColorChannel::Red,
+        },
+    );
+    frames
+        .map(|(dimmer, colour)| {
+            let mut map = values(&[(1, dimmer)], &[]);
+            map.insert(red.clone(), colour);
+            clamp(&mut map, &rules, &mut state, FRAME);
+            map[&(1, Attribute::Dimmer)] * map[&red]
+        })
+        .collect()
+}
+
+#[test]
+fn a_colour_that_flickers_to_black_is_a_flash() {
+    let out = lights((0..HZ * 4).map(|k| (1.0, if k % 8 < 4 { 1.0 } else { 0.0 })));
+    assert_eq!(peak_hz(&out, HZ), 3, "six a second asked for");
+}
+
+#[test]
+fn a_dimmer_that_never_falls_below_a_quarter_flashes_too() {
+    let out = lights((0..HZ * 4).map(|k| (if k % 8 < 4 { 1.0 } else { 0.3 }, 1.0)));
+    let rises: Vec<usize> = out.windows(2).map(|w| usize::from(w[1] - w[0] >= 0.5)).collect();
+    let most = rises.windows(HZ).map(|w| w.iter().sum::<usize>()).max();
+    assert_eq!(most, Some(3), "six a second asked for");
+    // A slow swell is no flash.
+    let swell = |k: usize| 0.3 + 0.7 * (k % 96) as f32 / 95.0;
+    let out = lights((0..HZ * 4).map(|k| (swell(k), 1.0)));
+    assert!(out.iter().enumerate().all(|(k, light)| *light == swell(k)));
+}
+
+#[test]
+fn a_shutter_strobe_is_held_open_under_a_ceiling() {
+    let mut rules = SafetyRules::default();
+    let mut state = SafetyState::new([1, 2], []).with_shutters([(1, 0.1)]);
+    let mut strobes = |rules: &SafetyRules| {
+        let mut map = values(&[(1, 1.0), (2, 1.0)], &[(1, 0.7), (2, 0.7)]);
+        let held = clamp(&mut map, rules, &mut state, FRAME).strobe_limited;
+        (map[&(1, Attribute::Strobe)], map[&(2, Attribute::Strobe)], held)
+    };
+    assert_eq!(strobes(&rules), (0.7, 0.7, 0), "no ceiling below what DMX can flash");
+    rules.venue_ceiling_hz = 8.0;
+    assert_eq!(strobes(&rules), (0.1, 0.0, 2), "open: where it rests");
+}
+
+/// Every desk move drops the frames worked out ahead and works them out
+/// again: the clock doesn't run on, and a flash isn't counted twice.
+#[test]
+fn frames_taken_back_are_not_counted() {
+    let rules = SafetyRules {
+        venue_ceiling_hz: 3.0,
+        ..SafetyRules::default()
+    };
+    let frame = |state: &mut SafetyState, k: u64| {
+        let shows = k * 1_000;
+        let seconds = state.showing(shows, 48_000, FRAME);
+        let mut map = values(&[(1, if k % 24 < 12 { 1.0 } else { 0.0 })], &[]);
+        clamp(&mut map, &rules, state, seconds);
+        state.showed(shows);
+        map[&(1, Attribute::Dimmer)]
+    };
+    let mut state = SafetyState::new([1], []).taking_back();
+    for k in 0..HZ as u64 * 4 {
+        // Three frames ahead, all but the first dropped, each time.
+        let shown = frame(&mut state, k);
+        assert_eq!(shown, if k % 24 < 12 { 1.0 } else { 0.0 }, "two flashes a second pass");
+        frame(&mut state, k + 1);
+        frame(&mut state, k + 2);
+        let now = state.now;
+        assert!((now - (k + 3) as f64 / 48.0).abs() < 0.01, "{now} s after frame {k}");
+    }
+}

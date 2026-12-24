@@ -249,6 +249,7 @@ dependencies = [
  "account",
  "action-call",
  "audio-device",
+ "audio-editor",
  "audio-item",
  "automation",
  "automation-writing",
@@ -1792,6 +1793,7 @@ version = "26.12.3"
 dependencies = [
  "schemars",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "track",
 ]
@@ -8037,6 +8039,7 @@ dependencies = [
  "comp",
  "effect-chains",
  "parameters",
+ "pitch-correction",
  "plugin-host",
  "processor",
  "project-graph",
@@ -8090,6 +8093,7 @@ dependencies = [
  "modulation",
  "nam",
  "pitch",
+ "pitch-correction",
  "reverb",
  "saturation",
  "transient",
@@ -8843,7 +8847,6 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
- "audio-editor",
  "key-bindings",
  "key-profiles",
  "tuning-editor",
@@ -12137,8 +12140,11 @@ dependencies = [
  "audio-item-player",
  "carrier",
  "dirs",
+ "engraver",
+ "futures-channel",
  "item",
  "keyflow-pages",
+ "lopdf 0.36.0",
  "media",
  "metronome",
  "midi",
@@ -12148,6 +12154,7 @@ dependencies = [
  "processor",
  "project",
  "project-document",
+ "rfd",
  "sample-stream",
  "sampler-bank",
  "sampler-engine",
@@ -17263,6 +17270,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "pitch-correction"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "pitch-correction-dsp"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "pitch-correction",
+ "vocal-tuning-dsp",
+]
+
+[[package]]
+name = "pitch-correction-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "parameters",
+ "pitch-correction",
+ "pitch-correction-dsp",
+ "processor",
+ "processor-conformance",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "26.12.3"
 dependencies = [
@@ -17841,6 +17881,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "reverb",
  "saturation",
@@ -19409,6 +19450,21 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "routing-matrix"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "mixer-view",
+ "mixer-view-model",
+ "project",
+ "routing",
  "track",
 ]
 
@@ -21118,6 +21174,7 @@ dependencies = [
  "parameters",
  "parley 0.12.0",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "png 0.17.16",
  "reverb",
@@ -21196,6 +21253,7 @@ dependencies = [
  "nam-engine",
  "parameters",
  "peak-store",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -21532,6 +21590,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "reverb",
  "saturation",
@@ -21590,6 +21649,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "project",
  "reverb",
@@ -21640,6 +21700,7 @@ dependencies = [
  "modulation-engine",
  "nam-engine",
  "parameters",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -22648,6 +22709,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "desk-items",
  "desk-view",
  "deterministic",
  "device-link",
@@ -22752,6 +22814,7 @@ dependencies = [
  "render-ahead",
  "render-view",
  "rmcp",
+ "routing-matrix",
  "rpp",
  "screen-surface",
  "screen-surface-view",
@@ -22878,6 +22941,8 @@ dependencies = [
  "old-session",
  "parameters",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-audio",
  "plugin-host",
@@ -22984,6 +23049,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-part",
+ "chart-reader",
  "clap-host",
  "click-instrument",
  "comp",
@@ -23095,6 +23161,8 @@ dependencies = [
  "peak-store",
  "performance-meter",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "playback",
  "plugin-audio",
@@ -23162,6 +23230,7 @@ dependencies = [
  "signal-view-model",
  "silence-watch",
  "song",
+ "song-chart",
  "song-key",
  "song-template",
  "sound-card",
@@ -25718,6 +25787,7 @@ dependencies = [
  "project",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tool",
  "tool-host",
  "track",

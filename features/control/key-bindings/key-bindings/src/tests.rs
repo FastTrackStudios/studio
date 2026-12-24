@@ -417,6 +417,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         (Command::ToggleMediaBay, "command.toggle_media_bay", "media bay"),
         (Command::ToggleFxBay, "command.toggle_fx_bay", "fx bay"),
         (Command::ToggleTrackManager, "command.toggle_track_manager", "track manager"),
+        (Command::ToggleRoutingMatrix, "command.toggle_routing_matrix", "routing matrix"),
     ] {
         assert_eq!(command.call().name, name);
         assert_eq!(Command::of_call(&command.call()), Some(command), "{name} reads back");

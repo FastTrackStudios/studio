@@ -13,6 +13,8 @@
 //!   one-set service, events for a night of several sets.
 //! - [`Lineup`]: who's on a setlist (its band and vocalists) or an event
 //!   (its crew): positions, their holders and hand-overs, monitors.
+//! - [`SongPlan`]: this date's choices for a song (what's heard, rigs,
+//!   lights, words, capo, count-in); [`gaps`]: what a set still needs.
 //! - People, seats and teams: the `people` contract, kept here too.
 //! - [`Setlists`]: every setlist, event, person and team under one folder.
 //!   [`SetlistAction`] and [`Setlists::apply`]: everything a person does
@@ -73,8 +75,10 @@ shown!(SetlistId, EntryId);
 
 mod event;
 mod lineup;
+mod plan;
 pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
+pub use plan::{CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps};
 
 /// A day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -242,6 +246,9 @@ pub enum Piece {
         tempo: Option<f64>,
         #[serde(default)]
         part: Option<Part>,
+        /// This date's other choices for it.
+        #[serde(default, skip_serializing_if = "SongPlan::is_default")]
+        plan: SongPlan,
     },
     /// Starts a named run of the set: an act, a Top Set, an encore.
     Section { name: String },
@@ -265,6 +272,15 @@ impl Piece {
             key: None,
             tempo: None,
             part: None,
+            plan: SongPlan::default(),
+        }
+    }
+
+    /// What it's called: a song's title (its id when it has none).
+    pub fn title(&self) -> String {
+        match self {
+            Piece::Song { song, title, .. } if title.trim().is_empty() => song.0.clone(),
+            Piece::Song { title, .. } | Piece::Section { name: title } | Piece::Item { title, .. } => title.clone(),
         }
     }
 }
@@ -334,6 +350,24 @@ impl Setlist {
         EntryId(self.entries.iter().map(|entry| entry.id.0).max().map_or(1, |most| most + 1))
     }
 
+    /// `piece` as a new entry at place `at` (the end when not given).
+    fn insert(&mut self, piece: Piece, at: Option<usize>) -> Result<(), SetlistError> {
+        let len = self.entries.len();
+        let at = at.unwrap_or(len);
+        if at > len {
+            return Err(SetlistError::PastTheEnd { at, len });
+        }
+        let entry = Entry {
+            id: self.next_entry_id(),
+            piece,
+            notes: String::new(),
+            colour: None,
+            transition: Transition::Stop,
+        };
+        self.entries.insert(at, entry);
+        Ok(())
+    }
+
     /// Its song entries, in order.
     pub fn songs(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|entry| entry.song().is_some())
@@ -388,7 +422,11 @@ fn check_entry(entry: &Entry) -> Result<(), SetlistError> {
     check_colour(entry.colour)?;
     match &entry.piece {
         Piece::Song {
-            key, tempo, arrangement, ..
+            key,
+            tempo,
+            arrangement,
+            plan,
+            ..
         } => {
             if let Some(key) = key
                 && key.root > 11
@@ -403,7 +441,7 @@ fn check_entry(entry: &Entry) -> Result<(), SetlistError> {
             if arrangement.as_deref().is_some_and(|name| name.trim().is_empty()) {
                 return Err(SetlistError::UnnamedArrangement);
             }
-            Ok(())
+            plan.check()
         }
         Piece::Section { name } if name.trim().is_empty() => Err(SetlistError::NoName),
         Piece::Item { title, .. } if title.trim().is_empty() => Err(SetlistError::NoName),
@@ -468,6 +506,20 @@ pub enum SetlistAction {
         #[serde(default)]
         at: Option<usize>,
     },
+    /// Add a song by its title and where to hear it (`reference`, a link),
+    /// whether or not the library has it: the library's when it has one of
+    /// that title, else an entry shown by its title, which is the song once
+    /// one of that title is made.
+    AddReferenceSong {
+        setlist: SetlistId,
+        title: String,
+        #[serde(default)]
+        artist: Option<String>,
+        #[serde(default)]
+        reference: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
     /// Old `STUDIO_SET_SONG_REMOVE`. The lineup forgets it: a hand-over at
     /// it is undecided again.
     RemoveEntry { setlist: SetlistId, entry: EntryId },
@@ -489,6 +541,41 @@ pub enum SetlistAction {
         entry: EntryId,
         #[serde(default)]
         arrangement: Option<String>,
+    },
+    /// Play a song entry at `tempo` (BPM); none goes back to the song's own.
+    SetEntryTempo {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        tempo: Option<f64>,
+    },
+    /// What's heard with the band on a song: the click, the guide, which
+    /// tracks.
+    SetEntryHears { setlist: SetlistId, entry: EntryId, hears: Hears },
+    /// The rig `seat` plays a song on; none: what the song has.
+    SetEntryRig {
+        setlist: SetlistId,
+        entry: EntryId,
+        seat: people::SeatId,
+        #[serde(default)]
+        preset: Option<PresetRef>,
+    },
+    /// A song's lights: its own show, a generated one, by hand, none.
+    SetEntryShow {
+        setlist: SetlistId,
+        entry: EntryId,
+        show: ShowChoice,
+    },
+    /// What's projected on a song.
+    SetEntryWords { setlist: SetlistId, entry: EntryId, words: Words },
+    /// The guitars' capo on a song, by fret; 0: none.
+    SetEntryCapo { setlist: SetlistId, entry: EntryId, capo: u8 },
+    /// Bars counted before a song (0: none); not given: the song's own.
+    SetEntryCountIn {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        bars: Option<u8>,
     },
     /// Write an entry's notes, in place of what they were.
     SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
@@ -635,6 +722,14 @@ pub enum SetlistError {
     NotALength { seconds: f64 },
     #[error("an arrangement needs a name")]
     UnnamedArrangement,
+    #[error("a capo goes on fret 1 to {CAPO_MAX} (0: none), not {fret}")]
+    NotACapo { fret: u8 },
+    #[error("a count-in is at most {COUNT_IN_MAX} bars, not {bars}")]
+    NotACountIn { bars: u8 },
+    #[error("name the tracks that play, or play none or all of them")]
+    NoTracksNamed,
+    #[error("seat `{seat}` has two rigs on one song")]
+    RigTwice { seat: people::SeatId },
     #[error("seat `{seat}` number {number} is in the lineup twice: number them, or label one")]
     SeatTwice { seat: people::SeatId, number: u8 },
     #[error("seat `{seat}` number {number} changes hands out of running order: the first holder starts it, each next one later")]
@@ -912,21 +1007,46 @@ impl Setlists {
                         artist.clone_from(&placed.song.artist);
                     }
                 }
-                let at = at.unwrap_or(changed.entries.len());
-                if at > changed.entries.len() {
-                    return Err(SetlistError::PastTheEnd {
-                        at,
-                        len: changed.entries.len(),
-                    });
+                changed.insert(piece, *at)?;
+                next.put(changed)?;
+            }
+            SetlistAction::AddReferenceSong {
+                setlist,
+                title,
+                artist,
+                reference,
+                at,
+            } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                let title = title.trim();
+                if title.is_empty() {
+                    return Err(SetlistError::NoName);
                 }
-                let entry = Entry {
-                    id: changed.next_entry_id(),
-                    piece,
-                    notes: String::new(),
-                    colour: None,
-                    transition: Transition::Stop,
+                // By title, never by the id it makes: an id has only a
+                // title's ASCII letters, so two songs can make one.
+                let here = library
+                    .songs()
+                    .map(|placed| &placed.song)
+                    .find(|song| plan::same_title(&song.title, title));
+                let given = artist
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|artist| !artist.is_empty())
+                    .map(String::from);
+                let piece = Piece::Song {
+                    song: here.map_or_else(|| plan::reference_id(title, library, &changed.entries), |song| song.id.clone()),
+                    title: here.map_or_else(|| title.into(), |song| song.title.clone()),
+                    artist: here.and_then(|song| song.artist.clone()).or(given),
+                    arrangement: None,
+                    key: None,
+                    tempo: None,
+                    part: None,
+                    plan: SongPlan {
+                        reference: reference.trim().into(),
+                        ..SongPlan::default()
+                    },
                 };
-                changed.entries.insert(at, entry);
+                changed.insert(piece, *at)?;
                 next.put(changed)?;
             }
             SetlistAction::RemoveEntry { setlist, entry } => {
@@ -965,17 +1085,51 @@ impl Setlists {
             } => {
                 next.put(self.with_song_entry(setlist, *entry, |piece| {
                     if let Piece::Song {
-                        song, arrangement: was, ..
+                        song,
+                        title,
+                        arrangement: was,
+                        ..
                     } = piece
                     {
                         // A song no longer in the library keeps what it had.
-                        if let Some(placed) = library.get(song) {
+                        if let Some(placed) = library.get_or_titled(song, title) {
                             placed.song.session_of(arrangement.as_deref())?;
                         }
                         was.clone_from(arrangement);
                     }
                     Ok(())
                 })?)?;
+            }
+            SetlistAction::SetEntryTempo { setlist, entry, tempo } => {
+                next.put(self.with_song_entry(setlist, *entry, |piece| {
+                    if let Piece::Song { tempo: was, .. } = piece {
+                        *was = *tempo;
+                    }
+                    Ok(())
+                })?)?;
+            }
+            SetlistAction::SetEntryHears { setlist, entry, hears } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.hears.clone_from(hears))?)?;
+            }
+            SetlistAction::SetEntryRig {
+                setlist,
+                entry,
+                seat,
+                preset,
+            } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.set_rig(seat, preset.clone()))?)?;
+            }
+            SetlistAction::SetEntryShow { setlist, entry, show } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.show = *show)?)?;
+            }
+            SetlistAction::SetEntryWords { setlist, entry, words } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.words = *words)?)?;
+            }
+            SetlistAction::SetEntryCapo { setlist, entry, capo } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.capo = *capo)?)?;
+            }
+            SetlistAction::SetEntryCountIn { setlist, entry, bars } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.count_in = *bars)?)?;
             }
             SetlistAction::SetEntryNotes { setlist, entry, notes } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.notes.clone_from(notes))?)?;
@@ -1252,6 +1406,15 @@ impl Setlists {
         let at = changed.place(entry)?;
         change(&mut changed.entries[at]);
         Ok(changed)
+    }
+
+    fn with_plan(&self, setlist: &SetlistId, entry: EntryId, change: impl FnOnce(&mut SongPlan)) -> Result<Setlist, SetlistError> {
+        self.with_song_entry(setlist, entry, |piece| {
+            if let Piece::Song { plan, .. } = piece {
+                change(plan);
+            }
+            Ok(())
+        })
     }
 
     fn with_song_entry(
@@ -1606,6 +1769,10 @@ pub struct Followed {
     /// The key it's played in: the entry's, else the song's.
     #[serde(default)]
     pub key: Option<Key>,
+    /// This date's other choices for it: what's heard, each seat's rig,
+    /// its lights and words. Whoever serves each reads it here.
+    #[serde(default, skip_serializing_if = "SongPlan::is_default")]
+    pub plan: SongPlan,
 }
 
 /// A file under a root that didn't load: which, where in it, and why.

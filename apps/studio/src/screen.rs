@@ -357,6 +357,8 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// This window's edits of the looks and colour presets, to take back.
+    pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
@@ -638,6 +640,7 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
             media_look: Rc::default(),
@@ -1092,6 +1095,29 @@ impl Screen {
                     why,
                 })
             });
+        }
+        // The audio editor's: the one shown does what the key does, and this
+        // window holds what it shows.
+        if let Action::AudioEditor(_) | Action::AudioEditorView(_) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            let done = match &action {
+                Action::AudioEditor(key) => self
+                    .audio_remote
+                    .key(*key)
+                    .then_some(())
+                    .ok_or(audio_editor::AudioEditorError::NotShown),
+                Action::AudioEditorView(asked) => {
+                    // Read and let go of first: the signal can't be set while it's read.
+                    let next = self.audio_shown.peek().apply(asked);
+                    next.map(|next| {
+                        let mut shown = self.audio_shown;
+                        shown.set(next);
+                    })
+                }
+                _ => Ok(()),
+            };
+            return done.map(|()| None).map_err(actions::Refusal::AudioEditor);
         }
         // A tool armed in the arrangement (a held `z`): its tool host's.
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
@@ -1724,11 +1750,6 @@ impl Screen {
             }
             return;
         }
-        // The audio editor's own keys: the editor shown does them.
-        if let Some(key) = audio_editor::AudioKey::named(&run.name) {
-            self.audio_remote.key(key);
-            return;
-        }
         if let Some(key) = tuning_editor::TuningKey::named(&run.name) {
             self.tuning_remote.key(key);
             return;
@@ -1870,19 +1891,7 @@ impl Screen {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
         match edit {
-            Asked::View(action) => {
-                let next = self.audio_shown.peek().apply(&action);
-                match next {
-                    Ok(next) => {
-                        let mut shown = self.audio_shown;
-                        shown.set(next);
-                    }
-                    Err(why) => {
-                        let mut refused = self.refused;
-                        refused.set(Some(why.to_string()));
-                    }
-                }
-            }
+            Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(
@@ -4073,6 +4082,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::TrackManagerHere {} },
         ),
         kind(
+            key_bindings::command::ROUTING_MATRIX,
+            "Routing Matrix",
+            "ROUTE",
+            floating(180.0, 120.0, 960.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::RoutingMatrixHere {} },
+        ),
+        kind(
             key_bindings::command::ACTION_LIST,
             "Action List",
             "ACTS",
@@ -5797,6 +5814,12 @@ fn TuningEditorPanel() -> Element {
     let (timeline, transport) = (screen.timeline, screen.transport);
     let selected = use_memo(move || timeline.read().presence.items.clone());
     let playing = use_memo(move || transport.read().playing);
+    // Quarter notes a line; none, by the editor's own zoom.
+    let grid = use_memo(move || match timeline.read().view.grid {
+        timeline::Grid::Smart => None,
+        timeline::Grid::Bar => Some(f64::INFINITY),
+        timeline::Grid::Note { value, triplet } => Some(4.0 / f64::from(value.max(1)) * if triplet { 2.0 / 3.0 } else { 1.0 }),
+    });
     let asked = screen.tuning_hearing;
     let hearing = use_memo(move || asked() > 0);
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
@@ -5809,6 +5832,7 @@ fn TuningEditorPanel() -> Element {
                 project: screen.project,
                 selected,
                 view: screen.tuning_shown,
+                grid,
                 playhead: screen.playhead,
                 playing_now: playing,
                 heard: screen.tuning_heard,

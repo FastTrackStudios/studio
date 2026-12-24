@@ -524,7 +524,7 @@ fn ChartCentre() -> Element {
         Some(Ok((text, page))) => (text.clone(), page.clone()),
         Some(Err(_)) | None => (chart.text.clone(), page),
     };
-    let execute = use_callback(move |action: ChartAction| {
+    let execute_all = use_callback(move |actions: Vec<ChartAction>| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
                 Some(Err(why)) => why.clone(),
@@ -532,9 +532,10 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = chart.apply(&action).err());
+        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
+    let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
@@ -556,6 +557,7 @@ fn ChartCentre() -> Element {
                 text,
                 page,
                 execute,
+                execute_all,
                 revision: chart.revision,
                 song: shown_for.titled(&chart.title),
                 // A phone's top bar names the song already: its line says how the changes are kept.
@@ -740,17 +742,20 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 35] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
+    ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),
     ("1 – 7", "64th to whole"),
     ("0", "Rest"),
     (".", "Dotted"),
     ("Ctrl+2 – 9", "Tuplet: that many notes in one's time"),
     ("Q / W", "Next value shorter / longer"),
     ("Shift+Q / Shift+W", "Shorter / longer by a dot"),
+    ("Alt+W", "Extend to the next note"),
+    ("/", "Notes to slashes and back"),
     ("T", "Tie"),
     ("S", "Slur over the notes selected"),
     ("Shift+R", "Repeat the note"),
@@ -761,7 +766,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 35] = [
     ("Alt+Shift+↑ / ↓", "Step up / down in the key"),
     ("Alt+1 – 9, 0", "Add the interval above (0: tenth)"),
     ("Alt+Shift+2 – 9, 0", "Add the interval below"),
-    ("Ctrl+Alt+1 – 4", "Voice"),
+    ("Ctrl+Alt+1 – 4", "Voice (notes selected: moved to it)"),
     ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
     // A browser closes its window on Ctrl+Shift+W: not offered there.
     if cfg!(target_arch = "wasm32") {
@@ -777,6 +782,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 35] = [
     ("Ctrl+Shift+← / →", "Extend it by a bar"),
     ("Ctrl+Shift+Home / End", "Extend it to the start / end"),
     ("Ctrl+A", "Select the whole chart"),
+    ("Ctrl+Alt+A", "Select all of the chord"),
     ("Ctrl+Home / Ctrl+End", "First / last bar"),
     ("Delete", "Take the note out"),
     ("Insert", "Insert a bar"),

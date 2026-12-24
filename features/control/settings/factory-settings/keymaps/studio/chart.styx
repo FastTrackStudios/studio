@@ -19,6 +19,20 @@ bindings (
     {keys "<C-S-w>", action "chart_view.chart_paste_double", context @Custom"chart", desc "Paste at double the length"}
     {keys "<C-S-x>", action "chart_view.chart_swap", context @Custom"chart", desc "Swap the notes with those copied"}
     {keys "<D-S-x>", action "chart_view.chart_swap", context @Custom"chart", desc "Swap the notes with those copied"}
+    {keys "<C-S-a>", action "chart_view.insert_note letter=A", context @Custom"chart", desc "Insert A, the later notes moved"}
+    {keys "<D-S-a>", action "chart_view.insert_note letter=A", context @Custom"chart", desc "Insert A, the later notes moved"}
+    {keys "<C-S-b>", action "chart_view.insert_note letter=B", context @Custom"chart", desc "Insert B, the later notes moved"}
+    {keys "<D-S-b>", action "chart_view.insert_note letter=B", context @Custom"chart", desc "Insert B, the later notes moved"}
+    {keys "<C-S-c>", action "chart_view.insert_note letter=C", context @Custom"chart", desc "Insert C, the later notes moved"}
+    {keys "<D-S-c>", action "chart_view.insert_note letter=C", context @Custom"chart", desc "Insert C, the later notes moved"}
+    {keys "<C-S-d>", action "chart_view.insert_note letter=D", context @Custom"chart", desc "Insert D, the later notes moved"}
+    {keys "<D-S-d>", action "chart_view.insert_note letter=D", context @Custom"chart", desc "Insert D, the later notes moved"}
+    {keys "<C-S-e>", action "chart_view.insert_note letter=E", context @Custom"chart", desc "Insert E, the later notes moved"}
+    {keys "<D-S-e>", action "chart_view.insert_note letter=E", context @Custom"chart", desc "Insert E, the later notes moved"}
+    {keys "<C-S-f>", action "chart_view.insert_note letter=F", context @Custom"chart", desc "Insert F, the later notes moved"}
+    {keys "<D-S-f>", action "chart_view.insert_note letter=F", context @Custom"chart", desc "Insert F, the later notes moved"}
+    {keys "<C-S-g>", action "chart_view.insert_note letter=G", context @Custom"chart", desc "Insert G, the later notes moved"}
+    {keys "<D-S-g>", action "chart_view.insert_note letter=G", context @Custom"chart", desc "Insert G, the later notes moved"}
     {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}
@@ -46,6 +60,8 @@ bindings (
     {keys "<D-S-home>", action "chart_view.extend_chart_to_first", context @Custom"chart", desc "Extend the selection to the start"}
     {keys "<D-S-end>", action "chart_view.extend_chart_to_last", context @Custom"chart", desc "Extend the selection to the end"}
     {keys "<D-a>", action "chart_view.select_whole_chart", context @Custom"chart", desc "Select the whole chart"}
+    {keys "<C-A-a>", action "chart_view.select_whole_chord", context @Custom"chart", desc "Select all of the chord"}
+    {keys "<D-A-a>", action "chart_view.select_whole_chord", context @Custom"chart", desc "Select all of the chord"}
     {keys "<C-home>", action "chart_view.chart_to_first", context @Custom"chart", desc "First note"}
     {keys "<C-end>", action "chart_view.chart_to_last", context @Custom"chart", desc "Last note"}
     {keys "<D-home>", action "chart_view.chart_to_first", context @Custom"chart", desc "First note"}
@@ -104,6 +120,7 @@ bindings (
     {keys "<C-9>", action "chart_view.make_tuplet notes=9", context @Custom"chart", desc "Nonuplet"}
     {keys ".", action "chart_view.toggle_dot", context @Custom"chart", desc "Dotted"}
     {keys "w", action "chart_view.double_duration", context @Custom"chart", desc "Twice as long"}
+    {keys "<A-w>", action "chart_view.extend_to_next_note", context @Custom"chart", desc "Extend to the next note"}
     {keys "q", action "chart_view.halve_duration", context @Custom"chart", desc "Half as long"}
     {keys "W", action "chart_view.lengthen_note", context @Custom"chart", desc "Longer"}
     {keys "Q", action "chart_view.shorten_note", context @Custom"chart", desc "Shorter"}

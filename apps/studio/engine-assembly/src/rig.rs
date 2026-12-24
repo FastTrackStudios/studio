@@ -198,6 +198,7 @@ pub fn make_block(built_ins: BuiltInsRef) -> MakeBlock {
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),
+                chords: None,
                 instance: None,
             });
         }
@@ -243,6 +244,7 @@ pub(crate) fn make(block: &signal::Block, built_ins: &BuiltInsRef, making: Makin
             }),
             most_latency: 0,
             collect: Box::new(|| {}),
+            chords: None,
             instance: None,
         },
     ))

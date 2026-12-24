@@ -387,6 +387,9 @@ pub enum Op {
     RestTool,
     /// A–G.
     Letter(char),
+    /// Ctrl+Shift+A–G: the note put in before what is at the cursor, what
+    /// follows moved later (MuseScore's insert).
+    Insert(char),
     /// `0`: a rest at the duration.
     Rest,
     /// A space at the duration on chord symbols (`s4`): silent and not
@@ -523,6 +526,7 @@ impl Op {
     pub const fn edits(self, mode: Mode) -> bool {
         match self {
             Self::Letter(_)
+            | Self::Insert(_)
             | Self::Rest
             | Self::Tie
             | Self::Delete
@@ -549,12 +553,13 @@ impl Op {
 }
 
 /// What a click on the staff in note input does (MuseScore's): a click
-/// adds the note, Shift+click writes over what is there, a right click
-/// takes away.
+/// adds the note, Shift+click writes over what is there, Ctrl+Shift+click
+/// puts it in before what is there, a right click takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Put {
     Add,
     Replace,
+    Insert,
     Remove,
 }
 
@@ -653,6 +658,7 @@ impl InputState {
                 self.add_at_cursor(score)
                     .unwrap_or_else(|| self.enter(score, EventKind::Note(pitch)))
             }
+            (Put::Insert, _) => self.insert(score, pitch),
             _ if self.rest => self.enter(score, EventKind::Rest),
             _ => self.enter(score, EventKind::Note(pitch)),
         }
@@ -814,10 +820,8 @@ impl InputState {
                         Mode::Syntax => Outcome::default(),
                     };
                 }
-                let near = score.pitch_before(self.cursor).unwrap_or(self.pitch);
-                let octave = Pitch::nearest(letter, score.key_alter(letter), near).octave;
-                let alter = self.accidental.unwrap_or_else(|| self.carried(score, self.cursor, letter, octave));
-                let pitch = Pitch::nearest(letter, alter, near);
+                let pitch = self.pitch_of(score, letter);
+                let alter = pitch.alter;
                 match self.mode {
                     Mode::NoteName if self.repitch && !self.rest => self.repitch_next(score, pitch),
                     Mode::NoteName => {
@@ -832,6 +836,7 @@ impl InputState {
                     Mode::Syntax => Outcome::default(),
                 }
             }
+            Op::Insert(letter) => self.insert_letter(score, letter.to_ascii_uppercase()),
             Op::Rest => {
                 if self.mode == Mode::Normal {
                     return self.delete(score);
@@ -933,7 +938,7 @@ impl InputState {
             }
             Op::Respell => {
                 if self.target == Target::Chords {
-                    return Outcome::refuse("J respells a note: switch to entering notes");
+                    return self.respell_symbol(score);
                 }
                 self.touch(score, Change::Respell)
             }
@@ -1667,6 +1672,60 @@ impl InputState {
         outcome
     }
 
+    /// The note `letter` is at the cursor: in the octave nearest the note
+    /// before, with the accidental armed or the one it has in the bar.
+    fn pitch_of(&self, score: &Score, letter: char) -> Pitch {
+        let near = score.pitch_before(self.cursor).unwrap_or(self.pitch);
+        let octave = Pitch::nearest(letter, score.key_alter(letter), near).octave;
+        let alter = self.accidental.unwrap_or_else(|| self.carried(score, self.cursor, letter, octave));
+        Pitch::nearest(letter, alter, near)
+    }
+
+    /// `letter` inserted at the cursor ([`Self::insert`]).
+    fn insert_letter(&mut self, score: &mut Score, letter: char) -> Outcome {
+        if !('A'..='G').contains(&letter) {
+            return Outcome::refuse(format!("{letter} is not a note name"));
+        }
+        if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
+            return Outcome::refuse("A note is inserted in note input: N, then Ctrl+Shift and its letter");
+        }
+        if self.target == Target::Chords {
+            return Outcome::refuse("Ctrl+Shift+A–G inserts a note, not a chord symbol: Y for notes");
+        }
+        self.past_the_end(score);
+        let pitch = self.pitch_of(score, letter);
+        self.insert(score, pitch)
+    }
+
+    /// `pitch` (or a rest, with the rest tool) put in at the cursor before
+    /// what is there, at the duration, and the cursor moved past it.
+    fn insert(&mut self, score: &mut Score, pitch: Pitch) -> Outcome {
+        // It goes before a tuplet, never into one.
+        let duration = self.duration.within(None);
+        let event = if self.rest {
+            Event::rest(duration)
+        } else {
+            Event::note(pitch, duration)
+        };
+        let (outcome, new) = match super::insert::insert(score, score.voice, self.cursor, event) {
+            Ok(done) => done,
+            Err(refused) => return refused,
+        };
+        let last = score.bars.len() - 1;
+        self.selected = Some(new.at);
+        self.cursor = if new.end.bar > last {
+            Pos {
+                bar: last,
+                tick: score.bars[last].length,
+            }
+        } else {
+            new.end
+        };
+        self.pitch = event.pitch().unwrap_or(self.pitch);
+        self.accidental = None;
+        outcome
+    }
+
     /// The selected chord symbol made `typed` (its length kept, and its
     /// marks when `typed` has none): a chord retyped without the bar.
     pub fn set_chord(&mut self, score: &mut Score, typed: &str) -> Outcome {
@@ -1824,11 +1883,18 @@ impl InputState {
         let Some((bar, i)) = self.selected_event(score) else {
             return Outcome::refuse("Nothing selected to change");
         };
+        let key = score.key;
         let b = &mut score.bars[bar];
         let Some(old) = b.events[i].pitch() else {
             return Outcome::refuse("A rest has no pitch");
         };
         let new = to(old);
+        // Its grace notes go as many steps as it does, in the key.
+        b.events[i].grace = b.events[i].grace.map(|grace| {
+            let grace = Pitch::from_step(grace?.step() + new.step() - old.step());
+            let alter = key[grace.step().rem_euclid(7) as usize];
+            Some(Pitch::new(grace.letter, alter, grace.octave))
+        });
         let mut j = i;
         loop {
             b.events[j].kind = EventKind::Note(new);
@@ -3093,5 +3159,58 @@ mod tests {
     fn note_input_starts_on_notes_in_a_bar_with_a_melody() {
         let (_, i, _) = after(1, Mode::NoteName, &[Op::Letter('C'), Op::Escape, Op::Mode(Mode::NoteName)]);
         assert_eq!(i.target, Target::Notes);
+    }
+
+    #[test]
+    fn an_inserted_note_moves_the_later_ones() {
+        let (s, i, out) = after(1, Mode::NoteName, &[Op::Letter('C'), Op::Letter('D'), Op::Prev, Op::Insert('E')]);
+        assert_eq!(notes(&s.bars[0]), ["C54", "E54", "D54", "r4"]);
+        assert_eq!(
+            (out.changed, i.cursor),
+            (
+                vec![0],
+                Pos {
+                    bar: 0,
+                    tick: Half.ticks()
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn an_insert_moves_a_note_over_the_barline_tied() {
+        let ops = [
+            Op::Letter('C'),
+            Op::Letter('D'),
+            Op::Duration(Half),
+            Op::Letter('E'),
+            Op::MoveTo(Pos {
+                bar: 0,
+                tick: Half.ticks(),
+            }),
+        ];
+        let ops = [&ops[..], &[Op::Duration(Quarter), Op::Insert('F')]].concat();
+        let (s, ..) = after(2, Mode::NoteName, &ops);
+        assert_eq!(notes(&s.bars[0]), ["C54", "D54", "F54", "E54~"]);
+        assert_eq!(notes(&s.bars[1]), ["E54", "r4", "r2"]);
+        // With no bar to move into, nothing is changed and one is asked for.
+        let (s, _, out) = after(1, Mode::NoteName, &ops);
+        assert!(out.short && out.changed.is_empty());
+        assert_eq!(notes(&s.bars[0]), ["C54", "D54", "E52"]);
+    }
+
+    #[test]
+    fn a_rest_long_enough_takes_an_insert_in() {
+        let ops = [
+            Op::Letter('C'),
+            Op::Rest,
+            Op::Letter('D'),
+            Op::Letter('E'),
+            Op::First,
+            Op::Insert('F'),
+        ];
+        let (s, _, out) = after(1, Mode::NoteName, &ops);
+        assert_eq!(notes(&s.bars[0]), ["F54", "C54", "D54", "E54"]);
+        assert!(out.refused.is_none());
     }
 }

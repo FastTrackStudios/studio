@@ -854,6 +854,7 @@ fn start_shared(
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        chords: None,
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
@@ -1146,7 +1147,13 @@ impl Engine {
             | Action::Chart(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
-            | Action::Read(ReadAction::GetProject | ReadAction::GetTransport | ReadAction::ListActions)
+            | Action::Read(
+                ReadAction::GetProject
+                | ReadAction::GetTracks
+                | ReadAction::GetItems { .. }
+                | ReadAction::GetTransport
+                | ReadAction::ListActions,
+            )
             | Action::MixRead(_)
             | Action::ProjectHistory(_)
             | Action::ProjectHistoryRead(_)
@@ -1215,6 +1222,8 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::AudioEditor(_)
+            | Action::AudioEditorView(_)
             | Action::MidiEditor(_)
             | Action::ChartView(_)
             | Action::StageCamera(_)

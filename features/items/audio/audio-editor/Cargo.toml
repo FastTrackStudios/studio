@@ -14,3 +14,6 @@ track.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

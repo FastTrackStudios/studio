@@ -53,6 +53,7 @@ mod other_song;
 mod outside;
 mod peaks;
 mod perf;
+mod pitch_correction;
 mod playback_position;
 mod plugin_scan;
 mod plugins;

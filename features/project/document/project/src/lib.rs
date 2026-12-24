@@ -51,6 +51,7 @@ use alloc::{
 mod apply;
 mod building;
 pub mod lanes;
+mod outline;
 mod parts;
 mod seek_preroll;
 mod undo;
@@ -58,6 +59,7 @@ mod undo;
 pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};
 
 pub use building::{list_building_actions, strip_actions};
+pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use parts::Parts;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
