@@ -284,7 +284,7 @@ fn away(rect: &Rect, at: Point) -> f64 {
 }
 
 /// Where a finger at `at` means, within `reach` of it: the chord symbol,
-/// section or note it is on or nearest; else where it is.
+/// section, note or mark it is on or nearest; else where it is.
 #[must_use]
 pub fn aimed(geometry: &Geometry, at: Point, reach: f64) -> Point {
     let near = |kinds: &[&str], reach: f64| {
@@ -296,8 +296,13 @@ pub fn aimed(geometry: &Geometry, at: Point, reach: f64) -> Point {
             .filter(|(far, _)| *far <= reach)
             .min_by(|(a, _), (b, _)| a.total_cmp(b))
     };
-    let on = near(&["chord", "section", "note", "rest", "cue", "text", "dynamic", "mark"], 0.0);
-    on.or_else(|| near(&["chord", "section", "note", "rest"], reach / 2.0))
+    // A line's key and meter stand under everything else there, and a bar's
+    // repeat sign is the bar.
+    const SMALL: [&str; 11] = [
+        "chord", "section", "note", "rest", "cue", "text", "dynamic", "mark", "hairpin", "volta", "tempo",
+    ];
+    near(&SMALL, 0.0)
+        .or_else(|| near(&SMALL, reach / 2.0))
         .map_or(at, |(_, rect)| Point {
             x: rect.x + rect.w / 2.0,
             y: rect.y + rect.h / 2.0,
@@ -704,6 +709,10 @@ fn note_near(geometry: &Geometry, score: &Score, at: Point) -> Option<Pick> {
 /// left and its last one's right.
 #[must_use]
 pub fn handles(context: &Context, geometry: &Geometry) -> Option<[Rect; 2]> {
+    // A mark selected alone is no stretch of the chart.
+    if context.marked().is_some() {
+        return None;
+    }
     if context.input.mode().is_input() || context.editing.typing.is_some() {
         return None;
     }
