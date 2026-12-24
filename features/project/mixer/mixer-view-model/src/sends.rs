@@ -121,7 +121,7 @@ pub fn targets(project: &ProjectState, from: TrackId) -> Vec<Target> {
 }
 
 /// An id no send has: past the highest, or a gap when there's none past it.
-fn fresh(project: &ProjectState) -> SendId {
+pub(crate) fn fresh(project: &ProjectState) -> SendId {
     let taken = |id: u64| project.routing.send(SendId(id)).is_some();
     let past = project.routing.sends().iter().map(|send| send.id.0).max().map_or(Some(1), |most| most.checked_add(1));
     SendId(past.or_else(|| (1..=u64::MAX).find(|id| !taken(*id))).unwrap_or_default())
@@ -280,7 +280,7 @@ pub fn channels(of: Channels) -> String {
 /// Every track a send could go to, those the routing refuses dim, each
 /// folder a list of its own (itself first, then what's in it), a long one
 /// folded: a song's hundred tracks are a few rows at a time.
-fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(TrackId) -> Edit) -> Vec<Row> {
+pub(crate) fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(TrackId) -> Edit) -> Vec<Row> {
     fn level(project: &ProjectState, targets: &[Target], folder: Option<TrackId>, edit: &impl Fn(TrackId) -> Edit) -> Vec<Row> {
         let mut rows = Vec::new();
         for track in project.tracks.all().iter().filter(|track| track.parent == folder) {

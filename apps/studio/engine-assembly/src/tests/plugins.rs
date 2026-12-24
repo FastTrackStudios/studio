@@ -527,3 +527,103 @@ fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
     from_the_start(&again, u64::from(BLOCK));
     assert_eq!(gain_text(&again), "-20.00 dB", "kept in the session, loaded into the new instance");
 }
+
+/// The level [`a_gain_held_by_its_envelope`]'s item plays.
+const STEADY: f32 = 0.5;
+
+/// Track 1 playing two seconds of a steady level through the gain-and-delay
+/// effect in slot 10 at 0 dB, its Gain held at -12 dB by envelope 1. The wav
+/// is in `dir`.
+fn a_gain_held_by_its_envelope(dir: &std::path::Path) -> Engine {
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    let path = dir.join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..96_000 {
+        writer.write_sample(STEADY).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    let engine = engine();
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
+            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+        ])
+        .unwrap();
+    add(&engine, 1, gain_slot(10, 0.0));
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 48.0 / 72.0)],
+        ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
+    };
+    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
+    engine
+}
+
+/// Every frame of `heard`, from a tenth of a second in, is [`STEADY`] gained by `db`.
+fn is_gained_by(heard: &[f32], db: f64, when: &str) {
+    let expected = STEADY * sound::gain_factor(db, false);
+    for (n, sample) in heard.iter().enumerate().skip(4_800) {
+        assert!((sample / expected - 1.0).abs() < 1e-5, "{when}, frame {n}: {sample} against {expected}");
+    }
+}
+
+/// An envelope moves its own block's parameter wherever the block stands in
+/// the chain: two of the same effect, the first one's gain held at -12 dB by
+/// an envelope, the second at its own -6 dB. Swapped, it is still -18 dB; an
+/// envelope that kept its place in the chain would play -12 dB.
+#[test]
+fn an_envelope_follows_its_block_when_the_chain_is_reordered() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let engine = a_gain_held_by_its_envelope(dir.path());
+    add(&engine, 1, gain_slot(11, -6.0));
+    let order = || -> Vec<String> {
+        let state = engine.project.state();
+        let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(1))).expect("track 1's chain");
+        chain.layer(signal::MAIN).expect("its one layer").blocks.iter().map(|block| block.id.clone()).collect()
+    };
+    let envelopes = engine.project.state().automation.envelopes().to_vec();
+    assert_eq!(order(), ["10", "11"]);
+    is_gained_by(&from_the_start(&engine, 9_600), -18.0, "in the order they were added");
+    let action = signal::ChainAction::MoveBlock { layer: signal::MAIN.into(), block: "11".into(), to: 0, to_layer: None };
+    engine
+        .project
+        .execute(ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(TrackId(1)), action }))
+        .unwrap();
+    assert_eq!(order(), ["11", "10"], "swapped");
+    is_gained_by(&from_the_start(&engine, 9_600), -18.0, "swapped");
+    assert_eq!(engine.project.state().automation.envelopes(), envelopes, "the envelope itself is as it was");
+}
+
+/// Loading a preset, of the block, of its layer or of the whole chain, sets
+/// the parameter's own value and leaves its envelope on it, still played.
+#[test]
+fn a_preset_change_keeps_every_envelope_on_its_parameter() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let engine = a_gain_held_by_its_envelope(dir.path());
+    engine.open_library(&super::presets::library(dir.path()));
+    let owner = json!({"track": 1});
+    let set_own = |db: f64| {
+        let value = json!({"owner": owner, "layer": "Main", "block": "10", "parameter": "0", "value": (db + 60.0) / 72.0});
+        run(&engine, "effects.set_block_parameter", value).unwrap();
+    };
+    let own = || {
+        let state = engine.project.state();
+        let (_, _, block) = state.effects.block(10).expect("block 10 is there");
+        block.params["0"] * 72.0 - 60.0
+    };
+    let envelopes = engine.project.state().automation.envelopes().to_vec();
+    set_own(6.0);
+    for level in ["block", "layer", "chain"] {
+        let value = json!({"id": level, "name": level, "owner": owner, "layer": "Main", "block": "10"});
+        run(&engine, &format!("presets.save_{level}_preset"), value).unwrap();
+    }
+    for level in ["block", "layer", "chain"] {
+        set_own(-30.0);
+        let value = json!({"id": level, "owner": owner, "layer": "Main", "block": "10"});
+        run(&engine, &format!("presets.load_{level}_preset"), value).unwrap();
+        assert!((own() - 6.0).abs() < 1e-9, "the {level} preset is loaded: {} dB", own());
+        assert_eq!(engine.project.state().automation.envelopes(), envelopes, "the {level} preset left the envelope as it was");
+        is_gained_by(&from_the_start(&engine, 9_600), -12.0, &format!("with the {level} preset"));
+    }
+}

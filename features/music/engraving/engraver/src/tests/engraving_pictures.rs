@@ -86,6 +86,30 @@ fn a_pushed_chord_clears_the_bar_before() {
     );
 }
 
+/// Cue notes are small, stems up, over the player's own rest or slashes.
+#[test]
+fn cue_notes_are_small() {
+    picture(
+        "cue-notes",
+        0.3,
+        "Cues - Test\n#C 96bpm 4/4 treble\n\nVS 4\n\
+         @guitar \"Guitar\"\n<< r1 ; m{ cue r4 E:58 F#:58 G:54. D:58 } >>\n<< r1 ; m{ cue E:52 C:54 A:44 } >>\n\
+         << G ; m{ B:44 D:54 G:42 } >>\n<< C ; m{ cue G:58 A:58 C:64 G:52 } >>\n",
+    );
+}
+
+/// A `%` bar is its sign, a line's endings stand at one height, and only a
+/// repeat without endings says how often it plays.
+#[test]
+fn repeats_are_signs() {
+    picture(
+        "repeats",
+        0.35,
+        "Repeats - Test\n#C 96bpm 4/4\n\nCH 4\n|: Cmaj7/G // F // | % | Am | F :|x3\n\n\
+         BR 4\n|: C | [1] Gsus4/C // G // :| [2] F | Am\n",
+    );
+}
+
 /// 6/8 is counted, and its tempo printed, in dotted quarters; a tempo
 /// change over a bar is drawn as the header's is; a dynamic stands on its
 /// beat whatever the bar's rhythm.

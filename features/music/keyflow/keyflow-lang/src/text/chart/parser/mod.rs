@@ -1993,6 +1993,21 @@ G D Em
         assert_eq!(expanded.sections[0].measures().len(), 8, "a line-level x4 still duplicates");
     }
 
+    /// A heading may count the bars as they are played: repeat signs that
+    /// already make them up leave nothing to fill with empty bars.
+    #[test]
+    fn repeats_that_fill_their_heading_are_not_padded() {
+        let written = |source: &str| {
+            let chart = parse_chart(&format!("T - A\n4/4\n\n{source}\n")).expect(source);
+            chart.sections[0].measures().len()
+        };
+        assert_eq!(written("CH 8\n|: C | G\nAm | F :|"), 4);
+        assert_eq!(written("CH 8\n|: C | G :|x4"), 2);
+        assert_eq!(written("CH 6\n|: C | G :| Am | F"), 4);
+        assert_eq!(written("CH 4\n|: C | G :| Am | F"), 4, "counted as written");
+        assert_eq!(written("CH 8\n|: C | G :|"), 8, "neither: the rest is empty bars");
+    }
+
     /// Two repeats back to back share one barline. `:| |:` reads as an empty
     /// measure sitting between them; `:|:` is the barline that does both.
     #[test]

@@ -1017,7 +1017,7 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
                     border:1px solid {tokens::RULE}; border-radius:8px; overflow:hidden; \
                     box-shadow:0 12px 32px rgba(0,0,0,0.5); z-index:10;",
             div {
-                style: "flex:0 0 24px; display:flex; align-items:center; padding:0 8px; \
+                style: "flex:0 0 28px; display:flex; align-items:center; padding:0 0 0 8px; \
                         background:{tokens::SHEET_2}; color:{tokens::INK_3}; cursor:grab; \
                         touch-action:none; user-select:none; font-size:11px;",
                 onpointerdown: move |e| {
@@ -1030,11 +1030,23 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
                 },
                 div { style: "flex:1; min-width:0; overflow:hidden; white-space:nowrap;", "{title}" }
                 if let Some(p) = first {
+                    // Where panels can't be arranged, there's no docking it.
+                    if dock.arrangeable() {
+                        button {
+                            style: "border:none; background:transparent; color:{tokens::INK_3}; min-width:24px;",
+                            title: "Dock it",
+                            onclick: move |_| dock.ask(DockIntent::Move { panel: p, place: Place::Center }),
+                            "⇲"
+                        }
+                    }
                     button {
-                        style: "border:none; background:transparent; color:{tokens::INK_3}; min-width:24px;",
-                        title: "Dock it",
-                        onclick: move |_| dock.ask(DockIntent::Move { panel: p, place: Place::Center }),
-                        "⇲"
+                        "data-float-close": "{p}",
+                        style: "border:none; background:transparent; color:{tokens::INK_3}; min-width:32px; height:24px; font-size:15px;",
+                        title: "Close",
+                        // The press is the button's: it doesn't lift the window.
+                        onpointerdown: move |e| e.stop_propagation(),
+                        onclick: move |_| dock.ask(DockIntent::Close { panel: p }),
+                        "×"
                     }
                 }
             }

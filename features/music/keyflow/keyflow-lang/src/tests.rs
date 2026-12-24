@@ -53,6 +53,8 @@ mod chordsheet_corpus;
 mod convert;
 mod edit_notes;
 mod edit_vault;
+mod chord_spellings;
+mod cue_notes;
 mod golden_round_trip;
 mod lrc_lyric_lane;
 mod midi_song_bennie_and_the_jets;

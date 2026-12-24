@@ -70,6 +70,12 @@ impl Alteration {
         }
     }
 
+    /// What `alt` stands for: a raised fifth and both altered ninths.
+    #[must_use]
+    pub fn altered() -> [Self; 3] {
+        [Self::sharp_five(), Self::flat_nine(), Self::sharp_nine()]
+    }
+
     /// Get the symbol for this alteration
     pub fn symbol(&self) -> String {
         self.interval.to_chord_notation()
@@ -185,10 +191,6 @@ impl Alteration {
                 break;
             }
 
-            // If not in parens, only parse one alteration
-            if !in_parens {
-                break;
-            }
         }
 
         Ok((alterations, consumed))
