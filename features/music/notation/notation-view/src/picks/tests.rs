@@ -351,6 +351,32 @@ fn escape_in_a_drag_puts_it_all_back() {
 }
 
 #[test]
+fn notes_carried_sideways_by_touch_go_to_another_place() {
+    use crate::touch::{Held, Made};
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let (from, to) = (page.on("note:1.0.96.0"), page.on("rest:2.0.0"));
+    let geometry = geometry(&page.model());
+    let made = {
+        let mut context = page.context.borrow_mut();
+        let mut held = Held::begin(&mut context, &geometry, from, 20.0).expect("holds the note");
+        let by = |x, y| Point { x, y };
+        held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
+        assert!(held.goes_to(&geometry).is_some());
+        held.lifted(&mut context, None)
+    };
+    let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {
+        panic!("one edit, not {made:?}")
+    };
+    page.read(&text);
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192")
+    );
+}
+
+#[test]
 fn notes_dragged_sideways_go_to_another_place_or_are_copied_there() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1", "r1"]);
     page.click("note:1.0.0.0", PLAIN);
