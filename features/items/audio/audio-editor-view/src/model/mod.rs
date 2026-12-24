@@ -8,6 +8,7 @@ mod cuts_tests;
 pub mod hits;
 pub mod judging;
 pub mod look;
+pub mod overview;
 pub mod pointer;
 pub mod quantise;
 pub mod shown;

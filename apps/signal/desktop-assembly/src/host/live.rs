@@ -263,6 +263,7 @@ fn put_patch(
     }
     let patch = signal_performance::Patch {
         modules: Default::default(),
+        variations: Default::default(),
         id: PatchId(slug(name)),
         name: name.to_owned(),
         chain: signal::Chain {

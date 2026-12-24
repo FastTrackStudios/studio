@@ -803,6 +803,26 @@ mod lane_rules {
         );
     }
 
+    /// Hearing a lane to compare is no undo step, and a copy of the project
+    /// built from its actions hears it too.
+    #[test]
+    fn a_lane_auditioned_is_no_step_and_is_built_again() {
+        let on = |action| ProjectAction::from(LaneAction { owner: TRACK, action });
+        let add = |id: u64| {
+            on(C::AddLane {
+                lane: Lane::new(LaneId(id), ""),
+                at: None,
+            })
+        };
+        let hear = on(C::AuditionLane { lane: Some(LaneId(31)) });
+        assert_eq!(hear.undo(), crate::Undo::Unstepped);
+        let project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [])
+            .apply_all(&[add(31), add(32), on(C::PlayLane { lane: LaneId(32) }), hear])
+            .unwrap();
+        assert_eq!(project.comping(TRACK).active(), Some(Choice::Lane(LaneId(31))));
+        assert_eq!(ProjectState::default().apply_all(&project.building_actions()), Ok(project));
+    }
+
     /// Explode then implode gives the item back, take for take; the
     /// track's lanes come and go with it.
     #[test]

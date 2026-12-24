@@ -477,6 +477,7 @@ session-host = { path = "features/session/session/session-host" }
 session-link = { path = "features/session/sync/session-link" }
 session-people = { path = "features/session/session/session-people" }
 session-text = { path = "features/project/document/session-text" }
+session-touch = { path = "features/session/session/session-touch" }
 set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
@@ -766,6 +767,8 @@ parking_lot = "0.12"
 pollster = "0.4.0"
 futures-timer = "3"
 web-time = "1"
+# The system's clipboard as text (no pictures), on Wayland too.
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 png = "0.17"
 # Blitz's fonts find fontconfig at run time (dlopen) rather than linking it,
 # as old Studio's frame-editor did: the dev shell carries no fontconfig.pc.
