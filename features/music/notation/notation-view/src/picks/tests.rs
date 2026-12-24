@@ -293,8 +293,16 @@ fn bars_selected_reach_either_way_from_where_they_began() {
     let bars = |from, to| Selected::Bars { from, to };
     {
         let mut context = page.context.borrow_mut();
-        let bars = (1..=5).map(|number| chart::PageBar { number, ..chart::PageBar::default() }).collect();
-        context.page.sections = vec![chart::PageSection { name: "Verse".into(), bars }];
+        let bars = (1..=5)
+            .map(|number| chart::PageBar {
+                number,
+                ..chart::PageBar::default()
+            })
+            .collect();
+        context.page.sections = vec![chart::PageSection {
+            name: "Verse".into(),
+            bars,
+        }];
         context.editing.selected = Selected::Bar(3);
     }
     page.run(A::ExtendChartSelection { by: -1 });

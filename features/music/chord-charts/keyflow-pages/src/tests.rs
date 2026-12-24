@@ -297,8 +297,14 @@ mod window {
     fn the_status_line_gives_way_to_what_the_page_says_next() {
         use notation_view::{PageState, gesture::Selected};
         let still = PageState::default();
-        let on_a_bar = PageState { selected: Selected::Bar(1), ..PageState::default() };
-        let hovering = PageState { hovered: Selected::Bar(1), ..PageState::default() };
+        let on_a_bar = PageState {
+            selected: Selected::Bar(1),
+            ..PageState::default()
+        };
+        let hovering = PageState {
+            hovered: Selected::Bar(1),
+            ..PageState::default()
+        };
         let mut entering = PageState::default();
         entering.input.mode = keyflow_lang::edit::Mode::NoteName;
         assert!(crate::state::speaks(&still, &on_a_bar));
@@ -895,8 +901,13 @@ mod window {
         for sections in [1_usize, 5, 20] {
             let mut window = window();
             let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
-            let verses: String = (0..sections).map(|_| "VS 4\n<< G ; m{ G:44 A:44 B:44 C:44 } >>\nC Em D\n\n").collect();
-            let entry = Entry { text: format!("Steady - Keyflow\n#G 92bpm 4/4\n\n{verses}"), ..other_chart() };
+            let verses: String = (0..sections)
+                .map(|_| "VS 4\n<< G ; m{ G:44 A:44 B:44 C:44 } >>\nC Em D\n\n")
+                .collect();
+            let entry = Entry {
+                text: format!("Steady - Keyflow\n#G 92bpm 4/4\n\n{verses}"),
+                ..other_chart()
+            };
             window.in_runtime(|| keyflow.open(&entry));
             let mut at = 0.0;
             settled(&mut window, &mut at);
@@ -908,12 +919,22 @@ mod window {
                 window.key(key, at);
                 let handled = begun.elapsed();
                 let frame = window.frame_cost(at + 1.0);
-                costs.push((key, handled.as_micros(), frame.work.as_micros(), frame.resolve.as_micros(), frame.scene.as_micros()));
+                costs.push((
+                    key,
+                    handled.as_micros(),
+                    frame.work.as_micros(),
+                    frame.resolve.as_micros(),
+                    frame.scene.as_micros(),
+                ));
                 settled(&mut window, &mut at);
             }
             let written = text_of(&mut window);
             assert_ne!(written, entry.text, "a note was selected and moved");
-            std::io::Write::write_all(&mut std::io::stderr(), format!("{} bars, (key, handled, work, layout, scene) us: {costs:?}\n", sections * 4).as_bytes()).expect("said");
+            std::io::Write::write_all(
+                &mut std::io::stderr(),
+                format!("{} bars, (key, handled, work, layout, scene) us: {costs:?}\n", sections * 4).as_bytes(),
+            )
+            .expect("said");
         }
     }
 

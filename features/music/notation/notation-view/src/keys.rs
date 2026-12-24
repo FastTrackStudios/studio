@@ -210,7 +210,23 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SelectWholeChart | A::ChartCopy | A::ChartCut | A::ChartPaste | A::ToggleSlur | A::ToggleTenuto | A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
+        A::SelectWholeChart
+        | A::ChartCopy
+        | A::ChartCut
+        | A::ChartPaste
+        | A::ToggleSlur
+        | A::ToggleTenuto
+        | A::SwitchNoteTarget
+        | A::ChartRemoveBar
+        | A::TypeChord
+        | A::TypeKeyChange
+        | A::TypeWords
+        | A::TypeCue
+        | A::ToggleChordMark { .. }
+        | A::ToggleSpelling
+        | A::TogglePush { .. }
+        | A::InsertBar
+        | A::RenameSection => None,
     }
 }
 

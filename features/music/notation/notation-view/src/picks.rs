@@ -184,7 +184,9 @@ impl Context {
     pub fn reach_bars(&mut self, action: ChartViewAction) -> bool {
         use ChartViewAction as A;
         let numbers = gesture::numbers(&self.page);
-        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else { return false };
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
+            return false;
+        };
         let (from, to) = match self.editing.selected {
             _ if action == A::SelectWholeChart => (first, first),
             Selected::Bar(bar) | Selected::Beat { bar, .. } => (bar, bar),
@@ -200,7 +202,13 @@ impl Context {
             _ => return false,
         };
         self.input.state.mode = Mode::Normal;
-        self.editing = Editing { selected: Selected::Bars { from: pivot.min(reached), to: pivot.max(reached) }, typing: None };
+        self.editing = Editing {
+            selected: Selected::Bars {
+                from: pivot.min(reached),
+                to: pivot.max(reached),
+            },
+            typing: None,
+        };
         self.bar_pivot = Some(pivot);
         self.pick_bars();
         self.said = None;
@@ -474,7 +482,10 @@ fn bar_beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
 /// there, the next bar's.
 fn bar_end(score: &Score, pick: Pick, forward: bool) -> Pick {
     let Some(next) = beside(score, pick, forward) else { return pick };
-    std::iter::successors(Some(next), |at| beside(score, *at, forward)).take_while(|at| at.bar == next.bar).last().unwrap_or(next)
+    std::iter::successors(Some(next), |at| beside(score, *at, forward))
+        .take_while(|at| at.bar == next.bar)
+        .last()
+        .unwrap_or(next)
 }
 
 /// `voice`'s first note or rest, or its last.
