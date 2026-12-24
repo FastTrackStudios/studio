@@ -1,1 +1,52 @@
-//! TODO: the screen for which idea. Every gesture is a pure function, tested.
+//! The audio editor: an item's track, or a whole kit's mics, a lane each
+//! on one time axis.
+//!
+//! - **What it opens** ([`model::shown`]): the selected item's edit group,
+//!   else the kit it's in, else its own track; or a folder's tracks.
+//! - **What each lane draws** is what plays: the track's chosen lane, comp
+//!   and takes, or what the edit was cut from ([`audio_editor::Side`]).
+//! - **Every gesture** is decided by a pure function in [`model`] and asked
+//!   of the window as an [`Edit`]. Where it looks is the editor's own: a
+//!   wheel turn moves the camera on the canvas and renders nothing.
+//! - **No key is the editor's**: the keymap binds them in the `audio`
+//!   context to `audio_editor.*`, which the window hands to the
+//!   editor's [`AudioRemote`].
+
+mod controls;
+mod drawn;
+pub mod model;
+mod recording;
+mod remote;
+mod samples;
+mod view;
+
+use audio_editor::AudioEditorAction;
+use editing::{EditRequest, EditingAction};
+use item::{ItemAction, ItemId};
+
+pub use audio_editor_canvas::{EditorReport, Meter};
+pub use remote::AudioRemote;
+pub use view::{AudioEditor, Stores};
+
+/// The keymap's context for its keys.
+pub const CONTEXT: &str = "audio";
+
+/// One thing asked of the engine, which listens to the audio.
+#[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "made once a gesture and handed on")]
+pub enum Ask {
+    Editing(EditingAction),
+    Edit(EditRequest),
+}
+
+/// What the editor asks of its window.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    View(AudioEditorAction),
+    /// One undo step.
+    Items(Vec<ItemAction>),
+    /// In order, off the window's thread.
+    Engine(Vec<Ask>),
+    Select(Vec<ItemId>),
+    Seek(f64),
+}

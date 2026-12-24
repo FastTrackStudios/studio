@@ -143,6 +143,14 @@ pub mod metric {
     /// Pages it recorded (a note, a key or a row new on screen, or changed).
     pub const UI_MIDI_PAGES_RECORDED: &str = "histogram.ui_midi_pages_recorded";
 
+    // ── the audio editor, inside the screen's report: its lanes' frames ──
+    /// Frames its lanes were painted afresh.
+    pub const UI_AUDIO_PAINTED: &str = "histogram.ui_audio_painted";
+    /// How long painting them usually took, in milliseconds (the median).
+    pub const UI_AUDIO_PAINT_MS: &str = "histogram.ui_audio_paint_ms";
+    /// The longest it took, in milliseconds.
+    pub const UI_AUDIO_PAINT_MAX_MS: &str = "histogram.ui_audio_paint_max_ms";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -189,6 +197,9 @@ pub mod metric {
         UI_MIDI_PAINT_MS,
         UI_MIDI_PAINT_MAX_MS,
         UI_MIDI_PAGES_RECORDED,
+        UI_AUDIO_PAINTED,
+        UI_AUDIO_PAINT_MS,
+        UI_AUDIO_PAINT_MAX_MS,
     ];
 }
 

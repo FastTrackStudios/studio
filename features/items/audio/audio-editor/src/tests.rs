@@ -85,3 +85,11 @@ fn quantise_settings_that_make_no_sense_are_refused() {
     assert_eq!(set(Quantise { strength: f64::NAN, ..Quantise::default() }), Err(AudioEditorError::OutOfRange));
     assert_eq!(set(Quantise { leave_ms: -1.0, ..Quantise::default() }), Err(AudioEditorError::OutOfRange));
 }
+
+#[test]
+fn every_key_is_called_by_a_name_of_its_own() {
+    for key in AudioKey::ALL {
+        assert_eq!(AudioKey::named(key.name()), Some(key));
+    }
+    assert_eq!(AudioKey::named("audio_editor.fly"), None);
+}

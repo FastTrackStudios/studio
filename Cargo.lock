@@ -1800,6 +1800,27 @@ dependencies = [
 [[package]]
 name = "audio-editor-view"
 version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-item",
+ "comping",
+ "dioxus",
+ "edit-classes-dsp",
+ "editing",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "tempo-map",
+ "theme",
+ "time 26.12.3",
+ "timeline-editing",
+ "tool",
+ "tool-host",
+ "track",
+ "web-time",
+]
 
 [[package]]
 name = "audio-files"
@@ -8794,6 +8815,7 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
+ "audio-editor",
  "key-bindings",
  "key-profiles",
 ]
@@ -22478,6 +22500,8 @@ dependencies = [
  "arrangement-canvas",
  "arrangement-table",
  "audio-device",
+ "audio-editor",
+ "audio-editor-view",
  "audio-files",
  "audio-item",
  "audio-session",
@@ -22643,6 +22667,7 @@ dependencies = [
  "tokio",
  "tool",
  "tool-conformance",
+ "tool-host",
  "tool-script",
  "tracing",
  "tracing-subscriber",

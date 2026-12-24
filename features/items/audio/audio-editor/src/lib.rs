@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod camera;
+mod keys;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+pub use keys::AudioKey;
 pub use camera::{Camera, Extent, GAIN, LANE, MAX_ZOOM};
 
 /// What the pointer does to the audio.
