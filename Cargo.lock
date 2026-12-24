@@ -12117,12 +12117,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-export"
+version = "26.12.3"
+dependencies = [
+ "chart-midi",
+ "chord-chart",
+ "keyflow-import",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "midly",
+ "roxmltree 0.20.0",
+ "spelling",
+]
+
+[[package]]
 name = "keyflow-import"
 version = "26.12.3"
 dependencies = [
  "chord-chart",
  "keyflow-lang",
  "roxmltree 0.20.0",
+ "spelling",
  "thiserror 2.0.21",
  "zip 2.6.1",
 ]
@@ -12175,6 +12191,7 @@ dependencies = [
  "futures-timer",
  "headless-window",
  "item",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-lang",
  "marker",
@@ -12277,6 +12294,8 @@ dependencies = [
  "clap",
  "engraver",
  "finale-import",
+ "keyflow-export",
+ "keyflow-import",
  "keyflow-lang",
  "lopdf 0.36.0",
  "lyric-alignment",
