@@ -73,7 +73,7 @@ pub fn measured<'g>(song: &Song, group: &'g EditGroup, playing: &Playing, agains
             let plays = playing.plays(event)?;
             let grid = zone.filter(|z| z.kind == ZoneKind::Grid).and_then(|z| z.grid).unwrap_or(against.settings.grid);
             // Which line is the recording's to say; how far, the edit's.
-            let line = against.lines.of(song, against.settings, grid, &event.class, event.at)?;
+            let line = against.lines.of(song, against.settings, grid, event)?;
             Some(Measured { event, plays, line })
         })
         .collect())
@@ -89,7 +89,8 @@ fn between(x: f64, (from, to): (f64, f64)) -> f64 {
 }
 
 /// The places worth a listen, the worst first.
-fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured<'_>], spans: &[Span], grid: u32) -> Vec<Spot> {
+fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured<'_>], against: &Against<'_>) -> Result<Vec<Spot>, RequestError> {
+    let (spans, grid) = (against.spans(song)?, against.settings.grid);
     let inside = |t: f64| spans.iter().any(|s| s.contains(t));
     let spot = |kind: SpotKind, at: f64, amount: f64, weight: f64| Spot {
         kind,
@@ -100,6 +101,8 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
         track: None,
         amount,
         weight,
+        other: None,
+        why: String::new(),
     };
     let of = |event: &Event, spot: Spot| Spot {
         event: Some(event.id.clone()),
@@ -140,6 +143,17 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
             out.push(of(event, spot(SpotKind::Unsure, plays.first().copied().unwrap_or(event.at), event.confidence, 0.2 + 0.4 * doubt)));
         }
     }
+    for doubt in against.lines.planned.iter().flat_map(|plan| &plan.doubts) {
+        let id = editing::EventId(doubt.id.clone());
+        let Some(event) = group.event(&id).filter(|e| inside(e.at) && !judged(e)) else { continue };
+        let apart = (doubt.candidates[1] - doubt.candidates[0]) * 1000.0;
+        let at = playing.plays(event).unwrap_or(event.at);
+        out.push(Spot {
+            other: Some(doubt.candidates[1]),
+            why: doubt.why.clone(),
+            ..of(event, spot(SpotKind::Choice, at, apart, 0.35 + 0.35 * between(apart.abs(), (0.0, 100.0))))
+        });
+    }
     // Every track is cut alike, so the slices of one stand for all; a gap
     // is one track's, listed once for where it is.
     if let Some(reference) = group.tracks.iter().find(|t| t.reference && t.lanes.is_some()).or(group.tracks.iter().find(|t| t.lanes.is_some())) {
@@ -162,7 +176,7 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
         }
     }
     out.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.at.total_cmp(&b.at)));
-    out
+    Ok(out)
 }
 
 /// The silences between `items` (in time order), longer than [`GAP`].
@@ -204,7 +218,7 @@ pub fn judge(song: &Song, group: &EditGroup, against: &Against<'_>, kinds: &[Spo
     for m in &measured {
         by_class.entry(m.event.class.clone()).or_default().push(m.off_ms());
     }
-    let mut spots = spots(song, group, &playing, &measured, &against.spans(song)?, against.settings.grid);
+    let mut spots = spots(song, group, &playing, &measured, against)?;
     let counts = counted(&spots);
     spots.retain(|s| kinds.is_empty() || kinds.contains(&s.kind));
     spots.truncate(most(limit));
@@ -227,7 +241,7 @@ pub fn preview(song: &Song, group: &EditGroup, outcome: EditOutcome, against: &A
     let (was, is) = (song.playing(group), after.playing(changed));
     let before = timing(&measured(song, group, &was, against)?);
     let there = measured(&after, changed, &is, against)?;
-    let mut spots = spots(&after, changed, &is, &there, &against.spans(song)?, against.settings.grid);
+    let mut spots = spots(&after, changed, &is, &there, against)?;
     let counts = counted(&spots);
     spots.truncate(most(limit));
     let same = |a: Option<f64>, b: Option<f64>| match (a, b) {

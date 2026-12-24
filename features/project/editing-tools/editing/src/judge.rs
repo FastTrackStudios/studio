@@ -73,6 +73,8 @@ pub enum SpotKind {
     FarMove,
     /// A slice drawn out or pressed together to be heard.
     Stretched,
+    /// Two lines were as near: it may belong on the other.
+    Choice,
     /// The detector wasn't sure this was struck.
     Unsure,
 }
@@ -96,6 +98,12 @@ pub struct Spot {
     pub amount: f64,
     /// How much it matters against the others, 0..1: the list's order.
     pub weight: f64,
+    /// The other line it could go to, project seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<f64>,
+    /// What there is to say of it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
 }
 
 /// An edit judged.

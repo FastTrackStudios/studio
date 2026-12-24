@@ -31,6 +31,7 @@
 //! it (`drum_map_set.rs` `over`), and a class the two leave without a
 //! pitch on its preset's note, where no class has that pitch.
 
+use crate::cut::Base;
 use std::collections::BTreeMap;
 
 use edit_plan_dsp::note_map::{self, WrittenNote};
@@ -767,6 +768,7 @@ pub fn plan(
     group: &EditGroup,
     place: &Where,
     settings: &editing::plan::Settings,
+    base: Base,
 ) -> Result<(editing::PlanRequest, editing::plan::Plan), RequestError> {
     let spans = song.spans(place)?;
     let span = if spans.is_empty() {
@@ -781,7 +783,13 @@ pub fn plan(
     let played: Vec<edit_plan_dsp::request::Detected> = group
         .events
         .iter()
-        .filter_map(|e| Some(detected(e, playing.plays(e)?)))
+        .filter_map(|e| {
+            let at = match base {
+                Base::Now => playing.plays(e)?,
+                Base::Recorded => e.at,
+            };
+            Some(detected(e, at))
+        })
         .collect();
     let hits: Vec<PlayedEvent> = edit_plan_dsp::request::played_in(&played, span);
     if hits.is_empty() {

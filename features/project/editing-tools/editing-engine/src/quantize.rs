@@ -103,12 +103,12 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         } else if let Some(locked) = lock_lines.get(&lead.id) {
             *locked
         } else {
-            let Some(line) = asked.lines.of(song, &settings, grid, &ClassLabel::new(lead.class.clone()), at) else {
+            let Some(line) = event(&lead.id).and_then(|e| asked.lines.of(song, &settings, grid, e)) else {
                 // No written note near: the player's own, left as played.
                 continue;
             };
             match settings.target {
-                Target::Grid | Target::Reference => {}
+                Target::Grid | Target::Reference | Target::Planned => {}
                 Target::Guided => {
                     if (line - at).abs() * 1000.0 > settings.sure_ms {
                         out.notes.push(format!("{} at {at:.3} s is {:.1} ms off its line: left, to be listened to", lead.id, (line - at) * 1000.0));

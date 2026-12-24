@@ -31,6 +31,11 @@ pub enum Target {
     Reference,
     /// The nearest grid line.
     Grid,
+    /// Where the planner sends it, as a careful editor would: the player's
+    /// lean taken out, straight or triplet read per beat, each drum's
+    /// strokes in order on their own lines, the written part's where there
+    /// is one, a flam or a loose unison kept as played.
+    Planned,
     /// The section's own groove: an event in a slot the section plays bar
     /// after bar goes to that slot's line, however far it drifted — the
     /// line the bars around it say, not the nearest; an event in no slot as

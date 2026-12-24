@@ -42,7 +42,7 @@ pub mod written;
 use std::{collections::BTreeMap, time::Instant};
 
 use editing::{
-    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, Editor, EditingAction, EventId, Method, RequestError, Song, Span,
+    ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, Editor, EditingAction, EventId, Method, RequestError, Song, Span, Target,
     request::{BenchFrom, Fix, FixTo},
     service::read_document,
 };
@@ -133,7 +133,9 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
     let preset = edit_classes_dsp::presets::drums();
     let folder = folder.or_else(|| edit_classes_dsp::kit::kit_folder(&preset, &song.tracks)).ok_or(RequestError::NoKit)?;
     let holds = |track| song.items.on(track).any(|item| editing::service::source_of(item).is_some());
-    let made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
+    let mut made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
+    // A kit is quantized as an editor would, on sixteenths where told a grid.
+    made.settings = made.settings.with(&editing::Patch { target: Some(Target::Planned), grid: Some(16), ..editing::Patch::default() });
     if made.tracks.is_empty() {
         return Err(RequestError::EmptyFolder { folder });
     }
@@ -170,12 +172,21 @@ impl EditingEngine {
         let targets = quantize::targets(song, group, &strokes, asked)?;
         let settings = group.settings.with(asked.patch);
         let stretching = settings.method == Method::Stretch;
-        let edit = Edit {
+        let mut edit = Edit {
             targets: targets.targets,
             ..Edit::default()
         };
+        if let Some(plan) = asked.lines.planned.as_ref().filter(|_| settings.target == Target::Planned) {
+            let planned = written::decisions(plan);
+            edit.remove = planned.remove;
+            edit.delete = planned.delete;
+            // Only what rides an event this moves.
+            edit.rides = planned.rides.into_iter().filter(|(_, lead)| edit.targets.contains_key(lead)).collect();
+        }
+        let (edit, kept) = cut::settled(song, group, &settings, edit, base);
         let mut outcome = cut::cut_with(song, group, &settings, &edit, base, stretching, ids)?;
         outcome.report.notes.extend(targets.notes);
+        outcome.report.notes.extend(kept);
         Ok(outcome)
     }
 
@@ -431,10 +442,13 @@ impl EditingEngine {
                 }
             }
             EditRequest::Plan { place, settings, apply, .. } => {
-                let (request, plan) = written::plan(song, &group, place, settings)?;
+                let (request, plan) = written::plan(song, &group, place, settings, Base::Now)?;
                 work.step()?;
                 let mut outcome = if *apply {
-                    cut::cut(song, &group, &group.settings, &written::decisions(&plan), Base::Now, &mut ids)?
+                    let (edit, kept) = cut::settled(song, &group, &group.settings, written::decisions(&plan), Base::Now);
+                    let mut made = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                    made.report.notes.extend(kept);
+                    made
                 } else {
                     EditOutcome::default()
                 };

@@ -5,12 +5,12 @@
 
 use std::collections::BTreeMap;
 
-use editing::{ClassLabel, EditGroup, PlanStep, RequestError, STRAIGHT, Settings, Song, Target};
+use editing::{ClassLabel, EditGroup, Event, PlanStep, Where, RequestError, STRAIGHT, Settings, Song, Target};
 use media::MediaStoreRef;
 use time::{Beats, Seconds};
 use track::TrackId;
 
-use crate::{audio, written};
+use crate::{audio, cut::Base, written};
 
 /// How far from a grid line a groove track may play it, s, and no further
 /// than a third of the way to the next.
@@ -25,6 +25,8 @@ pub struct Lines {
     grooves: BTreeMap<TrackId, Vec<f64>>,
     /// When each class is written, by time.
     written: BTreeMap<ClassLabel, Vec<f64>>,
+    /// The planner's answer for the events as recorded.
+    pub planned: Option<editing::plan::Plan>,
 }
 
 /// The grid step of a whole note's division, in beats (quarter notes).
@@ -114,24 +116,37 @@ impl Lines {
         } else {
             BTreeMap::new()
         };
-        Ok(Lines { grooves, written })
+        let planned = if every.iter().any(|s| s.target == Target::Planned) && !group.events.is_empty() {
+            // As recorded: the same plan whatever has been edited since.
+            let settings = editing::plan::Settings { plan_fills: base.fills != editing::Fills::Skip, ..Default::default() };
+            Some(written::plan(song, group, &Where::everywhere(), &settings, Base::Recorded)?.1)
+        } else {
+            None
+        };
+        Ok(Lines { grooves, written, planned })
     }
 
-    /// The line `at` belongs to with `settings` on `grid`, for an event of
-    /// `class`; none where the settings have none for it (no written note
-    /// near).
+    /// The line `event` belongs to with `settings` on `grid`; none where
+    /// they have none for it (no written note near; it rides another).
     #[must_use]
-    pub fn of(&self, song: &Song, settings: &Settings, grid: u32, class: &ClassLabel, at: f64) -> Option<f64> {
+    pub fn of(&self, song: &Song, settings: &Settings, grid: u32, event: &Event) -> Option<f64> {
+        let (class, at) = (&event.class, event.at);
+        if settings.target == Target::Planned {
+            let line = *self.planned.as_ref()?.targets.get(&event.id.0)?;
+            return Some(self.grooved(song, settings, grid, line).unwrap_or(line));
+        }
         if settings.target == Target::Reference {
             let note = nearest(self.written.get(class)?, at)?;
             return ((note - at).abs() * 1000.0 <= settings.window_ms).then_some(note);
         }
-        let (line, apart) = grid_line(song, grid, settings.swing, at);
+        let (line, _) = grid_line(song, grid, settings.swing, at);
+        Some(self.grooved(song, settings, grid, line).unwrap_or(line))
+    }
+
+    /// Where the groove track plays `line`, when it plays near it.
+    fn grooved(&self, song: &Song, settings: &Settings, grid: u32, line: f64) -> Option<f64> {
+        let (_, apart) = grid_line(song, grid, STRAIGHT, line);
         let reach = GROOVE_REACH.min(apart / 3.0);
-        let grooved = settings
-            .groove
-            .and_then(|track| nearest(self.grooves.get(&track)?, line))
-            .filter(|played| (played - line).abs() <= reach);
-        Some(grooved.unwrap_or(line))
+        nearest(self.grooves.get(&settings.groove?)?, line).filter(|played| (played - line).abs() <= reach)
     }
 }

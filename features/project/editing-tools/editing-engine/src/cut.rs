@@ -104,6 +104,54 @@ fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)>
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
+/// How many times an edit's conflicts are gone through: a pair settled can
+/// meet the next.
+const SETTLING: usize = 8;
+
+/// `edit` with what can't be done for the pairs it asks too much of
+/// settled: two strokes sent to one place, or past each other, that were
+/// played apart keep the distance they were played at, the lesser of the
+/// two riding the other. With what was settled, to say.
+#[must_use]
+pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Edit, base: Base) -> (Edit, Vec<String>) {
+    let strokes = strokes(song, group, base);
+    let of = |id: &str| strokes.iter().find(|s| s.id == id);
+    let mut notes = Vec::new();
+    for _ in 0..SETTLING {
+        let conflicts = solve::solve(&strokes, &edit, limits(settings)).conflicts;
+        let mut changed = false;
+        for conflict in &conflicts {
+            let [a, b, ..] = conflict.ids.as_slice() else { continue };
+            let (Some(a), Some(b)) = (of(a), of(b)) else { continue };
+            // The lead class leads, then the louder.
+            let rank = |s: &Stroke| (settings.lead.as_ref().is_some_and(|c| c.0 == s.class), s.peak_db);
+            let (lead, rider) = if rank(b) > rank(a) { (b, a) } else { (a, b) };
+            // Whoever already rides the other way keeps doing so.
+            if edit.rides.get(&rider.id) == Some(&lead.id) || edit.rides.get(&lead.id) == Some(&rider.id) {
+                continue;
+            }
+            edit.targets.remove(&rider.id);
+            edit.rides.insert(rider.id.clone(), lead.id.clone());
+            notes.push(format!("{} kept {:.0} ms from {}, as played: one line for both", rider.id, (rider.now - lead.now) * 1000.0, lead.id));
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    (edit, notes)
+}
+
+/// How near two moments may be cut with these settings.
+fn limits(settings: &Settings) -> Limits {
+    let (lead, xfade) = (settings.lead_ms / 1000.0, settings.xfade_ms / 1000.0);
+    Limits {
+        apart: lead + xfade + 0.002,
+        guard: Cut::default().guard + xfade,
+        ..Limits::drums()
+    }
+}
+
 /// What `edit` comes to on the group's edit lanes.
 ///
 /// # Errors
@@ -130,12 +178,7 @@ pub fn cut_with(
     let xfade = settings.xfade_ms / 1000.0;
     let cutting = Cut { lead, ..Cut::default() };
     let strokes = strokes(song, group, base);
-    let limits = Limits {
-        apart: lead + xfade + 0.002,
-        guard: cutting.guard + xfade,
-        ..Limits::drums()
-    };
-    let solution = solve::solve(&strokes, edit, limits);
+    let solution = solve::solve(&strokes, edit, limits(settings));
     let mut report = Report {
         events: strokes.len() as u32,
         moved: solution.moved() as u32,
