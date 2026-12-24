@@ -159,12 +159,12 @@ fn the_planner_s_lines_are_a_target_and_stay_where_they_are_once_edited() {
     assert_eq!(again.report.moved, 0, "{:?}", again.report);
 }
 
-/// The kit with a snare by hand 60 ms after its first kick.
-fn with_a_flam(song: &Song) -> (Song, editing::EventId) {
+/// The kit with a snare by hand this long after its first kick.
+fn with_a_flam(song: &Song, after: f64) -> (Song, editing::EventId) {
     let mut flam = first_kick(song);
     flam.id = editing::EventId("Snare@flam".into());
     flam.class = ClassLabel::new("Snare");
-    flam.at += 0.060;
+    flam.at += after;
     let id = flam.id.clone();
     let mut song = song.clone();
     song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam }).unwrap();
@@ -185,13 +185,24 @@ fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<Ed
 
 #[test]
 fn a_loose_pair_sent_to_one_line_keeps_its_distance_and_is_said() {
-    let (song, flam) = with_a_flam(&prepared().0);
+    let (song, flam) = with_a_flam(&prepared().0, 0.060);
     let kick = first_kick(&song);
     let (said, cut) = sent(&song, &[(&kick.id, 1.030), (&flam, 1.030)]);
     assert_eq!(said.len(), 1, "{said:?}");
     let edited = apply(&song, &cut.expect("nothing left to refuse"));
     let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
     assert!((apart - 0.060).abs() < 1e-6, "{apart}");
+}
+
+#[test]
+fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
+    let (song, flam) = with_a_flam(&prepared().0, 0.015);
+    let kick = first_kick(&song);
+    let (said, cut) = sent(&song, &[(&kick.id, kick.at), (&flam, kick.at + 0.060)]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let edited = apply(&song, &cut.expect("nothing to refuse"));
+    let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
+    assert!((apart - 0.015).abs() < 1e-6, "{apart}");
 }
 
 #[test]

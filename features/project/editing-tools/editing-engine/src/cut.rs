@@ -112,21 +112,31 @@ const SETTLING: usize = 8;
 /// was sent to the wrong place, which is for whoever asked to say.
 const LOOSE: f64 = 0.120;
 
+/// Recorded nearer than this, s, two strokes can't be cut apart: every mic
+/// has both in one slice, and the second's attack would sound twice.
+const INSEPARABLE: f64 = 0.025;
+
+/// Moved apart (or nearer) by less than this, s, a pair is as played.
+const AS_PLAYED: f64 = 0.003;
+
 /// `edit` with what can't be done for the pairs it asks too much of
-/// settled: two strokes sent to one place, or past each other, that were
-/// played apart keep the distance they were played at, the lesser of the
-/// two riding the other. With what was settled, to say.
+/// settled: two strokes sent to one place, or past each other, or pulled
+/// apart where no cut fits between them, keep the distance they were
+/// played at, the lesser of the two riding the other. With what was
+/// settled, to say.
 #[must_use]
 pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Edit, base: Base) -> (Edit, Vec<String>) {
     let strokes = strokes(song, group, base);
     let of = |id: &str| strokes.iter().find(|s| s.id == id);
     let mut notes = Vec::new();
     for _ in 0..SETTLING {
-        let conflicts = solve::solve(&strokes, &edit, limits(settings)).conflicts;
+        let solution = solve::solve(&strokes, &edit, limits(settings));
+        let refused = solution.conflicts.iter().filter_map(|c| match c.ids.as_slice() {
+            [a, b, ..] => Some((of(a)?, of(b)?)),
+            _ => None,
+        });
         let mut changed = false;
-        for conflict in &conflicts {
-            let [a, b, ..] = conflict.ids.as_slice() else { continue };
-            let (Some(a), Some(b)) = (of(a), of(b)) else { continue };
+        for (a, b) in refused.chain(split(&strokes, &solution.moments)) {
             if (a.now - b.now).abs() > LOOSE {
                 continue;
             }
@@ -149,6 +159,18 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
         }
     }
     (edit, notes)
+}
+
+/// The strokes `moments` pulls apart that were recorded too near each other
+/// for a cut between them.
+fn split<'s>(strokes: &'s [Stroke], moments: &[solve::Moment]) -> Vec<(&'s Stroke, &'s Stroke)> {
+    let shift = |m: &solve::Moment| m.lands() - m.recorded;
+    let mut kept: Vec<&solve::Moment> = moments.iter().filter(|m| !m.deleted).collect();
+    kept.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
+    kept.windows(2)
+        .filter(|w| w[1].recorded - w[0].recorded < INSEPARABLE && (shift(w[1]) - shift(w[0])).abs() > AS_PLAYED)
+        .filter_map(|w| Some((strokes.get(*w[0].hits.first()?)?, strokes.get(*w[1].hits.first()?)?)))
+        .collect()
 }
 
 /// The stroke that leads `id`: what it rides, followed to the end.
