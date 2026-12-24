@@ -455,6 +455,8 @@ pub struct Screen {
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
+    /// What the engine last said to the audio editor's reads.
+    pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -647,6 +649,7 @@ impl Screen {
             deferred: Rc::default(),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
+            audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -1704,6 +1707,7 @@ impl Screen {
                     })
                     .collect(),
             )),
+            Asked::Read { number, query } => self.read_engine(number, *query),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
         }
@@ -2000,6 +2004,13 @@ impl Screen {
         }
     }
 
+    /// A read for the audio editor, on the same thread, in its turn: what's
+    /// said lands in `audio_reads` with its number.
+    fn read_engine(&self, number: u64, query: editing::EditQuery) {
+        let Some(apart) = self.platform.studio.borrow().apart() else { return };
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), AskedFor::Preview(number));
+    }
+
     /// The rides this window's hand finished, each written as its own step
     /// here: this person's undo takes it back.
     fn write_passes(&self) {
@@ -2016,12 +2027,21 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        if !answers.is_empty() {
+        let done = answers.iter().filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_))).count();
+        if done > 0 {
             let mut busy = self.engine_busy;
-            let left = busy.peek().saturating_sub(answers.len());
+            let left = busy.peek().saturating_sub(done);
             busy.set(left);
         }
         for (ran, asked) in answers {
+            if let AskedFor::Preview(number) = asked {
+                // Refused, there's nothing to show: the bar says so by
+                // saying nothing.
+                let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Preview(said) = answer { Some(Rc::new(said)) } else { None });
+                let mut reads = self.audio_reads;
+                reads.write().preview = Some((number, said));
+                continue;
+            }
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
@@ -3931,6 +3951,19 @@ enum AskedFor {
     BestComp(track::TrackId),
     /// The files found are played from where they are.
     MissingMedia,
+    /// The audio editor draws what a quantise would do, by its number.
+    Preview(u64),
+}
+
+/// A read's answer; refused, or not one, none and why in the log.
+fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Option<editing::EditAnswer> {
+    match answer {
+        Ok(value) => value.and_then(|value| serde_json::from_value(value).inspect_err(|why| tracing::warn!(%why, "the engine's answer isn't one")).ok()),
+        Err(why) => {
+            tracing::info!(%why, "the engine refused a read");
+            None
+        }
+    }
 }
 
 /// What an engine ask comes back with, and what it was asked for.
@@ -4910,6 +4943,7 @@ fn AudioEditorPanel() -> Element {
                 playhead: screen.playhead,
                 playing_now: playing,
                 busy: listening(),
+                reads: screen.audio_reads,
                 stores,
                 execute,
                 meter: screen.audio.clone(),

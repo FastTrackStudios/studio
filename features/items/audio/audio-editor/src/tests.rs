@@ -91,7 +91,7 @@ fn every_action_changes_its_own_part_of_the_view() {
         AudioEditorAction::SetFollow { on: true },
         AudioEditorAction::SetQuantise {
             quantise: Quantise {
-                grid: 12,
+                grid: Some(12),
                 ..Quantise::default()
             },
         },
@@ -104,7 +104,7 @@ fn every_action_changes_its_own_part_of_the_view() {
         (EditTool::Slice, Side::Recorded, Some(kick))
     );
     assert!(after.alone.contains(&kick) && after.quantising && after.judging && after.looping && after.following);
-    assert_eq!(after.quantise.grid, 12);
+    assert_eq!(after.quantise.grid, Some(12));
     let back = after
         .apply(&AudioEditorAction::SetTrackAlone { track: kick, alone: false })
         .expect("taken");
@@ -116,7 +116,7 @@ fn quantise_settings_that_make_no_sense_are_refused() {
     let set = |quantise| AudioView::default().apply(&AudioEditorAction::SetQuantise { quantise });
     assert_eq!(
         set(Quantise {
-            grid: 0,
+            grid: Some(0),
             ..Quantise::default()
         }),
         Err(AudioEditorError::NoGrid)

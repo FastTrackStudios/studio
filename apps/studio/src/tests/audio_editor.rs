@@ -246,3 +246,67 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
     window.settle();
     assert_eq!((slices(2).len(), slices(3).len()), (1, 1), "every mic's");
 }
+
+/// The room's kit with a kick at each of `at`, its lanes set up as finding
+/// its hits does, open in a window.
+fn with_hits(room: &mut Room, at: &[f64]) -> (std::rc::Rc<std::cell::RefCell<crate::studio::Studio>>, Window) {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditRequest, EditingAction, Event, EventId, GroupTrack};
+    let cody = room.join(1, "Cody");
+    cody.borrow_mut().set_recorder(room.engine.clone());
+    room.pump();
+    let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
+    group.tracks = [(2, "Kick"), (3, "Snare")].map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)])).to_vec();
+    group.events = at.iter().enumerate().map(|(n, at)| Event::new(EventId(format!("k{n}")), ClassLabel::new("Kick"), *at)).collect();
+    common::run(&cody, EditingAction::AddEditGroup { group }).expect("the kit");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
+    sized(&mut window);
+    let lanes = EditRequest::SetUpLanes { group: EditGroupId(1), reset: false };
+    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(lanes)])));
+    until(&mut window, "the lanes", |_| cody.borrow().project().editing.group(EditGroupId(1)).is_some_and(|group| group.tracks.iter().all(|track| track.lanes.is_some())));
+    (cody, window)
+}
+
+/// Frames until `done`, the engine's thread given its turns between them.
+fn until(window: &mut Window, what: &str, mut done: impl FnMut(&Window) -> bool) {
+    for _ in 0..20_000 {
+        window.tick();
+        window.settle();
+        if done(window) {
+            return;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    let refused = window.does(|screen| screen.refused.peek().clone());
+    panic!("never: {what}; refused: {refused:?}");
+}
+
+#[test]
+fn a_quantise_is_seen_before_its_made_and_is_one_step_to_undo() {
+    use audio_editor::Quantise;
+    let mut room = room();
+    // At 120, an eighth is a quarter of a second: 20 ms late, 30 early, on it.
+    let (cody, mut window) = with_hits(&mut room, &[1.02, 1.47, 2.0]);
+    let plays = || -> Vec<f64> {
+        let project = cody.borrow().project();
+        let song = editing::Song { editing: project.editing.clone(), items: project.items.clone(), ..editing::Song::default() };
+        let group = project.editing.group(editing::EditGroupId(1)).expect("the kit");
+        let playing = editing::Playing::of(&song, group);
+        group.events.iter().filter_map(|event| playing.plays(event)).map(|at| (at * 1000.0).round() / 1000.0).collect()
+    };
+    assert_eq!(plays(), [1.02, 1.47, 2.0]);
+    let eighths = Quantise { grid: Some(8), ..Quantise::default() };
+    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetQuantise { quantise: eighths })));
+    assert!(!window.html().contains("data-quantise-bar"));
+    assert!(key(&mut window, "q"), "the bar");
+    until(&mut window, "what it comes to", |window| window.html().contains(r#"data-quantise-comes="16.7 0.0""#));
+    assert!(window.html().contains("Move 2 hits"));
+    assert_eq!(plays(), [1.02, 1.47, 2.0], "nothing is changed by looking");
+
+    assert!(key(&mut window, "<S-q>"), "done");
+    until(&mut window, "the hits on their lines", |_| plays() == [1.0, 1.5, 2.0]);
+    until(&mut window, "what's left to move", |window| window.html().contains(r#"data-quantise-comes="0.0 0.0""#));
+    common::run(&cody, project::HistoryAction::Undo).expect("one step");
+    assert_eq!(plays(), [1.02, 1.47, 2.0]);
+}

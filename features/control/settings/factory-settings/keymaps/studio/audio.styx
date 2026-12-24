@@ -32,4 +32,7 @@ bindings (
     {keys "5", action "audio_editor.tool_fade", context @Custom"audio", desc "Fade tool: crossfade a seam"}
     {keys "s", action "audio_editor.slice_here", context @Custom"audio", desc "Slice at the picked hits, else at the playhead"}
     {keys "g", action "audio_editor.fill_gaps", context @Custom"audio", desc "Fill the gaps between slices"}
+    // The quantise bar.
+    {keys "q", action "audio_editor.quantise_bar", context @Custom"audio", desc "Show the quantise bar, and where it would take each hit"}
+    {keys "<S-q>", action "audio_editor.quantise", context @Custom"audio", desc "Quantise, as the bar says"}
 )
