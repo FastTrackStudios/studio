@@ -1346,7 +1346,7 @@ fn button_of(button: Option<MouseButton>) -> Option<tool::Button> {
 
 /// How far the wheel turned, across and down: lines, a trackpad's pixels
 /// as parts of one.
-pub(crate) fn turned(delta: dioxus::html::geometry::WheelDelta) -> (f64, f64) {
+fn turned(delta: dioxus::html::geometry::WheelDelta) -> (f64, f64) {
     use dioxus::html::geometry::WheelDelta;
     match delta {
         WheelDelta::Lines(by) => (by.x, by.y),
