@@ -185,6 +185,11 @@ fn a_rebuild_does_not_start_the_strobe_ceiling_again() {
 /// up and straight down at rest, in front of it (`-y`, panned to 180) an
 /// audience from 3 to 12 m; and its limit: out of there, at `speed`.
 fn house(speed: f32) -> (Arc<Stage>, SafetyRules) {
+    house_of(speed, Attribute::Dimmer, &[])
+}
+
+/// [`house`], its head's fifth channel `last`, resting as `rest` says.
+fn house_of(speed: f32, last: Attribute, rest: &[(u16, u8)]) -> (Arc<Stage>, SafetyRules) {
     let (x, y, z) = (0.0, 0.0, 5.0);
     let map = ChannelMap::new(
         5,
@@ -193,10 +198,12 @@ fn house(speed: f32) -> (Arc<Stage>, SafetyRules) {
             (1, Attribute::PanFine),
             (2, Attribute::Tilt),
             (3, Attribute::TiltFine),
-            (4, Attribute::Dimmer),
+            (4, last),
         ],
     );
-    let table = PatchTable::from_entries([patched(3, 11, map)]);
+    let (chan, mut head) = patched(3, 11, map);
+    head.profile = head.profile.with_rest(rest);
+    let table = PatchTable::from_entries([(chan, head)]);
     let placement = patch::Placement {
         position: patch::Vec3 { x, y, z },
         orientation: patch::Quat { w: 1.0, x, y, z: 0.0 },
@@ -372,6 +379,30 @@ fn a_head_turns_on_to_its_goal_with_the_transport_stopped() {
         (40, 100.0),
         "100 degrees at 100 a second"
     );
+}
+
+/// A head with no dimmer, on the wire: one whose shutter rests lifted off 0
+/// is closed on its way over the audience; one whose shutter rests at 0 (open
+/// there, as a par's) isn't sent over them.
+#[test]
+fn a_head_with_no_dimmer_closes_its_shutter_or_does_not_cross() {
+    let (stage, rules) = house_of(200.0, Attribute::Strobe, &[(4, 255)]);
+    let mut shut = aimed(&stage, &[0.0, 100.0], &rules);
+    let mut closed = 0;
+    for k in 0..80 {
+        let (_, tilt, shutter) = head(shut.evaluate(k));
+        assert!(shutter == 255 || shutter == 0);
+        assert!(shutter == 0 || !(30.97..76.86).contains(&tilt), "open at {tilt} in frame {k}");
+        closed += u32::from(shutter == 0);
+    }
+    assert!((8..=12).contains(&closed), "{closed}");
+    assert_eq!(head(shut.evaluate(80)).1.round(), 100.0);
+    let (stage, rules) = house_of(200.0, Attribute::Strobe, &[]);
+    let mut open = aimed(&stage, &[0.0, 100.0], &rules);
+    for k in 0..80 {
+        assert!(head(open.evaluate(k)).1 < 30.97, "frame {k}");
+    }
+    assert_eq!(open.safety_reading().stopped, 1);
 }
 
 /// The safety stage's beam is the one a focus point is aimed with: from any

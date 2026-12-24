@@ -834,7 +834,6 @@ impl Mix {
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
-                self.lights.set_steady(super::lighting::steady_channels(&rig));
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
             } else {
                 // The same stage: what its per-frame effects hear, if the
@@ -843,6 +842,9 @@ impl Mix {
                 self.lighting.set_music(music);
             }
             self.lighting.set_safety(&rig.safety);
+            // What an on-stop leaves where it is: nothing, unless the rules
+            // ask it to keep heads.
+            self.lights.set_steady(if rig.safety.on_stop_keeps_heads { super::lighting::steady_channels(&rig) } else { Vec::new() });
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

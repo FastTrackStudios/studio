@@ -73,6 +73,13 @@ pub trait Evaluate: Send + 'static {
     fn safety(&self) -> SafetyReading {
         SafetyReading::default()
     }
+    /// The lighting outlet holds the frame of a stop, whatever is worked out
+    /// here, until [`release`](Self::release): the one evaluated `ago` frames
+    /// before the last (`None`: not known). A head with movement limits stays
+    /// where it is there, to go on from it. Allocates nothing.
+    fn hold(&mut self, _ago: Option<usize>) {}
+    /// The outlet shows what's worked out again.
+    fn release(&mut self) {}
     /// It sends nothing at all (a lighting track whose items another
     /// track's player plays): what was sent stays as it was.
     fn silent(&self) -> bool {
@@ -89,6 +96,9 @@ pub struct Where {
     pub position: i64,
     pub playing: bool,
     pub frames: u32,
+    /// The lighting outlet holds the frame of a stop (`dmx-outlet`'s
+    /// on-stop): which it was, by [`Stamped::nth`] (0: none was shown yet).
+    pub held: Option<u64>,
 }
 
 /// One evaluated frame, on its way to the processor.
@@ -100,6 +110,8 @@ pub struct Stamped {
     /// Which evaluation: a jump, an edit or a hand command starts a new
     /// one, and the processor drops frames of an older one.
     pub epoch: u64,
+    /// The how manieth evaluated, ever, from 1.
+    pub nth: u64,
     pub hand: bool,
     pub silent: bool,
     /// DMX frames a second.
@@ -116,8 +128,8 @@ pub const VERSIONS: usize = 16;
 /// evaluated last, and every frame's added up.
 #[derive(Default)]
 struct SafetyHeld {
-    now: [AtomicU32; 4],
-    ever: [AtomicU64; 4],
+    now: [AtomicU32; 5],
+    ever: [AtomicU64; 5],
 }
 
 /// The fixtures the safety stage held, a frame at a time, ever: a
@@ -128,11 +140,12 @@ pub struct SafetyTotals {
     pub clamped: u64,
     pub stopped: u64,
     pub darkened: u64,
+    pub lit: u64,
 }
 
 impl SafetyHeld {
     fn add(&self, reading: SafetyReading) {
-        let counts = [reading.strobe_limited, reading.clamped, reading.stopped, reading.darkened];
+        let counts = [reading.strobe_limited, reading.clamped, reading.stopped, reading.darkened, reading.lit];
         for ((now, ever), count) in self.now.iter().zip(&self.ever).zip(counts) {
             now.store(count, Ordering::Relaxed);
             ever.fetch_add(u64::from(count), Ordering::Relaxed);
@@ -140,7 +153,7 @@ impl SafetyHeld {
     }
 
     fn read(&self) -> (SafetyTotals, SafetyTotals) {
-        let totals = |[strobe_limited, clamped, stopped, darkened]: [u64; 4]| SafetyTotals { strobe_limited, clamped, stopped, darkened };
+        let totals = |[strobe_limited, clamped, stopped, darkened, lit]: [u64; 5]| SafetyTotals { strobe_limited, clamped, stopped, darkened, lit };
         (totals(self.now.each_ref().map(|n| u64::from(n.load(Ordering::Relaxed)))), totals(self.ever.each_ref().map(|n| n.load(Ordering::Relaxed))))
     }
 }
@@ -206,6 +219,10 @@ pub struct Tick<E: Evaluate> {
     /// the hand's wall time.
     last_shows: Option<u64>,
     epoch: u64,
+    /// Frames evaluated, ever.
+    nth: u64,
+    /// The frame of a stop the outlet holds ([`Where::held`]).
+    held: Option<u64>,
     /// Something changed since the frames ahead were evaluated.
     dirty: bool,
 }
@@ -224,6 +241,12 @@ pub struct Stamp {
     /// The frame last shown, its due sample, and whether a hand take
     /// played in it.
     shown: Option<(u64, u64)>,
+    /// Which that was ([`Stamped::nth`]).
+    shown_nth: u64,
+    /// The transport played on the last block that said, and the frame it
+    /// stopped on, while it stays stopped: as the lighting outlet has them.
+    was_playing: bool,
+    held: Option<u64>,
     hand: bool,
     /// The frame counted as missed, so it's counted once.
     missing: Option<u64>,
@@ -254,6 +277,7 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
             k: 0,
             due: 0,
             epoch: 0,
+            nth: 0,
             hand: false,
             silent: false,
             hz: hz.max(1),
@@ -287,6 +311,8 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         last_k: None,
         last_shows: None,
         epoch: 0,
+        nth: 0,
+        held: None,
         dirty: false,
     };
     let stamp = Stamp {
@@ -299,6 +325,9 @@ pub fn link<E: Evaluate>(rate: u32, hz: u32) -> (Control<E>, Tick<E>, Stamp) {
         sent: Box::new([[0; CHANNELS]; UNIVERSES]),
         follow: Follow::default(),
         shown: None,
+        shown_nth: 0,
+        was_playing: false,
+        held: None,
         hand: false,
         missing: None,
         shared,
@@ -409,6 +438,7 @@ impl<E: Evaluate> Tick<E> {
             });
             jumped |= !follows;
             self.at = Some(at);
+            self.follow_outlet(at.held);
             worked = true;
         }
         let (Some(at), Some(_)) = (self.at, self.lights.as_ref()) else {
@@ -471,6 +501,22 @@ impl<E: Evaluate> Tick<E> {
         worked
     }
 
+    /// The outlet holds the frame of a stop now, or lets go of it.
+    fn follow_outlet(&mut self, held: Option<u64>) {
+        if held == self.held {
+            return;
+        }
+        // Another stop's frame than the last heard of: it played between.
+        let was = std::mem::replace(&mut self.held, held);
+        let Some(lights) = self.lights.as_mut() else { return };
+        if was.is_some() {
+            lights.release();
+        }
+        if let Some(nth) = held {
+            lights.hold(usize::try_from(self.nth - nth).ok().filter(|_| nth > 0));
+        }
+    }
+
     /// Take the new versions and hand takes.
     fn take(&mut self) -> bool {
         let mut worked = false;
@@ -479,6 +525,9 @@ impl<E: Evaluate> Tick<E> {
         {
             if let Some(old) = self.lights.as_mut() {
                 new.carry_from(old);
+            }
+            if self.held.is_some() {
+                new.hold(None);
             }
             if let Some(old) = self.lights.replace(new) {
                 let _ = self.garbage.push(Garbage::Version(old));
@@ -520,6 +569,8 @@ impl<E: Evaluate> Tick<E> {
         out.k = k;
         out.due = due;
         out.epoch = self.epoch;
+        self.nth += 1;
+        out.nth = self.nth;
         out.hand = lights.hand_on();
         out.silent = lights.silent();
         out.hz = self.hz;
@@ -587,6 +638,7 @@ impl Stamp {
     /// Real-time safe.
     pub fn block(&mut self, block: &Block, timeline: &Events<TimelineEvent>, out: &mut Events<DmxEvent>, mut tick: Option<&mut dyn Step>) {
         self.rate = block.rate.hz().max(1);
+        self.follow_stop(timeline);
         let mut follow = self.follow;
         follow.block(timeline, block.frames, |run| {
             let at = Where {
@@ -594,6 +646,7 @@ impl Stamp {
                 position: run.position.0,
                 playing: run.playing,
                 frames: run.frames,
+                held: self.held,
             };
             let _ = self.wheres.push(at);
             if let Some(tick) = tick.as_mut() {
@@ -636,6 +689,19 @@ impl Stamp {
             }
         });
         self.follow = follow;
+    }
+
+    /// Whether the lighting outlet holds the frame of a stop this block: its
+    /// own rule (`dmx-outlet`'s `follow_transport`), the block's last word on
+    /// playing, and the frame shown before the block.
+    fn follow_stop(&mut self, timeline: &Events<TimelineEvent>) {
+        let Some(playing) = timeline.iter().last().map(|event| event.playing) else { return };
+        if playing {
+            self.held = None;
+        } else if self.was_playing {
+            self.held = Some(self.shown_nth);
+        }
+        self.was_playing = playing;
     }
 
     /// Take the frames the tick has sent: a newer evaluation drops what's
@@ -707,6 +773,7 @@ impl Stamp {
         }
         self.hand = frame.hand;
         self.shown = Some((frame.k, frame.due));
+        self.shown_nth = frame.nth;
         self.shared.shown.store(frame.k, Ordering::Relaxed);
         // Frames before it are past, and an older evaluation's are void.
         for slot in &mut self.ready {

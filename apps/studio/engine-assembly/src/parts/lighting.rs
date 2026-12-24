@@ -288,7 +288,7 @@ impl Engine {
         // an older import made is dropped, its differences reported.
         let refused = |why: PairError| match why {
             PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
-            PairError::Unreadable { why, .. } => E::Unreadable { why },
+            PairError::Unreadable { why, .. } | PairError::Safety { why, .. } => E::Unreadable { why },
         };
         let state = self.project.state();
         let mut actions: Vec<project::ProjectAction> = Vec::new();
@@ -465,7 +465,7 @@ impl Engine {
         use show_import::pairing::{self, PairError};
         let refused = |why: PairError| match why {
             PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
-            PairError::Unreadable { why, .. } => E::Unreadable { why },
+            PairError::Unreadable { why, .. } | PairError::Safety { why, .. } => E::Unreadable { why },
         };
         let state = self.project.state();
         let venue = pairing::link(&state).ok_or(E::NotPaired)?.to_string();
@@ -487,7 +487,7 @@ impl Engine {
         use show_import::pairing::{self, PairError};
         let refused = |why: PairError| match why {
             PairError::NoVenue { venue, known } => E::NoVenue { venue, known },
-            PairError::Unreadable { why, .. } => E::Unreadable { why },
+            PairError::Unreadable { why, .. } | PairError::Safety { why, .. } => E::Unreadable { why },
         };
         let state = self.project.state();
         let venue = pairing::link(&state).ok_or(E::NotPaired)?.to_string();
@@ -582,7 +582,7 @@ impl Engine {
         let answer = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         match read {
             lights::LightsRead::Safety => {
-                let held = |t: show_cook::tick::SafetyTotals| lights::Held { flashes: t.strobe_limited, levels: t.clamped, heads_stopped: t.stopped, heads_dark: t.darkened };
+                let held = |t: show_cook::tick::SafetyTotals| lights::Held { flashes: t.strobe_limited, levels: t.clamped, heads_stopped: t.stopped, heads_dark: t.darkened, heads_lit: t.lit };
                 let (now, ever) = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.safety();
                 let rules = &project.safety;
                 Some(answer(serde_json::to_value(lights::LightsSafety { panic: rules.panic, strobes_off: !rules.strobe.enabled, now: held(now), ever: held(ever) })))
@@ -743,19 +743,30 @@ fn intensity_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
     out
 }
 
-/// Every channel of the rig (universe, channel from 0) that isn't light, a
-/// dimmer or a colour's emitter: where a head points, its wheels, its shutter.
+/// The channels of the rig (universe, channel from 0) an on-stop may leave as
+/// they are: where a head points, and, on a fixture whose dimmer takes its
+/// light away, its shutter, wheels, zoom, focus and iris. Nothing else (a
+/// lamp's or a hazer's channel, one nobody named), and no channel that's light
+/// to any fixture on it.
 pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, u16)> {
-    let mut out = Vec::new();
+    use fixture::Attribute as A;
+    let (mut steady, mut light) = (Vec::new(), std::collections::BTreeSet::new());
     for patched in rig.patch.fixtures() {
         let Ok(mode) = rig.fixtures.check_fixture(&patched.fixture) else { continue };
-        let light = |offset: u16| mode.channels.channels.iter().any(|(o, attr)| *o == offset && matches!(attr, fixture::Attribute::Dimmer | fixture::Attribute::ColorAdd { .. }));
-        for address in &patched.addresses {
-            let start = address.start_channel.saturating_sub(1);
-            out.extend((0..mode.channels.footprint).filter(|offset| !light(*offset)).map(|offset| (address.universe, start.saturating_add(offset))));
+        let map = &mode.channels;
+        let dimmed = map.offset_of(&A::Dimmer).is_some();
+        for (offset, attr) in &map.channels {
+            let at = patched.addresses.iter().map(|a| (a.universe, a.start_channel.saturating_sub(1).saturating_add(*offset)));
+            match attr {
+                A::Dimmer | A::ColorAdd { .. } => light.extend(at),
+                A::Pan | A::PanFine | A::Tilt | A::TiltFine => steady.extend(at),
+                A::Strobe | A::ColorWheel { .. } | A::GoboWheel { .. } | A::Zoom | A::Focus | A::Iris if dimmed => steady.extend(at),
+                _ => {}
+            }
         }
     }
-    out
+    steady.retain(|at| !light.contains(at));
+    steady
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes

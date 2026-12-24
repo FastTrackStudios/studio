@@ -17,11 +17,12 @@
 //! [`OnStop::FadeToBlack`]'s seconds, counted in the blocks' frames (wall
 //! time: blocks run while stopped). Play again, and the show's frame at
 //! the playhead is back on that block. (Hold as the frame at the stop is
-//! the default taken on #1159 until the owner says otherwise.) Only light is
-//! dimmed: the channels that aren't ([`Steady`]: where a head points, its
-//! wheels, its shutter) stay as they were at the stop. Scaled with the rest,
-//! a head swung to the end of its travel and a shutter went through its
-//! strobe range on the way down, lit. An engine that never played has had no stop: its
+//! the default taken on #1159 until the owner says otherwise.) Every channel
+//! is dimmed but the [`Steady`] ones (none, unless the safety rules'
+//! `on_stop_keeps_heads` asks: where a head points, its wheels, its shutter),
+//! which stay as they were at the stop. Scaled with the rest, a head swings
+//! to the end of its travel and a shutter goes through its strobe range on
+//! the way down, lit. An engine that never played has had no stop: its
 //! lights (a cue taken by hand) are as they are.
 //!
 //! The **control side** ([`Forwarding`]) is one thread that offers the
@@ -101,8 +102,8 @@ impl Lights {
     }
 }
 
-/// The channels an on-stop leaves as they are, by universe: the rig's that
-/// aren't light. None: every channel is dimmed.
+/// The channels an on-stop leaves as they are, by universe. None: every
+/// channel is dimmed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Steady {
     /// Which universe each slot is; `0` is a free slot.
@@ -144,6 +145,10 @@ pub struct DmxOutlet {
     /// brings down.
     #[init(Box::default())]
     at_stop: Box<Lights>,
+    /// What wasn't to be dimmed then: that frame's channels, whatever is
+    /// patched since.
+    #[init(Steady::default())]
+    steady_at_stop: Steady,
     /// What's published while an on-stop dims the show (scratch, kept so
     /// a block never allocates).
     #[init(Box::default())]
@@ -153,7 +158,8 @@ pub struct DmxOutlet {
     #[value]
     #[init(OnStop::Hold)]
     pub on_stop: OnStop,
-    /// What an on-stop doesn't dim: the rig's, taken at a block's start.
+    /// What an on-stop doesn't dim, taken with the frame the wire has when
+    /// the transport stops.
     #[value]
     #[init(Steady::default())]
     pub steady: Steady,
@@ -220,8 +226,7 @@ impl Processor for DmxOutletProcessor {
             return;
         };
         if self.dimmed.is_none_or(|was| (gain - was).abs() > f32::EPSILON) {
-            let steady = *self.steady.read();
-            let (at_stop, shown) = (&*self.at_stop, &mut *self.shown);
+            let (at_stop, steady, shown) = (&*self.at_stop, &self.steady_at_stop, &mut *self.shown);
             shown.numbers = at_stop.numbers;
             for ((number, into), from) in at_stop.numbers.iter().zip(shown.levels.iter_mut()).zip(&at_stop.levels) {
                 let steady = steady.of(*number);
@@ -285,6 +290,7 @@ impl DmxOutletProcessor {
             (Some(false), None) if self.was_playing => {
                 self.stopped_for = Some(0);
                 *self.at_stop = *self.held;
+                self.steady_at_stop = *self.steady.read();
             }
             (Some(false) | None, Some(frames)) => self.stopped_for = Some(frames + u64::from(block.frames)),
             (Some(false) | None, None) => {}
@@ -461,11 +467,15 @@ impl Source {
         }
     }
 
-    /// The rig's channels (universe, channel from 0) that aren't light, from
-    /// the next block on: an on-stop leaves them where they are.
+    /// The channels (universe, channel from 0) an on-stop leaves where they
+    /// are, from the next stop on; none: it dims every one.
     pub fn set_steady(&self, channels: impl IntoIterator<Item = (u16, u16)>) {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        source.steady = Steady::new(channels);
+        let steady = Steady::new(channels);
+        if source.steady == steady {
+            return;
+        }
+        source.steady = steady;
         if let Some(outlet) = &source.current {
             outlet.set_steady(source.steady);
         }

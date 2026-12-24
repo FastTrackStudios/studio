@@ -641,7 +641,7 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
             enabled: a % 2 == 0,
         }
         .into(),
-        30 => match c % 5 {
+        30 => match c % 6 {
             0 => light_safety::SafetyAction::SetVenueCeiling { hz: f32::from(b) * 2.5 },
             1 => light_safety::SafetyAction::SetProtected {
                 protected: (0..a % 3)
@@ -678,6 +678,7 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
                     })
                     .collect(),
             },
+            4 => light_safety::SafetyAction::SetOnStopKeepsHeads { keep: b % 2 == 0 },
             _ if b % 2 == 0 => light_safety::SafetyAction::Panic,
             _ => light_safety::SafetyAction::ClearPanic,
         }

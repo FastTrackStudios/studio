@@ -87,6 +87,10 @@ pub struct Held {
     /// A moving head kept dark: on its way through a keep-out zone, or with
     /// nowhere it may point.
     pub heads_dark: u64,
+    /// A moving head its limits would have dark, lit: it has no dimmer, and
+    /// no shutter known to close.
+    #[serde(default)]
+    pub heads_lit: u64,
 }
 
 /// One fixture as the rig got it.

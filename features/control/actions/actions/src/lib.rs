@@ -1879,6 +1879,7 @@ actions! {
         SetProtected "set_protected" Changes,
         SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,

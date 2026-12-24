@@ -416,6 +416,7 @@ impl LightingSource {
             clamped: a.clamped + b.clamped,
             stopped: a.stopped + b.stopped,
             darkened: a.darkened + b.darkened,
+            lit: a.lit + b.lit,
         };
         players
             .iter()

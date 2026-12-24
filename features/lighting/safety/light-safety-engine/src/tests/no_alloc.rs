@@ -47,7 +47,7 @@ fn turning_heads_past_a_zone_allocates_nothing() {
     let hung = |chan: u32| {
         let orientation = Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 };
         let position = Vec3 { x: f64::from(chan), y: 0.0, z: 5.0 };
-        Head { placement: (chan != 8).then_some(Placement { position, orientation }), rounding_deg: 0.0 }
+        Head { placement: (chan != 8).then_some(Placement { position, orientation }), ..Head::default() }
     };
     let mut state = SafetyState::new(1..=8, []).with_movement(&rules, (1..=8).map(|chan| (chan, hung(chan))), |_| (1..=8).collect());
     let dimmers: Vec<(u32, f32)> = (1..=8).map(|chan| (chan, 1.0)).collect();
@@ -61,6 +61,11 @@ fn turning_heads_past_a_zone_allocates_nothing() {
     architect::rt::assert_no_alloc(|| {
         state.carry_from(&older, Some);
         for k in 0..2_000u32 {
+            match k % 200 {
+                150 => state.hold(Some(3)),
+                170 => state.release(),
+                _ => {}
+            }
             for chan in 1..=8 {
                 *map.get_mut(&(chan, Attribute::Dimmer)).unwrap() = 1.0;
                 *map.get_mut(&(chan, Attribute::Pan)).unwrap() = if k % 90 < 45 { 180.0 } else { 90.0 };

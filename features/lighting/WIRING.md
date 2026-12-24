@@ -61,7 +61,9 @@ and it plays there, every name looked up again.
   The safety rules' fixtures, where its moving heads may point and its
   strobe ceiling are the venue's too: its `safety.json` (`{"protected":
   [...], "movement": [...], "venue_ceiling_hz": 10}`, each optional), laid over the show's own rules (its strobe use, what happens
-  on stop, panic) where it plays.
+  on stop, panic) where it plays. A level or ceiling out of range is brought
+  into it, with a note; a movement limit that can't be played keeps its heads
+  dark and is the pairing's error, the venue played all the same.
 - **Session-owned:** the show. Its lanes, clips, presses, hits, the desk,
   the schemes and colours, the intensity and FX palettes, the position
   palettes that are directions or pan and tilt (no place in the room),

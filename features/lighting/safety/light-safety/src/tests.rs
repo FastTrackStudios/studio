@@ -174,6 +174,17 @@ fn set_on_stop_sets_it() {
     assert_eq!(r.apply(&SetOnStop { on_stop: OnStop::Black }).unwrap().on_stop, OnStop::Black);
 }
 
+/// Off unless it's asked for, and then written as before there was one.
+#[test]
+fn set_on_stop_keeps_heads_sets_it() {
+    assert!(!rules().on_stop_keeps_heads);
+    assert!(!serde_json::to_string(&rules()).unwrap().contains("keeps_heads"));
+    let r = rules().apply(&SetOnStopKeepsHeads { keep: true }).unwrap();
+    assert!(r.on_stop_keeps_heads);
+    assert_eq!(serde_json::from_str::<SafetyRules>(&serde_json::to_string(&r).unwrap()).unwrap(), r);
+    assert_eq!(r.apply(&SetOnStopKeepsHeads { keep: false }).unwrap(), rules());
+}
+
 #[test]
 fn a_fade_that_is_negative_or_not_finite_is_refused() {
     assert_eq!(
@@ -203,6 +214,7 @@ fn actions_rebuild_the_rules() {
         SetProtected { protected: vec![house(0.3, 0.6)] },
         SetMovement { movement: vec![movers()] },
         SetOnStop { on_stop: OnStop::Black },
+        SetOnStopKeepsHeads { keep: true },
         Panic,
     ]
     .iter()
@@ -233,6 +245,7 @@ fn action() -> impl Strategy<Value = SafetyAction> {
         hz.prop_map(|hz| SetVenueCeiling { hz }),
         Just(Panic),
         Just(ClearPanic),
+        any::<bool>().prop_map(|keep| SetOnStopKeepsHeads { keep }),
         (-0.5f32..1.5, -0.5f32..1.5).prop_map(|(min, max)| SetProtected { protected: vec![house(min, max)] }),
         (-300.0f32..300.0, prop::option::of(-10.0f32..400.0), -5.0f32..60.0).prop_map(|(to, speed, margin)| {
             let mut limit = MovementLimit { pan: Some(turn(-90.0, to)), max_deg_per_second: speed, ..movers() };

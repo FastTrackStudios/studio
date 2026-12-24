@@ -13,7 +13,9 @@
 //! 3. **Protected** fixtures: the dimmer held to `min_level..=max_level`.
 //! 4. **Movement**: a head with limits is sent an aim it may have
 //!    ([`movement`]), and is dark where its beam would light a keep-out zone
-//!    on its way: above a protected level, which would hold it lit.
+//!    on its way: above a protected level, which would hold it lit. While the
+//!    outlet holds the frame of a stop it stays where that frame has it
+//!    ([`SafetyState::hold`]).
 //! 5. **The strobe ceiling**: a flash is the dimmer rising from below a
 //!    quarter to half or more (`light_frames::flashing`'s hysteresis). When
 //!    a fixture's next rise would make more than `max_hz` flashes (the
@@ -35,7 +37,7 @@ pub mod movement;
 use fixture::{Attribute, ChanId};
 use light_arena::Map;
 use light_safety::{DMX_MAX_FLASH_HZ, SafetyRules};
-use movement::{Head, Mover};
+use movement::{Darkens, Head, Mover};
 use patch::Selection;
 
 /// An intensity at or above this is lit: a flash is a rise to it.
@@ -100,6 +102,8 @@ pub struct SafetyState {
     fixtures: Vec<Memory>,
     /// The moving heads, by channel.
     movers: Vec<Mover>,
+    /// The wire holds the frame of a stop: no head turns.
+    held: bool,
 }
 
 impl SafetyState {
@@ -118,7 +122,7 @@ impl SafetyState {
                 Err(i) => fixtures.insert(i, Memory::new(chan, Some(guard))),
             }
         }
-        SafetyState { now: 0.0, fixtures, movers: Vec::new() }
+        SafetyState { now: 0.0, fixtures, movers: Vec::new(), held: false }
     }
 
     /// The rig's moving `heads`, held to `rules`' movement limits, each
@@ -185,15 +189,38 @@ impl SafetyState {
         SafetyState::new((0..count).map(|i| ChanId::try_from(i).unwrap_or(ChanId::MAX)), [])
     }
 
+    /// The wire holds the frame clamped `ago` frames before the last (0: the
+    /// last; `None`: nobody knows which) until [`release`](Self::release):
+    /// every head is where that frame has it, and one with limits is sent
+    /// nowhere else, so it goes on from there. Held already: nothing changes.
+    /// Allocates nothing.
+    pub fn hold(&mut self, ago: Option<usize>) {
+        if std::mem::replace(&mut self.held, true) {
+            return;
+        }
+        if let Some(ago) = ago {
+            for mover in &mut self.movers {
+                mover.back_to(ago);
+            }
+        }
+    }
+
+    /// The wire follows the frames again.
+    pub fn release(&mut self) {
+        self.held = false;
+    }
+
     /// Remember what `older` (which this replaces) does: its clock, each
-    /// fixture's flashes and level, and where each head was sent. `was` is what a channel here was
-    /// there. The guards and limits stay this one's. Allocates nothing.
+    /// fixture's flashes and level, and where each head was sent. `was` is
+    /// what a channel here was there. The guards and limits stay this one's,
+    /// and so does what they keep dark. Allocates nothing.
     pub fn carry_from(&mut self, older: &SafetyState, was: impl Fn(ChanId) -> Option<ChanId>) {
         self.now = older.now;
+        self.held = older.held;
         for memory in &mut self.fixtures {
             let Some(old) = was(memory.chan).and_then(|chan| older.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()) else { continue };
-            let Memory { chan: _, guard: _, lit, level, dark, flashes, next } = &older.fixtures[old];
-            (memory.lit, memory.level, memory.dark, memory.flashes, memory.next) = (*lit, *level, *dark, *flashes, *next);
+            let Memory { chan: _, guard: _, lit, level, dark: _, flashes, next } = &older.fixtures[old];
+            (memory.lit, memory.level, memory.flashes, memory.next) = (*lit, *level, *flashes, *next);
         }
         for mover in &mut self.movers {
             let Some(old) = was(mover.chan).and_then(|chan| older.movers.binary_search_by_key(&chan, |m| m.chan).ok()) else { continue };
@@ -224,6 +251,9 @@ pub struct SafetyReading {
     /// Heads kept dark: on their way through a keep-out zone, or with no aim
     /// they may have.
     pub darkened: u32,
+    /// Heads that should be dark and can't be: no dimmer, and no shutter
+    /// known to close.
+    pub lit: u32,
     pub panic: bool,
 }
 
@@ -299,11 +329,11 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
 
 /// Every head with limits sent where it may point.
 fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut SafetyState, seconds: f32, reading: &mut SafetyReading) {
-    let SafetyState { movers, fixtures, .. } = state;
+    let SafetyState { movers, fixtures, held, .. } = state;
     for mover in movers {
         let (pan, tilt) = ((mover.chan, Attribute::Pan), (mover.chan, Attribute::Tilt));
         let asked = (values.get(&pan).copied().unwrap_or(0.0), values.get(&tilt).copied().unwrap_or(0.0));
-        let turned = mover.turn(asked, seconds);
+        let turned = mover.turn(asked, seconds, *held);
         if !mover.limited {
             continue;
         }
@@ -314,6 +344,7 @@ fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut Safety
         }
         reading.stopped += u32::from(turned.stopped);
         reading.darkened += u32::from(turned.dark);
+        reading.lit += u32::from(turned.lit);
         if let Ok(i) = fixtures.binary_search_by_key(&mover.chan, |m| m.chan) {
             fixtures[i].dark = turned.dark;
         }
@@ -321,6 +352,9 @@ fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut Safety
         let dimmer = (mover.chan, Attribute::Dimmer);
         if turned.dark && !values.contains_key(&dimmer) {
             values.insert(dimmer, 0.0);
+        }
+        if turned.dark && mover.darkens() == Darkens::ByShutter {
+            values.insert((mover.chan, Attribute::Strobe), 0.0);
         }
     }
 }
