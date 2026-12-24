@@ -859,7 +859,11 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
     let track = first.tracks.all()[0].id;
     let slots = |owner: Owner| -> Vec<String> {
         let chain = first.effects.chain(owner).unwrap_or_else(|| panic!("{owner:?}'s chain"));
-        chain.lanes[0].blocks.iter().map(|block| block.kind.processor().to_string()).collect()
+        chain.lanes[0]
+            .blocks
+            .iter()
+            .map(|block| block.kind.processor().to_string())
+            .collect()
     };
     assert_eq!(slots(Owner::Master).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Master));
     assert!(slots(Owner::Master)[1].starts_with("js:"), "{:?}", slots(Owner::Master));

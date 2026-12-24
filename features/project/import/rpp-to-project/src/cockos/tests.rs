@@ -175,10 +175,16 @@ fn a_state_reaper_refuses_is_its_defaults() {
     let same = |refused: Values, new: Values| {
         assert_eq!(refused.len(), new.len());
         // REAPER's own are 32-bit.
-        self::near(&refused.into_iter().collect(), &new.iter().map(|(key, value)| (key.as_str(), *value)).collect::<Vec<_>>());
+        self::near(
+            &refused.into_iter().collect(),
+            &new.iter().map(|(key, value)| (key.as_str(), *value)).collect::<Vec<_>>(),
+        );
     };
     for refused in [&[][..], &[1; 80]] {
-        same(compressor(refused, &mut near).unwrap(), compressor(&bytes(NEW_COMP), &mut near).unwrap());
+        same(
+            compressor(refused, &mut near).unwrap(),
+            compressor(&bytes(NEW_COMP), &mut near).unwrap(),
+        );
         same(
             reverberation(refused, &mut near).unwrap(),
             reverberation(&bytes(NEW_VERB), &mut near).unwrap(),
