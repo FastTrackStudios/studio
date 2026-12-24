@@ -176,17 +176,15 @@ impl ChartLayoutEngine {
                     self.config.spatium * 2.0
                 };
                 let system_lyrics = !section_folded && lyric_lane::system_has_lyrics(chart_section, measure_indices);
+                let system_measures: Vec<_> = measure_indices.iter().filter_map(|idx| chart_section.measures().get(*idx).cloned()).collect();
                 let system_bottom_reserve = if section_folded {
                     self.config.spatium * 1.0
-                } else if system_lyrics {
-                    // Room for the lyric line under any cues; a phone's
-                    // column keeps the cues' only when there are some.
-                    let cues = measure_indices.iter().any(|&idx| chart_section.measures().get(idx).is_some_and(|bar| draws_below_staff(std::slice::from_ref(bar))));
-                    self.config.spatium * if self.config.section_labels_over_staff && !cues { 5.5 } else { 8.0 }
+                } else if self.config.section_labels_over_staff {
+                    self.column_bottom_reserve(&system_measures, system_lyrics)
                 } else {
-                    self.config.spatium * 4.5
+                    // Room for the lyric line under any cues.
+                    self.config.spatium * if system_lyrics { 8.0 } else { 4.5 }
                 };
-                let system_measures: Vec<_> = measure_indices.iter().filter_map(|idx| chart_section.measures().get(*idx).cloned()).collect();
                 let labelled = sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header();
                 // A folded row's rule carries its name already.
                 let headed = labelled && self.config.section_labels_over_staff && !section_folded;
@@ -414,6 +412,11 @@ impl ChartLayoutEngine {
                     system_measures: &system_measures,
                     system_lyrics,
                 });
+                let system_height = if self.config.section_labels_over_staff && !section_folded {
+                    self.column_line_height(system_height, total_height, line.skyline.bottom())
+                } else {
+                    system_height
+                };
                 total_height += system_height + spacing;
                 global_system_index += 1;
             }

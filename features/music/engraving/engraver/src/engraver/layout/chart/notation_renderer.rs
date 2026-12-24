@@ -747,6 +747,11 @@ impl MeasureSkyline {
         }
     }
 
+    /// The lowest thing on it that something below must clear.
+    pub fn bottom(&self) -> f64 {
+        self.below.iter().map(|shape| shape.bbox().y1).fold(f64::NEG_INFINITY, f64::max)
+    }
+
     fn min_distance_to_shape_above(&self, shape: &Shape, horizontal_clearance: f64) -> f64 {
         self.above
             .iter()
@@ -819,6 +824,16 @@ pub fn scene_ink_bounds(node: &SceneNode, transform: Affine) -> Option<Rect> {
     bounds
 }
 
+/// The ink of a text that is one glyph of the music font, at size 1 (its em).
+fn music_text_ink(text: &str, family: &str) -> Option<Rect> {
+    let mut glyphs = text.chars();
+    let (glyph, None) = (glyphs.next()?, glyphs.next()) else { return None };
+    if family != "Leland" {
+        return None;
+    }
+    crate::engraver::fonts::ChartFontBundle::shared().ok()?.glyph_ink(glyph).map(|ink| ink.scale_from_origin(1.0 / 4.0))
+}
+
 pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
     use crate::engraver::scene::paint::PaintCommand;
     match cmd {
@@ -846,7 +861,9 @@ pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
                 crate::engraver::scene::paint::TextAnchor::Middle => (position.x - w * 0.5, position.x + w * 0.5),
                 crate::engraver::scene::paint::TextAnchor::End => (position.x - w, position.x),
             };
-            Some(Rect::new(x0, position.y - h * 0.65, x1, position.y + h * 0.1))
+            // A dynamic's `p` and `f` hang further under the baseline than a word.
+            let under = music_text_ink(text, font_family).map_or(0.1, |ink| ink.y1.max(0.1));
+            Some(Rect::new(x0, position.y - h * 0.65, x1, position.y + h * under))
         }
         PaintCommand::Glyph { codepoint, position, size, .. } => {
             let ink = crate::engraver::fonts::ChartFontBundle::shared().ok().and_then(|fonts| fonts.glyph_ink(*codepoint));

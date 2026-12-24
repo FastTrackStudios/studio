@@ -112,6 +112,9 @@ impl ChartLayoutEngine {
             system_lyrics,
         } = *line;
         let chart_section = &chart.sections[section_idx];
+        if self.config.section_labels_over_staff {
+            return self.gap_in_column(line);
+        }
         // What comes next decides how much room this line leaves
         // behind it. A folded row is a rule and a word: it takes the
         // air under the line above rather than asking for its own.
@@ -140,8 +143,7 @@ impl ChartLayoutEngine {
                 .or_else(|| chart.sections.get(section_idx + 1).map(|next| draws_above_staff(next.measures())))
                 .unwrap_or(false)
         };
-        // A phone's line with words has their room, and its cues', in its own height.
-        let hangs_below = if system_lyrics { !self.config.section_labels_over_staff } else { draws_below_staff(system_measures) };
+        let hangs_below = system_lyrics || draws_below_staff(system_measures);
         if section_folded || next_is_folded {
             bare_system_gap(&self.config)
         } else if self.config.tight_system_spacing && !hangs_below && !next_system_draws_above() {
@@ -149,6 +151,37 @@ impl ChartLayoutEngine {
         } else {
             self.config.system_spacing
         }
+    }
+
+    /// The gap under a line of a phone's column. The line's own height reaches
+    /// as far down as it draws ([`Self::column_line_height`]), and a section's
+    /// heading stands over what its first bar writes above its chords: only
+    /// what a line of the same section writes there still asks for room.
+    fn gap_in_column(&self, line: &SystemOnPage<'_>) -> f64 {
+        let bars = line.chart.sections[line.section_idx].measures();
+        let marked = line.systems.get(line.sys_idx + 1).is_some_and(|next| {
+            next.iter().filter_map(|&bar| bars.get(bar)).any(|bar| draws_above_staff(std::slice::from_ref(bar)))
+        });
+        bare_system_gap(&self.config) + if marked && !line.section_folded { self.config.spatium * 2.2 } else { 0.0 }
+    }
+
+    /// The room a line of a phone's column keeps under its staff: what hangs
+    /// there is reckoned, for the page to break by before it is drawn.
+    pub(super) fn column_bottom_reserve(&self, measures: &[Measure], lyrics: bool) -> f64 {
+        let spaces = match (lyrics, draws_below_staff(measures), only_slashes(measures)) {
+            (true, true, _) => 8.0,
+            // Under stems the words hang lower.
+            (true, false, false) | (false, true, _) => 7.0,
+            (true, false, true) => 5.5,
+            (false, false, _) => 4.5,
+        };
+        self.config.spatium * spaces
+    }
+
+    /// How tall a line of a phone's column came out, from its `top`: at least
+    /// the `reserved` height, and clear of the lowest ink on it.
+    pub(super) fn column_line_height(&self, reserved: f64, top: f64, ink_bottom: f64) -> f64 {
+        if ink_bottom.is_finite() { reserved.max(ink_bottom - top + self.config.spatium * 1.5) } else { reserved }
     }
 
     /// A system's height as drawn: at least its reserved height, and as far

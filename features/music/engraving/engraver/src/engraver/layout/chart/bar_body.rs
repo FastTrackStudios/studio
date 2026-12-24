@@ -71,7 +71,7 @@ pub(super) struct BarRun<'r> {
 pub(super) struct Line {
     page: Option<u32>,
     system: usize,
-    skyline: notation_renderer::MeasureSkyline,
+    pub(super) skyline: notation_renderer::MeasureSkyline,
     /// The bars on it, where they stand.
     bars: Vec<LaidBar>,
     /// Its chord symbols, which share one height.

@@ -1660,6 +1660,7 @@ fn chart_header(
         tempo: None,
         time_signature: (4, 4),
         count_in: None,
+        compact: false,
     });
     height
 }

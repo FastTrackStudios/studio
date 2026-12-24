@@ -258,6 +258,22 @@ impl ChartLayoutConfig {
         self
     }
 
+    /// The master rhythm chart in a phone's column: the same four bars a line
+    /// from edge to edge, each section named over its first line instead of in
+    /// a margin, lines close where nothing is between them, in pages
+    /// `page_height` tall when it is read page by page.
+    #[must_use]
+    pub fn phone_column(page_height: Option<f64>) -> Self {
+        Self {
+            margins: PageMargins { top: 6.0, right: 8.0, bottom: 24.0, left: 8.0 },
+            tight_system_spacing: true,
+            section_labels_over_staff: true,
+            column_page_height: page_height,
+            ..Self::master_rhythm()
+        }
+        .with_page_offsets(true)
+    }
+
     /// Set whether to use page offsets for multi-page viewing.
     #[must_use]
     pub fn with_page_offsets(mut self, use_offsets: bool) -> Self {

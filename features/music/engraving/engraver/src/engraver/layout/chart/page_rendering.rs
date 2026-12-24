@@ -326,10 +326,20 @@ pub struct TitleHeaderParams<'a> {
     /// The opening meter: it says which note the tempo is printed in.
     pub time_signature: (u8, u8),
     pub count_in: Option<&'a CountInHeaderConfig>,
+    /// The header of a screen's column, where every row taken is a line of
+    /// music off the screen: the title smaller, the part's name and version
+    /// on one line, and the music close under it.
+    pub compact: bool,
 }
 
-/// A chart's title, where it fits its line.
+/// A chart's title, where it fits its line; and in a compact header.
 const TITLE_SIZE: f64 = 34.0;
+const COMPACT_TITLE_SIZE: f64 = 24.0;
+
+/// [`HEADER_BOTTOM_PADDING`] and [`COUNT_IN_CLEARANCE`] of a compact header:
+/// the first section's capsule reaches about 8 pt over the header's end.
+const COMPACT_BOTTOM_PADDING: f64 = 16.0;
+const COMPACT_COUNT_IN_CLEARANCE: f64 = 12.0;
 
 /// Add title header section with optional count-in snippet.
 ///
@@ -349,6 +359,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         tempo,
         time_signature,
         count_in,
+        compact,
     } = params;
     // Skip the header when there is nothing authored to put in it — NOT
     // merely when there is no title. A chart that names only its tempo
@@ -377,14 +388,15 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let frame_top_y = page_y + margins.top;
 
     // Header padding for better visual breathing room
-    let header_top_padding = 8.0; // Extra space before title
+    let header_top_padding = if compact { 0.0 } else { 8.0 }; // Extra space before title
+    let title_size = if compact { COMPACT_TITLE_SIZE } else { TITLE_SIZE };
 
     // Title (large, bold, centered) - at the very top of the header. One too
     // long for the line at that size is set smaller, to reach edge to edge.
     let quoted_title = metadata.title.as_ref().map(|t| format!("\u{201c}{t}\u{201d}"));
     // The bold is about a twelfth wider than the upright it is measured by.
-    let title_width = quoted_title.as_deref().map_or(0.0, |title| super::lyric_lane::upright().horizontal_advance(title, TITLE_SIZE) * 1.08);
-    let title_font_size = TITLE_SIZE * ((right_x - left_x) / title_width.max(1.0)).min(1.0);
+    let title_width = quoted_title.as_deref().map_or(0.0, |title| super::lyric_lane::upright().horizontal_advance(title, title_size) * 1.08);
+    let title_font_size = title_size * ((right_x - left_x) / title_width.max(1.0)).min(1.0);
     let title_y = frame_top_y + header_top_padding + title_font_size;
 
     // Determine part name - default to "Master Rhythm" if not specified
@@ -392,7 +404,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let is_master_rhythm = part_name.eq_ignore_ascii_case("master rhythm");
 
     // For Master Rhythm, split into two lines and render in bold caps
-    let part_name_lines: Vec<String> = if is_master_rhythm {
+    let part_name_lines: Vec<String> = if is_master_rhythm && !compact {
         vec!["MASTER".to_string(), "RHYTHM".to_string()]
     } else {
         vec![part_name.to_uppercase()]
@@ -414,10 +426,20 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
     let title_width_est = approx_text_width(quoted_title.as_deref().unwrap_or_default(), title_font_size);
     let title_half = title_width_est / 2.0;
-    let left_text_width_est = part_name_lines
-        .iter()
-        .map(|l| approx_text_width(l, small_font_size))
-        .fold(0.0_f64, f64::max);
+    let version = metadata.version.unwrap_or(1);
+    let version_text = format!("V{version}");
+    // Beside the part's name in a compact header, else under it.
+    let version_x = if compact {
+        let name = part_name_lines.first().map_or(0.0, |name| super::lyric_lane::upright().horizontal_advance(name, small_font_size));
+        left_x + name + small_font_size * 0.5
+    } else {
+        left_x
+    };
+    let left_text_width_est = if compact {
+        version_x - left_x + approx_text_width(&version_text, small_font_size)
+    } else {
+        part_name_lines.iter().map(|l| approx_text_width(l, small_font_size)).fold(0.0_f64, f64::max)
+    };
     let right_text_width_est = composer_text.map(|c| approx_text_width(c, small_font_size)).unwrap_or(0.0);
 
     let gap = 10.0_f64; // minimum gap between side text and title
@@ -447,8 +469,14 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let has_subtitle_meta = metadata.subtitle.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false);
     let part_start_y = if title_needs_own_row {
         let mut y = title_y + small_font_size + 4.0;
-        if has_subtitle_meta {
-            y += 0.22 * title_font_size + subtitle_font_size_ref + 1.0;
+        let subtitle_row = 0.22 * title_font_size + subtitle_font_size_ref + 1.0;
+        // A compact header's subtitle shares its row with them where it fits.
+        let subtitle_half = metadata.subtitle.as_deref().map_or(0.0, |s| approx_text_width(s.trim(), subtitle_font_size_ref) / 2.0);
+        let beside_subtitle = compact && left_x + left_text_width_est + gap < center_x - subtitle_half && center_x + subtitle_half + gap < right_x - right_text_width_est;
+        if has_subtitle_meta && beside_subtitle {
+            y = title_y + subtitle_row;
+        } else if has_subtitle_meta {
+            y += subtitle_row;
         }
         y
     } else {
@@ -471,13 +499,12 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     }
 
     // Version - below part name, dark gray, not bold
-    let version = metadata.version.unwrap_or(1);
-    let version_y = part_start_y + (part_name_lines.len() as f64 * (small_font_size + 2.0));
+    let version_y = if compact { part_start_y } else { part_start_y + (part_name_lines.len() as f64 * (small_font_size + 2.0)) };
     commands.push(PaintCommand::Text {
-        text: format!("V{}", version),
+        text: version_text.clone(),
         font_family: "sans-serif".to_string(),
         font_size: small_font_size,
-        position: kurbo::Point::new(left_x, version_y),
+        position: kurbo::Point::new(version_x, version_y),
         color: Color::from_rgb8(100, 100, 100),
         anchor: TextAnchor::Start,
         weight: FontWeight::Normal,
@@ -490,6 +517,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let tempo_padding = if has_pushed_chord { 20.0 } else { 6.0 };
     let tempo_y = version_y + small_font_size + tempo_padding;
     let tempo_font_size = 12.0;
+    // The tempo's row under its baseline: a compact header leaves its note no slack.
+    let under_tempo = if compact { 4.0 } else { tempo_font_size };
 
     // Track tempo text width for count-in positioning. When there's no
     // tempo, the count-in still needs somewhere to land that isn't on top
@@ -499,7 +528,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         .iter()
         .map(|l| approx_text_width(l, small_font_size))
         .fold(0.0_f64, f64::max);
-    let part_name_block_width = part_name_width.max(approx_text_width(&format!("V{version}"), small_font_size));
+    let part_name_block_width = part_name_width.max(approx_text_width(&version_text, small_font_size));
     let mut tempo_end_x = left_x + part_name_block_width + 16.0;
 
     if let Some(tempo_val) = tempo {
@@ -533,7 +562,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
         // Position snippet to the right of tempo indicator, and of the part
         // name when that reaches further (the snippet may reach up beside it).
-        let snippet_x = (tempo_end_x + 8.0).max(left_x + part_name_block_width + 12.0);
+        let snippet_x = if compact && tempo.is_some() { tempo_end_x + 12.0 } else { (tempo_end_x + 8.0).max(left_x + part_name_block_width + 12.0) };
 
         // Vertically center the snippet's staff with the tempo text
         // Tempo text visual center is ~40% above its baseline
@@ -549,8 +578,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         // end). The snippet moves up for it, as far as the title above
         // allows; the music is pushed down only for what is left.
         let size = count_in_renderer::render_count_in_snippet(&snippet_config, kurbo::Point::new(snippet_x, natural_y));
-        let block_bottom = if tempo.is_some() { tempo_y + tempo_font_size } else { version_y + small_font_size };
-        let must_end_by = block_bottom + HEADER_BOTTOM_PADDING - COUNT_IN_CLEARANCE;
+        let block_bottom = if tempo.is_some() { tempo_y + under_tempo } else { version_y + small_font_size };
+        let must_end_by = block_bottom + if compact { COMPACT_BOTTOM_PADDING - COMPACT_COUNT_IN_CLEARANCE } else { HEADER_BOTTOM_PADDING - COUNT_IN_CLEARANCE };
         let overflow = natural_y + size.ink_bottom - must_end_by;
         let mut snippet_y = natural_y;
         if overflow > 0.0 {
@@ -558,6 +587,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
             let ceiling = match (under_title, has_subtitle_meta) {
                 (true, true) => title_y + 0.22 * title_font_size + subtitle_font_size_ref + 3.0,
                 (true, false) => title_y + 0.22 * title_font_size + 2.0,
+                // A compact header's snippet is under the part's name, not beside it.
+                (false, _) if compact => version_y + small_font_size * 0.3,
                 (false, _) => frame_top_y,
             };
             let up = overflow.min((natural_y - ceiling).max(0.0));
@@ -626,7 +657,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     // count-in snippet is an overlay anchored to the tempo row; its internal
     // label/staff/beat-number height must not push the first system down.
     let left_column_bottom = if tempo.is_some() {
-        tempo_y + tempo_font_size
+        tempo_y + under_tempo
     } else {
         version_y + small_font_size
     };
@@ -641,7 +672,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
 
     // Return total header height (from margin top to current_y, plus bottom padding)
     // This padding creates space between header content and the first system
-    let header_bottom_padding = HEADER_BOTTOM_PADDING;
+    let header_bottom_padding = if compact { COMPACT_BOTTOM_PADDING } else { HEADER_BOTTOM_PADDING };
     let header_height = current_y - (page_y + margins.top) + header_bottom_padding + count_in_extra;
     (header_height.max(0.0), count_in_beat_geos)
 }
@@ -769,6 +800,7 @@ mod tests {
             tempo: Some(&tempo),
             time_signature: (6, 8),
             count_in: Some(&count_in),
+            compact: false,
         });
 
         fn has_dotted_tempo(node: &SceneNode) -> bool {
@@ -799,6 +831,7 @@ mod tests {
             tempo: None,
             time_signature: (4, 4),
             count_in: None,
+            compact: false,
         });
         let commands = root.children.iter().flat_map(|node| &node.commands);
         let size = commands.filter_map(|command| if let PaintCommand::Text { text, font_size, .. } = command { text.contains(title).then_some(*font_size) } else { None }).next().unwrap();
@@ -851,6 +884,7 @@ mod tests {
                 tempo: Some(&tempo),
                 time_signature: (4, 4),
                 count_in,
+                compact: false,
             });
             assert_eq!(!geos.is_empty(), count_in.is_some(), "the snippet renders its beat geometries");
             *height = header;
