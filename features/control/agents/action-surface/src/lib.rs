@@ -25,7 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use actions::{ActionError, BatchError, CATALOG, Entry, Refusal, Request};
+pub mod api;
+
+use actions::{ActionError, Alias, BatchError, CATALOG, Entry, Refusal, Request};
 use architect_surface::{Class, Effect, Fault, Next, Op, Retry, Subscription, Surface, Value};
 use serde_json::json;
 use session::Author;
@@ -107,6 +109,10 @@ pub struct ActionSurface<R> {
     runner: std::sync::Arc<R>,
     by: Author,
     ops: Vec<Op>,
+    /// The renamed actions, and each as an op under its old name: called by
+    /// it, never listed.
+    aliases: &'static [Alias],
+    renamed: Vec<Op>,
     /// The open group: its label, and the revision the document was at.
     group: Mutex<Option<(String, Value)>>,
 }
@@ -114,11 +120,23 @@ pub struct ActionSurface<R> {
 impl<R: Runner + 'static> ActionSurface<R> {
     /// Every action of the table, run by `runner` as `by`.
     pub fn new(runner: R, by: Author) -> ActionSurface<R> {
+        ActionSurface::with_aliases(runner, by, actions::ALIASES)
+    }
+
+    /// [`new`](Self::new), answering to the old names in `aliases`.
+    pub fn with_aliases(runner: R, by: Author, aliases: &'static [Alias]) -> ActionSurface<R> {
         let window = runner.has_window();
         let ops = ops(window);
+        let old_name = |alias: &Alias| {
+            let now = ops.iter().find(|op| op.name == alias.new)?;
+            Some(Op { name: alias.old.to_owned(), ..now.clone() })
+        };
+        let renamed = aliases.iter().filter_map(old_name).collect();
         ActionSurface {
             runner: std::sync::Arc::new(runner),
             by,
+            aliases,
+            renamed,
             ops,
             group: Mutex::new(None),
         }
@@ -261,6 +279,20 @@ fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value
     args.keys().find(|key| !known.contains_key(*key)).cloned()
 }
 
+/// An answer to a call by an old name: the action's, saying what to call it
+/// now (`{"deprecated": {"use": "mixer.set_volume", "removed_in": 2}}`
+/// beside its fields, or beside `result` when it isn't an object).
+fn noticed(answer: Value, alias: Option<&Alias>) -> Value {
+    let Some(alias) = alias else { return answer };
+    let mut noticed = match answer {
+        Value::Object(fields) => Value::Object(fields),
+        Value::Null => json!({}),
+        other => json!({ "result": other }),
+    };
+    noticed["deprecated"] = json!({ "use": alias.new, "removed_in": alias.removed_in });
+    noticed
+}
+
 /// A refusal as a fault: its class, whether trying again can work and what
 /// to read from the one table of refusals ([`Refusal::reason`]), its words,
 /// and the refusal itself (`{"contract": …, "error": …}`) as detail.
@@ -330,7 +362,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let actions_only: Vec<&Op> = self.ops.iter().filter(|op| op.short() == name && !op.name.starts_with("command.")).collect();
         match actions_only.as_slice() {
             [op] if !name.contains('.') => Ok(op),
-            _ => architect_surface::resolve(&self.ops, name),
+            _ => architect_surface::resolve(&self.ops, name).or_else(|unknown| self.renamed.iter().find(|op| op.name == name).ok_or(unknown)),
         }
     }
 
@@ -345,7 +377,8 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         if let Some(unknown) = unknown_field(&found.input, &call) {
             return Err(Fault::bad_arguments(&name, format!("there's no argument `{unknown}`")));
         }
-        call.insert("action".into(), json!(name));
+        let alias = actions::alias_in(self.aliases, &name);
+        call.insert("action".into(), json!(alias.map_or(name.as_str(), |alias| alias.new)));
         let value: action_call::Value = serde_json::from_value(Value::Object(call)).map_err(|why| Fault::bad_arguments(&name, why))?;
         // The action alone, its author beside it: an action may have a field
         // called `by` of its own (`item.slip_item`), which a request read
@@ -353,7 +386,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let action = actions::Action::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
-            Ok(answer) => Ok(answer.unwrap_or(Value::Null)),
+            Ok(answer) => Ok(noticed(answer.unwrap_or(Value::Null), alias)),
             Err(refusal) => Err(fault_of(&refusal)),
         }
     }

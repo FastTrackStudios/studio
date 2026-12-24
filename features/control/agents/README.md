@@ -87,6 +87,10 @@ The classes are one table over every contract's errors: `features/control/action
 
 `run {name: "preview.preview_actions", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
 
+## The names are an API
+
+[`docs/api/ACTIONS.md`](../../../docs/api/ACTIONS.md) lists every action, and `reference/api/actions.json` each one's arguments, as published. A change that would break a caller (a name or a field gone, a range narrower) fails `cargo test -p action-surface --lib api`, which says what to do: add the old name to `ALIASES`, or keep it in `DEPRECATED` until the next major version. What only adds passes, and asks for a minor version. The rule is in `features/control/actions/actions/src/api.rs`.
+
 ## Tests
 
 - `apps/studio/tests/integration/agents/mcp.rs` (in the `integration` program): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.

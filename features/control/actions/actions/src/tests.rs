@@ -363,3 +363,24 @@ fn a_refusal_holding_another_contracts_reads_back_as_itself() {
         assert_eq!(serde_json::from_value::<Refusal>(written.clone()).unwrap(), refusal, "{written}");
     }
 }
+
+/// The version's own lists name actions there are, each once, and never
+/// one that's going away with nothing said about when.
+#[test]
+fn what_the_api_says_of_actions_is_said_of_actions_there_are() {
+    let known = |name: &str| CATALOG.iter().any(|entry| entry.name.to_string() == name);
+    for (name, since) in ARRIVED {
+        assert!(known(name), "{name} arrived in {since}, and isn't an action");
+        assert!(*since <= API_VERSION, "{name} arrives in {since}, after {API_VERSION}");
+    }
+    for going in DEPRECATED {
+        assert!(known(going.name), "{} isn't an action", going.name);
+        assert!(going.replaced_by.is_none_or(known), "{} is replaced by {:?}, which isn't an action", going.name, going.replaced_by);
+        assert!(going.removed_in > API_VERSION.major, "{} was to be gone in {}", going.name, going.removed_in);
+    }
+    for alias in ALIASES {
+        assert!(!known(alias.old), "{} is an action again: its alias is never asked", alias.old);
+        assert!(known(alias.new), "{} is an alias of {}, which isn't an action", alias.old, alias.new);
+        assert!(alias.removed_in > API_VERSION.major, "the old name {} was to be gone in {}", alias.old, alias.removed_in);
+    }
+}

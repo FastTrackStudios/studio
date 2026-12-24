@@ -560,7 +560,7 @@ pub struct RunGuard {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum HistoryAction {
     /// From now, every step joins one named step until it ends, undone and
-    /// redone as one (old `AGENT_STEP_BEGIN`). Beginning the one open again
+    /// redone as one. Beginning the one open again
     /// changes nothing; another is refused while one is open. `timeout_s`
     /// (3700 when left out) is put between 1 s and a day.
     BeginHistoryStep {
@@ -568,7 +568,7 @@ pub enum HistoryAction {
         #[serde(default)]
         timeout_s: Option<f64>,
     },
-    /// End the named step open now (old `AGENT_STEP_END`).
+    /// End the named step open now.
     EndHistoryStep { name: String },
     /// Name the point the document is at now, to go back to by name.
     MarkHistory { name: String },
