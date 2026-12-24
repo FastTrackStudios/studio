@@ -2,10 +2,12 @@
 
 use setlist::{Date, EntryId, Event, ItemKind, Kind, Piece, Recurrence, Setlist, SetlistAction, SetlistId, SetlistStore as _};
 use setlist_fake::MemoryStore;
-use song::{LibraryAction, Song, SongId};
+use song::{Arrangement, LibraryAction, RelativePath, Song, SongId};
 use song_key::Key;
 
 use crate::editing::{self, NewSet, Playing, Shelf};
+use crate::navigation::{App, Place, Tab, TabSet, Where};
+use crate::{Does, Press, press, running_order};
 
 const THURSDAY: Date = Date {
     year: 2026,
@@ -25,6 +27,11 @@ fn store() -> MemoryStore {
             artist: Some(artist.into()),
             key: Some(key),
             tempo: Some(92.0),
+            session: Some(RelativePath::new(title).expect("a folder")),
+            arrangements: vec![Arrangement {
+                name: "Acoustic".into(),
+                session: RelativePath::new("Acoustic").expect("a folder"),
+            }],
             ..Song::titled(title)
         };
         store.change_library(LibraryAction::PutSong { song, folder: None }).expect("a song");
@@ -110,6 +117,20 @@ fn next_and_previous_pass_what_isnt_a_song_and_stop_at_the_ends() {
 }
 
 #[test]
+fn a_song_with_no_project_yet_is_stepped_over() {
+    let store = store();
+    let bare = Song {
+        session: None,
+        ..song(&store, "slow-tide")
+    };
+    store
+        .change_library(LibraryAction::PutSong { song: bare, folder: None })
+        .expect("kept");
+    assert_eq!(editing::step(&shelf(&store), &at(1), 1), None);
+    assert_eq!(editing::open_entry(&shelf(&store), &at(3)).and_then(|open| open.session), None);
+}
+
+#[test]
 fn a_song_the_library_doesnt_have_isnt_opened_and_is_stepped_over() {
     let store = store();
     let id = SongId("slow-tide".into());
@@ -137,6 +158,23 @@ fn a_key_picked_for_a_set_keeps_the_songs_mode_and_says_how_far_it_moved() {
     assert_eq!(editing::in_key(&sunday(&store), &store.library(), EntryId(1), Some("H")), None);
     let open = editing::open_entry(&shelf(&store), &at(3)).expect("a song");
     assert_eq!((open.key, open.playing), (Some(key), Some(at(3))));
+}
+
+#[test]
+fn a_song_opens_its_own_project_the_arrangements_when_the_set_plays_one() {
+    let store = store();
+    let session = || {
+        let open = editing::open_entry(&shelf(&store), &at(1)).expect("a song");
+        open.session.expect("its project").to_string()
+    };
+    assert!(session().ends_with("/Harbor Lights"), "{}", session());
+    let action = SetlistAction::SetEntryArrangement {
+        setlist: sunday(&store).id,
+        entry: EntryId(1),
+        arrangement: Some("Acoustic".into()),
+    };
+    store.execute(action).expect("arranged");
+    assert!(session().ends_with("/Acoustic"), "{}", session());
 }
 
 #[test]
@@ -326,4 +364,28 @@ fn a_change_refused_leaves_the_shelf_as_it_was() {
     assert!(shelf.after(&[renamed.clone(), gone]).is_err());
     let after = shelf.after(&[renamed]).expect("renamed");
     assert_eq!(after.setlists.get(&sunday).map(|set| set.name.as_str()), Some("Monday"));
+}
+
+#[test]
+fn keyflow_shows_the_setlists_and_opens_a_song_of_one_in_its_own_window() {
+    let store = store();
+    let shelf = shelf(&store);
+    let home = editing::listed(&shelf, "/songs", THURSDAY);
+    let at = Where::at(Place::LightShows).within(App::Keyflow);
+    assert_eq!((at.place, App::Keyflow.places()), (Place::Setlists, &[Place::Setlists][..]));
+    let Does::Go(set) = press(&home, &at, None, Press::Setlist(0)) else {
+        panic!("a set opens")
+    };
+    assert_eq!(
+        (set.tab(), App::Keyflow.tabs(TabSet::Overview)),
+        (Some(Tab::Overview), &[Tab::Overview][..])
+    );
+    let order = running_order(&store.resolve(sunday(&store).id).expect("it resolves"), &store.library());
+    let opens = |entry| Does::OpenSong {
+        setlist: sunday(&store).id,
+        entry: EntryId(entry),
+    };
+    let pressed = |what| press(&home, &set, Some(&order), what);
+    assert_eq!(pressed(Press::Song(EntryId(3))), opens(3));
+    assert_eq!(pressed(Press::OpenSet), opens(1), "from its first song");
 }

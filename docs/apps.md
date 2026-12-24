@@ -49,7 +49,10 @@ so that UI can be the setlist management for all of them", and those screens
 are Studio's own ("make sure we use that instead of making a whole new one"):
 `features/places/launcher/launcher-view`. They show every set and song, make,
 rename, copy and reorder a set, and open a song from it; each app shows its
-own part of the song. They are reached from an app's main UI, never a page in
+own part of the song. An entry is a Session project (owner, 2026-12-24:
+"keyflow ignition and signal just should be open session projects and playing
+them back"): opening it opens that same `.session` in any app, Keyflow on its
+chart, Signal on its rig, Ignition on its lights. The screens are reached from an app's main UI, never a page in
 front of it. Lineups, people and sending a set to the band stay
 FastTrackStudio's. (This replaces "Setlist planning and management live only
 in FastTrackStudio".)

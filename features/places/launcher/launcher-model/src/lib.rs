@@ -1471,6 +1471,9 @@ pub enum Does {
         on: Option<More>,
         full: bool,
     },
+    /// Open this song of the setlist: its Session project, in the app's own
+    /// window (an app whose view isn't a Launcher page: Keyflow).
+    OpenSong { setlist: SetlistId, entry: EntryId },
     /// Listen to the setlist from this song or its first: each song's
     /// reference alone (else its whole session), played through, Home
     /// staying `then` (the song's chart) and following the song playing.
@@ -1525,6 +1528,20 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         },
         _ => Does::Nothing,
     };
+    // The app's own window has the song: pressed, or the set's first.
+    if at.app == navigation::App::Keyflow {
+        let song = match pressed {
+            Press::Song(entry) => songs.iter().find(|row| row.entry == entry),
+            Press::Primary | Press::OpenSet | Press::OpenView => songs.iter().find(|row| row.what.is_here()),
+            _ => None,
+        };
+        if let (Some(setlist), Some(row)) = (&setlist, song) {
+            return Does::OpenSong {
+                setlist: setlist.clone(),
+                entry: row.entry,
+            };
+        }
+    }
     match pressed {
         Press::NewProject => Does::NewProject,
         // A set loaded: the project is looked at, not opened over it; its

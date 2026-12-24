@@ -423,7 +423,9 @@ fn act(screen: &Screen, does: Does) {
             PROJECT,
         ),
         Does::AddPeople => (Err("Not yet: adding people to a set's team".to_owned()), PROJECT),
-        Does::Go(_) | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => return,
+        Does::Go(_) | Does::OpenSong { .. } | Does::Listen { .. } | Does::Guide | Does::Section(_) | Does::StepSong(_) | Does::Nothing => {
+            return;
+        }
     };
     match done {
         Ok(()) => recall(screen, on),

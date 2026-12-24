@@ -439,6 +439,7 @@ lamp colour.
 | FastTrackStudio | `#2DD4C4` teal | `#0B6E63` | the launcher's teal mark in the shared shell; the hub colour. **Proposal**, the app has no icon yet |
 | Session | `#2E9BFF` blue | `#0A56C0` | `apps/session/bundle/ios/icon.svg` |
 | Ignition | `#FF8A2B` amber | `#B24A08` | the icon and the Console (`#FF9A1F`) |
+| Keyflow | `#A78BFA` light purple | `#6D28D9` | its window's deep purple `#6D28D9`, lighter where it is ink on the dark |
 | Signal | `#2FD673` green | `#0E7C42` | `apps/signal/bundle/ios/icon.svg` |
 
 The apps themselves use the same accents and hues, dark first, as

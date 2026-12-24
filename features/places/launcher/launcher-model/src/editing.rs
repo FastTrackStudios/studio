@@ -10,7 +10,7 @@ use setlist::{
 use song::{Library, SongId};
 use song_key::Key;
 
-use crate::RowKind;
+use crate::{Launcher, RowKind};
 
 /// The songs and setlists, as the app's store has them now.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -89,6 +89,21 @@ pub fn amended(order: &crate::RunningOrder, shelf: &Shelf) -> Option<crate::Runn
     Some(now)
 }
 
+/// What the setlists' pages list of `shelf`, its songs under `songs`: for an
+/// app that shows the setlists and none of Home's other places.
+#[must_use]
+pub fn listed(shelf: &Shelf, songs: &str, today: Date) -> Launcher {
+    let setlists = crate::setlist_cards(&shelf.setlists);
+    Launcher {
+        shows: crate::show_cards(&shelf.setlists, &setlists, |_| None),
+        records: crate::record_cards(&setlists, &shelf.setlists, &shelf.library, |_| None),
+        setlists,
+        songs_folder: songs.to_owned(),
+        today: Some(today),
+        ..Launcher::default()
+    }
+}
+
 /// Where in which set the open song is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Playing {
@@ -96,10 +111,14 @@ pub struct Playing {
     pub entry: EntryId,
 }
 
-/// A song to open: each app shows its own part of it.
+/// A song to open: its Session project, the same one in every app, each
+/// showing its own part of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Open {
     pub song: SongId,
+    /// The project's folder (the arrangement's, when the set plays one),
+    /// from the songs' root; none: the song has no project yet.
+    pub session: Option<song::RelativePath>,
     pub title: String,
     /// The set it was opened from; none: from the songs.
     pub playing: Option<Playing>,
@@ -124,8 +143,10 @@ pub fn open_entry(shelf: &Shelf, playing: &Playing) -> Option<Open> {
     else {
         return None;
     };
-    let song = &shelf.library.get_or_titled(song, title)?.song;
+    let placed = shelf.library.get_or_titled(song, title)?;
+    let song = &placed.song;
     Some(Open {
+        session: placed.session_folder(arrangement.as_deref()).ok().flatten(),
         song: song.id.clone(),
         title: song.title.clone(),
         playing: Some(playing.clone()),
@@ -135,7 +156,7 @@ pub fn open_entry(shelf: &Shelf, playing: &Playing) -> Option<Open> {
 }
 
 /// The song `by` places on from `playing` (1: the next, −1: the one before),
-/// past what can't be opened; none at the set's end.
+/// past what has no project to open; none at the set's end.
 #[must_use]
 pub fn step(shelf: &Shelf, playing: &Playing, by: isize) -> Option<Open> {
     let set = shelf.setlists.get(&playing.setlist)?;
@@ -143,7 +164,7 @@ pub fn step(shelf: &Shelf, playing: &Playing, by: isize) -> Option<Open> {
     let there = |place: usize| {
         let entry = set.entries.get(place)?.id;
         let setlist = set.id.clone();
-        open_entry(shelf, &Playing { setlist, entry })
+        open_entry(shelf, &Playing { setlist, entry }).filter(|open| open.session.is_some())
     };
     let beyond = by.unsigned_abs().checked_sub(1)?;
     if by > 0 {

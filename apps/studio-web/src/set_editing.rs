@@ -20,7 +20,7 @@ pub fn wrong(saved: Result<Saved, DriveError>) -> Option<String> {
 }
 
 /// The songs and setlists `store` has.
-pub fn shelf(store: &library::Store) -> Shelf {
+pub fn shelf(store: &studio_web_assembly::Store) -> Shelf {
     Shelf {
         setlists: store.setlists(),
         library: store.library(),
@@ -91,15 +91,16 @@ mod tests {
             ..NewSet::default()
         };
         let (set, mut actions) = make(&now.setlists, &new).unwrap();
-        now = now.after(&actions);
-        for song in now.library.songs.clone().iter().take(2) {
+        now = now.after(&actions).unwrap();
+        let songs: Vec<_> = now.library.songs().take(2).map(|placed| placed.song.clone()).collect();
+        for song in &songs {
             let add = add_song(now.setlists.get(&set).unwrap(), song);
-            now = now.after(std::slice::from_ref(&add));
+            now = now.after(std::slice::from_ref(&add)).unwrap();
             actions.push(add);
         }
         let last = now.setlists.get(&set).unwrap().entries.last().unwrap().id;
         actions.extend(move_by(now.setlists.get(&set).unwrap(), last, -1));
-        let meant = now.after(&actions[actions.len() - 1..]);
+        let meant = now.after(&actions[actions.len() - 1..]).unwrap();
         assert_ne!(meant, now, "the last went up one");
         for action in actions {
             here.store.execute(action).unwrap();

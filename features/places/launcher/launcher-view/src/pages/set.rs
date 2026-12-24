@@ -42,6 +42,9 @@ pub fn SetView(
     order: Option<RunningOrder>,
     today: Option<Date>,
     phone: bool,
+    /// Whether it has Listen: Keyflow has not, a song of it opens there.
+    #[props(default = true)]
+    listens: bool,
     #[props(default)] wide: bool,
     lighting: bool,
     #[props(default)] rigs: bool,
@@ -194,7 +197,7 @@ pub fn SetView(
                         }
                         if count > 0 {
                             span { class: "ln-setacts",
-                                if !lighting && !rigs {
+                                if !lighting && !rigs && listens {
                                 button {
                                     class: "playset",
                                     "data-home-press": "play-the-set",

@@ -479,7 +479,7 @@ pub fn Studio(ready: Ready) -> Element {
         };
         let mut go = go.clone();
         let made = move |set: setlist::SetlistId| {
-            let next = at.peek().push(Opened::Setlist(set));
+            let next = at.peek().push(launcher_model::navigation::Opened::Setlist(set));
             go(next);
         };
         crate::set_editing::use_editing(&library, writes, listed, told, made);
@@ -703,7 +703,8 @@ pub fn Studio(ready: Ready) -> Element {
                         "Making and editing projects is a desktop Studio's for now: this page reads the set.".to_owned(),
                     ));
                 }
-                Does::Nothing => {}
+                // Keyflow's own, in its own window.
+                Does::OpenSong { .. } | Does::Nothing => {}
             }
         }
     };
