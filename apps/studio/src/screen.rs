@@ -364,6 +364,15 @@ pub struct Screen {
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// The song's effects that aren't running, as the engine last said.
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
+    /// Why the song's edits aren't being written to disk, while they aren't.
+    pub unwritten: Signal<Option<String>>,
+    /// What last happened to the song by itself (a recording that stopped),
+    /// until it's closed.
+    pub told: Signal<Option<String>>,
+    /// An edited song with no folder being saved in one of its own, where a
+    /// try that failed was, and when the next may be.
+    keeping: Rc<RefCell<Keeping>>,
+    kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
     /// What the open song is called: its folder's name, or the project
@@ -553,6 +562,21 @@ fn drawn_from_again<T: PartialEq + 'static>(last: &RefCell<Option<StageFrom>>, n
 /// frame rate.
 const THEME_EVERY_MS: f64 = 250.0;
 
+/// How often the window looks whether the song's edits are safe on disk.
+const KEPT_EVERY_MS: f64 = 1_000.0;
+
+/// How long after a song couldn't be given a folder it's tried again.
+const KEEP_AGAIN_MS: f64 = 30_000.0;
+
+/// An edited song with no folder of its own, on its way into one.
+#[derive(Default)]
+struct Keeping {
+    going: Option<crate::launcher::Keeping>,
+    /// The document the last try failed for, the folder it was to be in, and
+    /// when it may be tried again.
+    failed: Option<(u64, std::path::PathBuf, f64)>,
+}
+
 /// How often the Signal panel's taps are read: fifteen times a second.
 const LIVE_EVERY_FRAMES: u64 = 4;
 /// How often the window looks at the engine's presets: ten times a second.
@@ -655,6 +679,10 @@ impl Screen {
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
+            unwritten: Signal::new(None),
+            told: Signal::new(None),
+            keeping: Rc::default(),
+            kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
             song_name: Signal::new(None),
             picking: Signal::new(None),
@@ -2604,6 +2632,76 @@ impl Screen {
         }
     }
 
+    /// Whether the song's edits are safe on disk: said while they can't be
+    /// written, as is what the engine did by itself (a recording stopped);
+    /// and a song with no folder of its own given one once it's edited.
+    fn follow_kept(&self, now: f64) {
+        let Some(hub) = &self.platform.hub else { return };
+        let engine = hub.borrow().engine().clone();
+        if let std::task::Poll::Ready(why) = engine.unwritten() {
+            let mut shown = self.unwritten;
+            if *shown.peek() != why {
+                shown.set(why);
+            }
+        }
+        // The first window's to say and to do; a headless one leaves
+        // nothing behind.
+        let Some(places) = self.platform.home.as_ref().filter(|_| self.platform.kind != "headless") else {
+            return;
+        };
+        // One at a time: the next once this one is closed.
+        let mut line = self.told;
+        if line.peek().is_none()
+            && let Some(told) = engine.take_told()
+        {
+            line.set(Some(told));
+        }
+        // What's opening may be taking the place of the song looked at.
+        if hub.borrow().opening_in_window() {
+            return;
+        }
+        let mut keeping = self.keeping.borrow_mut();
+        if let Some(going) = &keeping.going {
+            let Some(over) = going.over() else { return };
+            let (document, folder) = (going.document, going.folder.clone());
+            keeping.going = None;
+            match over {
+                Ok(None) => {}
+                Ok(Some(folder)) => {
+                    keeping.failed = None;
+                    engine.tell(format!("This song is kept in {} from now on.", folder.display()));
+                }
+                Err(why) => {
+                    keeping.failed = Some((document, folder, now + KEEP_AGAIN_MS));
+                    engine.tell(format!("This song has no folder of its own, and couldn't be saved in one: {why}"));
+                }
+            }
+            return;
+        }
+        // Asked of the engine last: it's what costs something.
+        let document = engine.document();
+        if keeping
+            .failed
+            .as_ref()
+            .is_some_and(|(of, _, again)| *of == document && now < *again)
+        {
+            return;
+        }
+        let Some(folder) = engine.untitled_home() else { return };
+        // The same folder again, for the same song.
+        let folder = match keeping.failed.take() {
+            Some((of, before, _)) if of == document => before,
+            _ => folder,
+        };
+        match crate::launcher::keep_untitled(&engine, places, document, folder.clone()) {
+            Ok(going) => keeping.going = Some(going),
+            Err(why) => {
+                keeping.failed = Some((document, folder, now + KEEP_AGAIN_MS));
+                engine.tell(format!("This song has no folder of its own, and couldn't be saved in one: {why}"));
+            }
+        }
+    }
+
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
@@ -2947,6 +3045,10 @@ impl Screen {
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
             self.follow_theme_files();
+        }
+        if now - self.kept_looked.get() >= KEPT_EVERY_MS {
+            self.kept_looked.set(now);
+            self.follow_kept(now);
         }
         // Requests from outside the process for this window (an agent's
         // tools), taken in as presses are.
@@ -3622,6 +3724,8 @@ pub fn App() -> Element {
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
             crate::effects_not_running::EffectsNotRunningHere {}
+            crate::unwritten::UnwrittenHere {}
+            crate::unwritten::ToldHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}

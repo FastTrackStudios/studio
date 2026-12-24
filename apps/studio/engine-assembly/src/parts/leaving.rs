@@ -1,0 +1,363 @@
+//! What a song keeps as it's left: for another song, or for good as the app
+//! ends. Its recording stopped and in it, what was done in plug-ins' windows,
+//! and a folder of its own for a song that never had one (a REAPER project
+//! imported): without one it's only in memory.
+
+#[allow(unused_imports)]
+use crate::*;
+
+use session::SessionHost as _;
+
+/// Where a song with no folder is kept, as the app says: its name (none
+/// known: none) to the folder it takes, and told once it's there.
+pub struct UntitledHome {
+    /// The new folder for a song called this.
+    pub folder: Box<dyn Fn(Option<&str>) -> PathBuf + Send + Sync>,
+    /// Claims that folder for this Studio, before a song that stays open is
+    /// saved in it; or why it can't be.
+    pub claim: Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>,
+    /// The song has been saved in it.
+    pub saved: Box<dyn Fn(&Path) + Send + Sync>,
+}
+
+impl std::fmt::Debug for UntitledHome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UntitledHome")
+    }
+}
+
+/// What leaving a song needs to know.
+#[derive(Default)]
+pub(crate) struct Leaving {
+    /// The document (its id) as a song with no folder was opened or made:
+    /// edited since, it's worth keeping. Somebody else's session joined
+    /// since is another document, and theirs to keep.
+    opened_as: Mutex<Option<(u64, sync::Version)>>,
+    /// Where such a song is kept; none, and it isn't (a command that opens
+    /// one to look at it).
+    home: Mutex<Option<UntitledHome>>,
+    /// Held while one is saved: asked for twice at once, it's saved once.
+    saving: Mutex<()>,
+    /// The folder the last such song was given here.
+    kept_in: Mutex<Option<PathBuf>>,
+    /// Said to the window, in turn ([`Engine::take_told`]).
+    told: Mutex<std::collections::VecDeque<String>>,
+}
+
+/// The most said and not yet shown: with nobody to show it, the oldest go.
+const TOLD_AT_MOST: usize = 16;
+
+/// The song open is only in memory, was edited, and couldn't be saved in a
+/// folder of its own: it isn't left, as its edits would be gone.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the song open was edited and has no folder, and couldn't be saved in {folder}: {why}. Save it somewhere else, or undo its edits, first"
+)]
+pub struct Unkept {
+    pub folder: String,
+    pub why: String,
+}
+
+/// Whose windows' changes are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Windows {
+    /// Every plug-in's whose window is open is asked for its state.
+    All,
+    /// Those that said they changed: nothing is asked of the others, which
+    /// may take long to answer.
+    Changed,
+}
+
+impl Engine {
+    /// From now on a song with no folder of its own (a REAPER project
+    /// imported) is kept in one once it's edited: at the latest as it's left
+    /// or the app ends, sooner by [`keep_untitled`](Self::keep_untitled).
+    pub fn keep_untitled_in(&self, home: UntitledHome) {
+        *self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) = Some(home);
+    }
+
+    /// The song open has no folder of its own as it opens: `from` is the
+    /// project file it was imported from, if it was.
+    pub(crate) fn opened_untitled(&self, from: Option<&Path>) {
+        use sync::SharedDocument as _;
+        *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = from.map(Path::to_path_buf);
+        *self.leaving.opened_as.lock().unwrap_or_else(PoisonError::into_inner) = Some((self.session.document(), self.session.version()));
+    }
+
+    /// What's open is somebody else's session, not a song only in memory
+    /// here.
+    pub(crate) fn is_theirs(&self) {
+        *self.leaving.opened_as.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn opened_as(&self) -> Option<(u64, sync::Version)> {
+        self.leaving.opened_as.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// `fill` puts another song in the document open, which was left: no
+    /// edit of the one before, however long it takes. As it was if refused.
+    pub(crate) fn filled_by<T, E>(&self, fill: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+        let before = self.leaving.opened_as.lock().unwrap_or_else(PoisonError::into_inner).take();
+        fill().inspect_err(|_| *self.leaving.opened_as.lock().unwrap_or_else(PoisonError::into_inner) = before)
+    }
+
+    /// Share this session, join another or leave it. A song only in memory
+    /// is kept before theirs comes in; what's left of theirs once out of it
+    /// is only a copy, worth keeping if it's edited from then on.
+    pub(crate) fn connect(&self, act: &carrier::ConnectionAction) -> Result<(), carrier::CarrierError> {
+        use carrier::ConnectionAction;
+        if matches!(act, ConnectionAction::Connect { .. }) {
+            self.keep_if_untitled()
+                .map_err(|why| carrier::CarrierError::Unreachable { why: why.to_string() })?;
+        }
+        self.session_service.connect(act.clone())?;
+        match act {
+            ConnectionAction::Connect { .. } => self.is_theirs(),
+            ConnectionAction::Disconnect if self.session.folder().is_none() && self.opened_as().is_none() => {
+                self.opened_untitled(None);
+            }
+            ConnectionAction::Share | ConnectionAction::Disconnect => {}
+        }
+        Ok(())
+    }
+
+    /// Which document is open: what [`keep_untitled_of`](Self::keep_untitled_of)
+    /// is asked to keep.
+    pub fn document(&self) -> u64 {
+        self.session.document()
+    }
+
+    /// Whether the song open could be given a folder of its own: it has
+    /// none, there's somewhere to keep it, and it's this Studio's, not that
+    /// of a session joined.
+    fn has_no_folder(&self) -> bool {
+        self.session.folder().is_none()
+            && self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+            && !matches!(self.session_service.status().connection, carrier::Connection::Joined { .. })
+    }
+
+    /// Whether the song open is only in memory: it has no folder, and it
+    /// was edited since it was opened. Asked a few times a second.
+    pub fn is_unkept(&self) -> bool {
+        use sync::SharedDocument as _;
+        if !self.has_no_folder() {
+            return false;
+        }
+        self.opened_as()
+            .is_some_and(|(document, version)| self.session.document() == document && self.session.version() != version)
+    }
+
+    /// The folder a song only in memory would be kept in; none with nothing
+    /// to keep ([`is_unkept`](Self::is_unkept)), and none while it's
+    /// recorded into: its media would be looked for in the new folder, not
+    /// where its takes are being written.
+    pub fn untitled_home(&self) -> Option<PathBuf> {
+        if self.recorder.state().recording() || !self.is_unkept() {
+            return None;
+        }
+        self.home_folder()
+    }
+
+    /// The folder the song open would be given, by its name.
+    fn home_folder(&self) -> Option<PathBuf> {
+        let name = self
+            .imported_from()
+            .and_then(|from| from.file_stem().map(|stem| stem.to_string_lossy().into_owned()));
+        let home = self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner);
+        home.as_ref().map(|home| (home.folder)(name.as_deref()))
+    }
+
+    /// Save the song that's only in memory in `folder`, where it's kept from
+    /// then on. The folder it has, if it was given one meanwhile. Its media
+    /// is played from where it is.
+    ///
+    /// # Errors
+    ///
+    /// Why it couldn't be saved.
+    pub fn keep_untitled(&self, folder: &Path) -> Result<PathBuf, actions::Refusal> {
+        let _one = self.leaving.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        self.keep_in(folder)
+    }
+
+    /// [`keep_untitled`](Self::keep_untitled) for `document`, asked for a
+    /// while ago: nothing, and `None`, when another song is open by now
+    /// (the one left was kept as it was).
+    ///
+    /// # Errors
+    ///
+    /// Why it couldn't be saved.
+    pub fn keep_untitled_of(&self, document: u64, folder: &Path) -> Result<Option<PathBuf>, actions::Refusal> {
+        let _one = self.leaving.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.session.document() != document {
+            return Ok(None);
+        }
+        self.keep_in(folder).map(Some)
+    }
+
+    /// The work of both, one at a time.
+    fn keep_in(&self, folder: &Path) -> Result<PathBuf, actions::Refusal> {
+        if let Some(has) = self.session.folder() {
+            return Ok(has);
+        }
+        let history = folder.join(session_history::HISTORY);
+        let had_history = history.exists();
+        let saved = self.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: project_file::ProjectFileAction::SaveSession {
+                to: Some(folder.display().to_string()),
+            }
+            .into(),
+        });
+        let Some(folder) = self.session.folder() else {
+            // Still only in memory. The history it began there goes, so the
+            // next try isn't refused as over a song.
+            if !had_history
+                && history.exists()
+                && let Err(why) = std::fs::remove_file(&history)
+            {
+                tracing::warn!(%why, file = %history.display(), "a history begun and not finished stays");
+            }
+            return saved.map(|_| folder.to_path_buf());
+        };
+        // In its folder from here on, its text saved or not: its edits are
+        // in the history there, and what's recorded next is named from it.
+        self.media_in(&folder);
+        *self.leaving.kept_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder.clone());
+        if let Some(home) = &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
+            (home.saved)(&folder);
+        }
+        tracing::info!(folder = %folder.display(), "a song with no folder was edited: kept in one of its own");
+        saved.map(|_| folder)
+    }
+
+    /// Whether the song open is one that had no folder and was given its own
+    /// here, not by whoever opened it.
+    pub(crate) fn is_kept_here(&self) -> bool {
+        let kept_in = self.leaving.kept_in.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        kept_in.is_some() && kept_in == self.session.folder()
+    }
+
+    /// A song with no folder is given one before it's recorded into, edited
+    /// or not: its takes and the log of them are then in it from the first
+    /// block, and found again if the app ends. One that can't be is recorded
+    /// into all the same.
+    pub(crate) fn home_before_recording(&self) {
+        // One being given its folder now has it as it's recorded into.
+        drop(self.leaving.saving.lock().unwrap_or_else(PoisonError::into_inner));
+        // With nothing armed it's refused, and nothing is recorded.
+        if !self.has_no_folder() || !self.project.state().mixer.strips().any(|(_, strip)| strip.records()) {
+            return;
+        }
+        let Some(folder) = self.home_folder() else { return };
+        let claimed = match &*self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(home) => (home.claim)(&folder),
+            None => Ok(()),
+        };
+        let kept = claimed.and_then(|()| self.keep_untitled(&folder).map(drop).map_err(|why| why.to_string()));
+        if let Err(why) = kept {
+            tracing::error!(%why, folder = %folder.display(), "recording into a song with no folder of its own");
+            self.tell(format!(
+                "This song couldn't be saved in {} before recording: {why}. The recording is only safe once it's saved.",
+                folder.display()
+            ));
+        }
+    }
+
+    /// This song is left for another: its recording stopped and in it, what
+    /// plug-ins' windows did kept, and a folder of its own if it's only in
+    /// memory.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be given one: it isn't to be left.
+    pub(crate) fn leave_song(&self) -> Result<(), Unkept> {
+        self.stop_before_leaving();
+        self.keep_windows_changes(Windows::All);
+        self.keep_if_untitled()
+    }
+
+    /// [`leave_song`](Self::leave_song) for a setlist's song, a recording
+    /// going on: that song may be a part of what's recorded. Into a song
+    /// with no folder it can't go on: stopped, and then it's given one.
+    /// While playing no plug-in's window is waited for that said nothing.
+    pub(crate) fn leave_for_set(&self) -> Result<(), Unkept> {
+        use transport::Transport as _;
+        if self.session.folder().is_none() {
+            self.stop_before_leaving();
+        }
+        self.keep_windows_changes(if self.transport.sent().playing {
+            Windows::Changed
+        } else {
+            Windows::All
+        });
+        self.keep_if_untitled()
+    }
+
+    fn keep_if_untitled(&self) -> Result<(), Unkept> {
+        let Some(folder) = self.untitled_home() else { return Ok(()) };
+        self.keep_untitled(&folder).map(drop).map_err(|why| {
+            tracing::error!(%why, folder = %folder.display(), "an edited song with no folder couldn't be kept");
+            Unkept {
+                folder: folder.display().to_string(),
+                why: why.to_string(),
+            }
+        })
+    }
+
+    /// What was done in a plug-in's window still open, or not yet kept, kept
+    /// in the document.
+    pub(crate) fn keep_windows_changes(&self, of: Windows) {
+        let mut blocks = match of {
+            Windows::All => self.blocks_with_open_editors(),
+            Windows::Changed => Vec::new(),
+        };
+        blocks.extend(self.writing.take_unkept());
+        blocks.sort_unstable();
+        blocks.dedup();
+        self.keep_plugin_states(&blocks);
+    }
+
+    /// The app is ending: what the others in the session sent is taken in,
+    /// what's open is left as for another song, and every song edited here
+    /// is whole on disk as this returns. The files are written before the
+    /// plug-ins are asked, as one may never answer.
+    pub fn finish(&self) {
+        self.session_host.receive(now_seconds() as f64 * 1_000.0);
+        self.stop_before_leaving();
+        self.finish_files();
+        self.keep_windows_changes(Windows::All);
+        self.finish_files();
+    }
+
+    fn finish_files(&self) {
+        // Said in the log; there's nobody left to refuse.
+        let _ = self.keep_if_untitled();
+        self.session.finish();
+    }
+
+    /// Why this song's edits aren't being written to disk; none when they
+    /// are. `Pending` while the session is being changed (ask again): this
+    /// never waits.
+    pub fn unwritten(&self) -> std::task::Poll<Option<String>> {
+        self.session.trouble()
+    }
+
+    /// Something that happened by itself, for the window to say. Said once
+    /// however often it's told before it's shown.
+    pub fn tell(&self, what: String) {
+        let mut told = self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner);
+        if told.contains(&what) {
+            return;
+        }
+        if told.len() == TOLD_AT_MOST {
+            told.pop_front();
+        }
+        told.push_back(what);
+    }
+
+    /// What happened by itself (a recording stopped as its disk filled) and
+    /// hasn't been said, the oldest first; each once.
+    pub fn take_told(&self) -> Option<String> {
+        self.leaving.told.lock().unwrap_or_else(PoisonError::into_inner).pop_front()
+    }
+}
