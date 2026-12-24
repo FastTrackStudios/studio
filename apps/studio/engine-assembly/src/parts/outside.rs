@@ -58,7 +58,7 @@ impl Engine {
         let hosted = |name: &str| {
             use plugin_host::{Format, PluginHost as _, PluginId};
             host.as_ref()
-                .is_some_and(|host| host.describe(PluginId::new(Format::BuiltIn, name.to_owned())).is_ok())
+                .is_some_and(|host| host.find(PluginId::new(Format::BuiltIn, name.to_owned())).is_some())
         };
         let vocabulary = Vocabulary {
             built_ins: built_ins.as_ref(),
