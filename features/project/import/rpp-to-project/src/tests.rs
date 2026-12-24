@@ -1054,6 +1054,26 @@ fn a_forward_section_offsets_the_item_and_running_past_its_end_is_noted() {
     assert_eq!(whats(&notes), [&What::ReversedToTheSourcesEnd]);
 }
 
+/// Two takes, the second playing: a section 10 s into its file. The first,
+/// chosen, starts where its own offset says, not 10 s on.
+#[test]
+fn a_take_beside_one_from_a_section_keeps_its_own_place() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      SOFFS 0.5\n      NAME one\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n      TAKE SEL\n      NAME two\n      SOFFS 0.25\n      <SOURCE SECTION\n        LENGTH 3\n        MODE 0\n        STARTPOS 10\n        <SOURCE WAVE\n          FILE \"Media/b.wav\"\n        >\n      >\n    >\n  >\n>\n";
+    let (state, _) = opened(file);
+    let item = &state.items.all()[0];
+    assert!((item.offset - 10.25).abs() < 1e-12, "{}", item.offset);
+    assert_eq!(item.takes.iter().map(|take| take.offset).collect::<Vec<_>>(), [0.5]);
+}
+
+/// REAPER keeps a flipped polarity as a volume below 0: heard, and said.
+#[test]
+fn a_take_with_its_polarity_flipped_is_not_silent() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Snare Bottom\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      VOLPAN 1 0 -0.5 -1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n    >\n  >\n>\n";
+    let (state, notes) = opened(file);
+    assert_eq!(AudioItem::from_data(&state.items.all()[0].data).map(|audio| audio.gain), Some(0.5));
+    assert_eq!(whats(&notes), [&What::TakePolarity]);
+}
+
 /// REAPER's "record: disable (input monitoring only)" (`REC`'s fourth
 /// field, 2) is a track armed to play through, writing nothing.
 #[test]

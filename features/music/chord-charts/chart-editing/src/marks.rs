@@ -14,7 +14,7 @@
 //! Whatever is written, the bars must be the bars they were: an edit that
 //! would add or lose one is refused.
 
-use chart::{BarMark, ChartRefusal, Navigation, Starts, Swell};
+use chart::{BarMark, ChartRefusal, Feel, Navigation, Starts, Swell};
 use chord_chart::Chart;
 use chord_chart::chart::notations::HairpinKind;
 use chord_chart::chart::{LayoutBreak, Measure, Melody};
@@ -89,7 +89,12 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
-        BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {
+        BarMark::Tempo { .. }
+        | BarMark::Meter { .. }
+        | BarMark::Ending { .. }
+        | BarMark::Navigation { .. }
+        | BarMark::Feel { .. }
+        | BarMark::Break { .. } => {
             let meter = bars
                 .get(bar.wrapping_sub(1) as usize)
                 .map_or((4, 4), |measure| measure.time_signature);
@@ -532,7 +537,8 @@ pub(crate) fn read_prefix(token: &str) -> Option<BarMark> {
         return Some(BarMark::Break { starts });
     }
     if let Some(words) = token.strip_prefix("^\"").and_then(|t| t.strip_suffix('"')) {
-        return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
+        let sign = Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
+        return sign.or_else(|| Feel::from_words(words).map(|feel| BarMark::Feel { feel }));
     }
     if let Some(bpm) = token.strip_prefix("->") {
         // `4.=72`: the note it counts goes with the bar's meter.
@@ -555,6 +561,7 @@ fn token(mark: &BarMark, meter: (u8, u8)) -> String {
     match mark {
         BarMark::Ending { number } => format!("[{number}]"),
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
+        BarMark::Feel { feel } => format!("^\"{}\"", feel.words()),
         BarMark::Break { starts: Starts::Line } => breaks::written(LayoutBreak::Line).to_owned(),
         BarMark::Break { starts: Starts::Page } => breaks::written(LayoutBreak::Page).to_owned(),
         BarMark::Tempo { bpm } if Tempo::counts_dotted_quarters(meter) => format!("->4.={bpm}"),

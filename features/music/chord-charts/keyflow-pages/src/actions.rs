@@ -8,10 +8,16 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, NoteMark, Push, Starts, Swell};
+use chart::{Articulation, BarMark, ChartViewAction, Feel, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
+
+/// The clef at `place` in [`chart::CLEFS`].
+#[must_use]
+pub fn clef_word(place: u8) -> &'static str {
+    chart::CLEFS[usize::from(place).min(chart::CLEFS.len() - 1)]
+}
 
 /// How notes are entered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -163,6 +169,8 @@ pub enum Action {
     SectionLater,
     /// The selected section made a copy of its own.
     UnlinkSection,
+    /// The selected section in the clef of this place in [`chart::CLEFS`].
+    Clef(u8),
     /// A mark put on the selected bar, or taken off it when it's there.
     Mark(Mark),
     /// The mix a step toward the piano (+1) or the reference (-1).
@@ -322,6 +330,8 @@ pub enum Mark {
     RepeatEnd(u8),
     Ending(u8),
     Sign(Navigation),
+    /// Swing, or even eighths, from the bar on.
+    Feel(Feel),
     /// The bar starts a line, or a page.
     Break(Starts),
     /// Louder or softer little by little over the selected bars.
@@ -349,6 +359,7 @@ impl Mark {
             Mark::Ending(3),
         ]);
         all.extend(Navigation::ALL.map(Mark::Sign));
+        all.extend(Feel::ALL.map(Mark::Feel));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
         all
@@ -372,6 +383,7 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
             Mark::Ending(n) => format!("ending.{n}"),
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+            Mark::Feel(feel) => format!("feel.{}", feel.words().to_lowercase()),
             Mark::Break(Starts::Line) => "break.line".into(),
             Mark::Break(Starts::Page) => "break.page".into(),
             Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
@@ -393,6 +405,7 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
             Mark::Ending(n) => format!("Ending {n}"),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Feel(feel) => format!("{} from here", feel.words()),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
             Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
@@ -413,6 +426,7 @@ impl Mark {
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
             Mark::Ending(n) => format!("{n}."),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Feel(feel) => feel.words().into(),
             Mark::Break(Starts::Line) => "New line".into(),
             Mark::Break(Starts::Page) => "New page".into(),
             Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
@@ -445,6 +459,7 @@ impl Mark {
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
+            Mark::Feel(feel) => BarMark::Feel { feel },
             Mark::Break(starts) => BarMark::Break { starts },
             Mark::Hairpin(swell) => BarMark::Hairpin {
                 swell,
@@ -568,6 +583,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
+        all.extend((0_u8..).take(chart::CLEFS.len()).map(Action::Clef));
         all.extend([
             Action::Transpose(1),
             Action::Transpose(-1),
@@ -687,6 +703,7 @@ impl Action {
             Action::SectionEarlier => "section.earlier".into(),
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
+            Action::Clef(clef) => format!("section.clef-{}", clef_word(clef)),
             Action::Mark(mark) => format!("mark.{}", mark.id()),
             Action::Mix(step) if step > 0 => "mix.piano".into(),
             Action::Mix(_) => "mix.reference".into(),
@@ -801,6 +818,7 @@ impl Action {
             Action::SectionEarlier => "Move the section earlier".into(),
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
+            Action::Clef(clef) => format!("The section in the {} clef", clef_word(clef)),
             Action::Mark(mark) => mark.label(),
             Action::Mix(step) if step > 0 => "More piano, less reference".into(),
             Action::Mix(_) => "More reference, less piano".into(),
@@ -818,6 +836,8 @@ impl Action {
             Action::ShowLyrics => "Show or hide the lyrics".into(),
             Action::ShowCues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(crate::shown::ShownFor::Numbers) => "Show the chords in numbers".into(),
+            Action::ShowFor(crate::shown::ShownFor::Letters) => "Show the chords in letters".into(),
             Action::ShowFor(who) => who.name().map_or_else(
                 || "Show the chart as written".into(),
                 |name| format!("Show the chart for {name}").into(),
@@ -862,9 +882,13 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam | Action::ShowFor(_) | Action::ShowLyrics | Action::ShowCues | Action::PrintParts => {
-                "palette"
-            }
+            Action::SilentSpace
+            | Action::Beam
+            | Action::Clef(_)
+            | Action::ShowFor(_)
+            | Action::ShowLyrics
+            | Action::ShowCues
+            | Action::PrintParts => "palette",
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
@@ -1066,6 +1090,7 @@ impl Action {
             | Action::SectionEarlier
             | Action::SectionLater
             | Action::UnlinkSection
+            | Action::Clef(_)
             | Action::Mark(_)
             | Action::SaveSnippet
             | Action::InsertSnippet(_)

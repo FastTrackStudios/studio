@@ -122,6 +122,12 @@ const run = async ([name, width, height]) => {
       const thin = await ev(`[...document.querySelectorAll("[data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
       check("ornaments: every key is 44 px and holds its word", !thin.length, JSON.stringify(thin));
       await key("note.ghost"); await drawn(); await wait(200); check("a ghost note is lit", await lit("note.ghost")); await key("choices-back");
+      await on('[data-touch-key="open-Bar"]'); await wait(200); await key("mark.feel.swing"); await drawn(); await wait(200); await shot("13b-bar");
+      const tight = await ev(`[...document.querySelectorAll("[data-touch-key]")].filter((e) => { const r = e.getBoundingClientRect(), face = e.firstElementChild; return r.width < 43.9 || r.height < 44 || face.scrollWidth > face.clientWidth; }).map((e) => e.dataset.touchKey)`);
+      check("a bar's marks: every key is 44 px and holds its word", !tight.length, JSON.stringify(tight));
+      check("swing from the bar on is lit", await lit("mark.feel.swing"));
+      const texts = await names("text"); check("and printed over it", /Text, bar 3(\||$)/.test(texts), texts);
+      await key("mark.feel.swing"); await drawn(); await wait(200); check("and off again", !(await lit("mark.feel.swing"))); await key("choices-back");
       await key("more"); await wait(200); await shot("14-more"); const menu = await rect("[data-chart-menu]"), foot = await rect("[data-touch-bar]");
       const rows = await ev(`[...document.querySelectorAll("[data-menu-row]")].map((e) => e.getBoundingClientRect().height)`);
       check("More opens what fits the note, over the keys", menu && rows.length > 5 && rows.every((h) => h >= 44) && menu.y >= 0 && menu.y + menu.h <= foot.y + 1, JSON.stringify([menu, foot, rows]));

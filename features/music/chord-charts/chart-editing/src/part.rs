@@ -39,6 +39,8 @@ pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part
     let to = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
     let mut lines = vec![(HeaderField::Part, name)];
     if treble {
+        // A section in a clef of its own is in that player's too.
+        moved = crate::clef::without_clefs(&moved);
         lines.push((HeaderField::Clef, "treble"));
     }
     for (field, value) in lines {

@@ -1,6 +1,11 @@
 //! Every format brought in, every refusal, and no file that panics. Every
 //! fixture is made up (the four `.kf` charts are keyflow-lang's own).
 
+mod chordsheet;
+mod ireal;
+mod midi;
+mod pasted;
+
 use std::io::Write as _;
 
 use super::*;
@@ -13,6 +18,8 @@ const LANTERN: &str = include_str!("../fixtures/lantern-road.cho");
 const PLAIN: &str = include_str!("../fixtures/plain-stanzas.cho");
 const PAPER: &[u8] = include_bytes!("../fixtures/paper-lanterns.musicxml");
 const PAPER_MXL: &[u8] = include_bytes!("../fixtures/paper-lanterns.mxl");
+const STREET: &str = include_str!("../fixtures/lantern-street.html");
+const SHEET: &str = include_str!("../fixtures/paper-harbor.txt");
 const EVERYTHING: &[u8] = include_bytes!("../fixtures/everything.musicxml");
 
 fn imported(name: &str, bytes: &[u8]) -> Imported {
@@ -29,6 +36,17 @@ fn refused(name: &str, bytes: &[u8]) -> Refused {
 fn bars_of(text: &str) -> Vec<usize> {
     let chart = keyflow_lang::text::chart::parse_chart(text).expect("the text reads");
     chart.sections.iter().map(|section| section.measures().len()).collect()
+}
+
+/// Each bar's chords, as the chart parser reads them back.
+fn chords_of(text: &str) -> Vec<String> {
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the text reads");
+    let bars = chart.sections.iter().flat_map(|section| section.measures());
+    bars.map(|bar| {
+        let chords: Vec<&str> = bar.chords.iter().map(|chord| chord.full_symbol.as_str()).collect();
+        chords.join(" ")
+    })
+    .collect()
 }
 
 // ---- .kf ----
@@ -445,7 +463,15 @@ fn an_mxl_that_unzips_to_far_more_than_it_may_is_refused_without_filling_memory(
 fn a_file_that_is_not_a_chart_a_big_one_or_an_empty_one_is_refused() {
     assert_eq!(refused("song.mp3", b"ID3"), Refused::NotAChart);
     assert_eq!(refused("song", b"C G"), Refused::NotAChart);
-    assert_eq!(refused("notes.txt", b"C G"), Refused::NotAChart);
+    assert_eq!(refused("notes.docx", b"C G"), Refused::NotAChart);
+    // A text file is a chord sheet when it has chords, and only then.
+    assert!(matches!(
+        refused("notes.txt", b"Milk, bread and a new string"),
+        Refused::DoesNotRead {
+            format: Format::ChordSheet,
+            ..
+        }
+    ));
     assert_eq!(refused("empty.kf", b""), Refused::Empty);
     assert_eq!(refused("blank.cho", b" \n\t\n"), Refused::Empty);
     assert_eq!(refused("blank.kf", &[0xFF, 0xFE, 0x00]), Refused::NotText);
@@ -478,10 +504,15 @@ fn extensions_are_read_in_any_case() {
         ("a.musicxml", Format::MusicXml),
         ("a.XML", Format::MusicXml),
         ("a.mxl", Format::MusicXml),
+        ("a.HTML", Format::IReal),
+        ("a.irealb", Format::IReal),
+        ("a.txt", Format::ChordSheet),
+        ("a.Mid", Format::Midi),
+        ("a.midi", Format::Midi),
     ] {
         assert_eq!(Format::of(name), Some(format), "{name}");
     }
-    assert_eq!(Format::of("a.txt"), None);
+    assert_eq!(Format::of("a.docx"), None);
     assert_eq!(Format::of("kf"), None);
     for extension in ACCEPT.split(',') {
         assert!(Format::of(&format!("x{extension}")).is_some(), "{extension} is accepted");
@@ -502,7 +533,8 @@ fn damaged_files_never_panic() {
         seed ^= seed << 17;
         seed
     };
-    let originals: [(&str, &[u8]); 7] = [
+    let song = midi::harbor_steps();
+    let originals: [(&str, &[u8]); 10] = [
         ("a.kf", HARBOR.as_bytes()),
         ("a.kf", TWO_ROADS.as_bytes()),
         ("a.cho", LANTERN.as_bytes()),
@@ -510,6 +542,9 @@ fn damaged_files_never_panic() {
         ("a.musicxml", PAPER),
         ("a.xml", EVERYTHING),
         ("a.mxl", PAPER_MXL),
+        ("a.html", STREET.as_bytes()),
+        ("a.txt", SHEET.as_bytes()),
+        ("a.mid", &song),
     ];
     for (name, original) in originals {
         let step = (original.len() / 60).max(1);
@@ -598,4 +633,60 @@ fn a_score_s_long_rest_is_one_rest_up_to_what_is_written_in_it() {
         done.text
     );
     assert_eq!(bars_of(&done.text), [6], "{}", done.text);
+}
+
+#[test]
+fn another_player_s_cue_notes_come_in_small() {
+    let cue = |step: &str| {
+        format!(
+            "<note><cue/><pitch><step>{step}</step><octave>5</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type></note>"
+        )
+    };
+    let done = imported(
+        "cues.musicxml",
+        &score(&[
+            &format!("{C}{REST}"),
+            &format!(
+                "{REST}<backup><duration>16</duration></backup><forward><duration>8</duration></forward>{}{}",
+                cue("E"),
+                cue("F")
+            ),
+        ]),
+    );
+    assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    assert!(done.text.contains("m{ cue s2 E:54 F:54 }"), "{}", done.text);
+    assert!(!done.losses.iter().any(|lost| lost.contains("Cue")), "{:?}", done.losses);
+}
+
+#[test]
+fn a_beam_is_kept_where_the_chart_would_draw_another() {
+    let eighth = |step: &str, beam: &str| {
+        let beam = if beam.is_empty() {
+            String::new()
+        } else {
+            format!("<beam number=\"1\">{beam}</beam>")
+        };
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type>{beam}</note>"
+        )
+    };
+    let notes = |beams: [&str; 8]| {
+        ["C", "D", "E", "F", "G", "A", "B", "C"]
+            .iter()
+            .zip(beams)
+            .map(|(step, beam)| eighth(step, beam))
+            .collect::<String>()
+    };
+    // Fours, as most programs beam a bar of eighths: nothing to write.
+    let fours = notes(["begin", "continue", "continue", "end", "begin", "continue", "continue", "end"]);
+    // Three, three and two.
+    let threes = notes(["begin", "continue", "end", "begin", "continue", "end", "begin", "end"]);
+    let done = imported("beams.musicxml", &score(&[&format!("{C}{fours}"), &threes]));
+    assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    assert!(done.text.contains("m{ C:48 D:48 E:48 F:48 G:48 A:48 B:48 C:48 }"), "{}", done.text);
+    assert!(
+        done.text.contains("m{ C:48[ D:48 E:48] F:48[ G:48 A:48] B:48 C:48 }"),
+        "{}",
+        done.text
+    );
 }

@@ -704,6 +704,13 @@ fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off
         (HeaderField::BarsPerLine, "6", "\\bars_per_line = 6\n", "6"),
         (HeaderField::Paper, "Letter", "\\paper = letter\n", "letter"),
         (HeaderField::Footer, "Second set", "\\footer = \"Second set\"\n", "Second set"),
+        (HeaderField::Fretboards, "guitar", "\\fretboards = guitar\n", "guitar"),
+        (
+            HeaderField::Frets,
+            "C x32010, G/B x20033",
+            "\\frets = \"C x32010, G/B x20033\"\n",
+            "C x32010, G/B x20033",
+        ),
         (HeaderField::Footer, "-", "\\footer = \"\"\n", "-"),
     ] {
         let on = set(SONG, field, value);

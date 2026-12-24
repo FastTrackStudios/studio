@@ -72,6 +72,21 @@ fn a_song_open_from_a_reaper_project_is_written_beside_it() {
         .expect("exported")
         .expect("an answer");
     assert_eq!(exported["file"], dir.path().join("Song (Studio).RPP").display().to_string());
+    run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("written over the last export");
+    let another = dir.path().join("Song v2.RPP");
+    std::fs::write(&another, "somebody's").expect("another project beside it");
+    let refused = run(
+        &engine,
+        serde_json::json!({"action": "project_export.export_project", "name": "Song v2"}),
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(actions::Refusal::ProjectExport(project_export::ExportError::FileExists { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&another).expect("still there"), "somebody's");
     let refused = run(
         &engine,
         serde_json::json!({"action": "project_export.export_project", "name": "song"}),

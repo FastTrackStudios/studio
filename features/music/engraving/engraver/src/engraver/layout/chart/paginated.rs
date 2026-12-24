@@ -253,6 +253,8 @@ impl ChartLayoutEngine {
                             count_in_labels,
                         );
                         page_y += header_height;
+                        let left = kurbo::Point::new(content_x, page_offset_y + page_y);
+                        page_y += self.add_fretboards(&mut root, chart, left, page_width - self.config.margins.right + page_x);
                         title_header_added = true;
 
                         beat_positions.extend(count_in_beat_positions(

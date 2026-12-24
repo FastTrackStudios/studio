@@ -86,6 +86,8 @@ pub struct Keyflow {
     pub going_to: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// Whether Home's Paste is open ([`crate::paste`]).
+    pub pasting: Signal<bool>,
     /// Where the chart's right-click menu is open, the window's px
     /// ([`crate::menu`]); none: it isn't.
     pub(crate) menu: Signal<Option<(f64, f64)>>,
@@ -320,6 +322,7 @@ impl Keyflow {
             help: Signal::new(false),
             going_to: Signal::new(false),
             naming: Signal::new(None),
+            pasting: Signal::new(false),
             menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -467,6 +470,7 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::Clef(clef) => self.section_clef(crate::actions::clef_word(clef)).err(),
                 Action::CutNotes if self.whole_bars().is_some() => self.cut_bars().err(),
                 Action::CutNotes if !self.on_notes() && !self.on_symbol() => Some("Select the bars, notes or chord to cut".to_owned()),
                 Action::CopyBars | Action::CutNotes if self.on_notes() || self.on_symbol() => {
@@ -803,6 +807,16 @@ impl Keyflow {
         Ok(())
     }
 
+    /// The selected section written in `clef`, the others as they were.
+    fn section_clef(self, clef: &str) -> Result<(), String> {
+        self.flush_typed();
+        let section = self.selected_section().ok_or("Select a bar of the section first")?;
+        let text = chart_editing::section_clef(&self.chart.peek().text, section, clef).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
     /// The selected bars kept, or their `chords_only`, to paste: what's kept,
     /// said back.
     fn copy_bars(self, chords_only: bool) -> Result<String, String> {
@@ -1030,6 +1044,7 @@ impl Keyflow {
                 | BarMark::Meter { .. }
                 | BarMark::Ending { .. }
                 | BarMark::Navigation { .. }
+                | BarMark::Feel { .. }
                 | BarMark::Break { .. }
                 | BarMark::Hairpin { .. } => {}
             }
@@ -1474,6 +1489,15 @@ impl Keyflow {
         // Escape closes the sheet over the chart (a phone's panel) first.
         if name == "Escape" && self.sheet.peek().is_some() {
             self.run(Action::CloseSheet);
+            return true;
+        }
+        // On Home there are no bars to paste to: a chart is. In a browser the
+        // paste itself says what (`paste::Listens`), so its key is left alone.
+        if self.space() == SpaceId::Home && Action::for_window_key(name, ctrl, alt, shift) == Some(Action::PasteBars) {
+            if cfg!(target_arch = "wasm32") {
+                return false;
+            }
+            self.open_paste();
             return true;
         }
         // Ctrl+2 is the duplet's, as Ctrl+3 is the triplet's, while there are
