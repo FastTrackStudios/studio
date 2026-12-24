@@ -457,14 +457,15 @@ impl SectionType {
             if let Some(close_bracket_idx) = input[1..].find(']') {
                 let name = &input[1..close_bracket_idx + 1]; // Extract name between brackets
 
-                // Exclude track markers - these are not sections
+                let remaining = input[close_bracket_idx + 2..].trim();
+
+                // Exclude track markers - these are not sections. One with a
+                // bar count is no track: `[Chords In] 2`.
                 let name_lower = name.to_lowercase();
                 let first_word = name_lower.split_whitespace().next().unwrap_or("");
-                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word) {
+                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word) && (remaining.is_empty() || MeasureExpression::parse(remaining).is_none()) {
                     return None; // This is a track marker, not a section
                 }
-
-                let remaining = input[close_bracket_idx + 2..].trim();
 
                 // Parse measure expression if present
                 let measure_expr = if remaining.is_empty() {

@@ -740,6 +740,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         monitor: audio_device::ReferenceMonitor::default(),
         chasing: false,
         lighting,
+        safety_told: show_cook::tick::SafetyTotals::default(),
         lights: lights.clone(),
         pictures: pictures.clone(),
         applied: project_graph::fixed(),

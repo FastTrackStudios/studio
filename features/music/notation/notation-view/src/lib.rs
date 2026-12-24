@@ -819,13 +819,13 @@ pub fn EngravedPage(
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
-                            Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                            Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
                         }
                     }
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
                             if let Some(picture) = picture {
-                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
                             }
                         }
                     }
@@ -855,7 +855,9 @@ pub fn EngravedPage(
                     Lasso { lasso }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
-                        Anchors { anchors: shown.anchors.clone() }
+                        for (n, on_page) in shown.anchors.iter().enumerate() {
+                            Anchors { key: "anchors-{n}", anchors: on_page.clone() }
+                        }
                     }
                     // One layer over the page takes every press and release
                     // and hands them to the tool host, which asks the
@@ -1185,12 +1187,18 @@ struct Shown {
     engraved: Arc<Engraved>,
     pictures: Arc<[Picture]>,
     geometry: Rc<Geometry>,
-    anchors: Same<Rc<[Found]>>,
+    /// Each page's own, so an edit places again only its page's.
+    anchors: Rc<[Rc<[Found]>]>,
 }
 
 impl Shown {
     fn of(song: &str, engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
-        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
+        let mut anchors = vec![Vec::new(); engraved.pages.len().max(1)];
+        for anchor in pressable(&engraved.geometry) {
+            let on = engraved.pages.iter().rposition(|page| page.top <= anchor.rect.y).unwrap_or(0);
+            anchors[on].push(Found::of(anchor, page));
+        }
+        let anchors = anchors.into_iter().map(Rc::from).collect();
         Shown { song: song.to_owned(), engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
     }
 }
@@ -1213,7 +1221,7 @@ impl<T: ?Sized> PartialEq for Same<Arc<T>> {
 
 /// An anchor as scripts find it: its data attributes, and what the
 /// accessibility tree calls it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 struct Found {
     anchor: Anchor,
     bar: String,
@@ -1221,6 +1229,18 @@ struct Found {
     section: String,
     name: String,
     spoken: String,
+}
+
+/// The same to whoever finds it: what the anchor holds besides (its place in
+/// the text, which moves with every key typed before it) isn't shown.
+impl PartialEq for Found {
+    fn eq(&self, other: &Self) -> bool {
+        self.anchor.id == other.anchor.id
+            && self.anchor.kind == other.anchor.kind
+            && self.anchor.rect == other.anchor.rect
+            && (&self.bar, &self.beat, &self.section) == (&other.bar, &other.beat, &other.section)
+            && (&self.name, &self.spoken) == (&other.name, &other.spoken)
+    }
 }
 
 impl Found {
@@ -1274,11 +1294,10 @@ fn sheet_key(n: usize, picture: &Picture) -> String {
 /// In a browser (no Blitz widgets) page `n` of `engraved` is its own SVG,
 /// on a white sheet.
 #[component]
-fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Same<Arc<Engraved>>, n: usize) -> Element {
+fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, page: Arc<engraving::Page>, n: usize) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = picture;
-        let Some(page) = engraved.0.pages.get(n) else { return rsx! {} };
         let (x, y, w, h) = page.area;
         PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
         rsx! {
@@ -1301,7 +1320,7 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Sa
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = (engraved, n);
+        let _ = (page, n);
         let widget = use_hook(|| {
             PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
             dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
@@ -1581,9 +1600,9 @@ fn StatusLine(text: String, over: bool) -> Element {
 /// The anchors scripts find things by, placed: the same list, nothing done;
 /// each a button the accessibility tree names ([`spoken`]).
 #[component]
-fn Anchors(anchors: Same<Rc<[Found]>>) -> Element {
+fn Anchors(anchors: Rc<[Found]>) -> Element {
     rsx! {
-        for found in anchors.0.iter() {
+        for found in anchors.iter() {
             div {
                 key: "{found.anchor.id}",
                 "data-anchor": "{found.anchor.id}",
