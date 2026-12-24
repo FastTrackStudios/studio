@@ -42,11 +42,18 @@ pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
             velocity: span.velocity.max(1),
             release_velocity: 64,
             id: Some(note_id(span.source)),
-            articulation: schedule.articulations.get(&(span.source.item, span.source.note)).map(|name| named(name)),
+            articulation: schedule
+                .articulations
+                .get(&(span.source.item, span.source.note))
+                .map(|name| named(name)),
         })
         .collect();
-    let index: std::collections::HashMap<crate::NoteSource, u32> =
-        schedule.notes.iter().enumerate().map(|(i, span)| (span.source, u32::try_from(i).unwrap_or(u32::MAX))).collect();
+    let index: std::collections::HashMap<crate::NoteSource, u32> = schedule
+        .notes
+        .iter()
+        .enumerate()
+        .map(|(i, span)| (span.source, u32::try_from(i).unwrap_or(u32::MAX)))
+        .collect();
     let expressions: Vec<TimelineExpression> = schedule
         .expressions
         .iter()
@@ -65,7 +72,10 @@ pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
         .filter_map(|event| {
             let [status, one, two] = event.bytes;
             let control = match status & 0xf0 {
-                0xb0 => Control::Cc { controller: one, value: two },
+                0xb0 => Control::Cc {
+                    controller: one,
+                    value: two,
+                },
                 0xe0 => Control::PitchBend {
                     value: u16::from(one) | (u16::from(two) << 7),
                 },
@@ -103,7 +113,13 @@ pub fn timeline(items: &[&Item], song: &Song<'_>) -> Option<TrackTimeline> {
 pub fn note_id(source: crate::NoteSource) -> i32 {
     // FNV-1a over the three numbers: stable across runs and platforms.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in source.item.to_le_bytes().into_iter().chain(source.note.to_le_bytes()).chain(source.lap.to_le_bytes()) {
+    for byte in source
+        .item
+        .to_le_bytes()
+        .into_iter()
+        .chain(source.note.to_le_bytes())
+        .chain(source.lap.to_le_bytes())
+    {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     (hash as u32 & 0x7fff_ffff) as i32

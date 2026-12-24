@@ -5,10 +5,7 @@
 
 use super::*;
 
-const CUT: Cut = Cut {
-    lead: 0.005,
-    guard: 0.015,
-};
+const CUT: Cut = Cut { lead: 0.005, guard: 0.015 };
 
 /// A hit every `gap` seconds from 1 s, each shifted as given.
 fn every(gap: f64, shifts: &[f64]) -> Vec<Hit> {
@@ -93,10 +90,7 @@ fn a_hit_moved_almost_onto_the_next_is_drawn_out_only_over_what_is_left() {
     let drawn: Vec<&Piece> = pieces.iter().filter(|p| p.drawn_to.is_some()).collect();
     assert_eq!(drawn.len(), 1, "one decay drawn out: {pieces:?}");
     let drawn_over = drawn[0].reach() - drawn[0].end;
-    assert!(
-        drawn_over < 0.02,
-        "drawn out over the leftover only, {drawn_over} s: {pieces:?}"
-    );
+    assert!(drawn_over < 0.02, "drawn out over the leftover only, {drawn_over} s: {pieces:?}");
     assert_gapless(&pieces);
 }
 
@@ -118,10 +112,7 @@ fn a_snare_moved_past_the_hits_after_it_plays_there_and_back_is_uncut() {
             .iter()
             .find(|p| p.start <= plays && plays < p.end)
             .unwrap_or_else(|| panic!("{hit:?} plays nowhere: {pieces:?}"));
-        assert!(
-            (piece.shift - hit.shift).abs() < 1e-9,
-            "{hit:?} played by {piece:?}"
-        );
+        assert!((piece.shift - hit.shift).abs() < 1e-9, "{hit:?} played by {piece:?}");
     }
     let drawn: f64 = pieces.iter().map(|p| p.reach() - p.end).sum();
     assert!(drawn < 0.03, "drawn out over {drawn} s: {pieces:?}");
@@ -138,16 +129,7 @@ fn a_span_never_plays_the_attack_just_outside_it() {
     // A span re-placed inside a longer edit, its last hit sent earlier:
     // the last piece would run on to the span's end over the next
     // recorded attack (outside the span); it stops before it.
-    let hits = [
-        Hit {
-            at: 1.0,
-            shift: 0.0,
-        },
-        Hit {
-            at: 1.25,
-            shift: -0.06,
-        },
-    ];
+    let hits = [Hit { at: 1.0, shift: 0.0 }, Hit { at: 1.25, shift: -0.06 }];
     let next = 1.5;
     let pieces = place_within(&hits, (0.9, 1.5), CUT, (None, Some(next)));
     let last = pieces.last().expect("a piece");
@@ -166,10 +148,7 @@ fn a_hit_moved_earlier_starts_at_its_lead() {
         .iter()
         .find(|p| (p.shift + 0.02).abs() < 1e-9)
         .expect("the moved hit's piece");
-    assert!(
-        (snare.start - (1.75 - 0.02 - CUT.lead)).abs() < 1e-9,
-        "{pieces:?}"
-    );
+    assert!((snare.start - (1.75 - 0.02 - CUT.lead)).abs() < 1e-9, "{pieces:?}");
     assert!(natural(&pieces));
     assert_gapless(&pieces);
 }
@@ -185,19 +164,13 @@ fn a_piece_never_plays_the_hit_before_it_twice() {
             let in_piece = played_at > piece.start && played_at < piece.end;
             // A hit inside a piece is that piece's own (its shift is
             // the hit's); a reach-back stops past the hit before.
-            assert!(
-                !in_piece || hit.at - from >= -1e-9,
-                "{piece:?} replays {hit:?}"
-            );
+            assert!(!in_piece || hit.at - from >= -1e-9, "{piece:?} replays {hit:?}");
         }
     }
 }
 
 fn assert_gapless(pieces: &[Piece]) {
     for pair in pieces.windows(2) {
-        assert!(
-            (pair[0].reach() - pair[1].start).abs() < 1e-9,
-            "a gap or overlap: {pieces:?}"
-        );
+        assert!((pair[0].reach() - pair[1].start).abs() < 1e-9, "a gap or overlap: {pieces:?}");
     }
 }

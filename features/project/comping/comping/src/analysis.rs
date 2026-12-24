@@ -247,7 +247,9 @@ impl CompAnalysisAction {
                     _ => Ok(()),
                 }
             }
-            CompAnalysisAction::ProposeBestComp { stretches, phrase_bars, .. } => {
+            CompAnalysisAction::ProposeBestComp {
+                stretches, phrase_bars, ..
+            } => {
                 if !phrase_bars.is_finite() || *phrase_bars < 1.0 {
                     return Err(CompAnalysisError::PhraseTooShort { bars: *phrase_bars });
                 }

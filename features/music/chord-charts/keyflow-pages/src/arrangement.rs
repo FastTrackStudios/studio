@@ -17,7 +17,6 @@ use app_frame::slots::{Layout, Slot, SlotAction};
 use app_shell::gestures::{Detent, Settle, sheet_settle};
 use app_shell::ui::FormFactor;
 
-
 use crate::actions::{Action, SpaceId};
 use crate::parts;
 
@@ -404,7 +403,11 @@ mod tests {
         let medium = sheet_height(Detent::Medium, area);
         assert_eq!(sheet_dragged(Detent::Medium, -100.0, area), medium + 100.0, "pulled up");
         assert_eq!(sheet_dragged(Detent::Medium, 100.0, area), medium - 100.0, "pushed down");
-        assert_eq!(sheet_dragged(Detent::Medium, -9999.0, area), sheet_height(Detent::Large, area), "never past large");
+        assert_eq!(
+            sheet_dragged(Detent::Medium, -9999.0, area),
+            sheet_height(Detent::Large, area),
+            "never past large"
+        );
         assert!(sheet_dragged(Detent::Medium, 9999.0, area) > 0.0, "never gone while held");
         // Let go: a short pull stays, a long pull up is large, a long push down closes it.
         assert_eq!(sheet_settled(Detent::Medium, 3.0, area), Settle::Stay(Detent::Medium));

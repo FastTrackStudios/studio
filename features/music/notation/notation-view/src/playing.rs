@@ -63,8 +63,15 @@ pub fn playing(page: &ChartPage, geometry: &Geometry, at: f64) -> Option<Playing
         .children(&id)
         .filter(|slot| slot.kind.as_str() == "beat" && slot.num("tick") <= now)
         .max_by(|a, b| a.num("tick").total_cmp(&b.num("tick")))
-        .map(|slot| Beat { tick: slot.num("tick") as u32, rect: cursor(slot, anchor.rect.h) });
-    Some(Playing { bar: bar.number, bar_rect: anchor.rect, beat })
+        .map(|slot| Beat {
+            tick: slot.num("tick") as u32,
+            rect: cursor(slot, anchor.rect.h),
+        });
+    Some(Playing {
+        bar: bar.number,
+        bar_rect: anchor.rect,
+        beat,
+    })
 }
 
 /// The words being sung `at` on the page `page`, of the lyrics' `words`:
@@ -76,14 +83,27 @@ pub fn sung(page: &ChartPage, words: &[Word], at: f64) -> Vec<Rect> {
     let Some(now) = tick_in(bar, at) else { return Vec::new() };
     let beat = now / (TICKS_PER_QUARTER * 4.0 / f64::from(bar.meter.1.max(1)));
     let of = |line: usize| words.iter().filter(move |word| word.line == line);
-    let lines = words.iter().filter(|word| word.bar == bar.number).map(|word| word.line + 1).max().unwrap_or(1);
+    let lines = words
+        .iter()
+        .filter(|word| word.bar == bar.number)
+        .map(|word| word.line + 1)
+        .max()
+        .unwrap_or(1);
     let turn = bar.plays.iter().position(|(start, end)| *start <= at && at < *end).unwrap_or(0);
-    let taken = if bar.plays.len() > 1 { turn.min(lines - 1)..turn.min(lines - 1) + 1 } else { 0..lines };
+    let taken = if bar.plays.len() > 1 {
+        turn.min(lines - 1)..turn.min(lines - 1) + 1
+    } else {
+        0..lines
+    };
     taken
         .filter_map(|line| {
-            let started = of(line).filter(|word| word.bar == bar.number && word.beat <= beat).max_by(|a, b| a.beat.total_cmp(&b.beat));
+            let started = of(line)
+                .filter(|word| word.bar == bar.number && word.beat <= beat)
+                .max_by(|a, b| a.beat.total_cmp(&b.beat));
             let held = || {
-                let last = of(line).filter(|word| word.bar < bar.number).max_by(|a, b| (a.bar, a.beat).partial_cmp(&(b.bar, b.beat)).unwrap_or(std::cmp::Ordering::Equal))?;
+                let last = of(line)
+                    .filter(|word| word.bar < bar.number)
+                    .max_by(|a, b| (a.bar, a.beat).partial_cmp(&(b.bar, b.beat)).unwrap_or(std::cmp::Ordering::Equal))?;
                 (last.held && last.bar + 1 == bar.number).then_some(last)
             };
             started.or_else(held).map(|word| word.rect)
@@ -104,7 +124,11 @@ pub fn page_shown(page: &ChartPage, geometry: &Geometry, tops: &[f64], at: f64) 
     let bar = page.playing(at)?;
     let (start, end) = pass(bar, at)?;
     let next = || page.playing(end + 1e-6).and_then(top_of);
-    if at >= (start + end) / 2.0 { next().or_else(|| top_of(bar)) } else { top_of(bar) }
+    if at >= (start + end) / 2.0 {
+        next().or_else(|| top_of(bar))
+    } else {
+        top_of(bar)
+    }
 }
 
 /// The pass of `bar` that plays `at`: when it starts and ends.
@@ -127,5 +151,10 @@ fn cursor(slot: &Anchor, staff: f64) -> Rect {
     let r = slot.rect;
     let width = (r.w + 2.0 * PAD_SPACES * space).max(MIN_WIDTH_SPACES * space);
     let middle = r.x + r.w / 2.0;
-    Rect { x: middle - width / 2.0, y: r.y - OVERSHOOT_SPACES * space, w: width, h: r.h + 2.0 * OVERSHOOT_SPACES * space }
+    Rect {
+        x: middle - width / 2.0,
+        y: r.y - OVERSHOOT_SPACES * space,
+        w: width,
+        h: r.h + 2.0 * OVERSHOOT_SPACES * space,
+    }
 }

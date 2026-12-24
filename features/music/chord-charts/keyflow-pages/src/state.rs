@@ -3,9 +3,9 @@
 //! Every button and key goes through [`Keyflow::run`].
 
 use app_frame::slots::Spaces;
-use project::Project as _;
 use dioxus::prelude::*;
 use notation_view::{PageState, WindowKeys};
+use project::Project as _;
 
 use crate::actions::{Action, Does, SpaceId};
 use crate::chart::OpenChart;
@@ -264,7 +264,9 @@ impl Keyflow {
             .or_else(|| library.first().cloned().filter(|_| !home_first))
             .filter(|entry| !entry.unread);
         let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
-        let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), |entry| entry.opened_on(live.as_ref()));
+        let chart = first
+            .as_ref()
+            .map_or_else(|| OpenChart::new("Untitled", ""), |entry| entry.opened_on(live.as_ref()));
         let last_page = chart.page().unwrap_or_default();
         let mut spaces = Spaces::of(parts::spaces());
         if first.is_some() {
@@ -431,7 +433,13 @@ impl Keyflow {
                     let mut clipboard = self.clipboard;
                     clipboard.set(None);
                     let cut = action == Action::CutNotes;
-                    self.keys().run(if cut { chart::ChartViewAction::ChartCut } else { chart::ChartViewAction::ChartCopy }).err()
+                    self.keys()
+                        .run(if cut {
+                            chart::ChartViewAction::ChartCut
+                        } else {
+                            chart::ChartViewAction::ChartCopy
+                        })
+                        .err()
                 }
                 Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::ChartPaste).err(),
                 Action::Transpose(by) if self.on_notes() => self.keys().run(chart::ChartViewAction::StepPitch { up: by > 0 }).err(),
@@ -489,7 +497,10 @@ impl Keyflow {
                     None
                 }
                 Action::Plays => {
-                    self.practise(|now| Practice { plays: now.plays.next(), ..now });
+                    self.practise(|now| Practice {
+                        plays: now.plays.next(),
+                        ..now
+                    });
                     None
                 }
                 Action::Loop => self.toggle_loop(),
@@ -613,10 +624,7 @@ impl Keyflow {
             .ok_or("the chart has no key")?;
         // Written as the chart writes its chords: by letter, or by degree.
         let chords = if page.in_numbers() { key.numbered() } else { key.chords() };
-        let (chord, _) = chords
-            .get(usize::from(degree.max(1) - 1))
-            .cloned()
-            .ok_or("a degree is 1 to 7")?;
+        let (chord, _) = chords.get(usize::from(degree.max(1) - 1)).cloned().ok_or("a degree is 1 to 7")?;
         let (bar, beat) = match self.page.peek().selected {
             notation_view::gesture::Selected::Beat { bar, beat } => (bar, beat),
             notation_view::gesture::Selected::Bar(bar) => (bar, 1),
@@ -642,17 +650,36 @@ impl Keyflow {
         };
         let on = !chart_editing::articulations_at(&self.chart.peek().text, bar, beat).contains(&articulation);
         let mut refused = None;
-        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetArticulation { bar, beat, articulation, on }).err());
+        self.change(|chart| {
+            refused = chart
+                .apply(&chart::ChartAction::SetArticulation {
+                    bar,
+                    beat,
+                    articulation,
+                    on,
+                })
+                .err()
+        });
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
     /// A section of `kind` after the selected one (the last with none
     /// selected), of the palette's bar count, and selected: Enter names it.
     fn add_section(self, kind: crate::actions::SectionKind) -> Result<(), String> {
-        let after = self.selected_section().unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
+        let after = self
+            .selected_section()
+            .unwrap_or_else(|| u32::try_from(self.last_page.peek().sections.len()).unwrap_or(0));
         let bars = *self.section_bars.peek();
         let mut refused = None;
-        self.change(|chart| refused = chart.apply(&chart::ChartAction::AddSection { after, name: kind.name().to_owned(), bars }).err());
+        self.change(|chart| {
+            refused = chart
+                .apply(&chart::ChartAction::AddSection {
+                    after,
+                    name: kind.name().to_owned(),
+                    bars,
+                })
+                .err()
+        });
         if let Some(why) = refused {
             return Err(why.to_string());
         }
@@ -670,7 +697,11 @@ impl Keyflow {
         let bars = chart_editing::bars_text(&snippet).map_err(|why| why.to_string())?;
         let mut clipboard = self.clipboard;
         clipboard.set(Some(bars));
-        Ok(if from == to { format!("Copied bar {from}") } else { format!("Copied bars {from}–{to}") })
+        Ok(if from == to {
+            format!("Copied bar {from}")
+        } else {
+            format!("Copied bars {from}–{to}")
+        })
     }
 
     /// The whole chart `by` semitones up: its keys, chords and written
@@ -708,7 +739,11 @@ impl Keyflow {
         let last = u32::try_from(self.last_page.peek().bars().count()).unwrap_or(from);
         self.select(notation_view::gesture::Selected::Bar(from.min(last)));
         let mut note = self.note;
-        note.set(Some(if from == to { format!("Cut bar {from}") } else { format!("Cut bars {from}–{to}") }));
+        note.set(Some(if from == to {
+            format!("Cut bar {from}")
+        } else {
+            format!("Cut bars {from}–{to}")
+        }));
         Ok(())
     }
 
@@ -724,7 +759,11 @@ impl Keyflow {
         if let Some(why) = refused {
             return Err(why.to_string());
         }
-        self.select(if before == last { Selected::Bar(before) } else { Selected::Bars { from: before, to: last } });
+        self.select(if before == last {
+            Selected::Bar(before)
+        } else {
+            Selected::Bars { from: before, to: last }
+        });
         Ok(())
     }
 
@@ -745,14 +784,21 @@ impl Keyflow {
             return Err(why.to_string());
         }
         let (first, last) = (to + 1, to + 1 + (to - from));
-        self.select(if first == last { Selected::Bar(first) } else { Selected::Bars { from: first, to: last } });
+        self.select(if first == last {
+            Selected::Bar(first)
+        } else {
+            Selected::Bars { from: first, to: last }
+        });
         Ok(())
     }
 
     /// The selected bars one long rest (one a section, when they cross into
     /// another), whatever was written on them.
     fn long_rest(self) -> Result<(), String> {
-        let (from, to) = self.selected_bars().filter(|(from, to)| from != to).ok_or("Select the bars to rest for: two or more")?;
+        let (from, to) = self
+            .selected_bars()
+            .filter(|(from, to)| from != to)
+            .ok_or("Select the bars to rest for: two or more")?;
         let mut done = Ok(());
         self.change(|chart| {
             // All of them or none: a refusal leaves the chart as it was.
@@ -798,16 +844,39 @@ impl Keyflow {
         }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
         let on = !mark.on(&crate::palette::marks_on(&text, bar, at));
-        let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        let mut actions = vec![ChartAction::SetBarMark {
+            bar,
+            mark: written.clone(),
+            on,
+        }];
         if written == BarMark::RepeatBar {
             // Every bar selected.
-            actions.extend((from + 1..=to).map(|bar| ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on }));
+            actions.extend((from + 1..=to).map(|bar| ChartAction::SetBarMark {
+                bar,
+                mark: BarMark::RepeatBar,
+                on,
+            }));
         }
         if on && range {
             match written {
-                BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
-                BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
-                BarMark::RepeatBar | BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
+                BarMark::RepeatStart => actions.push(ChartAction::SetBarMark {
+                    bar: to,
+                    mark: BarMark::RepeatEnd { times: 2 },
+                    on,
+                }),
+                BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark {
+                    bar: from,
+                    mark: BarMark::RepeatStart,
+                    on,
+                }),
+                BarMark::RepeatBar
+                | BarMark::Dynamic { .. }
+                | BarMark::Tempo { .. }
+                | BarMark::Meter { .. }
+                | BarMark::Ending { .. }
+                | BarMark::Navigation { .. }
+                | BarMark::Break { .. }
+                | BarMark::Hairpin { .. } => {}
             }
         }
         let mut refused = None;
@@ -829,7 +898,12 @@ impl Keyflow {
             .selected_bars()
             // The chart alone shows no selection: it plays from its progress bar's place.
             .filter(|_| !self.chart_only())
-            .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
+            .and_then(|(bar, _)| {
+                self.last_page
+                    .peek()
+                    .bar(bar)
+                    .and_then(|bar| bar.plays.first().map(|(start, _)| *start))
+            })
             .unwrap_or(*self.resume.peek());
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
@@ -875,7 +949,10 @@ impl Keyflow {
     pub fn settle_heard(self) {
         let playing = *self.playhead.peek() >= 0.0;
         // Stopped, only a pause counts: nobody hears that it's behind.
-        let due = self.unheard.peek().is_some_and(|(first, last)| settled(if playing { first } else { last }, last, HEARD_SETTLE, web_time::Instant::now()));
+        let due = self
+            .unheard
+            .peek()
+            .is_some_and(|(first, last)| settled(if playing { first } else { last }, last, HEARD_SETTLE, web_time::Instant::now()));
         if due {
             self.tell_player();
         }
@@ -901,7 +978,9 @@ impl Keyflow {
                 }
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
-                let looped = practice.looped.and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
+                let looped = practice
+                    .looped
+                    .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
                 player.0.follow(&heard.practised(practice, looped));
             }
             Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
@@ -979,7 +1058,9 @@ impl Keyflow {
         practices.write().insert(from, now);
         self.heard_later();
         let at = *self.playhead.peek();
-        let Some(player) = self.player.peek().clone().filter(|_| at >= 0.0) else { return };
+        let Some(player) = self.player.peek().clone().filter(|_| at >= 0.0) else {
+            return;
+        };
         self.tell_player();
         let to = now.starting(&self.last_page.peek(), at);
         if now.speed != was.speed || to != at {
@@ -1020,7 +1101,8 @@ impl Keyflow {
     fn whole_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
         let selected = self.page.peek().selected;
-        self.selected_bars().filter(|_| matches!(selected, Selected::Bar(_) | Selected::Bars { .. }))
+        self.selected_bars()
+            .filter(|_| matches!(selected, Selected::Bar(_) | Selected::Bars { .. }))
     }
 
     /// The selected bars, first to last.
@@ -1046,7 +1128,11 @@ impl Keyflow {
             .filter(|folder| !chart.from.is_empty() && !folder.as_os_str().is_empty())
             .map(std::path::Path::to_path_buf)
             .ok_or("Open a chart from a file: its snippets are kept next to it")?;
-        let bars = if from == to { format!("bar {from}") } else { format!("bars {from}–{to}") };
+        let bars = if from == to {
+            format!("bar {from}")
+        } else {
+            format!("bars {from}–{to}")
+        };
         let name = format!("{} {bars}", chart.title);
         let text = chart_editing::snippet_of(&chart.text, from, to, &name).map_err(|why| why.to_string())?;
         let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
@@ -1054,9 +1140,19 @@ impl Keyflow {
             .map(|n| folder.join(snippet_file(&name, n)))
             .find(|path| !taken.contains(&path.display().to_string()) && !path.exists())
             .expect("a name not taken yet");
-        let entry = Entry { title: name.clone(), from: path.display().to_string(), text, song: None, snippet: true, unread: false };
+        let entry = Entry {
+            title: name.clone(),
+            from: path.display().to_string(),
+            text,
+            song: None,
+            snippet: true,
+            unread: false,
+        };
         if let Some(saved) = self.saved {
-            saved.call(OpenChart { revision: 1, ..entry.opened() });
+            saved.call(OpenChart {
+                revision: 1,
+                ..entry.opened()
+            });
         }
         let mut library = self.library;
         library.write().push(entry);
@@ -1089,12 +1185,24 @@ impl Keyflow {
         fresh.write_on(&mut entry)?;
         let title = entry.title.clone();
         if let Some(saved) = self.saved {
-            saved.call(OpenChart { revision: 1, ..entry.opened() });
+            saved.call(OpenChart {
+                revision: 1,
+                ..entry.opened()
+            });
         }
         // A library whose charts are read when they're opened lists this one so too: opened
         // again it is read as kept, not as it began.
         let reads = self.supply.peek().as_ref().is_some_and(|supply| supply.read.is_some());
-        let listed = if reads { Entry { text: String::new(), song: None, unread: true, ..entry.clone() } } else { entry.clone() };
+        let listed = if reads {
+            Entry {
+                text: String::new(),
+                song: None,
+                unread: true,
+                ..entry.clone()
+            }
+        } else {
+            entry.clone()
+        };
         let mut library = self.library;
         library.write().push(listed);
         self.open(&entry);
@@ -1139,7 +1247,11 @@ impl Keyflow {
 
     /// Snippet `n` (from 1) written over the bars from the selected one.
     fn insert_snippet(self, n: u8) -> Result<(), String> {
-        let snippet = self.snippets().into_iter().nth(usize::from(n.max(1) - 1)).ok_or_else(|| format!("There's no snippet {n}"))?;
+        let snippet = self
+            .snippets()
+            .into_iter()
+            .nth(usize::from(n.max(1) - 1))
+            .ok_or_else(|| format!("There's no snippet {n}"))?;
         let (bar, _) = self.selected_bars().ok_or("Select the bar to drop the snippet at")?;
         let bars = chart_editing::bars_text(&snippet.text).map_err(|why| why.to_string())?;
         let mut refused = None;
@@ -1200,7 +1312,12 @@ impl Keyflow {
             return false;
         }
         // ⌘⇧↑ selects to the top in a Mac's text, ⌘⇧V pastes plain: the text's there.
-        if *self.text_focused.peek() && matches!(Action::for_window_key(name, ctrl, alt, shift), Some(Action::Transpose(_) | Action::PasteAsNewBars)) {
+        if *self.text_focused.peek()
+            && matches!(
+                Action::for_window_key(name, ctrl, alt, shift),
+                Some(Action::Transpose(_) | Action::PasteAsNewBars)
+            )
+        {
             return false;
         }
         self.press(name, ctrl, alt, shift)
@@ -1229,8 +1346,18 @@ impl Keyflow {
     /// The beat selected, when its bar has just become shorter than that:
     /// the bar's last beat instead, so that what comes next has a beat to go on.
     fn keep_beat_in_bar(self) {
-        let notation_view::gesture::Selected::Beat { bar, beat } = self.page.peek().selected else { return };
-        let Some(beats) = self.last_page.peek().bar(bar).map(chart::PageBar::beats).filter(|beats| beat > *beats) else { return };
+        let notation_view::gesture::Selected::Beat { bar, beat } = self.page.peek().selected else {
+            return;
+        };
+        let Some(beats) = self
+            .last_page
+            .peek()
+            .bar(bar)
+            .map(chart::PageBar::beats)
+            .filter(|beats| beat > *beats)
+        else {
+            return;
+        };
         self.select(notation_view::gesture::Selected::Beat { bar, beat: beats });
     }
 
@@ -1271,7 +1398,10 @@ impl Keyflow {
         }
         let reader = self.supply.peek().as_ref().and_then(|supply| supply.read.clone());
         let Some(reader) = reader else {
-            opening.set(Opening::Failed { title, why: "nothing here can read it".to_owned() });
+            opening.set(Opening::Failed {
+                title,
+                why: "nothing here can read it".to_owned(),
+            });
             return;
         };
         opening.set(Opening::Reading { title: title.clone() });
@@ -1304,8 +1434,16 @@ impl Keyflow {
     /// Section `section` (from 1) made `bars` bars long: bars added at its
     /// end or taken from it, as one step.
     pub fn resize_section(self, section: u32, bars: u32) {
-        let numbers: Vec<u32> = self.last_page.peek().sections.get(section.saturating_sub(1) as usize).map(|s| s.bars.iter().map(|b| b.number).collect()).unwrap_or_default();
-        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else { return };
+        let numbers: Vec<u32> = self
+            .last_page
+            .peek()
+            .sections
+            .get(section.saturating_sub(1) as usize)
+            .map(|s| s.bars.iter().map(|b| b.number).collect())
+            .unwrap_or_default();
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
+            return;
+        };
         let have = numbers.len() as u32;
         let bars = bars.clamp(1, 64);
         let mut refused = None;
@@ -1391,7 +1529,11 @@ impl Keyflow {
             return None;
         }
         let caret = self.editor.peek().selection.primary().head;
-        let caret = if caret >= end { caret + put.len() - (end - at) } else { caret.min(at + put.len()) };
+        let caret = if caret >= end {
+            caret + put.len() - (end - at)
+        } else {
+            caret.min(at + put.len())
+        };
         let spec = TransactionSpec::new()
             .changes(Changes::replace(at..end, put))
             .selection(Selection::caret(caret))
@@ -1473,11 +1615,14 @@ impl Keyflow {
     /// What was typed made the chart's when the typing has paused, or has
     /// gone on for [`TYPING_LONGEST`]. Called at the screen's pace.
     pub fn settle_typed(self) {
-        let due = self
-            .typed
-            .peek()
-            .as_ref()
-            .is_some_and(|typed| settled(typed.first, typed.last, typing_pause(notation_view::engraving::last_took()), web_time::Instant::now()));
+        let due = self.typed.peek().as_ref().is_some_and(|typed| {
+            settled(
+                typed.first,
+                typed.last,
+                typing_pause(notation_view::engraving::last_took()),
+                web_time::Instant::now(),
+            )
+        });
         if due {
             self.flush_typed();
         }
@@ -1686,7 +1831,11 @@ pub fn snippet_file(name: &str, n: u32) -> String {
         .map(str::to_lowercase)
         .collect();
     let slug = if slug.is_empty() { "snippet".to_owned() } else { slug.join("-") };
-    if n <= 1 { format!("{slug}.snippet.kf") } else { format!("{slug}-{n}.snippet.kf") }
+    if n <= 1 {
+        format!("{slug}.snippet.kf")
+    } else {
+        format!("{slug}-{n}.snippet.kf")
+    }
 }
 
 /// Whether the page has something of its own to say, going from `before` to

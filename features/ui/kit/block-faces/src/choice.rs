@@ -44,13 +44,16 @@ pub fn best_tier(tiers: &[Tier], (width, height): (f64, f64)) -> Option<&Tier> {
         let scale = (width / w).min(height / h);
         (w * scale) * (h * scale) / (width * height)
     };
-    tiers.iter().fold(None, |best: Option<(&Tier, f64)>, tier| {
-        let cover = covers(tier);
-        match best {
-            Some((_, most)) if most >= cover - 1e-9 => best,
-            _ => Some((tier, cover)),
-        }
-    }).map(|(tier, _)| tier)
+    tiers
+        .iter()
+        .fold(None, |best: Option<(&Tier, f64)>, tier| {
+            let cover = covers(tier);
+            match best {
+                Some((_, most)) if most >= cover - 1e-9 => best,
+                _ => Some((tier, cover)),
+            }
+        })
+        .map(|(tier, _)| tier)
 }
 
 /// What picks a block's face beyond its kind.
@@ -93,7 +96,12 @@ pub fn editor_face_in(doc: &Value, kind: &str, pick: Pick<'_>) -> Option<EditorF
         // harmonizer), else the voices.
         "pitch" => {
             let input = doc.get("input")?;
-            let pitched = |entry: &&Value| entry.get("ns").and_then(Value::as_str).is_some_and(|ns| ["pitch", "transpose", "dive", "harm"].contains(&ns));
+            let pitched = |entry: &&Value| {
+                entry
+                    .get("ns")
+                    .and_then(Value::as_str)
+                    .is_some_and(|ns| ["pitch", "transpose", "dive", "harm"].contains(&ns))
+            };
             by_words(input, pick.name).filter(pitched).or_else(|| by_words(input, "pitch"))?
         }
         "unison" => by_words(doc.get("input")?, "doubler")?,
@@ -114,7 +122,11 @@ const DISTRESSOR: &str = "8";
 /// index (none for one with no hardware of its own).
 fn model<'a>(doc: &'a Value, kind: &str, index: Option<&str>) -> Option<&'a Value> {
     let index = index?;
-    doc.get("models")?.get(kind)?.as_array()?.iter().find(|e| e.get("match").and_then(Value::as_array).is_some_and(|words| words.iter().any(|w| w.as_str() == Some(index))))
+    doc.get("models")?.get(kind)?.as_array()?.iter().find(|e| {
+        e.get("match")
+            .and_then(Value::as_array)
+            .is_some_and(|words| words.iter().any(|w| w.as_str() == Some(index)))
+    })
 }
 
 /// The first entry one of whose `match` words `name` has (`a+b` needs
@@ -125,9 +137,12 @@ fn by_words<'a>(entries: &'a Value, name: &str) -> Option<&'a Value> {
         return None;
     }
     entries.as_array()?.iter().find(|e| {
-        e.get("match")
-            .and_then(Value::as_array)
-            .is_some_and(|words| words.iter().filter_map(Value::as_str).any(|w| w.split('+').all(|part| name.contains(part.trim()))))
+        e.get("match").and_then(Value::as_array).is_some_and(|words| {
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|w| w.split('+').all(|part| name.contains(part.trim())))
+        })
     })
 }
 
@@ -157,7 +172,12 @@ fn face_of(entry: &Value) -> Option<EditorFace> {
             tiers.push(tier);
         }
     }
-    Some(EditorFace { face, namespace, size, tiers })
+    Some(EditorFace {
+        face,
+        namespace,
+        size,
+        tiers,
+    })
 }
 
 /// A manifest entry's versions with sizes: its own, its row's, its tall
@@ -165,10 +185,19 @@ fn face_of(entry: &Value) -> Option<EditorFace> {
 fn tiers_of(entry: &Value) -> Vec<Tier> {
     let sized = |value: &Value, size_key: &str, face_key: &str| -> Option<Tier> {
         let size = value.get(size_key)?.as_array()?;
-        Some(Tier { face: value.get(face_key)?.as_str()?.to_string(), size: (size.first()?.as_f64()?, size.get(1)?.as_f64()?) })
+        Some(Tier {
+            face: value.get(face_key)?.as_str()?.to_string(),
+            size: (size.first()?.as_f64()?, size.get(1)?.as_f64()?),
+        })
     };
     let variants = |value: &Value| -> Vec<Tier> {
-        value.get("variants").and_then(Value::as_array).into_iter().flatten().filter_map(|v| sized(v, "size", "face")).collect()
+        value
+            .get("variants")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| sized(v, "size", "face"))
+            .collect()
     };
     let mut out: Vec<Tier> = Vec::new();
     out.extend(entry.get("row").and_then(|r| sized(r, "size", "face")));
@@ -215,31 +244,52 @@ mod tests {
     }
 
     fn named(algorithm: Option<&str>) -> Pick<'_> {
-        Pick { algorithm, ..Pick::default() }
+        Pick {
+            algorithm,
+            ..Pick::default()
+        }
     }
 
     #[test]
     fn the_post_comp_wears_the_distressor_and_the_pre_comp_the_scope() {
-        let post = Pick { name: "Post Comp", ..Pick::default() };
+        let post = Pick {
+            name: "Post Comp",
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "comp", post).expect("post").namespace, "dist");
-        let pre = Pick { name: "Pre Comp", ..Pick::default() };
+        let pre = Pick {
+            name: "Pre Comp",
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "comp", pre).expect("pre").face, "56-comp-scope");
     }
 
     #[test]
     fn an_eq_with_bands_wears_the_eq_row_and_a_level_only_one_none() {
-        let bands = Pick { bands: true, ..Pick::default() };
+        let bands = Pick {
+            bands: true,
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "eq", bands).expect("eq").face, "52-amp-eq-row");
         assert_eq!(editor_face_in(&doc(), "eq", Pick::default()), None);
     }
 
     #[test]
     fn an_amp_capture_wears_its_amp_by_its_file_name() {
-        let deluxe = Pick { capture: "CLEAN - Fender Deluxe Reverb 1965.nam", ..Pick::default() };
+        let deluxe = Pick {
+            capture: "CLEAN - Fender Deluxe Reverb 1965.nam",
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "nam", deluxe).expect("deluxe").namespace, "deluxe");
-        let trio = Pick { capture: "JM Vibroverb Dumble Two-Rock blend.nam", ..Pick::default() };
+        let trio = Pick {
+            capture: "JM Vibroverb Dumble Two-Rock blend.nam",
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "nam", trio).expect("trio").namespace, "trio");
-        let drive = Pick { capture: "King of Tone ver4 Red.nam", ..Pick::default() };
+        let drive = Pick {
+            capture: "King of Tone ver4 Red.nam",
+            ..Pick::default()
+        };
         assert_eq!(editor_face_in(&doc(), "nam", drive), None, "a drive's capture is no amp");
         assert_eq!(editor_face_in(&doc(), "cab", Pick::default()).expect("cab").face, "54-cab-2x12");
     }
@@ -252,9 +302,18 @@ mod tests {
 
     #[test]
     fn an_unnamed_algorithm_takes_the_default() {
-        assert_eq!(editor_face_in(&doc(), "delay", Pick::default()).expect("digital").face, "61-dly-digital");
-        assert_eq!(editor_face_in(&doc(), "reverb", named(Some("no-such"))).expect("hall").face, "81-verb-hall");
-        assert_eq!(editor_face_in(&doc(), "reverb", named(Some("plate"))).expect("plate").face, "82-verb-plate");
+        assert_eq!(
+            editor_face_in(&doc(), "delay", Pick::default()).expect("digital").face,
+            "61-dly-digital"
+        );
+        assert_eq!(
+            editor_face_in(&doc(), "reverb", named(Some("no-such"))).expect("hall").face,
+            "81-verb-hall"
+        );
+        assert_eq!(
+            editor_face_in(&doc(), "reverb", named(Some("plate"))).expect("plate").face,
+            "82-verb-plate"
+        );
     }
 
     #[test]
@@ -271,7 +330,10 @@ mod tests {
     }
 
     fn tier(face: &str, w: f64, h: f64) -> Tier {
-        Tier { face: face.to_string(), size: (w, h) }
+        Tier {
+            face: face.to_string(),
+            size: (w, h),
+        }
     }
 
     #[test]
@@ -292,7 +354,10 @@ mod tests {
         // An iPad's row with the sidebar out: the tall one.
         assert_eq!(best_tier(&tiers, (598.0, 237.0)).map(|t| t.face.as_str()), Some("tall"));
         // Equals: the first.
-        assert_eq!(best_tier(&[tier("a", 100.0, 50.0), tier("b", 200.0, 100.0)], (400.0, 100.0)).map(|t| t.face.as_str()), Some("a"));
+        assert_eq!(
+            best_tier(&[tier("a", 100.0, 50.0), tier("b", 200.0, 100.0)], (400.0, 100.0)).map(|t| t.face.as_str()),
+            Some("a")
+        );
         assert_eq!(best_tier(&[], (400.0, 100.0)), None);
     }
 }

@@ -28,11 +28,18 @@ fn where_the_show_flashes_faster_than_three_hertz() {
         }
     }
     for (from, to, peak) in &spans {
-        println!("a fixture over {STROBE_CEILING_HZ} Hz: audio {:.2} s to {:.2} s, peak {peak} flashes in a second", *from as f64 / 40.0, *to as f64 / 40.0);
+        println!(
+            "a fixture over {STROBE_CEILING_HZ} Hz: audio {:.2} s to {:.2} s, peak {peak} flashes in a second",
+            *from as f64 / 40.0,
+            *to as f64 / 40.0
+        );
     }
     let seconds: f64 = spans.iter().map(|(from, to, _)| (to - from + 1) as f64 / 40.0).sum();
     let strobing = strobe_channel_frames(&golden, &kinds);
-    println!("{} stretches, {seconds:.1} s in all; a shutter strobe open in {strobing} frames", spans.len());
+    println!(
+        "{} stretches, {seconds:.1} s in all; a shutter strobe open in {strobing} frames",
+        spans.len()
+    );
     // Pinned, so a change to the show or the detector is seen.
     assert_eq!(spans.len(), SPANS, "{spans:?}");
 }

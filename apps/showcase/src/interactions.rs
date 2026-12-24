@@ -200,10 +200,16 @@ impl Fast {
         let look = chrome::look(theme).ok_or_else(|| format!("no theme named {theme}"))?;
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
         let views = chrome::load(&look, chrome::themes_folder().as_deref())?;
-        let host = Host::new(desk.clone(), view, now_ms, view_shell::never).with_look(views).with_peaks(crate::golden_peaks());
+        let host = Host::new(desk.clone(), view, now_ms, view_shell::never)
+            .with_look(views)
+            .with_peaks(crate::golden_peaks());
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
-        let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone()).with_root_context(size);
+        let vdom = VirtualDom::new(Clip)
+            .with_root_context(host)
+            .with_root_context(look)
+            .with_root_context(slot.clone())
+            .with_root_context(size);
         let mut screen = Headless::new(vdom, size, 0.0);
         // One frame drawn, as the window draws it: the arrangement's canvas
         // learns its size there and tells its view.
@@ -215,7 +221,17 @@ impl Fast {
         let (profile, _) = factory_settings::keymaps::keymap(None);
         let active = Some(profile.name.clone());
         let keys = key_bindings::KeyBindings::from_profiles(vec![profile], active);
-        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view, keys })
+        Ok(Fast {
+            screen,
+            bench,
+            desk,
+            caption,
+            look,
+            words: crate::vocabulary(),
+            refused: None,
+            view,
+            keys,
+        })
     }
 
     /// What the window does with a key the view left (Studio's order, its
@@ -226,8 +242,14 @@ impl Fast {
     /// one. A binding that's no command is said, on the refusal line.
     fn window_key(&mut self, chord: &str) {
         let Some(chord) = window_chord(chord) else { return };
-        let context = if self.view == View::Arrangement { key_bindings::Context::Main } else { key_bindings::Context::Global };
-        let key_bindings::Lookup::Run(binding) = self.keys.lookup(&context, &key_bindings::Keys(vec![chord])) else { return };
+        let context = if self.view == View::Arrangement {
+            key_bindings::Context::Main
+        } else {
+            key_bindings::Context::Global
+        };
+        let key_bindings::Lookup::Run(binding) = self.keys.lookup(&context, &key_bindings::Keys(vec![chord])) else {
+            return;
+        };
         let Some(command) = key_bindings::Command::of_call(&binding.run) else {
             self.refused = Some(format!("{} isn't a command this window runs", binding.run.name));
             return;
@@ -264,8 +286,23 @@ impl Fast {
     pub fn outcome(&self) -> String {
         let desk = self.desk.borrow();
         let timeline = desk.timeline();
-        let mut out = format!("presence: {:?}\nplayhead: {:.3}\n", timeline.presence, desk.playhead(view_shell::desk_clock(now_ms())));
-        let mut items: Vec<_> = desk.project().items.all().iter().map(|item| format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)).collect();
+        let mut out = format!(
+            "presence: {:?}\nplayhead: {:.3}\n",
+            timeline.presence,
+            desk.playhead(view_shell::desk_clock(now_ms()))
+        );
+        let mut items: Vec<_> = desk
+            .project()
+            .items
+            .all()
+            .iter()
+            .map(|item| {
+                format!(
+                    "item {} on track {}: {:.3} s, {:.3} s long\n",
+                    item.id.0, item.track.0, item.position, item.length
+                )
+            })
+            .collect();
         items.sort();
         out.extend(items);
         // Every lighting clip and the show's cues' colours, when there's
@@ -275,7 +312,15 @@ impl Fast {
                 for clip in &editor.clips {
                     out.push_str(&format!(
                         "lighting clip {} {} on {}: beat {} for {}, level {:.2}, fades {:.2}/{:.2}, speed {:.2}\n",
-                        clip.id.0, clip.name, clip.lane_name, clip.start, clip.length, clip.intensity, clip.fade_in, clip.fade_out, clip.speed
+                        clip.id.0,
+                        clip.name,
+                        clip.lane_name,
+                        clip.start,
+                        clip.length,
+                        clip.intensity,
+                        clip.fade_in,
+                        clip.fade_out,
+                        clip.speed
                     ));
                 }
                 for cue in &editor.cues {
@@ -287,7 +332,10 @@ impl Fast {
                     }
                 }
                 for name in view_fixtures::lighting::COLOURS {
-                    out.push_str(&format!("palette {name} {}\n", lighting_item_view::model::palette_css(&editor, name).unwrap_or_default()));
+                    out.push_str(&format!(
+                        "palette {name} {}\n",
+                        lighting_item_view::model::palette_css(&editor, name).unwrap_or_default()
+                    ));
                 }
             }
         }
@@ -311,7 +359,11 @@ impl Fast {
         }
         // On the chart, its bars: each bar's chord line (symbol, a push
         // mark, the beat), its key and words; each section.
-        let page = if self.view == View::Chart { chart_editing::page(desk.project(), chart_editing::UNTITLED) } else { chart::ChartPage::default() };
+        let page = if self.view == View::Chart {
+            chart_editing::page(desk.project(), chart_editing::UNTITLED)
+        } else {
+            chart::ChartPage::default()
+        };
         for section in &page.sections {
             out.push_str(&format!("section {}\n", section.name));
             for bar in &section.bars {
@@ -322,7 +374,9 @@ impl Fast {
                     .filter_map(|slot| {
                         let at = f64::from(slot.at) / beat + 1.0;
                         match &slot.kind {
-                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, chart::Push::quotes)))),
+                            chart::SlotKind::Chord { symbol, pushed } => {
+                                Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, chart::Push::quotes))))
+                            }
                             chart::SlotKind::Rest => Some(format!("r@{at}")),
                             chart::SlotKind::Hold => None,
                         }
@@ -360,10 +414,16 @@ impl Window for Fast {
         let tree = self.screen.tree();
         // What the arrangement's, the mixer's and the MIDI editor's canvases
         // draw, as anchors.
-        [self.bench.geometry.borrow().clone(), self.bench.mixer_geometry.borrow().clone(), self.bench.midi_geometry.borrow().clone()]
-            .into_iter()
-            .flatten()
-            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.screen.size()))
+        [
+            self.bench.geometry.borrow().clone(),
+            self.bench.mixer_geometry.borrow().clone(),
+            self.bench.midi_geometry.borrow().clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(tree, |tree, geometry| {
+            headless_window::with_anchors(tree, &geometry, self.screen.size())
+        })
     }
 
     fn screen(&mut self) -> &mut Headless {
@@ -404,7 +464,13 @@ impl Window for Fast {
         // The view, the presets the bench keeps (a preset saved changes no
         // document: the library is the engine's), and the strip faces the
         // mixer has open ("Controls in the strip" in an insert's list opens one, the mixer's own).
-        let open: Vec<String> = self.screen.tree().elements.iter().filter_map(|e| e.attr("data-strip-face").map(str::to_owned)).collect();
+        let open: Vec<String> = self
+            .screen
+            .tree()
+            .elements
+            .iter()
+            .filter_map(|e| e.attr("data-strip-face").map(str::to_owned))
+            .collect();
         // The chart's view state: its tool's marks (selection, caret, what's
         // typed) where they are, and its status line (the input mode).
         let chart: Vec<String> = self
@@ -412,12 +478,20 @@ impl Window for Fast {
             .tree()
             .elements
             .iter()
-            .filter_map(|e| e.attr("data-mark").map(|mark| format!("{mark}@{:?}", e.rect)).or_else(|| e.attr("data-notation-status").map(str::to_owned)))
+            .filter_map(|e| {
+                e.attr("data-mark")
+                    .map(|mark| format!("{mark}@{:?}", e.rect))
+                    .or_else(|| e.attr("data-notation-status").map(str::to_owned))
+            })
             .collect();
         [
             format!("{:?}", desk.project()),
             format!("{:?}", desk.timeline().presence),
-            format!("{:?} {playhead:.3} {:?} {open:?} {chart:?}", desk.timeline().view, self.bench.presets.peek()),
+            format!(
+                "{:?} {playhead:.3} {:?} {open:?} {chart:?}",
+                desk.timeline().view,
+                self.bench.presets.peek()
+            ),
         ]
     }
 
@@ -444,7 +518,12 @@ fn window_chord(chord: &str) -> Option<key_bindings::Chord> {
     let parts: Vec<&str> = chord.split('+').collect();
     let (name, mods) = parts.split_last()?;
     let has = |m: &str| mods.iter().any(|held| held.eq_ignore_ascii_case(m));
-    let held = key_bindings::Modifiers { ctrl: has("ctrl"), alt: has("alt"), shift: has("shift"), meta: has("meta") || has("cmd") };
+    let held = key_bindings::Modifiers {
+        ctrl: has("ctrl"),
+        alt: has("alt"),
+        shift: has("shift"),
+        meta: has("meta") || has("cmd"),
+    };
     key_bindings::Chord::from_key(name, held)
 }
 
@@ -482,7 +561,13 @@ fn chart_is_drawn(screen: &Headless) -> bool {
 
 /// The words of a "no chart" page (empty while it's still engraving).
 fn no_chart_text(screen: &Headless) -> String {
-    screen.tree().elements.iter().find(|e| e.attr("data-engraved-page-none").is_some()).map(|e| e.text.clone()).unwrap_or_default()
+    screen
+        .tree()
+        .elements
+        .iter()
+        .find(|e| e.attr("data-engraved-page-none").is_some())
+        .map(|e| e.text.clone())
+        .unwrap_or_default()
 }
 
 /// What a clip made: the run, what it left (the snapshot), and whatever it
@@ -508,7 +593,10 @@ pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filmin
             _ => (None, want.as_str()),
         };
         let met = match count {
-            Some(n) => room.words.count(phrase, &tree, size).map(|have| (have == n, format!("{have} on screen"))),
+            Some(n) => room
+                .words
+                .count(phrase, &tree, size)
+                .map(|have| (have == n, format!("{have} on screen"))),
             None => room.words.element(phrase, &tree, size).map(|_| (true, String::new())),
         };
         match met {
@@ -517,7 +605,11 @@ pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filmin
             Err(why) => unmet.push(format!("expected {want}: {why}")),
         }
     }
-    Ok(Filmed { run, outcome: room.outcome(), unmet })
+    Ok(Filmed {
+        run,
+        outcome: room.outcome(),
+        unmet,
+    })
 }
 
 /// Whether every step was done through the UI and everything expected is there.
@@ -567,8 +659,22 @@ pub fn mouse_map() -> Vec<(String, String, String)> {
         settings: Vec<Setting>,
     }
     let text = factory_settings::keymaps::MOUSE_PROFILE;
-    let Ok(map) = facet_styx::from_str::<Map>(text) else { return Vec::new() };
-    let arrangement = ["MM_CTX_ITEM", "MM_CTX_AREASEL", "MM_CTX_TRACK", "MM_CTX_RULER", "MM_CTX_ENV", "MM_CTX_CROSSFADE", "MM_CTX_ARRANGE", "MM_CTX_CURSORHANDLE", "MM_CTX_MARKER", "MM_CTX_REGION", "MM_CTX_TCP"];
+    let Ok(map) = facet_styx::from_str::<Map>(text) else {
+        return Vec::new();
+    };
+    let arrangement = [
+        "MM_CTX_ITEM",
+        "MM_CTX_AREASEL",
+        "MM_CTX_TRACK",
+        "MM_CTX_RULER",
+        "MM_CTX_ENV",
+        "MM_CTX_CROSSFADE",
+        "MM_CTX_ARRANGE",
+        "MM_CTX_CURSORHANDLE",
+        "MM_CTX_MARKER",
+        "MM_CTX_REGION",
+        "MM_CTX_TCP",
+    ];
     map.settings
         .into_iter()
         .filter(|s| arrangement.iter().any(|a| s.ctx.starts_with(a)) && s.desc != "No action")

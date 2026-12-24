@@ -44,7 +44,13 @@ impl ChartLayoutEngine {
     /// [`Self::layout_chart_with_config`] lays a page out under it): the row
     /// in the sizes and fonts the chart's own pages have.
     #[must_use]
-    pub fn layout_chart_along_with_config(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64, config: &super::ChartLayoutConfig) -> ChartAlong {
+    pub fn layout_chart_along_with_config(
+        &self,
+        chart: &Chart,
+        bars: &[BarAlong],
+        staff_y: f64,
+        config: &super::ChartLayoutConfig,
+    ) -> ChartAlong {
         let engine = ChartLayoutEngine {
             config: config.clone(),
             style: std::sync::Arc::clone(&self.style),
@@ -64,10 +70,16 @@ impl ChartLayoutEngine {
         let (text_metrics, harmony_style) = self.measured_fonts();
         let spatium = self.config.spatium;
         let staff_height = spatium * 4.0;
-        let time_signature = chart.initial_time_signature.or(chart.time_signature).map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8));
+        let time_signature = chart
+            .initial_time_signature
+            .or(chart.time_signature)
+            .map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8));
         let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
         let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
-            return ChartAlong { scene: root, prefix_width: 0.0 };
+            return ChartAlong {
+                scene: root,
+                prefix_width: 0.0,
+            };
         };
 
         // Each drawn section's first bar among the measured ones, and its plan.
@@ -84,13 +96,21 @@ impl ChartLayoutEngine {
         let mut plans: HashMap<usize, SectionPlan<'_>> = HashMap::new();
         for section in bars.iter().filter_map(|bar| bar.bar.map(|(section, _)| section)) {
             if !plans.contains_key(&section) && section < chart.sections.len() {
-                let breaking = SectionBreaking { chart_measurements: &chart_measurements, measure_offset: offsets.get(&section).copied().unwrap_or(0), content_width: f64::MAX / 4.0 };
+                let breaking = SectionBreaking {
+                    chart_measurements: &chart_measurements,
+                    measure_offset: offsets.get(&section).copied().unwrap_or(0),
+                    content_width: f64::MAX / 4.0,
+                };
                 plans.insert(section, self.plan_section(chart, section, &breaking));
             }
         }
         let section_letters = self.compute_section_letters(&chart.sections);
 
-        root.add_child(SceneNode::anonymous_leaf(self.draw_staff_lines(first.x, staff_y, last.x + last.width - first.x)));
+        root.add_child(SceneNode::anonymous_leaf(self.draw_staff_lines(
+            first.x,
+            staff_y,
+            last.x + last.width - first.x,
+        )));
         let mut id_counter = 100u64;
 
         // The clef, key and time at the start, as the bar there has them.
@@ -99,7 +119,14 @@ impl ChartLayoutEngine {
             && let (Some(chart_section), Some(plan)) = (chart.sections.get(section), plans.get(&section))
         {
             let prefix = system_prefix(chart, section, &[measure], &plan.key_changes_in_section, true, spatium);
-            let context = prefix.render_context(first.x, staff_y, spatium, self.section_clef_for(chart, chart_section), None, time_signature);
+            let context = prefix.render_context(
+                first.x,
+                staff_y,
+                spatium,
+                self.section_clef_for(chart, chart_section),
+                None,
+                time_signature,
+            );
             let drawn = prefix_renderer::render_system_prefix(&context, id_counter, &ctx);
             for node in drawn.nodes {
                 root.add_child(node);
@@ -116,10 +143,20 @@ impl ChartLayoutEngine {
         // the chart; what ties reach out of it goes no further.
         let mut run: Option<(Line, usize, f64)> = None;
         for (k, along) in bars.iter().enumerate() {
-            let (x, width) = if k == 0 { (along.x + prefix_width, (along.width - prefix_width).max(spatium)) } else { (along.x, along.width) };
+            let (x, width) = if k == 0 {
+                (along.x + prefix_width, (along.width - prefix_width).max(spatium))
+            } else {
+                (along.x, along.width)
+            };
             let found = along.bar.and_then(|(section, measure)| {
                 let chart_section = chart.sections.get(section)?;
-                Some((section, measure, chart_section, chart_section.measures().get(measure)?, plans.get(&section)?))
+                Some((
+                    section,
+                    measure,
+                    chart_section,
+                    chart_section.measures().get(measure)?,
+                    plans.get(&section)?,
+                ))
             });
             let Some((section, measure_idx, chart_section, measure, plan)) = found else {
                 // A bar the chart doesn't write: its staff, and its barline.
@@ -138,10 +175,21 @@ impl ChartLayoutEngine {
             // A section's label at its first bar, as wide as the chart's
             // margin and above its staff (on a page it's in the margin, left
             // of the line; along a timeline there's a bar there).
-            if measure_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header()
-                && !self.config.hide_section_labels {
-                let mut label =
-                    self.create_section_label(&chart_section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section).copied(), &ctx, id_counter);
+            if measure_idx == 0
+                && !chart_section.implicit
+                && chart_section.section.section_type.should_show_header()
+                && !self.config.hide_section_labels
+            {
+                let mut label = self.create_section_label(
+                    &chart_section.section,
+                    along.x,
+                    self.config.margins.left,
+                    staff_y,
+                    staff_height,
+                    section_letters.get(&section).copied(),
+                    &ctx,
+                    id_counter,
+                );
                 label.transform = kurbo::Affine::translate((0.0, -(staff_height + 6.0 * spatium))) * label.transform;
                 id_counter += 1;
                 root.add_child(label);
@@ -168,7 +216,11 @@ impl ChartLayoutEngine {
                     content_width: width,
                     clef_width: 0.0,
                     is_final: false,
-                    system_artic_lift: chord_renderer::system_articulation_lift(std::iter::once(measure), plan.pushed_into(Some(measure_idx)), spatium),
+                    system_artic_lift: chord_renderer::system_articulation_lift(
+                        std::iter::once(measure),
+                        plan.pushed_into(Some(measure_idx)),
+                        spatium,
+                    ),
                     section_start_dynamic_stack: None,
                     chart_measurements: &chart_measurements,
                     global_section_measure_offset: offsets.get(&section).copied().unwrap_or(0),
@@ -205,8 +257,21 @@ impl ChartLayoutEngine {
         if let Some((mut line, section, start_x)) = run
             && let Some(section) = chart.sections.get(section)
         {
-            let span = LineSpan { start_x, staff_y, spatium: self.config.spatium };
-            self.finish_line(&mut line, section, span, false, &mut Carried::default(), text_metrics, id_counter, root);
+            let span = LineSpan {
+                start_x,
+                staff_y,
+                spatium: self.config.spatium,
+            };
+            self.finish_line(
+                &mut line,
+                section,
+                span,
+                false,
+                &mut Carried::default(),
+                text_metrics,
+                id_counter,
+                root,
+            );
         }
     }
 
@@ -230,7 +295,10 @@ impl ChartLayoutEngine {
         let middle = staff_y + staff_height / 2.0;
         let mut root = SceneNode::group(SemanticId::new(ElementType::Page, 0));
         let (Some(first), Some(last)) = (bars.first(), bars.last()) else {
-            return ChartAlong { scene: root, prefix_width: 0.0 };
+            return ChartAlong {
+                scene: root,
+                prefix_width: 0.0,
+            };
         };
         let ink = peniko::Color::BLACK;
         let line = |x0: f64, y0: f64, x1: f64, y1: f64, width: f64| PaintCommand::Line {
@@ -255,11 +323,20 @@ impl ChartLayoutEngine {
             if starts {
                 lines.push(line(along.x, staff_y, along.x, staff_y + staff_height, thin * 1.5));
                 if !self.config.hide_section_labels {
-                let mut label = self.create_section_label(&section.section, along.x, self.config.margins.left, staff_y, staff_height, section_letters.get(&section_idx).copied(), &ctx, id_counter);
-                // Above the chords' symbols, its comment ("keys only") too.
-                label.transform = kurbo::Affine::translate((0.0, -(staff_height + 4.5 * spatium))) * label.transform;
-                id_counter += 1;
-                root.add_child(label);
+                    let mut label = self.create_section_label(
+                        &section.section,
+                        along.x,
+                        self.config.margins.left,
+                        staff_y,
+                        staff_height,
+                        section_letters.get(&section_idx).copied(),
+                        &ctx,
+                        id_counter,
+                    );
+                    // Above the chords' symbols, its comment ("keys only") too.
+                    label.transform = kurbo::Affine::translate((0.0, -(staff_height + 4.5 * spatium))) * label.transform;
+                    id_counter += 1;
+                    root.add_child(label);
                 }
                 // A section starts its chords afresh.
                 last_symbol = None;
@@ -269,11 +346,12 @@ impl ChartLayoutEngine {
             if !detailed {
                 continue;
             }
-            let Some(chord) = section
-                .measures()
-                .get(measure_idx)
-                .and_then(|measure| measure.chords.iter().find(|chord| !chord_renderer::is_placeholder_chord(&chord.full_symbol)))
-            else {
+            let Some(chord) = section.measures().get(measure_idx).and_then(|measure| {
+                measure
+                    .chords
+                    .iter()
+                    .find(|chord| !chord_renderer::is_placeholder_chord(&chord.full_symbol))
+            }) else {
                 continue;
             };
             if last_symbol.as_deref() == Some(chord.full_symbol.as_str()) {
@@ -291,12 +369,21 @@ impl ChartLayoutEngine {
             last_symbol = Some(chord.full_symbol.clone());
         }
         root.add_child(SceneNode::anonymous_leaf(lines));
-        ChartAlong { scene: root, prefix_width: 0.0 }
+        ChartAlong {
+            scene: root,
+            prefix_width: 0.0,
+        }
     }
 
     /// [`Self::layout_chart_form`] under `config`.
     #[must_use]
-    pub fn layout_chart_form_with_config(&self, chart: &Chart, bars: &[BarAlong], staff_y: f64, config: &super::ChartLayoutConfig) -> ChartAlong {
+    pub fn layout_chart_form_with_config(
+        &self,
+        chart: &Chart,
+        bars: &[BarAlong],
+        staff_y: f64,
+        config: &super::ChartLayoutConfig,
+    ) -> ChartAlong {
         let engine = ChartLayoutEngine {
             config: config.clone(),
             style: std::sync::Arc::clone(&self.style),

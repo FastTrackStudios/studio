@@ -118,12 +118,34 @@ mod tests {
         let meter = Meter::new();
         meter.reused();
         for (ms, recorded) in [(1.0, 3), (3.0, 0), (2.0, 1)] {
-            let painted = Painted { placed: 10 * recorded, recorded, pending: 1, columns: 256, runs: 0, fitted: 0, sections: [0.0; 5], instanced: (0, 0) };
+            let painted = Painted {
+                placed: 10 * recorded,
+                recorded,
+                pending: 1,
+                columns: 256,
+                runs: 0,
+                fitted: 0,
+                sections: [0.0; 5],
+                instanced: (0, 0),
+            };
             meter.painted(&painted, Duration::from_secs_f64(ms / 1e3));
         }
         let report = meter.report();
-        assert_eq!((report.reused, report.painted, report.recorded, report.pending, report.placed_max, report.columns), (1, 3, 4, 3, 30, 768));
-        assert!((report.paint_ms - 2.0).abs() < 1e-9 && (report.paint_max_ms - 3.0).abs() < 1e-9, "{report:?}");
+        assert_eq!(
+            (
+                report.reused,
+                report.painted,
+                report.recorded,
+                report.pending,
+                report.placed_max,
+                report.columns
+            ),
+            (1, 3, 4, 3, 30, 768)
+        );
+        assert!(
+            (report.paint_ms - 2.0).abs() < 1e-9 && (report.paint_max_ms - 3.0).abs() < 1e-9,
+            "{report:?}"
+        );
         assert_eq!(meter.report(), CanvasReport::default(), "and starts again");
     }
 }

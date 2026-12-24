@@ -22,7 +22,10 @@ pub struct Snapping {
 
 impl Snapping {
     /// No snapping: where the pointer is.
-    pub const FREE: Snapping = Snapping { step: None, relative: false };
+    pub const FREE: Snapping = Snapping {
+        step: None,
+        relative: false,
+    };
 
     /// How `view` snaps under `ruler` (its zoom picks Smart's step); none
     /// with the magnet off or `bypass` held (Ctrl, for one drag).
@@ -86,7 +89,9 @@ pub fn label(grid: Grid, ruler: Ruler, pixels_per_second: f64) -> String {
             let now = step(grid, ruler, pixels_per_second);
             let quarter = 60.0 / ruler.bpm.max(1.0);
             let bar = quarter * f64::from(ruler.beats_per_bar.max(1));
-            let shown = timeline::NOTE_VALUES.iter().find(|value| (quarter * 4.0 / f64::from(**value) - now).abs() < 1e-9 && now < bar - 1e-9);
+            let shown = timeline::NOTE_VALUES
+                .iter()
+                .find(|value| (quarter * 4.0 / f64::from(**value) - now).abs() < 1e-9 && now < bar - 1e-9);
             match shown {
                 Some(value) => format!("Smart {}", note(*value, false)),
                 None => "Smart Bar".into(),
@@ -102,7 +107,9 @@ pub fn label(grid: Grid, ruler: Ruler, pixels_per_second: f64) -> String {
 pub fn pointer(grab: Grab, at: PointerAt, snapping: Snapping) -> PointerAt {
     let seconds = match grab {
         Grab::Move { position, offset, .. } => snapping.place(position, at.seconds - offset) + offset,
-        Grab::Trim { .. } | Grab::Range { .. } | Grab::Swipe { .. } | Grab::Seam { .. } | Grab::Razor { .. } | Grab::MoveRazor { .. } => snapping.time(at.seconds),
+        Grab::Trim { .. } | Grab::Range { .. } | Grab::Swipe { .. } | Grab::Seam { .. } | Grab::Razor { .. } | Grab::MoveRazor { .. } => {
+            snapping.time(at.seconds)
+        }
         Grab::Marquee { .. } | Grab::Fade { .. } | Grab::Slip { .. } => at.seconds,
     };
     PointerAt { seconds, ..at }
@@ -112,13 +119,20 @@ pub fn pointer(grab: Grab, at: PointerAt, snapping: Snapping) -> PointerAt {
 mod tests {
     use super::*;
 
-    const RULER: Ruler = Ruler { bpm: 120.0, beats_per_bar: 4 };
+    const RULER: Ruler = Ruler {
+        bpm: 120.0,
+        beats_per_bar: 4,
+    };
 
     #[test]
     fn smart_steps_coarser_as_the_view_zooms_out_up_to_a_bar() {
         // 120 bpm: a quarter 0.5 s, a bar 2 s.
         assert_eq!(step(Grid::Smart, RULER, 1000.0), 0.5 / 16.0, "zoomed right in: 1/64");
-        assert_eq!(step(Grid::Smart, RULER, 100.0), 0.25, "100 px a second: 1/16 is 12.5 px, too narrow: 1/8");
+        assert_eq!(
+            step(Grid::Smart, RULER, 100.0),
+            0.25,
+            "100 px a second: 1/16 is 12.5 px, too narrow: 1/8"
+        );
         assert_eq!(step(Grid::Smart, RULER, 30.0), 0.5, "a quarter is 15 px");
         assert_eq!(step(Grid::Smart, RULER, 1.0), 2.0, "zoomed right out: a bar");
         assert_eq!(label(Grid::Smart, RULER, 100.0), "Smart 1/8");
@@ -135,10 +149,16 @@ mod tests {
 
     #[test]
     fn absolute_lands_on_a_line_relative_moves_by_whole_steps_and_off_or_bypassed_is_free() {
-        let view = View { grid: Grid::Bar, ..View::default() };
+        let view = View {
+            grid: Grid::Bar,
+            ..View::default()
+        };
         let snapping = Snapping::of(&view, RULER, false);
         assert_eq!(snapping.place(0.3, 4.9), 4.0, "absolute: the start on bar 3's line");
-        let relative = Snapping { relative: true, ..snapping };
+        let relative = Snapping {
+            relative: true,
+            ..snapping
+        };
         assert_eq!(relative.place(0.3, 4.9), 4.3, "relative: two bars on, still 0.3 s past a line");
         assert_eq!(Snapping::of(&view, RULER, true).place(0.3, 4.9), 4.9, "Ctrl held: free");
         let off = View { snap: false, ..view };

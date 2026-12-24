@@ -13,8 +13,8 @@ use std::ops::Range;
 
 use chart::{BarMark, ChartRefusal, Swell};
 use chord_chart::chart::RepeatMark;
-use chord_chart::chart::road_signs::{RoadSign, Until};
 use chord_chart::chart::notations::{BarlineStyle, HairpinKind};
+use chord_chart::chart::road_signs::{RoadSign, Until};
 use chord_chart::time::Tempo;
 use chord_chart::{Chart, Measure};
 use keyflow_lang::edit::commit::music;
@@ -54,14 +54,24 @@ pub(crate) fn remove(text: &str, from: u32, to: u32) -> Result<String, ChartRefu
     text = apart(&text, from.wrapping_sub(1))?;
     text = apart(&text, to)?;
     for run in runs.into_iter().rev() {
-        text = if run.whole { without_section(&text, run.section)? } else { without_bars(&text, run.section, run.bars)? };
+        text = if run.whole {
+            without_section(&text, run.section)?
+        } else {
+            without_bars(&text, run.section, run.bars)?
+        };
     }
     text = in_force_again(&text, from, &Force::at(&chart, last + 1))?;
     if let Some(rests) = rests {
         let now = |at: usize| at - (at.min(last + 1) - at.min(first));
         text = joined(&text, now(rests.start)..now(rests.end), from)?;
     }
-    kept(&chart, &*read(&text)?, from, |bar| if bar < first { Some(bar) } else { (bar > last).then(|| bar - taken as usize) })?;
+    kept(&chart, &*read(&text)?, from, |bar| {
+        if bar < first {
+            Some(bar)
+        } else {
+            (bar > last).then(|| bar - taken as usize)
+        }
+    })?;
     Ok(text)
 }
 
@@ -95,7 +105,11 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     played_elsewhere(&chart, bars_of(&chart, section))?;
     its_own(&chart, bars_of(&chart, section))?;
     let cells = match typed.trim() {
-        "" => vec![ChordBar::empty(meter_at(text, &chart, anchor, after)).to_text().map_err(|why| cannot(bar, why))?],
+        "" => vec![
+            ChordBar::empty(meter_at(text, &chart, anchor, after))
+                .to_text()
+                .map_err(|why| cannot(bar, why))?,
+        ],
         typed => cells_of(typed, bar)?,
     };
     let added: usize = cells.iter().map(|cell| bars_in(cell)).sum();
@@ -114,7 +128,10 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     let mut edits = vec![((start, end), recount(&text[start..end], added as i64))];
     let position = in_section + usize::from(after);
     for lane in lanes(&text, block(&text, &now, section)?) {
-        edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| shift(lines, position, added as i64))));
+        edits.push((
+            lane,
+            change_lane(&text[lane.0..lane.1], |lines| shift(lines, position, added as i64)),
+        ));
     }
     edits.push(put_in(&text, &drawn_bars(&now), anchor, after, &cells)?);
     text = splice(&text, edits);
@@ -146,14 +163,21 @@ fn number(index: usize) -> u32 {
 /// Page bar `bar`'s place among the drawn bars, from 0.
 fn index(bars: &[&Measure], bar: u32) -> Result<usize, ChartRefusal> {
     let at = bar.wrapping_sub(1) as usize;
-    if at < bars.len() { Ok(at) } else { Err(ChartRefusal::NoSuchBar { bar }) }
+    if at < bars.len() {
+        Ok(at)
+    } else {
+        Err(ChartRefusal::NoSuchBar { bar })
+    }
 }
 
 /// Bars typed between `|`, one a cell. An ending copied with its bar isn't
 /// one where it's put, so its number stays behind.
 fn cells_of(typed: &str, bar: u32) -> Result<Vec<String>, ChartRefusal> {
     if typed.contains("|:") || typed.contains(":|") {
-        return Err(cannot(bar, "repeat signs can't be put in with bars: put the bars in, then the signs"));
+        return Err(cannot(
+            bar,
+            "repeat signs can't be put in with bars: put the bars in, then the signs",
+        ));
     }
     let cells: Vec<String> = bar_cells(typed)
         .into_iter()
@@ -168,7 +192,11 @@ fn cells_of(typed: &str, bar: u32) -> Result<Vec<String>, ChartRefusal> {
         })
         .filter(|cell| !cell.is_empty())
         .collect();
-    if cells.is_empty() { Err(ChartRefusal::NothingToWrite) } else { Ok(cells) }
+    if cells.is_empty() {
+        Err(ChartRefusal::NothingToWrite)
+    } else {
+        Ok(cells)
+    }
 }
 
 /// How many bars `ChartAction::InsertBars` puts in with `typed`.
@@ -189,7 +217,9 @@ fn meter_at(text: &str, chart: &Chart, anchor: usize, after: bool) -> (u8, u8) {
     let bars = drawn_bars(chart);
     let marked = |once_only: bool| {
         span(text, chart, number(anchor)).is_ok_and(|(start, end)| {
-            leading(&text[start..end]).iter().any(|(_, token)| matches!(read_prefix(token), Some(BarMark::Meter { once, .. }) if once || !once_only))
+            leading(&text[start..end])
+                .iter()
+                .any(|(_, token)| matches!(read_prefix(token), Some(BarMark::Meter { once, .. }) if once || !once_only))
         })
     };
     if !marked(after) {
@@ -197,12 +227,18 @@ fn meter_at(text: &str, chart: &Chart, anchor: usize, after: bool) -> (u8, u8) {
     }
     match anchor.checked_sub(1) {
         Some(before) => meter(bars[before]),
-        None => chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8)),
+        None => chart
+            .initial_time_signature
+            .map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8)),
     }
 }
 
 fn meter(measure: &Measure) -> (u8, u8) {
-    if measure.time_signature.0 == 0 { (4, 4) } else { measure.time_signature }
+    if measure.time_signature.0 == 0 {
+        (4, 4)
+    } else {
+        measure.time_signature
+    }
 }
 
 /// Bars taken out of one section: all of it, or some.
@@ -216,7 +252,11 @@ struct Run {
 
 /// The drawn bars of section `section` of `chart`, from 0.
 fn bars_of(chart: &Chart, section: usize) -> Range<usize> {
-    let before: usize = chart.sections[..section].iter().filter(|s| drawn(s)).map(|s| s.measures().len()).sum();
+    let before: usize = chart.sections[..section]
+        .iter()
+        .filter(|s| drawn(s))
+        .map(|s| s.measures().len())
+        .sum();
     before..before + chart.sections[section].measures().len()
 }
 
@@ -238,7 +278,11 @@ fn in_sections(chart: &Chart, bars: Range<usize>) -> Vec<Run> {
         .filter_map(|(section, _)| {
             let own = bars_of(chart, section);
             let taken = own.start.max(bars.start)..own.end.min(bars.end);
-            (!taken.is_empty()).then(|| Run { section, whole: taken == own, bars: taken })
+            (!taken.is_empty()).then(|| Run {
+                section,
+                whole: taken == own,
+                bars: taken,
+            })
         })
         .collect()
 }
@@ -259,7 +303,10 @@ fn played_elsewhere(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusa
             && bars.contains(&home)
             && !bars.contains(&at)
         {
-            return Err(cannot(number(home), format!("bar {} plays it again: write that section's bars out first", number(at))));
+            return Err(cannot(
+                number(home),
+                format!("bar {} plays it again: write that section's bars out first", number(at)),
+            ));
         }
     }
     Ok(())
@@ -272,7 +319,10 @@ fn its_own(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusal> {
     let mut own = bars;
     // A line's `x2` is its own line's.
     match own.find(|at| plays.get(*at).is_some_and(Option::is_some) && measures[*at].plays_back.is_none()) {
-        Some(at) => Err(cannot(number(at), "its section plays an earlier one again: write its bars out first")),
+        Some(at) => Err(cannot(
+            number(at),
+            "its section plays an earlier one again: write its bars out first",
+        )),
         None => Ok(()),
     }
 }
@@ -280,7 +330,12 @@ fn its_own(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusal> {
 /// The bars before the first drawn one (a count-in's), which the language
 /// counts too.
 fn counted_in(chart: &Chart) -> usize {
-    chart.sections.iter().take_while(|section| !drawn(section)).map(|section| section.measures().len()).sum()
+    chart
+        .sections
+        .iter()
+        .take_while(|section| !drawn(section))
+        .map(|section| section.measures().len())
+        .sum()
 }
 
 /// A long rest that goes on past an edge of what's taken (`(bar, the bar
@@ -347,13 +402,36 @@ fn apart(text: &str, bar: u32) -> Result<String, ChartRefusal> {
     let parts: Option<Vec<&str>> = if own.trim_start().starts_with('%') {
         Some(vec!["%"; together.len()])
     } else {
-        together.iter().map(|measure| measure.own_part.and_then(|part| own.get(part.start..part.start + part.len)).map(str::trim).filter(|part| !part.is_empty())).collect()
+        together
+            .iter()
+            .map(|measure| {
+                measure
+                    .own_part
+                    .and_then(|part| own.get(part.start..part.start + part.len))
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+            })
+            .collect()
     };
-    let refused = || cannot(bar, format!("it's written together with bar {}: put a barline between them first", bar + 1));
-    let out = format!("{}{}{}", &text[..one.start], parts.ok_or_else(refused)?.join("\n"), &text[one.start + one.len..]);
+    let refused = || {
+        cannot(
+            bar,
+            format!("it's written together with bar {}: put a barline between them first", bar + 1),
+        )
+    };
+    let out = format!(
+        "{}{}{}",
+        &text[..one.start],
+        parts.ok_or_else(refused)?.join("\n"),
+        &text[one.start + one.len..]
+    );
     let after = read(&out)?;
     let after = drawn_bars(&after);
-    if after.len() == bars.len() && bars.iter().zip(&after).all(|(a, b)| same(a, b, false)) { Ok(out) } else { Err(refused()) }
+    if after.len() == bars.len() && bars.iter().zip(&after).all(|(a, b)| same(a, b, false)) {
+        Ok(out)
+    } else {
+        Err(refused())
+    }
 }
 
 /// A piece of the text that is a bar, or bars written as one (`R1*4`).
@@ -373,7 +451,11 @@ fn cells(bars: &[&Measure]) -> Vec<Cell> {
         let (start, end) = (own.start, own.start + own.len);
         match out.last_mut() {
             Some(last) if last.start == start => last.bars.end = at + 1,
-            _ => out.push(Cell { bars: at..at + 1, start, end }),
+            _ => out.push(Cell {
+                bars: at..at + 1,
+                start,
+                end,
+            }),
         }
     }
     out
@@ -397,7 +479,11 @@ fn without_section(text: &str, section: usize) -> Result<String, ChartRefusal> {
     let chart = read(text)?;
     let (start, end) = block(text, &chart, section)?;
     // Bars under no header: what's written over the first of them too.
-    let start = if chart.sections[section].source_span.is_some() { start } else { top_of(text, start) };
+    let start = if chart.sections[section].source_span.is_some() {
+        start
+    } else {
+        top_of(text, start)
+    };
     let mut to = end;
     if end < text.len() {
         for line in text[start..end].split_inclusive('\n').rev() {
@@ -431,7 +517,11 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
     let measures = drawn_bars(&chart);
     let own = bars_of(&chart, section);
     let left = left_by(text, &measures, bars.clone(), own.end);
-    let ends_before = bars.start.checked_sub(1).filter(|at| *at >= own.start).is_some_and(|at| measures[at].end_repeat == RepeatMark::Backward);
+    let ends_before = bars
+        .start
+        .checked_sub(1)
+        .filter(|at| *at >= own.start)
+        .is_some_and(|at| measures[at].end_repeat == RepeatMark::Backward);
     let broken = endings_missing(&measures[own.clone()]);
     let first = number(bars.start);
 
@@ -444,10 +534,13 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
     let mut edits = vec![((start, end), recount(&text[start..end], -(bars.len() as i64)))];
     for lane in lanes(&text, block(&text, &now, section)?) {
         let (from, to) = (bars.start - own.start + 1, bars.end - own.start);
-        edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| {
-            drop_bars(lines, from..=to);
-            shift(lines, to, -(bars.len() as i64));
-        })));
+        edits.push((
+            lane,
+            change_lane(&text[lane.0..lane.1], |lines| {
+                drop_bars(lines, from..=to);
+                shift(lines, to, -(bars.len() as i64));
+            }),
+        ));
     }
     for line in all.chunk_by(|a, b| line_start(&text, a.start) == line_start(&text, b.start)) {
         edits.extend(line_without(&text, line, &taken));
@@ -469,7 +562,10 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
     let after = read(&text)?;
     let missing = endings_missing(&drawn_bars(&after)[own.start..own.end - bars.len()]);
     match missing.first() {
-        Some(ending) if missing.len() > broken.len() => Err(cannot(first, format!("it would leave ending {ending} without the one before it: take that out too"))),
+        Some(ending) if missing.len() > broken.len() => Err(cannot(
+            first,
+            format!("it would leave ending {ending} without the one before it: take that out too"),
+        )),
         _ => Ok(text),
     }
 }
@@ -477,11 +573,16 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
 /// The edits that take the cells `taken` out of the line `cells` are on.
 fn line_without(text: &str, cells: &[Cell], taken: &impl Fn(&Cell) -> bool) -> Vec<((usize, usize), String)> {
     let mut edits = Vec::new();
-    let (Some(first), Some(last)) = (cells.first(), cells.last()) else { return edits };
+    let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
+        return edits;
+    };
     if !cells.iter().any(taken) {
         return edits;
     }
-    let (line, end) = (line_start(text, first.start), line_end(text, last.start.max(last.end.saturating_sub(1))));
+    let (line, end) = (
+        line_start(text, first.start),
+        line_end(text, last.start.max(last.end.saturating_sub(1))),
+    );
     if cells.iter().all(taken) {
         let end = if end < text.len() { end + 1 } else { end };
         return vec![((top_of(text, first.start), end), String::new())];
@@ -502,7 +603,9 @@ fn line_without(text: &str, cells: &[Cell], taken: &impl Fn(&Cell) -> bool) -> V
         let (own, next) = (&text[from..run[0].start], &text[run[run.len() - 1].end..to]);
         // The signs of the bars that stay: a repeat's end after the one
         // before, its start before the one after.
-        let ends = before.and_then(|cell| repeat_end_at(text, cell.end)).map(|((from, to), _)| text[from..to].trim());
+        let ends = before
+            .and_then(|cell| repeat_end_at(text, cell.end))
+            .map(|((from, to), _)| text[from..to].trim());
         let starts = next.contains("|:");
         let with = match (before, after) {
             (Some(_), Some(_)) => match (ends, starts) {
@@ -521,11 +624,14 @@ fn line_without(text: &str, cells: &[Cell], taken: &impl Fn(&Cell) -> bool) -> V
                 let comment = next.find(';').map_or("", |at| &next[at..]);
                 let barline = next[..next.len() - comment.len()].trim_end().ends_with('|');
                 let gap = if comment.is_empty() { "" } else { " " };
-                format!("{}{gap}{comment}", match ends {
-                    Some(ends) => format!(" {ends}"),
-                    None if barline => " |".to_owned(),
-                    None => String::new(),
-                })
+                format!(
+                    "{}{gap}{comment}",
+                    match ends {
+                        Some(ends) => format!(" {ends}"),
+                        None if barline => " |".to_owned(),
+                        None => String::new(),
+                    }
+                )
             }
         };
         edits.push(((from, to), with));
@@ -545,14 +651,20 @@ fn left_by(text: &str, measures: &[&Measure], bars: Range<usize>, end: usize) ->
             if left.repeat_start {
                 left.repeat_start = false;
             } else {
-                let times = measure.source_span.and_then(|own| repeat_end_at(text, own.start + own.len)).map_or(2, |(_, times)| times);
+                let times = measure
+                    .source_span
+                    .and_then(|own| repeat_end_at(text, own.start + own.len))
+                    .map_or(2, |(_, times)| times);
                 left.repeat_end = Some(times);
             }
         }
         if let Some(volta) = &measure.volta_start {
             let ends = at + usize::from(volta.length_measures).max(1);
             let goes_on = ends > bars.end && bars.end < end && measures[bars.end].volta_start.is_none();
-            left.ending = goes_on.then(|| ending_written(text, measure)).flatten().map(|token| ending_of(token, ends - bars.end).unwrap_or_else(|| token.to_owned()));
+            left.ending = goes_on
+                .then(|| ending_written(text, measure))
+                .flatten()
+                .map(|token| ending_of(token, ends - bars.end).unwrap_or_else(|| token.to_owned()));
         }
     }
     left
@@ -561,7 +673,10 @@ fn left_by(text: &str, measures: &[&Measure], bars: Range<usize>, end: usize) ->
 /// The ending `measure` opens with, as it's written (`[1]`, `[1:2]`).
 fn ending_written<'a>(text: &'a str, measure: &Measure) -> Option<&'a str> {
     let own = measure.source_span?;
-    leading(text.get(own.start..own.start + own.len)?).into_iter().map(|(_, token)| token).find(|token| matches!(read_prefix(token), Some(BarMark::Ending { .. })))
+    leading(text.get(own.start..own.start + own.len)?)
+        .into_iter()
+        .map(|(_, token)| token)
+        .find(|token| matches!(read_prefix(token), Some(BarMark::Ending { .. })))
 }
 
 /// Ending `token` made `bars` long, when it says how long it is.
@@ -580,7 +695,10 @@ fn endings_missing(bars: &[&Measure]) -> Vec<u8> {
             seen = 0;
         }
         if let Some(volta) = &bar.volta_start {
-            let (low, high) = (volta.numbers.iter().min().copied().unwrap_or(1), volta.numbers.iter().max().copied().unwrap_or(1));
+            let (low, high) = (
+                volta.numbers.iter().min().copied().unwrap_or(1),
+                volta.numbers.iter().max().copied().unwrap_or(1),
+            );
             if low == 1 {
                 seen = 0;
             }
@@ -606,13 +724,19 @@ fn spans_moved(text: &str, section: Range<usize>, place: Range<usize>, by: i64) 
         if last < place.start || (place.is_empty() && last == at) {
             return None;
         }
-        let bars = if last >= place.end { (over + 1).saturating_add_signed(isize::try_from(by).unwrap_or(0)) } else { place.start - at };
+        let bars = if last >= place.end {
+            (over + 1).saturating_add_signed(isize::try_from(by).unwrap_or(0))
+        } else {
+            place.start - at
+        };
         Some((bars, last >= place.end))
     };
     for at in section.start..place.start {
         let measure = drawn_bars(&chart)[at];
         for hairpin in &measure.hairpins {
-            let Some((bars, whole)) = now(at, usize::from(hairpin.end_measure_offset)) else { continue };
+            let Some((bars, whole)) = now(at, usize::from(hairpin.end_measure_offset)) else {
+                continue;
+            };
             let mark = BarMark::Hairpin {
                 swell: match hairpin.kind {
                     HairpinKind::Crescendo => Swell::Crescendo,
@@ -620,12 +744,18 @@ fn spans_moved(text: &str, section: Range<usize>, place: Range<usize>, by: i64) 
                 },
                 bars: u8::try_from(bars).unwrap_or(u8::MAX),
                 beat: hairpin.start_beat.max(1),
-                until: if whole && hairpin.end_beat != u8::MAX { hairpin.end_beat } else { 0 },
+                until: if whole && hairpin.end_beat != u8::MAX {
+                    hairpin.end_beat
+                } else {
+                    0
+                },
             };
             text = hairpin_written(&text, number(at), &mark)?;
         }
         let Some(volta) = &measure.volta_start else { continue };
-        let Some((bars, _)) = now(at, usize::from(volta.length_measures).max(1) - 1) else { continue };
+        let Some((bars, _)) = now(at, usize::from(volta.length_measures).max(1) - 1) else {
+            continue;
+        };
         let read = read(&text)?;
         let bar = drawn_bars(&read)[at];
         if let (Some(token), Some(own)) = (ending_written(&text, bar), bar.source_span)
@@ -643,7 +773,9 @@ fn spans_moved(text: &str, section: Range<usize>, place: Range<usize>, by: i64) 
 /// fit are still to be put in.)
 fn hairpin_written(text: &str, bar: u32, mark: &BarMark) -> Result<String, ChartRefusal> {
     let (start, _) = span(text, &*read(text)?, bar)?;
-    let BarMark::Hairpin { swell, bars, beat, until } = mark else { return Ok(text.to_owned()) };
+    let BarMark::Hairpin { swell, bars, beat, until } = mark else {
+        return Ok(text.to_owned());
+    };
     let sign = match swell {
         Swell::Crescendo => "<",
         Swell::Diminuendo => ">",
@@ -664,11 +796,24 @@ fn put_in(text: &str, bars: &[&Measure], anchor: usize, after: bool, new: &[Stri
     let all = cells(bars);
     // An `x2`'s second time is written where its first is.
     let home = bars[anchor].plays_back.map_or(anchor, |back| anchor - back);
-    let at = all.iter().position(|cell| cell.bars.contains(&home)).ok_or_else(|| cannot(number(anchor), bars[anchor].read_only.clone().unwrap_or_else(|| "it has no text of its own".to_owned())))?;
+    let at = all.iter().position(|cell| cell.bars.contains(&home)).ok_or_else(|| {
+        cannot(
+            number(anchor),
+            bars[anchor]
+                .read_only
+                .clone()
+                .unwrap_or_else(|| "it has no text of its own".to_owned()),
+        )
+    })?;
     let one_line = |a: &Cell, b: &Cell| line_start(text, a.start) == line_start(text, b.start);
     let lines = new.iter().map(|cell| format!("{cell}\n")).collect::<String>();
     let cell = &all[at];
-    let beside = if after { all.get(at + 1) } else { at.checked_sub(1).map(|at| &all[at]) }.filter(|other| one_line(cell, other));
+    let beside = if after {
+        all.get(at + 1)
+    } else {
+        at.checked_sub(1).map(|at| &all[at])
+    }
+    .filter(|other| one_line(cell, other));
     // `x2` plays the whole line: only before it or after it.
     let again = |bar: usize| bars.get(bar).is_some_and(|bar| bar.plays_back.is_some());
     let line_again = all.iter().filter(|other| one_line(cell, other)).any(|other| again(other.bars.end));
@@ -681,7 +826,11 @@ fn put_in(text: &str, bars: &[&Measure], anchor: usize, after: bool, new: &[Stri
             return Ok(((top, top), lines));
         }
         let end = line_end(text, cell.end.saturating_sub(1).max(cell.start));
-        return Ok(if end < text.len() { ((end + 1, end + 1), lines) } else { ((end, end), format!("\n{}", lines.trim_end())) });
+        return Ok(if end < text.len() {
+            ((end + 1, end + 1), lines)
+        } else {
+            ((end, end), format!("\n{}", lines.trim_end()))
+        });
     };
     let (left, right) = if after { (cell, beside) } else { (beside, cell) };
     let gap = &text[left.end..right.start];
@@ -708,17 +857,35 @@ struct Force {
 impl Force {
     /// In every drawn bar of `chart`.
     fn all(chart: &Chart) -> Vec<Force> {
-        let mut key = chart.key_changes.first().map_or(chart.initial_key.as_ref(), |change| change.from_key.as_ref().or(chart.initial_key.as_ref())).map(chord_chart::Key::short_name);
-        let mut tempo = chart.tempo_changes.first().map_or(chart.tempo, |change| change.from_tempo).map(|tempo| tempo.bpm);
+        let mut key = chart
+            .key_changes
+            .first()
+            .map_or(chart.initial_key.as_ref(), |change| {
+                change.from_key.as_ref().or(chart.initial_key.as_ref())
+            })
+            .map(chord_chart::Key::short_name);
+        let mut tempo = chart
+            .tempo_changes
+            .first()
+            .map_or(chart.tempo, |change| change.from_tempo)
+            .map(|tempo| tempo.bpm);
         let mut out = Vec::new();
         for (s, section) in chart.sections.iter().enumerate() {
             for (i, measure) in section.measures().iter().enumerate() {
                 let here = |section: usize, bar: i32| section == s && usize::try_from(bar.max(0)).unwrap_or(0) == i;
                 let mut later = None;
-                for change in chart.key_changes.iter().filter(|change| here(change.section_index, change.position.total_duration.measure)) {
+                for change in chart
+                    .key_changes
+                    .iter()
+                    .filter(|change| here(change.section_index, change.position.total_duration.measure))
+                {
                     key = Some(change.to_key.short_name());
                 }
-                for change in chart.tempo_changes.iter().filter(|change| here(change.section_index, change.position.total_duration.measure)) {
+                for change in chart
+                    .tempo_changes
+                    .iter()
+                    .filter(|change| here(change.section_index, change.position.total_duration.measure))
+                {
                     if change.position.total_duration.beat <= 0 {
                         tempo = Some(change.to_tempo.bpm);
                     } else {
@@ -726,7 +893,11 @@ impl Force {
                     }
                 }
                 if drawn(section) {
-                    out.push(Force { key: key.clone(), tempo, meter: meter(measure) });
+                    out.push(Force {
+                        key: key.clone(),
+                        tempo,
+                        meter: meter(measure),
+                    });
                 }
                 tempo = later.or(tempo);
             }
@@ -746,7 +917,11 @@ fn in_force_again(text: &str, bar: u32, was: &Option<Force>) -> Result<String, C
     let Some(was) = was else { return Ok(text) };
     let now = |text: &str| Ok::<_, ChartRefusal>(Force::at(&*read(text)?, bar as usize - 1));
     if now(&text)?.is_some_and(|now| now.meter != was.meter) {
-        let mark = BarMark::Meter { numerator: was.meter.0, denominator: was.meter.1, once: false };
+        let mark = BarMark::Meter {
+            numerator: was.meter.0,
+            denominator: was.meter.1,
+            once: false,
+        };
         text = set_bar_mark(&text, &*read(&text)?, bar, &mark, true)?;
     }
     if let (Some(key), Some(now)) = (&was.key, now(&text)?)
@@ -757,7 +932,11 @@ fn in_force_again(text: &str, bar: u32, was: &Option<Force>) -> Result<String, C
     if let (Some(tempo), Some(now)) = (was.tempo, now(&text)?)
         && now.tempo != Some(tempo)
     {
-        let beats = if Tempo::counts_dotted_quarters(was.meter) { tempo / 1.5 } else { tempo };
+        let beats = if Tempo::counts_dotted_quarters(was.meter) {
+            tempo / 1.5
+        } else {
+            tempo
+        };
         text = set_bar_mark(&text, &*read(&text)?, bar, &BarMark::Tempo { bpm: beats.round() as u32 }, true)?;
     }
     Ok(text)
@@ -771,12 +950,17 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
     let (was, is) = (Force::all(before), Force::all(after));
     let staying: Vec<(usize, usize)> = (0..had.len()).filter_map(|bar| Some((bar, now_at(bar)?))).collect();
     for &(a, b) in &staying {
-        let Some(now) = have.get(b) else { return Err(cannot(edge, "the bars after it would not be counted the same")) };
+        let Some(now) = have.get(b) else {
+            return Err(cannot(edge, "the bars after it would not be counted the same"));
+        };
         // Beside the edit: a bar whose neighbour came or went.
         let next = a + 1 >= had.len() || now_at(a + 1) == Some(b + 1);
         let last = a.checked_sub(1).map_or(b == 0, |last| b > 0 && now_at(last) == Some(b - 1));
         // A chord pushed over the barline takes its time from the bar before.
-        let pushed = |bar: Option<&&Measure>| bar.and_then(|bar| bar.chords.first()).is_some_and(|chord| chord.push_pull.is_some());
+        let pushed = |bar: Option<&&Measure>| {
+            bar.and_then(|bar| bar.chords.first())
+                .is_some_and(|chord| chord.push_pull.is_some())
+        };
         let push = !next && (pushed(had.get(a + 1)) || pushed(have.get(b + 1)));
         if !(same(had[a], now, !(next && last)) || (push && same_chords(had[a], now))) || was[a] != is[b] {
             return Err(cannot(edge, format!("bar {} would change too", number(a))));
@@ -788,7 +972,12 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
         for (section, words) in chart.sections.iter().enumerate().filter(|(_, section)| drawn(section)) {
             let start = bars_of(chart, section).start;
             for (verse, lane) in words.tracks.iter().filter_map(|track| track.lyrics.as_ref()).enumerate() {
-                out.extend(words_by_bar(lane).into_iter().filter(|(at, _)| bar(start + at)).map(|(_, words)| (verse, words)));
+                out.extend(
+                    words_by_bar(lane)
+                        .into_iter()
+                        .filter(|(at, _)| bar(start + at))
+                        .map(|(_, words)| (verse, words)),
+                );
             }
         }
         out
@@ -796,7 +985,10 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
     let words = |sung: Vec<(usize, String)>| {
         let mut verses: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();
         for (verse, words) in sung {
-            verses.entry(verse).or_default().extend(words.replace('-', " ").split_whitespace().map(str::to_owned));
+            verses
+                .entry(verse)
+                .or_default()
+                .extend(words.replace('-', " ").split_whitespace().map(str::to_owned));
         }
         verses
     };
@@ -814,14 +1006,24 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
 fn signs_kept(had: &[&Measure], have: &[&Measure], edge: u32) -> Result<(), ChartRefusal> {
     use RoadSign::{Coda, DaCapo, DalSegno, Fine, Segno, ToCoda};
     let on = |bars: &[&Measure], is: &dyn Fn(RoadSign) -> bool| bars.iter().any(|bar| bar.road_signs().any(is));
-    let lost = |sign: RoadSign, jump: &dyn Fn(RoadSign) -> bool| on(had, &|had| had == sign) && !on(have, &|have| have == sign) && on(have, jump);
+    let lost =
+        |sign: RoadSign, jump: &dyn Fn(RoadSign) -> bool| on(had, &|had| had == sign) && !on(have, &|have| have == sign) && on(have, jump);
     let gone = [
         ("Segno", lost(Segno, &|jump| matches!(jump, DalSegno(_)))),
-        ("Coda", lost(Coda, &|jump| matches!(jump, ToCoda | DalSegno(Until::Coda) | DaCapo(Until::Coda)))),
-        ("Fine", lost(Fine, &|jump| matches!(jump, DalSegno(Until::Fine) | DaCapo(Until::Fine)))),
+        (
+            "Coda",
+            lost(Coda, &|jump| matches!(jump, ToCoda | DalSegno(Until::Coda) | DaCapo(Until::Coda))),
+        ),
+        (
+            "Fine",
+            lost(Fine, &|jump| matches!(jump, DalSegno(Until::Fine) | DaCapo(Until::Fine))),
+        ),
     ];
     if let Some((sign, _)) = gone.iter().find(|(_, lost)| *lost) {
-        return Err(cannot(edge, format!("a jump in the chart goes to its {sign}: take the jump out first")));
+        return Err(cannot(
+            edge,
+            format!("a jump in the chart goes to its {sign}: take the jump out first"),
+        ));
     }
     Ok(())
 }
@@ -856,6 +1058,13 @@ fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
 /// chords have.
 fn same_chords(was: &Measure, now: &Measure) -> bool {
     let chords = |measure: &Measure| measure.chords.iter().map(|chord| chord.full_symbol.clone()).collect::<Vec<_>>();
-    let notes = |measure: &Measure| measure.melodies.iter().flat_map(|melody| &melody.notes).map(ToString::to_string).collect::<Vec<_>>();
+    let notes = |measure: &Measure| {
+        measure
+            .melodies
+            .iter()
+            .flat_map(|melody| &melody.notes)
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
     chords(was) == chords(now) && notes(was) == notes(now)
 }

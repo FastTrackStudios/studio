@@ -70,35 +70,20 @@ pub(super) fn place(
         .map(|i| {
             let a = (f64::from(i) / f64::from(n - 1) - 0.5) * 300.0;
             let (x, y) = frame::surface::kit::draw::polar(cx, cy, r, a);
-            format!("M {:.3} {y:.3} A {dot:.3} {dot:.3} 0 1 1 {:.3} {y:.3} A {dot:.3} {dot:.3} 0 1 1 {:.3} {y:.3} Z ", x - dot, x + dot, x - dot)
+            format!(
+                "M {:.3} {y:.3} A {dot:.3} {dot:.3} 0 1 1 {:.3} {y:.3} A {dot:.3} {dot:.3} 0 1 1 {:.3} {y:.3} Z ",
+                x - dot,
+                x + dot,
+                x - dot
+            )
         })
         .collect();
-    let (w, h) = b
-        .scene
-        .node(p)
-        .map_or((cx * 2.0, cy * 2.0), |n| (n.size.width, n.size.height));
+    let (w, h) = b.scene.node(p).map_or((cx * 2.0, cy * 2.0), |n| (n.size.width, n.size.height));
     b.add(
         p,
-        frame::surface::kit::draw::path(
-            "scale dots",
-            0.0,
-            0.0,
-            w,
-            h,
-            d,
-            frame::surface::kit::draw::solid(s.ink),
-        ),
+        frame::surface::kit::draw::path("scale dots", 0.0, 0.0, w, h, d, frame::surface::kit::draw::solid(s.ink)),
     );
-    rk::knob(
-        b,
-        p,
-        s,
-        addr,
-        "",
-        (cx, cy),
-        0.0,
-        crate::delay::parts::Ink::new(6.0, s.ink),
-    )
+    rk::knob(b, p, s, addr, "", (cx, cy), 0.0, crate::delay::parts::Ink::new(6.0, s.ink))
 }
 
 /// A legend's lettering: bold, small, as the lids print it.
@@ -115,17 +100,10 @@ pub(super) fn lid<'a>(
     title: &str,
     bypass: &str,
 ) -> frame::document::proto::NodeId {
-    let e = Enclosure::new("standard", color, "satin")
-        .base("#1f2022")
-        .radius(9.0);
+    let e = Enclosure::new("standard", color, "satin").base("#1f2022").radius(9.0);
     let p = rk::pedal_body(b, root, &e);
     let (w, h) = e.size();
-    common::brushing(
-        b,
-        p,
-        (8.0, 3.0, w - 16.0, 268.0),
-        color.len() as u64 * 7919 + title.len() as u64,
-    );
+    common::brushing(b, p, (8.0, 3.0, w - 16.0, 268.0), color.len() as u64 * 7919 + title.len() as u64);
     rk::letter_fit(
         b,
         p,
@@ -214,13 +192,7 @@ fn overdrive_1() -> Face {
         dial(b, p, INK, &a("level"), "LEVEL", (XR, Y1), true);
         dial(b, p, INK, &a("tone"), "TONE", (78.0, 106.0), false);
         toggle(b, p, "Clip", &a("clip"), (78.0, 61.5));
-        rk::line(
-            b,
-            p,
-            &[(71.0, 48.0), (75.0, 48.0), (79.5, 43.0), (85.0, 43.0)],
-            1.0,
-            INK,
-        );
+        rk::line(b, p, &[(71.0, 48.0), (75.0, 48.0), (79.5, 43.0), (85.0, 43.0)], 1.0, INK);
         rk::line(b, p, &[(72.0, 83.0), (84.0, 83.0)], 1.2, INK);
     });
     let params = vec![
@@ -249,15 +221,7 @@ fn delay_1() -> Face {
     const INK: &str = "#f6f3fa";
     let scene = canvas("Delay 1", |b, root| {
         let p = lid(b, root, "#7a58a3", INK, "DELAY- 1", &a("on"));
-        common::lcd(
-            b,
-            p,
-            "Time readout",
-            &a("time"),
-            (53.0, 9.0, 50.0, 18.0),
-            9.5,
-            None,
-        );
+        common::lcd(b, p, "Time readout", &a("time"), (53.0, 9.0, 50.0, 18.0), 9.5, None);
         dial(b, p, INK, &a("mix"), "MIX", (XL, Y1), true);
         dial(b, p, INK, &a("feedback"), "FBK", (XR, Y1), true);
         dial(b, p, INK, &a("time"), "TIME", (XL, 97.0), false);

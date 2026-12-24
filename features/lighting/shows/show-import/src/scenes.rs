@@ -43,8 +43,16 @@ pub fn cut(show: &LightingItem, sections: &[(f64, f64, String)]) -> Vec<Layer> {
     for lane in &show.lanes {
         let mut clips: Vec<&Clip> = show.clips.values().filter(|c| c.lane == lane.id).collect();
         clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
-        let runs = if lane.id.0 >= FIRST_HITS { by_section(&clips, sections) } else { by_tracking(&clips) };
-        let scenes = runs.into_iter().filter(|run| !run.is_empty()).map(|run| scene(lane, &run)).collect();
+        let runs = if lane.id.0 >= FIRST_HITS {
+            by_section(&clips, sections)
+        } else {
+            by_tracking(&clips)
+        };
+        let scenes = runs
+            .into_iter()
+            .filter(|run| !run.is_empty())
+            .map(|run| scene(lane, &run))
+            .collect();
         layers.push(Layer {
             name: lane.name.clone(),
             scenes,
@@ -57,7 +65,11 @@ pub fn cut(show: &LightingItem, sections: &[(f64, f64, String)]) -> Vec<Layer> {
 fn by_tracking<'c>(clips: &[&'c Clip]) -> Vec<Vec<&'c Clip>> {
     let mut runs: Vec<Vec<&Clip>> = Vec::new();
     for clip in clips {
-        let joins = clip.tracks && runs.last().and_then(|run| run.last()).is_some_and(|before| (before.end() - clip.start).abs() < 1e-9);
+        let joins = clip.tracks
+            && runs
+                .last()
+                .and_then(|run| run.last())
+                .is_some_and(|before| (before.end() - clip.start).abs() < 1e-9);
         match runs.last_mut() {
             Some(run) if joins => run.push(clip),
             _ => runs.push(vec![clip]),

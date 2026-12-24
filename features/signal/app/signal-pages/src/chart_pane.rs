@@ -70,7 +70,14 @@ fn chart_missing_why(followed: bool) -> &'static str {
 /// `place` across `width` px; `playhead` seconds (negative: none);
 /// `on_seek` a bar pressed.
 #[component]
-pub fn ChartView(project: ReadSignal<Option<ProjectState>>, title: Option<String>, width: f32, place: ChartPlace, playhead: f64, on_seek: EventHandler<f64>) -> Element {
+pub fn ChartView(
+    project: ReadSignal<Option<ProjectState>>,
+    title: Option<String>,
+    width: f32,
+    place: ChartPlace,
+    playhead: f64,
+    on_seek: EventHandler<f64>,
+) -> Element {
     // The title as a signal, so the chart is read again only when the song
     // changes (not each frame the playhead moves).
     let mut title_now = use_signal(|| title.clone());
@@ -81,7 +88,11 @@ pub fn ChartView(project: ReadSignal<Option<ProjectState>>, title: Option<String
         let project = project.read();
         let title = title_now().unwrap_or_default();
         project.as_ref().map(|project| {
-            let named = if title.is_empty() { chart_editing::UNTITLED } else { title.as_str() };
+            let named = if title.is_empty() {
+                chart_editing::UNTITLED
+            } else {
+                title.as_str()
+            };
             (chart_editing::page(project, named), chart_editing::chart_source(project, named))
         })
     });

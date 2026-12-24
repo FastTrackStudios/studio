@@ -202,7 +202,12 @@ pub enum ChartAction {
     SetCue { bar: u32, cue: String },
     /// The chord written on `beat` of `bar` accented, short or held, or not
     /// (`on` false).
-    SetArticulation { bar: u32, beat: u32, articulation: Articulation, on: bool },
+    SetArticulation {
+        bar: u32,
+        beat: u32,
+        articulation: Articulation,
+        on: bool,
+    },
     /// A new section called `name` (`Chorus`, `Break`, `Chorus (down)`: a
     /// note in brackets after it), of `bars` empty bars, after section
     /// `after` (0: before the first).
@@ -290,7 +295,13 @@ pub enum Articulation {
 }
 
 impl Articulation {
-    pub const ALL: [Articulation; 5] = [Articulation::Accent, Articulation::Staccato, Articulation::Marcato, Articulation::Fermata, Articulation::Stop];
+    pub const ALL: [Articulation; 5] = [
+        Articulation::Accent,
+        Articulation::Staccato,
+        Articulation::Marcato,
+        Articulation::Fermata,
+        Articulation::Stop,
+    ];
 
     /// The mark a chart writes before the chord (`>C`, `.C`); none for
     /// one written after it.
@@ -499,7 +510,11 @@ pub enum ChartRefusal {
 impl ChartRefusal {
     /// A text that doesn't read, for a reason with no one place.
     pub fn does_not_read(why: impl Into<String>) -> ChartRefusal {
-        ChartRefusal::DoesNotRead { line: 0, column: 0, why: why.into() }
+        ChartRefusal::DoesNotRead {
+            line: 0,
+            column: 0,
+            why: why.into(),
+        }
     }
 }
 
@@ -543,7 +558,10 @@ impl ChartPage {
 
     /// The section bar `number` is in (from 1).
     pub fn section_of(&self, number: u32) -> Option<u32> {
-        self.sections.iter().position(|section| section.bars.iter().any(|bar| bar.number == number)).map(|at| at as u32 + 1)
+        self.sections
+            .iter()
+            .position(|section| section.bars.iter().any(|bar| bar.number == number))
+            .map(|at| at as u32 + 1)
     }
 
     /// The bar playing at `at` seconds, and which section it's in.
@@ -573,7 +591,10 @@ impl ChartPage {
                 return Err(ChartRefusal::NoSuchBeat { bar: number, beat });
             }
             if let Some(why) = &found.locked {
-                return Err(ChartRefusal::CannotEdit { bar: number, why: why.clone() });
+                return Err(ChartRefusal::CannotEdit {
+                    bar: number,
+                    why: why.clone(),
+                });
             }
             Ok(found)
         };
@@ -595,7 +616,11 @@ impl ChartPage {
             ChartAction::CarryOver { bar, beat: on } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if !found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                if !found
+                    .slots
+                    .iter()
+                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
+                {
                     return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on });
                 }
                 match found.slots.iter().rfind(|slot| slot.at < at) {
@@ -606,7 +631,11 @@ impl ChartPage {
             ChartAction::SetPush { bar, beat: on, .. } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                if found
+                    .slots
+                    .iter()
+                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
+                {
                     Ok(())
                 } else {
                     Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
@@ -630,7 +659,10 @@ impl ChartPage {
                 bar(*from)?;
                 bar(*to)?;
                 if from.abs_diff(*to) as usize + 1 >= self.bars().count() {
-                    return Err(ChartRefusal::CannotEdit { bar: *from, why: String::from("a chart keeps at least one bar") });
+                    return Err(ChartRefusal::CannotEdit {
+                        bar: *from,
+                        why: String::from("a chart keeps at least one bar"),
+                    });
                 }
                 Ok(())
             }
@@ -669,14 +701,20 @@ impl ChartPage {
             ChartAction::SetCue { bar: number, cue } => {
                 bar(*number)?;
                 if cue.contains(['\n', '"', ';']) {
-                    return Err(ChartRefusal::NotAMark { why: String::from("a cue is one line, with no quote or ;") });
+                    return Err(ChartRefusal::NotAMark {
+                        why: String::from("a cue is one line, with no quote or ;"),
+                    });
                 }
                 Ok(())
             }
             ChartAction::SetArticulation { bar, beat: on, .. } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if found.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. })) {
+                if found
+                    .slots
+                    .iter()
+                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
+                {
                     Ok(())
                 } else {
                     Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
@@ -690,19 +728,27 @@ impl ChartPage {
                     return Err(ChartRefusal::NoName);
                 }
                 if !(1..=64).contains(bars) {
-                    return Err(ChartRefusal::NotAMark { why: String::from("a section is 1 to 64 bars") });
+                    return Err(ChartRefusal::NotAMark {
+                        why: String::from("a section is 1 to 64 bars"),
+                    });
                 }
                 Ok(())
             }
             ChartAction::SetHeader { field, value } => {
                 if value.contains('\n') {
-                    return Err(ChartRefusal::NotAMark { why: String::from("a header line is one line") });
+                    return Err(ChartRefusal::NotAMark {
+                        why: String::from("a header line is one line"),
+                    });
                 }
                 if *field == HeaderField::CountIn && !value.trim().is_empty() && !value.trim().parse::<u8>().is_ok_and(|bars| bars <= 8) {
-                    return Err(ChartRefusal::NotAMark { why: String::from("a count-in is 0 to 8 bars") });
+                    return Err(ChartRefusal::NotAMark {
+                        why: String::from("a count-in is 0 to 8 bars"),
+                    });
                 }
                 if *field == HeaderField::Clef && !value.trim().is_empty() && !CLEFS.contains(&value.trim()) {
-                    return Err(ChartRefusal::NotAMark { why: String::from("a chart's clef is bass, treble, alto or tenor") });
+                    return Err(ChartRefusal::NotAMark {
+                        why: String::from("a chart's clef is bass, treble, alto or tenor"),
+                    });
                 }
                 Ok(())
             }
@@ -722,7 +768,9 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
     match mark {
         BarMark::Dynamic { level, .. } if !DYNAMICS.contains(&level.as_str()) => refuse("a dynamic is ppp to fff, sf, sfz or fp"),
         BarMark::Tempo { bpm } if !(10..=999).contains(bpm) => refuse("a tempo is 10 to 999 beats a minute"),
-        BarMark::Meter { numerator, denominator, .. } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
+        BarMark::Meter {
+            numerator, denominator, ..
+        } if !(1..=32).contains(numerator) || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) => {
             refuse("a meter is 1 to 32 beats of a whole, half, quarter… to a 64th")
         }
         BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
@@ -751,7 +799,9 @@ pub fn is_chord(chord: &str) -> bool {
     let chord = chord.trim().trim_start_matches(['>', '.', '\'']);
     let mut chars = chord.chars();
     let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
-    let rest_ok = chord.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
+    let rest_ok = chord
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
     let one_bass = chord.matches('/').count() <= 1 && !chord.ends_with('/');
     root && rest_ok && one_bass && !chord.is_empty()
 }

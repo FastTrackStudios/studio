@@ -42,12 +42,12 @@ use std::sync::Arc;
 
 use effect_slot::Unavailable;
 
-use signal::Block;
 use parameters::ParameterId;
 use plugin_host::{Format, InstanceAction, PluginHost, PluginId};
+use signal::Block;
 
-pub(crate) use effect_making::{BuiltInsRef, Collect, EffectStatus, Hosting, Made, Making, Parameters, Unmade, Values};
 use effect_making::slot_values;
+pub(crate) use effect_making::{BuiltInsRef, Collect, EffectStatus, Hosting, Made, Making, Parameters, Unmade, Values};
 use processor::Processor;
 use project_graph::Takes;
 
@@ -75,7 +75,12 @@ pub fn make_caught(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Host
 /// instruments), a signal chain and the signal blocks that stand alone in
 /// a slot.
 pub fn built_ins(built_ins: &BuiltInsRef) -> Vec<&'static str> {
-    built_ins.names().into_iter().chain(["signal"]).chain(BLOCKS.iter().copied()).collect()
+    built_ins
+        .names()
+        .into_iter()
+        .chain(["signal"])
+        .chain(BLOCKS.iter().copied())
+        .collect()
 }
 
 /// Whether `block`'s effect puts out MIDI, without making it.
@@ -150,7 +155,9 @@ pub fn takes(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) 
             }
         }
     }
-    let Some(described) = hosting.and_then(|hosting| hosting.host.find(id)) else { return Takes::Audio };
+    let Some(described) = hosting.and_then(|hosting| hosting.host.find(id)) else {
+        return Takes::Audio;
+    };
     let sound_in = described.ports.audio_in.iter().any(|port| port.main);
     match (sound_in, described.ports.midi_in) {
         (true, true) => Takes::AudioAndMidi,
@@ -169,7 +176,9 @@ pub fn make(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>, m
         return built_in(project_graph::effects::SIGNAL, &chain, built_ins, making);
     }
     let made = by_processor(block, built_ins, hosting, making)?;
-    let Some(contract) = listed(block, built_ins) else { return Ok(made) };
+    let Some(contract) = listed(block, built_ins) else {
+        return Ok(made);
+    };
     let set = made.parameters;
     Ok(Made {
         parameters: Box::new(move |values: &Values| {
@@ -209,7 +218,8 @@ fn silent_in_session(id: &PluginId) -> bool {
     id.format == Format::Vst
         && SILENT.iter().any(|stem| {
             let file = id.id.to_ascii_lowercase();
-            file.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with("64"))
+            file.strip_prefix(stem)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with("64"))
         })
 }
 
@@ -255,7 +265,11 @@ impl Processor for SilentNoOp {
 /// `keyed`: a send keys its sidechain ([`key_in`]), so it has the `key`
 /// input the send is wired to.
 pub fn unavailable(takes: Takes, keyed: bool) -> Box<dyn Processor> {
-    Box::new(if keyed { Unavailable::keyed(takes.midi()) } else { Unavailable::new(takes.audio(), takes.midi()) })
+    Box::new(if keyed {
+        Unavailable::keyed(takes.midi())
+    } else {
+        Unavailable::new(takes.audio(), takes.midi())
+    })
 }
 
 /// Where value `key` goes in `contract`: its number, and its value as a
@@ -350,7 +364,11 @@ pub fn one_block(name: &str) -> signal::Chain {
 /// slot is made again as the scan finds more ([`PluginError::Scanning`]).
 ///
 /// [`PluginError::Scanning`]: plugin_host::PluginError::Scanning
-fn found_or_stood_in(hosting: &Hosting, id: PluginId, state: Option<Vec<u8>>) -> Result<(PluginId, Option<plugin_host::State>), plugin_host::PluginError> {
+fn found_or_stood_in(
+    hosting: &Hosting,
+    id: PluginId,
+    state: Option<Vec<u8>>,
+) -> Result<(PluginId, Option<plugin_host::State>), plugin_host::PluginError> {
     let host = &hosting.host;
     let missing = match host.describe(id.clone()) {
         Ok(_) => return Ok((id, state.map(plugin_host::State))),
@@ -358,7 +376,11 @@ fn found_or_stood_in(hosting: &Hosting, id: PluginId, state: Option<Vec<u8>>) ->
     };
     let Some(found) = plugin_host::stand_in(&id, state.as_deref(), &host.plugins()) else {
         let scanning = id.format == Format::Vst && hosting.catalog.as_deref().is_some_and(plugin_host::PluginCatalog::scanning);
-        return Err(if scanning { plugin_host::PluginError::Scanning { id: id.to_string() } } else { missing });
+        return Err(if scanning {
+            plugin_host::PluginError::Scanning { id: id.to_string() }
+        } else {
+            missing
+        });
     };
     tracing::info!(vst2 = %id, vst3 = %found.id, "a VST2 played by its VST3");
     host.describe(found.id.clone())?;

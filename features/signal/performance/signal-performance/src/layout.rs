@@ -135,7 +135,10 @@ const MODULES: [(&str, &str, bool, &[SlotDef]); 9] = [
         "Master",
         "#6b7280",
         false,
-        &[("Master EQ", "eq", &["mastereq"], false), ("Limiter", "compressor", &["limit"], false)],
+        &[
+            ("Master EQ", "eq", &["mastereq"], false),
+            ("Limiter", "compressor", &["limit"], false),
+        ],
     ),
 ];
 
@@ -152,7 +155,12 @@ pub fn guitar() -> Vec<Module> {
             bare,
             slots: slots
                 .iter()
-                .map(|&(name, kind, ids, open)| Slot { name: name.into(), kind: kind.into(), blocks: ids.iter().map(|&id| id.into()).collect(), open })
+                .map(|&(name, kind, ids, open)| Slot {
+                    name: name.into(),
+                    kind: kind.into(),
+                    blocks: ids.iter().map(|&id| id.into()).collect(),
+                    open,
+                })
                 .collect(),
         })
         .collect()

@@ -100,7 +100,13 @@ pub fn today() -> setlist::Date {
 
 /// What Home lists now: `project` the project open in the window, by name.
 #[must_use]
-pub fn home<S: SetlistStore + ?Sized>(files: &dyn SongFiles, places: &Places, store: Option<&S>, presets: &signal::Presets, project: Option<String>) -> Launcher {
+pub fn home<S: SetlistStore + ?Sized>(
+    files: &dyn SongFiles,
+    places: &Places,
+    store: Option<&S>,
+    presets: &signal::Presets,
+    project: Option<String>,
+) -> Launcher {
     let all = store.as_ref().map(|store| store.setlists()).unwrap_or_default();
     let library = store.as_ref().map(|store| store.library()).unwrap_or_default();
     let mut setlists = launcher_model::setlist_cards(&all);
@@ -112,10 +118,16 @@ pub fn home<S: SetlistStore + ?Sized>(files: &dyn SongFiles, places: &Places, st
     // its folder's) and the tags its sets give it; else the songs' folder.
     let root = places.songs.display().to_string();
     let saved = |path: &str| {
-        session_file(files, Path::new(path)).and_then(|file| files.version(&file)).map_or(0, |(at, _)| at)
+        session_file(files, Path::new(path))
+            .and_then(|file| files.version(&file))
+            .map_or(0, |(at, _)| at)
     };
     let song_art = |folder: &str| art_in(files, &Path::new(folder).join("Media"), None).or_else(|| art_in(files, Path::new(folder), None));
-    let sessions = if library.is_empty() { sessions(files, &places.songs) } else { launcher_model::library_sessions(&library, &all, &root, saved, song_art) };
+    let sessions = if library.is_empty() {
+        sessions(files, &places.songs)
+    } else {
+        launcher_model::library_sessions(&library, &all, &root, saved, song_art)
+    };
     let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(files, &places.setlists, Some(name)));
     let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(files, &places.setlists, Some(name)));
     Launcher {
@@ -147,7 +159,10 @@ pub fn session_file(files: &dyn SongFiles, folder: &Path) -> Option<PathBuf> {
     if files.is_file(&named) {
         return Some(named);
     }
-    let found = files.entries(folder).into_iter().find(|path| path.extension().is_some_and(|ext| ext == "session") && files.is_file(path));
+    let found = files
+        .entries(folder)
+        .into_iter()
+        .find(|path| path.extension().is_some_and(|ext| ext == "session") && files.is_file(path));
     Some(found.unwrap_or(named))
 }
 
@@ -290,8 +305,22 @@ pub fn coming(order: &RunningOrder, n: usize) -> Option<SongRead> {
     let RowKind::Song { key, tempo, length, .. } = &row.what else {
         return None;
     };
-    let sheet = SongSheet { number: n + 1, of: songs.len(), title: row.title.clone(), key: key.clone(), tempo: *tempo, ..SongSheet::default() };
-    Some(SongRead { none: Some(format!("Loading {}…", row.title)), entry: Some(row.entry), loading: true, length: *length, sheet, ..SongRead::default() })
+    let sheet = SongSheet {
+        number: n + 1,
+        of: songs.len(),
+        title: row.title.clone(),
+        key: key.clone(),
+        tempo: *tempo,
+        ..SongSheet::default()
+    };
+    Some(SongRead {
+        none: Some(format!("Loading {}…", row.title)),
+        entry: Some(row.entry),
+        loading: true,
+        length: *length,
+        sheet,
+        ..SongRead::default()
+    })
 }
 
 /// Whether a song row still wants its chart for its key, tempo or length.
@@ -404,9 +433,20 @@ fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> l
         }
         None => None,
     };
-    let cues = song_base::sections(&project.marks).into_iter().map(|region| Cue { name: region.name.clone(), at: region.start }).collect();
+    let cues = song_base::sections(&project.marks)
+        .into_iter()
+        .map(|region| Cue {
+            name: region.name.clone(),
+            at: region.start,
+        })
+        .collect();
     let playback = items.iter().any(|item| item.kind != lighting_item::KIND);
-    Shows { names, loaded, cues, playback }
+    Shows {
+        names,
+        loaded,
+        cues,
+        playback,
+    }
 }
 
 /// Setlist `id`'s running order, if it reads, each song here given the
@@ -414,7 +454,13 @@ fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> l
 /// `charts`, what its chart says where neither does. Without (a phone:
 /// the Overview the moment a setlist opens), no session is read: what's
 /// missing comes as each song is read ([`fill_from`], [`loader`]).
-pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S, id: &SetlistId, setlists: Option<&Path>, charts: bool) -> Option<RunningOrder> {
+pub fn running_order<S: SetlistStore + ?Sized>(
+    files: &dyn SongFiles,
+    store: &S,
+    id: &SetlistId,
+    setlists: Option<&Path>,
+    charts: bool,
+) -> Option<RunningOrder> {
     let span = tracing::info_span!("home.read_order", setlist = %id.0, songs = tracing::field::Empty, ms = tracing::field::Empty).entered();
     let started = web_time::Instant::now();
     let resolved = store.resolve(id.clone()).ok()?;
@@ -427,18 +473,23 @@ pub fn running_order<S: SetlistStore + ?Sized>(files: &dyn SongFiles, store: &S,
         {
             *tempo = tempo.or(placed.song.tempo);
             *length = length.or(placed.song.length);
-            *key = key.take().or_else(|| placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })));
+            *key = key.take().or_else(|| {
+                placed
+                    .song
+                    .key
+                    .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" }))
+            });
         }
     }
     for row in &mut order.rows {
         if charts
             && let RowKind::Song {
-            key,
-            tempo,
-            length,
-            folder: Some(folder),
-            ..
-        } = &mut row.what
+                key,
+                tempo,
+                length,
+                folder: Some(folder),
+                ..
+            } = &mut row.what
             && (key.is_none() || tempo.is_none() || length.is_none())
             && let Some(chart) = chart_facts(files, Path::new(folder), &row.title)
         {
@@ -468,7 +519,9 @@ pub fn song_lights(files: &dyn SongFiles, order: &RunningOrder) -> Vec<(setlist:
         .songs()
         .into_iter()
         .filter_map(|row| {
-            let RowKind::Song { folder: Some(folder), .. } = &row.what else { return None };
+            let RowKind::Song { folder: Some(folder), .. } = &row.what else {
+                return None;
+            };
             let folder = Path::new(folder);
             let text = session_file(files, folder).and_then(|file| files.read(&file).ok())?;
             let (named, _) = session_text::light_show::chosen(text.lines().take(SHOW_LINE_WITHIN).collect::<Vec<_>>().join("\n").as_str());
@@ -515,7 +568,11 @@ fn chart_facts(files: &dyn SongFiles, folder: &Path, title: &str) -> Option<Char
     }
     let project = read_session(files, folder).ok()?;
     let page = chart_editing::page(&project, title);
-    let facts = ChartFacts { key: page.key.clone(), tempo: page.tempo, length: song_length(&page) };
+    let facts = ChartFacts {
+        key: page.key.clone(),
+        tempo: page.tempo,
+        length: song_length(&page),
+    };
     if let Some(version) = version {
         READ.lock().ok()?.insert(file, (version, facts.clone()));
     }
@@ -548,7 +605,11 @@ pub fn art_in(files: &dyn SongFiles, folder: &Path, named: Option<&str>) -> Opti
             .map(|(ext, _)| folder.join(format!("{name}.{ext}")))
             .find(|path| files.is_file(path)),
         None => {
-            let images: Vec<PathBuf> = files.entries(folder).into_iter().filter(|path| typed(path).is_some() && files.is_file(path)).collect();
+            let images: Vec<PathBuf> = files
+                .entries(folder)
+                .into_iter()
+                .filter(|path| typed(path).is_some() && files.is_file(path))
+                .collect();
             let named = |path: &&PathBuf| {
                 path.file_stem()
                     .and_then(|stem| stem.to_str())
@@ -610,7 +671,11 @@ pub fn titled(text: &str, song: &str) -> String {
 #[must_use]
 pub fn venue_of(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> {
     let venue = show_import::pairing::venue(project)?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    let mut universes: Vec<u16> = venue
+        .patch
+        .fixtures()
+        .flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe))
+        .collect();
     universes.sort_unstable();
     universes.dedup();
     Some((venue.dir.clone(), universes))
@@ -621,7 +686,11 @@ pub fn venue_of(project: &project::ProjectState) -> Option<(PathBuf, Vec<u16>)> 
 #[must_use]
 pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
     let venue = show_import::pairing::read(name, "").ok()?;
-    let mut universes: Vec<u16> = venue.patch.fixtures().flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe)).collect();
+    let mut universes: Vec<u16> = venue
+        .patch
+        .fixtures()
+        .flat_map(|fixture| fixture.addresses.iter().map(|address| address.universe))
+        .collect();
     universes.sort_unstable();
     universes.dedup();
     Some((venue.dir.clone(), universes))
@@ -633,7 +702,10 @@ mod title_tests {
 
     #[test]
     fn a_chart_without_a_title_of_its_own_is_titled_by_its_song() {
-        assert_eq!(titled("Chart\n120bpm 4/4\nVS 4\n", "Out Of The Black"), "\\title \"Out Of The Black\"\n120bpm 4/4\nVS 4\n");
+        assert_eq!(
+            titled("Chart\n120bpm 4/4\nVS 4\n", "Out Of The Black"),
+            "\\title \"Out Of The Black\"\n120bpm 4/4\nVS 4\n"
+        );
         assert_eq!(titled("\\title \"Song\"\n120bpm 4/4\n", "Fire"), "\\title \"Fire\"\n120bpm 4/4\n");
         // Its author's title stays; no song, nothing changes.
         assert_eq!(titled("Fire - JT\n120bpm 4/4\n", "Fire (Live)"), "Fire - JT\n120bpm 4/4\n");

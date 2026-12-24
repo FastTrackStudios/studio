@@ -29,14 +29,22 @@ impl Page {
     fn open(words: &str) -> Page {
         // Tall enough that nothing a page lists is scrolled out of sight.
         let size = (402, 2600);
-        let state = State { size, words: words.to_owned() };
+        let state = State {
+            size,
+            words: words.to_owned(),
+        };
         let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state });
         let (asked, standing) = (Asked::default(), Standing::default());
         vdom.provide_root_context(asked.clone());
         vdom.provide_root_context(standing.clone());
         let mut window = Headless::new(vdom, size, 0.0);
         window.settle(100.0);
-        Page { window, asked, standing, now: 100.0 }
+        Page {
+            window,
+            asked,
+            standing,
+            now: 100.0,
+        }
     }
 
     fn settle(&mut self) {
@@ -47,7 +55,15 @@ impl Page {
     fn does(&mut self, act: Do) {
         let (Tap(selector) | Hold(selector, _) | Drag(selector, ..)) = act;
         let at = self.window.middle(&selector.replace('~', "\u{a0}")).unwrap_or_else(|| {
-            let marks = self.window.tree().elements.iter().flat_map(|e| e.attrs.clone()).filter(|(name, _)| selector.contains(name.as_str())).map(|(_, value)| value).collect::<Vec<_>>();
+            let marks = self
+                .window
+                .tree()
+                .elements
+                .iter()
+                .flat_map(|e| e.attrs.clone())
+                .filter(|(name, _)| selector.contains(name.as_str()))
+                .map(|(_, value)| value)
+                .collect::<Vec<_>>();
             panic!("nothing at {selector}, of {marks:?}")
         });
         self.now += 20.0;
@@ -87,7 +103,11 @@ fn timeless(words: &str) -> String {
             number.push(each);
             continue;
         }
-        out.push_str(if number.parse::<f64>().is_ok_and(|at| at > 1e9) { "_" } else { &number });
+        out.push_str(if number.parse::<f64>().is_ok_and(|at| at > 1e9) {
+            "_"
+        } else {
+            &number
+        });
         number.clear();
         out.push(each);
     }
@@ -115,7 +135,11 @@ const LIVE: &[Control] = &[
     control("GO", "queued", &[Tap("[data-console-press=go]")]),
     control("GO, nothing queued", "", &[Tap("[data-console-press=go]")]),
     control("Back", "queued", &[Tap("[data-console-press=back]")]),
-    control("GO, then Back", "queued", &[Tap("[data-console-press=go]"), Tap("[data-console-press=back]")]),
+    control(
+        "GO, then Back",
+        "queued",
+        &[Tap("[data-console-press=go]"), Tap("[data-console-press=back]")],
+    ),
     control("Auto", "", &[Tap("[data-console-press=auto]")]),
     control("GO on Auto", "auto", &[Tap("[data-console-press=go]")]),
     control("Hit", "", &[Tap("[data-console-act=HIT]")]),
@@ -136,56 +160,264 @@ const LIVE: &[Control] = &[
     control("Blue Out", "", &[Hold("[data-console-hold=Blue~Out]", HOLD)]),
     control("The view's badge, tapped", "", &[Tap("[data-console-press=badge]")]),
     control("The view's badge, held", "", &[Hold("[data-console-press=badge]", BADGE)]),
-    control("The view's badge, held twice", "", &[Hold("[data-console-press=badge]", BADGE), Hold("[data-console-press=badge]", BADGE)]),
+    control(
+        "The view's badge, held twice",
+        "",
+        &[Hold("[data-console-press=badge]", BADGE), Hold("[data-console-press=badge]", BADGE)],
+    ),
     control("Next look", "", &[Tap("[data-console-press=look]")]),
     control("Next colour", "", &[Tap("[data-console-press=colour]")]),
-    control("Build's controls: latch", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-console-press=latch]"), Tap("[data-console-act=BUILD]")]),
-    control("Build's controls: latched off", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-console-press=latch]"), Tap("[data-console-act=BUILD]"), Tap("[data-console-press=latch]")]),
-    control("Build's controls: the next effect", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-console-pick=1]"), Tap("[data-console-act=BUILD]")]),
-    control("Build's controls: the effect before", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-console-pick=-1]"), Tap("[data-console-act=BUILD]")]),
-    control("Build's controls: back to random", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-console-pick=1]"), Tap("[data-console-pick=0]"), Tap("[data-console-act=BUILD]")]),
-    control("Build's controls: 4 bars", "", &[Tap("[data-console-sel=BUILD]"), Tap("[data-seg-option=4]"), Tap("[data-console-act=BUILD]")]),
-    control("Fill's controls: the next effect", "", &[Tap("[data-console-sel=FILL]"), Tap("[data-console-pick=1]"), Tap("[data-console-act=FILL]")]),
-    control("Stop's controls: the next effect", "", &[Tap("[data-console-sel=STOP]"), Tap("[data-console-pick=1]"), Tap("[data-console-act=STOP]")]),
-    control("Ending's controls: the next effect", "", &[Tap("[data-console-sel=ENDING]"), Tap("[data-console-pick=1]"), Tap("[data-console-act=ENDING]")]),
-    control("Ending's controls: no crash", "", &[Tap("[data-console-sel=ENDING]"), Tap("[data-seg-option=Off]"), Tap("[data-console-act=ENDING]")]),
-    control("Hit's controls: a hit picked", "", &[Tap("[data-console-sel=HIT]"), Tap("[data-console-hit=Chase]"), Tap("[data-console-press=close]"), Tap("[data-console-act=HIT]")]),
-    control("More: song cues", "", &[Tap("[data-console-press=masters]"), Tap("[data-seg=cues] [data-seg-option=Hits]")]),
-    control("More: back to song", "", &[Tap("[data-console-press=masters]"), Tap("[data-console-press=back-to-song]")]),
-    control("More: masters reset", "", &[Tap("[data-console-press=masters]"), Hold("[data-console-press=reset]", RESET)]),
+    control(
+        "Build's controls: latch",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-console-press=latch]"),
+            Tap("[data-console-act=BUILD]"),
+        ],
+    ),
+    control(
+        "Build's controls: latched off",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-console-press=latch]"),
+            Tap("[data-console-act=BUILD]"),
+            Tap("[data-console-press=latch]"),
+        ],
+    ),
+    control(
+        "Build's controls: the next effect",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-console-pick=1]"),
+            Tap("[data-console-act=BUILD]"),
+        ],
+    ),
+    control(
+        "Build's controls: the effect before",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-console-pick=-1]"),
+            Tap("[data-console-act=BUILD]"),
+        ],
+    ),
+    control(
+        "Build's controls: back to random",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-console-pick=1]"),
+            Tap("[data-console-pick=0]"),
+            Tap("[data-console-act=BUILD]"),
+        ],
+    ),
+    control(
+        "Build's controls: 4 bars",
+        "",
+        &[
+            Tap("[data-console-sel=BUILD]"),
+            Tap("[data-seg-option=4]"),
+            Tap("[data-console-act=BUILD]"),
+        ],
+    ),
+    control(
+        "Fill's controls: the next effect",
+        "",
+        &[
+            Tap("[data-console-sel=FILL]"),
+            Tap("[data-console-pick=1]"),
+            Tap("[data-console-act=FILL]"),
+        ],
+    ),
+    control(
+        "Stop's controls: the next effect",
+        "",
+        &[
+            Tap("[data-console-sel=STOP]"),
+            Tap("[data-console-pick=1]"),
+            Tap("[data-console-act=STOP]"),
+        ],
+    ),
+    control(
+        "Ending's controls: the next effect",
+        "",
+        &[
+            Tap("[data-console-sel=ENDING]"),
+            Tap("[data-console-pick=1]"),
+            Tap("[data-console-act=ENDING]"),
+        ],
+    ),
+    control(
+        "Ending's controls: no crash",
+        "",
+        &[
+            Tap("[data-console-sel=ENDING]"),
+            Tap("[data-seg-option=Off]"),
+            Tap("[data-console-act=ENDING]"),
+        ],
+    ),
+    control(
+        "Hit's controls: a hit picked",
+        "",
+        &[
+            Tap("[data-console-sel=HIT]"),
+            Tap("[data-console-hit=Chase]"),
+            Tap("[data-console-press=close]"),
+            Tap("[data-console-act=HIT]"),
+        ],
+    ),
+    control(
+        "More: song cues",
+        "",
+        &[Tap("[data-console-press=masters]"), Tap("[data-seg=cues] [data-seg-option=Hits]")],
+    ),
+    control(
+        "More: back to song",
+        "",
+        &[Tap("[data-console-press=masters]"), Tap("[data-console-press=back-to-song]")],
+    ),
+    control(
+        "More: masters reset",
+        "",
+        &[Tap("[data-console-press=masters]"), Hold("[data-console-press=reset]", RESET)],
+    ),
 ];
 
 /// The show's, the looks', the colours', the groups' and the effects'.
 const PAGES: &[Control] = &[
     control("A cue tapped", "tab=show,at=40,show", &[Tap("[data-ignition-cue=3]")]),
     control("Take over", "tab=show,at=40,show", &[Tap("[data-ignition-press=take-over]")]),
-    control("Another show", "tab=show,at=40,show", &[Tap("[data-ignition-press=shows]"), Tap("[data-ignition-show=Acoustic]")]),
-    control("No show", "tab=show,at=40,show", &[Tap("[data-ignition-press=shows]"), Tap("[data-ignition-show=]")]),
-    control("Cue list: GO", "tab=show,at=40,show", &[Tap("[data-seg-option=Cue~list]"), Tap("[data-ignition-press=go]")]),
-    control("Cue list: GO, GO, Back", "tab=show,at=40,show", &[Tap("[data-seg-option=Cue~list]"), Tap("[data-ignition-press=go]"), Tap("[data-ignition-press=go]"), Tap("[data-ignition-press=back]")]),
+    control(
+        "Another show",
+        "tab=show,at=40,show",
+        &[Tap("[data-ignition-press=shows]"), Tap("[data-ignition-show=Acoustic]")],
+    ),
+    control(
+        "No show",
+        "tab=show,at=40,show",
+        &[Tap("[data-ignition-press=shows]"), Tap("[data-ignition-show=]")],
+    ),
+    control(
+        "Cue list: GO",
+        "tab=show,at=40,show",
+        &[Tap("[data-seg-option=Cue~list]"), Tap("[data-ignition-press=go]")],
+    ),
+    control(
+        "Cue list: GO, GO, Back",
+        "tab=show,at=40,show",
+        &[
+            Tap("[data-seg-option=Cue~list]"),
+            Tap("[data-ignition-press=go]"),
+            Tap("[data-ignition-press=go]"),
+            Tap("[data-ignition-press=back]"),
+        ],
+    ),
     control("A look", "tab=looks", &[Tap("[data-look=Driving~Chorus]")]),
     control("A look, queued", "tab=looks,queued", &[Tap("[data-look=Driving~Chorus]")]),
     control("A new look", "tab=looks", &[Tap("[data-look-press=new]")]),
     control("A colour", "tab=colours", &[Tap("[data-colour-preset=Neon]")]),
-    control("A group's level", "tab=groups", &[Tap("[data-desk-pick=none]"), Tap("[data-desk-group=Band~key]"), Tap("[data-desk-entry=50]")]),
-    control("Two groups' colour", "tab=groups", &[Tap("[data-desk-pick=none]"), Tap("[data-desk-group=Band~key]"), Tap("[data-desk-group=Side~L]"), Tap("[data-seg=family] [data-seg-option=Colour]"), Tap("[data-desk-entry=Red]")]),
-    control("A group's level, queued", "tab=groups,queued", &[Tap("[data-desk-pick=none]"), Tap("[data-desk-group=Band~key]"), Tap("[data-desk-entry=50]")]),
-    control("An effect", "tab=fx", &[Tap("[data-desk-press=pick]"), Tap("[data-desk-pick=none]"), Tap("[data-desk-group=Band~key]"), Tap("[data-desk-press=pick]"), Tap("[data-desk-entry=Chase]")]),
-    control("An effect stopped", "tab=fx", &[Tap("[data-seg=fx] [data-seg-option=Running~5]"), Tap("[data-fx-stop=Front~wash]")]),
-    control("An effect of the library", "tab=fx", &[Tap("[data-desk-press=pick]"), Tap("[data-desk-pick=none]"), Tap("[data-desk-group=Band~key]"), Tap("[data-desk-press=pick]"), Tap("[data-seg-option=Library]"), Tap("[data-fx-effect=Chase]")]),
-    control("The view, from the looks", "tab=looks", &[Hold("[data-console-press=badge]", BADGE)]),
-    control("What waits, sent from the looks", "tab=looks,queued", &[Tap("[data-look=Driving~Chorus]"), Tap("[data-live-press=status-go]")]),
-    control("What waits, dropped from the effects", "tab=fx,queued", &[Tap("[data-live-press=discard]")]),
+    control(
+        "A group's level",
+        "tab=groups",
+        &[
+            Tap("[data-desk-pick=none]"),
+            Tap("[data-desk-group=Band~key]"),
+            Tap("[data-desk-entry=50]"),
+        ],
+    ),
+    control(
+        "Two groups' colour",
+        "tab=groups",
+        &[
+            Tap("[data-desk-pick=none]"),
+            Tap("[data-desk-group=Band~key]"),
+            Tap("[data-desk-group=Side~L]"),
+            Tap("[data-seg=family] [data-seg-option=Colour]"),
+            Tap("[data-desk-entry=Red]"),
+        ],
+    ),
+    control(
+        "A group's level, queued",
+        "tab=groups,queued",
+        &[
+            Tap("[data-desk-pick=none]"),
+            Tap("[data-desk-group=Band~key]"),
+            Tap("[data-desk-entry=50]"),
+        ],
+    ),
+    control(
+        "An effect",
+        "tab=fx",
+        &[
+            Tap("[data-desk-press=pick]"),
+            Tap("[data-desk-pick=none]"),
+            Tap("[data-desk-group=Band~key]"),
+            Tap("[data-desk-press=pick]"),
+            Tap("[data-desk-entry=Chase]"),
+        ],
+    ),
+    control(
+        "An effect stopped",
+        "tab=fx",
+        &[Tap("[data-seg=fx] [data-seg-option=Running~5]"), Tap("[data-fx-stop=Front~wash]")],
+    ),
+    control(
+        "An effect of the library",
+        "tab=fx",
+        &[
+            Tap("[data-desk-press=pick]"),
+            Tap("[data-desk-pick=none]"),
+            Tap("[data-desk-group=Band~key]"),
+            Tap("[data-desk-press=pick]"),
+            Tap("[data-seg-option=Library]"),
+            Tap("[data-fx-effect=Chase]"),
+        ],
+    ),
+    control(
+        "The view, from the looks",
+        "tab=looks",
+        &[Hold("[data-console-press=badge]", BADGE)],
+    ),
+    control(
+        "What waits, sent from the looks",
+        "tab=looks,queued",
+        &[Tap("[data-look=Driving~Chorus]"), Tap("[data-live-press=status-go]")],
+    ),
+    control(
+        "What waits, dropped from the effects",
+        "tab=fx,queued",
+        &[Tap("[data-live-press=discard]")],
+    ),
     control("Everything given back", "tab=rig", &[Tap("[data-desk-press=release-all]")]),
     control("The rig read again", "tab=rig", &[Tap("[data-desk-press=refresh]")]),
-    control("A fixture moved", "tab=rig", &[Tap("[data-seg-option=Addresses]"), Tap("[data-address-universe=2]"), Tap("[data-address-fixture=302]"), Tap("[data-address-press=next-free]"), Tap("[data-address-press=set]")]),
+    control(
+        "A fixture moved",
+        "tab=rig",
+        &[
+            Tap("[data-seg-option=Addresses]"),
+            Tap("[data-address-universe=2]"),
+            Tap("[data-address-fixture=302]"),
+            Tap("[data-address-press=next-free]"),
+            Tap("[data-address-press=set]"),
+        ],
+    ),
 ];
 
 /// What a page's Energy says after `acts`, 0 to 1.
 fn energy(acts: &[Do]) -> f32 {
     let (_, standing) = pressed("", acts).expect("it's pressed");
-    let line = standing.lines().find(|line| line.starts_with("    energy: ")).expect("the busk has an energy");
-    line.trim().trim_start_matches("energy: ").trim_end_matches(',').parse().expect("a number")
+    let line = standing
+        .lines()
+        .find(|line| line.starts_with("    energy: "))
+        .expect("the busk has an energy");
+    line.trim()
+        .trim_start_matches("energy: ")
+        .trim_end_matches(',')
+        .parse()
+        .expect("a number")
 }
 
 const ENERGY: &str = "[data-console-fader=energy]";
@@ -218,10 +450,27 @@ fn a_key_drawn_as_off_asks_nothing() {
     let off: &[(&str, &[Do])] = &[
         ("", &[Tap("[data-console-press=back]")]),
         ("", &[Tap("[data-console-press=masters]"), Tap("[data-console-press=reroll]")]),
-        ("tab=show,at=0,show", &[Tap("[data-seg-option=Cue~list]"), Tap("[data-ignition-press=back]")]),
+        (
+            "tab=show,at=0,show",
+            &[Tap("[data-seg-option=Cue~list]"), Tap("[data-ignition-press=back]")],
+        ),
         ("tab=groups", &[Tap("[data-desk-press=lock]"), Tap("[data-desk-press=release]")]),
-        ("tab=looks", &[Tap("[data-look-press=edit]"), Tap("[data-look=Blue~Out]"), Tap("[data-look-press=step-remove]")]),
-        ("tab=rig", &[Tap("[data-seg-option=Addresses]"), Tap("[data-address-fixture=101]"), Tap("[data-address-press=set]")]),
+        (
+            "tab=looks",
+            &[
+                Tap("[data-look-press=edit]"),
+                Tap("[data-look=Blue~Out]"),
+                Tap("[data-look-press=step-remove]"),
+            ],
+        ),
+        (
+            "tab=rig",
+            &[
+                Tap("[data-seg-option=Addresses]"),
+                Tap("[data-address-fixture=101]"),
+                Tap("[data-address-press=set]"),
+            ],
+        ),
     ];
     for (state, acts) in off {
         let (asked, _) = pressed(state, acts).expect("it's pressed");
@@ -248,13 +497,23 @@ fn all_as_recorded(controls: &[Control]) {
     let mut wrong = Vec::new();
     for Control { name, state, acts } in controls {
         let heading = format!("# {name}\n");
-        let recorded = RECORDED.split("\n\n").find_map(|each| each.trim_start_matches('\n').strip_prefix(heading.trim_end())).unwrap_or_else(|| panic!("{name} isn't recorded")).trim();
+        let recorded = RECORDED
+            .split("\n\n")
+            .find_map(|each| each.trim_start_matches('\n').strip_prefix(heading.trim_end()))
+            .unwrap_or_else(|| panic!("{name} isn't recorded"))
+            .trim();
         let now = said(state, acts).unwrap_or_else(|why| format!("stopped: {why}"));
         if now.trim() != recorded {
             wrong.push(format!("{heading}{now}was\n{recorded}"));
         }
     }
-    assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), controls.len(), wrong.join("\n\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} differ:\n{}",
+        wrong.len(),
+        controls.len(),
+        wrong.join("\n\n")
+    );
 }
 
 fn pressed(state: &str, acts: &[Do]) -> Result<(String, String), String> {
@@ -273,7 +532,11 @@ fn pressed(state: &str, acts: &[Do]) -> Result<(String, String), String> {
 fn said(state: &str, acts: &[Do]) -> Result<String, String> {
     let (asked, after) = pressed(state, acts)?;
     let (_, before) = pressed(state, &[])?;
-    Ok(asked.lines().map(|line| format!("{line}\n")).chain([changed(&before, &after)]).collect())
+    Ok(asked
+        .lines()
+        .map(|line| format!("{line}\n"))
+        .chain([changed(&before, &after)])
+        .collect())
 }
 
 /// The lines gone from `before` (`-`) and come in `after` (`+`), in order.
@@ -283,7 +546,11 @@ fn changed(before: &str, after: &str) -> String {
     let mut common = vec![vec![0_usize; b.len() + 1]; a.len() + 1];
     for i in (0..a.len()).rev() {
         for j in (0..b.len()).rev() {
-            common[i][j] = if a[i] == b[j] { common[i + 1][j + 1] + 1 } else { common[i + 1][j].max(common[i][j + 1]) };
+            common[i][j] = if a[i] == b[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
         }
     }
     let (mut i, mut j, mut out) = (0, 0, String::new());

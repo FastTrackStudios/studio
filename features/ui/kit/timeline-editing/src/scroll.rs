@@ -27,10 +27,7 @@ impl Fling {
     /// direction), or none if that is too slow to be one.
     #[must_use]
     pub fn thrown(velocity: (f64, f64)) -> Option<Self> {
-        let velocity = (
-            velocity.0.clamp(-FLING_MAX, FLING_MAX),
-            velocity.1.clamp(-FLING_MAX, FLING_MAX),
-        );
+        let velocity = (velocity.0.clamp(-FLING_MAX, FLING_MAX), velocity.1.clamp(-FLING_MAX, FLING_MAX));
         (velocity.0.hypot(velocity.1) > FLING_REST * 5.0).then(|| Self {
             velocity,
             at: web_time::Instant::now(),
@@ -65,8 +62,7 @@ impl Speed {
     pub fn moved(&mut self, at: (f64, f64)) {
         let now = web_time::Instant::now();
         self.samples.push((now, at));
-        self.samples
-            .retain(|(when, _)| now.duration_since(*when).as_millis() <= 100);
+        self.samples.retain(|(when, _)| now.duration_since(*when).as_millis() <= 100);
     }
 
     /// Its speed over the samples kept.
@@ -172,22 +168,12 @@ mod tests {
     #[test]
     fn a_pinch_spreads_each_axis_on_its_own_and_carries_the_middle() {
         // Apart across only: time zooms, rows do not.
-        let step = pinch_step(
-            (100.0, 200.0),
-            (200.0, 200.0),
-            (80.0, 200.0),
-            (220.0, 200.0),
-        );
+        let step = pinch_step((100.0, 200.0), (200.0, 200.0), (80.0, 200.0), (220.0, 200.0));
         assert!((step.sx - 1.25).abs() < 1e-9, "{step:?}");
         assert!((step.sy - 1.0).abs() < 1e-9);
         assert_eq!((step.dx, step.dy), (0.0, 0.0), "spread about its middle");
         // Both fingers moved together: a drag, no zoom.
-        let step = pinch_step(
-            (100.0, 100.0),
-            (200.0, 200.0),
-            (110.0, 90.0),
-            (210.0, 190.0),
-        );
+        let step = pinch_step((100.0, 100.0), (200.0, 200.0), (110.0, 90.0), (210.0, 190.0));
         assert_eq!((step.sx, step.sy), (1.0, 1.0));
         assert_eq!((step.dx, step.dy), (10.0, -10.0));
     }
@@ -211,10 +197,7 @@ mod tests {
         assert_eq!(edge_scroll((500.0, 300.0), size), (0.0, 0.0));
         let (dx, dy) = edge_scroll((995.0, 300.0), size);
         assert!(dx > 0.0 && dy == 0.0, "{dx} {dy}");
-        assert_eq!(
-            edge_scroll((1200.0, -50.0), size),
-            (EDGE_SPEED, -EDGE_SPEED)
-        );
+        assert_eq!(edge_scroll((1200.0, -50.0), size), (EDGE_SPEED, -EDGE_SPEED));
         // Nearer the edge, faster.
         assert!(edge_scroll((990.0, 300.0), size).0 > edge_scroll((980.0, 300.0), size).0);
     }

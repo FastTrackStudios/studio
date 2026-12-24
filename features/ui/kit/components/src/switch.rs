@@ -31,14 +31,9 @@ pub fn Switch(props: SwitchProps) -> Element {
 
     // shadcn v4 maia: cn-switch thumb
     let thumb_base = "pointer-events-none block size-4 rounded-full bg-background shadow-lg ring-0 transition-transform";
-    let thumb_translate = if checked {
-        "translate-x-4"
-    } else {
-        "translate-x-0"
-    };
+    let thumb_translate = if checked { "translate-x-4" } else { "translate-x-0" };
 
-    let class =
-        theme::cn::merge_slice(&[track_base, track_color, disabled_cls, props.class.as_str()]);
+    let class = theme::cn::merge_slice(&[track_base, track_color, disabled_cls, props.class.as_str()]);
 
     rsx! {
         PrimitiveSwitch {

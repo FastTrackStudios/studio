@@ -171,7 +171,11 @@ fn no_hard_links(why: &io::Error) -> bool {
 /// `text` at `path` in one write, if nothing is there (`AlreadyExists` if it is).
 fn create_new(path: &Path, text: &str) -> io::Result<()> {
     use std::io::Write;
-    fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(text.as_bytes())
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// A name no other call, in this process or another, uses now: the pid
@@ -195,7 +199,11 @@ mod tests {
         create_new(&path, "pid 1\nsocket /s\n").expect("created");
         assert_eq!(fs::read_to_string(&path).expect("read"), "pid 1\nsocket /s\n");
         let again = create_new(&path, "pid 2\nsocket /t\n").expect_err("there already");
-        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists, "a second taker finds it, as with a link");
+        assert_eq!(
+            again.kind(),
+            io::ErrorKind::AlreadyExists,
+            "a second taker finds it, as with a link"
+        );
         assert_eq!(fs::read_to_string(&path).expect("read"), "pid 1\nsocket /s\n", "the first stays");
     }
 

@@ -99,7 +99,11 @@ fn cut_tracks(group: &EditGroup) -> Vec<(&GroupTrack, EditLanes)> {
 fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)> {
     tracks
         .iter()
-        .flat_map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source)).into_iter().chain(song.on_lane(t.track, Some(lanes.edit))))
+        .flat_map(|(t, lanes)| {
+            song.on_lane(t.track, Some(lanes.source))
+                .into_iter()
+                .chain(song.on_lane(t.track, Some(lanes.edit)))
+        })
         .map(|i| (i.position, i.end()))
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
@@ -153,7 +157,12 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
             }
             edit.targets.remove(&second);
             edit.rides.insert(second, first);
-            notes.push(format!("{} kept {:.0} ms from {}, as played: one line for both", rider.id, (rider.now - lead.now) * 1000.0, lead.id));
+            notes.push(format!(
+                "{} kept {:.0} ms from {}, as played: one line for both",
+                rider.id,
+                (rider.now - lead.now) * 1000.0,
+                lead.id
+            ));
             changed = true;
         }
         if !changed {
@@ -225,7 +234,14 @@ fn limits(settings: &Settings) -> Limits {
 ///
 /// The solve's conflicts; a delete that would draw a slice slower than
 /// a tenth of its speed.
-pub fn cut(song: &Song, group: &EditGroup, settings: &Settings, edit: &Edit, base: Base, ids: &mut Ids) -> Result<EditOutcome, RequestError> {
+pub fn cut(
+    song: &Song,
+    group: &EditGroup,
+    settings: &Settings,
+    edit: &Edit,
+    base: Base,
+    ids: &mut Ids,
+) -> Result<EditOutcome, RequestError> {
     cut_with(song, group, settings, edit, base, false, ids)
 }
 
@@ -261,7 +277,9 @@ pub fn cut_with(
         });
     }
     if !solution.unknown.is_empty() {
-        report.notes.push(format!("not playing, left alone: {}", solution.unknown.join(", ")));
+        report
+            .notes
+            .push(format!("not playing, left alone: {}", solution.unknown.join(", ")));
     }
     let tracks = cut_tracks(group);
     let moves = solution.moments.iter().any(|m| m.deleted || m.by.abs() > NO_MOVE);
@@ -279,7 +297,10 @@ pub fn cut_with(
         // whole, not the first's alone.
         .flat_map(|m| {
             let shift = m.now - m.recorded + m.by;
-            m.hits.iter().filter_map(|k| solution.strokes.get(*k)).map(move |s| Hit { at: s.recorded, shift })
+            m.hits
+                .iter()
+                .filter_map(|k| solution.strokes.get(*k))
+                .map(move |s| Hit { at: s.recorded, shift })
         })
         .collect();
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -288,7 +309,9 @@ pub fn cut_with(
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
     hits.dedup_by(|a, b| (a.at - b.at).abs() < 1e-6);
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
-    let takes = reference.map_or_else(Vec::new, |(t, lanes)| slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source))));
+    let takes = reference.map_or_else(Vec::new, |(t, lanes)| {
+        slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source)))
+    });
     let fill = Fill {
         crossfade: xfade,
         stretch_only: stretching,
@@ -331,7 +354,9 @@ pub fn cut_with(
     report.rates = pieces
         .iter()
         .map(|p| Warp::of(p).map_or(1.0, |w| w.rate))
-        .fold(None, |r: Option<(f64, f64)>, rate| Some(r.map_or((rate, rate), |(lo, hi)| (lo.min(rate), hi.max(rate)))));
+        .fold(None, |r: Option<(f64, f64)>, rate| {
+            Some(r.map_or((rate, rate), |(lo, hi)| (lo.min(rate), hi.max(rate))))
+        });
     Ok(EditOutcome {
         items,
         report,
@@ -346,7 +371,11 @@ pub fn cut_with(
 /// inside that one's `lead`.
 fn unmarked(strokes: &[Stroke], edit: &Edit, solution: &solve::Solution, hits: &[Hit], lead: f64) -> Vec<Hit> {
     let deleted = |at: f64| {
-        let before = solution.moments.iter().filter(|m| m.recorded <= at).max_by(|a, b| a.recorded.total_cmp(&b.recorded));
+        let before = solution
+            .moments
+            .iter()
+            .filter(|m| m.recorded <= at)
+            .max_by(|a, b| a.recorded.total_cmp(&b.recorded));
         before.is_some_and(|m| m.deleted)
     };
     strokes
@@ -356,7 +385,10 @@ fn unmarked(strokes: &[Stroke], edit: &Edit, solution: &solve::Solution, hits: &
             let after = hits.partition_point(|h| h.at <= s.recorded);
             let next = hits.get(after).filter(|h| h.at - s.recorded <= lead);
             let with = next.or_else(|| hits.get(after.checked_sub(1)?))?;
-            Some(Hit { at: s.recorded, shift: with.shift })
+            Some(Hit {
+                at: s.recorded,
+                shift: with.shift,
+            })
         })
         .collect()
 }
@@ -365,7 +397,10 @@ fn unmarked(strokes: &[Stroke], edit: &Edit, solution: &solve::Solution, hits: &
 /// gone, the slice before drawn on to where the next attack's piece
 /// starts.
 fn without(mut pieces: Vec<Piece>, recorded: f64, hits: &[Hit], lead: f64, xfade: f64) -> Result<Vec<Piece>, RequestError> {
-    let Some(k) = pieces.iter().position(|p| p.start - p.shift <= recorded && recorded < p.end - p.shift) else {
+    let Some(k) = pieces
+        .iter()
+        .position(|p| p.start - p.shift <= recorded && recorded < p.end - p.shift)
+    else {
         return Ok(pieces);
     };
     let p = pieces[k];
@@ -424,7 +459,10 @@ fn without(mut pieces: Vec<Piece>, recorded: f64, hits: &[Hit], lead: f64, xfade
         };
         pieces.splice(k..=k, [drawn, after]);
     } else {
-        pieces[k] = Piece { drawn_to: Some(p.end), ..drawn };
+        pieces[k] = Piece {
+            drawn_to: Some(p.end),
+            ..drawn
+        };
     }
     Ok(pieces)
 }
@@ -465,7 +503,10 @@ pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) 
             sounds(from) || sounds((from + to) / 2.0) || sounds(to)
         })
     };
-    let everywhere = [Span { from: f64::NEG_INFINITY, to: f64::INFINITY }];
+    let everywhere = [Span {
+        from: f64::NEG_INFINITY,
+        to: f64::INFINITY,
+    }];
     let mut gaps: Vec<(f64, f64)> = if spans.is_empty() { &everywhere[..] } else { spans }
         .iter()
         .flat_map(|span| slicing_dsp::seams::gaps(&mics, (span.from, span.to)))
@@ -476,8 +517,13 @@ pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) 
     let playing = song.playing(group);
     let mut hits: Vec<f64> = group.events.iter().filter_map(|event| playing.plays(event)).collect();
     hits.sort_by(f64::total_cmp);
-    let leads = guide(&tracks).and_then(|(lead, _)| tracks.iter().position(|(t, _)| t.track == lead.track)).unwrap_or(0);
-    (slicing_dsp::seams::filled(&mics, &hits, &gaps, leads, &mut || ids.take()), gaps.len())
+    let leads = guide(&tracks)
+        .and_then(|(lead, _)| tracks.iter().position(|(t, _)| t.track == lead.track))
+        .unwrap_or(0);
+    (
+        slicing_dsp::seams::filled(&mics, &hits, &gaps, leads, &mut || ids.take()),
+        gaps.len(),
+    )
 }
 
 /// `span` taken out of some tracks' edit lanes (all the group's when
@@ -485,7 +531,10 @@ pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) 
 #[must_use]
 pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::TrackId], ids: &mut Ids) -> Vec<ItemAction> {
     let mut out = Vec::new();
-    for (track, lanes) in cut_tracks(group).into_iter().filter(|(t, _)| only.is_empty() || only.contains(&t.track)) {
+    for (track, lanes) in cut_tracks(group)
+        .into_iter()
+        .filter(|(t, _)| only.is_empty() || only.contains(&t.track))
+    {
         for item in song.on_lane(track.track, Some(lanes.edit)) {
             let (at, till) = (item.position, item.end());
             if till <= span.from || at >= span.to {
@@ -495,9 +544,22 @@ pub fn remove_span(song: &Song, group: &EditGroup, span: Span, only: &[track::Tr
             match (head, tail) {
                 (false, false) => out.push(ItemAction::RemoveItem { id: item.id }),
                 (true, false) => out.extend(slicing_dsp::items::trimmed(&item, at, span.from, item.fade_in.seconds, REMOVE_FADE)),
-                (false, true) => out.extend(slicing_dsp::items::trimmed(&item, span.to, till, REMOVE_FADE, item.fade_out.seconds)),
+                (false, true) => out.extend(slicing_dsp::items::trimmed(
+                    &item,
+                    span.to,
+                    till,
+                    REMOVE_FADE,
+                    item.fade_out.seconds,
+                )),
                 (true, true) => {
-                    out.push(slicing_dsp::items::part(&item, span.to, till, REMOVE_FADE, item.fade_out.seconds, &mut || ids.take()));
+                    out.push(slicing_dsp::items::part(
+                        &item,
+                        span.to,
+                        till,
+                        REMOVE_FADE,
+                        item.fade_out.seconds,
+                        &mut || ids.take(),
+                    ));
                     out.extend(slicing_dsp::items::trimmed(&item, at, span.from, item.fade_in.seconds, REMOVE_FADE));
                 }
             }
@@ -526,9 +588,13 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
         };
         if let Some(lanes) = track.lanes {
             if reset {
+                out.items.extend(
+                    song.on_lane(track.track, Some(lanes.edit))
+                        .iter()
+                        .map(|i| ItemAction::RemoveItem { id: i.id }),
+                );
                 out.items
-                    .extend(song.on_lane(track.track, Some(lanes.edit)).iter().map(|i| ItemAction::RemoveItem { id: i.id }));
-                out.items.extend(copy_onto(lanes.edit, &song.on_lane(track.track, Some(lanes.source)), ids));
+                    .extend(copy_onto(lanes.edit, &song.on_lane(track.track, Some(lanes.source)), ids));
             }
             continue;
         }
@@ -538,10 +604,13 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
         let mut fresh = |name: &str, out: &mut EditOutcome| {
             let id = LaneId(next);
             next += 1;
-            out.comping.push((track.track, CompingAction::AddLane {
-                lane: Lane::new(id, name),
-                at: None,
-            }));
+            out.comping.push((
+                track.track,
+                CompingAction::AddLane {
+                    lane: Lane::new(id, name),
+                    at: None,
+                },
+            ));
             id
         };
         // A comp that plays is laid out on a lane of its own to cut from.
@@ -559,11 +628,11 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             (Some(first), _) => *first,
             (None, _) => {
                 let lane = fresh("Source", &mut out);
-                out.items.extend(
-                    song.on_lane(track.track, None)
-                        .iter()
-                        .map(|i| ItemAction::SetItemLane { id: i.id, lane: Some(lane) }),
-                );
+                out.items
+                    .extend(song.on_lane(track.track, None).iter().map(|i| ItemAction::SetItemLane {
+                        id: i.id,
+                        lane: Some(lane),
+                    }));
                 lane
             }
         };
@@ -584,7 +653,10 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
         // rest, or they would stay behind when it moves.
         if !existing.is_empty() {
             for mut loose in song.on_lane(track.track, None) {
-                out.items.push(ItemAction::SetItemLane { id: loose.id, lane: Some(source) });
+                out.items.push(ItemAction::SetItemLane {
+                    id: loose.id,
+                    lane: Some(source),
+                });
                 loose.lane = Some(source);
                 held.push(loose);
             }

@@ -8,7 +8,13 @@ use crate::{edit_text, page_of};
 const HEAD: &str = "Paper Kites - Studio\n#G 100bpm 4/4\n\n";
 
 fn tempo() -> TempoMap {
-    TempoMap::constant(100.0, TimeSignature { numerator: 4, denominator: 4 })
+    TempoMap::constant(
+        100.0,
+        TimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+    )
 }
 
 fn done(body: &str, action: &ChartAction) -> Result<String, ChartRefusal> {
@@ -24,7 +30,8 @@ fn without(body: &str, from: u32, to: u32) -> String {
 
 /// `body` with `bars` put in before bar `before`.
 fn with(body: &str, before: u32, bars: &str) -> String {
-    done(body, &ChartAction::InsertBars { before, bars: bars.into() }).unwrap_or_else(|why| panic!("{bars} before {before} of {body}: {why}"))
+    done(body, &ChartAction::InsertBars { before, bars: bars.into() })
+        .unwrap_or_else(|why| panic!("{bars} before {before} of {body}: {why}"))
 }
 
 fn why_not(body: &str, action: &ChartAction) -> String {
@@ -45,7 +52,10 @@ fn bars_go_with_their_lines_or_their_part_of_one() {
     let spaced = without("VS 4\nG C Em D\n", 2, 2);
     assert_eq!(spaced, "VS 3\nG\nEm D\n");
     // One bar out of a shared line, as Ctrl+Delete does.
-    assert_eq!(done(shared, &ChartAction::RemoveBar { bar: 2 }).as_deref(), Ok("VS 3\n| G | Em | D |\n"));
+    assert_eq!(
+        done(shared, &ChartAction::RemoveBar { bar: 2 }).as_deref(),
+        Ok("VS 3\n| G | Em | D |\n")
+    );
 }
 
 #[test]
@@ -55,7 +65,10 @@ fn bars_across_sections_take_a_section_with_them_when_none_of_it_is_left() {
     assert_eq!(without(song, 2, 5), "VS 1\nG\n\n; the big one\nCH 1\nD\n");
     assert_eq!(without(song, 1, 2), "BR 2\nEm\nD\n\n; the big one\nCH 2\nAm\nD\n");
     assert!(why_not(song, &ChartAction::RemoveBars { from: 1, to: 6 }).contains("at least one bar"));
-    assert_eq!(done("VS 1\nG\n\nCH 1\nC\n", &ChartAction::RemoveBar { bar: 1 }), Err(ChartRefusal::OnlyBar { bar: 1 }));
+    assert_eq!(
+        done("VS 1\nG\n\nCH 1\nC\n", &ChartAction::RemoveBar { bar: 1 }),
+        Err(ChartRefusal::OnlyBar { bar: 1 })
+    );
 }
 
 #[test]
@@ -64,14 +77,20 @@ fn what_is_written_over_a_bar_goes_with_it_and_what_is_over_the_next_stays() {
     assert_eq!(without(marked, 1, 2), "VS 2\ndyn f\nEm\nD\n");
     assert_eq!(without(marked, 3, 3), "VS 3\ndyn mf\n@drums \"Fill\"\nG\n\"Easy\" C\nD\n");
     assert_eq!(without("VS 3\ndyn p\nG | C\nEm\n", 1, 1), "VS 2\nC\nEm\n");
-    assert_eq!(with(marked, 3, "Am | Bm"), "VS 6\ndyn mf\n@drums \"Fill\"\nG\n\"Easy\" C\nAm\nBm\ndyn f\nEm\nD\n");
+    assert_eq!(
+        with(marked, 3, "Am | Bm"),
+        "VS 6\ndyn mf\n@drums \"Fill\"\nG\n\"Easy\" C\nAm\nBm\ndyn f\nEm\nD\n"
+    );
 }
 
 #[test]
 fn a_key_a_meter_or_a_tempo_begun_in_bars_taken_out_begins_after_them() {
     let changes = "VS 5\nG\n#A A\nT3/4 E\n->80 D\nE\n";
     assert_eq!(without(changes, 2, 4), "VS 2\nG\n->80 #A T3/4 E\n");
-    assert_eq!(without("VS 2\nG\nC\n\nBR 2 #A\nA\nE\n\nCH 2\nD\nA\n", 3, 4), "VS 2\nG\nC\n\nCH 2 #A\nD\nA\n");
+    assert_eq!(
+        without("VS 2\nG\nC\n\nBR 2 #A\nA\nE\n\nCH 2\nD\nA\n", 3, 4),
+        "VS 2\nG\nC\n\nCH 2 #A\nD\nA\n"
+    );
     // Bars put in with their own meter leave the next one its own.
     let waltz = with("VS 2\nG\nC\n", 2, "T3/4 D | Em");
     let page = page_of(&format!("{HEAD}{waltz}"), &tempo(), "").expect("reads");
@@ -82,7 +101,10 @@ fn a_key_a_meter_or_a_tempo_begun_in_bars_taken_out_begins_after_them() {
 fn words_go_with_their_bars_and_the_others_move() {
     let sung = "VS 4\nG\nC\nEm\nD\n[lyrics lrc]\n@1 Paper @2 kites\n@3 over @4 town\n";
     assert_eq!(without(sung, 2, 3), "VS 2\nG\nD\n[lyrics lrc]\n@1 Paper\n@2 town\n");
-    assert_eq!(with(sung, 1, "Am | Am"), "VS 6\nAm\nAm\nG\nC\nEm\nD\n[lyrics lrc]\n@3 Paper @4 kites\n@5 over @6 town\n");
+    assert_eq!(
+        with(sung, 1, "Am | Am"),
+        "VS 6\nAm\nAm\nG\nC\nEm\nD\n[lyrics lrc]\n@3 Paper @4 kites\n@5 over @6 town\n"
+    );
 }
 
 #[test]
@@ -142,7 +164,16 @@ fn a_line_played_again_or_a_section_recalled_is_refused_unless_all_of_it_goes() 
     assert!(why_not(twice, &ChartAction::RemoveBars { from: 2, to: 3 }).contains("x2"));
     assert_eq!(without(twice, 1, 4), "VS 1\nD\n");
     assert_eq!(with(twice, 5, "Em"), "VS 6\nG | C x2\nEm\nD\n");
-    assert!(why_not(twice, &ChartAction::InsertBars { before: 2, bars: "Em".into() }).contains("x2"));
+    assert!(
+        why_not(
+            twice,
+            &ChartAction::InsertBars {
+                before: 2,
+                bars: "Em".into()
+            }
+        )
+        .contains("x2")
+    );
     let recalled = "VS 2\nG\nC\n\nCH 2\nD\nEm\n\nVS 2\n";
     assert!(why_not(recalled, &ChartAction::RemoveBars { from: 1, to: 1 }).contains("plays it again"));
     assert_eq!(without(recalled, 4, 4), "VS 2\nG\nC\n\nCH 1\nD\n\nVS 2\n");
@@ -160,9 +191,16 @@ fn a_jump_keeps_the_sign_it_goes_to() {
 fn a_bar_goes_in_before_the_first_and_inside_a_shared_line() {
     assert_eq!(with("VS 2\ndyn mf\nG | C\n", 1, ""), "VS 3\nr1\ndyn mf\nG | C\n");
     assert_eq!(with("VS 2\n| G | C |\n", 2, ""), "VS 3\n| G | r1 | C |\n");
-    assert_eq!(done("VS 3\n| G | C | D |\n", &ChartAction::AddBar { after: 2 }).as_deref(), Ok("VS 4\n| G | C | r1 | D |\n"));
+    assert_eq!(
+        done("VS 3\n| G | C | D |\n", &ChartAction::AddBar { after: 2 }).as_deref(),
+        Ok("VS 4\n| G | C | r1 | D |\n")
+    );
     assert_eq!(with("VS 3\nG C D\n", 2, "Em"), "VS 4\nG\nEm\nC D\n");
-    assert_eq!(done("VS 1\nG", &ChartAction::AddBar { after: 1 }).as_deref(), Ok("VS 2\nG\nr1"), "a text with no last newline");
+    assert_eq!(
+        done("VS 1\nG", &ChartAction::AddBar { after: 1 }).as_deref(),
+        Ok("VS 2\nG\nr1"),
+        "a text with no last newline"
+    );
     // Before a section's first bar: that section's, not the one before.
     assert_eq!(with("VS 1\nG\n\nCH 1\nC\n", 2, ""), "VS 1\nG\n\nCH 2\nr1\nC\n");
 }
@@ -191,7 +229,13 @@ fn anywhere_in_a_busy_chart_an_edit_holds_or_is_refused() {
                 assert_eq!(left, count - (to - from + 1), "{from} to {to}\n{text}");
             }
         }
-        let _ = done(busy, &ChartAction::InsertBars { before: from, bars: "G | R1*2 | T5/4 C".into() });
+        let _ = done(
+            busy,
+            &ChartAction::InsertBars {
+                before: from,
+                bars: "G | R1*2 | T5/4 C".into(),
+            },
+        );
     }
     assert!(made > 100, "{made} of {}", count * (count + 1) / 2);
 }
@@ -201,14 +245,25 @@ fn anywhere_in_a_busy_chart_an_edit_holds_or_is_refused() {
 #[test]
 fn a_bar_is_added_and_removed_in_a_chart_with_repeats_elsewhere() {
     for chart in ["harbor-lights", "steady-ground", "paper-boats"] {
-        let path = format!("{}/../../keyflow/keyflow-lang/fixtures/charts/{chart}.kf", env!("CARGO_MANIFEST_DIR"));
-        let Ok(text) = std::fs::read_to_string(&path) else { panic!("{path}") };
+        let path = format!(
+            "{}/../../keyflow/keyflow-lang/fixtures/charts/{chart}.kf",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            panic!("{path}")
+        };
         let bars = |text: &str| page_of(text, &tempo(), "").expect("reads").bars().count() as u32;
         let count = bars(&text);
         for bar in 1..=count {
             for (action, now) in [
                 (ChartAction::AddBar { after: bar }, count + 1),
-                (ChartAction::InsertBars { before: bar, bars: String::new() }, count + 1),
+                (
+                    ChartAction::InsertBars {
+                        before: bar,
+                        bars: String::new(),
+                    },
+                    count + 1,
+                ),
                 (ChartAction::RemoveBar { bar }, count - 1),
             ] {
                 match edit_text(&text, &action) {

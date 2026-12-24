@@ -209,41 +209,21 @@ impl Groove {
     /// drummer sits. The MIDI may still settle a slot on a triplet
     /// ([`Self::settle_lines`]), where that is what is written.
     #[must_use]
-    pub fn learn_on(
-        hits: &[Hit],
-        beats: f64,
-        (first_bar, bars): (i32, u32),
-        triplets: bool,
-    ) -> Option<Self> {
+    pub fn learn_on(hits: &[Hit], beats: f64, (first_bar, bars): (i32, u32), triplets: bool) -> Option<Self> {
         let one = Self::learn_cycle(hits, beats, (first_bar, bars), 1, triplets)?;
         match Self::learn_cycle(hits, beats, (first_bar, bars), 2, triplets) {
-            Some(two)
-                if two.regular >= one.regular + TWO_BARS_BETTER
-                    && two.placed >= one.placed - PLACED_SLACK =>
-            {
-                Some(two)
-            }
+            Some(two) if two.regular >= one.regular + TWO_BARS_BETTER && two.placed >= one.placed - PLACED_SLACK => Some(two),
             _ => Some(one),
         }
     }
 
-    fn learn_cycle(
-        hits: &[Hit],
-        beats: f64,
-        (first_bar, bars): (i32, u32),
-        cycle_bars: i32,
-        triplets: bool,
-    ) -> Option<Self> {
+    fn learn_cycle(hits: &[Hit], beats: f64, (first_bar, bars): (i32, u32), cycle_bars: i32, triplets: bool) -> Option<Self> {
         let per = u32::try_from(cycle_bars).ok()?.max(1);
         let cycles = bars.div_ceil(per);
         if cycles < LEAST_CYCLES {
             return None;
         }
-        let classes = hits
-            .iter()
-            .map(|h| h.class)
-            .max()
-            .map_or(0, |p| p.saturating_add(1));
+        let classes = hits.iter().map(|h| h.class).max().map_or(0, |p| p.saturating_add(1));
         let slots: Vec<Slot> = (0..classes)
             .flat_map(|class| {
                 let at = hits
@@ -263,17 +243,11 @@ impl Groove {
             placed: 0.0,
             regular: 0.0,
         };
-        let placed = hits
-            .iter()
-            .filter(|h| groove.slot_of(**h).is_some())
-            .count();
-        groove.placed = f64::from(u32::try_from(placed).unwrap_or(u32::MAX))
-            / f64::from(u32::try_from(hits.len()).unwrap_or(u32::MAX).max(1));
+        let placed = hits.iter().filter(|h| groove.slot_of(**h).is_some()).count();
+        groove.placed =
+            f64::from(u32::try_from(placed).unwrap_or(u32::MAX)) / f64::from(u32::try_from(hits.len()).unwrap_or(u32::MAX).max(1));
         let kept: u32 = groove.slots.iter().map(|s| s.cycles).sum();
-        let possible = u32::try_from(groove.slots.len())
-            .unwrap_or(u32::MAX)
-            .saturating_mul(cycles)
-            .max(1);
+        let possible = u32::try_from(groove.slots.len()).unwrap_or(u32::MAX).saturating_mul(cycles).max(1);
         groove.regular = f64::from(kept) / f64::from(possible);
         Some(groove)
     }
@@ -298,8 +272,7 @@ impl Groove {
     /// notes mostly agree takes it — the pattern then carries it to the
     /// bars where a hit drifted, or the part was played otherwise.
     pub fn settle_lines(&mut self, hits: &[Hit], written: &[Hit], window: f64) {
-        let along =
-            |h: &Hit| f64::from(h.bar.saturating_sub(self.first_bar)).mul_add(self.beats, h.beat);
+        let along = |h: &Hit| f64::from(h.bar.saturating_sub(self.first_bar)).mul_add(self.beats, h.beat);
         let mut settled: Vec<(usize, f64)> = Vec::new();
         for (index, slot) in self.slots.iter().enumerate() {
             let mut votes: Vec<(f64, usize)> = Vec::new();
@@ -325,8 +298,8 @@ impl Groove {
                 }
             }
             if let Some(&(line, n)) = votes.iter().max_by_key(|(_, n)| *n) {
-                let share = f64::from(u32::try_from(n).unwrap_or(u32::MAX))
-                    / f64::from(u32::try_from(with_notes).unwrap_or(u32::MAX).max(1));
+                let share =
+                    f64::from(u32::try_from(n).unwrap_or(u32::MAX)) / f64::from(u32::try_from(with_notes).unwrap_or(u32::MAX).max(1));
                 if n >= LEAST_VOTES && share > VOTES_AGREE {
                     settled.push((index, line));
                 }
@@ -370,11 +343,7 @@ impl Groove {
                 .copied()
                 .filter(|h| in_cycle(*h, self.beats, self.first_bar, self.cycle_bars).0 == cycle)
                 .collect();
-            let extra: Vec<Hit> = mine
-                .iter()
-                .copied()
-                .filter(|h| self.slot_of(*h).is_none())
-                .collect();
+            let extra: Vec<Hit> = mine.iter().copied().filter(|h| self.slot_of(*h).is_none()).collect();
             let missing: Vec<Slot> = self
                 .slots
                 .iter()
@@ -398,17 +367,10 @@ pub fn count(line: f64, beats: f64, cycle_bars: i32) -> String {
     let in_bar = bar.mul_add(-beats, line);
     let beat = in_bar.floor();
     let part = in_bar - beat;
-    let name = [
-        (0.0, ""),
-        (0.25, "e"),
-        (0.5, "&"),
-        (0.75, "a"),
-        (1.0 / 3.0, "t"),
-        (2.0 / 3.0, "l"),
-    ]
-    .iter()
-    .find(|(at, _)| (part - at).abs() < 0.01)
-    .map_or_else(|| format!("+{part:.2}"), |(_, n)| (*n).to_owned());
+    let name = [(0.0, ""), (0.25, "e"), (0.5, "&"), (0.75, "a"), (1.0 / 3.0, "t"), (2.0 / 3.0, "l")]
+        .iter()
+        .find(|(at, _)| (part - at).abs() < 0.01)
+        .map_or_else(|| format!("+{part:.2}"), |(_, n)| (*n).to_owned());
     let counted = format!("{}{name}", beat + 1.0);
     if cycle_bars > 1 {
         format!("{}:{counted}", bar + 1.0)
@@ -431,13 +393,7 @@ mod tests {
         let mut hits = Vec::new();
         for bar in 1..=8 {
             let wander = f64::from(bar % 3) * 0.01;
-            for (class, line) in [
-                (KICK, 0.0),
-                (KICK, 0.75),
-                (KICK, 1.5),
-                (SNARE, 1.0),
-                (SNARE, 3.0),
-            ] {
+            for (class, line) in [(KICK, 0.0), (KICK, 0.75), (KICK, 1.5), (SNARE, 1.0), (SNARE, 3.0)] {
                 hits.push(Hit {
                     class,
                     bar,
@@ -454,20 +410,8 @@ mod tests {
         assert_eq!(g.cycle_bars, 1);
         let mut lines: Vec<(usize, f64)> = g.slots.iter().map(|s| (s.class, s.line)).collect();
         lines.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        assert_eq!(
-            lines,
-            [
-                (KICK, 0.0),
-                (KICK, 0.75),
-                (KICK, 1.5),
-                (SNARE, 1.0),
-                (SNARE, 3.0)
-            ]
-        );
-        assert!(
-            g.slots.iter().all(|s| (s.feel - 0.05).abs() < 0.02),
-            "{g:?}"
-        );
+        assert_eq!(lines, [(KICK, 0.0), (KICK, 0.75), (KICK, 1.5), (SNARE, 1.0), (SNARE, 3.0)]);
+        assert!(g.slots.iter().all(|s| (s.feel - 0.05).abs() < 0.02), "{g:?}");
         assert!((g.placed - 1.0).abs() < 1e-9);
     }
 
@@ -485,10 +429,7 @@ mod tests {
         let g = Groove::learn(&hits, 4.0, 1, 8).expect("a groove");
         let pull = g.pull(dragged).expect("in its slot");
         assert!((pull + 0.14).abs() < 1e-9, "pulled {pull}");
-        assert!(
-            ((dragged.beat * 4.0).round() / 4.0 - 1.0).abs() < 1e-9,
-            "nearest is 1.0"
-        );
+        assert!(((dragged.beat * 4.0).round() / 4.0 - 1.0).abs() < 1e-9, "nearest is 1.0");
     }
 
     #[test]
@@ -567,10 +508,7 @@ mod tests {
         g.settle_lines(&hits, &written, 0.3);
         assert_eq!(line(&g), Some(0.75), "where it is written");
         let s = g.slots.first().expect("a slot");
-        assert!(
-            (s.middle() - 0.605).abs() < 0.01,
-            "where it is played is kept"
-        );
+        assert!((s.middle() - 0.605).abs() < 0.01, "where it is played is kept");
     }
 
     #[test]

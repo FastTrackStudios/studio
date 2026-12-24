@@ -33,7 +33,10 @@ fn answer(result: &Value) -> Value {
 #[test]
 fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() {
     let root = tempfile::tempdir().expect("a folder");
-    let runtime = tempfile::Builder::new().prefix("sigw").tempdir_in("/tmp").expect("a runtime folder");
+    let runtime = tempfile::Builder::new()
+        .prefix("sigw")
+        .tempdir_in("/tmp")
+        .expect("a runtime folder");
     let library = common::library(root.path());
     let (desktop, _) = common::open_desktop(root.path(), &library, Mode::Standalone, None);
     let set = desktop.opens_on().expect("a set");
@@ -61,7 +64,10 @@ fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() 
     let calls = vec![
         ("tools/list", json!({})),
         tool("signal_live_get_profile", json!({})),
-        tool("signal_live_set_song_cues", json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] })),
+        tool(
+            "signal_live_set_song_cues",
+            json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] }),
+        ),
         tool("signal_live_choose_song", json!({ "song": title })),
         tool("signal_live_step_section", json!({})),
         tool("signal_live_get_state", json!({})),
@@ -81,15 +87,40 @@ fn signal_mcp_attaches_to_the_window_lists_its_live_tools_and_steps_a_section() 
     let results = talking.join().expect("the conversation");
 
     assert_eq!(results[0]["serverInfo"]["name"], "Signal", "{}", results[0]);
-    assert!(results[0]["instructions"].as_str().unwrap_or_default().contains("signal_live_get_state"), "the window's instructions: {}", results[0]);
+    assert!(
+        results[0]["instructions"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("signal_live_get_state"),
+        "the window's instructions: {}",
+        results[0]
+    );
     let size = serde_json::to_string(&results[1]).expect("JSON").len();
-    let names: Vec<&str> = results[1]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
+    let names: Vec<&str> = results[1]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
     eprintln!("signal mcp on the window: tools/list {size} characters, {} tools", names.len());
-    for name in ["signal_live_get_state", "signal_live_step_section", "signal_live_play_patch", "signal_live_edit_cues", "signal_live_load_rig"] {
+    for name in [
+        "signal_live_get_state",
+        "signal_live_step_section",
+        "signal_live_play_patch",
+        "signal_live_edit_cues",
+        "signal_live_load_rig",
+    ] {
         assert!(names.contains(&name), "{name}: {names:?}");
     }
-    assert!(!names.contains(&"signal_change"), "a session's tools aren't started with: {names:?}");
-    assert!(answer(&results[2])["stacks"].as_array().is_some_and(|stacks| !stacks.is_empty()), "{}", results[2]);
+    assert!(
+        !names.contains(&"signal_change"),
+        "a session's tools aren't started with: {names:?}"
+    );
+    assert!(
+        answer(&results[2])["stacks"].as_array().is_some_and(|stacks| !stacks.is_empty()),
+        "{}",
+        results[2]
+    );
     assert_eq!(answer(&results[4])["at"]["section"]["name"], "Intro", "{}", results[4]);
     let stepped = answer(&results[5]);
     assert_eq!(stepped["at"]["section"]["name"], "Verse", "{stepped}");

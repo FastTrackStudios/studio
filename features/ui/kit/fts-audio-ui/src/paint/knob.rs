@@ -53,13 +53,7 @@ pub struct KnobLook {
 
 fn arc_path(cx: f64, cy: f64, r: f64, start_deg: f64, end_deg: f64) -> BezPath {
     let sweep = end_deg - start_deg;
-    let arc = Arc::new(
-        Point::new(cx, cy),
-        Vec2::new(r, r),
-        start_deg.to_radians(),
-        sweep.to_radians(),
-        0.0,
-    );
+    let arc = Arc::new(Point::new(cx, cy), Vec2::new(r, r), start_deg.to_radians(), sweep.to_radians(), 0.0);
     arc.to_path(0.1)
 }
 
@@ -106,23 +100,11 @@ pub fn paint(s: &mut Scene, look: &KnobLook) {
     s.stroke(&top_stroke, at, top_c, None, &top);
     let (bot, bot_stroke, bot_c) = rim(10.0, 170.0, Color::BLACK.with_alpha(0.45), 1.6);
     s.stroke(&bot_stroke, at, bot_c, None, &bot);
-    s.stroke(
-        &Stroke::new(0.75),
-        at,
-        look.cap_stroke.with_alpha(0.95),
-        None,
-        &cap,
-    );
+    s.stroke(&Stroke::new(0.75), at, look.cap_stroke.with_alpha(0.95), None, &cap);
 
     // ── The track ───────────────────────────────────────────────────────
     let track = arc_path(cx, cy, r, START_ANGLE, START_ANGLE + SWEEP);
-    s.stroke(
-        &Stroke::new(track_w).with_caps(kurbo::Cap::Round),
-        at,
-        look.track,
-        None,
-        &track,
-    );
+    s.stroke(&Stroke::new(track_w).with_caps(kurbo::Cap::Round), at, look.track, None, &track);
 
     // End stops. A knob with no marks says nothing about where its travel
     // ends; two ticks say it without the mush a full tick ring becomes at
@@ -157,11 +139,7 @@ pub fn paint(s: &mut Scene, look: &KnobLook) {
     if let Some((lo, hi)) = look.mod_range {
         let lo_a = angle_for_value(lo.clamp(0.0, 1.0));
         let hi_a = angle_for_value(hi.clamp(0.0, 1.0));
-        let (a, b) = if lo_a <= hi_a {
-            (lo_a, hi_a)
-        } else {
-            (hi_a, lo_a)
-        };
+        let (a, b) = if lo_a <= hi_a { (lo_a, hi_a) } else { (hi_a, lo_a) };
         let path = arc_path(cx, cy, r - 2.0, a, b);
         s.stroke(
             &Stroke::new(2.5).with_caps(kurbo::Cap::Round),

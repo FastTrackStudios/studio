@@ -100,7 +100,12 @@ pub fn text_of(project: &ProjectState, document: &ChartDocument) -> String {
     // The song's tempo is the song's: the chart's header says what it plays
     // at (Session's tempo changed, the chart's follows).
     if unbound.header.tempo.is_some() {
-        let opening = project.tempo.points().first().filter(|point| point.at <= 0.0).map_or(project.tempo.bpm, |point| point.bpm);
+        let opening = project
+            .tempo
+            .points()
+            .first()
+            .filter(|point| point.at <= 0.0)
+            .map_or(project.tempo.bpm, |point| point.bpm);
         unbound.header.tempo = Some(opening);
     }
     let mut named: Vec<(MarkId, Option<String>)> = Vec::new();
@@ -155,7 +160,10 @@ fn in_a_linked_section(
     let refused = |why: String| ChartRefusal::CannotEdit { bar: page_bar, why };
     Some((|| {
         let apart = document
-            .apply(&Typed::Unlink { section: section.id, first_id: document.largest_id() + 1 })
+            .apply(&Typed::Unlink {
+                section: section.id,
+                first_id: document.largest_id() + 1,
+            })
             .map_err(|why| refused(why.to_string()))?;
         let edited = chart_editing::edit_text(&text_of(project, &apart), action)?;
         let read = chart_document_text::reread(&edited, &apart, fresh).map_err(ChartRefusal::does_not_read)?;
@@ -166,7 +174,11 @@ fn in_a_linked_section(
             .and_then(|own| read.document.bars_of(own).get(at).cloned())
             .ok_or_else(|| refused("the edit changed the section's bars".to_owned()))?;
         document
-            .apply(&Typed::SetOverride { section: section.id, bar: at, with: Some(bar) })
+            .apply(&Typed::SetOverride {
+                section: section.id,
+                bar: at,
+                with: Some(bar),
+            })
             .map_err(|why| refused(why.to_string()))
     })())
 }

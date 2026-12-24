@@ -46,9 +46,7 @@ use dioxus::prelude::*;
 use kurbo::Affine;
 use peniko::{ImageBrush, ImageData};
 use wasm_bindgen::JsCast;
-use wgpu_context::{
-    DeviceHandle, SurfaceRenderer, SurfaceRendererConfiguration, TextureConfiguration, WGPUContext,
-};
+use wgpu_context::{DeviceHandle, SurfaceRenderer, SurfaceRendererConfiguration, TextureConfiguration, WGPUContext};
 
 /// Repaints a second — the native clock's rate.
 const FPS: u32 = 40;
@@ -153,14 +151,8 @@ fn shared_gpu() -> Option<Rc<RefCell<Gpu>>> {
         // No compatible surface: on WebGPU every adapter can present to every
         // canvas (a canvas context is configured *with* a device, not made
         // by one), and a future that borrowed one could not be spawned.
-        let device = CONTEXT.with(|ctx| {
-            DeviceHandle::new_from_compatible_surface(
-                ctx.instance.clone(),
-                None,
-                ctx.extra_features(),
-                ctx.override_limits(),
-            )
-        });
+        let device = CONTEXT
+            .with(|ctx| DeviceHandle::new_from_compatible_surface(ctx.instance.clone(), None, ctx.extra_features(), ctx.override_limits()));
         let slot = Rc::new(RefCell::new(None));
         // Not dioxus's `spawn`: that task belongs to whichever component
         // asked first, and would die with it — taking every other canvas's
@@ -202,10 +194,7 @@ struct PanelContext<'a> {
 }
 
 impl RenderContext for PanelContext<'_> {
-    fn try_register_custom_resource(
-        &mut self,
-        resource: Box<dyn std::any::Any>,
-    ) -> Result<ResourceId, anyrender::RegisterResourceError> {
+    fn try_register_custom_resource(&mut self, resource: Box<dyn std::any::Any>) -> Result<ResourceId, anyrender::RegisterResourceError> {
         let Ok(texture) = resource.downcast::<wgpu::Texture>() else {
             return Err(anyrender::RegisterResourceErrorKind::UnsupportedResourceKind.into());
         };
@@ -232,10 +221,7 @@ impl RenderContext for PanelContext<'_> {
 /// painter (which cannot see the registry) draws it. Returns the images
 /// used: vello copies an override image into its atlas only when told the
 /// texture changed, and a shader redraws it every frame.
-fn resolve_resources(
-    scene: &mut Scene,
-    textures: &HashMap<ResourceId, ImageData>,
-) -> Vec<ImageData> {
+fn resolve_resources(scene: &mut Scene, textures: &HashMap<ResourceId, ImageData>) -> Vec<ImageData> {
     let mut used = Vec::new();
     let mut resolve = |paint: &mut Paint| {
         if let Paint::Resource(brush) = paint {
@@ -356,31 +342,19 @@ fn draw(id: &str, slot: &Rc<RefCell<Slot>>, panel: &Panel) {
     let Some(canvas) = canvas_by_id(id) else {
         return;
     };
-    let (css_w, css_h) = (
-        f64::from(canvas.client_width()),
-        f64::from(canvas.client_height()),
-    );
+    let (css_w, css_h) = (f64::from(canvas.client_width()), f64::from(canvas.client_height()));
     if css_w < 1.0 || css_h < 1.0 {
         return;
     }
-    let dpr = web_sys::window()
-        .map_or(1.0, |w| w.device_pixel_ratio())
-        .max(1.0);
-    #[expect(
-        clippy::cast_sign_loss,
-        clippy::cast_possible_truncation,
-        reason = "a pixel count"
-    )]
+    let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio()).max(1.0);
+    #[expect(clippy::cast_sign_loss, clippy::cast_possible_truncation, reason = "a pixel count")]
     let (w, h) = ((css_w * dpr) as u32, (css_h * dpr) as u32);
 
     let mut slot = slot.borrow_mut();
     if matches!(*slot, Slot::Empty) {
         canvas.set_width(w);
         canvas.set_height(h);
-        let surface = CONTEXT.with(|ctx| {
-            ctx.instance
-                .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
-        });
+        let surface = CONTEXT.with(|ctx| ctx.instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())));
         match surface {
             Ok(surface) => *slot = Slot::Waiting(surface),
             Err(e) => {
@@ -432,9 +406,7 @@ fn draw(id: &str, slot: &Rc<RefCell<Slot>>, panel: &Panel) {
         surface.scene.reset();
         return;
     };
-    let Gpu {
-        handle, renderer, ..
-    } = &mut *gpu;
+    let Gpu { handle, renderer, .. } = &mut *gpu;
     let rendered = renderer.render_to_texture(
         &handle.device,
         &handle.queue,
@@ -476,10 +448,7 @@ fn bring_up(
         surface,
         SurfaceRendererConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            formats: vec![
-                wgpu::TextureFormat::Rgba8Unorm,
-                wgpu::TextureFormat::Bgra8Unorm,
-            ],
+            formats: vec![wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Bgra8Unorm],
             width: w,
             height: h,
             present_mode: wgpu::PresentMode::AutoVsync,

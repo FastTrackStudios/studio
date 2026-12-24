@@ -1,7 +1,7 @@
 use audio_editor::{AudioKey, AudioView, Camera, EditTool, Extent, Side};
 use audio_editor_canvas::{Aim, HIT_ROW, Held, RULER, Standing};
-use editing::{ClassLabel, EventId};
 use comping::{CompingAction, Lane, LaneId};
+use editing::{ClassLabel, EventId};
 use item::{Item, ItemAction, ItemId};
 use project::{
     ProjectState,
@@ -179,7 +179,12 @@ const EXTENT: Extent = Extent {
 };
 
 fn mark(id: &str, class: &str, at: f64) -> Mark {
-    Mark { id: EventId::new(id), class: ClassLabel::new(class), at, standing: Standing::Found }
+    Mark {
+        id: EventId::new(id),
+        class: ClassLabel::new(class),
+        at,
+        standing: Standing::Found,
+    }
 }
 
 fn ids(all: &[&str]) -> Picked {
@@ -226,7 +231,13 @@ fn hand() -> (Hand, Aim) {
         rows,
         selected: Vec::new(),
         classes: ["Kick", "Snare"].map(ClassLabel::new).into(),
-        marks: [mark("k1", "Kick", 1.0), mark("s1", "Snare", 2.0), mark("k2", "Kick", 3.0), mark("s2", "Snare", 3.03)].into(),
+        marks: [
+            mark("k1", "Kick", 1.0),
+            mark("s1", "Snare", 2.0),
+            mark("k2", "Kick", 3.0),
+            mark("s2", "Snare", 3.03),
+        ]
+        .into(),
         picked: Picked::new(),
         tool: EditTool::Pointer,
         audio: None,
@@ -247,16 +258,29 @@ fn press(x: f64, y: f64, button: Button) -> Input {
 }
 
 fn let_go(x: f64, y: f64) -> Input {
-    Input::Release { at: Point { x, y }, held: tool::Held::default() }
+    Input::Release {
+        at: Point { x, y },
+        held: tool::Held::default(),
+    }
 }
 
 fn moved(x: f64, y: f64) -> Input {
-    Input::Move { at: Point { x, y }, held: tool::Held::default() }
+    Input::Move {
+        at: Point { x, y },
+        held: tool::Held::default(),
+    }
 }
 
 /// A press with keys held, or the second of two.
 fn press_with(x: f64, y: f64, held: tool::Held, clicks: u8) -> Input {
-    Input::Press { at: Point { x, y }, mark: None, anchors: Vec::new(), held, button: Button::Left, clicks }
+    Input::Press {
+        at: Point { x, y },
+        mark: None,
+        anchors: Vec::new(),
+        held,
+        button: Button::Left,
+        clicks,
+    }
 }
 
 #[test]
@@ -268,7 +292,11 @@ fn a_click_picks_the_slice_on_every_mic_edited_together_and_puts_the_playhead_th
         hand.input(&place, &let_go(x, y))
     };
     let picked = |ids: &[u64], at: f64| {
-        Out::Commit(vec![Act::Pick(Picked::new()), Act::Edit(Edit::Seek(at)), Act::Edit(Edit::Select(ids.iter().map(|id| ItemId(*id)).collect()))])
+        Out::Commit(vec![
+            Act::Pick(Picked::new()),
+            Act::Edit(Edit::Seek(at)),
+            Act::Edit(Edit::Select(ids.iter().map(|id| ItemId(*id)).collect())),
+        ])
     };
     assert_eq!(click(600.0, HEAD + 10.0), picked(&[1, 11, 21], 6.0));
     assert_eq!(click(150.0, HEAD + 310.0), picked(&[30], 1.5), "the one edited alone");
@@ -279,12 +307,38 @@ fn a_press_takes_the_hit_of_the_drum_its_over_and_a_drag_moves_it() {
     let (mut hand, _) = hand();
     let place = geometry(HEAD, (1000.0, 450.0));
     // Between two, 3 px apart: over the kick, the kick's; over the snare, the snare's.
-    assert_eq!(hand.input(&place, &press(301.0, HEAD + 50.0, Button::Left)), Out::Preview { actions: vec![Act::Pick(ids(&["k2"]))], readout: None });
-    assert_eq!(hand.input(&place, &let_go(301.0, HEAD + 50.0)), Out::Commit(vec![Act::Pick(ids(&["k2"]))]), "a click");
-    assert_eq!(hand.input(&place, &press(301.0, HEAD + 150.0, Button::Left)), Out::Preview { actions: vec![Act::Pick(ids(&["s2"]))], readout: None });
+    assert_eq!(
+        hand.input(&place, &press(301.0, HEAD + 50.0, Button::Left)),
+        Out::Preview {
+            actions: vec![Act::Pick(ids(&["k2"]))],
+            readout: None
+        }
+    );
+    assert_eq!(
+        hand.input(&place, &let_go(301.0, HEAD + 50.0)),
+        Out::Commit(vec![Act::Pick(ids(&["k2"]))]),
+        "a click"
+    );
+    assert_eq!(
+        hand.input(&place, &press(301.0, HEAD + 150.0, Button::Left)),
+        Out::Preview {
+            actions: vec![Act::Pick(ids(&["s2"]))],
+            readout: None
+        }
+    );
     assert_eq!(hand.input(&place, &moved(302.0, HEAD + 150.0)), Out::Nothing, "not a drag yet");
-    assert_eq!(hand.input(&place, &moved(321.0, HEAD + 150.0)), Out::Preview { actions: vec![Act::Carry(0.2)], readout: None });
-    assert_eq!(hand.input(&place, &let_go(321.0, HEAD + 150.0)), Out::Commit(vec![Act::Carried(0.2)]), "one step");
+    assert_eq!(
+        hand.input(&place, &moved(321.0, HEAD + 150.0)),
+        Out::Preview {
+            actions: vec![Act::Carry(0.2)],
+            readout: None
+        }
+    );
+    assert_eq!(
+        hand.input(&place, &let_go(321.0, HEAD + 150.0)),
+        Out::Commit(vec![Act::Carried(0.2)]),
+        "one step"
+    );
 }
 
 #[test]
@@ -292,11 +346,27 @@ fn keys_held_add_to_the_picked_hits_or_take_one_out() {
     let (mut hand, _) = hand();
     let place = geometry(HEAD, (1000.0, 450.0));
     hand.scene().borrow_mut().picked = ids(&["k1"]);
-    let shift = tool::Held { shift: true, ..tool::Held::NONE };
-    let alt = tool::Held { alt: true, ..tool::Held::NONE };
-    assert_eq!(hand.input(&place, &press_with(200.0, HEAD + 150.0, shift, 1)), Out::Commit(vec![Act::Pick(ids(&["k1", "s1"]))]));
-    assert_eq!(hand.input(&place, &press_with(100.0, HEAD + 50.0, shift, 1)), Out::Commit(vec![Act::Pick(ids(&[]))]), "picked already: let go");
-    assert_eq!(hand.input(&place, &press_with(200.0, HEAD + 150.0, alt, 1)), Out::Commit(vec![Act::Remove(ids(&["s1"]))]));
+    let shift = tool::Held {
+        shift: true,
+        ..tool::Held::NONE
+    };
+    let alt = tool::Held {
+        alt: true,
+        ..tool::Held::NONE
+    };
+    assert_eq!(
+        hand.input(&place, &press_with(200.0, HEAD + 150.0, shift, 1)),
+        Out::Commit(vec![Act::Pick(ids(&["k1", "s1"]))])
+    );
+    assert_eq!(
+        hand.input(&place, &press_with(100.0, HEAD + 50.0, shift, 1)),
+        Out::Commit(vec![Act::Pick(ids(&[]))]),
+        "picked already: let go"
+    );
+    assert_eq!(
+        hand.input(&place, &press_with(200.0, HEAD + 150.0, alt, 1)),
+        Out::Commit(vec![Act::Remove(ids(&["s1"]))])
+    );
 }
 
 #[test]
@@ -305,7 +375,11 @@ fn a_double_click_adds_a_hit_of_the_drum_its_over() {
     let place = geometry(HEAD, (1000.0, 450.0));
     let mut twice = |y: f64| hand.input(&place, &press_with(500.0, y, tool::Held::NONE, 2));
     assert_eq!(twice(HEAD + 150.0), Out::Commit(vec![Act::Add(ClassLabel::new("Snare"), 5.0)]));
-    assert_eq!(twice(RULER + 5.0), Out::Commit(vec![Act::Add(ClassLabel::new("Kick"), 5.0)]), "in its row");
+    assert_eq!(
+        twice(RULER + 5.0),
+        Out::Commit(vec![Act::Add(ClassLabel::new("Kick"), 5.0)]),
+        "in its row"
+    );
     assert_eq!(twice(HEAD + 250.0), Out::Nothing, "a mic of no drum");
 }
 
@@ -318,15 +392,27 @@ fn a_band_picks_the_hits_of_the_drums_it_goes_over() {
         hand.input(&place, &let_go(400.0, bottom))
     };
     assert_eq!(band(HEAD + 20.0, HEAD + 80.0), Out::Commit(vec![Act::Pick(ids(&["k1", "k2"]))]));
-    assert_eq!(band(HEAD + 20.0, HEAD + 180.0), Out::Commit(vec![Act::Pick(ids(&["k1", "k2", "s1", "s2"]))]));
-    assert_eq!(band(HEAD + 220.0, HEAD + 280.0), Out::Commit(vec![Act::Pick(ids(&["k1", "k2", "s1", "s2"]))]), "a room hears every drum");
-    assert_eq!(band(RULER + HIT_ROW + 2.0, RULER + HIT_ROW + 12.0), Out::Commit(vec![Act::Pick(ids(&["s1", "s2"]))]), "the snare's row");
+    assert_eq!(
+        band(HEAD + 20.0, HEAD + 180.0),
+        Out::Commit(vec![Act::Pick(ids(&["k1", "k2", "s1", "s2"]))])
+    );
+    assert_eq!(
+        band(HEAD + 220.0, HEAD + 280.0),
+        Out::Commit(vec![Act::Pick(ids(&["k1", "k2", "s1", "s2"]))]),
+        "a room hears every drum"
+    );
+    assert_eq!(
+        band(RULER + HIT_ROW + 2.0, RULER + HIT_ROW + 12.0),
+        Out::Commit(vec![Act::Pick(ids(&["s1", "s2"]))]),
+        "the snare's row"
+    );
 }
 
 #[test]
 fn the_next_hit_is_after_the_picked_one_else_after_the_playhead() {
     let marks = [mark("a", "Kick", 1.0), mark("b", "Snare", 2.0), mark("c", "Kick", 3.0)];
-    let next = |picked: &[&str], playhead: f64, forward: bool| hits::next(&marks, &ids(picked), playhead, forward).map(|mark| mark.id.0.clone());
+    let next =
+        |picked: &[&str], playhead: f64, forward: bool| hits::next(&marks, &ids(picked), playhead, forward).map(|mark| mark.id.0.clone());
     assert_eq!(next(&[], 1.5, true).as_deref(), Some("b"));
     assert_eq!(next(&["b"], 0.0, true).as_deref(), Some("c"));
     assert_eq!(next(&["b", "c"], 0.0, false).as_deref(), Some("a"));
@@ -533,30 +619,66 @@ fn cuts(out: Out<Act>) -> Vec<ItemAction> {
 #[test]
 fn the_slice_tool_cuts_every_mic_a_little_before_the_hit_its_near() {
     let place = geometry(HEAD, (1000.0, 450.0));
-    let split = |id: u64, at: f64, new: u64| ItemAction::SplitItem { id: ItemId(id), at, new_id: ItemId(new) };
+    let split = |id: u64, at: f64, new: u64| ItemAction::SplitItem {
+        id: ItemId(id),
+        at,
+        new_id: ItemId(new),
+    };
     let mut hand = cutter(EditTool::Slice);
-    assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left))), [split(1, 7.0, 32), split(11, 7.0, 33), split(21, 7.0, 34)]);
+    assert_eq!(
+        cuts(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left))),
+        [split(1, 7.0, 32), split(11, 7.0, 33), split(21, 7.0, 34)]
+    );
     // On a hit, or beside it, the cut goes before its attack; its row still
     // takes hold of the hit.
-    assert_eq!(cuts(hand.input(&place, &press(200.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
-    assert!(matches!(hand.input(&place, &press(200.0, RULER + HIT_ROW + 4.0, Button::Left)), Out::Preview { actions, .. } if matches!(actions[..], [Act::Pick(_)])));
+    assert_eq!(
+        cuts(hand.input(&place, &press(200.0, HEAD + 250.0, Button::Left)))[0],
+        split(0, 1.995, 32)
+    );
+    assert!(
+        matches!(hand.input(&place, &press(200.0, RULER + HIT_ROW + 4.0, Button::Left)), Out::Preview { actions, .. } if matches!(actions[..], [Act::Pick(_)]))
+    );
     hand.input(&place, &let_go(200.0, RULER + HIT_ROW + 4.0));
-    assert_eq!(cuts(hand.input(&place, &press(206.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
-    assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 350.0, Button::Left))), [split(31, 7.0, 32)], "the one edited alone");
+    assert_eq!(
+        cuts(hand.input(&place, &press(206.0, HEAD + 250.0, Button::Left)))[0],
+        split(0, 1.995, 32)
+    );
+    assert_eq!(
+        cuts(hand.input(&place, &press(700.0, HEAD + 350.0, Button::Left))),
+        [split(31, 7.0, 32)],
+        "the one edited alone"
+    );
 }
 
 #[test]
 fn a_tool_dragged_is_drawn_as_it_goes_and_done_once() {
     let place = geometry(HEAD, (1000.0, 450.0));
-    for (tool, x) in [(EditTool::Slip, 700.0), (EditTool::Trim, 520.0), (EditTool::Fade, 520.0), (EditTool::Pointer, 502.0)] {
+    for (tool, x) in [
+        (EditTool::Slip, 700.0),
+        (EditTool::Trim, 520.0),
+        (EditTool::Fade, 520.0),
+        (EditTool::Pointer, 502.0),
+    ] {
         let mut hand = cutter(tool);
-        assert_eq!(hand.input(&place, &press(x, HEAD + 50.0, Button::Left)), Out::Nothing, "{tool:?} held");
-        let Out::Preview { actions, .. } = hand.input(&place, &moved(x + 40.0, HEAD + 50.0)) else { panic!("{tool:?} draws nothing") };
-        let [Act::Cut(drawn)] = &actions[..] else { panic!("{tool:?}: {actions:?}") };
+        assert_eq!(
+            hand.input(&place, &press(x, HEAD + 50.0, Button::Left)),
+            Out::Nothing,
+            "{tool:?} held"
+        );
+        let Out::Preview { actions, .. } = hand.input(&place, &moved(x + 40.0, HEAD + 50.0)) else {
+            panic!("{tool:?} draws nothing")
+        };
+        let [Act::Cut(drawn)] = &actions[..] else {
+            panic!("{tool:?}: {actions:?}")
+        };
         let done = cuts(hand.input(&place, &let_go(x + 40.0, HEAD + 50.0)));
         assert_eq!(&done, drawn, "{tool:?}: what's drawn is what's done");
         let of: BTreeSet<u64> = done.iter().filter_map(ItemAction::moves_or_reshapes).map(|id| id.0 / 10).collect();
-        assert_eq!(of, BTreeSet::from([0, 1, 2]), "{tool:?}: every mic of the kit, and not the one edited alone");
+        assert_eq!(
+            of,
+            BTreeSet::from([0, 1, 2]),
+            "{tool:?}: every mic of the kit, and not the one edited alone"
+        );
     }
 }
 
@@ -566,5 +688,8 @@ fn the_recording_on_show_is_never_cut() {
     let mut hand = cutter(EditTool::Slice);
     hand.scene().borrow_mut().audio = None;
     assert_eq!(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left)), Out::Nothing);
-    assert!(matches!(hand.input(&place, &let_go(700.0, HEAD + 50.0)), Out::Commit(acts) if acts.contains(&Act::Edit(Edit::Seek(7.0)))), "a click, as with the pointer");
+    assert!(
+        matches!(hand.input(&place, &let_go(700.0, HEAD + 50.0)), Out::Commit(acts) if acts.contains(&Act::Edit(Edit::Seek(7.0)))),
+        "a click, as with the pointer"
+    );
 }

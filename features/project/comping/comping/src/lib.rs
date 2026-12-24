@@ -285,7 +285,10 @@ impl Comping {
         if !taken(base) {
             return String::from(base);
         }
-        (2u32..).map(|n| alloc::format!("{base} {n}")).find(|name| !taken(name)).unwrap_or_default()
+        (2u32..)
+            .map(|n| alloc::format!("{base} {n}"))
+            .find(|name| !taken(name))
+            .unwrap_or_default()
     }
 
     /// Whether any comp takes from `lane`.
@@ -333,7 +336,10 @@ impl Comping {
     }
 
     fn comp_mut(&mut self, id: CompId) -> Result<&mut Comp, CompingError> {
-        self.comps.iter_mut().find(|comp| comp.id == id).ok_or(CompingError::NoSuchComp { id })
+        self.comps
+            .iter_mut()
+            .find(|comp| comp.id == id)
+            .ok_or(CompingError::NoSuchComp { id })
     }
 
     fn area_mut(&mut self, comp: CompId, index: u32) -> Result<&mut Area, CompingError> {
@@ -437,7 +443,11 @@ impl Comping {
             }
             CompingAction::RenameComp { id, name } => next.comp_mut(*id)?.name.clone_from(name),
             CompingAction::MoveComp { id, to } => {
-                let from = self.comps.iter().position(|comp| comp.id == *id).ok_or(CompingError::NoSuchComp { id: *id })?;
+                let from = self
+                    .comps
+                    .iter()
+                    .position(|comp| comp.id == *id)
+                    .ok_or(CompingError::NoSuchComp { id: *id })?;
                 if *to as usize >= self.comps.len() {
                     return Err(CompingError::OutOfRange {
                         to: *to,
@@ -469,7 +479,10 @@ impl Comping {
                 check_time(*to)?;
                 let areas = &mut next.comp_mut(*comp)?.areas;
                 let at = *index as usize;
-                let area = *areas.get(at).ok_or(CompingError::NoSuchArea { comp: *comp, index: *index })?;
+                let area = *areas.get(at).ok_or(CompingError::NoSuchArea {
+                    comp: *comp,
+                    index: *index,
+                })?;
                 let (moved, neighbour) = match edge {
                     Edge::Start => (Area { start: *to, ..area }, at.checked_sub(1)),
                     Edge::End => (Area { end: *to, ..area }, Some(at + 1).filter(|n| *n < areas.len())),
@@ -508,7 +521,10 @@ impl Comping {
                 let count = self.lanes.len();
                 let at = self.lane_index(lane).ok_or(CompingError::NoSuchLane { id: lane })?;
                 if count < 2 {
-                    return Err(CompingError::NothingToSwapTo { comp: *comp, index: *index });
+                    return Err(CompingError::NothingToSwapTo {
+                        comp: *comp,
+                        index: *index,
+                    });
                 }
                 let to = if *back { (at + count - 1) % count } else { (at + 1) % count };
                 next.area_mut(*comp, *index)?.lane = self.lanes[to].id;
@@ -545,7 +561,10 @@ impl Comping {
                 }
                 let (first, second) = (areas[at], areas[at + 1]);
                 if first.end != second.start || first.lane != second.lane {
-                    return Err(CompingError::CantJoin { comp: *comp, index: *index });
+                    return Err(CompingError::CantJoin {
+                        comp: *comp,
+                        index: *index,
+                    });
                 }
                 areas[at] = Area {
                     end: second.end,
@@ -607,13 +626,21 @@ fn swipe(areas: &mut Vec<Area>, area: Area) {
 }
 
 fn check_time(at: f64) -> Result<(), CompingError> {
-    if at.is_finite() { Ok(()) } else { Err(CompingError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(CompingError::NotATime { at })
+    }
 }
 
 fn check_span(start: f64, end: f64) -> Result<(), CompingError> {
     check_time(start)?;
     check_time(end)?;
-    if end > start { Ok(()) } else { Err(CompingError::EmptyArea { start, end }) }
+    if end > start {
+        Ok(())
+    } else {
+        Err(CompingError::EmptyArea { start, end })
+    }
 }
 
 fn check_fades(area: &Area) -> Result<(), CompingError> {
@@ -767,12 +794,12 @@ mod analysis;
 mod holds;
 
 pub use self::analysis::{
-    AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, TRIM_BEFORE_MS, Stretch, StretchRanking, TakeRank,
-    analysis_action_schema,
+    AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, Stretch,
+    StretchRanking, TRIM_BEFORE_MS, TakeRank, analysis_action_schema,
 };
 pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod holds_tests;
+#[cfg(test)]
+mod tests;

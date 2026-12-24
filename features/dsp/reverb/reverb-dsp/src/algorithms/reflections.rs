@@ -50,7 +50,10 @@ impl Reflections {
 
         // Generate geometrically-inspired reflection pattern
         // Simulates first and second order reflections in a rectangular room
-        let none = Tap { delay_samples: 0, gain: 0.0 };
+        let none = Tap {
+            delay_samples: 0,
+            gain: 0.0,
+        };
         let mut taps_l = [none; MAX_REFLECTIONS];
         let mut taps_r = [none; MAX_REFLECTIONS];
         let mut count = 0;

@@ -97,7 +97,10 @@ pub struct InWindow {
 
 enum State {
     /// The engine opening, on its own thread.
-    Opening { thread: std::thread::JoinHandle<Result<(), String>>, then: Then },
+    Opening {
+        thread: std::thread::JoinHandle<Result<(), String>>,
+        then: Then,
+    },
     /// Opened: the windows taking the project in.
     CatchingUp { want: (usize, usize), until: Instant },
 }
@@ -129,7 +132,10 @@ impl InWindow {
             .name("open".into())
             .spawn(move || work(&engine))
             .map_err(|why| format!("no thread to open on: {why}"))?;
-        Ok(InWindow { name: name.to_owned(), state: State::Opening { thread, then } })
+        Ok(InWindow {
+            name: name.to_owned(),
+            state: State::Opening { thread, then },
+        })
     }
 
     /// What's being opened.
@@ -154,20 +160,32 @@ impl InWindow {
         match self.state {
             State::Opening { thread, then } => {
                 if !thread.is_finished() {
-                    return Step::Going(InWindow { name: self.name, state: State::Opening { thread, then } });
+                    return Step::Going(InWindow {
+                        name: self.name,
+                        state: State::Opening { thread, then },
+                    });
                 }
                 let opened = thread.join().unwrap_or_else(|_| Err(format!("opening {} stopped", self.name)));
                 if let Err(why) = opened.and_then(|()| then(hub, now_ms)) {
                     return over(Err(why));
                 }
                 let windows = hub.following_studios();
-                engine.loading.report(Report::Stage { stage: Stage::Windows, total: windows.len() as u64 });
+                engine.loading.report(Report::Stage {
+                    stage: Stage::Windows,
+                    total: windows.len() as u64,
+                });
                 if let Some(first) = windows.first().and_then(|studio| studio.try_borrow().ok()) {
-                    engine.loading.report(Report::Working { stage: Stage::Windows, name: first.who().name.clone() });
+                    engine.loading.report(Report::Working {
+                        stage: Stage::Windows,
+                        name: first.who().name.clone(),
+                    });
                 }
                 Step::Going(InWindow {
                     name: self.name,
-                    state: State::CatchingUp { want: size_of(&engine), until: Instant::now() + WINDOWS_WITHIN },
+                    state: State::CatchingUp {
+                        want: size_of(&engine),
+                        until: Instant::now() + WINDOWS_WITHIN,
+                    },
                 })
             }
             State::CatchingUp { want, until } => {
@@ -181,7 +199,10 @@ impl InWindow {
                 if ready || Instant::now() >= until {
                     return over(Ok(()));
                 }
-                Step::Going(InWindow { name: self.name, state: State::CatchingUp { want, until } })
+                Step::Going(InWindow {
+                    name: self.name,
+                    state: State::CatchingUp { want, until },
+                })
             }
         }
     }
@@ -207,7 +228,11 @@ pub fn OpeningOver() -> Element {
                     continue;
                 }
                 let feed = &hub.engine().loading;
-                let shown = hub.opening_in_window().then(|| feed.progress()).flatten().filter(|load| loading::splash_shows(load, feed.now_ms()));
+                let shown = hub
+                    .opening_in_window()
+                    .then(|| feed.progress())
+                    .flatten()
+                    .filter(|load| loading::splash_shows(load, feed.now_ms()));
                 if *progress.peek() != shown {
                     progress.set(shown);
                 }

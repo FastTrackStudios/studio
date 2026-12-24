@@ -478,9 +478,15 @@ fn a_bar_of_rest_is_written_in_its_place() {
     let page = page(&text);
     let first: Vec<chart::SlotKind> = page.sections[0].bars.iter().map(|bar| bar.slots[0].kind.clone()).collect();
     assert_eq!(page.sections[0].bars.len(), 3, "{text}");
-    assert!(matches!(&first[0], chart::SlotKind::Chord { symbol, .. } if symbol == "G"), "{first:?}");
+    assert!(
+        matches!(&first[0], chart::SlotKind::Chord { symbol, .. } if symbol == "G"),
+        "{first:?}"
+    );
     assert_eq!(first[1], chart::SlotKind::Rest, "the empty bar in its place: {text}");
-    assert!(matches!(&first[2], chart::SlotKind::Chord { symbol, .. } if symbol == "C"), "{first:?}");
+    assert!(
+        matches!(&first[2], chart::SlotKind::Chord { symbol, .. } if symbol == "C"),
+        "{first:?}"
+    );
 }
 
 #[test]

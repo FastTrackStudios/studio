@@ -5,30 +5,60 @@
 
 use std::path::Path;
 
-use chart::ChartAction;
-use keyflow_lang::edit::{InputState, Pos};
 use crate::keys::Held;
 use crate::modes::{Input, Model, key};
+use chart::ChartAction;
+use keyflow_lang::edit::{InputState, Pos};
 
 fn lead_sheet() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")).expect("the fixture")
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"))
+        .expect("the fixture")
 }
 
 /// `keys` from bar 1's start (each `+name` with Shift, `^name` with Ctrl,
 /// `%name` with Ctrl+Alt), every edit written: the text after them.
 fn typed(keys: &[&str]) -> String {
     let mut text = lead_sheet();
-    let mut input = Input { state: InputState { cursor: Pos { bar: 0, tick: 0 }, ..InputState::default() }, typed: String::new() };
+    let mut input = Input {
+        state: InputState {
+            cursor: Pos { bar: 0, tick: 0 },
+            ..InputState::default()
+        },
+        typed: String::new(),
+    };
     for k in keys {
         let (held, name) = match k.chars().next() {
-            Some('+') if k.len() > 1 => (Held { shift: true, ..Held::default() }, &k[1..]),
-            Some('^') if k.len() > 1 => (Held { ctrl: true, ..Held::default() }, &k[1..]),
-            Some('%') if k.len() > 1 => (Held { ctrl: true, alt: true, ..Held::default() }, &k[1..]),
+            Some('+') if k.len() > 1 => (
+                Held {
+                    shift: true,
+                    ..Held::default()
+                },
+                &k[1..],
+            ),
+            Some('^') if k.len() > 1 => (
+                Held {
+                    ctrl: true,
+                    ..Held::default()
+                },
+                &k[1..],
+            ),
+            Some('%') if k.len() > 1 => (
+                Held {
+                    ctrl: true,
+                    alt: true,
+                    ..Held::default()
+                },
+                &k[1..],
+            ),
             _ => (Held::default(), *k),
         };
         let model = Model::read(&text).expect("reads");
         let step = key(&model, &input, name, held).unwrap_or_else(|| panic!("{name} is an input key"));
-        assert!(step.said.is_none() || step.action.is_some() || step.input != input, "{name}: {:?}", step.said);
+        assert!(
+            step.said.is_none() || step.action.is_some() || step.input != input,
+            "{name}: {:?}",
+            step.said
+        );
         if let Some(ChartAction::SetChartText { text: written }) = step.action {
             text = written;
         }
@@ -39,7 +69,10 @@ fn typed(keys: &[&str]) -> String {
 
 /// Bar 1's line.
 fn bar_one(text: &str) -> String {
-    text.lines().find(|line| line.contains("<<")).expect("bar 1 has a melody").to_owned()
+    text.lines()
+        .find(|line| line.contains("<<"))
+        .expect("bar 1 has a melody")
+        .to_owned()
 }
 
 #[test]
@@ -68,7 +101,10 @@ fn notes_clips_change_the_melody_as_they_say() {
     let longer = line(&["n", "c", "w"]);
     assert_ne!(longer, line(&["n", "c"]), "twice as long: {longer}");
     let voice = line(&["n", "%2", "c"]);
-    assert!(voice.matches("m{").count() > bar_one(&lead_sheet()).matches("m{").count(), "a second voice: {voice}");
+    assert!(
+        voice.matches("m{").count() > bar_one(&lead_sheet()).matches("m{").count(),
+        "a second voice: {voice}"
+    );
 }
 
 #[test]
@@ -76,13 +112,60 @@ fn alt_up_on_a_selected_chord_steps_its_quality() {
     use crate::gesture::{Editing, Selected};
     use crate::tools::{ChartTool, Context};
     use std::{cell::RefCell, rc::Rc};
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")).expect("the fixture");
-    let page = chart_editing::page_of(&text, &tempo_map::TempoMap::constant(92.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
-    let context = Rc::new(RefCell::new(Context { page, model: Some(Rc::new(Model::read(&text).unwrap())), editing: Editing { selected: Selected::Beat { bar: 9, beat: 1 }, typing: None }, ..Context::default() }));
-    let out = ChartTool::new(context).key("ArrowUp", Held { alt: true, ..Held::default() });
-    let tool::Out::Commit(actions) = out else { panic!("a commit: {out:?}") };
-    let [ChartAction::SetChartText { text: written }] = actions.as_slice() else { panic!("{actions:?}") };
-    let bar_nine = |t: &str| chart_editing::page_of(t, &tempo_map::TempoMap::constant(92.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").unwrap().bar(9).map(|b| format!("{:?}", b.slots)).unwrap();
+    let text =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"))
+            .expect("the fixture");
+    let page = chart_editing::page_of(
+        &text,
+        &tempo_map::TempoMap::constant(
+            92.0,
+            tempo_map::TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
+    let context = Rc::new(RefCell::new(Context {
+        page,
+        model: Some(Rc::new(Model::read(&text).unwrap())),
+        editing: Editing {
+            selected: Selected::Beat { bar: 9, beat: 1 },
+            typing: None,
+        },
+        ..Context::default()
+    }));
+    let out = ChartTool::new(context).key(
+        "ArrowUp",
+        Held {
+            alt: true,
+            ..Held::default()
+        },
+    );
+    let tool::Out::Commit(actions) = out else {
+        panic!("a commit: {out:?}")
+    };
+    let [ChartAction::SetChartText { text: written }] = actions.as_slice() else {
+        panic!("{actions:?}")
+    };
+    let bar_nine = |t: &str| {
+        chart_editing::page_of(
+            t,
+            &tempo_map::TempoMap::constant(
+                92.0,
+                tempo_map::TimeSignature {
+                    numerator: 4,
+                    denominator: 4,
+                },
+            ),
+            "x",
+        )
+        .unwrap()
+        .bar(9)
+        .map(|b| format!("{:?}", b.slots))
+        .unwrap()
+    };
     assert_ne!(bar_nine(written), bar_nine(&text), "bar 9's Bm7 stepped");
 }
 

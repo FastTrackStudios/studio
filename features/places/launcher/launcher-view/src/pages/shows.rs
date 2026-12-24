@@ -69,7 +69,13 @@ fn Ring(have: usize, want: u32, size: u32) -> Element {
     let filled = (have as f64 / want).min(1.0);
     let r = f64::from(size) / 2.0 - 2.0;
     let round = 2.0 * std::f64::consts::PI * r;
-    let colour = if filled >= 1.0 { "#22c55e" } else if filled > 0.0 { "#f0c24b" } else { "#34343b" };
+    let colour = if filled >= 1.0 {
+        "#22c55e"
+    } else if filled > 0.0 {
+        "#f0c24b"
+    } else {
+        "#34343b"
+    };
     let half = f64::from(size) / 2.0;
     rsx! {
         svg {
@@ -256,7 +262,14 @@ fn days_words(days: &[u8]) -> String {
 
 /// A meeting's row: its day, its name and songs, how planned.
 #[component]
-fn Meeting(date: Option<Date>, at: Option<usize>, home: Launcher, want: u32, today: Option<Date>, on_press: EventHandler<Press>) -> Element {
+fn Meeting(
+    date: Option<Date>,
+    at: Option<usize>,
+    home: Launcher,
+    want: u32,
+    today: Option<Date>,
+    on_press: EventHandler<Press>,
+) -> Element {
     let card = at.map(|at| home.setlists[at].clone());
     let have = card.as_ref().map_or(0, |card| card.songs);
     let title = match (date, today) {
@@ -268,7 +281,11 @@ fn Meeting(date: Option<Date>, at: Option<usize>, home: Launcher, want: u32, tod
         (Some(date), Some(today)) => Some(when_words(date, today)).filter(|words| *words != title).unwrap_or_default(),
         _ => String::new(),
     };
-    let sub = if sub.is_empty() && card.is_none() { "No setlist yet".to_owned() } else { sub };
+    let sub = if sub.is_empty() && card.is_none() {
+        "No setlist yet".to_owned()
+    } else {
+        sub
+    };
     rsx! {
         button {
             class: if at.is_some() { "ag" } else { "ag ln-unplanned" },
@@ -326,9 +343,18 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
                     (Some(a), Some(b)) => format!(" · {} {} – {} {}", month(a), a.day, month(b), b.day),
                     _ => String::new(),
                 };
-                let mut terms: Vec<&str> = show.nights.iter().map(|night| night.term.as_str()).filter(|term| !term.is_empty()).collect();
+                let mut terms: Vec<&str> = show
+                    .nights
+                    .iter()
+                    .map(|night| night.term.as_str())
+                    .filter(|term| !term.is_empty())
+                    .collect();
                 terms.dedup();
-                let terms = if terms.is_empty() { String::new() } else { format!(" · {}", terms.join(", ")) };
+                let terms = if terms.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", terms.join(", "))
+                };
                 format!("Series of {} dates{span}{terms}", show.nights.len())
             }
             [night] => night_words(night),
@@ -365,7 +391,10 @@ pub fn ShowView(home: Launcher, id: EventId, on_press: EventHandler<Press>) -> E
             before.reverse();
             (coming, before)
         }
-        (Some(_), None) => (Vec::new(), show.setlists.iter().map(|&n| (home.setlists[n].date, Some(n))).collect()),
+        (Some(_), None) => (
+            Vec::new(),
+            show.setlists.iter().map(|&n| (home.setlists[n].date, Some(n))).collect(),
+        ),
         (None, _) => (Vec::new(), Vec::new()),
     };
     rsx! {
@@ -457,11 +486,15 @@ fn DatePicker(nights: Vec<ShowNight>, shown: EventId, today: Option<Date>, on_pi
 
 /// When and where a date is: "Tue Dec 8 · 18:30 · The Barn".
 fn night_words(night: &ShowNight) -> String {
-    [night.date.map(|date| format!("{} {} {}", short_day(date), month(date), date.day)), night.starts.clone(), Some(night.venue.clone()).filter(|venue| !venue.is_empty())]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
+    [
+        night.date.map(|date| format!("{} {} {}", short_day(date), month(date), date.day)),
+        night.starts.clone(),
+        Some(night.venue.clone()).filter(|venue| !venue.is_empty()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 /// One date of a series: `dated`, headed by its day (a series of one
@@ -473,7 +506,15 @@ fn Night(night: ShowNight, home: Launcher, dated: bool, today: Option<Date>, on_
         (Some(date), Some(today)) => Some(when_words(date, today)).filter(|words| !words.contains(&date.day.to_string())),
         _ => None,
     };
-    let sub = [when, night.starts.clone(), Some(night.venue.clone()).filter(|venue| !venue.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let sub = [
+        when,
+        night.starts.clone(),
+        Some(night.venue.clone()).filter(|venue| !venue.is_empty()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
     let empty = night.slots.is_empty() && night.unplaced.is_empty();
     rsx! {
         div { class: if past { "ln-night ln-past" } else { "ln-night" },

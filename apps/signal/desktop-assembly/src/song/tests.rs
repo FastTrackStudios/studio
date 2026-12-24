@@ -21,7 +21,11 @@ regions (
 "#;
 
 fn cue(section: &str, patch: &str) -> Cue {
-    Cue { section: section.into(), patch: patch.into(), alternate: None }
+    Cue {
+        section: section.into(),
+        patch: patch.into(),
+        alternate: None,
+    }
 }
 
 fn song_folder() -> (tempfile::TempDir, PathBuf) {
@@ -37,15 +41,25 @@ fn song_folder() -> (tempfile::TempDir, PathBuf) {
 fn a_session_seeds_the_patch_lane_from_the_cue_sheet() {
     let (dir, session) = song_folder();
     let song = song_on_disk(&session, &dir.path().join("home")).expect("it reads");
-    assert_eq!(song.markers.iter().map(|marker| marker.name.as_str()).collect::<Vec<_>>(), ["COUNT-IN", "SONGSTART", "=END"]);
+    assert_eq!(
+        song.markers.iter().map(|marker| marker.name.as_str()).collect::<Vec<_>>(),
+        ["COUNT-IN", "SONGSTART", "=END"]
+    );
     let parts = patches::parts(&song.base.sections);
-    assert_eq!(parts.iter().map(|part| part.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Chorus", "Verse (2)"]);
+    assert_eq!(
+        parts.iter().map(|part| part.name.as_str()).collect::<Vec<_>>(),
+        ["Intro", "Verse", "Chorus", "Verse (2)"]
+    );
     let sheet = CueSheet::parse(
         r#"{"songs": {"Song": [{"section": "Intro", "patch": "Clean"}, {"section": "Chorus", "patch": "Crunch"}, {"section": "Verse (2)", "patch": "Lead"}]}}"#,
     )
     .expect("a sheet");
     let lane = patches::lane(sheet.cues("song"), &parts, &|_| None);
-    let items: Vec<_> = lane.items.iter().map(|item| (item.start, item.length, item.name.as_str())).collect();
+    let items: Vec<_> = lane
+        .items
+        .iter()
+        .map(|item| (item.start, item.length, item.name.as_str()))
+        .collect();
     assert_eq!(items, [(2.0, 8.0, "Clean"), (18.0, 8.0, "Crunch"), (26.0, 8.0, "Lead")]);
     assert!(!dir.path().join("home").exists(), "no media: nothing made, nothing written");
 }
@@ -54,7 +68,11 @@ fn a_session_seeds_the_patch_lane_from_the_cue_sheet() {
 fn an_edit_is_written_back_under_the_songs_title_its_first_write_backed_up() {
     let dir = tempfile::tempdir().expect("a folder");
     let path = dir.path().join("cues.json");
-    std::fs::write(&path, r#"{"pedal": "AIRSTEP", "songs": {"Fire": [{"section": "Intro", "patch": "Crunch"}], "Hey!": []}}"#).expect("a sheet");
+    std::fs::write(
+        &path,
+        r#"{"pedal": "AIRSTEP", "songs": {"Fire": [{"section": "Intro", "patch": "Crunch"}], "Hey!": []}}"#,
+    )
+    .expect("a sheet");
     let sheet = CueSheet::parse(&std::fs::read_to_string(&path).expect("it reads")).expect("a sheet");
     let next = with_cues(&sheet, "fire", vec![cue("Intro", "Lead"), cue("Chorus", "Crunch")]);
     assert_eq!(next.songs.len(), 2, "the song's own title kept");
@@ -71,17 +89,30 @@ fn a_wavs_peaks_are_made_into_signals_home_never_the_songs_folder() {
     let (dir, session) = song_folder();
     let folder = session.parent().expect("its folder");
     let wav = folder.join("ref.wav");
-    let spec = hound::WavSpec { channels: 1, sample_rate: 8_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 8_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
     let mut writer = hound::WavWriter::create(&wav, spec).expect("a wav");
     for n in 0..16_000 {
         writer.write_sample(((n % 100) as i16 - 50) * 300).expect("a sample");
     }
     writer.finalize().expect("written");
-    let before: Vec<_> = std::fs::read_dir(folder).expect("listed").flatten().map(|entry| entry.file_name()).collect();
+    let before: Vec<_> = std::fs::read_dir(folder)
+        .expect("listed")
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
     let home = dir.path().join("home");
     let peaks = peaks_of(folder, "ref.wav", &home).expect("made");
     assert_eq!(peaks.rate, 8_000);
-    let after: Vec<_> = std::fs::read_dir(folder).expect("listed").flatten().map(|entry| entry.file_name()).collect();
+    let after: Vec<_> = std::fs::read_dir(folder)
+        .expect("listed")
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
     assert_eq!(before, after, "the song's folder untouched");
     assert!(home.join(PEAKS).join("Peaks/ref.wav.reapeaks").is_file(), "kept in Signal's home");
 }

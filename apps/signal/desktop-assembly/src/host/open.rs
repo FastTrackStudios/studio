@@ -121,7 +121,15 @@ pub(super) struct Tabs {
 
 impl Tabs {
     pub fn new(home: &Path) -> Self {
-        Self { home: home.to_owned(), rigs: OpenRigs::default(), open: Vec::new(), loading: None, heard: None, outgoing: None, remembered: Remembered::default() }
+        Self {
+            home: home.to_owned(),
+            rigs: OpenRigs::default(),
+            open: Vec::new(),
+            loading: None,
+            heard: None,
+            outgoing: None,
+            remembered: Remembered::default(),
+        }
     }
 
     /// The rigs open at the last quit opened again (`load`: to be made too);
@@ -181,7 +189,9 @@ impl Tabs {
 
     /// Rig `name` of the library, open.
     pub fn named(&self, name: &str) -> Option<&Open> {
-        self.open.iter().find(|open| open.copy.is_librarys() && open.copy.with(|profile| profile.name.eq_ignore_ascii_case(name.trim())))
+        self.open
+            .iter()
+            .find(|open| open.copy.is_librarys() && open.copy.with(|profile| profile.name.eq_ignore_ascii_case(name.trim())))
     }
 
     /// The rig of the tab the player is on, made.
@@ -192,7 +202,9 @@ impl Tabs {
     /// The rigs heard, made.
     pub fn heard_mut(&mut self) -> impl Iterator<Item = &mut Open> {
         let (heard, rigs) = (self.heard, &self.rigs);
-        self.open.iter_mut().filter(move |open| heard == Some(open.id) || rigs.get(open.id).is_some_and(|rig| rig.pinned))
+        self.open
+            .iter_mut()
+            .filter(move |open| heard == Some(open.id) || rigs.get(open.id).is_some_and(|rig| rig.pinned))
     }
 
     /// Rig `name` of the library in a tab: the one it's open in, else a new
@@ -310,7 +322,9 @@ impl Tabs {
             return false;
         }
         let due = |open: &Open| open.is_coming() || (open.wanted && open.again);
-        let Some(tab) = self.rigs.loading_order().into_iter().find(|id| self.get(*id).is_some_and(due)) else { return false };
+        let Some(tab) = self.rigs.loading_order().into_iter().find(|id| self.get(*id).is_some_and(due)) else {
+            return false;
+        };
         let Some(open) = self.get_mut(tab) else { return false };
         open.again = false;
         let of = open.copy.now();
@@ -346,7 +360,9 @@ impl Tabs {
         let made = match self.loading.as_ref()?.made.try_recv() {
             Ok(made) => made,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(RigError::NotStarted { why: "the rig's loading stopped".to_owned() }),
+            Err(TryRecvError::Disconnected) => Err(RigError::NotStarted {
+                why: "the rig's loading stopped".to_owned(),
+            }),
         };
         let Loading { tab, of, .. } = self.loading.take()?;
         let open = self.get_mut(tab)?;
@@ -420,7 +436,16 @@ impl Tabs {
         }
         let of_library = |id: TabId| self.get(id).is_some_and(|open| !open.by_song);
         let now = Remembered {
-            rigs: self.rigs.rigs().iter().filter(|rig| of_library(rig.id)).map(|rig| RememberedRig { name: rig.name.clone(), pinned: rig.pinned }).collect(),
+            rigs: self
+                .rigs
+                .rigs()
+                .iter()
+                .filter(|rig| of_library(rig.id))
+                .map(|rig| RememberedRig {
+                    name: rig.name.clone(),
+                    pinned: rig.pinned,
+                })
+                .collect(),
             active: self.rigs.active_rig().filter(|rig| of_library(rig.id)).map(|rig| rig.name.clone()),
         };
         if now != self.remembered {
@@ -437,6 +462,11 @@ fn patch_ids(profile: &Profile) -> Vec<String> {
     profile
         .stacks
         .iter()
-        .flat_map(|stack| stack.patches.iter().map(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0)))
+        .flat_map(|stack| {
+            stack
+                .patches
+                .iter()
+                .map(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0))
+        })
         .collect()
 }

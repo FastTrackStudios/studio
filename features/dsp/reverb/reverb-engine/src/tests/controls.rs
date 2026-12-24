@@ -21,7 +21,15 @@ fn set(values: &mut Values, id: &str, value: f64) {
 /// Half a second of bursts through the chain `values` make.
 fn play(values: &Values) -> Vec<f64> {
     let mut chain = chain(values, RATE, FRAMES);
-    let mut left: Vec<f64> = (0..24_000).map(|n| if n % 12_000 < 2_000 { (f64::from(n) * 0.7).sin() * 0.5 } else { 0.0 }).collect();
+    let mut left: Vec<f64> = (0..24_000)
+        .map(|n| {
+            if n % 12_000 < 2_000 {
+                (f64::from(n) * 0.7).sin() * 0.5
+            } else {
+                0.0
+            }
+        })
+        .collect();
     let mut right: Vec<f64> = left.iter().map(|x| x * 0.3).collect();
     for (l, r) in left.chunks_mut(512).zip(right.chunks_mut(512)) {
         chain.process(l, r);
@@ -62,7 +70,11 @@ fn every_added_parameter_is_heard() {
             _ => base,
         };
         let mut moved = from;
-        moved.0[at] = if from.0[at] == parameter.min { parameter.max } else { parameter.min };
+        moved.0[at] = if from.0[at] == parameter.min {
+            parameter.max
+        } else {
+            parameter.min
+        };
         assert!(play(&from) != play(&moved), "{:?} changes nothing", parameter.id);
     }
 }
@@ -75,7 +87,12 @@ fn a_session_saved_before_them_has_them_at_what_it_played() {
     set(&mut saved, id::DECAY, 0.7);
     let parameters = reverb::parameters();
     controller
-        .set_all((0_u32..).zip(&parameters).take(FIRST_PARAMETER_COUNT).map(|(n, p)| (n, p.normalize(saved.0[n as usize]))))
+        .set_all(
+            (0_u32..)
+                .zip(&parameters)
+                .take(FIRST_PARAMETER_COUNT)
+                .map(|(n, p)| (n, p.normalize(saved.0[n as usize]))),
+        )
         .expect("no new chain");
     let loaded = controller.values();
     for (at, parameter) in parameters.iter().enumerate().skip(FIRST_PARAMETER_COUNT) {
@@ -86,7 +103,11 @@ fn a_session_saved_before_them_has_them_at_what_it_played() {
 
 #[test]
 fn moving_them_while_it_plays_allocates_nothing() {
-    let format = Format { max_frames: FRAMES, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: FRAMES,
+        channels: 2,
+        events: 8,
+    };
     for profile in 0..reverb::profiles::PROFILES.len() {
         let mut values = at_work();
         values.0[0] = profile as f64;
@@ -110,7 +131,9 @@ fn moving_them_while_it_plays_allocates_nothing() {
                 assert_eq!(calls, 0, "{:?} on profile {profile}", parameter.id);
                 block = block.next();
             }
-            controller.set_index(at as u32, parameter.normalize(parameter.default)).expect("no new chain");
+            controller
+                .set_index(at as u32, parameter.normalize(parameter.default))
+                .expect("no new chain");
         }
     }
 }

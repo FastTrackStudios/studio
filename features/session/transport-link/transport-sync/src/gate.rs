@@ -60,17 +60,14 @@ impl PublishGate {
             self.last = Some(*snap);
             return true;
         };
-        if snap.sequence == last.sequence
-            && snap.host_micros.to_bits() == last.host_micros.to_bits()
-        {
+        if snap.sequence == last.sequence && snap.host_micros.to_bits() == last.host_micros.to_bits() {
             return false;
         }
         let changed = snap.is_playing != last.is_playing
             || snap.playrate.to_bits() != last.playrate.to_bits()
             || snap.sequence < last.sequence
             || snap.host_micros < last.host_micros
-            || (snap.playhead_seconds - last.position().at(snap.host_micros)).abs()
-                > self.jump_seconds;
+            || (snap.playhead_seconds - last.position().at(snap.host_micros)).abs() > self.jump_seconds;
         let due = snap.host_micros - last.host_micros >= self.keepalive_micros;
         if changed || due {
             self.last = Some(*snap);

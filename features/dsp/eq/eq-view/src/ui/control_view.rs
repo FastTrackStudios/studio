@@ -10,14 +10,20 @@ use std::sync::atomic::Ordering;
 use plugin_core::prelude::*;
 // The concrete `GuiContext` is not in nice-plug's prelude (which carries the
 // `GuiContextInner` trait); upstream's own backends import it directly too.
-use {theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset}, components::{Button, ButtonSize, ButtonVariant, Card, CardContent, CardHeader, CardTitle, SegmentedControl, SegmentedControlSize, Select, SelectContent, SelectItem, Switch, TabContent, TabList, TabTrigger, Tabs}};
 use fts_audio_ui::prelude::*;
 use nice_plug::editor::ResizeHint;
 use nice_plug::editor::dpi::LogicalSize;
+use {
+    components::{
+        Button, ButtonSize, ButtonVariant, Card, CardContent, CardHeader, CardTitle, SegmentedControl, SegmentedControlSize, Select,
+        SelectContent, SelectItem, Switch, TabContent, TabList, TabTrigger, Tabs,
+    },
+    theme::provider::{ThemeMode, ThemeProvider, ThemeState, default_theme_preset},
+};
 
 use crate::ui::dynamics::{BandDynamicsPanel, BandHandles, DynState, ModKnob};
-use crate::ui::eq_graph::{EqBand, EqBandShape, EqGraph, OverlayChoice};
 use crate::ui::eq_bindings::EqKey;
+use crate::ui::eq_graph::{EqBand, EqBandShape, EqGraph, OverlayChoice};
 use plugin_input::{KeyDown, Source};
 
 /// Editor size the plugin shell requests from the host on open.
@@ -58,19 +64,17 @@ pub fn max_editor_size() -> (f32, f32) {
 pub fn resize_hint() -> ResizeHint {
     let (min_w, min_h) = min_editor_size();
     let (max_w, max_h) = max_editor_size();
-    ResizeHint::RESIZABLE.with_min_max_logical_size(
-        Some(LogicalSize::new(min_w, min_h)),
-        Some(LogicalSize::new(max_w, max_h)),
-    )
+    ResizeHint::RESIZABLE.with_min_max_logical_size(Some(LogicalSize::new(min_w, min_h)), Some(LogicalSize::new(max_w, max_h)))
 }
-use eq_dsp::analyzer::AnalyzerSettings;
 use crate::analyzer::AnalyzerSettingsPanel;
 use crate::ui::param_adapter::param_handle;
 use crate::ui::params::{EqStageRef, EqUiState, NUM_BANDS, SPECTRUM_BINS};
-use crate::ui::profile_view::{
-    Api550aProfileView, Neve1073ProfileView, PultecProfileView, SslEProfileView, SslGProfileView,
+use crate::ui::profile_view::{Api550aProfileView, Neve1073ProfileView, PultecProfileView, SslEProfileView, SslGProfileView};
+use eq_dsp::analyzer::AnalyzerSettings;
+use {
+    plugin_core::fx::stack_host::StackHost as _,
+    plugin_editor::stack_host::{FocusedStage, StackHandle},
 };
-use {plugin_editor::stack_host::{FocusedStage, StackHandle}, plugin_core::fx::stack_host::{StackHost as _}};
 
 /// A cheat-sheet [`TrackInfoProvider`](crate::ui::cheatsheet::TrackInfoProvider)
 /// backed by the editor's shared state. In the plugin this surfaces the track
@@ -165,8 +169,7 @@ fn AppShell() -> Element {
     // every component below (faces, presets, strip), restored from the
     // session. Everything this shell draws and writes is that stage: the
     // graph's bands, the rack face, the presets.
-    let focus =
-        use_context_provider(|| Signal::new(FocusedStage(ui.params.resolved_focused_stage())));
+    let focus = use_context_provider(|| Signal::new(FocusedStage(ui.params.resolved_focused_stage())));
     // A stage removed under the editor (host undo, automation of `use`)
     // must not leave the graph on a stage that is no longer in the stack.
     let focused_stage = ui.params.visible_stage(focus.read().0);
@@ -197,12 +200,10 @@ fn AppShell() -> Element {
     // provider (the standalone injects a `StaticTrackProvider` for env-based
     // testing), leave it; otherwise back it with the host `GuiContext` so the
     // plugin's CLAP track-info drives the EQ overlay's Auto mode.
-    if try_consume_context::<std::sync::Arc<dyn crate::ui::cheatsheet::TrackInfoProvider>>()
-        .is_none()
+    if try_consume_context::<std::sync::Arc<dyn crate::ui::cheatsheet::TrackInfoProvider>>().is_none()
         && let Some(state) = try_consume_context::<std::sync::Arc<DioxusState>>()
     {
-        let provider: std::sync::Arc<dyn crate::ui::cheatsheet::TrackInfoProvider> =
-            std::sync::Arc::new(EditorTrackProvider { state });
+        let provider: std::sync::Arc<dyn crate::ui::cheatsheet::TrackInfoProvider> = std::sync::Arc::new(EditorTrackProvider { state });
         provide_context(provider);
     }
 
@@ -240,8 +241,7 @@ fn AppShell() -> Element {
     // frame instants and compute the rolling FPS = N / (last - first)
     // window. Smooths out jitter and gives an honest read of how
     // close to the 60Hz target the redraw + paint pipeline is hitting.
-    let frame_history =
-        use_hook(|| std::sync::Arc::new(parking_lot::Mutex::new(FrameHistory::new())));
+    let frame_history = use_hook(|| std::sync::Arc::new(parking_lot::Mutex::new(FrameHistory::new())));
     let fps_value = {
         let mut hist = frame_history.lock();
         hist.tick();
@@ -257,9 +257,7 @@ fn AppShell() -> Element {
     let db_range = crate::ui::eq_graph_model::db_range_for_index(db_range_idx);
     let auto_range = params.auto_range.value() >= 0.5;
 
-    let spectrum: Vec<f32> = (0..SPECTRUM_BINS)
-        .map(|i| ui.spectrum_bins[i].load(Ordering::Relaxed))
-        .collect();
+    let spectrum: Vec<f32> = (0..SPECTRUM_BINS).map(|i| ui.spectrum_bins[i].load(Ordering::Relaxed)).collect();
 
     // Drive the full analyzer engine from the UI tick and grab a snapshot for
     // the graph. The tick rate matches the redraw thread above (~120 Hz).
@@ -453,39 +451,36 @@ fn AppShell() -> Element {
         // down is still `b`.
         let plugin = key_input_up.read().plugin().to_owned();
         for release in key_input_up.key_up(&evt.key().to_string()) {
-        let _span = plugin_input::span(&plugin, &release.name, Source::Key).entered();
-        match EqKey::named(&release.name) {
-            Some(EqKey::Unfocus) => {
-                for bp in params.bands.iter().take(NUM_BANDS) {
-                    if bp.focus.value() > 0.5 {
-                        ctx.begin_set_raw(bp.focus.as_ptr());
-                        ctx.set_normalized_raw(bp.focus.as_ptr(), 0.0);
-                        ctx.end_set_raw(bp.focus.as_ptr());
+            let _span = plugin_input::span(&plugin, &release.name, Source::Key).entered();
+            match EqKey::named(&release.name) {
+                Some(EqKey::Unfocus) => {
+                    for bp in params.bands.iter().take(NUM_BANDS) {
+                        if bp.focus.value() > 0.5 {
+                            ctx.begin_set_raw(bp.focus.as_ptr());
+                            ctx.set_normalized_raw(bp.focus.as_ptr(), 0.0);
+                            ctx.end_set_raw(bp.focus.as_ptr());
+                        }
                     }
                 }
-            }
-            Some(EqKey::SweepEnd) => {
-                // Frequency is deliberately *not* restored: where you landed
-                // is the answer the sweep was asked for.
-                if let Some((idx, gain, q, shape)) = sweep_band.take() {
-                    let bp = &params.bands[idx];
-                    for (ptr, want) in [
-                        (
-                            bp.filter_type.as_ptr(),
-                            bp.filter_type.preview_normalized(shape),
-                        ),
-                        (bp.gain_db.as_ptr(), bp.gain_db.preview_normalized(gain)),
-                        (bp.q.as_ptr(), bp.q.preview_normalized(q)),
-                    ] {
-                        ctx.begin_set_raw(ptr);
-                        ctx.set_normalized_raw(ptr, want);
-                        ctx.end_set_raw(ptr);
+                Some(EqKey::SweepEnd) => {
+                    // Frequency is deliberately *not* restored: where you landed
+                    // is the answer the sweep was asked for.
+                    if let Some((idx, gain, q, shape)) = sweep_band.take() {
+                        let bp = &params.bands[idx];
+                        for (ptr, want) in [
+                            (bp.filter_type.as_ptr(), bp.filter_type.preview_normalized(shape)),
+                            (bp.gain_db.as_ptr(), bp.gain_db.preview_normalized(gain)),
+                            (bp.q.as_ptr(), bp.q.preview_normalized(q)),
+                        ] {
+                            ctx.begin_set_raw(ptr);
+                            ctx.set_normalized_raw(ptr, want);
+                            ctx.end_set_raw(ptr);
+                        }
+                        sweep_target.clone().set(None);
                     }
-                    sweep_target.clone().set(None);
                 }
+                Some(EqKey::RemoveBands | EqKey::Place(_) | EqKey::Focus | EqKey::Delta | EqKey::Sweep { .. }) | None => {}
             }
-            Some(EqKey::RemoveBands | EqKey::Place(_) | EqKey::Focus | EqKey::Delta | EqKey::Sweep { .. }) | None => {}
-        }
         }
     });
 
@@ -536,10 +531,7 @@ fn AppShell() -> Element {
                     for idx in targets.iter().filter(|i| **i < NUM_BANDS) {
                         let bp = &params.bands[*idx];
                         ctx.begin_set_raw(bp.placement.as_ptr());
-                        ctx.set_normalized_raw(
-                            bp.placement.as_ptr(),
-                            bp.placement.preview_normalized(place),
-                        );
+                        ctx.set_normalized_raw(bp.placement.as_ptr(), bp.placement.preview_normalized(place));
                         ctx.end_set_raw(bp.placement.as_ptr());
                     }
                 }
@@ -576,29 +568,18 @@ fn AppShell() -> Element {
                         return true;
                     };
                     let bp = &params.bands[idx];
-                    sweep_band.set(Some((
-                        idx,
-                        bp.gain_db.value(),
-                        bp.q.value(),
-                        bp.filter_type.value(),
-                    )));
+                    sweep_band.set(Some((idx, bp.gain_db.value(), bp.q.value(), bp.filter_type.value())));
                     sweep_target.clone().set(Some(idx));
                     let gain = if cut { -15.0 } else { 15.0 };
                     for (ptr, want) in [
-                        (
-                            bp.filter_type.as_ptr(),
-                            bp.filter_type.preview_normalized(0),
-                        ),
+                        (bp.filter_type.as_ptr(), bp.filter_type.preview_normalized(0)),
                         (bp.gain_db.as_ptr(), bp.gain_db.preview_normalized(gain)),
                         // Q 18 as the editor shows it. The parameter
                         // carries √2 times that, and setting 8 here
                         // gave a displayed 5.7 — wide enough to hear
                         // half an octave at once, which is no use for
                         // finding one ringing note.
-                        (
-                            bp.q.as_ptr(),
-                            bp.q.preview_normalized(18.0 * std::f32::consts::SQRT_2),
-                        ),
+                        (bp.q.as_ptr(), bp.q.preview_normalized(18.0 * std::f32::consts::SQRT_2)),
                     ] {
                         ctx.begin_set_raw(ptr);
                         ctx.set_normalized_raw(ptr, want);
@@ -628,11 +609,15 @@ fn AppShell() -> Element {
 
     let key_input = input.clone();
     let on_key = use_callback(move |evt: KeyboardEvent| {
-
         // What the key runs is the EQ's keymap's (`eq_bindings`): a key
         // nobody bound, or one with Ctrl or Cmd, is the host's.
         let m = evt.modifiers();
-        let held = key_bindings::Modifiers { ctrl: m.ctrl(), alt: m.alt(), shift: m.shift(), meta: m.meta() };
+        let held = key_bindings::Modifiers {
+            ctrl: m.ctrl(),
+            alt: m.alt(),
+            shift: m.shift(),
+            meta: m.meta(),
+        };
         let call = match key_input.key_down(&key_bindings::Context::Global, &evt.key().to_string(), held) {
             KeyDown::Pass => return,
             // A held key repeating: ours, and it already ran.
@@ -1800,11 +1785,7 @@ fn SslControls(e_series: bool) -> Element {
     let ctx = use_param_context();
     let stage = EqStageRef::focused(ui.params.clone());
     let params = &stage;
-    let title = if e_series {
-        "SSL E-Series DSP"
-    } else {
-        "SSL G-Series DSP"
-    };
+    let title = if e_series { "SSL E-Series DSP" } else { "SSL G-Series DSP" };
 
     rsx! {
         HardwareControlsCard { title: title.to_string(), eq_ptr: params.ssl_eq_in.as_ptr(), eq_on: params.ssl_eq_in.value() > 0.5,
@@ -1833,12 +1814,7 @@ fn SslControls(e_series: bool) -> Element {
 }
 
 #[component]
-fn HardwareControlsCard(
-    title: String,
-    eq_ptr: ParamPtr,
-    eq_on: bool,
-    children: Element,
-) -> Element {
+fn HardwareControlsCard(title: String, eq_ptr: ParamPtr, eq_on: bool, children: Element) -> Element {
     let ctx = use_param_context();
     let mut eq_sig = use_signal(|| eq_on);
     if *eq_sig.read() != eq_on {
@@ -2008,13 +1984,7 @@ fn Neve1073Controls() -> Element {
 }
 
 #[component]
-fn ProfileSelect(
-    label: String,
-    value: Signal<String>,
-    max_index: i32,
-    ptr: ParamPtr,
-    options: Vec<(String, String)>,
-) -> Element {
+fn ProfileSelect(label: String, value: Signal<String>, max_index: i32, ptr: ParamPtr, options: Vec<(String, String)>) -> Element {
     let ctx = use_param_context();
     rsx! {
         div { class: "rounded-md border border-border bg-muted/20 p-2",

@@ -101,7 +101,10 @@ impl Scale {
             Self::Indexed(options) => return options.get(face.round().max(0.0) as usize).copied().flatten(),
             Self::Exponential { lo, hi } => ((face.max(lo) / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0),
             Self::LogKnob { lo, hi } => lo * (hi / lo).powf(face.clamp(0.0, 1.0)),
-            Self::LogDial { face: (from, to), block: (lo, hi) } => lo * (hi / lo).powf(((face - from) / (to - from)).clamp(0.0, 1.0)),
+            Self::LogDial {
+                face: (from, to),
+                block: (lo, hi),
+            } => lo * (hi / lo).powf(((face - from) / (to - from)).clamp(0.0, 1.0)),
         })
     }
 }
@@ -110,7 +113,12 @@ impl Scale {
 /// (the option with the greatest value below it).
 fn option_at(options: &[Option<f64>], block: f64) -> Option<usize> {
     options.iter().position(|o| *o == Some(block)).or_else(|| {
-        options.iter().enumerate().filter_map(|(at, o)| o.filter(|v| *v <= block).map(|v| (at, v))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
+        options
+            .iter()
+            .enumerate()
+            .filter_map(|(at, o)| o.filter(|v| *v <= block).map(|v| (at, v)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(at, _)| at)
     })
 }
 
@@ -121,7 +129,11 @@ fn choice_to_face(at: usize, n: usize) -> f64 {
 
 /// The option a face's choice value is on.
 fn choice_of_face(face: f64, n: usize) -> usize {
-    if n < 2 { 0 } else { (face.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize }
+    if n < 2 {
+        0
+    } else {
+        (face.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize
+    }
 }
 
 /// One bound control: the face's leaf, the block's parameter key, the scale.
@@ -140,13 +152,42 @@ const fn row(leaf: &'static str, key: &'static str, scale: Scale) -> Row {
 /// contract's note index (`dsp_core::time::MusicalTime::ALL`: a value's
 /// straight, dotted and triplet in turn, from the whole note). The golden
 /// and silver ratios and Free have none.
-const DELAY_DIVISIONS: &[Option<f64>] = &[Some(6.0), Some(10.0), Some(9.0), Some(11.0), Some(12.0), None, None, None, Some(7.0), Some(3.0), Some(8.0)];
+const DELAY_DIVISIONS: &[Option<f64>] = &[
+    Some(6.0),
+    Some(10.0),
+    Some(9.0),
+    Some(11.0),
+    Some(12.0),
+    None,
+    None,
+    None,
+    Some(7.0),
+    Some(3.0),
+    Some(8.0),
+];
 
 /// The reverb face's Algorithm switch (`verb/algorithm`, `kit::VERB_ALGOS`:
 /// Room, Hall, Plate, Spring, Cloud, Bloom, Shimmer, Chorale, Magneto,
 /// Nonlinear, Swell, Reflections, Velvet, Freeverb, Convolution, Random),
 /// each the reverb contract's profile index (a family's first).
-const REVERB_OPTIONS: &[Option<f64>] = &[Some(7.0), Some(1.0), Some(4.0), Some(10.0), Some(12.0), Some(13.0), Some(16.0), Some(17.0), Some(18.0), Some(19.0), Some(14.0), Some(20.0), Some(15.0), Some(21.0), Some(0.0), Some(22.0)];
+const REVERB_OPTIONS: &[Option<f64>] = &[
+    Some(7.0),
+    Some(1.0),
+    Some(4.0),
+    Some(10.0),
+    Some(12.0),
+    Some(13.0),
+    Some(16.0),
+    Some(17.0),
+    Some(18.0),
+    Some(19.0),
+    Some(14.0),
+    Some(20.0),
+    Some(15.0),
+    Some(21.0),
+    Some(0.0),
+    Some(22.0),
+];
 
 /// The delay face (`dly/`) on the delay block. Its Level is the block's
 /// mix (its machine is picked on its nameplate's menu).
@@ -156,7 +197,14 @@ const DELAY: &[Row] = &[
     row("level", "mix", Scale::Gain),
     row("tap_div_l", "div_l", Scale::Options(DELAY_DIVISIONS)),
     row("sync", "time_sync", Scale::Same),
-    row("duck_sens", "duck", Scale::Linear { slope: 1.0 / 18.0, at: 0.0 }),
+    row(
+        "duck_sens",
+        "duck",
+        Scale::Linear {
+            slope: 1.0 / 18.0,
+            at: 0.0,
+        },
+    ),
 ];
 
 /// The reverb face (`verb/`) on the reverb block. Its Level is the
@@ -216,8 +264,8 @@ pub(crate) const MODULATION_KNOBS: [[&str; 4]; 22] = [
 /// contract's profile order: eleven choruses, two flangers, three
 /// vibratos, three tremolos, three wahs).
 pub(crate) const MODULATION_FAMILIES: [&str; 22] = [
-    "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus",
-    "flanger", "flanger", "vibrato", "vibrato", "vibrato", "tremolo", "tremolo", "tremolo", "wah", "wah", "wah",
+    "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "chorus", "flanger", "flanger",
+    "vibrato", "vibrato", "vibrato", "tremolo", "tremolo", "tremolo", "wah", "wah", "wah",
 ];
 
 /// The chorus, phaser and flanger faces (`mod/`) on the modulation block:
@@ -303,8 +351,22 @@ const DRUM_TRIGGER: &[Row] = &[
 const FET: &[Row] = &[
     row("input", "ingain", Scale::Linear { slope: 1.5, at: 36.0 }),
     row("output", "makeup", Scale::Linear { slope: 1.5, at: 36.0 }),
-    row("attack", "attack", Scale::LogDial { face: (1.0, 7.0), block: (0.8, 0.02) }),
-    row("release", "release", Scale::LogDial { face: (1.0, 7.0), block: (1100.0, 50.0) }),
+    row(
+        "attack",
+        "attack",
+        Scale::LogDial {
+            face: (1.0, 7.0),
+            block: (0.8, 0.02),
+        },
+    ),
+    row(
+        "release",
+        "release",
+        Scale::LogDial {
+            face: (1.0, 7.0),
+            block: (1100.0, 50.0),
+        },
+    ),
     row("ratio", "ratio", Scale::Table(&[4.0, 8.0, 12.0, 20.0, 100.0])),
 ];
 /// The LA-2A (`opto/`): its gain and peak reduction, 0…100, the
@@ -322,7 +384,10 @@ const OPTO_COMP: &[Row] = &[
     row("gain", "makeup", Scale::Same),
 ];
 /// The Fairchild (`twinvalve/`): its threshold dial 0…10 down to −40 dB.
-const TWIN_VALVE: &[Row] = &[row("input_gain", "ingain", Scale::Same), row("threshold", "threshold", Scale::Linear { slope: -4.0, at: 0.0 })];
+const TWIN_VALVE: &[Row] = &[
+    row("input_gain", "ingain", Scale::Same),
+    row("threshold", "threshold", Scale::Linear { slope: -4.0, at: 0.0 }),
+];
 /// The vari-mu (`varimu/`): its left channel, the block's.
 const VARI_MU: &[Row] = &[
     row("input", "ingain", Scale::Same),
@@ -339,7 +404,11 @@ const BUS_COMP: &[Row] = &[
     row("makeup", "makeup", Scale::Same),
 ];
 /// The dbx 160 (`vcacomp/`).
-const VCA_COMP: &[Row] = &[row("threshold", "threshold", Scale::Same), row("ratio", "ratio", Scale::Same), row("output", "makeup", Scale::Same)];
+const VCA_COMP: &[Row] = &[
+    row("threshold", "threshold", Scale::Same),
+    row("ratio", "ratio", Scale::Same),
+    row("output", "makeup", Scale::Same),
+];
 
 /// The EQ's models' hardware: the Pultec (`progeq/`), its switches the
 /// contract's steps.
@@ -372,11 +441,23 @@ const SSL: &[Row] = &[
 /// The API 550A (`propeq/`): its seven-way frequency switches, of which
 /// the contract has four or five (the rest are none).
 const API: &[Row] = &[
-    row("low_freq", "api_low_freq", Scale::Options(&[None, None, Some(0.0), Some(1.0), Some(2.0), None, Some(3.0)])),
+    row(
+        "low_freq",
+        "api_low_freq",
+        Scale::Options(&[None, None, Some(0.0), Some(1.0), Some(2.0), None, Some(3.0)]),
+    ),
     row("low_gain", "api_low_gain", Scale::Same),
-    row("mid_freq", "api_mid_freq", Scale::Options(&[None, Some(0.0), None, Some(1.0), Some(2.0), Some(3.0), Some(4.0)])),
+    row(
+        "mid_freq",
+        "api_mid_freq",
+        Scale::Options(&[None, Some(0.0), None, Some(1.0), Some(2.0), Some(3.0), Some(4.0)]),
+    ),
     row("mid_gain", "api_mid_gain", Scale::Same),
-    row("high_freq", "api_high_freq", Scale::Options(&[None, Some(0.0), Some(1.0), Some(2.0), Some(3.0), Some(4.0), None])),
+    row(
+        "high_freq",
+        "api_high_freq",
+        Scale::Options(&[None, Some(0.0), Some(1.0), Some(2.0), Some(3.0), Some(4.0), None]),
+    ),
     row("high_gain", "api_high_gain", Scale::Same),
     row("eq_in", "api_eq_in", Scale::Same),
 ];
@@ -472,16 +553,52 @@ const NOTES: Scale = Scale::Choice(21);
 /// modulation's rate (its own 0…1) or division, the reverb's decay time
 /// (0.1…120 s) or division (its `decay_mode` Sync).
 const SWITCHES: &[(&str, Switch)] = &[
-    ("dly", Switch { leaf: "time_knob", by: "time_sync", on: 1.0, free: ("time_l", Scale::LogKnob { lo: 20.0, hi: 2500.0 }), synced: ("div_l", NOTES) }),
-    ("mod", Switch { leaf: "time_knob", by: "rate_sync", on: 1.0, free: ("rate", Scale::Same), synced: ("rate_div", NOTES) }),
-    ("motion", Switch { leaf: "time_knob", by: "rate_sync", on: 1.0, free: ("rate", Scale::Same), synced: ("rate_div", NOTES) }),
-    ("verb", Switch { leaf: "time_knob", by: "decay_mode", on: 2.0, free: ("decay_time", Scale::LogKnob { lo: 0.1, hi: 120.0 }), synced: ("decay_div", NOTES) }),
+    (
+        "dly",
+        Switch {
+            leaf: "time_knob",
+            by: "time_sync",
+            on: 1.0,
+            free: ("time_l", Scale::LogKnob { lo: 20.0, hi: 2500.0 }),
+            synced: ("div_l", NOTES),
+        },
+    ),
+    (
+        "mod",
+        Switch {
+            leaf: "time_knob",
+            by: "rate_sync",
+            on: 1.0,
+            free: ("rate", Scale::Same),
+            synced: ("rate_div", NOTES),
+        },
+    ),
+    (
+        "motion",
+        Switch {
+            leaf: "time_knob",
+            by: "rate_sync",
+            on: 1.0,
+            free: ("rate", Scale::Same),
+            synced: ("rate_div", NOTES),
+        },
+    ),
+    (
+        "verb",
+        Switch {
+            leaf: "time_knob",
+            by: "decay_mode",
+            on: 2.0,
+            free: ("decay_time", Scale::LogKnob { lo: 0.1, hi: 120.0 }),
+            synced: ("decay_div", NOTES),
+        },
+    ),
 ];
 
 /// The note values, as the Time knob's readout prints them.
 const NOTE_NAMES: [&str; 21] = [
-    "1/1", "1/1.", "1/1T", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/32.", "1/32T",
-    "1/64", "1/64.", "1/64T",
+    "1/1", "1/1.", "1/1T", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/32.",
+    "1/32T", "1/64", "1/64.", "1/64T",
 ];
 
 /// A namespace's controls on a block holding `params`: `(leaf, key,
@@ -490,7 +607,10 @@ const NOTE_NAMES: [&str; 21] = [
 fn resolved(namespace: &str, params: &[(String, f64)]) -> Vec<(&'static str, String, Scale)> {
     let rows = rows(namespace).iter().filter_map(|r| Some((r.leaf, key_on(r, params)?, r.scale)));
     let switches = SWITCHES.iter().filter(|(ns, _)| *ns == namespace).map(|(_, s)| {
-        let synced = params.iter().find(|(key, _)| key == s.by).is_some_and(|(_, v)| (v - s.on).abs() < 0.5);
+        let synced = params
+            .iter()
+            .find(|(key, _)| key == s.by)
+            .is_some_and(|(_, v)| (v - s.on).abs() < 0.5);
         let (key, scale) = if synced { s.synced } else { s.free };
         (s.leaf, key.to_string(), scale)
     });
@@ -567,9 +687,15 @@ fn eq_to_block(leaf: &str, value: f64) -> Option<(String, f64)> {
 /// An EQ block's band key (`freq_3`) as the face's leaves: the control, and
 /// for `on` the band's `used` too (a band the block has on is drawn).
 fn eq_to_face(key: &str, value: f64) -> Vec<(String, f64)> {
-    let Some((what, band)) = key.rsplit_once('_') else { return Vec::new() };
-    let Some(band) = band.parse::<usize>().ok().filter(|n| (1..=EQ_BANDS).contains(n)) else { return Vec::new() };
-    let Some(r) = EQ_BAND.iter().find(|r| r.key == what) else { return Vec::new() };
+    let Some((what, band)) = key.rsplit_once('_') else {
+        return Vec::new();
+    };
+    let Some(band) = band.parse::<usize>().ok().filter(|n| (1..=EQ_BANDS).contains(n)) else {
+        return Vec::new();
+    };
+    let Some(r) = EQ_BAND.iter().find(|r| r.key == what) else {
+        return Vec::new();
+    };
     let mut out = vec![(format!("b{band}_{}", r.leaf), r.scale.to_face(value))];
     if r.leaf == "on" {
         out.push((format!("b{band}_used"), value));
@@ -651,14 +777,19 @@ pub fn to_face(namespace: &str, key: &str, value: f64) -> Option<(String, f64)> 
     if namespace == "eq" {
         return eq_to_face(key, value).into_iter().next();
     }
-    rows(namespace).iter().find(|r| r.key == key).map(|r| (r.leaf.to_string(), r.scale.to_face(value)))
+    rows(namespace)
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| (r.leaf.to_string(), r.scale.to_face(value)))
 }
 
 /// A row's parameter on a block holding `params`: its key, or for a knob's
 /// role (`@Colour`) the knob in that role on the block's modulation profile
 /// (none: the profile has no knob in it).
 fn key_on(r: &Row, params: &[(String, f64)]) -> Option<String> {
-    let Some(role) = r.key.strip_prefix('@') else { return Some(r.key.to_string()) };
+    let Some(role) = r.key.strip_prefix('@') else {
+        return Some(r.key.to_string());
+    };
     let profile = params.iter().find(|(key, _)| key == "profile")?.1;
     let knobs = MODULATION_KNOBS.get(profile.round().max(0.0) as usize)?;
     let slot = knobs.iter().position(|known| *known == role)?;
@@ -690,7 +821,10 @@ pub fn to_block_on(namespace: &str, leaf: &str, value: f64, params: &[(String, f
 #[must_use]
 pub fn bindings(namespace: &str, params: &[(String, f64)]) -> Vec<(String, String)> {
     if namespace == "eq" {
-        return params.iter().flat_map(|(key, value)| eq_to_face(key, *value).into_iter().map(move |(leaf, _)| (leaf, key.clone()))).collect();
+        return params
+            .iter()
+            .flat_map(|(key, value)| eq_to_face(key, *value).into_iter().map(move |(leaf, _)| (leaf, key.clone())))
+            .collect();
     }
     resolved(namespace, params)
         .into_iter()
@@ -798,21 +932,47 @@ mod tests {
 
     #[test]
     fn an_algorithm_switch_is_the_blocks_profile_and_wears_its_face() {
-        let reverbs = ["room", "hall", "plate", "spring", "cloud", "bloom", "shimmer", "chorale", "magneto", "nonlinear", "swell", "reflections", "velvet", "freeverb", "convolution", "random"];
+        let reverbs = [
+            "room",
+            "hall",
+            "plate",
+            "spring",
+            "cloud",
+            "bloom",
+            "shimmer",
+            "chorale",
+            "magneto",
+            "nonlinear",
+            "swell",
+            "reflections",
+            "velvet",
+            "freeverb",
+            "convolution",
+            "random",
+        ];
         assert_eq!(reverbs.len(), REVERB_OPTIONS.len());
         for (at, word) in reverbs.iter().enumerate() {
             let (_, profile) = to_block("verb", "algorithm", choice_to_face(at, reverbs.len())).expect("every algorithm is a profile");
             assert_eq!(machine("reverb", None, Some(profile)).as_deref(), Some(*word));
         }
         // Cathedral (2) shows its family's first, Hall; Vintage Spring (11) Spring.
-        assert_eq!(to_face("verb", "profile", 2.0), Some(("algorithm".to_string(), choice_to_face(1, 16))));
-        assert_eq!(to_face("verb", "profile", 11.0), Some(("algorithm".to_string(), choice_to_face(3, 16))));
+        assert_eq!(
+            to_face("verb", "profile", 2.0),
+            Some(("algorithm".to_string(), choice_to_face(1, 16)))
+        );
+        assert_eq!(
+            to_face("verb", "profile", 11.0),
+            Some(("algorithm".to_string(), choice_to_face(3, 16)))
+        );
     }
 
     #[test]
     fn a_division_is_the_contracts_note_and_golden_is_none() {
         // 1/8. is the contract's dotted eighth, one past its default eighth.
-        assert_eq!(to_block("dly", "tap_div_l", choice_to_face(1, 11)), Some(("div_l".to_string(), f64::from(delay::DEFAULT_NOTE + 1))));
+        assert_eq!(
+            to_block("dly", "tap_div_l", choice_to_face(1, 11)),
+            Some(("div_l".to_string(), f64::from(delay::DEFAULT_NOTE + 1)))
+        );
         assert_eq!(to_block("dly", "tap_div_l", choice_to_face(5, 11)), None, "golden has no note");
         assert_eq!(to_face("dly", "div_l", 6.0), Some(("tap_div_l".to_string(), 0.0)), "a quarter");
     }
@@ -820,7 +980,11 @@ mod tests {
     #[test]
     fn a_level_in_db_is_the_blocks_mix() {
         assert_eq!(to_block("verb", "level", 0.0), Some(("mix".to_string(), 1.0)));
-        assert_eq!(to_block("dly", "level", 12.0), Some(("mix".to_string(), 1.0)), "past all wet is all wet");
+        assert_eq!(
+            to_block("dly", "level", 12.0),
+            Some(("mix".to_string(), 1.0)),
+            "past all wet is all wet"
+        );
         let (_, half) = to_block("dly", "level", -6.0).expect("bound");
         assert!((half - 0.501).abs() < 1e-3);
         assert_eq!(to_face("dly", "mix", 0.0), Some(("level".to_string(), -60.0)));
@@ -837,7 +1001,21 @@ mod tests {
 
     #[test]
     fn every_row_round_trips() {
-        for (namespace, table) in [("dly", DELAY), ("verb", REVERB), ("gate", GATE), ("comp", COMP), ("mod", MODULATION), ("motion", MOTION), ("pitch", PITCH_VOICES), ("transpose", TRANSPOSE), ("harm", HARMONY), ("doubler", UNISON), ("dist", DISTRESSOR), ("precomp", PRE_COMP_PEDAL), ("deluxe", AMP)] {
+        for (namespace, table) in [
+            ("dly", DELAY),
+            ("verb", REVERB),
+            ("gate", GATE),
+            ("comp", COMP),
+            ("mod", MODULATION),
+            ("motion", MOTION),
+            ("pitch", PITCH_VOICES),
+            ("transpose", TRANSPOSE),
+            ("harm", HARMONY),
+            ("doubler", UNISON),
+            ("dist", DISTRESSOR),
+            ("precomp", PRE_COMP_PEDAL),
+            ("deluxe", AMP),
+        ] {
             // A knob's role needs the block's profile: `knob_roles_follow_the_profile`.
             for r in table.iter().filter(|r| !r.key.starts_with('@')) {
                 let (key, v) = to_block(namespace, r.leaf, 0.25).expect("bound");
@@ -845,7 +1023,10 @@ mod tests {
                 let (leaf, back) = to_face(namespace, &key, v).expect("bound");
                 assert!(rows(namespace).iter().any(|x| x.leaf == leaf));
                 // A choice lands on its option, not between.
-                let exact = !matches!(r.scale, Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_) | Scale::Options(_) | Scale::Indexed(_) | Scale::Gain);
+                let exact = !matches!(
+                    r.scale,
+                    Scale::Capped(_) | Scale::Choice(_) | Scale::Table(_) | Scale::Options(_) | Scale::Indexed(_) | Scale::Gain
+                );
                 assert!(!exact || (back - 0.25).abs() < 1e-9, "{namespace}/{}", r.leaf);
             }
         }
@@ -878,7 +1059,14 @@ mod tests {
 
     #[test]
     fn a_band_on_is_drawn_in_use() {
-        let leaves = leaves("eq", &[("on_3".to_string(), 1.0), ("freq_3".to_string(), 560.0), ("output_gain".to_string(), 2.0)]);
+        let leaves = leaves(
+            "eq",
+            &[
+                ("on_3".to_string(), 1.0),
+                ("freq_3".to_string(), 560.0),
+                ("output_gain".to_string(), 2.0),
+            ],
+        );
         assert!(leaves.contains(&("b3_on".to_string(), 1.0)));
         assert!(leaves.contains(&("b3_used".to_string(), 1.0)));
         assert!(leaves.contains(&("b3_freq".to_string(), 560.0)));
@@ -888,11 +1076,18 @@ mod tests {
     #[test]
     fn the_distressors_input_is_the_threshold_and_its_ratio_switch_the_ratios() {
         assert_eq!(to_block("dist", "input", 4.0), Some(("threshold".to_string(), -24.0)));
-        assert_eq!(to_face("dist", "threshold", -23.0).map(|(_, v)| (v * 1e6).round() / 1e6), Some(3.833333));
+        assert_eq!(
+            to_face("dist", "threshold", -23.0).map(|(_, v)| (v * 1e6).round() / 1e6),
+            Some(3.833333)
+        );
         // 2:1 is the second of eight.
         assert_eq!(to_face("dist", "ratio", 2.0), Some(("ratio".to_string(), 1.0 / 7.0)));
         assert_eq!(to_block("dist", "ratio", 1.0 / 7.0), Some(("ratio".to_string(), 2.0)));
-        assert_eq!(to_face("dist", "ratio", 5.5), Some(("ratio".to_string(), 4.0 / 7.0)), "between two: the nearer, 6:1");
+        assert_eq!(
+            to_face("dist", "ratio", 5.5),
+            Some(("ratio".to_string(), 4.0 / 7.0)),
+            "between two: the nearer, 6:1"
+        );
     }
 
     #[test]
@@ -906,7 +1101,15 @@ mod tests {
 
     #[test]
     fn knob_roles_follow_the_profile() {
-        let knobs = |profile: f64| -> Vec<(String, f64)> { vec![("profile".into(), profile), ("knoba".into(), 0.1), ("knobb".into(), 0.2), ("knobc".into(), 0.3), ("knobd".into(), 0.4)] };
+        let knobs = |profile: f64| -> Vec<(String, f64)> {
+            vec![
+                ("profile".into(), profile),
+                ("knoba".into(), 0.1),
+                ("knobb".into(), 0.2),
+                ("knobc".into(), 0.3),
+                ("knobd".into(), 0.4),
+            ]
+        };
         // The Juno's colour is knob B; the CE-2's knob A.
         assert_eq!(to_block_on("mod", "color", 0.7, &knobs(0.0)), Some(("knobb".to_string(), 0.7)));
         assert_eq!(to_block_on("mod", "color", 0.7, &knobs(1.0)), Some(("knoba".to_string(), 0.7)));
@@ -948,21 +1151,39 @@ mod tests {
     #[test]
     fn the_hardware_eqs_switches_are_the_contracts_steps() {
         // The API's 50 Hz is the contract's first low frequency; its 30 Hz none.
-        assert_eq!(to_block("propeq", "low_freq", choice_to_face(2, 7)), Some(("api_low_freq".to_string(), 0.0)));
+        assert_eq!(
+            to_block("propeq", "low_freq", choice_to_face(2, 7)),
+            Some(("api_low_freq".to_string(), 0.0))
+        );
         assert_eq!(to_block("propeq", "low_freq", choice_to_face(0, 7)), None);
         // The Neve's 80 Hz high-pass is its third step.
-        assert_eq!(to_block("classaeq", "hpf", choice_to_face(2, 5)), Some(("neve_hpf".to_string(), 2.0)));
+        assert_eq!(
+            to_block("classaeq", "hpf", choice_to_face(2, 5)),
+            Some(("neve_hpf".to_string(), 2.0))
+        );
         assert_eq!(machine("eq", None, Some(1.0)).as_deref(), Some("1"));
     }
 
     #[test]
     fn a_time_knob_is_the_time_or_synced_the_division() {
-        let free = vec![("time_sync".to_string(), 0.0), ("time_l".to_string(), 250.0), ("div_l".to_string(), 10.0)];
-        let synced = vec![("time_sync".to_string(), 1.0), ("time_l".to_string(), 250.0), ("div_l".to_string(), 10.0)];
+        let free = vec![
+            ("time_sync".to_string(), 0.0),
+            ("time_l".to_string(), 250.0),
+            ("div_l".to_string(), 10.0),
+        ];
+        let synced = vec![
+            ("time_sync".to_string(), 1.0),
+            ("time_l".to_string(), 250.0),
+            ("div_l".to_string(), 10.0),
+        ];
         let (key, ms) = to_block_on("dly", "time_knob", 1.0, &free).expect("bound");
         assert_eq!(key, "time_l");
         assert!((ms - 2500.0).abs() < 1e-6);
-        assert_eq!(to_block_on("dly", "time_knob", choice_to_face(9, 21), &synced), Some(("div_l".to_string(), 9.0)), "an eighth");
+        assert_eq!(
+            to_block_on("dly", "time_knob", choice_to_face(9, 21), &synced),
+            Some(("div_l".to_string(), 9.0)),
+            "an eighth"
+        );
         assert!(leaves("dly", &synced).contains(&("time_knob".to_string(), choice_to_face(10, 21))));
         assert_eq!(texts("dly", &free), vec![("dly/time_text".to_string(), "250 ms".to_string())]);
         assert_eq!(texts("dly", &synced), vec![("dly/time_text".to_string(), "1/8.".to_string())]);
@@ -971,7 +1192,11 @@ mod tests {
 
     #[test]
     fn a_reverbs_time_knob_is_its_decay_and_its_beat_switch_the_decay_mode() {
-        let held = vec![("decay_mode".to_string(), 1.0), ("decay_time".to_string(), 2.0), ("decay_div".to_string(), 3.0)];
+        let held = vec![
+            ("decay_mode".to_string(), 1.0),
+            ("decay_time".to_string(), 2.0),
+            ("decay_div".to_string(), 3.0),
+        ];
         let (key, seconds) = to_block_on("verb", "time_knob", 0.0, &held).expect("bound");
         assert_eq!((key.as_str(), seconds), ("decay_time", 0.1));
         assert_eq!(to_block("verb", "sync", 1.0), Some(("decay_mode".to_string(), 2.0)), "BEAT is Sync");
@@ -985,6 +1210,9 @@ mod tests {
         let held = vec![("rate_sync".to_string(), 0.0), ("rate".to_string(), 0.5)];
         assert_eq!(to_block_on("mod", "time_knob", 0.3, &held), Some(("rate".to_string(), 0.3)));
         assert_eq!(to_block_on("motion", "sync", 1.0, &held), Some(("rate_sync".to_string(), 1.0)));
-        assert_eq!(texts("motion", &held), vec![("motion/time_text".to_string(), "1.00 Hz".to_string())]);
+        assert_eq!(
+            texts("motion", &held),
+            vec![("motion/time_text".to_string(), "1.00 Hz".to_string())]
+        );
     }
 }
