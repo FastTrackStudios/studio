@@ -78,6 +78,18 @@ fn title_parts(line: &str) -> (&str, Option<&str>, &str) {
     }
 }
 
+/// The chart `text` called `name`: its title's name only, its subtitle and
+/// its artist kept.
+///
+/// # Errors
+///
+/// The text doesn't read, or `name` is blank.
+pub fn retitled(text: &str, name: &str) -> Result<String, ChartRefusal> {
+    let title = text.lines().find(|line| !line.trim().is_empty() && !line.trim_start().starts_with(';')).unwrap_or("");
+    let artist = title_parts(title).2;
+    crate::edit_text(text, &chart::ChartAction::SetHeader { field: HeaderField::Title, value: format!("{name}{artist}") })
+}
+
 /// The value of the header directive `name` (`\subtitle`) if `line` is
 /// it: `\subtitle "Live"` is `Live`.
 fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {

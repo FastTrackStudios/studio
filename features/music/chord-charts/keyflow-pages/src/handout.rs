@@ -1,4 +1,4 @@
-//! The chart out of the window: printed (a browser's print dialog saves it
+//! A chart kept again under another name, and the chart out of the window: printed (a browser's print dialog saves it
 //! as a PDF too), or saved as a `.kf` file. What the window shows is what's
 //! printed, a B♭ part when it is shown for one; the file is the chart as
 //! written. The app says how each is done ([`HandOut`]): a window only
@@ -76,18 +76,22 @@ impl Keyflow {
     }
 }
 
-/// Info's two buttons for it; nothing in a window that can't.
+/// Info's buttons for it: Make a copy, and in a window that can, the two that
+/// take the chart out of it.
 #[component]
 pub fn HandOutChoice() -> Element {
     let keyflow: Keyflow = use_context();
-    if !keyflow.supply.read().as_ref().is_some_and(|supply| supply.hand_out.is_some()) {
-        return rsx! {};
+    let out = keyflow.supply.read().as_ref().is_some_and(|supply| supply.hand_out.is_some());
+    let mut offers = vec![(Action::CopyChart, "Make a copy")];
+    if out {
+        offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
     }
+    let heading = if out { "Copy, print and share" } else { "Copy" };
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 28.0 };
     rsx! {
-        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Print and share" }
+        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "{heading}" }
         div { style: "display:flex; flex-wrap:wrap; gap:6px;",
-            for (action, words) in [(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")] {
+            for (action, words) in offers {
                 button {
                     key: "{words}",
                     "data-hand-out": "{action.id()}",

@@ -489,7 +489,7 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
-                keyboard: !(keyflow.naming)(),
+                keyboard: (keyflow.naming)().is_none(),
                 hint,
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

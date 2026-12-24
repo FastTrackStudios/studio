@@ -1,6 +1,7 @@
-//! New chart asks what it's called before it makes it: a chart is filed
-//! under its name (on Drive, its song's folder), and what is filed keeps
-//! that name, whatever the title on the page is changed to later.
+//! New chart, and Make a copy, ask what the chart is called before they make
+//! it: a chart is filed under its name (on Drive, its song's folder), and
+//! what is filed keeps that name, whatever the title on the page is changed
+//! to later.
 
 use app_frame::look::{DIM, INK, RIM};
 use dioxus::prelude::*;
@@ -11,6 +12,15 @@ use crate::state::Keyflow;
 
 /// What a chart nobody named is called.
 pub const UNNAMED: &str = "Untitled";
+
+/// The chart a name is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming {
+    /// A new one.
+    New,
+    /// A copy of the open one.
+    Copy,
+}
 
 /// The name typed as it's used: its spaces trimmed, [`UNNAMED`] for none.
 #[must_use]
@@ -30,21 +40,35 @@ pub fn filed(name: &str) -> String {
 #[component]
 pub fn NameChart() -> Element {
     let keyflow: Keyflow = use_context();
-    if !(keyflow.naming)() {
-        return rsx! {};
+    match (keyflow.naming)() {
+        Some(what) => rsx! { Asked { what } },
+        None => rsx! {},
     }
-    rsx! { Asked {} }
 }
 
 #[component]
-fn Asked() -> Element {
+fn Asked(what: Naming) -> Element {
     let keyflow: Keyflow = use_context();
     let mut naming = keyflow.naming;
-    let mut typed = use_signal(String::new);
+    let mut typed = use_signal(|| match what {
+        Naming::New => String::new(),
+        Naming::Copy => format!("{} copy", keyflow.chart.peek().title),
+    });
+    let (heading, does) = match what {
+        Naming::New => ("New chart", "Create"),
+        Naming::Copy => ("Make a copy", "Copy"),
+    };
     let mut refused = use_signal(|| None::<String>);
-    let mut make = move || match keyflow.new_chart(&named(&typed.peek())) {
-        Ok(()) => naming.set(false),
-        Err(why) => refused.set(Some(why)),
+    let mut make = move || {
+        let name = named(&typed.peek());
+        let made = match what {
+            Naming::New => keyflow.new_chart(&name),
+            Naming::Copy => keyflow.copy_chart(&name),
+        };
+        match made {
+            Ok(()) => naming.set(None),
+            Err(why) => refused.set(Some(why)),
+        }
     };
     // 16 px on a phone, or Safari zooms the page to the field.
     let (height, font) = if keyflow.phone() { (TOUCH, 16) } else { (32.0, 14) };
@@ -54,13 +78,13 @@ fn Asked() -> Element {
             "data-name-chart": "",
             // Near the top: a phone's keyboard covers the lower half.
             style: "position:absolute; inset:0; z-index:50; display:flex; align-items:flex-start; justify-content:center; box-sizing:border-box; padding:max(12vh, env(safe-area-inset-top)) 16px 16px; background:rgba(0,0,0,0.55);",
-            onclick: move |_| naming.set(false),
+            onclick: move |_| naming.set(None),
             div {
                 role: "dialog",
-                aria_label: "New chart",
+                aria_label: heading,
                 style: "width:100%; max-width:420px; box-sizing:border-box; padding:18px; border-radius:16px; background:#171016; border:1px solid {RIM}; color:{INK};",
                 onclick: move |event| event.stop_propagation(),
-                div { style: "font-size:17px; font-weight:700; margin-bottom:12px;", "New chart" }
+                div { style: "font-size:17px; font-weight:700; margin-bottom:12px;", "{heading}" }
                 input {
                     "data-name-input": "",
                     r#type: "text",
@@ -81,7 +105,7 @@ fn Asked() -> Element {
                         event.stop_propagation();
                         match event.key().to_string().as_str() {
                             "Enter" => make(),
-                            "Escape" => naming.set(false),
+                            "Escape" => naming.set(None),
                             _ => {}
                         }
                     },
@@ -93,14 +117,14 @@ fn Asked() -> Element {
                     button {
                         "data-name-cancel": "",
                         style: "{button} border:1px solid {RIM}; background:transparent; color:{INK};",
-                        onclick: move |_| naming.set(false),
+                        onclick: move |_| naming.set(None),
                         "Cancel"
                     }
                     button {
                         "data-name-make": "",
                         style: "{button} border:none; background:{ACCENT}; color:#ffffff;",
                         onclick: move |_| make(),
-                        "Create"
+                        "{does}"
                     }
                 }
             }

@@ -152,6 +152,8 @@ pub enum Action {
     Print,
     /// The chart saved as a `.kf` file.
     SaveFile,
+    /// The open chart kept again as a chart of its own, once it has a name.
+    CopyChart,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -446,6 +448,7 @@ impl Action {
             Action::NewChart,
             Action::Print,
             Action::SaveFile,
+            Action::CopyChart,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -513,6 +516,7 @@ impl Action {
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::CopyChart => "chart.copy".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -590,6 +594,7 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::CopyChart => "Make a copy of the chart".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -655,6 +660,7 @@ impl Action {
             Action::NewChart => "Ctrl+N",
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
+            Action::CopyChart => "Ctrl+Alt+D",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -774,6 +780,7 @@ impl Action {
             | Action::NewChart
             | Action::Print
             | Action::SaveFile
+            | Action::CopyChart
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
@@ -799,6 +806,7 @@ impl Action {
             ("n", true, false, false) => Some(Action::NewChart),
             ("p", true, false, false) => Some(Action::Print),
             ("s", true, true, _) => Some(Action::SaveFile),
+            ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),

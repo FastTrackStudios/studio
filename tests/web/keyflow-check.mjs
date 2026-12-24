@@ -1026,6 +1026,17 @@ async function account(root, node, put, elsewhere) {
     check(at("a chart named as it's made opens"), await ben.until(ben.engraved));
     await ben.saved();
     check(at("it is filed under its name"), (await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session")) !== null);
+    // A copy of it: a song of its own, the first as it was.
+    const original = await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session");
+    await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
+    await pressed(ben, "d", "KeyD", 2 | 1);
+    check(at("Make a copy asks its name, one offered"), await ben.until(`document.activeElement === document.querySelector("[data-name-input]") && document.activeElement?.value === "Quiet Harbor copy"`));
+    await ben.shot("make-a-copy");
+    await pressed(ben, "Enter", "Enter", 0);
+    check(at("the copy opens"), (await ben.until(`!document.querySelector("[data-name-input]")`)) && (await ben.until(ben.engraved)) && (await ben.saved()));
+    const copied = await stored(node, "Studio/Songs/Quiet Harbor copy/Quiet Harbor copy.session");
+    check(at("the copy is a song of its own on Drive, with its own title"), copied?.includes("Quiet Harbor copy") === true && copied.includes("chart-sections"));
+    check(at("the chart it was copied from is as it was"), (await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session")) === original);
     // Reload: the edit is there.
     check(at("the page opens again"), await ben.open());
     check(at("Home lists the songs it made"), await ben.until(`document.querySelector('[data-library-chart="Untitled 2"]') && document.querySelector('[data-library-chart="Quiet Harbor"]') && document.querySelector('[data-library-chart="Untitled"]')`));

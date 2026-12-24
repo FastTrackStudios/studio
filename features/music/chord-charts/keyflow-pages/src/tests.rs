@@ -558,6 +558,32 @@ mod import {
     }
 
     #[test]
+    fn a_copy_is_named_kept_beside_and_opened_and_the_first_is_as_it_was() {
+        let (mut window, keyflow) = window(None);
+        let first = window.in_runtime(|| keyflow.library.peek()[0].clone());
+        window.in_runtime(|| keyflow.open(&first));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::CopyChart));
+        window.settle(20.0);
+        assert!(drawn(&window, "[data-name-input]"), "it is asked");
+        window.in_runtime(|| keyflow.copy_chart("Steady copy")).expect("copied");
+        let (open, library) = window.in_runtime(|| (keyflow.chart.peek().clone(), keyflow.library.peek().clone()));
+        assert_eq!((open.title.as_str(), library.len()), ("Steady copy", 2));
+        assert!(open.from.ends_with("/steady-copy.kf"), "{}", open.from);
+        assert!(open.text.starts_with("Steady copy"), "its own title is the new one: {}", open.text);
+        assert_eq!(open.text.lines().skip(1).collect::<Vec<_>>(), first.text.lines().skip(1).collect::<Vec<_>>(), "and the chart is the same");
+        assert_eq!(library[0], first);
+    }
+
+    #[test]
+    fn a_copy_signed_out_is_refused_before_a_name_is_asked() {
+        let (mut window, keyflow) = window(Some("Sign in to import"));
+        window.in_runtime(|| keyflow.run(crate::actions::Action::CopyChart));
+        window.settle(20.0);
+        assert!(!drawn(&window, "[data-name-input]"));
+        assert!(window.in_runtime(|| keyflow.said.peek().clone()).is_some_and(|why| why.contains("sign in")));
+    }
+
+    #[test]
     fn home_offers_import_beside_new_chart() {
         let (window, _) = window(None);
         assert!(drawn(&window, "[data-action=\"chart.import\"]"), "Import is on Home");
