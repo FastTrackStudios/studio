@@ -143,6 +143,8 @@ impl<'a> ChartParser<'a> {
                 // in this line (the line parser's own `carried_measure` is
                 // the bar before the line), and then the line goes on.
                 let carried = self.carried_measure.clone();
+                let bars_before = Self::last_bars(&self.carried_bars, &measures);
+                let carried_bars = std::mem::replace(&mut self.carried_bars, bars_before);
                 if let Some(previous) = measures.last() {
                     self.carried_measure = Some(previous.clone());
                 }
@@ -157,10 +159,13 @@ impl<'a> ChartParser<'a> {
                     default_melody_octave,
                 );
                 self.carried_measure = carried;
+                self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                if let Some(measure) = parsed?.into_iter().next() {
-                    measures.push(measure);
-                }
+                // One bar, or the bars of a sign that repeats several.
+                let mut read = parsed?;
+                let bars = read.iter().take_while(|bar| bar.simile_run.is_some()).count().max(1);
+                read.truncate(bars);
+                measures.append(&mut read);
             }
             // A tempo written in this bar was placed as if the line began here.
             for change in &mut self.tempo_changes[tempos_before..] {

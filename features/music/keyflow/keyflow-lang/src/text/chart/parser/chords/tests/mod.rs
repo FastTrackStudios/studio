@@ -13,6 +13,7 @@ use chord_chart::chart::{DynamicLevel, HairpinKind, Placement, RepeatMark};
 
 mod bare;
 mod bars;
+mod bars_repeat;
 mod degrees;
 mod directives;
 mod figures;

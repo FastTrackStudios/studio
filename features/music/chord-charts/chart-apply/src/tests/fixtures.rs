@@ -150,6 +150,9 @@ const fn row(feature: &'static str, counted: Option<Feature>, parsed: Can, engra
 
 use Can::{No, Partly, Yes};
 
+/// The engraver sees to it, wherever the chart was made.
+const SELF: Can = Partly("by itself");
+
 /// Every feature a master rhythm chart, a lead sheet and a full score
 /// need (#942's list), as of `rw/keyflow-editor`.
 const MATRIX: &[Row] = &[
@@ -181,7 +184,7 @@ const MATRIX: &[Row] = &[
     row("tuplets", None, Yes, Yes, Yes, No, Yes),
     row("rests", Some(Feature::Rest), Yes, Yes, Yes, No, Yes),
     row("spaces", Some(Feature::Space), Yes, Yes, Yes, No, Yes),
-    row("simile `%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, Yes, No, Yes),
+    row("simile `%`, `%%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, Yes, No, Yes),
     row("pushes and pulls", Some(Feature::Push), Yes, Yes, Yes, No, Yes),
     row(
         "accent, staccato, marcato, fermata, stop",
@@ -255,6 +258,7 @@ const MATRIX: &[Row] = &[
         Yes,
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
+    row("courtesy key and meter signs", None, SELF, Yes, SELF, SELF, SELF),
     row("double, final and dashed barlines", Some(Feature::Barline), Yes, Yes, Yes, Yes, Yes),
 ];
 

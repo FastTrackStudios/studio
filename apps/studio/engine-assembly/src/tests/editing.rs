@@ -180,6 +180,7 @@ fn song(engine: &Engine) -> Song {
                 project::lanes::Owner::Item(_) => None,
             })
             .collect(),
+        takes: std::collections::BTreeMap::new(),
         editing: state.editing,
         tracks: state.tracks,
         items: state.items,
@@ -301,6 +302,51 @@ fn every_editing_name_is_served_or_waits_with_its_reason() {
         (served, waiting),
         (names.len() - editing_engine::WAITING.len(), editing_engine::WAITING.len())
     );
+}
+
+/// A volume ride belongs to the item it was drawn on: every slice cut from
+/// it plays its own stretch of the ride, from the set-up and from later cuts.
+#[test]
+fn slices_keep_the_volume_ride_of_the_item_they_are_cut_from() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = kit(dir.path());
+    let ride = |at: f64| 1.0 - at / 18.0;
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, ride(0.0)), curve::Point::new(9.0, ride(9.0))],
+        ..Envelope::new(EnvelopeId(1), Target::ItemVolume(item::ItemId(1)))
+    };
+    engine
+        .execute(EngineAction::Project(ProjectAction::Automation(AutomationAction::AddEnvelope {
+            envelope,
+        })))
+        .expect("the ride");
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
+    run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}),
+    )
+    .expect("quantize");
+    let edited = song(&engine);
+    let group = edited.editing.group(GROUP).expect("the kit").clone();
+    let slices = edited.edit_items(&group.tracks[0]);
+    assert!(slices.len() > 5, "cut: {}", slices.len());
+    let automation = engine.project.state().automation;
+    for slice in slices {
+        let target = Target::ItemVolume(slice.id).into();
+        let own = automation.envelopes().iter().find(|envelope| envelope.target == target);
+        let own = own.unwrap_or_else(|| panic!("the slice at {} has no ride", slice.position));
+        let first = own.points.first().expect("points");
+        assert!(
+            (first.value - ride(slice.offset)).abs() < 0.01,
+            "the slice at {} starts at {}, the ride there is {}",
+            slice.position,
+            first.value,
+            ride(slice.offset)
+        );
+    }
 }
 
 #[test]

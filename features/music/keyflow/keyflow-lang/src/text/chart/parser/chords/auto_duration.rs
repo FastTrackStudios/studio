@@ -22,22 +22,6 @@ fn takes_no_beats(token: &str) -> bool {
     token == "~" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
 }
 
-/// Whether each barline of `line` is a repeat sign's, as
-/// `normalize_repeat_barlines` writes them: `| @repeat-start F`, and
-/// `C @repeat-end:4 |`.
-fn has_only_repeat_barlines(line: &str) -> bool {
-    let mut before = "";
-    let mut words = line.split_whitespace().peekable();
-    while let Some(word) = words.next() {
-        let of_repeat = word == "|" && (before.starts_with("@repeat-end") || words.peek() == Some(&"@repeat-start"));
-        if word.contains('|') && !of_repeat {
-            return false;
-        }
-        before = word;
-    }
-    true
-}
-
 /// What a chord that takes `beats` of a bar of `bar` beats (each a
 /// 1/`unit` note) is given: `_2`, `_4.`, or nothing for the whole bar where
 /// no one note fills it (a bare chord is a bar long in any meter).
@@ -106,7 +90,7 @@ impl<'a> ChartParser<'a> {
 
         // Split by | to get segments
         let segments: Vec<&str> = line.split('|').collect();
-        let only_repeats = has_only_repeat_barlines(line);
+        let only_repeats = !line.replace("|:", "").replace(":|", "").contains('|');
         let mut result = String::new();
 
         // The meter in force: one written in the line is its bar's (`!T3/4`),
@@ -240,6 +224,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                         && !t.starts_with('$')
                         && **t != "%"
+                        && !t.starts_with("%%")
                         && Command::parse_stop_token(t).is_none()
                 })
                 .count();
@@ -269,6 +254,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                             && !t.starts_with('$')
                             && **t != "%"
+                        && !t.starts_with("%%")
                             && !t.contains('_')
                             && **t != "." // Dot repeats handle their own duration
                             && Command::parse_stop_token(t).is_none()
@@ -324,7 +310,7 @@ impl<'a> ChartParser<'a> {
                 // Check if this is a chord (not a command, cue, dot repeat, stop token,
                 // or `$name` melody-variable recall — those must round-trip unchanged).
                 let is_dot_repeat = *token == ".";
-                let is_measure_repeat = *token == "%";
+                let is_measure_repeat = *token == "%" || token.starts_with("%%");
                 let is_stop_token = Command::parse_stop_token(token).is_some();
                 // `^"…"` and `_"…"` are staff text, not chords. Appending a
                 // duration to one leaves `^"Back to top"_2`, which no longer

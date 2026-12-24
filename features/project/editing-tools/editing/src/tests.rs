@@ -713,6 +713,35 @@ fn a_stroke_moved_or_taken_out_by_hand_is_not_found_again() {
 }
 
 #[test]
+fn a_stroke_placed_by_hand_is_not_replaced_by_finding_it_again() {
+    let e = with_events(vec![ev("a@1000.0", "A", 1.0), ev("a@2000.0", "A", 2.0)]);
+    let place = |at| EditingAction::SetPlaced {
+        id: G,
+        placed: BTreeMap::from([(id("a@1000.0"), at)]),
+    };
+    let e = e.apply(&place(Some(1.25))).expect("placed");
+    let again = EditingAction::ReplaceFound {
+        id: G,
+        span: None,
+        classes: vec![],
+        events: vec![ev("a@1000.0", "A", 1.0), ev("a@2003.0", "A", 2.003)],
+    };
+    let found = e.apply(&again).expect("found again");
+    let ids: Vec<&str> = g(&found).events.iter().map(|e| e.id.0.as_str()).collect();
+    assert_eq!(ids, ["a@1000.0", "a@2003.0"], "the other is replaced");
+    assert_eq!(g(&found).events[0].placed, Some(1.25));
+    // Its place forgotten, it is any found stroke.
+    let gone = EditingAction::ReplaceFound {
+        id: G,
+        span: None,
+        classes: vec![],
+        events: vec![],
+    };
+    let forgot = found.apply(&place(None)).and_then(|e| e.apply(&gone)).expect("forgotten");
+    assert!(g(&forgot).events.is_empty());
+}
+
+#[test]
 fn a_kit_is_set_up_only_under_a_free_id() {
     let kit = |id| EditRequest::SetUpKit { group: id, folder: None };
     assert_eq!(kit(EditGroupId(99)).check(&editing()), Ok(()));

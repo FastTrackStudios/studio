@@ -89,6 +89,29 @@ pub const NUDGE: f64 = 1.0;
 pub const FAR: f64 = 10.0;
 
 impl AudioKey {
+    /// Whether it changes the song, or which side of it is heard, rather
+    /// than what's shown, picked or in hand.
+    #[must_use]
+    pub const fn edits(self) -> bool {
+        matches!(
+            self,
+            AudioKey::SwitchSides
+                | AudioKey::FindHits
+                | AudioKey::DeleteHits
+                | AudioKey::LockHits
+                | AudioKey::NudgeEarlier
+                | AudioKey::NudgeLater
+                | AudioKey::NudgeFarEarlier
+                | AudioKey::NudgeFarLater
+                | AudioKey::SliceHere
+                | AudioKey::FillShownGaps
+                | AudioKey::Quantise
+                | AudioKey::AcceptPlace
+                | AudioKey::PutBackPlace
+                | AudioKey::OtherLine
+        )
+    }
+
     /// The tool it takes in hand, if it's one of those.
     #[must_use]
     pub const fn tool(self) -> Option<EditTool> {

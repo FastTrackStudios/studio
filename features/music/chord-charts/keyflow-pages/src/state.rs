@@ -1056,6 +1056,7 @@ impl Keyflow {
                     on,
                 }),
                 BarMark::RepeatBar
+                | BarMark::RepeatBars { .. }
                 | BarMark::Dynamic { .. }
                 | BarMark::Tempo { .. }
                 | BarMark::Meter { .. }
@@ -1557,17 +1558,21 @@ impl Keyflow {
     /// A key pressed on the keyboard ([`Keyflow::press`]), unless it's
     /// the Text panel's: while it has the keyboard, Enter, a space or a
     /// letter is text, never the page's or the transport's; only Ctrl and
-    /// Alt keys are the window's.
+    /// Alt keys are the window's, and of those none that moves the caret.
     pub fn key_down(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         if *self.text_focused.peek() && !ctrl && !alt {
             return false;
         }
-        // ⌘⇧↑ selects to the top in a Mac's text, ⌘⇧V pastes plain: the text's there.
+        // What moves the caret or deletes is the text's whatever is held:
+        // Ctrl+End, Ctrl+Backspace (a word, never a bar of the page), and
+        // ⌘⇧↑, which selects to the top there and isn't a transpose. ⌘⇧V
+        // pastes plain there.
         if *self.text_focused.peek()
-            && matches!(
-                Action::for_window_key(name, ctrl, alt, shift),
-                Some(Action::Transpose(_) | Action::TransposeTo | Action::PasteAsNewBars)
-            )
+            && (is_carets(name)
+                || matches!(
+                    Action::for_window_key(name, ctrl, alt, shift),
+                    Some(Action::TransposeTo | Action::PasteAsNewBars)
+                ))
         {
             return false;
         }
@@ -2107,6 +2112,7 @@ pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
     moved && busy
 }
 
+<<<<<<< HEAD
 /// `page`'s tempo as it's printed, in the note its meter counts: what the
 /// palette's tempo change starts from.
 pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
@@ -2114,4 +2120,9 @@ pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
         let note = app_frame::song::NoteValue::counted_in(page.meter.0.into(), page.meter.1.into());
         app_frame::song::shown_bpm(bpm, note).round() as u32
     })
+=======
+/// Whether key `name` moves the caret of a text, or deletes at it.
+fn is_carets(name: &str) -> bool {
+    name.starts_with("Arrow") || matches!(name, "Home" | "End" | "PageUp" | "PageDown" | "Backspace" | "Delete" | "Enter")
+>>>>>>> origin/main
 }

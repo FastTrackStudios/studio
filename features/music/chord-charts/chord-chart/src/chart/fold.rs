@@ -200,6 +200,7 @@ pub fn unfold_similes(chart: &mut Chart) {
         for track in &mut section.tracks {
             for measure in &mut track.measures {
                 measure.simile = false;
+                measure.simile_run = None;
             }
         }
     }

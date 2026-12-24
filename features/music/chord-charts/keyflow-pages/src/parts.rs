@@ -445,6 +445,12 @@ fn TextPanel() -> Element {
     use_effect(move || {
         let selected = keyflow.page.read().selected;
         let text = keyflow.chart.read().text.clone();
+        // While someone types here the caret is theirs: the page picks
+        // another bar as the bars change under it, and selecting that here
+        // would put the next letter over it. It follows once they leave.
+        if *keyflow.text_focused.read() {
+            return;
+        }
         // The page answering the caret: the caret stays where it was put.
         if keyflow.text_picked.peek().contains(&selected) {
             return;
@@ -630,7 +636,7 @@ fn HeaderChoice(field: chart::HeaderField, label: &'static str, choices: Vec<(&'
     let set = chart_editing::setting_of(&keyflow.chart.read().text, field).to_lowercase();
     // One written another way (`\swing = 0.6`) is not the usual one: the last.
     let now = match set.as_str() {
-        "" | "straight" | "none" | "a4" => 0,
+        "" | "straight" | "none" | "a4" | "true" => 0,
         set => choices.iter().position(|(value, _)| *value == set).unwrap_or(choices.len() - 1),
     };
     rsx! {
@@ -817,6 +823,12 @@ fn Inspector() -> Element {
                 choices: vec![("", "A4"), ("letter", "Letter")],
                 hint: "The sheet it is laid out and printed on",
             }
+            HeaderChoice {
+                field: chart::HeaderField::CourtesySigns,
+                label: "Courtesy",
+                choices: vec![("", "On"), ("false", "Off")],
+                hint: "A key or meter that changes on the next line, also printed at the end of this one",
+            }
             SettingInput { field: chart::HeaderField::StaffSize, label: "Staff size", hint: "100 (percent)" }
             SettingInput { field: chart::HeaderField::BarsPerLine, label: "Bars a line", hint: "4 at the most" }
             SettingInput { field: chart::HeaderField::Footer, label: "Footer", hint: "at the foot of each page (-: none)" }
@@ -865,7 +877,7 @@ fn Status() -> Element {
     } else {
         format!("{errors} errors")
     };
-    let error_ink = if errors.starts_with('0') { "" } else { "color:#FD7273;" };
+    let error_ink = if errors.starts_with('0') { "inherit" } else { "#FD7273" };
     rsx! {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT_TEXT}; font-weight:700;", "{mode}" }
@@ -874,7 +886,8 @@ fn Status() -> Element {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
             crate::notes::SaveMark {}
-            span { style: "{error_ink}", "{errors}" }
+            // Always written: a colour left out would stay as it was.
+            span { style: "color:{error_ink};", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }
     }

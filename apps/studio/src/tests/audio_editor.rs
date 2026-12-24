@@ -53,6 +53,25 @@ fn sized(window: &mut Window) {
     window.settle();
 }
 
+/// The right button pressed and let go at `at`: its menu.
+fn right_press(window: &mut Window, at: tool::Point) {
+    use tool_host::host::Raw;
+    let held = tool::Held::default();
+    let button = tool::Button::Right;
+    for raw in [
+        Raw::Down {
+            at,
+            button,
+            clicks: 1,
+            held,
+        },
+        Raw::Up { at, held },
+    ] {
+        assert!(window.does(|screen| screen.audio_remote.feed(&raw)), "the editor's shown");
+        window.settle();
+    }
+}
+
 /// The left button pressed at `from` and let go at `to`.
 fn drag(window: &mut Window, from: tool::Point, to: tool::Point) {
     use tool_host::host::Raw;
@@ -160,6 +179,8 @@ fn what_it_shows_is_the_windows_own() {
     let cody = room.join(1, "Cody");
     room.pump();
     let mut window = Window::open_on(cody, None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Item(ItemId(20))));
+    sized(&mut window);
     window.does(|screen| {
         screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetEditTool {
             tool: EditTool::Slip,
@@ -295,9 +316,78 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
     window.settle();
     let here = at(&mut window, 1.0);
     drag(&mut window, here, here);
-    assert!(key(&mut window, "<delete>"));
+    key(&mut window, "<delete>");
     window.settle();
-    assert_eq!((slices(2).len(), slices(3).len()), (1, 1), "every mic's");
+    assert_eq!((slices(2).len(), slices(3).len()), (2, 2), "Delete takes hits, and none is picked");
+    right_press(&mut window, here);
+    // What the row does is the model's test (`Offer::TakeOut`).
+    assert!(window.html().contains("Delete slice"), "its menu takes it out");
+}
+
+/// An agent's undo straight after its edit would take back the step before
+/// it, maybe someone else's, and its save leave the edit out.
+#[test]
+fn an_undo_or_a_save_waits_for_an_edit_being_worked_out() {
+    use editing::{EditGroupId, EditRequest};
+    use project::HistoryAction;
+    use project_file::ProjectFileAction;
+    let mut room = room();
+    let (cody, mut window) = with_hits(&mut room, &[1.0, 3.0]);
+    let before = cody.borrow().project();
+    let again = EditRequest::SetUpLanes {
+        group: EditGroupId(1),
+        reset: true,
+    };
+    let (undone, saved) = window.does(|screen| {
+        screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(again)]));
+        (
+            screen.run_request(HistoryAction::Undo.into()),
+            screen.run_request(ProjectFileAction::SaveSession { to: None }.into()),
+        )
+    });
+    for refused in [undone.map(drop), saved.map(drop)] {
+        let why = refused.expect_err("not while it's worked out").to_string();
+        assert!(why.contains("still being worked out"), "{why}");
+    }
+    assert_eq!(before.editing, cody.borrow().project().editing, "nothing undone");
+    let mut left = 20_000;
+    while window.does(|screen| screen.still_working().0) > 0 {
+        left -= 1;
+        assert!(left > 0, "never worked out");
+        window.tick();
+        window.settle();
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    window
+        .does(|screen| screen.run_request(HistoryAction::Undo.into()))
+        .expect("undone now");
+}
+
+#[test]
+fn an_agent_is_told_when_nothing_was_done_and_no_item_goes_with_the_hits() {
+    use audio_editor::AudioKey;
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Item(ItemId(20))));
+    sized(&mut window);
+    common::run(
+        &cody,
+        timeline::TimelineAction::SelectItems {
+            items: vec![ItemId(20), ItemId(40)],
+            how: timeline::Pick::Only,
+        },
+    )
+    .expect("selected");
+    window.settle();
+    let before = cody.borrow().project().items.all().len();
+    let said = window
+        .does(|screen| screen.run_request(AudioKey::DeleteHits.into()))
+        .expect("nothing to refuse");
+    window.settle();
+    assert_eq!(said, Some(serde_json::json!({ "did": false })));
+    assert_eq!(cody.borrow().project().items.all().len(), before, "no hit picked: nothing goes");
 }
 
 /// The room's kit with a kick at each of `at`, its lanes set up as finding

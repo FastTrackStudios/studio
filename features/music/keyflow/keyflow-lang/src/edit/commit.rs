@@ -617,18 +617,19 @@ fn placed(
         .map(|c| c.0)
         .collect();
     let all: Vec<usize> = cells.iter().map(|c| c.0).collect();
-    for &i in &edited {
-        let mut j = i + 1;
-        while j < measures.len() && !all.contains(&j) && is_simile(source, measures, j) {
+    let mut changed = edited;
+    for j in 0..measures.len() {
+        let repeats_changed = j.checked_sub(plays(measures[j])).is_some_and(|played| changed.contains(&played));
+        if repeats_changed && !all.contains(&j) && is_simile(source, measures, j) {
             let was = written_out(source, measures, j).ok_or_else(|| format!("Bar {} repeats a bar with no text of its own", j + 1))?;
             cells.push((j, was));
-            j += 1;
+            changed.push(j);
         }
     }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut done: Vec<usize> = Vec::new();
     let all: Vec<usize> = cells.iter().map(|c| c.0).collect();
-    for index in all {
+    for &index in &all {
         if done.contains(&index) {
             continue;
         }
@@ -647,7 +648,10 @@ fn placed(
                         .iter()
                         .find(|(j, _)| *j == i)
                         .map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
-                    (i, s, e, text, own)
+                    // A bar under a sign for several has no text of its own:
+                    // written, even as what it played, the sign goes.
+                    let written = m.simile_run.is_some() && all.contains(&i);
+                    (i, s, e, text, if written { String::new() } else { own })
                 })
             })
             .collect();
@@ -781,7 +785,13 @@ fn is_simile(source: &str, measures: &[&Measure], i: usize) -> bool {
 
 fn is_repeat_text(text: &str) -> bool {
     let t = text.trim();
-    t == "." || t.strip_prefix('%').is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+    t == "." || t.starts_with('%') && t.trim_start_matches('%').chars().all(|c| c.is_ascii_digit())
+}
+
+/// How many bars back the bar a sign's bar `m` plays is: one, or as many
+/// as its sign stands for.
+fn plays(m: &Measure) -> usize {
+    m.simile_run.map_or(1, |run| run.bars)
 }
 
 /// A bar's text as written alone: a `%3`'s bars are each `%`; a bar a
@@ -796,6 +806,9 @@ fn own_text(source: &str, measures: &[&Measure], prefixes: &[String], i: usize) 
         .any(|(j, m)| j != i && m.source_span.is_some_and(|s| s.start == a && s.start + s.len == b));
     if !shared {
         return Some(text.to_owned());
+    }
+    if measures[i].simile_run.is_some() {
+        return written_out(source, measures, i);
     }
     if is_repeat_text(text) {
         return Some("%".to_owned());
@@ -1047,12 +1060,16 @@ fn written_out(source: &str, measures: &[&Measure], i: usize) -> Option<String> 
     if !is_simile(source, measures, i) {
         return None;
     }
-    (0..i).rev().find_map(|k| {
+    let mut k = i;
+    loop {
+        k = k.checked_sub(plays(measures[k]))?;
         let (a, b) = span(measures, k).ok()?;
         let text = source[a..b].trim();
         // Its music: a cue written before the bar it repeats is that bar's.
-        (!is_repeat_text(text)).then(|| without_cues(text).to_owned())
-    })
+        if !is_repeat_text(text) {
+            return Some(without_cues(text).to_owned());
+        }
+    }
 }
 
 /// `text` without the cues written before its music (`"…"`, `^"…"`,
@@ -1134,6 +1151,7 @@ fn check(
         let written_out = a.simile && !b.simile && {
             let mut x = (*a).clone();
             x.simile = false;
+            x.simile_run = None;
             music_of(&x, false) == music_of(b, false)
         };
         // A bar that plays a written bar again follows it.
@@ -1236,8 +1254,8 @@ fn music_of(m: &Measure, places: bool) -> String {
     };
     use std::fmt::Write as _;
     let mut out = format!(
-        "{:?} simile={} repeat={} {:?} {:?} {:?} {:?} {:?}\n",
-        m.time_signature, m.simile, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start, m.starts
+        "{:?} simile={}{:?} repeat={} {:?} {:?} {:?} {:?} {:?}\n",
+        m.time_signature, m.simile, m.simile_run, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start, m.starts
     );
     for c in &m.chords {
         let _ = writeln!(
@@ -1685,6 +1703,7 @@ mod tests {
                 let mut score = Score::from_text(&text, &chart);
                 let mut input = InputState {
                     mode: Mode::NoteName,
+                    target: Target::Notes,
                     ..InputState::default()
                 };
                 let tick = tick * crate::edit::TICKS_PER_WHOLE / 4;

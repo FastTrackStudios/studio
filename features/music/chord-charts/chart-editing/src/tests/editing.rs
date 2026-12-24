@@ -807,6 +807,31 @@ fn a_repeat_is_its_signs_around_the_bars_and_an_ending_is_in_its_bar() {
 }
 
 #[test]
+fn a_repeat_round_bars_written_without_barlines_keeps_them_bars() {
+    use chart::BarMark;
+    let song = "Lantern Marks - Studio\n#F 92bpm 4/4\n\nVS 4\nF Dm Gm C7\n\nCH 4\nBb C F F\n";
+    let chords = |text: &str| {
+        let page = page_of(text, &tempo(), "Lantern Marks").expect("it reads");
+        page.bars().map(|bar| format!("{:?}", bar.slots)).collect::<Vec<_>>()
+    };
+    let open = marked(song, 5, BarMark::RepeatStart, true);
+    assert!(open.contains("\n|: Bb //// | C //// | F //// | F ////\n"), "{open}");
+    let closed = marked(&open, 8, BarMark::RepeatEnd { times: 2 }, true);
+    assert!(closed.contains("\n|: Bb //// | C //// | F //// | F //// :|\n"), "{closed}");
+    assert_eq!(chords(&closed), chords(song), "each bar has the chords it had");
+    let end = marked(song, 4, BarMark::RepeatEnd { times: 2 }, true);
+    assert!(end.contains("\nF //// | Dm //// | Gm //// | C7 //// :|\n"), "{end}");
+    let within = marked(
+        &marked(song, 6, BarMark::RepeatStart, true),
+        7,
+        BarMark::RepeatEnd { times: 2 },
+        true,
+    );
+    assert!(within.contains("\nBb //// |: C //// | F //// :| F ////\n"), "{within}");
+    assert_eq!(chords(&within), chords(song));
+}
+
+#[test]
 fn a_dynamic_is_a_line_before_its_bar_which_gets_a_line_of_its_own() {
     use chart::BarMark;
     let loud = |level: &str| BarMark::Dynamic {
