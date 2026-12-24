@@ -583,7 +583,7 @@ fn k_types_a_key_from_the_bar_on() {
             })
         }
     );
-    let typed = ["B", "b"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
+    let typed = ["b", "b"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
     assert_eq!(
         key(&page, &typed, "Enter", plain()).action,
         Some(ChartAction::SetKey { bar: 2, key: "Bb".into() })
