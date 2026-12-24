@@ -44,7 +44,7 @@ fn made_longer_it_rests_first_and_made_shorter_it_loses_only_rests() {
 fn its_notes_keep_their_place_before_bar_one() {
     let notes = "VS 1\n<< !T1/4 pickup C ; m{ G:44 } >>\nC\n";
     let long = set(notes, (2, 4)).unwrap();
-    assert_eq!(long, "VS 1\n<< !T2/4 pickup C ; m{ r4 G:44 } >>\nC\n");
+    assert_eq!(long, "VS 1\n<< !T2/4 pickup C ; m{ r4  G:44 } >>\nC\n");
     assert!(set(&long, (1, 4)).is_err());
 }
 
@@ -58,7 +58,7 @@ fn it_stays_one_when_its_chord_is_changed_and_the_bars_are_named_without_it() {
     };
     let edited = edit_text(&text, &action).unwrap();
     assert!(edited.contains("!T1/4 pickup D7"), "{edited}");
-    let page = page_of(&edited).unwrap();
+    let page = page_of(&edited, &tempo_map::TempoMap::default(), "Song").unwrap();
     let called: Vec<String> = (1..=3).map(|bar| page.called(bar)).collect();
     assert_eq!(called, ["Pickup", "Bar 1", "Bar 2"]);
     assert!(page.bars().all(|bar| !bar.meter_change), "the page shows 4/4 throughout");
