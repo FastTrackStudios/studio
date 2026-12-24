@@ -18091,6 +18091,8 @@ dependencies = [
 name = "processor-conformance"
 version = "26.12.3"
 dependencies = [
+ "audio",
+ "parameters",
  "processor",
  "time 26.12.3",
 ]
