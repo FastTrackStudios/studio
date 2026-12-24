@@ -6,6 +6,7 @@
 "ignition-pages" = "patch"
 "stage-web" = "patch"
 "studio-web" = "minor"
+"launcher-model" = "patch"
 "signal-live-view" = "patch"
 ---
 

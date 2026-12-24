@@ -8,7 +8,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
 use launcher_model::device_mode::DeviceMode;
-use launcher_model::navigation::{Tab, Where};
+use launcher_model::navigation::{More, Tab, Where};
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
 use studio_web_assembly::AnyDrive;
@@ -610,6 +610,19 @@ pub fn Studio(ready: Ready) -> Element {
                     let n = index(from).unwrap_or(then.song);
                     go(then);
                     listen.clone()(&setlist, n);
+                }
+                // A page asked for from More: shown, nothing played.
+                Does::PlaySetlist { on: Some(more), .. } => {
+                    // Read out first: `go` writes it.
+                    let here = at.peek().clone();
+                    match more {
+                        More::Session => go(here.show_tab(Tab::Session)),
+                        More::Mixer => go(here.show_tab(Tab::Mixer)),
+                        _ => {
+                            go(Where { sheet: false, ..here });
+                            said.set(Some("The lights are in Ignition".to_owned()));
+                        }
+                    }
                 }
                 Does::PlaySetlist { setlist, from, .. } => listen.clone()(&setlist, index(from).unwrap_or(0)),
                 Does::Guide => {

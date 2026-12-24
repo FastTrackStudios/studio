@@ -527,6 +527,23 @@ async function run() {
 
         await historyWalk(app, tag, (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`);
 
+        if (app.name === "session") {
+          // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
+          const more = async (entry) => {
+            await press("[data-home-press=back]");
+            await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
+            await js(`document.querySelector("[data-home-pill] [data-home-tab=More]")?.click()`);
+            const there = await until(`!!document.querySelector("[data-home-more-sheet]") && [...document.querySelectorAll("[data-home-more]")].map((b) => b.dataset.homeMore)`, 10000);
+            await wait(300);
+            await js(`document.querySelector(${JSON.stringify(`[data-home-more="${entry}"]`)})?.click()`);
+            return there;
+          };
+          const entries = await more("Mixer");
+          check(`${tag}: More has this app's pages only`, same(entries, ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
+          const mixer = await until(app.shows("Mixer"), 20000);
+          check(`${tag}: More's Mixer opens the mixer`, mixer === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
+        }
+
         await press("[data-home-press=back]");
         const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
         check(`${tag}: Back returns to the Overview`, back === true);
