@@ -182,10 +182,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
 /// named action (a REAPER id the profile still names is not served yet).
 pub fn served(binding: &key_bindings::Binding) -> bool {
     let name = &binding.run.name;
-    Command::of_call(&binding.run).is_some()
-        || actions::is_action(name)
-        || audio_editor::AudioKey::named(name).is_some()
-        || tuning_editor::TuningKey::named(name).is_some()
+    Command::of_call(&binding.run).is_some() || actions::is_action(name) || tuning_editor::TuningKey::named(name).is_some()
 }
 
 #[cfg(test)]

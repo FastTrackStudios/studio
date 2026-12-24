@@ -182,6 +182,26 @@ pub struct PhoneDesk {
     /// nothing for it ([`PhoneDesk::action_choices`]).
     #[serde(default)]
     pub user_actions: ignition_library::actions::Actions,
+    /// The position entries that aim at a point on the stage, and where.
+    #[serde(default)]
+    pub stage: Vec<StagePoint>,
+    /// Whether an edit of the looks or presets can be taken back, and the
+    /// last one taken back done again ([`crate::live_fx::LightAsk::Undo`]).
+    #[serde(default)]
+    pub can_undo: bool,
+    #[serde(default)]
+    pub can_redo: bool,
+}
+
+/// A position entry's point on the stage, metres.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct StagePoint {
+    /// The entry's name.
+    pub name: String,
+    /// From the centre line, stage right (the audience's left) negative.
+    pub across: f32,
+    /// Towards the audience.
+    pub down: f32,
 }
 
 /// What a live action plays now and where that came from.

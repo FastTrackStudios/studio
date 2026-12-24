@@ -249,6 +249,7 @@ dependencies = [
  "account",
  "action-call",
  "audio-device",
+ "audio-editor",
  "audio-item",
  "automation",
  "automation-writing",
@@ -1792,6 +1793,7 @@ version = "26.12.3"
 dependencies = [
  "schemars",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "track",
 ]
@@ -8843,7 +8845,6 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
- "audio-editor",
  "key-bindings",
  "key-profiles",
  "tuning-editor",
@@ -22648,6 +22649,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "desk-items",
  "desk-view",
  "deterministic",
  "device-link",
