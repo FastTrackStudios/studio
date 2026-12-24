@@ -10,7 +10,8 @@
 //!   [`Runner`]: the engine, or a window (which runs its own actions too);
 //! - a refusal is a [`Fault`] whose `detail` is the [`actions::Refusal`]
 //!   as the engine writes it (`{"contract": "mixer", "error": …}`), with
-//!   a class and what to read ([`fault_of`]);
+//!   a class and what to read ([`fault_of`]), the same over HTTP
+//!   ([`written`]);
 //! - a group is a history step (`project_history.begin_history_step`): one
 //!   script run or one batch is one undo step, and a group discarded is
 //!   undone whole;
@@ -24,7 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use actions::{ActionError, CATALOG, Entry, Refusal, Request};
+pub mod api;
+
+use actions::{ActionError, Alias, BatchError, CATALOG, Entry, Refusal, Request};
 use architect_surface::{Class, Effect, Fault, Next, Op, Retry, Subscription, Surface, Value};
 use serde_json::json;
 use session::Author;
@@ -38,6 +41,15 @@ pub trait Runner: Send + Sync {
     fn has_window(&self) -> bool {
         false
     }
+
+    /// Whether nobody but this caller edits the document, so a group in a
+    /// step it opened may join that step: one that's refused part way is
+    /// taken back by bringing the document to where it was, which would
+    /// take anybody else's edits with it. `false`: a group in an open step
+    /// is refused, as a conflict.
+    fn edits_alone(&self) -> bool {
+        false
+    }
 }
 
 impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
@@ -46,6 +58,9 @@ impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
     }
     fn has_window(&self) -> bool {
         (**self).has_window()
+    }
+    fn edits_alone(&self) -> bool {
+        (**self).edits_alone()
     }
 }
 
@@ -106,20 +121,55 @@ pub struct ActionSurface<R> {
     runner: std::sync::Arc<R>,
     by: Author,
     ops: Vec<Op>,
-    /// The open group: its label, and the revision the document was at.
-    group: Mutex<Option<(String, Value)>>,
+    /// The renamed actions, and each as an op under its old name: called by
+    /// it, never listed.
+    aliases: &'static [Alias],
+    renamed: Vec<Op>,
+    /// The open group.
+    group: Mutex<Option<Group>>,
+    /// The history step a caller opened itself through this surface
+    /// (`project_history.begin_history_step`), by name: a group in it joins
+    /// it.
+    step: Mutex<Option<String>>,
 }
+
+/// A group open on the document.
+struct Group {
+    label: String,
+    /// The project as it was when it opened.
+    before: Value,
+    /// In a step the caller had open: the revision it opened at, to go back
+    /// to if it is discarded. `None`: a step of its own.
+    joined: Option<Value>,
+}
+
+/// How long a group's history step stays open with nothing joining it: a
+/// script or a batch that's still going makes edits far more often.
+const GROUP_TIMEOUT_S: f64 = 300.0;
 
 impl<R: Runner + 'static> ActionSurface<R> {
     /// Every action of the table, run by `runner` as `by`.
     pub fn new(runner: R, by: Author) -> ActionSurface<R> {
+        ActionSurface::with_aliases(runner, by, actions::ALIASES)
+    }
+
+    /// [`new`](Self::new), answering to the old names in `aliases`.
+    pub fn with_aliases(runner: R, by: Author, aliases: &'static [Alias]) -> ActionSurface<R> {
         let window = runner.has_window();
         let ops = ops(window);
+        let old_name = |alias: &Alias| {
+            let now = ops.iter().find(|op| op.name == alias.new)?;
+            Some(Op { name: alias.old.to_owned(), ..now.clone() })
+        };
+        let renamed = aliases.iter().filter_map(old_name).collect();
         ActionSurface {
             runner: std::sync::Arc::new(runner),
             by,
+            aliases,
+            renamed,
             ops,
             group: Mutex::new(None),
+            step: Mutex::new(None),
         }
     }
 
@@ -260,33 +310,76 @@ fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value
     args.keys().find(|key| !known.contains_key(*key)).cloned()
 }
 
-/// A refusal as a fault: its class, what to read, whether trying again can
-/// work, and the refusal itself (`{"contract": …, "error": …}`) as detail.
-pub fn fault_of(refusal: &Refusal) -> Fault {
-    let detail = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-    let message = refusal.to_string();
-    let (class, see): (Class, &[&str]) = match refusal {
-        Refusal::Action(ActionError::UnknownAction { .. }) => (Class::NotFound, &[]),
-        Refusal::Action(ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName) => (Class::BadCall, &[]),
-        Refusal::Action(ActionError::NotServed { .. } | ActionError::NotInThisApp { .. }) => (Class::NotServed, &[]),
-        Refusal::Action(ActionError::WindowsOwn { .. }) => (Class::Unavailable, &[]),
-        Refusal::Session(_) => (Class::NotAllowed, &["read.get_session"]),
-        Refusal::Transport(_) | Refusal::TransportLink(_) => (Class::Refused, &["read.get_transport"]),
-        Refusal::ProjectHistory(_) => (Class::Conflict, &["project_history_read.list_history"]),
-        Refusal::Jobs(_) => (Class::Refused, &["jobs.list_jobs"]),
-        _ => (Class::Refused, &["read.get_project"]),
+/// An answer to a call by an old name: the action's, saying what to call it
+/// now (`{"deprecated": {"use": "mixer.set_volume", "removed_in": 2}}`
+/// beside its fields, or beside `result` when it isn't an object).
+fn noticed(answer: Value, alias: Option<&Alias>) -> Value {
+    let Some(alias) = alias else { return answer };
+    let mut noticed = match answer {
+        Value::Object(fields) => Value::Object(fields),
+        Value::Null => json!({}),
+        other => json!({ "result": other }),
     };
+    noticed["deprecated"] = json!({ "use": alias.new, "removed_in": alias.removed_in });
+    noticed
+}
+
+/// A refusal as a fault: its class, whether trying again can work and what
+/// to read from the one table of refusals ([`Refusal::reason`]), its words,
+/// and the refusal itself (`{"contract": …, "error": …}`) as detail.
+pub fn fault_of(refusal: &Refusal) -> Fault {
     let message = match refusal {
         Refusal::Action(ActionError::WindowsOwn { name }) => format!("{name} is {NO_WINDOW}"),
-        _ => message,
+        _ => refusal.to_string(),
     };
-    let retry = match class {
-        Class::NotServed | Class::Unavailable => Retry::Never,
-        _ => Retry::AfterReading,
-    };
-    let mut fault = Fault::new(class, message).with_detail(detail).with_retry(retry);
-    fault.see = see.iter().map(|name| (*name).to_owned()).filter(|name| actions::is_action(name)).collect();
+    let mut fault = fault(refusal.reason(), message, serde_json::to_value(refusal));
+    // Arguments an action won't take: what it does take.
+    if let Refusal::Action(ActionError::BadArguments { name, .. }) = refusal
+        && actions::is_action(name)
+    {
+        fault.see = vec![name.clone()];
+    }
     fault
+}
+
+/// A refused batch as a fault: a refused step's is the step's own, which
+/// step it was in its words and in the detail (`{"error": "refused",
+/// "step": 2, "why": {…}}`).
+pub fn fault_of_batch(refusal: &BatchError) -> Fault {
+    fault(refusal.reason(), refusal.to_string(), serde_json::to_value(refusal))
+}
+
+/// A fault as HTTP answers it: what MCP answers as its structured content,
+/// and beside it the refusal's own fields (`contract`, `error`, …), as
+/// `/action` and `/batch` answered alone before.
+pub fn written(fault: &Fault) -> serde_json::Value {
+    let mut written = fault.detail.as_object().cloned().unwrap_or_default();
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(fault) {
+        written.extend(fields);
+    }
+    serde_json::Value::Object(written)
+}
+
+fn fault(reason: actions::Reason, message: String, detail: Result<serde_json::Value, serde_json::Error>) -> Fault {
+    use actions::{Class as C, Retry as R};
+    let class = match reason.class {
+        C::BadCall => Class::BadCall,
+        C::NotFound => Class::NotFound,
+        C::Refused => Class::Refused,
+        C::Conflict => Class::Conflict,
+        C::NotAllowed => Class::NotAllowed,
+        C::Busy => Class::Busy,
+        C::NotServed => Class::NotServed,
+        C::Unavailable => Class::Unavailable,
+        C::Limit => Class::Limit,
+        C::Failed => Class::Failed,
+    };
+    let retry = match reason.retry {
+        R::Never => Retry::Never,
+        R::AfterReading => Retry::AfterReading,
+        R::Later { after_ms } => Retry::Later { after_ms },
+    };
+    Fault::new(class, message).with_detail(detail.unwrap_or_default()).with_retry(retry).with_see(reason.see.iter().copied())
 }
 
 impl<R: Runner + 'static> Surface for ActionSurface<R> {
@@ -300,7 +393,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let actions_only: Vec<&Op> = self.ops.iter().filter(|op| op.short() == name && !op.name.starts_with("command.")).collect();
         match actions_only.as_slice() {
             [op] if !name.contains('.') => Ok(op),
-            _ => architect_surface::resolve(&self.ops, name),
+            _ => architect_surface::resolve(&self.ops, name).or_else(|unknown| self.renamed.iter().find(|op| op.name == name).ok_or(unknown)),
         }
     }
 
@@ -315,44 +408,79 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         if let Some(unknown) = unknown_field(&found.input, &call) {
             return Err(Fault::bad_arguments(&name, format!("there's no argument `{unknown}`")));
         }
-        call.insert("action".into(), json!(name));
+        let alias = actions::alias_in(self.aliases, &name);
+        call.insert("action".into(), json!(alias.map_or(name.as_str(), |alias| alias.new)));
         let value: action_call::Value = serde_json::from_value(Value::Object(call)).map_err(|why| Fault::bad_arguments(&name, why))?;
         // The action alone, its author beside it: an action may have a field
         // called `by` of its own (`item.slip_item`), which a request read
         // whole would take for its author.
         let action = actions::Action::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
+        let step = match &action {
+            actions::Action::ProjectHistory(step) => Some(step.clone()),
+            _ => None,
+        };
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
-            Ok(answer) => Ok(answer.unwrap_or(Value::Null)),
+            Ok(answer) => {
+                let mut open = self.step.lock().unwrap_or_else(PoisonError::into_inner);
+                match step {
+                    Some(history::HistoryAction::BeginHistoryStep { name, .. }) => *open = Some(name),
+                    Some(history::HistoryAction::EndHistoryStep { .. }) => *open = None,
+                    _ => {}
+                }
+                Ok(noticed(answer.unwrap_or(Value::Null), alias))
+            }
             Err(refusal) => Err(fault_of(&refusal)),
         }
     }
 
+    /// A step of its own, or, in one the caller has open
+    /// (`project_history.begin_history_step`), part of that one: many
+    /// batches, with reads and listening between, are one undo.
     fn begin_group(&self, label: &str) -> Result<(), Fault> {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((open, _)) = &*group {
+        if let Some(Group { label: open, .. }) = &*group {
             return Err(Fault::new(Class::Conflict, format!("the step {open} is open: end it first")));
         }
         // The project as the runner holds it (a window's own copy, or the
         // engine's): what a discarded group is compared with.
         let before = self.call("read.get_project", json!({}))?;
-        self.call("project_history.begin_history_step", json!({ "name": label }))?;
-        *group = Some((label.to_owned(), before));
+        let step = self.step.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let joined = if let Some(name) = step.filter(|_| self.runner.edits_alone()) {
+            // Beginning the one open again changes nothing; one closed since
+            // (left too long, another song) is begun anew.
+            self.call("project_history.begin_history_step", json!({ "name": name }))?;
+            Some(self.call("project_history_read.list_changes", json!({ "limit": 1 }))?["changes"]["revision"].clone())
+        } else {
+            self.call("project_history.begin_history_step", json!({ "name": label, "timeout_s": GROUP_TIMEOUT_S }))?;
+            // The group's, not one the caller opened.
+            *self.step.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            None
+        };
+        *group = Some(Group { label: label.to_owned(), before, joined });
         Ok(())
     }
 
     fn end_group(&self, label: &str, keep: bool) -> Result<(), Fault> {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((open, before)) = group.take() else {
+        let Some(Group { label: open, before, joined }) = group.take() else {
             return Err(Fault::new(Class::Conflict, format!("no step {label} is open")));
         };
-        self.call("project_history.end_history_step", json!({ "name": open }))?;
-        if !keep {
-            // Taken back only if the group changed the project: undoing a
-            // group that did nothing would undo the step before it.
-            if self.call("read.get_project", json!({}))? != before {
-                self.call("history.undo", json!({}))?;
-            }
+        if joined.is_none()
+            && let Err(fault) = self.call("project_history.end_history_step", json!({ "name": open }))
+            // Closed for having been left too long: it is still the one step.
+            && fault.detail["error"] != "no_open_step"
+        {
+            return Err(fault);
+        }
+        // Taken back only if the group changed the project: undoing a
+        // group that did nothing would undo the step before it.
+        if !keep && self.call("read.get_project", json!({}))? != before {
+            match joined {
+                None => self.call("history.undo", json!({}))?,
+                // The caller's step stays open, as it was before this group.
+                Some(revision) => self.call("project_history.restore_history", json!({ "to": { "step": { "revision": revision } } }))?,
+            };
         }
         Ok(())
     }

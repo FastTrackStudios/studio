@@ -471,7 +471,7 @@
    0 signal-web
   10 signal-widgets
    7 silence-watch
-   8 slicing-dsp
+   9 slicing-dsp
    8 slip-dsp
    9 socket-carrier
   52 song

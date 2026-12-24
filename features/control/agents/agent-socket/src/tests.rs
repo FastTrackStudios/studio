@@ -22,6 +22,8 @@ impl Host for Fake {
         self.asked.lock().unwrap().push((window, name.clone(), request.by));
         match &request.action {
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
+            // A chain's own refusal, inside the effects'.
+            Action::Effects(_) => Err(serde_json::from_value(json!({ "contract": "effects", "error": "no_such_layer", "layer": "Nope" })).unwrap()),
             Action::Item(item) => Ok(Some(serde_json::to_value(item).unwrap())),
             _ => Ok(Some(json!({ "ran": name }))),
         }
@@ -86,6 +88,11 @@ fn a_client_found_by_its_session_runs_actions_and_gets_answers_and_refusals_back
     assert_eq!(played.unwrap(), Some(json!({ "ran": "transport.play" })));
     let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "mixer.set_mute", "id": 4, "muted": true })).unwrap()).unwrap() });
     assert!(matches!(refused, Err(Refusal::Mixer(_))), "{refused:?}");
+    // One contract's refusal inside another's crosses as its words, not as one that doesn't read.
+    let effects = json!({ "action": "effects.bypass_chain", "owner": "master", "bypass": true });
+    let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(effects).unwrap()).unwrap() }).unwrap_err();
+    assert!(matches!(refused, Refusal::Effects(_)), "{refused:?}");
+    assert_eq!(refused.to_string(), "there's no layer Nope");
     client.use_window(Some(0));
     // An action with a field called `by` of its own crosses whole.
     let slip = Action::from_value(serde_json::from_value(json!({ "action": "item.slip_item", "id": 1, "by": 0.5 })).unwrap()).unwrap();
@@ -215,4 +222,29 @@ fn a_pointer_command_line_that_doesnt_read_is_refused_with_the_usage() {
     assert!(Pointing::from_args(&args("--press 1,1 --steps 4")).unwrap_err().contains("follows the step it changes"));
     assert!(Pointing::from_args(&args("--fly 1,1")).unwrap_err().contains("--fly?"));
     assert!(Pointing::from_args(&[]).unwrap_err().contains("nothing to do"));
+}
+
+/// A client that goes with a history step open has it ended for it, where
+/// it was opened; one that ended its own has nothing left to end.
+#[test]
+fn a_step_left_open_is_closed_when_its_client_leaves() {
+    let (dir, host, _serving) = serving();
+    let step = |name: &str, fields: Value| {
+        let mut value = fields;
+        value["action"] = json!(name);
+        Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(value).unwrap()).unwrap() }
+    };
+    let asked = || host.asked.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: a" }))).unwrap();
+    client.run(step("project_history.end_history_step", json!({ "name": "Agent: a" }))).unwrap();
+    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: b" }))).unwrap();
+    drop(client);
+    // The server hears of it on its own thread: asked until it has.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while asked().len() < 4 && std::time::Instant::now() < until {
+        std::thread::yield_now();
+    }
+    let (begin, end) = ("project_history.begin_history_step".to_owned(), "project_history.end_history_step".to_owned());
+    assert_eq!(asked(), [begin.clone(), end.clone(), begin, end]);
 }

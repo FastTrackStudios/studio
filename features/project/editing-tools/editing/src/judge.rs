@@ -79,6 +79,33 @@ pub enum SpotKind {
     Unsure,
 }
 
+/// A place with no hit of its own (a gap, a slice drawn out) heard and kept
+/// as it is: not listed again while it stays where it was. A hit's place is
+/// accepted by approving the hit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Accepted {
+    pub kind: SpotKind,
+    /// Where it was heard, project seconds.
+    pub at: f64,
+}
+
+impl Accepted {
+    /// How far a place may have moved and still be the one heard, s.
+    const NEAR: f64 = 0.005;
+
+    /// Whether `spot` is the place accepted.
+    #[must_use]
+    pub fn is(&self, spot: &Spot) -> bool {
+        spot.event.is_none() && self.same(&Accepted { kind: spot.kind, at: spot.at })
+    }
+
+    /// Whether they are one place.
+    #[must_use]
+    pub fn same(&self, other: &Accepted) -> bool {
+        self.kind == other.kind && (self.at - other.at).abs() < Accepted::NEAR
+    }
+}
+
 /// One place worth a listen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Spot {

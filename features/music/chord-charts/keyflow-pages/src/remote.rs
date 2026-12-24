@@ -137,13 +137,16 @@ impl Keyflow {
                     .map(|other| format!("\nsomeone {}: {:?}, caret {:?}", other.name, other.chart.selected, other.chart.caret))
                     .collect();
                 Ok(format!(
-                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}{others}",
+                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}\nplayhead {:.2} {:?}{others}",
                     self.space().id(),
                     page.input.mode,
                     page.selected,
                     page.hovered,
                     page.status,
-                    self.chart.peek().revision
+                    self.chart.peek().revision,
+                    // Seconds, -1 stopped; whose it is.
+                    *self.playhead.peek(),
+                    *self.follows.peek(),
                 ))
             }
             Command::Text => Ok(self.chart.peek().text.clone()),

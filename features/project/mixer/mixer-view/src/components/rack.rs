@@ -153,7 +153,7 @@ pub(super) fn InsertRack(
                                                 div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }
                                             }
                                             div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{row.name}" }
-                                            div { style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
+                                            div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
                                         }
                                     }
                                     div { "data-fx-add": "{column.owner:?}", style: "position:absolute; left:0; right:0; top:{add}px; height:{ROW}px; display:flex; align-items:center; justify-content:center; font-size:13px; color:{faint};", "+" }
