@@ -1,20 +1,27 @@
-//! A MusicXML score (`.musicxml`, `.xml`, `.mxl`), read by `keyflow_lang::musicxml`
-//! and written as `.kf` text by the same crate's writer (`kf musicxml-kf`).
+//! A MusicXML score (`.musicxml`, `.xml`, `.mxl`) as Keyflow text.
 //!
-//! What the reader has no place for is found by looking at the score's own
-//! elements, so each loss is said once with its count. The reader lays a
-//! score's parts one after another, which would double its bars: the chart is
-//! made from the first part, and the others are said to be left out.
+//! One part makes the chart: the one with the chord symbols, or the first.
+//! It is read as bars ([`read`]), each mark at its place, and written out as
+//! `.kf` ([`write`]). What a chart has no place for is counted as it is met,
+//! so each loss is said once with its number. The text is read back before
+//! it's handed over: a name or title that reads as something else is written
+//! the plainer way, and a bar count that isn't the score's is said.
+
+mod read;
+mod symbol;
+mod write;
 
 use std::collections::BTreeMap;
 
-use keyflow_lang::text::chart::exporter::chart_to_keyflow;
+use chord_chart::Chart;
 use keyflow_lang::text::chart::parse_chart;
 use roxmltree::{Document, Node};
 
 use crate::chordpro::first_words;
 use crate::title::song_name;
 use crate::{Format, Imported, Refused};
+use read::{child, text_in};
+use write::{Care, Heading, Section};
 
 pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
     let unreadable = |why: String| Refused::DoesNotRead {
@@ -22,68 +29,151 @@ pub(crate) fn import(stem: &str, bytes: &[u8]) -> Result<Imported, Refused> {
         why: first_words(&why),
     };
     let xml = keyflow_lang::musicxml::xml_of(bytes).map_err(|why| unreadable(why.to_string()))?;
-    let (xml, other_parts) = first_part_only(&xml);
-    let mut chart = keyflow_lang::musicxml::import_xml(&xml).map_err(|why| unreadable(why.to_string()))?;
-    let mut losses = Vec::new();
-    if !other_parts.is_empty() {
-        losses.push(format!(
-            "{} not read: the chart is made from the first part, as the reader lays parts one after another",
-            if other_parts.len() == 1 {
-                format!("The part “{}”", other_parts[0])
-            } else {
-                format!("The {} other parts ({})", other_parts.len(), other_parts.join(", "))
-            }
-        ));
-    }
-    let titles = Titles::of(&xml);
-    match (&chart.metadata.title, titles.work) {
-        (None, Some(work)) => chart.metadata.title = Some(work),
-        (Some(chosen), Some(work)) if *chosen != work => losses.push(format!("The title “{work}” (the chart is titled “{chosen}”)")),
-        _ => {}
-    }
-    let bars = chart.sections.iter().map(|section| section.measures().len()).sum::<usize>();
+    let document = parse(&xml).map_err(|why| unreadable(why.to_string()))?;
+    let root = document.root_element();
+    let Some((chosen, others)) = one_part(root) else {
+        return Err(unreadable("it has no parts to bring over".to_owned()));
+    };
+    let bars = chosen.children().filter(|node| node.has_tag_name("measure")).count();
     if bars > crate::keyflow::MOST_BARS {
         return Err(unreadable(format!(
             "it has {bars} bars, over the {} a chart may have here",
             crate::keyflow::MOST_BARS
         )));
     }
-    let text = chart_to_keyflow(&chart);
-    if text.trim().is_empty() || chart.sections.iter().all(|section| section.measures().is_empty()) {
-        return Err(unreadable("it has no chords or bars to bring over".to_owned()));
+    let mut part = read::part(chosen);
+    let silent = |bar: &read::Bar| bar.harmonies.is_empty() && bar.voices.is_empty() && bar.sung.is_empty();
+    if part.bars.iter().all(silent) {
+        return Err(unreadable("it has no chords or notes to bring over".to_owned()));
     }
-    // What was written must read back, or the song would open empty.
-    let again = parse_chart(&text).map_err(|why| unreadable(format!("its chart doesn't read back as Keyflow: {why}")))?;
-    let count = |chart: &chord_chart::Chart| chart.sections.iter().map(|section| section.measures().len()).sum::<usize>();
-    if count(&again) != count(&chart) {
-        losses.push(format!("{} bars of the score became {} in the chart", count(&chart), count(&again)));
+    let mut losses = Vec::new();
+    match others.as_slice() {
+        [] => {}
+        [one] => losses.push(format!("The part “{one}” not read: a chart is made from one part")),
+        more => losses.push(format!(
+            "The {} other parts ({}) not read: a chart is made from one part",
+            more.len(),
+            more.join(", ")
+        )),
     }
-    losses.extend(lost_from(&xml));
+    let heading = heading(root, &mut part.lost, &mut losses);
+    let sections = write::sections(&mut part);
+    let (text, again) = written(&part, &sections, &heading).map_err(unreadable)?;
+    let count = again.sections.iter().map(|section| section.measures().len()).sum::<usize>();
+    if count != bars {
+        losses.push(format!("{bars} bars of the score became {count} in the chart"));
+    }
+    losses.extend(written_losses(&part, &sections, &heading));
     Ok(Imported {
         format: Format::MusicXml,
-        title: song_name(chart.metadata.title.as_deref(), stem),
+        title: song_name(heading.title.as_deref(), stem),
         text,
         losses,
         notes: Vec::new(),
     })
 }
 
-/// A score's own names for itself.
-struct Titles {
-    work: Option<String>,
+/// The chart's text and the chart it reads as: what reads back as something
+/// else the first time is written with more care the second.
+fn written(part: &read::Part, sections: &[Section], heading: &Heading) -> Result<(String, Chart), String> {
+    let mut care = Care::default();
+    for _ in 0..3 {
+        let text = write::chart(part, sections, heading, &care, &mut BTreeMap::new());
+        let again = parse_chart(&text);
+        let mut more = care.clone();
+        match &again {
+            Ok(again) => {
+                more.title_apart |=
+                    heading.title.is_some() && (&again.metadata.title, &again.metadata.subtitle) != (&heading.title, &heading.subtitle);
+                let read_back: Vec<String> = again.sections.iter().map(|section| section.section.display_name()).collect();
+                if read_back.len() == sections.len() {
+                    let differs = |(at, section): (usize, &Section)| {
+                        let wanted = section.name.as_ref()?;
+                        (!wanted.eq_ignore_ascii_case(&read_back[at]) && !section.counts_in()).then_some(at)
+                    };
+                    more.bracketed.extend(sections.iter().enumerate().filter_map(differs));
+                } else {
+                    more.bracketed.extend(0..sections.len());
+                }
+            }
+            // A name may be what doesn't read.
+            Err(_) => {
+                more = Care {
+                    title_apart: true,
+                    bracketed: (0..sections.len()).collect(),
+                }
+            }
+        }
+        more.bracketed.sort_unstable();
+        more.bracketed.dedup();
+        if (more.title_apart, &more.bracketed) == (care.title_apart, &care.bracketed) {
+            return again
+                .map(|again| (text, again))
+                .map_err(|why| format!("its chart doesn't read back as Keyflow: {why}"));
+        }
+        care = more;
+    }
+    let text = write::chart(part, sections, heading, &care, &mut BTreeMap::new());
+    parse_chart(&text)
+        .map(|again| (text, again))
+        .map_err(|why| format!("its chart doesn't read back as Keyflow: {why}"))
 }
 
-impl Titles {
-    fn of(xml: &str) -> Titles {
-        let Ok(document) = parse(xml) else { return Titles { work: None } };
-        let work = document
-            .descendants()
-            .find(|node| node.has_tag_name("work-title"))
-            .and_then(|node| node.text())
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        Titles { work }
+/// What the score has that the chart doesn't, each kind once.
+fn written_losses(part: &read::Part, sections: &[Section], heading: &Heading) -> Vec<String> {
+    let mut lost = part.lost.clone();
+    write::chart(part, sections, heading, &Care::default(), &mut lost);
+    lost.into_iter()
+        .map(|(what, count)| format!("{what} ({count} in the score): not brought over"))
+        .collect()
+}
+
+/// The score's names for itself and the people it credits.
+fn heading(root: Node, lost: &mut read::Lost, losses: &mut Vec<String>) -> Heading {
+    let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let credit = |kind: &str| {
+        root.children()
+            .filter(|node| node.has_tag_name("credit"))
+            .find(|node| text_in(*node, "credit-type") == Some(kind))
+            .and_then(|node| text_in(node, "credit-words"))
+            .map(one_line)
+    };
+    let work = child(root, "work").and_then(|work| text_in(work, "work-title")).map(one_line);
+    let movement = text_in(root, "movement-title").map(one_line);
+    let title = work.clone().or_else(|| movement.clone()).or_else(|| credit("title"));
+    let subtitle = credit("subtitle").or_else(|| movement.filter(|movement| work.is_some() && Some(movement) != work.as_ref()));
+    let mut people: BTreeMap<&str, String> = BTreeMap::new();
+    if let Some(identification) = child(root, "identification") {
+        for node in identification.children() {
+            if let (true, Some(name)) = (
+                node.has_tag_name("creator") || node.has_tag_name("rights"),
+                node.text().map(one_line).filter(|name| !name.is_empty()),
+            ) {
+                let kind = if node.has_tag_name("rights") {
+                    "copyright"
+                } else {
+                    node.attribute("type").unwrap_or("composer")
+                };
+                people.entry(kind).or_insert(name);
+            }
+        }
+    }
+    let artist = people.remove("artist").or_else(|| people.remove("composer"));
+    let transcriber = people.remove("transcriber");
+    if let Some(notes) = child(root, "identification").and_then(|node| child(node, "miscellaneous")) {
+        *lost.entry("The score's own notes about itself").or_default() += notes.children().filter(Node::is_element).count();
+    }
+    losses.extend(
+        people
+            .into_iter()
+            .filter(|(_, name)| Some(name) != artist.as_ref())
+            .map(|(kind, name)| format!("The {kind}, “{name}”: a chart names its artist and who wrote it down")),
+    );
+    Heading {
+        title,
+        subtitle,
+        artist,
+        transcriber,
     }
 }
 
@@ -97,74 +187,35 @@ fn parse(xml: &str) -> Result<Document<'_>, roxmltree::Error> {
     )
 }
 
-/// `xml` with every part after the first taken out, and those parts' names.
-fn first_part_only(xml: &str) -> (String, Vec<String>) {
-    let Ok(document) = parse(xml) else {
-        return (xml.to_owned(), Vec::new());
-    };
-    let root = document.root_element();
-    let names: BTreeMap<&str, String> = root
-        .descendants()
-        .filter(|node| node.has_tag_name("score-part"))
-        .filter_map(|node| {
-            let name = node
-                .children()
-                .find(|child| child.has_tag_name("part-name"))
-                .and_then(|child| child.text())
-                .unwrap_or_default();
-            Some((node.attribute("id")?, name.trim().to_owned()))
-        })
-        .collect();
-    let parts: Vec<Node> = root.children().filter(|node| node.has_tag_name("part")).collect();
-    if parts.len() < 2 {
-        return (xml.to_owned(), Vec::new());
-    }
-    let mut kept = String::with_capacity(xml.len());
-    let mut at = 0;
-    let mut dropped = Vec::new();
-    for part in &parts[1..] {
-        let range = part.range();
-        kept.push_str(&xml[at..range.start]);
-        at = range.end;
+/// The part a chart is made from, the one with the most chord symbols or the
+/// first, and the names of the others.
+fn one_part<'a, 'i>(root: Node<'a, 'i>) -> Option<(Node<'a, 'i>, Vec<String>)> {
+    let name_of = |part: &Node| {
         let id = part.attribute("id").unwrap_or_default();
-        let name = names
-            .get(id)
-            .filter(|name| !name.is_empty())
-            .cloned()
-            .unwrap_or_else(|| id.to_owned());
-        dropped.push(name);
+        root.descendants()
+            .find(|node| node.has_tag_name("score-part") && node.attribute("id") == Some(id))
+            .and_then(|node| text_in(node, "part-name"))
+            .unwrap_or(id)
+            .to_owned()
+    };
+    let parts: Vec<Node> = root.children().filter(|node| node.has_tag_name("part")).collect();
+    let chords = |part: &Node| part.descendants().filter(|node| node.has_tag_name("harmony")).count();
+    let mut chosen = 0;
+    let mut most = 0;
+    for (at, part) in parts.iter().enumerate() {
+        let here = chords(part);
+        if here > most {
+            (chosen, most) = (at, here);
+        }
     }
-    kept.push_str(&xml[at..]);
-    (kept, dropped)
-}
-
-/// What a score holds that a chart has no place for, in words.
-///
-/// Each is an element the reader doesn't take up: found by writing a score
-/// that holds it and reading what the chart says (the tests keep that true).
-fn lost_from(xml: &str) -> Vec<String> {
-    let Ok(document) = parse(xml) else { return Vec::new() };
-    let mut seen: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for node in document.descendants().filter(Node::is_element) {
-        let found = match node.tag_name().name() {
-            "lyric" => "Lyrics",
-            "grace" => "Grace notes",
-            "time-modification" => "Tuplets",
-            "slur" => "Slurs",
-            "ornaments" => "Ornaments (trills and the like)",
-            "technical" => "Fingerings and technique marks",
-            "fermata" => "Fermatas",
-            "transpose" => "Transposing-instrument settings",
-            "print" => "Page and system breaks",
-            "sound" if node.attribute("tempo").is_some() => "Tempo marks",
-            "degree" => "Chord alterations (added, raised, lowered or left-out notes)",
-            "wedge" => "Hairpins (kept only when they start and end in one bar)",
-            "creator" | "rights" => "Composer, lyricist and copyright credits",
-            _ => continue,
-        };
-        *seen.entry(found).or_default() += 1;
-    }
-    seen.into_iter()
-        .map(|(what, count)| format!("{what} ({count} in the score): not brought over"))
-        .collect()
+    let part = *parts.get(chosen)?;
+    Some((
+        part,
+        parts
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != chosen)
+            .map(|(_, part)| name_of(part))
+            .collect(),
+    ))
 }
