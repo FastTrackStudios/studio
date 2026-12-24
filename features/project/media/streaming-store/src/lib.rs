@@ -136,6 +136,7 @@ impl StreamingStore {
         for media in media_files(folder) {
             let relative = media.strip_prefix(folder).unwrap_or(&media).to_string_lossy().replace('\\', "/");
             match proxy_path(&relative).map(|proxy| folder.join(proxy)) {
+                Some(proxy) if !stays_in(folder, &proxy) => prepared.failed.push(format!("{relative}: its proxy: {LINKED_OUT}")),
                 Some(proxy) if newer(&proxy, &media) => prepared.proxies_current += 1,
                 Some(proxy) => match self.write_proxy(&media, &proxy) {
                     Ok(()) => prepared.proxies_made += 1,
@@ -143,8 +144,15 @@ impl StreamingStore {
                 },
                 None => {}
             }
-            match self.peaks.build(MediaId(media.display().to_string())) {
-                Ok(Built::File { .. }) => prepared.peaks_made += 1,
+            // Beside the media: this folder is the one it was asked to
+            // prepare, and nothing outside it is.
+            if !stays_in(folder, &media.with_file_name("Peaks").join("peaks")) {
+                prepared.failed.push(format!("{relative}: its peaks: {LINKED_OUT}"));
+                continue;
+            }
+            match self.peaks.build_beside(MediaId(media.display().to_string())) {
+                Ok(Built::File { path: Some(_) }) => prepared.peaks_made += 1,
+                Ok(Built::File { path: None }) => prepared.failed.push(format!("{relative}: its peaks couldn't be written beside it")),
                 Ok(Built::Cache { .. } | Built::Held) => prepared.peaks_current += 1,
                 Err(why) => prepared.failed.push(format!("{relative}: its peaks: {why}")),
             }
@@ -239,6 +247,21 @@ impl media_streaming::Streaming for StreamingStore {
                 self.prepare_song(title, &folder, shown, prepare.reference)
             })
             .collect())
+    }
+}
+
+/// Why nothing was written for a file whose folder is somewhere else.
+const LINKED_OUT: &str = "its folder is a link out of the song's, so nothing is written there";
+
+/// Whether writing `file` lands inside `folder`, links followed: a song's
+/// `Media` (or a folder of takes in it) may be a link to a recording drive
+/// nobody asked to write on. Asked of the nearest folder of `file`'s that's
+/// there, the rest being made in it.
+fn stays_in(folder: &Path, file: &Path) -> bool {
+    let there = file.ancestors().skip(1).find(|part| part.symlink_metadata().is_ok());
+    match (folder.canonicalize(), there.map(Path::canonicalize)) {
+        (Ok(folder), Some(Ok(there))) => there.starts_with(folder),
+        _ => false,
     }
 }
 

@@ -21,7 +21,7 @@ pub mod shaper;
 
 pub use config::{BandConfig, MultibandConfig, MultibandError, ProcessSpec};
 pub use crossover::{CrossoverDesign, CrossoverProcessor, LINEAR_PHASE_LATENCY, crossover_latency, sanitize_cutoffs};
-pub use modulation::{MidiModEvent, ModOffsets, ModSlotConfig, ModSourceConfig, ModulationEngine, SourceOptions};
+pub use modulation::{MidiModEvent, ModOffsets, ModReadings, ModSlotConfig, ModSourceConfig, ModulationEngine, SourceOptions};
 pub use oversampler::{MAX_OVERSAMPLER_LATENCY, MonoOversampler, StereoOversampler, oversampler_latency};
 pub use prepared::{MultibandMeters, MultibandProcessor, PreparedMultiband};
 pub use shaper::{BandMeter, BandRuntimeParams, BandShaper, evaluate_style_transfer};

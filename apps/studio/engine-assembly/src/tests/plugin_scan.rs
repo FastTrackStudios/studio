@@ -166,6 +166,9 @@ impl PluginHost for Scanning {
     fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
         self.host.set_main_channels(instance, channels)
     }
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        self.host.set_offline(instance, offline)
+    }
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.host.load_state(instance, state)
     }
@@ -198,7 +201,7 @@ fn engine_holding(scan: &Arc<Scan>, processor: &PluginId, name: &str) -> Engine 
     let sound = Arc::clone(&host);
     let hosting = Hosting {
         host: Arc::new(Scanning { host, scan: Arc::clone(scan) }) as plugin_host::PluginHostRef,
-        sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+        sound: Box::new(move |instance, rate, _| sound.processor(instance, rate)),
         reloading: None,
         feed: None,
         catalog: Some(Arc::clone(scan) as Arc<dyn PluginCatalog>),

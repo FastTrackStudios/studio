@@ -407,6 +407,7 @@ pub fn add_person(setlists: &Setlists, name: &str, seats: &[&str]) -> Option<Set
             contact: String::new(),
             colour: None,
             notes: String::new(),
+            account: None,
         },
     })
 }

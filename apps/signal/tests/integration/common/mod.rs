@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
@@ -100,27 +100,58 @@ impl Rigs {
     }
 }
 
+/// What a rig's making waits at (captures to read, a device to open): open,
+/// unless [`shut`](Gate::shut) until its [`Opener`] is dropped.
+#[derive(Clone, Default)]
+pub struct Gate(Arc<(Mutex<bool>, Condvar)>);
+
+/// Opens its gate when dropped: a test that fails halfway lets the loading
+/// thread go too. Make it after the desktop, so it goes first.
+pub struct Opener(Gate);
+
+impl Gate {
+    pub fn shut() -> Gate {
+        Gate(Arc::new((Mutex::new(true), Condvar::new())))
+    }
+
+    pub fn opener(&self) -> Opener {
+        Opener(self.clone())
+    }
+
+    fn pass(&self) {
+        let shut = self.0.0.lock().expect("the gate");
+        drop(self.0.1.wait_while(shut, |shut| *shut).expect("the gate"));
+    }
+}
+
+impl Drop for Opener {
+    fn drop(&mut self) {
+        *self.0.0.0.lock().expect("the gate") = false;
+        self.0.0.1.notify_all();
+    }
+}
+
 /// Signal's desktop on `library` in `mode`, its rigs made with no sound
 /// card (each one's profile name kept in what it returns).
 pub fn desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (HostRef, Rigs) {
-    desktop_with(root, library, mode, session_pass, false, Duration::ZERO)
+    desktop_with(root, library, mode, session_pass, false, Gate::default())
 }
 
 /// [`desktop`], loading its rig at the start (`load`, as a remembered rig
-/// does), each rig taking `slow` to make (captures read, a device opened).
-pub fn desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, slow: Duration) -> (HostRef, Rigs) {
-    let (desktop, made) = open_desktop_with(root, library, mode, session_pass, load, slow);
+/// does), each rig made only once `gate` is open.
+pub fn desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, gate: Gate) -> (HostRef, Rigs) {
+    let (desktop, made) = open_desktop_with(root, library, mode, session_pass, load, gate);
     (HostRef(desktop), made)
 }
 
 /// [`desktop`], kept as the desktop itself (its agents' side is reached
 /// through it).
 pub fn open_desktop(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>) -> (Rc<Desktop>, Rigs) {
-    open_desktop_with(root, library, mode, session_pass, false, Duration::ZERO)
+    open_desktop_with(root, library, mode, session_pass, false, Gate::default())
 }
 
-/// [`open_desktop`], loading at the start and each rig taking `slow`.
-pub fn open_desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, slow: Duration) -> (Rc<Desktop>, Rigs) {
+/// [`open_desktop`], loading at the start and each rig waiting for `gate`.
+pub fn open_desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, gate: Gate) -> (Rc<Desktop>, Rigs) {
     let made = Rigs::default();
     let kept = made.clone();
     let host = Desktop::open(Plan {
@@ -131,7 +162,7 @@ pub fn open_desktop_with(root: &Path, library: &Library, mode: Mode, session_pas
         profile: "Worship Guitar".to_owned(),
         setlist: Some(library_bundle::MADE_UP_SET.to_owned()),
         make_rig: Arc::new(move |profile: &Profile| {
-            std::thread::sleep(slow);
+            gate.pass();
             kept.borrow().push(profile.name.clone());
             Ok(Made {
                 rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),

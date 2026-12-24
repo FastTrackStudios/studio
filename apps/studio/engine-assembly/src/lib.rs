@@ -308,7 +308,7 @@ pub struct Engine {
     pub media: MediaStoreRef,
     /// The media store's ended loads as of the mix's last follow for them
     /// (`wait_for_media`).
-    media_followed: std::sync::atomic::AtomicU64,
+    media_followed: Arc<std::sync::atomic::AtomicU64>,
     /// What opening a session is doing right now (`loading`'s progress):
     /// what the splash, a window's in-place view and an agent read.
     pub loading: load_feed::Feed,
@@ -717,6 +717,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
+    let rendering = if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live };
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
@@ -776,9 +777,9 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         } else {
             built_ins
         },
-        video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,
+        rendering,
         uncommitted: false,
         guard: guard.as_ref().map(|guard| guard.shared.clone()),
         ahead: std::collections::BTreeSet::new(),
@@ -880,7 +881,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let engine = Engine {
         hearing_now,
         effect_watch: Mutex::new(None),
-        rendering: if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live },
+        rendering,
         clock,
         transport: heard.clone(),
         // What a person plays: in remote mode, the outside player's.
@@ -954,7 +955,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         midi_clock: midi_ports::Clock::monotonic(),
         parts: std::sync::RwLock::new(BTreeMap::new()),
         importing: std::sync::RwLock::new(None),
-        media_followed: std::sync::atomic::AtomicU64::new(0),
+        media_followed: Arc::default(),
     };
     // Media loaded in the background reaches the players as it arrives.
     engine.follow_media_as_it_loads();

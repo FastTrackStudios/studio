@@ -108,6 +108,9 @@ pub enum Command {
         #[serde(default)]
         back: bool,
     },
+    /// On each selected track, the comp that plays made into plain items
+    /// on a lane of its own, which plays then; the comp and its takes stay.
+    FlattenComp,
     /// The selected items muted, or unmuted when all are (40719).
     MuteSelectedItems,
     /// The selected tracks soloed, or unsoloed when all are (40280).
@@ -363,6 +366,7 @@ impl Command {
             Command::DeleteSelectedItems => "command.delete_selected_items",
             Command::SplitAtCursor => "command.split_at_cursor",
             Command::SwapCompArea { .. } => "command.swap_comp_area",
+            Command::FlattenComp => "command.flatten_comp",
             Command::MuteSelectedItems => "command.mute_selected_items",
             Command::SoloSelectedTracks => "command.solo_selected_tracks",
             Command::MuteSelectedTracks => "command.mute_selected_tracks",
@@ -446,6 +450,7 @@ impl Command {
             | Command::ClearSelection
             | Command::DeleteSelectedItems
             | Command::SplitAtCursor
+            | Command::FlattenComp
             | Command::MuteSelectedItems
             | Command::SoloSelectedTracks
             | Command::MuteSelectedTracks

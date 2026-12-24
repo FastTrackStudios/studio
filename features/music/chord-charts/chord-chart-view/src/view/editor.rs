@@ -24,6 +24,7 @@ use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, dispat
 use futures_util::StreamExt;
 
 use super::control::{self, Command, Control};
+use super::pointer::TextPointer;
 use super::style::PANE_CSS;
 use crate::lang::{HighlightTheme, highlight_css, keyflow_decorations, keyflow_hover};
 
@@ -114,6 +115,10 @@ pub fn KeyflowEditor(
     /// native, where it takes focus as it mounts.
     #[props(default)]
     focused: Option<Signal<bool>>,
+    /// Escape pressed with nothing in the editor to close and Vim off: the
+    /// host may take the keyboard back.
+    #[props(default)]
+    on_leave: Option<EventHandler<()>>,
 ) -> Element {
     let own = use_signal(|| EditorState::new(initial));
     let state = state.unwrap_or(own);
@@ -226,6 +231,10 @@ pub fn KeyflowEditor(
         on_change.call(state.read().doc.to_string());
     });
 
+    // Presses and drags in the text, where the editor draws it itself.
+    let pointer = use_hook(|| TextPointer::new(state, forward));
+    let (placed, down, moved, up, twice) = (pointer.clone(), pointer.clone(), pointer.clone(), pointer.clone(), pointer);
+
     let css = highlight_css(&highlight_theme.unwrap_or_else(HighlightTheme::default_dark));
 
     rsx! {
@@ -247,12 +256,23 @@ pub fn KeyflowEditor(
                 if clipboard || !(command || held.alt()) {
                     event.stop_propagation();
                 }
+                // A popup the editor closed with it has kept its default.
+                if event.key().to_string() == "Escape" && !vim_on && event.default_action_enabled()
+                    && let Some(leave) = on_leave
+                {
+                    leave.call(());
+                }
             },
             div {
                 class: "kf-code-editor-pane",
                 // In a browser the pane is what scrolls (by hand, and to the
                 // bar selected on the page); on Blitz the editor itself does.
                 style: if cfg!(target_arch = "wasm32") { "overflow-y:auto;" },
+                onmounted: move |event: MountedEvent| placed.mounted(event.data()),
+                onpointerdown: move |event: PointerEvent| down.down(&event),
+                onpointermove: move |event: PointerEvent| moved.moved(&event),
+                onpointerup: move |_| up.up(),
+                ondoubleclick: move |_| twice.twice(),
                 div { class: "kf-code-editor-frame",
                     Editor {
                         state,

@@ -6,7 +6,8 @@
 //! Pro-Q 4 that was 97 dB of mean error — the plugin peaks at its centre and
 //! is over 100 dB down two octaves away.
 
-use crate::design::FilterType;
+use crate::design::biquad::mag_db_sos;
+use crate::design::{FilterType, design_filter};
 use crate::runtime::band::Band;
 
 const SR: f64 = 48_000.0;
@@ -71,4 +72,39 @@ fn gain_does_not_turn_a_bandpass_into_a_flat_trim() {
         "with gain set the band stopped filtering: {far:+.2} dB out of band \
          against {centre:+.2} dB in it",
     );
+}
+
+/// 72 dB/oct is a Butterworth band-pass at every Q, not only at the four it
+/// was captured at: unity across the band, and down as the analog filter is
+/// outside it. At Q 2 its centre was 20 dB down, at Q 0.3 27 dB up.
+#[test]
+fn the_72_db_bandpass_is_butterworth_at_every_q() {
+    const CENTRE: f64 = 1000.0;
+    for q in [0.1, 0.3, 0.5, 0.71, 1.0, 1.4, 2.0, 2.8, 4.0, 5.7, 8.0, 10.0, 20.0, 40.0] {
+        let sections = design_filter(FilterType::Bandpass, CENTRE, q, 0.0, SR, 12);
+        for octaves in [-2.0, -1.0, -0.5, -0.2, 0.0, 0.2, 0.5, 1.0, 2.0] {
+            let hz = CENTRE * f64::exp2(octaves);
+            // Six poles a side, with Pro-Q's Q (√2 times the biquad's).
+            let detune = q / std::f64::consts::SQRT_2 * (hz / CENTRE - CENTRE / hz);
+            let analog = -10.0 * (1.0 + detune.powi(12)).log10();
+            let digital = mag_db_sos(&sections, std::f64::consts::TAU * hz / SR);
+            assert!(
+                (digital - analog).abs() < 0.5,
+                "Q {q} at {hz:.0} Hz: {digital:.2} dB, {analog:.2} analog"
+            );
+        }
+    }
+}
+
+/// Turning Q moves the skirts, never the level of the band.
+#[test]
+fn turning_a_bandpass_q_keeps_its_centre_level() {
+    for order in [2, 4, 6, 8, 12, 16] {
+        for step in 0..=60 {
+            let q = 0.1 * 400_f64.powf(f64::from(step) / 60.0);
+            let sections = design_filter(FilterType::Bandpass, 1000.0, q, 0.0, SR, order);
+            let centre = mag_db_sos(&sections, std::f64::consts::TAU * 1000.0 / SR);
+            assert!(centre.abs() < 0.05, "order {order}, Q {q:.3}: {centre:.2} dB at the centre");
+        }
+    }
 }

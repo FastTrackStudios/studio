@@ -328,7 +328,10 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
     let sound = router.clone();
     Hosting {
         host: Arc::new(architect::Traced(router.clone())),
-        sound: Box::new(move |instance, rate| plugin_audio::PluginSound::sound(&sound, instance, rate)),
+        sound: Box::new(move |instance, rate, rendering| match rendering {
+            effect_making::Rendering::Live => plugin_audio::PluginSound::sound(&sound, instance, rate),
+            effect_making::Rendering::Offline => plugin_audio::PluginSound::offline_sound(&sound, instance, rate),
+        }),
         reloading: Some(Arc::new(architect::Traced(router.clone()))),
         feed: Some(Arc::new(architect::Traced(router))),
         catalog: scanning,
@@ -380,7 +383,7 @@ pub fn clap(host: &clap_host::ClapHost) -> Hosting {
     let sound = host.clone();
     Hosting {
         host: Arc::new(architect::Traced(host.clone())),
-        sound: Box::new(move |instance, _rate| sound.processor(instance)),
+        sound: Box::new(move |instance, _rate, _rendering| sound.processor(instance)),
         reloading: Some(Arc::new(architect::Traced(host.clone()))),
         feed: Some(Arc::new(host.clone())),
         catalog: None,
@@ -533,19 +536,37 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             })
         }
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
-        "de-esser" => made!(deesser_engine::Deesser::new(making.rate), latency, |controller: &deesser_engine::DeesserController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
+        "comp" => made!(
+            comp_engine::Comp::new(making.rate, making.max_frames),
+            latency,
+            |controller: &comp_engine::CompController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |controller: &comp_engine::CompController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
+        "de-esser" => made!(
+            deesser_engine::Deesser::new(making.rate),
+            latency,
+            |controller: &deesser_engine::DeesserController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |_| None
+        ),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
-            latency
+            latency,
+            |_| None,
+            |controller: &saturation_engine::SaturationController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
         ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),

@@ -2,7 +2,7 @@
 //! paths' own), share links, and changes told to subscribers. For the web
 //! app's harness (a set to show with no server) and for tests.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -97,11 +97,23 @@ impl State {
 /// What happens once, after a read.
 type Then = Box<dyn FnOnce()>;
 
+/// The network between a page and its Drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Network {
+    #[default]
+    Up,
+    /// None: every call fails at once.
+    Down,
+    /// It is there and carries nothing: no call is ever answered.
+    Silent,
+}
+
 /// Drive in memory; clones share it.
 #[derive(Clone, Default)]
 pub struct FakeDrive {
     state: Rc<RefCell<State>>,
     after_read: Rc<RefCell<Option<Then>>>,
+    network: Rc<Cell<Network>>,
 }
 
 /// A file's hash here: FNV-1a, hex (Drive's is BLAKE3; any changing hash keeps the promises).
@@ -145,6 +157,19 @@ impl FakeDrive {
         *self.after_read.borrow_mut() = Some(Box::new(then));
     }
 
+    /// The network is as `network` says from here on, for the signed-in account's calls.
+    pub fn network(&self, network: Network) {
+        self.network.set(network);
+    }
+
+    async fn reached(&self) -> Result<(), DriveError> {
+        match self.network.get() {
+            Network::Up => Ok(()),
+            Network::Down => Err(DriveError::Unreachable { why: "no network".to_owned() }),
+            Network::Silent => std::future::pending().await,
+        }
+    }
+
     /// `link` opens `shared`.
     pub fn share(&self, link: ShareLink, shared: Shared) {
         self.state.borrow_mut().shares.insert(link, shared);
@@ -173,11 +198,13 @@ impl FakeDrive {
 
 impl DriveAccess for FakeDrive {
     async fn session(&self) -> Result<Session, DriveError> {
+        self.reached().await?;
         let orgs = self.state.borrow().orgs.clone();
         Ok(Session { signed_in: true, who: Some("someone".into()), default: orgs.first().cloned(), orgs, sign_in: None })
     }
 
     async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
+        self.reached().await?;
         let state = self.state.borrow();
         if !state.orgs.contains(org) {
             return Err(DriveError::NotFound { path: org.0.clone() });
@@ -206,6 +233,7 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn read(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
+        self.reached().await?;
         let read = self.file(org, path);
         let then = self.after_read.borrow_mut().take();
         if let Some(then) = then {
@@ -215,6 +243,7 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn range(&self, org: &OrgId, path: &DocPath, range: ByteRange) -> Result<Vec<u8>, DriveError> {
+        self.reached().await?;
         let bytes = self.file(org, path)?;
         let len = bytes.len();
         let clip = |at: u64| usize::try_from(at).unwrap_or(usize::MAX).min(len);
@@ -223,6 +252,7 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn media_url(&self, org: &OrgId, hash: &str) -> Result<SignedUrl, DriveError> {
+        self.reached().await?;
         let state = self.state.borrow();
         let found = state.files.iter().any(|((of, _), bytes)| of == org && hash_of(bytes) == hash);
         match found {
@@ -254,6 +284,7 @@ impl DriveAccess for FakeDrive {
     }
 
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
+        self.reached().await?;
         let now = {
             let state = self.state.borrow();
             if !state.orgs.contains(org) {

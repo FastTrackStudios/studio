@@ -11,30 +11,3 @@
 # CI-environment only: a real-time deadline on a loaded runner. Two seconds to the
 # null device had 28 late blocks while the rest of the suite ran beside it.
 studio_engine::tests::device::the_engine_plays_two_seconds_to_the_null_device_with_no_dropout
-
-# CI-environment only: timing on a loaded machine. plugin-scan's helpers are
-# real processes raced against a wall clock (CI failed the cut-short scan, a
-# local run under load the wanted-first one); timeline-view's growing waveform
-# drew 1.21% of pixels off against 1% on the runner, and passes on a desktop.
-plugin_scan::tests::a_scan_cut_short_keeps_what_it_read
-plugin_scan::tests::a_wanted_plug_ins_bundle_is_read_first
-timeline_view::tests::waveforms::the_drawn_waveform_follows_the_signals_loudness
-# Signal's opening screen races a rig made in 1.5 s against the first frame,
-# and Session's MCP test starts eight headless Sessions at once with two minutes
-# for each socket: both pass alone, and fail when the machine is busy.
-integration::loading::a_rig_chosen_loads_under_the_opening_screen
-integration::loading::the_remembered_rig_loads_under_the_opening_screen
-integration::mcp::an_agent_updates_a_charts_lyrics_and_section_names_and_finds_them_again
-
-# macOS only (airlock's full suite, 2026-12-21). Under `cargo test --workspace`
-# the chain view's Built-in list draws as wrapped chips holding more built-ins
-# (unison, mic-modeling, drum-trigger, amp-sim) than its snapshot's plain list:
-# the workspace's features, unified, reach signal-view there. Both pass with
-# `cargo test -p signal-view`, alone or under load, and on Linux's full suite.
-macos: signal_view::tests::look::the_synth_looks_as_its_picture
-macos: signal_view::tests::look::the_vocal_chain_looks_as_its_picture
-# macOS only (the only platform with a video decoder): a 500 ms sleep lets the
-# decoder get ahead; under the full suite's load it hasn't, and the picture is a
-# frame behind. Passes alone. The fix is an offline render that waits for its
-# picture, as it waits for its sound.
-macos: studio_engine::tests::video::the_picture_heard_is_the_frame_the_item_shows_then

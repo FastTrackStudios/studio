@@ -6,9 +6,10 @@
 
 use chart::{ChartRefusal, HeaderField};
 use chord_chart::Chart;
+use chord_chart::chart::cues::InstrumentGroup;
 use keyflow_lang::edit::ChordBar;
 
-use crate::text::{block, header, header_name, places, sections, splice};
+use crate::text::{block, header, header_name, sections, splice};
 
 /// A chart's header as its fields show it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct Header {
     pub credit: String,
     /// The count-in's bars, as written.
     pub count: String,
+    /// The clef named on the header line, as written.
+    pub clef: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -35,7 +38,33 @@ pub fn header_of(text: &str) -> Header {
         .map(|line| line["transcribed by".len()..].trim().to_owned())
         .unwrap_or_default();
     let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
-    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count }
+    // Above the first section only: a chart's `bass` further down is a cue.
+    let clef = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty() || line.starts_with(';'))
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .find(|line| is_key_line(line))
+        .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
+        .unwrap_or_default()
+        .to_owned();
+    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count, clef }
+}
+
+/// A clef as a header line names it.
+pub(crate) fn is_clef(word: &str) -> bool {
+    chart::CLEFS.contains(&word) || matches!(word, "perc" | "percussion")
+}
+
+/// Whether `line` is the header's line of key, tempo, meter and clef
+/// (`#G 97bpm 4/4 treble`).
+fn is_key_line(line: &str) -> bool {
+    let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok());
+    let is_tempo = |word: &str| word.strip_suffix("bpm").is_some_and(|bpm| bpm.parse::<f64>().is_ok());
+    let is_key = |word: &str| chart::is_key(word.strip_prefix(['#', 'b']).unwrap_or(word));
+    let mut words = line.split_whitespace().peekable();
+    words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || is_key(word) || is_clef(word))
 }
 
 /// A title line's parts: its name, its `(Subtitle)` if it has one, and
@@ -49,6 +78,18 @@ fn title_parts(line: &str) -> (&str, Option<&str>, &str) {
     }
 }
 
+/// The chart `text` called `name`: its title's name only, its subtitle and
+/// its artist kept.
+///
+/// # Errors
+///
+/// The text doesn't read, or `name` is blank.
+pub fn retitled(text: &str, name: &str) -> Result<String, ChartRefusal> {
+    let title = text.lines().find(|line| !line.trim().is_empty() && !line.trim_start().starts_with(';')).unwrap_or("");
+    let artist = title_parts(title).2;
+    crate::edit_text(text, &chart::ChartAction::SetHeader { field: HeaderField::Title, value: format!("{name}{artist}") })
+}
+
 /// The value of the header directive `name` (`\subtitle`) if `line` is
 /// it: `\subtitle "Live"` is `Live`.
 fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
@@ -56,64 +97,46 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     value.starts_with([' ', '\t']).then(|| value.trim().trim_matches('"'))
 }
 
-/// Bar `bar`'s cue set to `cue` (blank: its cues gone). `@drums Fill` is
-/// the drums' (`@drums "Fill"`, on the line above the bar); anything else
-/// is the band's (`"Tracks only" C`, before the bar's chords).
+/// Bar `bar`'s cue set to `cue`, in the place of the one like it there:
+///
+/// - `Tracks only`: words for the band, under the bar (`"Tracks only" C`);
+///   `^Lift`: over it (`^"Lift" C`). After what the bar's text opens with, a
+///   tempo or an ending.
+/// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
+///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
+///   alone takes theirs off.
+/// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
-    let first_on_line = places.iter().position(|other| other.line == place.line) == Some(bar as usize - 1);
-    if !first_on_line {
-        return Err(ChartRefusal::CannotEdit { bar, why: "it shares its line with the bar before: a cue goes on a line's first bar".to_owned() });
-    }
+    use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
     let cue = cue.trim();
-    let (start, end) = place.line;
-    let line = &text[start..end];
-    // The bar's own text cue taken off its line, and an instrument's cue
-    // on the line above taken away.
-    let bare = strip_text_cue(line);
-    let above = instrument_line_above(text, start);
-    let mut edits = Vec::new();
-    let (line, instrument) = match cue.strip_prefix('@') {
-        Some(rest) => {
-            let (who, words) = rest.split_once(' ').unwrap_or((rest, ""));
-            (bare.clone(), Some(format!("@{} \"{}\"\n", who.trim(), words.trim())))
-        }
-        None if cue.is_empty() => (bare.clone(), None),
-        None => (format!("\"{cue}\" {bare}"), None),
+    let (start, end) = span(text, chart, bar)?;
+    let instrument = cue.strip_prefix('@').map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
+    let text = match (instrument, cue.strip_prefix('^')) {
+        (Some(_), _) => text.to_owned(),
+        (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
+        (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),
     };
-    // A new instrument line is written with the bar's line: one edit there.
-    let line = match (above, instrument) {
-        (Some(range), Some(new)) => {
-            edits.push((range, new));
-            line
+    let edited = match instrument {
+        Some((who, words)) => {
+            let words = words.trim();
+            line_above(&text, start, |line| cued(line).is_some_and(|had| had == cued_as(who)), (!words.is_empty()).then(|| format!("@{who} \"{words}\"")))
         }
-        (Some(range), None) if cue.is_empty() => {
-            edits.push((range, String::new()));
-            line
-        }
-        (None, Some(new)) => format!("{new}{line}"),
-        _ => line,
+        None if cue.is_empty() => line_above(&text, start, |line| line.starts_with('@'), None),
+        None => Some(text),
     };
-    edits.push(((start, end), line));
-    Ok(splice(text, edits))
+    edited.ok_or_else(|| on_a_line_of_its_own(bar))
 }
 
-/// `line` without a text cue at its start (`"Tracks only" C` → `C`).
-fn strip_text_cue(line: &str) -> String {
-    let trimmed = line.trim_start();
-    if let Some(rest) = trimmed.strip_prefix('"')
-        && let Some(close) = rest.find('"')
-    {
-        return rest[close + 1..].trim_start().to_owned();
-    }
-    line.to_owned()
+/// Whose a cue line (`@drums:3 "Fill"`) is, and the beat it is on.
+fn cued(line: &str) -> Option<(InstrumentGroup, &str)> {
+    let rest = line.strip_prefix('@')?;
+    Some(cued_as(rest[..rest.find('"').unwrap_or(rest.len())].trim()))
 }
 
-/// The instrument cue line (`@drums "Fill"`) above the line at `start`, its
-/// dynamics between them or not, as a byte range, if there is one.
-fn instrument_line_above(text: &str, start: usize) -> Option<(usize, usize)> {
-    crate::marks::lines_above(text, start).into_iter().rfind(|(_, words)| words.starts_with('@')).map(|(range, _)| range)
+/// `drums:3` as whose cue it is and its beat (`drums`: none said).
+fn cued_as(who: &str) -> (InstrumentGroup, &str) {
+    let (name, beat) = who.split_once(':').unwrap_or((who, ""));
+    (InstrumentGroup::parse(name), beat)
 }
 
 /// A new section called `name` (a note in brackets after it) of `bars`
@@ -240,6 +263,31 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     Ok(splice(text, vec![((at, at), new)]))
                 }
                 (None, None) => Err(ChartRefusal::NoChart),
+            }
+        }
+        HeaderField::Clef => {
+            if !value.is_empty() && !chart::CLEFS.contains(&value) {
+                return Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".to_owned() });
+            }
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            // On the line that says the key and the meter; a chart with none
+            // gets one, its meter said with it.
+            match head.iter().skip(1).find(|(_, line)| is_key_line(line)) {
+                Some(line) => {
+                    let mut words: Vec<&str> = line.1.split_whitespace().filter(|word| !is_clef(word)).collect();
+                    if !value.is_empty() {
+                        words.push(value);
+                    }
+                    let new = if words.is_empty() { String::new() } else { format!("{}\n", words.join(" ")) };
+                    Ok(splice(text, vec![(range(line), new)]))
+                }
+                None if value.is_empty() => Ok(text.to_owned()),
+                None => {
+                    let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+                    let at = range(credit.copied().unwrap_or(title)).1;
+                    let (top, bottom) = chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator, ts.denominator));
+                    Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
+                }
             }
         }
         HeaderField::CountIn => {

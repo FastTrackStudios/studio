@@ -14,7 +14,8 @@
 //!   leads a linked parameter becomes that action plus one for every
 //!   track that follows it there (the old engine's `group_followers`,
 //!   `standalone/src/track.rs:42`): volume moves by the same ratio (dB
-//!   offset), pan and width by the same amount, buttons to the same state;
+//!   offset, kept when one of them reaches the top: the group stops there
+//!   together), pan and width by the same amount, buttons to the same state;
 //!   a member with the reverse modifier moves the other way. Only direct
 //!   followers: a follower's own followers don't move (REAPER's and the
 //!   old engine's rule), so mutual groups can't run away.
@@ -379,16 +380,30 @@ impl Groups {
     }
 
     /// `action` with what it does to `origin`'s followers: the action
-    /// first, then one per follower, each clamped to its range. An action
-    /// on the master, or on nothing a group links, is itself alone.
+    /// first, then one per follower, each in its range. Volumes stop
+    /// together, the origin's too, when the first of them reaches
+    /// [`MAX_GAIN`], so a group pushed into the top keeps its balance; a pan
+    /// or a width stops alone (overheads panned hard apart must not hold the
+    /// rest). An action on the master, or on nothing a group links, is
+    /// itself alone.
     pub fn ganged(&self, mixer: &Mixer, action: &MixerAction) -> Vec<MixerAction> {
         let mut out = vec![action.clone()];
         match action {
             MixerAction::SetVolume { id: StripId::Track(origin), gain } => {
                 let old = mixer.strip(*origin).gain;
-                let ratio = if old > 1e-12 { gain / old } else { 0.0 };
-                for Follower { track, reversed } in self.followers(*origin, Family::Volume) {
-                    let now = mixer.strip(track).gain;
+                let asked = if old > 1e-12 { gain / old } else { 0.0 };
+                let followers: Vec<(Follower, f64)> = self.followers(*origin, Family::Volume).into_iter().map(|follower| (follower, mixer.strip(follower.track).gain)).collect();
+                // As far as the first follower to reach the top lets it go:
+                // one going up with it, or a reversed one as it goes down.
+                // A volume the mixer refuses is left as it is, for it to refuse.
+                let moves = asked > 0.0 && *gain <= MAX_GAIN;
+                let ratio = followers.iter().filter(|(_, now)| moves && *now > 1e-12).fold(asked, |ratio, (follower, now)| {
+                    if follower.reversed { ratio.max(now / MAX_GAIN) } else { ratio.min(MAX_GAIN / now) }
+                });
+                if ratio != asked {
+                    out[0] = MixerAction::SetVolume { id: StripId::Track(*origin), gain: old * ratio };
+                }
+                for (Follower { track, reversed }, now) in followers {
                     let next = match (ratio > 0.0, reversed) {
                         (false, _) => *gain,
                         (true, false) => now * ratio,

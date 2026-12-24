@@ -12,6 +12,9 @@ fn the_factorys_a_drag_adjusts_shift_fine_and_a_double_click_resets_or_types() {
     }
     assert_eq!(map.drag(Place::MixerFader, Held::SHIFT), Some(Does::AdjustFine));
     assert_eq!(map.drag(Place::ProgressScrub, Held::SHIFT), None, "a scrub has no fine");
+    let alt = Held { alt: true, ..Held::NONE };
+    assert_eq!([Place::MixerFader, Place::MixerPan].map(|place| map.drag(place, alt)), [Some(Does::AdjustAlone); 2], "Alt leaves the group");
+    assert_eq!(map.drag(Place::MixerKnob, alt), None, "a trim has no group to leave");
     assert_eq!(map.double_click(Place::MixerFader, Held::NONE), Some(Does::Reset));
     assert_eq!(map.double_click(Place::MixerFader, Held { alt: true, ..Held::NONE }), Some(Does::TypeValue));
     assert_eq!(map.double_click(Place::TitleTempo, Held::NONE), Some(Does::Reset), "the tempo back to the song's");

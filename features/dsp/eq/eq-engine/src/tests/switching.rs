@@ -81,7 +81,7 @@ fn switched(mut eq: crate::EqProcessor, controller: &EqController, field: &str, 
 }
 
 #[test]
-fn a_dynamic_band_switched_mid_tone_never_clicks() {
+fn a_dynamic_band_switched_mid_tone_never_clicks_or_allocates() {
     let mut clicks = Vec::new();
     for (mode, phase) in eq::PHASE_MODES.iter().enumerate() {
         // 12 and 24 dB/oct: its own filter, and the static cascade it rides.

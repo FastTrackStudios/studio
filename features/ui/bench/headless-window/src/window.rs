@@ -7,9 +7,11 @@
 //! shot, one component. The clock is the caller's: nothing here reads wall
 //! time.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node};
+use blitz_dom::node::{ImageData, SpecialElementData, SvgImageData};
+use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node, NodeId};
 use blitz_traits::events::{
     BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers, MouseEventButton,
     MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
@@ -22,8 +24,86 @@ use crate::tree::{Element, Tree};
 
 /// The one font every headless window draws with, whatever the machine
 /// has: FreeSans (GPL with the font exception), the engraver's copy, so
-/// text has the same size and shape on every machine.
+/// text has the same size and shape on every machine. Blitz is given it for
+/// the page's text; for the text inside an SVG, see [`SvgText`].
 const FONT: &[u8] = include_bytes!("../../../../music/engraving/engraver/fonts/FreeSans.ttf");
+
+/// How an SVG is read with [`FONT`] as the only font there is, whatever
+/// families its text names.
+fn svg_options() -> usvg::Options<'static> {
+    let mut fonts = usvg::fontdb::Database::new();
+    fonts.load_font_data(FONT.to_vec());
+    // A family it hasn't, and a generic one, is this one.
+    fonts.set_serif_family("FreeSans");
+    fonts.set_sans_serif_family("FreeSans");
+    fonts.set_monospace_family("FreeSans");
+    fonts.set_cursive_family("FreeSans");
+    fonts.set_fantasy_family("FreeSans");
+    usvg::Options {
+        font_family: "FreeSans".into(),
+        fontdb: Arc::new(fonts),
+        ..usvg::Options::default()
+    }
+}
+
+/// The page's inline SVGs, their text laid out in [`FONT`].
+///
+/// Blitz reads an inline `<svg>` (the pages the themes draw, every label of
+/// theirs) with the fonts installed on the machine and has no setting for
+/// another set, so a picture had the fonts of the machine it was drawn on.
+/// Before a picture is drawn, each SVG with text in it is read again here.
+#[derive(Default)]
+struct SvgText {
+    /// [`svg_options`], made for the first SVG with text in it.
+    options: Option<usvg::Options<'static>>,
+    /// Each SVG as last looked at, by its element: Blitz reads it anew when
+    /// it changes, and until then there's nothing to do.
+    read: HashMap<NodeId, Arc<usvg::Tree>>,
+}
+
+impl SvgText {
+    fn in_our_font(&mut self, document: &mut BaseDocument) {
+        let mut read = HashMap::with_capacity(self.read.len());
+        let mut changed = Vec::new();
+        document.visit(|id, node| {
+            let Some(tree) = svg_of(node) else { return };
+            read.insert(id, tree.clone());
+            if !self.read.get(&id).is_some_and(|known| Arc::ptr_eq(known, tree)) {
+                let source = node.outer_html();
+                if source.contains("<text") {
+                    changed.push((id, source));
+                }
+            }
+        });
+        for (id, mut source) in changed {
+            if source.contains("currentColor") {
+                source = source.replace("currentColor", &document.resolved_style_value(id, "color"));
+            }
+            // One that doesn't read is left as Blitz has it.
+            let options = self.options.get_or_insert_with(svg_options);
+            let Ok(svg) = SvgImageData::from_data(source.as_bytes(), options) else {
+                continue;
+            };
+            read.insert(id, svg.tree.clone());
+            if let Some(element) = document.get_node_mut(id).and_then(Node::element_data_mut) {
+                element.special_data = SpecialElementData::Image(Box::new(ImageData::Svg(svg)));
+            }
+        }
+        self.read = read;
+    }
+}
+
+/// The SVG an `<svg>` element draws.
+fn svg_of(node: &Node) -> Option<&Arc<usvg::Tree>> {
+    let element = node.element_data().filter(|element| &*element.name.local == "svg")?;
+    let SpecialElementData::Image(image) = &element.special_data else {
+        return None;
+    };
+    match &**image {
+        ImageData::Svg(svg) => Some(&svg.tree),
+        ImageData::Raster(_) | ImageData::None => None,
+    }
+}
 
 /// A point in the window, in pixels.
 pub type At = (f32, f32);
@@ -82,6 +162,7 @@ impl std::fmt::Debug for Picture {
 /// One window, headless.
 pub struct Headless {
     document: DioxusDocument,
+    svg_text: SvgText,
     size: (u32, u32),
     /// Device pixels per layout pixel: the picture is `size` × this.
     scale: f32,
@@ -133,6 +214,7 @@ impl Headless {
         document.initial_build();
         let mut headless = Headless {
             document,
+            svg_text: SvgText::default(),
             size,
             scale,
             held: Modifiers::empty(),
@@ -515,6 +597,7 @@ impl Headless {
     pub fn paint_into(&mut self, painter: &mut impl anyrender::PaintScene) {
         let (w, h) = device_size(self.size, self.scale);
         let mut inner = self.document.inner_mut();
+        self.svg_text.in_our_font(&mut inner);
         blitz_paint::paint_scene(painter, &mut inner, f64::from(self.scale), w, h, 0, 0);
     }
 
@@ -541,6 +624,7 @@ impl Headless {
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let mut buffer = Vec::new();
         let document = &mut self.document;
+        self.svg_text.in_our_font(&mut document.inner_mut());
         renderer.render_to_vec(
             |painter| {
                 let mut inner = document.inner_mut();
@@ -782,6 +866,29 @@ mod tests {
         rsx! {
             div { "Kick ▾" }
             div { "🎸 Guitars" }
+        }
+    }
+
+    /// A page drawn as SVG, its label in `family`, in the page's colour.
+    fn labelled(family: &'static str) -> Picture {
+        let page = move |family: &'static str| {
+            rsx! {
+                div {
+                    style: "width:200px; height:40px; background:#000; color:#fff;",
+                    dangerous_inner_html: "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='40'><text x='10' y='28' font-size='20' font-family='{family}' fill='currentColor'>Zoom out</text></svg>",
+                }
+            }
+        };
+        Headless::new(VirtualDom::new_with_props(page, family), (200, 40), 0.0).pixels()
+    }
+
+    #[test]
+    fn text_in_an_svg_is_drawn_in_the_windows_own_font() {
+        let own = labelled("FreeSans");
+        assert!(own.rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 200), "the label is drawn");
+        // The families the themes' pages name, installed here or not.
+        for family in ["Inter, Fira Sans, DejaVu Sans, sans-serif", "Arial", "monospace"] {
+            assert!(labelled(family) == own, "{family} is drawn as the window's font");
         }
     }
 

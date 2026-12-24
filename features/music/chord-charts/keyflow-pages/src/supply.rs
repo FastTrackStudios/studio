@@ -27,6 +27,9 @@ pub struct Supply {
     /// The window opens on Home even when it has charts it could open (the
     /// examples shown to someone not signed in: Home is where Sign in is).
     pub home_first: bool,
+    /// Prints the chart and saves it as a file ([`crate::handout`]); none:
+    /// the window doesn't offer to.
+    pub hand_out: Option<crate::handout::HandsOut>,
 }
 
 /// The song read: the entry again with its chart in it, or why it can't be.
@@ -45,9 +48,10 @@ impl PartialEq for Reader {
     }
 }
 
-/// What makes a new chart, given the library as it is: its entry, named
-/// by a name no chart of the library has, and where it's kept. Refused: why.
-pub type Places = dyn Fn(&[Entry]) -> Result<Entry, String>;
+/// What makes a new chart, given the library as it is and what it's to be
+/// called: its entry, numbered when a chart of the library has that name, and
+/// where it's kept. Refused: why.
+pub type Places = dyn Fn(&[Entry], &str) -> Result<Entry, String>;
 
 /// Decides where a new chart goes (the app's).
 #[derive(Clone)]

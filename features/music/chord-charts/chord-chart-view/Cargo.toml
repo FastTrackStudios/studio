@@ -16,7 +16,7 @@ render = ["dep:engraver"]
 subset = ["render", "dep:allsorts", "dep:ttf-parser"]
 # The editor pane: the editor repository's editor-view and editor-vim.
 view = ["preview", "dep:dioxus", "dep:editor-view", "dep:editor-vim", "dep:futures-channel", "dep:futures-util", "dep:tokio", "dep:gloo-timers"]
-native = ["view", "editor-view/native", "dep:fontique"]
+native = ["view", "editor-view/native", "dep:blitz-dom", "dep:dioxus-native-dom", "dep:fontique"]
 web = ["view", "editor-view/web"]
 
 [dependencies]
@@ -39,6 +39,9 @@ futures-util = { version = "0.3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.49", features = ["time", "rt"], optional = true }
+# Where in the text the mouse is: the window's own layout knows.
+blitz-dom = { workspace = true, optional = true }
+dioxus-native-dom = { workspace = true, optional = true }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]

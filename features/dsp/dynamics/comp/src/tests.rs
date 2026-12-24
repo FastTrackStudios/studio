@@ -39,6 +39,10 @@ fn the_classic_eight_come_first_in_the_pre_stack_order() {
     assert_eq!(position(&band_id(id::SC_Q, 5)), Some(59));
     assert_eq!(position(id::MODE), Some(60));
     assert_eq!(position(id::HOLD_NOTE), Some(WIDEBAND - 1));
+    assert_eq!(position("mb_bypass_6"), Some(166));
+    assert_eq!(position(id::AUTO_THRESHOLD), Some(EXTRAS_START));
+    assert_eq!(position(id::MIX_OVER), Some(EXTRAS_START + EXTRAS - 1));
+    assert_eq!(position(&band_id(id::SC_SLOPE, 5)), Some(PARAMETER_COUNT - 1));
 }
 
 #[test]

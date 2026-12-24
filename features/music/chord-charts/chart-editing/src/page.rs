@@ -2,9 +2,9 @@
 //! line (keyflow's own reading of it: `ChordBar`), its key, meter and
 //! tempo changes, the words sung in it, and when it plays on the song.
 
-use chart::{ChartPage, PageBar, PageSection, Slot, SlotKind};
+use chart::{ChartPage, PageBar, PageSection, Push, Slot, SlotKind};
 use chord_chart::Chart;
-use keyflow_lang::edit::{ChordBar, Slot as Line, bars};
+use keyflow_lang::edit::{ChordBar, Slot as Line, bars, chords};
 use keyflow_lang::text::bar_times::{BarClock, bar_times};
 use keyflow_lang::text::chart::read_chart;
 use tempo_map::{BarPosition, TempoMap};
@@ -121,7 +121,7 @@ fn played(chart: &Chart, tempo: &TempoMap, count_in: u32) -> Vec<(usize, (f64, f
 /// A bar's chord line as the page draws it: each chord named as the chart
 /// reads it (`full_symbol`), a pushed one marked.
 fn slots(line: &ChordBar, measure: &chord_chart::Measure) -> Vec<Slot> {
-    let mut names = measure.chords.iter().map(|chord| chord.full_symbol.clone());
+    let mut names = chords::written(measure).iter().map(|chord| chord.full_symbol.clone());
     let mut at = 0;
     line.events
         .iter()
@@ -129,7 +129,7 @@ fn slots(line: &ChordBar, measure: &chord_chart::Measure) -> Vec<Slot> {
             let length = event.duration.ticks();
             let kind = match &event.slot {
                 Line::Chord(token) => {
-                    let pushed = token.starts_with('\'');
+                    let pushed = Push::read(chords::push_of(token), chords::pull_of(token));
                     let symbol = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
                     SlotKind::Chord { symbol, pushed }
                 }

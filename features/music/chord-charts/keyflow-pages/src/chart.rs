@@ -365,13 +365,13 @@ fn line_of(text: &str, at: usize) -> u32 {
     u32::try_from(before.matches('\n').count() + 1).unwrap_or(u32::MAX)
 }
 
-/// Where the section a refusal names (`Section Intro has …`) is headed,
+/// Where the section a refusal names (`Intro is 5 bars as written, …`) is headed,
 /// else line 1.
 fn section_line(text: &str, why: &str) -> u32 {
     let named = why
-        .strip_prefix("Section ")
-        .and_then(|rest| rest.split(" has ").next())
-        .unwrap_or_default()
+        .split_once(" bars as written")
+        .and_then(|(told, _)| told.rsplit_once(" is "))
+        .map_or("", |(name, _)| name)
         .to_lowercase();
     let short = match named.as_str() {
         "intro" => "in",
@@ -418,7 +418,7 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
     };
     let head = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w))
+        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w) || chart::CLEFS.contains(w))
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let title = lines.iter().position(|line| !line.trim().is_empty())?;

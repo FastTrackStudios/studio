@@ -580,7 +580,7 @@ fn hosting(
     let made = Arc::clone(host);
     Hosting {
         host: Arc::clone(host) as plugin_host::PluginHostRef,
-        sound: Box::new(move |instance, rate| sound(&made, instance, rate)),
+        sound: Box::new(move |instance, rate, _| sound(&made, instance, rate)),
         reloading: None,
         feed: None,
         catalog: None,

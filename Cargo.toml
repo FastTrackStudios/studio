@@ -94,6 +94,7 @@ deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-walk = { path = "features/session/drive/drive-walk" }
+kept-drive-access = { path = "features/session/drive/kept-drive-access" }
 effect-face = { path = "features/ui/plugin-ui/effect-face" }
 effect-panel = { path = "features/ui/plugin-ui/effect-panel" }
 effect-schemas = { path = "features/ui/plugin-ui/effect-schemas" }
@@ -240,6 +241,7 @@ lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 ignition-arrangement = { path = "features/lighting/ignition/ignition-arrangement" }
 midi-editor = { path = "features/items/midi/midi-editor" }
 notes-view = { path = "features/project/notes/notes-view" }
+mcp-client = { path = "features/control/agents/mcp-client" }
 media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 part-charts = { path = "features/setlists/sending/part-charts" }
@@ -384,6 +386,11 @@ patch-change-fake = { path = "features/items/patch-changes/patch-change-fake" }
 patch-change-local = { path = "features/items/patch-changes/patch-change-local" }
 peak-store = { path = "features/project/media/peak-store" }
 people = { path = "features/setlists/people/people" }
+people-account = { path = "features/setlists/people/people-account" }
+people-conformance = { path = "features/setlists/people/people-conformance" }
+people-fake = { path = "features/setlists/people/people-fake" }
+people-files = { path = "features/setlists/people/people-files" }
+people-text = { path = "features/setlists/people/people-text" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
@@ -678,7 +685,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 # Frame, the design and control-surface engine, from its own repository
 # (the owner's call: not carried in this tree), pinned by rev with the
 # features old Studio's view crates used.
-frame = { git = "https://github.com/FastTrackStudios/frame", rev = "a7efb4364179e27631848a13566aa7d2c304568f", features = ["host-scene", "live", "theme"] }
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "b9aa53096ffa73a68e1412648a71b6e5a1b3468d", features = ["host-scene", "live", "theme"] }
 # Dioxus at old Studio's (and Frame's, and architect's) revision.
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
 # The faces' drawing: anyrender command lists (Frame's and Blitz's versions).

@@ -167,6 +167,29 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
     assert_eq!(post_fader, pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(), "after the fader: 12 dB down");
 }
 
+/// A VCA over the click turned down by half: a post-fader send is half as
+/// loud with it, a pre-fader one as it was, as with the track's own fader.
+#[test]
+fn a_post_fader_send_follows_its_tracks_vca_and_a_pre_fader_one_does_not() {
+    use group::{Family, Group, GroupAction, GroupId, Member, Role};
+    let dry = dry();
+    for (tap, gain) in [(Tap::PostFader, 0.5), (Tap::PreFader, 1.0)] {
+        let engine = engine();
+        click_track(&engine);
+        bus(&engine, 2);
+        bus(&engine, 3);
+        parent_send_off(&engine, 1);
+        send(&engine, to_bus(1, tap));
+        let members = [(TrackId(3), Member::new(Role::Lead)), (TrackId(1), Member::new(Role::Follow))].into();
+        let vca = Group { linked: [Family::Vca].into(), members, ..Group::new("VCA") };
+        act(&engine, GroupAction::PutGroup { id: GroupId(1), group: vca }.into());
+        act(&engine, mixer::MixerAction::SetVolume { id: TrackId(3).into(), gain: 0.5 }.into());
+        for (k, (heard, dry)) in play(&engine).iter().zip(&dry).enumerate() {
+            assert!((heard - dry * gain).abs() < 1e-6, "{tap:?}, frame {k}: {heard} against {}", dry * gain);
+        }
+    }
+}
+
 #[test]
 fn a_bus_sums_two_sends() {
     let dry = dry();

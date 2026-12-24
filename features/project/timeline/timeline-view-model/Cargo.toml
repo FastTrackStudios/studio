@@ -76,4 +76,5 @@ key-bindings.workspace = true
 recording.workspace = true
 
 [dev-dependencies]
+group.workspace = true
 tool-conformance.workspace = true

@@ -7,6 +7,7 @@ Everything Studio does is a named action (`actions::CATALOG`). Agents reach thos
 | `action-surface` | the action table as an architect `Surface`: each action is an op with its schema and effect, a refusal is a typed `Fault`, a group of calls is one undo step, and `watch.changes` is a subscription |
 | `studio-mcp` | Studio's MCP server (architect's `architect-mcp` over that surface): tool sets, the old tools' parity table and aliases, prompts |
 | `agent-socket` | the running Studio's control socket: owner-only, behind a pass kept on a `0600` card beside it; also the wire, finding the newest Studio, and the client |
+| `mcp-client` | for tests: a client of an app's `mcp` server over stdio. A server that ends early fails the test with its own stderr and its headless app's, and only a few run at once |
 
 The app side lives in `apps/studio/src/control.rs` and `apps/studio/src/agent.rs`. A request waits until the window takes it in on its next frame, and the window runs it as its own person, exactly as a press. It shows in the window at once and that person's undo takes it back. Whatever no window serves goes to the engine. Nothing runs on the audio thread.
 

@@ -19,6 +19,9 @@ dioxus.workspace = true
 # The family's window: its slots, bars and transport.
 app-frame.workspace = true
 app-shell.workspace = true
+# The look the page's marks are drawn in: the family's, in Keyflow's accent.
+theme.workspace = true
+fts-theme.workspace = true
 # The chart: its page and actions, its text edited, and the engraved view.
 chart.workspace = true
 chart-editing.workspace = true
@@ -59,6 +62,9 @@ futures-timer.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# The Text panel as the window draws it (without this the editor waits for a
+# browser to draw its lines, and no test sees or types in the text).
+chord-chart-view = { workspace = true, default-features = false, features = ["native"] }
 dioxus-ssr.workspace = true
 # The window laid out by Blitz with no screen, pressed and read back: every gesture tested.
 headless-window.workspace = true

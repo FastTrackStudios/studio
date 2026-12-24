@@ -207,10 +207,12 @@ fn reads(strip: &tool::Anchor, field: &str, value: &str) -> bool {
 pub fn committed(act: &mixer_view_model::pointer::Act) -> String {
     use mixer_view_model::pointer::Act;
     match act {
-        Act::Edit(_) => "edit".to_owned(),
+        Act::Edit(_) | Act::EditAlone(_) => "edit".to_owned(),
         Act::Set { drag, .. } => format!("set_{drag:?}").to_lowercase(),
         Act::Fold { .. } => "fold".to_owned(),
         Act::OpenInput { .. } => "open_input".to_owned(),
+        Act::OpenSends { .. } => "open_sends".to_owned(),
+        Act::OpenGroups { .. } => "open_groups".to_owned(),
         Act::Type { entry, .. } => format!("type_{entry:?}").to_lowercase(),
     }
 }

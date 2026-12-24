@@ -186,6 +186,28 @@ pub mod id {
     pub const DUCKING: &str = "ducking";
     pub const HOLD_SYNC: &str = "hold_sync";
     pub const HOLD_NOTE: &str = "hold_div";
+    /// The threshold follows the program's own level.
+    pub const AUTO_THRESHOLD: &str = "autothr";
+    /// Gain on the detector's key, before its EQ.
+    pub const SC_LEVEL: &str = "sclevel";
+    /// Drive after the gain stage (0) or before it (1).
+    pub const CHARACTER_PLACE: &str = "charplace";
+    pub const WET_PAN: &str = "wetpan";
+    /// The uncompressed signal added beside the wet ([`super::DRY_OFF_DB`]: none).
+    pub const DRY_GAIN: &str = "drygain";
+    pub const DRY_PAN: &str = "drypan";
+    /// What every pan here balances: left and right, or mid and side.
+    pub const PAN_MODE: &str = "panmode";
+    pub const INPUT_PAN: &str = "inpan";
+    /// Level after the mix.
+    pub const OUTPUT_LEVEL: &str = "outlevel";
+    pub const OUTPUT_PAN: &str = "outpan";
+    /// The mix past 100 %: the wet share is `mix * (1 + this)`.
+    pub const MIX_OVER: &str = "mixover";
+    /// Side-chain band on (its [`SC_SHAPE`] and the rest kept while off).
+    pub const SC_ON: &str = "scon";
+    /// A side-chain cut's slope, by its place in [`super::SC_SLOPES`].
+    pub const SC_SLOPE: &str = "scslope";
 }
 
 /// Stage `stage`'s (0 is the first) id for parameter `id`: the first's are
@@ -261,7 +283,18 @@ pub const BAND_PARAMS: [&str; 15] = [
     "bypass",
 ];
 pub const BAND_START: usize = WIDEBAND + 7;
-pub const PARAMETER_COUNT: usize = BAND_START + 6 * BAND_PARAMS.len();
+
+/// The parameters added after the bands start here: [`EXTRAS`] of the whole
+/// stage, then on/off and slope for each side-chain band.
+pub const EXTRAS_START: usize = BAND_START + 6 * BAND_PARAMS.len();
+/// How many of the added ones are the whole stage's.
+pub const EXTRAS: usize = 11;
+pub const PARAMETER_COUNT: usize = EXTRAS_START + EXTRAS + 2 * SC_EQ_BANDS;
+
+/// The dry gain's bottom, dB: no dry signal is added there.
+pub const DRY_OFF_DB: f64 = -60.0;
+/// What a side-chain cut can fall at, dB/oct (`scslope_n`).
+pub const SC_SLOPES: &[&str] = &["12", "24", "36", "48", "72", "96"];
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -372,7 +405,31 @@ pub fn parameters() -> Vec<Parameter> {
             all.push(band(&format!("mb_{name}"), i, param));
         }
     }
+    extras(&mut all);
     all
+}
+
+/// What came after the bands, each opening on what the compressor did
+/// before it had them.
+fn extras(all: &mut Vec<Parameter>) {
+    let pan = |id: &str, name: &str| Parameter::new(id, name, Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0);
+    all.extend([
+        Parameter::toggle(id::AUTO_THRESHOLD, "Auto Threshold", false),
+        decibels(id::SC_LEVEL, "SC Level", -36.0, 36.0, 0.0),
+        choice(id::CHARACTER_PLACE, "Drive Place", &["Post", "Pre"], 0),
+        pan(id::WET_PAN, "Wet Pan"),
+        decibels(id::DRY_GAIN, "Dry Gain", DRY_OFF_DB, 36.0, DRY_OFF_DB),
+        pan(id::DRY_PAN, "Dry Pan"),
+        choice(id::PAN_MODE, "Pan Mode", &["Left / Right", "Mid / Side"], 0),
+        pan(id::INPUT_PAN, "Input Pan"),
+        decibels(id::OUTPUT_LEVEL, "Output Level", -36.0, 36.0, 0.0),
+        pan(id::OUTPUT_PAN, "Output Pan"),
+        percent(id::MIX_OVER, "Mix Over", 0.0),
+    ]);
+    for i in 0..SC_EQ_BANDS {
+        all.push(band(id::SC_ON, i, Parameter::toggle(id::SC_ON, "SC On", true)));
+        all.push(band(id::SC_SLOPE, i, choice(id::SC_SLOPE, "SC Slope", SC_SLOPES, 0)));
+    }
 }
 
 #[cfg(test)]

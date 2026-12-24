@@ -152,7 +152,7 @@ pub fn DragNumber(
                     let asked = match values.double_click(place, keys) {
                         Some(value_drag::Does::Reset) => onreset,
                         Some(value_drag::Does::TypeValue) => ontype,
-                        Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine) | None => None,
+                        Some(value_drag::Does::Adjust | value_drag::Does::AdjustFine | value_drag::Does::AdjustAlone) | None => None,
                     };
                     if let Some(asked) = asked {
                         asked.call(());

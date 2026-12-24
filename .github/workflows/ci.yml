@@ -1,7 +1,11 @@
 # CI, in the fleet's two tiers (release-workflow skill: trunk-based, fast PR
 # checks, the full suite once per merge):
 #
-#   PR checks    every pull request into main. The one required status of main's
+# Off by default since 2026-12-24 (owner): the gate is the compiler and the changed
+# packages' tests, run locally before a merge. `PR checks` runs on a pull request
+# labelled `ci`; the full suite runs on a release tag and by hand.
+#
+#   PR checks    a pull request into main labelled `ci`. The one required status of main's
 #                ruleset (id 25572127), so this job's NAME must stay exactly
 #                `PR checks`. It guards the tree without being red on day one:
 #                  - cargo check, every target of every package (tests, benches,
@@ -12,7 +16,7 @@
 #                  - rt-check: every test that proves a real-time path never
 #                    allocates or frees, in a debug build (scripts/rt-check.py)
 #                `just ci-pr` runs the same four steps locally.
-#   Full suite   every push to main (and by hand). Every test of every package
+#   Full suite   a release tag `v*` (and by hand). Every test of every package
 #                (the allocation tests included), clippy and layout. Known failures
 #                (scripts/known-failures.txt) are reported, not red; a failure that
 #                isn't listed is red.
@@ -47,10 +51,13 @@
 # Pushes to rewrite and rw/* are development and run nothing (owner, 2026-12-07).
 name: CI
 on:
+  # Off by default (owner, 2026-12-24). It runs on a release tag, by hand
+  # (`gh workflow run CI`), and on a pull request that carries the `ci` label.
   push:
-    branches:
-      - main
+    tags:
+      - "v*"
   pull_request:
+    types: [labeled, synchronize, reopened]
     branches:
       - main
   workflow_dispatch:
@@ -72,10 +79,10 @@ env:
 
 jobs:
   pr-checks:
-    # The name is the status context main's ruleset requires. Never skipped
-    # (a skipped required check counts as passing): no job-level `if`.
+    # The name is the status context main's ruleset requires. Without the `ci`
+    # label the job is skipped, which takes no runner and counts as passing.
     name: PR checks
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci') }}
     # Where it runs is the runner pool's gate, not ours. The self-hosted pool on
     # thebattleship (label `thebattleship`; it shares the machine's kache store)
     # takes a public repository's job only for a push to main, or a same-repo

@@ -15,7 +15,7 @@
 
 use chart::ChartAction;
 use keyflow_lang::edit::commit::{splice_syntax, write_bars};
-use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score, Target};
+use keyflow_lang::edit::{InputState, Mode, Op, Pos, Put, Score, Target};
 
 use chart::ChartViewAction;
 
@@ -138,6 +138,12 @@ pub fn press(model: &Model, input: &Input, at: Pos) -> Option<Step> {
     input.mode().is_input().then(|| apply(model, input, Op::MoveTo(at)))
 }
 
+/// A click on the staff in note input: the note on staff step `step` put at
+/// `at`, or taken away ([`InputState::put`]).
+pub fn put(model: &Model, input: &Input, at: Pos, step: i32, how: Put) -> Step {
+    edit(model, input, |state, score| state.put(score, at, step, how))
+}
+
 /// `op` applied: the state moved, and the bars it changed written into the
 /// text as one action.
 pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
@@ -151,14 +157,13 @@ fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edi
     let mut score = model.score.clone();
     let outcome = change(&mut state, &mut score);
     let typed = if state.mode == Mode::Syntax { input.typed.clone() } else { String::new() };
-    if let Some(why) = outcome.refused {
-        return Step { input: Input { state, typed }, action: None, said: Some(why) };
-    }
+    // Entered in part (cut at the last barline): written, and why told.
+    let said = outcome.refused.or(outcome.note);
     if outcome.changed.is_empty() {
-        return Step { input: Input { state, typed }, action: None, said: outcome.note };
+        return Step { input: Input { state, typed }, action: None, said };
     }
     match write_bars(&model.text, &model.chart, &score, &outcome.changed) {
-        Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said: outcome.note },
+        Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said },
         // Nothing written: the state stays where it was.
         Err(why) => Step { input: input.clone(), action: None, said: Some(why) },
     }

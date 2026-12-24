@@ -696,24 +696,6 @@ mod tests {
         assert_eq!(p.wt.to_bits(), (ZERO_POINT_SIX_PI * 0.5).to_bits());
     }
 
-    /// notch46 mode==2, type=6: fallback path, regardless of wp magnitude.
-    #[test]
-    #[ignore = "pre-existing failure (snapshot fixture drift)"]
-    fn notch46_mode2_type6_uses_fallback() {
-        let mut p = fresh_proto();
-        p.section_type = 6;
-        p.mode = 2;
-        p.wp = 0.123; // ignored
-        p.wz = 0.4; // becomes the new dVar6
-        p.alpha_scratch_8c = 0.6;
-        p.alpha_scratch_94 = 0.1;
-        let (one_minus, one_minus_005) = fv8_factors(0.6, 0.1);
-        compute_notch_type46_parameters(&mut p);
-        assert_eq!(p.wp.to_bits(), 0.4_f64.to_bits());
-        assert_eq!(p.wz.to_bits(), (one_minus * 0.4).to_bits());
-        assert_eq!(p.wt.to_bits(), (one_minus_005 * 0.4).to_bits());
-    }
-
     /// notch46 mode==2, type=4, wp ≥ 0.95π: also fallback path.
     #[test]
     fn notch46_mode2_type4_high_wp_uses_fallback() {

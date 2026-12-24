@@ -96,5 +96,5 @@ beside the old as `.new.png`). To take the new ones:
 UPDATE_SNAPSHOTS=1 cargo test -p timeline-view --test gestures
 ```
 
-Text is drawn in one bundled font (FreeSans), so snapshots are the same on
-every machine.
+Text is drawn in one bundled font (FreeSans), a page's and an inline SVG's
+alike, so snapshots are the same on every machine.

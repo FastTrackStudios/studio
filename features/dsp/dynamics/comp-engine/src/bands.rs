@@ -1,9 +1,10 @@
 //! Parameter translation and lock-free spectrum handoff. The control side
 //! computes the spectrum from a rolling window, outside the audio callback.
-use super::{AtomicU32, AtomicUsize, MAKEUP, MIX, Ordering, Stage, Values};
+use super::{AUTO_THRESHOLD, AtomicU32, MAKEUP, Ordering, SC_LEVEL, Stage, Values};
 use comp::{BAND_PARAMS, BAND_START, CompressionStyle, WIDEBAND};
 use dynamics_dsp::comp::{CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
 use multiband_dsp::Phase;
+use std::sync::atomic::AtomicUsize;
 
 #[must_use]
 pub fn multiband_config(values: &Values) -> MultibandConfig {
@@ -24,6 +25,8 @@ pub fn multiband_config(values: &Values) -> MultibandConfig {
                 sc_source: SidechainSource::from_id(b[9].round() as i32),
                 sidechain_hp_hz: b[10],
                 sidechain_lp_hz: b[11],
+                auto_threshold: v[AUTO_THRESHOLD] >= 0.5,
+                sc_level_db: v[SC_LEVEL],
                 ..Default::default()
             },
             mix: b[8],
@@ -41,7 +44,8 @@ pub fn multiband_config(values: &Values) -> MultibandConfig {
         },
         edges: core::array::from_fn(|i| v[WIDEBAND + 2 + i]),
         bands,
-        mix: v[MIX],
+        mix: values.mix(),
+        parallel: values.parallel(),
         output_db: v[MAKEUP],
         lookahead_ms: v[super::LOOKAHEAD],
     }
@@ -51,11 +55,15 @@ impl Stage {
     pub fn process_block(&mut self, l: &mut [f64], r: &mut [f64], key: Option<(&[f64], &[f64])>) {
         if !self.multi {
             self.chain.process_block(l, r, key);
+            if !l.is_empty() {
+                self.heard.raise(&self.chain.meter());
+            }
             return;
         }
         for (i, (left, right)) in l.iter_mut().zip(r).enumerate() {
             let side = key.map_or([0.; 2], |(a, b)| [a.get(i).copied().unwrap_or(0.), b.get(i).copied().unwrap_or(0.)]);
             [*left, *right] = self.bank.process_frame([*left, *right], side);
+            self.heard.raise(&self.bank.meter);
         }
     }
 }
