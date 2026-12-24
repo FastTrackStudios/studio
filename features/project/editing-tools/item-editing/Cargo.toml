@@ -1,0 +1,29 @@
+[package]
+name = "item-editing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Editing recorded items by hand, many at once: split, trim, nudge, copy, crossfade, join, ripple, gain, and what listens first (silence, breaths, attacks, tightening), each worked out as ordinary item actions"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+automation.workspace = true
+comping.workspace = true
+effect-chains.workspace = true
+item.workspace = true
+marker.workspace = true
+parameters.workspace = true
+project.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+time.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+audio-item.workspace = true
+curve.workspace = true
+serde_json.workspace = true

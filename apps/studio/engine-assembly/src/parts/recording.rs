@@ -49,6 +49,7 @@ impl Engine {
         match action {
             A::StartRecording | A::ToggleRecording => {
                 let at = self.playhead();
+                let ports = self.midi_ports();
                 let armed: Vec<recorder::Armed> = state
                     .mixer
                     .strips()
@@ -62,6 +63,13 @@ impl Engine {
                         // sound card's first input (REAPER's default for a
                         // new track): arming is enough to record.
                         input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
+                        port: state.mixer.ports(track).input.clone(),
+                        midi_slot: match strip.input {
+                            Some(mixer::Input::Midi { device: Some(device), .. }) => {
+                                midi_slot(ports.as_deref(), device, state.mixer.ports(track).input.as_ref())
+                            }
+                            _ => None,
+                        },
                     })
                     .collect();
                 let signature = state.tempo.signature_at(time::Seconds(at));
@@ -122,11 +130,9 @@ impl Engine {
                     .unwrap_or(0);
                 let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
                 let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
-                // A MIDI input's device number, as the MIDI ports have it open.
+                // A MIDI device plugged in since the recording started.
                 let ports = self.midi_ports();
-                let midi_slot = |device: u8| -> Option<u16> {
-                    crate::parts::midi::input_slot(ports.as_ref()?, device).and_then(|slot| u16::try_from(slot).ok())
-                };
+                let midi_slot = |device: u8, port: Option<&mixer::MidiPort>| midi_slot(ports.as_deref(), device, port);
                 let ticks =
                     |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
                 let stopped = self.recorder.stop(recorder::StopContext {
@@ -216,3 +222,9 @@ impl Engine {
 /// How long the recorder's writer may fall behind, in seconds of every
 /// input recording at once.
 pub(crate) const RECORD_HEADROOM: f64 = 10.0;
+
+/// The input slot MIDI input `device` (kept as `port`) is open on, as the
+/// recorder names it; none while it isn't there, or no ports are open.
+fn midi_slot(ports: Option<&midi_ports::MidiPorts>, device: u8, port: Option<&mixer::MidiPort>) -> Option<u16> {
+    crate::parts::midi::input_slot(ports?, device, port).and_then(|slot| u16::try_from(slot).ok())
+}

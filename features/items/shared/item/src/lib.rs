@@ -915,7 +915,7 @@ impl Items {
         for other in self
             .all()
             .iter()
-            .filter(|other| other.id != landed.id && other.track == landed.track)
+            .filter(|other| other.id != landed.id && other.track == landed.track && other.lane == landed.lane)
         {
             let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
             if end <= start {

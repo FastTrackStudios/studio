@@ -473,9 +473,10 @@ mod window {
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
+        window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
-        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        assert!(window.find(SHADOW).is_none(), "chord symbols (Y) come from the keys");
         at += 20.0;
         window.key("y", at);
         window.settle(at + 10.0);
@@ -2442,6 +2443,31 @@ mod tempo_and_meter {
         assert_eq!(chart.page().expect("reads").tempo, Some(140.0));
         assert!(chart.text.contains("140bpm"), "{}", chart.text);
         assert!(!chart.take_actions().is_empty());
+    }
+
+    #[test]
+    fn a_typed_line_that_doesnt_read_yet_is_never_put_aside_for_the_songs_text() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let had = chart.text.clone();
+        let half = format!("{had}\nCH 2 {{\n");
+        chart.type_text(half.clone());
+        assert!(chart.page().is_err(), "a line half typed: {half}");
+        assert_eq!(chart.untaken.as_deref(), Some(had.as_str()));
+
+        assert!(chart.set_tempo(Some(140.0), None).is_err(), "the page's edits wait");
+        assert!(chart.apply(&chart::ChartAction::AddBar { after: 1 }).is_err());
+        assert_eq!(chart.text, half);
+
+        // Someone else sets the tempo: both are there.
+        let mut theirs = OpenChart::of_song("Steady", song());
+        theirs.set_tempo(Some(140.0), None).expect("sets");
+        chart.follow(theirs.song.as_deref().expect("a song"));
+        assert!(chart.text.contains("140bpm") && chart.text.ends_with("CH 2 {\n"), "{}", chart.text);
+
+        // Mended, it's the song's, and the page's edits go on.
+        chart.type_text(theirs.text.clone());
+        assert_eq!(chart.untaken, None);
+        chart.set_tempo(Some(120.0), None).expect("sets");
     }
 
     #[test]

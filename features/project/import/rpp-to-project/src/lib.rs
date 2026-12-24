@@ -260,6 +260,8 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             track: track(from, n, parents[n].map(track_id), &place, &mut notes),
             strip: carry::strip(from, &place, &mut notes),
             look: carry::look(from),
+            // REAPER keeps a MIDI device's number alone.
+            ports: mixer::TrackPorts::default(),
             // BEAT: -1 (or none) is the project's.
             timebase: from.beat.and_then(|mode| Timebase::from_reaper(mode, false)),
         });

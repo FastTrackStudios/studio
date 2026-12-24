@@ -24,6 +24,8 @@ pub struct Header {
     pub count: String,
     /// The clef named on the header line, as written.
     pub clef: String,
+    /// `\part`'s: whose part it is.
+    pub part: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -40,6 +42,11 @@ pub fn header_of(text: &str) -> Header {
         .find_map(|line| directive(line, "\\subtitle"))
         .or(had)
         .unwrap_or_default();
+    let part = lines
+        .iter()
+        .find_map(|line| directive(line, "\\part"))
+        .unwrap_or_default()
+        .to_owned();
     let credit = lines
         .iter()
         .find(|line| line.to_lowercase().starts_with("transcribed by"))
@@ -68,6 +75,7 @@ pub fn header_of(text: &str) -> Header {
         credit,
         count,
         clef,
+        part,
     }
 }
 
@@ -162,6 +170,7 @@ pub fn setting_of(text: &str, field: HeaderField) -> String {
 /// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
 ///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
 ///   alone takes theirs off.
+/// - `""`: the words under the bar gone, and nothing else.
 /// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
     use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
@@ -171,6 +180,7 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
         .strip_prefix('@')
         .map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
     let text = match (instrument, cue.strip_prefix('^')) {
+        _ if cue == "\"\"" => words_cue_replaced(text, start, end, Some(("", false))),
         (Some(_), _) => text.to_owned(),
         (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
         (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),
@@ -400,6 +410,25 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
                 }
             }
+        }
+        HeaderField::Part => {
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
+            let new = if value.is_empty() {
+                String::new()
+            } else {
+                format!("\\part \"{value}\"\n")
+            };
+            if let Some(line) = head.iter().find(|(_, line)| directive(line, "\\part").is_some()) {
+                return Ok(splice(text, vec![(range(line), new)]));
+            }
+            // Under the title, who wrote it down, and the title's directives.
+            let above = |line: &str| {
+                line.trim().to_lowercase().starts_with("transcribed by")
+                    || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some())
+            };
+            let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
+            Ok(splice(text, vec![((at, at), new)]))
         }
         HeaderField::Swing
         | HeaderField::StaffSize

@@ -11,6 +11,11 @@ kind = "impl"
 
 [dependencies]
 editing.workspace = true
+tracing.workspace = true
+item-editing.workspace = true
+project.workspace = true
+vocal-cleanup-dsp.workspace = true
+part-tightening-dsp.workspace = true
 comping.workspace = true
 item.workspace = true
 track.workspace = true

@@ -28,6 +28,7 @@ pub fn StripInputMenu(track: Track, left: f64, top: f64, onchosen: EventHandler<
         input_select::InputMenu {
             track: id,
             input: track.record_input,
+            port: track.input_port.clone(),
             monitoring: track.input_monitor,
             left: left as f32,
             top: top as f32,

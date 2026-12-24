@@ -268,6 +268,7 @@ dependencies = [
  "group",
  "history",
  "item",
+ "item-editing",
  "jobs",
  "key-bindings",
  "light-safety",
@@ -5005,6 +5006,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
+name = "clean-up-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor-view",
+ "audio-item",
+ "dioxus",
+ "item",
+ "item-editing",
+ "project",
+ "theme",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "click-instrument"
 version = "26.12.3"
 dependencies = [
@@ -7882,12 +7898,15 @@ dependencies = [
  "event-dsp",
  "hits-dsp",
  "item",
+ "item-editing",
  "jobs",
  "jobs-fake",
  "media",
  "midi-conventions",
  "midi-item",
+ "part-tightening-dsp",
  "placement-dsp",
+ "project",
  "quantize-dsp",
  "serde_json",
  "slicing-dsp",
@@ -7895,7 +7914,9 @@ dependencies = [
  "tempo-map",
  "time 26.12.3",
  "timebase",
+ "tracing",
  "track",
+ "vocal-cleanup-dsp",
 ]
 
 [[package]]
@@ -11688,6 +11709,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "item-editing"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "comping",
+ "curve",
+ "effect-chains",
+ "item",
+ "marker",
+ "parameters",
+ "project",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "itertools"
 version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12199,6 +12241,7 @@ dependencies = [
 name = "keyflow-export"
 version = "26.12.3"
 dependencies = [
+ "chart-editing",
  "chart-midi",
  "chord-chart",
  "keyflow-import",
@@ -12288,6 +12331,7 @@ dependencies = [
  "telemetry-view",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tracing",
  "track",
  "web-time",
@@ -16763,6 +16807,16 @@ dependencies = [
  "song",
  "song-key",
  "spelling",
+]
+
+[[package]]
+name = "part-tightening-dsp"
+version = "26.12.3"
+dependencies = [
+ "alignment",
+ "alignment-dsp",
+ "hits-dsp",
+ "hound",
 ]
 
 [[package]]
@@ -22738,6 +22792,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "clean-up-view",
  "comping",
  "components",
  "crash-report",
@@ -22784,6 +22839,7 @@ dependencies = [
  "ignition-pages",
  "input-select",
  "item",
+ "item-editing",
  "jiff 0.2.46",
  "key-bindings",
  "key-sequence",
@@ -23138,6 +23194,7 @@ dependencies = [
  "history",
  "hound",
  "item",
+ "item-editing",
  "job-board",
  "jobs",
  "jsfx-host",
@@ -24816,6 +24873,7 @@ dependencies = [
  "golden-template",
  "group",
  "item",
+ "item-editing",
  "key-bindings",
  "lighting-item",
  "lighting-item-preview",
@@ -27009,6 +27067,10 @@ dependencies = [
  "telemetry",
  "tracing",
 ]
+
+[[package]]
+name = "vocal-cleanup-dsp"
+version = "26.12.3"
 
 [[package]]
 name = "vocal-leveling"

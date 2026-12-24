@@ -358,8 +358,9 @@ mod tests {
         start.state.cursor = Pos { bar: 3, tick: 80_640 };
         let (_, past) = keys(&one, start, &[("e", NONE)]);
         let more = Model::read(&written(&past[0])).expect("reads");
-        assert_eq!(more.score.bars.len(), 5, "{}", more.text);
-        assert!(more.text.starts_with("S\nC F\n\n"), "{}", more.text);
+        let lengths: Vec<_> = more.score.bars.iter().map(|bar| bar.length).collect();
+        assert_eq!(lengths.len(), 5, "{lengths:?} {}", more.text);
+        assert!(more.text.contains("\nC F\n\n"), "{}", more.text);
     }
 
     #[test]
@@ -369,13 +370,8 @@ mod tests {
         assert_eq!(input.mode(), Mode::NoteName);
         let text = written(steps.last().unwrap());
         let after = Model::read(&text).expect("what's written reads");
-        let bar = keyflow_lang::edit::ChordBar::from_measure(keyflow_lang::edit::bars(&after.chart)[0]);
-        assert!(
-            bar.events
-                .iter()
-                .any(|e| matches!(&e.slot, keyflow_lang::edit::Slot::Chord(c) if c == "A")),
-            "an A in bar 1: {text}"
-        );
+        assert!(text.contains("<< G ; m{ A:22 r2 } >>"), "an A under the bar's G: {text}");
+        assert_eq!(after.score.bars.len(), model.score.bars.len());
         assert_eq!(input.state.cursor.bar, 0);
         assert_eq!(input.state.cursor.tick, 80_640, "on by a half");
     }

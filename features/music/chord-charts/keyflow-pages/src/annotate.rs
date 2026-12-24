@@ -4,8 +4,12 @@
 //! ([`MarksKept`](crate::supply::MarksKept)), never in the chart, and
 //! nobody else on the chart sees them.
 
-use annotations::{AnnotationAction, Annotations, Colour};
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash as _, Hasher as _};
+
+use annotations::{Anchor, AnnotationAction, Annotations, Colour, Mark};
 use app_frame::look::{INK, PILL, RIM};
+use chart::{ChartPage, PageBar, PageSection};
 use dioxus::prelude::*;
 use notation_view::ink::{Nib, Pen, css};
 
@@ -52,6 +56,38 @@ impl Marking {
         Some(back)
     }
 
+    /// Every mark, and every step's, held to where `to` says its bar went:
+    /// not a step of the person's own. True when any of them moved.
+    fn rehold(&mut self, to: impl Fn(&Anchor) -> Option<Anchor>) -> bool {
+        let mut marks = self.marks.clone();
+        let mut ids = BTreeMap::new();
+        for mark in self.marks.marks() {
+            let Some(on) = to(&mark.on) else { continue };
+            // The same on this person's other devices, which move it too.
+            let mut id = std::hash::DefaultHasher::new();
+            (mark.id, &on.section, on.bar).hash(&mut id);
+            let moved = Mark {
+                id: id.finish(),
+                on,
+                ..mark.clone()
+            };
+            ids.insert(mark.id, moved.id);
+            for action in [AnnotationAction::Erase { id: mark.id }, AnnotationAction::Draw { mark: moved }] {
+                let Ok(applied) = marks.apply(&action) else { return false };
+                marks = applied.annotations;
+            }
+        }
+        for step in self.undo.iter_mut().chain(&mut self.redo).flatten() {
+            match step {
+                AnnotationAction::Erase { id } => *id = ids.get(id).copied().unwrap_or(*id),
+                AnnotationAction::Draw { mark } => mark.on = to(&mark.on).unwrap_or_else(|| mark.on.clone()),
+                AnnotationAction::Clear => {}
+            }
+        }
+        self.marks = marks;
+        !ids.is_empty()
+    }
+
     /// The person's own step. False: refused, nothing changed.
     pub fn act(&mut self, action: AnnotationAction) -> bool {
         let Some(back) = self.done(&[action]) else { return false };
@@ -72,6 +108,121 @@ impl Marking {
             self.undo.push(again)
         }
         true
+    }
+}
+
+/// The section name of a mark whose bar isn't in the chart now, after its
+/// own: it waits there in case the bar comes back (an undo).
+const GONE: &str = " (gone)";
+
+/// Where a chart's bars went in one change of it.
+struct Went {
+    /// Each bar that isn't where it was; `GONE` when it was taken out.
+    moved: BTreeMap<Anchor, Anchor>,
+    /// The bars that weren't there before.
+    new: BTreeSet<Anchor>,
+}
+
+/// `bar` as it's written, wherever it is and whenever it plays.
+fn written(bar: &PageBar) -> PageBar {
+    PageBar {
+        number: 0,
+        plays: Vec::new(),
+        ..bar.clone()
+    }
+}
+
+impl Went {
+    fn between(was: &ChartPage, now: &ChartPage) -> Went {
+        let same = |a: &PageSection, b: &PageSection| {
+            a.bars.len() == b.bars.len() && a.bars.iter().zip(&b.bars).all(|(a, b)| written(a) == written(b))
+        };
+        // Which section each became: the one with its name and its bars,
+        // else with its bars, else with its name, else the next one left when
+        // as many are left on both sides.
+        let mut became: Vec<Option<usize>> = vec![None; was.sections.len()];
+        let mut left: BTreeSet<usize> = (0..now.sections.len()).collect();
+        let rules: [&dyn Fn(&PageSection, &PageSection) -> bool; 3] =
+            [&|a, b| a.name == b.name && same(a, b), &|a, b| same(a, b), &|a, b| a.name == b.name];
+        for rule in rules {
+            for (section, to) in was.sections.iter().zip(&mut became).filter(|(_, to)| to.is_none()) {
+                *to = left.iter().copied().find(|at| rule(section, &now.sections[*at]));
+                if let Some(at) = to {
+                    left.remove(at);
+                }
+            }
+        }
+        if became.iter().filter(|to| to.is_none()).count() == left.len() {
+            for (to, at) in became.iter_mut().filter(|to| to.is_none()).zip(std::mem::take(&mut left)) {
+                *to = Some(at);
+            }
+        }
+        let anchor = |section: &PageSection, at: usize| Anchor {
+            section: section.name.clone(),
+            bar: at as u32 + 1,
+        };
+        let mut moved = BTreeMap::new();
+        let mut new: BTreeSet<Anchor> = now
+            .sections
+            .iter()
+            .flat_map(|section| (0..section.bars.len()).map(|at| anchor(section, at)))
+            .collect();
+        for (section, to) in was.sections.iter().zip(&became) {
+            let to = to.map(|at| &now.sections[at]);
+            // Its bars alike from its start and from its end; between them
+            // one for one, or taken out.
+            let theirs = to.map_or(&[][..], |to| &to.bars);
+            let alike = |(a, b): &(&PageBar, &PageBar)| written(a) == written(b);
+            let most = section.bars.len().min(theirs.len());
+            let first = section.bars.iter().zip(theirs).take_while(alike).count();
+            let last = section
+                .bars
+                .iter()
+                .rev()
+                .zip(theirs.iter().rev())
+                .take(most - first)
+                .take_while(alike)
+                .count();
+            for at in 0..section.bars.len() {
+                let there = if section.bars.len() == theirs.len() || at < first {
+                    Some(at)
+                } else if at >= section.bars.len() - last {
+                    Some(at + theirs.len() - section.bars.len())
+                } else {
+                    // One of those changed: one for one while both have them.
+                    Some(at).filter(|at| *at < theirs.len() - last)
+                };
+                let from = anchor(section, at);
+                let on = match to.zip(there) {
+                    Some((to, there)) => anchor(to, there),
+                    None => Anchor {
+                        section: format!("{}{GONE}", section.name),
+                        bar: from.bar,
+                    },
+                };
+                new.remove(&on);
+                if on != from {
+                    moved.insert(from, on);
+                }
+            }
+        }
+        Went { moved, new }
+    }
+
+    fn anywhere(&self) -> bool {
+        !self.moved.is_empty() || !self.new.is_empty()
+    }
+
+    /// Where the bar `on` is now. None: where it was.
+    fn to(&self, on: &Anchor) -> Option<Anchor> {
+        let back = || {
+            let was = Anchor {
+                section: on.section.strip_suffix(GONE)?.to_owned(),
+                bar: on.bar,
+            };
+            self.new.contains(&was).then_some(was)
+        };
+        self.moved.get(on).cloned().or_else(back)
     }
 }
 
@@ -112,6 +263,53 @@ impl Keyflow {
         if marking.write().step(back) {
             self.keep_marks();
         }
+    }
+
+    /// The chart shown went from `was` to `now`: its marks stay on their
+    /// bars, whatever its sections are called and wherever they are now.
+    pub(crate) fn marks_follow(self, was: &ChartPage, now: &ChartPage) {
+        let mut marking = self.marking;
+        let nothing = {
+            let marking = marking.peek();
+            marking.of != self.chart.peek().from || (marking.marks.marks().is_empty() && marking.undo.is_empty() && marking.redo.is_empty())
+        };
+        if nothing {
+            return;
+        }
+        let went = Went::between(was, now);
+        if went.anywhere() && marking.write().rehold(|on| went.to(on)) {
+            self.keep_marks();
+        }
+    }
+
+    /// The marks of the chart kept at `from` are kept at `to` too: it's
+    /// kept there from now on.
+    pub(crate) fn carry_marks(self, from: &str, to: &str) {
+        let mut marking = self.marking;
+        if marking.peek().of == from {
+            to.clone_into(&mut marking.write().of);
+            self.keep_marks();
+        }
+        // What was kept and isn't shown yet, or is on a chart that isn't.
+        let Some(keeper) = self.supply.peek().as_ref().and_then(|supply| supply.marks.clone()) else {
+            return;
+        };
+        let to = to.to_owned();
+        let had = (keeper.0)(from, Annotations::default());
+        dioxus::core::spawn_forever(async move {
+            let Ok(had) = had.await else { return };
+            if had == Annotations::default() {
+                return;
+            }
+            if let Err(why) = (keeper.0)(&to, had).await {
+                tracing::warn!(%why, "keyflow: the marks can't be kept with the chart's copy");
+                return;
+            }
+            // Shown there already: read again with what was brought.
+            if marking.peek().of == to {
+                self.keep_marks();
+            }
+        });
     }
 
     /// The marks of the chart at `from`, as it's shown: nothing until
@@ -261,7 +459,9 @@ mod tests {
     use super::*;
 
     fn draw(id: u64) -> AnnotationAction {
-        let points = vec![Point { across: 0.0, down: 0.0 }];
+        // Which it is, whatever its id becomes.
+        let across = id as f32 / 10.0;
+        let points = vec![Point { across, down: 0.0 }];
         AnnotationAction::Draw {
             mark: Mark {
                 id,
@@ -298,5 +498,54 @@ mod tests {
         }
         assert!(marking.step(true) && marking.step(true));
         assert!(marking.act(draw(9)) && !marking.step(false), "a new step: nothing to do again");
+    }
+
+    fn page(sections: &[(&str, &[&str])]) -> ChartPage {
+        let mut text = "Steady - Keyflow\n#G 92bpm 4/4\n".to_owned();
+        for (name, bars) in sections {
+            text.push_str(&format!("\n{name} {}\n{}\n", bars.len(), bars.join("\n")));
+        }
+        chart_editing::page_of(&text, &tempo_map::TempoMap::default(), "Steady").expect("a page")
+    }
+
+    /// Marks on every bar of `page`, as `(section, bar)`, then what `went` makes of them.
+    fn after(marking: &mut Marking, was: &ChartPage, now: &ChartPage) -> Vec<(String, u32)> {
+        let went = Went::between(was, now);
+        marking.rehold(|on| went.to(on));
+        let mut marks: Vec<&Mark> = marking.marks.marks().iter().collect();
+        marks.sort_by(|a, b| a.kind.points()[0].across.total_cmp(&b.kind.points()[0].across));
+        marks.iter().map(|mark| (mark.on.section.clone(), mark.on.bar)).collect()
+    }
+
+    #[test]
+    fn a_mark_stays_on_its_bar_when_sections_are_numbered_again_moved_and_grown() {
+        let one = page(&[("VS", &["G", "C"]), ("CH", &["D", "Em"])]);
+        // On the C, and on the D.
+        let named = |page: &ChartPage, section: usize| page.sections[section].name.clone();
+        let on = |section: String, bar: u32| Anchor { section, bar };
+        let mut marking = Marking::default();
+        for (id, on) in [(1, on(named(&one, 0), 2)), (2, on(named(&one, 1), 1))] {
+            let AnnotationAction::Draw { mark } = draw(id) else {
+                unreachable!()
+            };
+            assert!(marking.act(AnnotationAction::Draw { mark: Mark { on, ..mark } }));
+        }
+        // A verse before it: the first one is called something else now.
+        let two = page(&[("VS", &["Am", "F"]), ("VS", &["G", "C"]), ("CH", &["D", "Em"])]);
+        assert_ne!(named(&two, 1), named(&one, 0), "numbered again");
+        assert_eq!(after(&mut marking, &one, &two), [(named(&two, 1), 2), (named(&two, 2), 1)]);
+        // The chorus first, a bar more in front of its D.
+        let moved = page(&[("CH", &["D", "Em"]), ("VS", &["Am", "F"]), ("VS", &["G", "C"])]);
+        assert_eq!(after(&mut marking, &two, &moved), [(named(&moved, 2), 2), (named(&moved, 0), 1)]);
+        let grown = page(&[("CH", &["Bm", "D", "Em"]), ("VS", &["Am", "F"]), ("VS", &["G", "C"])]);
+        assert_eq!(after(&mut marking, &moved, &grown), [(named(&grown, 2), 2), (named(&grown, 0), 2)]);
+        // Its section taken out, and back: on no other bar meanwhile.
+        let without = page(&[("CH", &["Bm", "D", "Em"]), ("VS", &["Am", "F"])]);
+        let gone = after(&mut marking, &grown, &without);
+        assert!(!without.sections.iter().any(|section| section.name == gone[0].0), "{gone:?}");
+        assert_eq!(after(&mut marking, &without, &grown)[0], (named(&grown, 2), 2));
+        // The person's own steps still find them.
+        assert!(marking.step(true) && marking.step(true));
+        assert!(marking.marks.marks().is_empty());
     }
 }

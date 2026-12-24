@@ -45,7 +45,7 @@ use action_call::Call;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use self::command::{Command, NewTracks, Zoom};
+pub use self::command::{Command, NewTracks, Step, Zoom};
 
 /// Modifier keys held with a key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]

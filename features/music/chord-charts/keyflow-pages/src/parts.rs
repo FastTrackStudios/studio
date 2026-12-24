@@ -783,6 +783,7 @@ fn Inspector() -> Element {
         credit,
         count,
         clef,
+        part,
     } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
@@ -793,6 +794,7 @@ fn Inspector() -> Element {
             HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
+            HeaderInput { field: chart::HeaderField::Part, label: "Part", value: part, hint: "Alto sax, Rhythm …" }
             HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
             ClefChoice { clef }
             HeaderChoice {
@@ -868,7 +870,7 @@ fn Status() -> Element {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT_TEXT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
-            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
+            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.keeper.with()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
             crate::notes::SaveMark {}

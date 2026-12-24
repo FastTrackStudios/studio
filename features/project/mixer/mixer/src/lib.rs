@@ -41,6 +41,10 @@
 //! the track panel), and this keeps a colour change out of every crate
 //! that only needs names and folders.
 //!
+//! **MIDI ports** ([`MidiPort`]): a strip numbers its MIDI input and output
+//! as REAPER does; the port itself is kept beside the number, so a track
+//! hears the same keyboard wherever it's listed ([`ListedPorts`]).
+//!
 //! [`view`]: where the mixer's strips are scrolled ([`MixerViewAction`]), a
 //! window's own.
 //!
@@ -53,6 +57,7 @@
 extern crate alloc;
 
 mod pan;
+mod ports;
 mod solo;
 pub mod view;
 
@@ -64,6 +69,7 @@ use serde::{Deserialize, Serialize};
 use track::{TrackId, Tracks};
 
 pub use pan::{DualPan, MAX_PAN_LAW, MIN_PAN_LAW, Matrix, PanMode, Panning, mono};
+pub use ports::{ListedPorts, MidiPort, TrackPorts, input_device};
 pub use solo::Pass;
 pub use view::{MixerViewAction, MixerViewError};
 
@@ -124,7 +130,8 @@ pub enum Input {
     /// MIDI from one device (or every one) on one channel (or every one).
     /// A device is the n-th hardware MIDI input the computer lists, from
     /// 0, as REAPER numbers it; [`VIRTUAL_KEYBOARD`] is the software
-    /// keyboard a play surface or an agent plays into.
+    /// keyboard a play surface or an agent plays into. The port kept
+    /// beside the number ([`TrackPorts`]) decides which device it is.
     Midi {
         #[serde(default)]
         device: Option<u8>,
@@ -140,7 +147,8 @@ pub const VIRTUAL_KEYBOARD: u8 = 62;
 
 /// Where a track's MIDI goes out: REAPER's `I_MIDIHWOUT`. A device is
 /// numbered as REAPER numbers it, the n-th MIDI output the computer lists
-/// (as [`Input::Midi`]'s device is the n-th input), 0 to 31.
+/// (as [`Input::Midi`]'s device is the n-th input), 0 to 31; the port kept
+/// beside the number ([`TrackPorts`]) decides which it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct MidiOutput {
     pub device: u8,
@@ -432,6 +440,9 @@ pub struct Mixer {
     /// Tracks with a colour or icon, by track.
     #[serde(default)]
     looks: BTreeMap<TrackId, Look>,
+    /// The MIDI ports of tracks that keep one, by track.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ports: BTreeMap<TrackId, TrackPorts>,
     /// The pan mode of every strip without its own (REAPER's project
     /// `PANMODE`).
     #[serde(default)]
@@ -480,6 +491,7 @@ impl Default for Mixer {
             master: Strip::default(),
             tracks: BTreeMap::new(),
             looks: BTreeMap::new(),
+            ports: BTreeMap::new(),
             pan_mode: PanMode::Balance,
             pan_law: 1.0,
             solo_mode: SoloMode::InPlace,
@@ -595,6 +607,32 @@ impl Mixer {
         }
     }
 
+    /// This mixer with these MIDI ports, those for tracks not in `tracks`,
+    /// or beside no device's number, left out (an importer's or a merged
+    /// document's). After the strips.
+    pub fn with_ports(mut self, ports: impl IntoIterator<Item = (TrackId, TrackPorts)>, tracks: &Tracks) -> Mixer {
+        for (track, ports) in ports {
+            if tracks.get(track).is_some() {
+                self.set_ports(track, ports);
+            }
+        }
+        self
+    }
+
+    /// The MIDI ports a track's input and output are, where they're kept.
+    pub fn ports(&self, track: TrackId) -> &TrackPorts {
+        self.ports.get(&track).unwrap_or(&ports::NO_PORTS)
+    }
+
+    fn set_ports(&mut self, track: TrackId, ports: TrackPorts) {
+        let ports = ports.fitting(&self.strip(track));
+        if ports == TrackPorts::default() {
+            self.ports.remove(&track);
+        } else {
+            self.ports.insert(track, ports);
+        }
+    }
+
     /// A track's strip: the default unless it's been changed.
     pub fn strip(&self, track: TrackId) -> Strip {
         self.tracks.get(&track).copied().unwrap_or_default()
@@ -615,6 +653,7 @@ impl Mixer {
         let mut next = self.clone();
         next.tracks.remove(&track);
         next.looks.remove(&track);
+        next.ports.remove(&track);
         next
     }
 
@@ -851,7 +890,7 @@ impl Mixer {
                     ..track_strip(*id)?
                 },
             ),
-            MixerAction::SetInput { id, input } => {
+            MixerAction::SetInput { id, input, port } => {
                 if let Some(input) = input {
                     check_input(*input)?;
                 }
@@ -862,8 +901,15 @@ impl Mixer {
                         ..track_strip(*id)?
                     },
                 );
+                next.set_ports(
+                    *id,
+                    TrackPorts {
+                        input: port.clone(),
+                        ..self.ports(*id).clone()
+                    },
+                );
             }
-            MixerAction::SetMidiOutput { id, output } => {
+            MixerAction::SetMidiOutput { id, output, port } => {
                 if let Some(output) = output {
                     check_midi_output(*output)?;
                 }
@@ -872,6 +918,13 @@ impl Mixer {
                     Strip {
                         midi_output: *output,
                         ..track_strip(*id)?
+                    },
+                );
+                next.set_ports(
+                    *id,
+                    TrackPorts {
+                        output: port.clone(),
+                        ..self.ports(*id).clone()
                     },
                 );
             }
@@ -1117,17 +1170,24 @@ pub enum MixerAction {
     /// Whether an armed track writes its input when the project records,
     /// or only plays through it.
     SetRecord { id: TrackId, record: Record },
-    /// What a track records from, or nothing.
+    /// What a track records from, or nothing. `port` is the MIDI device
+    /// meant, kept so the track finds it again wherever it's listed; left
+    /// out, the one listed at the input's number now.
     SetInput {
         id: TrackId,
         #[serde(default)]
         input: Option<Input>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<MidiPort>,
     },
-    /// Where a track's MIDI goes out, or nowhere.
+    /// Where a track's MIDI goes out, or nowhere. `port` is the output
+    /// meant, as [`SetInput`](MixerAction::SetInput)'s is.
     SetMidiOutput {
         id: TrackId,
         #[serde(default)]
         output: Option<MidiOutput>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<MidiPort>,
     },
     /// Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is.
     SetWidth { id: StripId, width: f64 },

@@ -3,6 +3,7 @@
 
 use super::{ChartLayoutEngine, MeasureMeasurements, PushSpillback, chord_renderer};
 use crate::chart::Measure;
+use crate::chart::notations::RepeatMark;
 use crate::chart::types::ChartSection;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::tlayout::HarmonyStyle;
@@ -47,6 +48,13 @@ pub(super) struct BarChords {
     pub(super) chord_bounds: Vec<Rect>,
 }
 
+/// Whether a player comes to this bar from somewhere other than the bar
+/// before it: an ending, or the start of a repeat. The chord printed last on
+/// the page is then not the one they are playing, so the bar names its own.
+fn reached_by_a_jump(measure: &Measure) -> bool {
+    measure.volta_start.is_some() || matches!(measure.start_repeat, RepeatMark::Forward)
+}
+
 impl ChartLayoutEngine {
     /// Render a bar's chord symbols, then any the next bar pushes back.
     ///
@@ -63,6 +71,9 @@ impl ChartLayoutEngine {
         let measure_idx = bar.measure_idx;
         let section_measures = bar.section.measures();
         let section_name = bar.section.section.section_type.full_name();
+        if reached_by_a_jump(measure) {
+            *previous_chord_symbol = None;
+        }
         let chord_ctx = chord_renderer::ChordRenderContext {
             measure_x: bar.measure_x,
             measure_width: bar.measure_width,

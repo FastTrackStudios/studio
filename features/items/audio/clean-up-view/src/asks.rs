@@ -1,0 +1,227 @@
+//! What the window asks for: each page's settings, as the request it is.
+
+use item_editing::{Against, ArrangeRequest, Measure, Method, On, Spot, Treat};
+use project::ProjectState;
+use track::TrackId;
+
+/// The window's pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Silence,
+    Breaths,
+    Tighten,
+    Level,
+}
+
+impl Page {
+    pub const ALL: [Page; 4] = [Page::Silence, Page::Breaths, Page::Tighten, Page::Level];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Page::Silence => "Silence",
+            Page::Breaths => "Breaths",
+            Page::Tighten => "Tighten",
+            Page::Level => "Level",
+        }
+    }
+
+    /// What its button does.
+    #[must_use]
+    pub fn verb(self) -> &'static str {
+        match self {
+            Page::Silence => "Strip Silence",
+            Page::Breaths => "Clean Up",
+            Page::Tighten => "Tighten",
+            Page::Level => "Set Level",
+        }
+    }
+}
+
+/// Every setting of every page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// None: judged from the recording.
+    pub threshold_db: Option<f64>,
+    pub least_ms: f64,
+    pub before_ms: f64,
+    pub after_ms: f64,
+    /// Turned down by this; 0 left alone, [`CUT`] taken out.
+    pub breaths_db: f64,
+    pub clicks_db: f64,
+    pub noise_db: f64,
+    /// Per cent.
+    pub sensitivity: f64,
+    /// The tracks followed: one lead, or what's struck; none: the grid.
+    pub follow: Vec<TrackId>,
+    pub lead: bool,
+    pub grid: u32,
+    pub method: Method,
+    pub strength: f64,
+    pub window_ms: f64,
+    pub level_db: f64,
+    pub by: Measure,
+    pub together: bool,
+}
+
+/// As far down as a found sound goes: past it, it's taken out.
+pub const CUT: f64 = -40.0;
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            threshold_db: None,
+            least_ms: 250.0,
+            before_ms: 30.0,
+            after_ms: 80.0,
+            breaths_db: -12.0,
+            clicks_db: CUT,
+            noise_db: CUT,
+            sensitivity: 50.0,
+            follow: Vec::new(),
+            lead: false,
+            grid: 4,
+            method: Method::Slice,
+            strength: 100.0,
+            window_ms: 80.0,
+            level_db: -18.0,
+            by: Measure::Average,
+            together: false,
+        }
+    }
+}
+
+fn treat(db: f64) -> Treat {
+    if db >= -0.05 {
+        Treat::Keep
+    } else if db <= CUT {
+        Treat::Cut
+    } else {
+        Treat::Lower(-db)
+    }
+}
+
+impl Settings {
+    /// `page`'s request on `on`, the places in `leave` left alone.
+    #[must_use]
+    pub fn request(&self, page: Page, on: On, leave: &[f64]) -> ArrangeRequest {
+        match page {
+            Page::Silence => ArrangeRequest::StripSilence {
+                on,
+                threshold_db: self.threshold_db,
+                least_silence: self.least_ms / 1_000.0,
+                before: self.before_ms / 1_000.0,
+                after: self.after_ms / 1_000.0,
+                fade: 0.010,
+            },
+            Page::Breaths => ArrangeRequest::CleanUp {
+                on,
+                breaths: treat(self.breaths_db),
+                clicks: treat(self.clicks_db),
+                noise: treat(self.noise_db),
+                sensitivity: self.sensitivity / 100.0,
+                leave: leave.to_vec(),
+            },
+            Page::Tighten => ArrangeRequest::Tighten {
+                on,
+                to: match self.follow.as_slice() {
+                    [] => Against::Grid(self.grid),
+                    [lead, ..] if self.lead => Against::Lead(*lead),
+                    tracks => Against::Hits(tracks.to_vec()),
+                },
+                method: self.method,
+                strength: self.strength / 100.0,
+                window: self.window_ms / 1_000.0,
+                sensitivity: self.sensitivity / 100.0,
+                leave: leave.to_vec(),
+            },
+            Page::Level => ArrangeRequest::NormalizeItems {
+                on,
+                db: self.level_db,
+                by: self.by,
+                together: self.together,
+            },
+        }
+    }
+}
+
+/// A place left alone, as the request names it: a found sound by its
+/// middle, a note by where it was played.
+#[must_use]
+pub fn place(spot: &Spot) -> f64 {
+    if spot.to.is_some() {
+        spot.start
+    } else {
+        (spot.start + spot.end) / 2.0
+    }
+}
+
+/// Whether `spot` is among those left.
+#[must_use]
+pub fn left(leave: &[f64], spot: &Spot) -> bool {
+    leave.iter().any(|at| (at - place(spot)).abs() < 0.001)
+}
+
+/// `at` as a person reads it: bar and beat.
+#[must_use]
+pub fn bar_and_beat(project: &ProjectState, at: f64) -> String {
+    let bar = project.tempo.bar_at(time::Seconds(at));
+    format!("{}.{}", bar.bar, bar.beat)
+}
+
+/// What a spot comes to, in a word: how long and loud, or how far moved.
+#[must_use]
+pub fn comes_to(spot: &Spot) -> String {
+    match (spot.to, spot.db) {
+        (Some(to), _) => format!("{:+.0} ms", (to - spot.start) * 1_000.0),
+        (None, Some(db)) => format!("{db:.0} dB"),
+        (None, None) => format!("{:.2} s", spot.end - spot.start),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot(start: f64, end: f64, to: Option<f64>) -> Spot {
+        Spot {
+            track: TrackId(1),
+            what: "breath".into(),
+            start,
+            end,
+            to,
+            sure: 1.0,
+            db: None,
+        }
+    }
+
+    #[test]
+    fn a_breath_is_left_turned_down_or_taken_out_by_one_number() {
+        assert_eq!(
+            (treat(0.0), treat(-12.0), treat(CUT)),
+            (Treat::Keep, Treat::Lower(12.0), Treat::Cut)
+        );
+    }
+
+    #[test]
+    fn what_a_part_follows_is_the_grid_a_lead_or_whats_struck() {
+        let to = |settings: &Settings| match settings.request(Page::Tighten, On::default(), &[]) {
+            ArrangeRequest::Tighten { to, .. } => to,
+            other => panic!("{other:?}"),
+        };
+        let mut settings = Settings::default();
+        assert_eq!(to(&settings), Against::Grid(4));
+        settings.follow = vec![TrackId(3), TrackId(4)];
+        assert_eq!(to(&settings), Against::Hits(vec![TrackId(3), TrackId(4)]));
+        settings.lead = true;
+        assert_eq!(to(&settings), Against::Lead(TrackId(3)));
+    }
+
+    #[test]
+    fn a_place_left_alone_is_found_again() {
+        let (breath, note) = (spot(1.0, 1.4, None), spot(2.0, 2.0, Some(2.013)));
+        let leave = [place(&breath), place(&note)];
+        assert!(left(&leave, &breath) && left(&leave, &note) && !left(&leave, &spot(3.0, 3.2, None)));
+        assert_eq!((comes_to(&note), comes_to(&breath)), ("+13 ms".to_owned(), "0.40 s".to_owned()));
+    }
+}

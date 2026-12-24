@@ -283,8 +283,12 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Palette
         | Action::NewChart
         | Action::Print
+        | Action::PrintParts
+        | Action::ShowLyrics
+        | Action::ShowCues
         | Action::SaveFile
         | Action::SaveAs(_)
+        | Action::ShowFor(_)
         | Action::CopyChart
         | Action::CloseTab
         | Action::NextTab
@@ -300,6 +304,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::PreviousSection
         | Action::NextSection
         | Action::Hints
+        | Action::GoTo
         | Action::HearNotes
         | Action::Mix(_)
         | Action::Speed(_)

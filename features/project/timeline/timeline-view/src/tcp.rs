@@ -18,7 +18,7 @@ use ::theme::look::{Color, Look};
 use ::theme::pages::{Drawn, Values};
 use mixer_view_model::Strip as Track;
 use mixer_view_model::gesture as strip_gesture;
-use mixer_view_model::input::record_input_name;
+use mixer_view_model::input::input_text;
 
 use mixer_store::{run, use_execute, use_live_track, use_meters, use_strips, use_track_store};
 
@@ -254,7 +254,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("row.lead", f64::from(line_lead(icon, indent)))
         .text("row.name", &name)
         .num("row.name_size", 11.0)
-        .text("row.input", &record_input_name(track.record_input))
+        .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
         .flag("ui.recording", true)
         .flag("ui.automation", at.automation)
@@ -321,6 +321,7 @@ pub(crate) fn InputList(track: Track, left: f32, top: f32, width: f32, onchosen:
             input_select::InputMenu {
                 track: id,
                 input: track.record_input,
+                port: track.input_port.clone(),
                 monitoring: track.input_monitor,
                 left,
                 top,
@@ -428,6 +429,9 @@ pub fn TrackRow(
                             key: "{name}",
                             "data-control": "{name}",
                             "data-renaming": if name == "name" { "{renaming.is_some()}" },
+                            // The input in full, for the pointer over a field
+                            // too narrow for it.
+                            title: if name == "input" { "{input_text(&track)}" },
                             style: "{style} cursor:{cursor(name)};",
                             onmouseenter: move |_| hover.set(Some(name)),
                             onmouseleave: move |_| hover.set(None),
@@ -619,7 +623,8 @@ pub fn TrackPanel(
 ) -> Element {
     let store = use_track_store();
     let execute = use_context_provider(|| mixer_store::Execute(execute));
-    let strips = mixer_view_model::strips(&project, timeline.as_ref());
+    let mut strips = mixer_view_model::strips(&project, timeline.as_ref());
+    mixer_store::use_missing_ports(&mut strips);
     use_strips(store, strips.clone());
     let mut folders = mixer_store::use_folder_state();
     let look = use_look();

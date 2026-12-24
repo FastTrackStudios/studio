@@ -318,5 +318,9 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
         vec![stroke_line(-a, -b), stroke_line(a, b)],
     );
     node.set_element_type("hairpin");
+    node.metadata
+        .insert(super::select::mark_keys::BEAT.to_string(), hairpin.start_beat.max(1).to_string());
+    node.metadata
+        .insert(super::select::mark_keys::BARS_IN.to_string(), bars_in.to_string());
     Some(node)
 }

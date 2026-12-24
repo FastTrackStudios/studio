@@ -67,6 +67,7 @@ fn s_goes_to_the_window_whose_split_cuts_the_selected_item_at_the_edit_cursor() 
     assert_eq!(view.key("s").applied(), [], "the view leaves s to the window");
     let (project, timeline) = (view.project(), view.timeline());
     let now = timeline_view_model::commands::Now {
+        held: &[],
         project: &project,
         timeline: &timeline,
         playing: false,
