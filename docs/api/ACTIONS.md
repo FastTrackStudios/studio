@@ -957,10 +957,18 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `delete_setlist` | Old `STUDIO_SET_DELETE`: its file goes, and its place in its event. | destroys | `setlist` | 1.0 |
 | `duplicate_setlist` | A copy, under a new id and name, started from it (in no event's show order: place it). | changes | `id`, `name`, `setlist` | 1.0 |
 | `add_entry` | Add `piece` at `at` (from 0; the end when not given). | changes | `at`?, `piece`, `setlist` | 1.0 |
+| `add_reference_song` | Add a song by its title and where to hear it (`reference`, a link), whether or not the library has it: the library's when it has one of that title, else an entry shown by its title, which is the song once one of that title is made. | changes | `artist`?, `at`?, `reference`?, `setlist`, `title` | 1.0 |
 | `remove_entry` | Old `STUDIO_SET_SONG_REMOVE`. | destroys | `entry`, `setlist` | 1.0 |
 | `move_entry` | Move an entry to place `to` (from 0) (old `STUDIO_SET_SONG_MOVE`, `SESSION_SONG_SET`'s `to`). | changes | `entry`, `setlist`, `to` | 1.0 |
 | `set_entry_key` | Play a song entry in `key`; none goes back to the song's own (old `STUDIO_SET_SONG_KEY`). | changes | `entry`, `key`?, `setlist` | 1.0 |
 | `set_entry_arrangement` | Play an arrangement of a song entry's song; none: as recorded. | changes | `arrangement`?, `entry`, `setlist` | 1.0 |
+| `set_entry_tempo` | Play a song entry at `tempo` (BPM); none goes back to the song's own. | changes | `entry`, `setlist`, `tempo`? | 1.0 |
+| `set_entry_hears` | What's heard with the band on a song: the click, the guide, which tracks. | changes | `entry`, `hears`, `setlist` | 1.0 |
+| `set_entry_rig` | The rig `seat` plays a song on; none: what the song has. | changes | `entry`, `preset`?, `seat`, `setlist` | 1.0 |
+| `set_entry_show` | A song's lights: its own show, a generated one, by hand, none. | changes | `entry`, `setlist`, `show` | 1.0 |
+| `set_entry_words` | What's projected on a song. | changes | `entry`, `setlist`, `words` | 1.0 |
+| `set_entry_capo` | The guitars' capo on a song, by fret; 0: none. | changes | `capo`, `entry`, `setlist` | 1.0 |
+| `set_entry_count_in` | Bars counted before a song (0: none); not given: the song's own. | changes | `bars`?, `entry`, `setlist` | 1.0 |
 | `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
 | `set_entry_colour` | Old `SESSION_SONG_SET`'s `color`. | changes | `colour`?, `entry`, `setlist` | 1.0 |
 | `set_entry_transition` | How the set goes on from an entry to the next. | changes | `entry`, `setlist`, `transition` | 1.0 |
