@@ -32,16 +32,7 @@ impl Engine {
                     return sent.map(|()| None).map_err(Refusal::from);
                 }
                 self.move_transport(*action).map_err(Refusal::from)?;
-                // The writer hears what the transport did.
-                let moved = match action {
-                    TransportAction::Play => Some(automation_writing::Transport::Play),
-                    TransportAction::Stop => Some(automation_writing::Transport::Stop),
-                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => Some(automation_writing::Transport::Locate),
-                    _ => None,
-                };
-                if let Some(moved) = moved {
-                    self.writer_heard(moved);
-                }
+                self.hear_transport();
                 Ok(None)
             }
             // Ableton Live by its address, and the Lives on the network.
@@ -481,6 +472,8 @@ impl Engine {
         let stop = Arc::new(AtomicBool::new(false));
         let (to, heard) = std::sync::mpsc::channel();
         let stopping = stop.clone();
+        let arrived = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        host.osc_arrived = arrived.clone();
         let spawned = std::thread::Builder::new().name("transport link osc".into()).spawn(move || {
             // The port may still be the last listener's for a moment.
             let socket = (0..50).find_map(|_| {
@@ -497,11 +490,11 @@ impl Engine {
             let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));
             let mut buffer = [0u8; 1_536];
             while !stopping.load(Ordering::Acquire) {
-                if let Ok(size) = socket.recv(&mut buffer)
-                    && to.send((clock.now_us(), buffer[..size].to_vec())).is_err()
-                {
+                let Ok(size) = socket.recv(&mut buffer) else { continue };
+                if to.send((clock.now_us(), buffer[..size].to_vec())).is_err() {
                     return;
                 }
+                arrived.fetch_add(1, Ordering::Release);
             }
         });
         match spawned {
@@ -789,6 +782,10 @@ pub(crate) struct LinkHost {
     pub(crate) listening: Option<midi_device::PortId>,
     /// The UDP port OSC is heard on, and its thread's stop.
     pub(crate) osc_listening: Option<(u16, Arc<std::sync::atomic::AtomicBool>)>,
+    /// How many packets that thread has heard and stamped: a test moves its
+    /// manual clock on only when the ones it sent are in.
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests that send OSC"))]
+    pub(crate) osc_arrived: Arc<std::sync::atomic::AtomicU64>,
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
     /// The song of the set last heard: where a place of Studio's is sent

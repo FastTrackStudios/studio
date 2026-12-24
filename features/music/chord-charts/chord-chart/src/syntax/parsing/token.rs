@@ -26,7 +26,7 @@ pub enum TokenType {
     Asterisk,   // *
 
     // Special symbols for chord notation
-    Triangle,       // △ or ^
+    Triangle,       // △ (or a Greek delta) or ^
     Circle,         // ° (diminished)
     HalfDiminished, // ø (half-diminished)
 

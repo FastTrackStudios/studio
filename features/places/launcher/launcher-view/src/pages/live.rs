@@ -71,7 +71,8 @@ fn roll() -> f64 {
 }
 
 /// A press on the busk, what it asks handed to the app.
-pub(crate) fn use_send(on_light: Callback<LightAsk>) -> Callback<BuskPress> {
+#[must_use]
+pub fn use_send(on_light: Callback<LightAsk>) -> Callback<BuskPress> {
     let busk = use_busk();
     let remote = try_use_context::<RemoteBusk>();
     use_callback(move |press: BuskPress| {

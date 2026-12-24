@@ -32,11 +32,10 @@ const STRIP: &str = "mcp.strip";
 
 /// The strip's fields no mixer value fills yet: handed missing, so a page
 /// hides what binds them. Each goes when the child of #839 that serves it
-/// lands (the loudness meters #854, automation #907, who holds a control
+/// lands (the loudness meters #854, who holds a control
 /// #930).
 #[cfg(test)]
 pub(crate) const ABSENT: &[&str] = &[
-    "track.automation",
     "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
 ];
 
@@ -49,20 +48,16 @@ pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
     }
 }
 
-/// The text a strip's output shows: where its parent send goes, or none.
-fn output_label(track: &Track) -> &'static str {
-    match (track.parent_send, track.parent_guid.is_some(), track.is_track()) {
-        (_, _, false) => "Out",
-        (false, ..) => "None",
-        (true, true, true) => "Parent",
-        (true, false, true) => "Master",
-    }
-}
-
 /// A strip's width: the pack's `mcp.strip` as it drew it.
 #[must_use]
 pub fn strip_width(look: &Look) -> f32 {
     look.pages.theme_of(STRIP).and_then(|t| t.authored_size(STRIP)).map_or(86.0, |(w, _)| w as f32)
+}
+
+/// A gain as a strip's readout says it: dB, or `-inf`.
+pub(crate) fn level_label(gain: f64) -> String {
+    let db = if gain > 0.0 { 20.0 * gain.log10() } else { f64::NEG_INFINITY };
+    if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() }
 }
 
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
@@ -77,8 +72,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let colour = look.track(own);
     let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
-    let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
-    let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
+    let label = level_label(track.volume);
     let peak = levels.hold_left.max(levels.hold_right);
     let values = Values::new()
         .text("track.name", &track.name)
@@ -139,7 +133,9 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .flag("track.solo_safe", track.solo_safe)
         .num("track.trim", track.trim)
         .text("track.trim_label", &format!("{:+.1}", track.trim))
-        .text("track.output", output_label(track))
+        .text("track.output", &track.output)
+        // Empty in the mode every track starts in: the button's own mark.
+        .text("track.automation", mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or(""))
         .flag("track.has_notes", track.notes.is_some())
         .text("ui.hover", hover.unwrap_or(""))
         .text("ui.pressed", "");

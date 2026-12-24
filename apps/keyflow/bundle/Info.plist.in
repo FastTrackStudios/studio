@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keyflow's Info.plist for `dx bundle` (apps/keyflow/Dioxus.toml's
+     info_plist_path): scripts/bundle/macos.sh writes it to
+     target/bundle/Info.plist with @VERSION@ and @BUILD@ filled in. No usage
+     descriptions: Keyflow plays to the default output and opens no input,
+     Bluetooth or network device. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>English</string>
+    <key>CFBundleName</key><string>Keyflow</string>
+    <key>CFBundleDisplayName</key><string>Keyflow</string>
+    <key>CFBundleIdentifier</key><string>app.fasttrackstudio.keyflow.mac</string>
+    <key>CFBundleExecutable</key><string>keyflow</string>
+    <key>CFBundleIconFile</key><string>Keyflow.icns</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@BUILD@</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHumanReadableCopyright</key><string>© FastTrackStudios</string>
+</dict>
+</plist>

@@ -409,6 +409,26 @@ fn a_selection_of_every_note_of_a_beam_draws_the_beam() {
 }
 
 #[test]
+fn every_notehead_and_rest_is_its_own_anchor_where_its_music_is() {
+    let text = "Song\n120bpm 4/4 #C\n\nVS 2\n| << C ; m{ <C:4 E:4 G:4>4 r4 D:48 F#:48 <C:4 D:4>4 } >> | << C ; m{ E:62. r4 } ; m{ C:42 r2 } >> |\n";
+    let engraved = engrave(text, 1, Room::FULL).expect("it engraves");
+    let of = |kind: &str| -> Vec<String> { engraved.geometry.of_kind(kind).map(|a| a.id.to_string()).collect() };
+    let notes = of("note");
+    let first: Vec<&str> = notes.iter().map(String::as_str).filter(|id| id.starts_with("note:1.")).collect();
+    assert_eq!(first, ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2", "note:1.0.960.0", "note:1.0.1200.0", "note:1.0.1440.0", "note:1.0.1440.1"], "all: {notes:?}");
+    assert!(notes.contains(&"note:2.0.0.0".to_owned()) && notes.contains(&"note:2.1.0.0".to_owned()), "a high note is its own staff's: {notes:?}");
+    assert_eq!(of("rest").len(), 3, "{:?}", of("rest"));
+    // A chord's heads are one above another, each a space high.
+    let at = |id: &str| engraved.geometry.get(id).expect(id).rect;
+    let (low, mid) = (at("note:1.0.0.0"), at("note:1.0.0.1"));
+    assert!((low.y - mid.y - low.h).abs() < 0.1 && low.x == mid.x && low.h > 2.0, "{low:?} {mid:?}");
+    // Chosen whole, a chord is drawn with its stem; one head, without.
+    let paints = |ids: &[&str]| crate::engraving::highlight(&engraved, ids, peniko::Color::from_rgb8(0, 120, 215)).expect("drawn").commands.len();
+    let heads = ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2"];
+    assert!(paints(&heads) > heads.iter().map(|id| paints(&[id])).sum::<usize>());
+}
+
+#[test]
 fn a_bars_selection_takes_its_accents() {
     use crate::gesture::{Selected, elements_of};
     let engraved = engrave("Song\n\nVS 2\n>Dm_2 ~ Dm_8 >C/D_4 >Dm_8 ~\nDm\n", 1, Room::FULL).expect("it engraves");
@@ -476,4 +496,19 @@ fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
             assert_eq!(nearest.0, 3.0, "bar {bar}: D over the third slash: {beats:?} {chords:?}");
         }
     }
+}
+
+#[test]
+fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
+    use crate::{brought_in, in_view};
+    // A phone on its side with the palette open leaves 101 px; upright, a desktop.
+    for height in [40.0, 101.0, 260.0, 700.0] {
+        for span in [(700.0, 717.0), (700.0, 760.0), (10.0, 27.0)] {
+            let to = brought_in(span, height);
+            assert!(in_view(span, to, height) || span.0 < 60.0 || span.1 - span.0 > height, "{span:?} at {to} in {height}");
+            assert!(to <= span.0 && (span.1 <= to + height || span.1 - span.0 > height), "{span:?} at {to} in {height}");
+        }
+    }
+    assert_eq!(brought_in((700.0, 717.0), 700.0), 580.0, "a tall view shows the lines before it too");
+    assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
 }

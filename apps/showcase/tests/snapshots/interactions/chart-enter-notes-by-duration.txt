@@ -13,7 +13,7 @@ item 129 on track 128: 5.217 s, 2.609 s long
 section Intro
   bar 1: D@1
   bar 2: Gmaj7@1
-  bar 3: C@1 A@3
+  bar 3: E@1 A@3
   bar 4: G@1 r@3
 section Verse 1
   bar 5: D@1

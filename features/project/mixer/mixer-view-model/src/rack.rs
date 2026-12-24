@@ -1,0 +1,229 @@
+//! The rack over the strips, as places: a column a strip, a row an insert,
+//! an empty slot under them to add one. What's under a point ([`Rack::at`]),
+//! where a dragged row would land ([`Rack::gap`]), and what a press let go
+//! there asks for ([`released`]). The view draws the same boxes.
+
+use effect_chains::{BlockId, Owner};
+use project::ProjectState;
+
+use crate::Edit;
+use crate::{FxRow, inserts};
+
+/// A row's height, pixels: big enough to press.
+pub const ROW: f64 = 20.0;
+/// How much of a row's left is its lamp, and of its right the button that
+/// opens its list.
+pub const LAMP: f64 = 18.0;
+pub const MORE: f64 = 18.0;
+/// How tall an insert's own controls are, shown under its row.
+pub const CONTROLS: f64 = 96.0;
+/// How far the pointer moves before a press is a drag, pixels.
+pub const SLOP: f64 = 4.0;
+
+/// One strip's inserts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    pub owner: Owner,
+    pub rows: Vec<FxRow>,
+}
+
+/// The rack: every strip's inserts, each strip `width` wide, the inserts in
+/// `open` with their controls under them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rack {
+    pub columns: Vec<Column>,
+    pub width: f64,
+    pub open: Vec<BlockId>,
+}
+
+/// What's under a point of the rack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    /// An insert's lamp: it's bypassed, or not.
+    Lamp(BlockId),
+    /// Its name: its window opened, or the row dragged.
+    Name(BlockId),
+    /// The button that opens its list.
+    More(BlockId),
+    /// The empty slot: an effect to add.
+    Add(Owner),
+}
+
+impl Rack {
+    fn height_of(&self, row: &FxRow) -> f64 {
+        if self.open.contains(&row.slot) { ROW + CONTROLS } else { ROW }
+    }
+
+    /// Where each of a column's rows starts, then where its empty slot does.
+    #[must_use]
+    pub fn tops(&self, column: &Column) -> Vec<f64> {
+        let mut tops = vec![0.0];
+        tops.extend(column.rows.iter().scan(0.0, |y, row| {
+            *y += self.height_of(row);
+            Some(*y)
+        }));
+        tops
+    }
+
+    /// How tall the rack is with nothing cut off: its longest column's rows
+    /// and its empty slot.
+    #[must_use]
+    pub fn height(&self) -> f64 {
+        let ends = self.columns.iter().filter_map(|column| self.tops(column).last().copied());
+        ends.fold(0.0, f64::max) + ROW
+    }
+
+    fn column(&self, x: f64) -> Option<(usize, &Column)> {
+        let index = (x >= 0.0 && self.width > 0.0).then(|| (x / self.width) as usize)?;
+        Some((index, self.columns.get(index)?))
+    }
+
+    /// What's at `x`, `y`, the strips' own coordinates.
+    #[must_use]
+    pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
+        let (index, column) = self.column(x)?;
+        let tops = self.tops(column);
+        let within = |top: f64| (top..top + ROW).contains(&y);
+        let row = tops.iter().position(|top| within(*top))?;
+        let Some(insert) = column.rows.get(row) else { return Some(Spot::Add(column.owner)) };
+        let x = x - index as f64 * self.width;
+        Some(match x {
+            x if x < LAMP => Spot::Lamp(insert.slot),
+            x if x >= self.width - MORE => Spot::More(insert.slot),
+            _ => Spot::Name(insert.slot),
+        })
+    }
+
+    /// The column at `x` and the gap between its rows nearest `y`: 0 over
+    /// the first, their count under the last.
+    #[must_use]
+    pub fn gap(&self, x: f64, y: f64) -> Option<(usize, usize)> {
+        let (index, column) = self.column(x)?;
+        let tops = self.tops(column);
+        let middles = column.rows.iter().zip(&tops).map(|(row, top)| top + self.height_of(row) / 2.0);
+        Some((index, middles.filter(|middle| y >= *middle).count()))
+    }
+}
+
+/// A press on a row, held: which insert, where, and where the pointer is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    pub spot: Spot,
+    pub from: (f64, f64),
+    pub at: (f64, f64),
+    /// It has moved far enough to be a drag; it stays one.
+    pub dragging: bool,
+}
+
+impl Held {
+    #[must_use]
+    pub fn new(spot: Spot, at: (f64, f64)) -> Held {
+        Held { spot, from: at, at, dragging: false }
+    }
+
+    /// The pointer now at `at`. Only a row is dragged, not its buttons.
+    #[must_use]
+    pub fn moved(self, at: (f64, f64)) -> Held {
+        let far = (at.0 - self.from.0).hypot(at.1 - self.from.1) > SLOP;
+        Held { at, dragging: self.dragging || (far && matches!(self.spot, Spot::Name(_))), ..self }
+    }
+}
+
+/// What a press let go asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Does {
+    Edit(Edit),
+    Open(BlockId),
+    /// Insert's list, opened.
+    List(BlockId),
+    /// The list of effects to add, opened.
+    Add(Owner),
+}
+
+/// What `held` let go where it is asks for: a row dragged is moved there (or,
+/// `copy`, a copy of it made), a lamp pressed bypasses, a name opens its
+/// window. Nothing for a button left before it's let go, or a row put back.
+#[must_use]
+pub fn released(rack: &Rack, project: &ProjectState, held: &Held, copy: bool) -> Option<Does> {
+    if held.dragging {
+        let Spot::Name(insert) = held.spot else { return None };
+        let (column, place) = rack.gap(held.at.0, held.at.1)?;
+        return inserts::dropped(project, insert, rack.columns[column].owner, place, copy).map(Does::Edit);
+    }
+    if rack.at(held.at.0, held.at.1) != Some(held.spot) {
+        return None;
+    }
+    match held.spot {
+        Spot::Lamp(insert) => inserts::toggle_bypass(project, insert).map(Does::Edit),
+        Spot::Name(insert) => Some(Does::Open(insert)),
+        Spot::More(insert) => Some(Does::List(insert)),
+        Spot::Add(owner) => Some(Does::Add(owner)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use track::{Track, TrackId};
+
+    const KICK: Owner = Owner::Track(TrackId(1));
+    const SNARE: Owner = Owner::Track(TrackId(2));
+
+    fn song() -> ProjectState {
+        let mut song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare")], []);
+        for (owner, effect) in [(KICK, "fts:eq"), (KICK, "fts:comp"), (SNARE, "fts:gate")] {
+            let Some((_, Edit::Project(add))) = inserts::add(&song, owner, effect) else { panic!("added") };
+            song = song.apply(&add).expect("allowed");
+        }
+        song
+    }
+
+    fn rack(song: &ProjectState, open: Vec<BlockId>) -> Rack {
+        Rack { columns: [KICK, SNARE].map(|owner| Column { owner, rows: crate::fx_rows(song, owner) }).to_vec(), width: 86.0, open }
+    }
+
+    fn does(song: &ProjectState, from: (f64, f64), to: (f64, f64), copy: bool) -> Option<Does> {
+        let rack = rack(song, Vec::new());
+        released(&rack, song, &Held::new(rack.at(from.0, from.1)?, from).moved(to), copy)
+    }
+
+    fn names(song: &ProjectState, does: Option<Does>, owner: Owner) -> Vec<String> {
+        let Some(Does::Edit(Edit::Project(action))) = does else { panic!("an edit: {does:?}") };
+        crate::fx_rows(&song.apply(&action).expect("allowed"), owner).into_iter().map(|row| row.name).collect()
+    }
+
+    #[test]
+    fn each_part_of_a_row_does_its_own_thing() {
+        let song = song();
+        let press = |x: f64, y: f64| does(&song, (x, y), (x, y), false);
+        assert_eq!(press(40.0, 30.0), Some(Does::Open(BlockId(2))));
+        assert_eq!(press(80.0, 10.0), Some(Does::List(BlockId(1))));
+        assert_eq!((press(40.0, 50.0), press(100.0, 30.0)), (Some(Does::Add(KICK)), Some(Does::Add(SNARE))), "the slot under each strip's last");
+        assert_eq!((press(100.0, 50.0), press(300.0, 10.0)), (None, None), "under it, and past the last strip");
+        let Some(Does::Edit(Edit::Project(bypass))) = press(5.0, 10.0) else { panic!("the lamp") };
+        assert!(!crate::fx_rows(&song.apply(&bypass).expect("allowed"), KICK)[0].enabled);
+    }
+
+    #[test]
+    fn a_row_dragged_lands_between_rows_and_on_other_strips() {
+        let song = song();
+        assert_eq!(names(&song, does(&song, (40.0, 10.0), (40.0, 35.0), false), KICK), ["Compressor", "EQ"]);
+        assert_eq!(names(&song, does(&song, (40.0, 10.0), (120.0, 5.0), false), SNARE), ["EQ", "Gate"]);
+        assert_eq!(names(&song, does(&song, (40.0, 10.0), (120.0, 90.0), true), KICK), ["EQ", "Compressor"].map(String::from), "copied: it stays");
+        assert_eq!(does(&song, (40.0, 10.0), (40.0, 15.0), false), None, "let go on itself");
+        assert_eq!(does(&song, (5.0, 10.0), (40.0, 35.0), false), None, "a lamp isn't dragged, and was left");
+        let wobble = does(&song, (40.0, 10.0), (42.0, 11.0), false);
+        assert_eq!(wobble, Some(Does::Open(BlockId(1))), "a hand isn't still");
+    }
+
+    #[test]
+    fn controls_shown_under_a_row_push_the_rest_down() {
+        let song = song();
+        let rack = rack(&song, vec![BlockId(1)]);
+        assert_eq!(rack.at(40.0, 30.0), None, "the controls' own");
+        assert_eq!(rack.at(40.0, ROW + CONTROLS + 5.0), Some(Spot::Name(BlockId(2))));
+        assert_eq!(rack.height(), 3.0 * ROW + CONTROLS);
+        assert_eq!(rack.gap(40.0, 30.0), Some((0, 0)));
+        assert_eq!(rack.gap(40.0, 100.0), Some((0, 1)));
+    }
+}

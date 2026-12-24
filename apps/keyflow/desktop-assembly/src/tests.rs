@@ -299,3 +299,19 @@ mod live {
         assert_eq!(text_once(&afresh, |text| text == "VS 2\nC\n"), "VS 2\nC\n");
     }
 }
+
+#[test]
+fn with_no_piano_it_is_silent_and_says_where_the_pack_goes() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let pack = folder.path().join("Salamander Grand.signalpack");
+    let (sampler, _processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let silent = std::sync::Arc::new(std::sync::Mutex::new(Some("The piano is loading".to_owned())));
+    crate::load(pack.clone(), sampler, silent.clone());
+    let said = format!("No piano: put the Salamander Grand pack at {}", pack.display());
+    // The loading thread's one look at the file.
+    let started = std::time::Instant::now();
+    while silent.lock().expect("not poisoned").as_deref() != Some(said.as_str()) {
+        assert!(started.elapsed().as_secs() < 30, "never said: {:?}", silent.lock());
+        std::thread::yield_now();
+    }
+}

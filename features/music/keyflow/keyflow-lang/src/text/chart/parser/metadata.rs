@@ -327,7 +327,7 @@ impl<'a> ChartParser<'a> {
 
             // Try tempo
             if (part.ends_with("bpm") || part.parse::<u32>().is_ok())
-                && let Some(tempo) = Self::parse_tempo(part)
+                && let Some(tempo) = Tempo::parse_text(part)
             {
                 self.tempo = Some(tempo);
                 continue;
@@ -368,19 +368,6 @@ impl<'a> ChartParser<'a> {
         } else {
             None
         }
-    }
-
-    /// Parse tempo from a token (e.g., "120bpm", "8th=168bpm", or "120")
-    fn parse_tempo(token: &str) -> Option<Tempo> {
-        let trimmed = token.trim();
-        let value = if let Some(stripped) = trimmed.strip_suffix("bpm") {
-            stripped.trim()
-        } else {
-            trimmed
-        };
-        let value = value.rsplit_once('=').map_or(value, |(_, bpm)| bpm.trim());
-        let bpm = value.parse::<f64>().ok()?;
-        Tempo::try_from_bpm(bpm).ok()
     }
 
     /// Parse a directive line (e.g. `\SMART_REPEATS=true`).
