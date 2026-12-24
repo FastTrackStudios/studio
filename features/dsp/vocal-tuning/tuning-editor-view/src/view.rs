@@ -460,7 +460,11 @@ pub fn TuningEditor(
                         execute.call(Edit::Play);
                     }
                 }
-                Does::Tool(tool) => execute.call(Edit::View(TuningView { tool, ..*view.peek() })),
+                Does::Tool(tool) => {
+                    // Copied out first: the answer writes what's read here.
+                    let now = *view.peek();
+                    execute.call(Edit::View(TuningView { tool, ..now }));
+                }
             }
         })
     };
