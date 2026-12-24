@@ -230,23 +230,46 @@ fn Look(here: Here) -> Element {
                 }
                 b { class: if preset.is_none() { "none" } else { "" }, {preset.as_ref().map_or("No colour", |preset| preset.name.as_str())} }
             }
-            ViewKey { here }
+            ViewKey { send: here.send }
         }
     }
 }
 
 /// Live · Queued · Blind: held, it moves on.
 #[component]
-fn ViewKey(here: Here) -> Element {
-    let view = use_memo(move || here.busk.read().view);
+fn ViewKey(send: Callback<BuskPress>) -> Element {
+    let busk = use_busk();
+    let view = use_memo(move || busk.read().view);
     let fire = use_callback(move |()| {
-        let view = here.busk.peek().view;
-        here.all(badge_held(view));
+        let view = busk.peek().view;
+        for press in badge_held(view) {
+            send.call(press);
+        }
     });
     rsx! {
         Guarded { class: "gn-cell view v-{view().name().to_lowercase()}", ms: BADGE_HOLD_MS, on_fire: fire, hint: "Hold for Live · Queued · Blind", title: "Hold to change when a press lands", "data-console-press": "badge",
             span { class: "gn-lamp on" }
             b { {badge(view())} }
+        }
+    }
+}
+
+/// The view, and what waits for GO, on the pages that aren't the live one
+/// (which has both of its own): over the stage's foot, or a row of its own
+/// while something waits or the stage is off.
+#[component]
+pub fn ViewBar(send: Callback<BuskPress>) -> Element {
+    let busk = use_busk();
+    let waiting = use_memo(move || busk.read().pending.count());
+    let count = waiting();
+    rsx! {
+        div { class: "gn-viewbar", "data-waiting": "{count}",
+            ViewKey { send }
+            if count > 0 {
+                b { "{count} waiting" }
+                button { class: "gn-key", "data-live-press": "discard", onclick: move |_| send.call(BuskPress::ClearPending), "Discard" }
+                button { class: "gn-key on", "data-live-press": "status-go", onclick: move |_| send.call(BuskPress::Go), "GO" }
+            }
         }
     }
 }
@@ -313,7 +336,9 @@ fn Go(here: Here) -> Element {
     let follow = now.auto && now.plan_mode && now.taken.any();
     rsx! {
         div { class: "gn-row go",
-            button { class: "gn-key undo", disabled: now.history.is_empty(), "data-console-press": "back", onclick: move |_| here.change(Change::Back),
+            button { class: "gn-key undo", disabled: now.history.is_empty(), "data-console-press": "back",
+                // Blitz presses a disabled button all the same.
+                onclick: move |_| if !here.busk.peek().history.is_empty() { here.change(Change::Back) },
                 Icon { name: I::Undo, size: 20 }
                 "Back"
             }
@@ -808,7 +833,7 @@ fn More(here: Here) -> Element {
                 Seg { mark: "auto", options: vec![(true, "Plan".to_owned()), (false, "Improvise".to_owned())], on: plan,
                     pick: move |want: bool| if want != here.busk.peek().plan_mode { here.send.call(BuskPress::PlanMode) },
                 }
-                button { class: "gn-key", disabled: !now.auto || plan, "data-console-press": "reroll", onclick: move |_| here.ask.call(LightAsk::Reroll), "New pick" }
+                button { class: "gn-key", disabled: !now.auto || plan, "data-console-press": "reroll", onclick: move |_| if here.busk.peek().auto && !here.busk.peek().plan_mode { here.ask.call(LightAsk::Reroll) }, "New pick" }
             }
             div { class: "gn-more-line",
                 span { class: "gn-k", "Colour" }

@@ -11,7 +11,7 @@ use ignition_pages::shell::{IgnitionFrame, Output};
 use launcher_model::address::{PatchedFixture, PhonePatch};
 use launcher_model::busk::{Busk, Focus, GoMode, Hold, View};
 use launcher_model::desk::{ColourPreset, DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, PhoneDesk, Whose};
-use launcher_model::ignition::{Ask, Cue, Shows};
+use launcher_model::ignition::{Ask, Cue, Mode, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::looks::{PhoneLook, Step};
 use launcher_model::navigation::{App, Opened, Tab, Where};
@@ -158,6 +158,11 @@ fn wire(output: &Output) -> OutputStatus {
 /// Everything the pages asked for, in order, as they asked it.
 pub type Asked = Rc<RefCell<Vec<String>>>;
 
+/// The busk as it stands after what was pressed, printed: given as a
+/// context by a test that looks at it.
+#[derive(Clone, Default)]
+pub struct Standing(pub Rc<RefCell<String>>);
+
 fn starting(words: &str) -> (Busk, Tab, Output, f64, bool, bool) {
     let mut busk = Busk::default();
     (busk.auto, busk.energy, busk.focus, busk.preset, busk.bpm) = (false, 0.5, Focus::Ambient.at(), 1, 128.0);
@@ -192,11 +197,61 @@ fn starting(words: &str) -> (Busk, Tab, Output, f64, bool, bool) {
 pub fn MadeUp(state: State) -> Element {
     let (busk, tab, out, seconds, show, home) = use_hook(|| starting(&state.words));
     let asked: Asked = use_context();
-    use_context_provider(|| BuskShared(Signal::new(busk)));
+    let shared = use_context_provider(|| BuskShared(Signal::new(busk)));
+    let standing = try_use_context::<Standing>();
+    use_effect(move || {
+        let now = format!("{:#?}", shared.0.read());
+        if let Some(standing) = &standing {
+            *standing.0.borrow_mut() = now;
+        }
+    });
+    let old = state.words.split(',').any(|word| word.trim() == "old");
     let size = use_signal(|| Some((f64::from(state.size.0), f64::from(state.size.1))));
     rsx! {
         IgnitionFrame { title: "Ignition", size,
-            Inside { tab, out, seconds, show, home, asked: AskedHere(asked), width: f64::from(state.size.0) }
+            if old {
+                OldPages { tab, seconds, show, asked: AskedHere(asked) }
+            } else {
+                Inside { tab, out, seconds, show, home, asked: AskedHere(asked), width: f64::from(state.size.0) }
+            }
+        }
+    }
+}
+
+/// The pages these replace, on the same desk: what their controls ask is
+/// what the new ones must.
+#[component]
+fn OldPages(tab: Tab, seconds: f64, show: bool, asked: AskedHere) -> Element {
+    let log = asked.0;
+    let mut desk = use_signal(desk);
+    let mut tab = use_signal(|| tab);
+    let say = use_callback(move |words: String| log.borrow_mut().push(words));
+    rsx! {
+        div { style: "position:absolute; inset:0;",
+            launcher_view::LightsView {
+                tab: tab(),
+                feed: rsx! { div {} },
+                status: "",
+                shows: shows(),
+                at: seconds,
+                start: if show { Mode::Synced } else { Mode::Manual },
+                desk: Some(desk()),
+                patch: patch(),
+                venue: "Gearbox Theater",
+                on_ask: move |ask: Ask| say.call(format!("{ask:?}")),
+                on_light: move |ask: LightAsk| {
+                    say.call(format!("{ask:?}"));
+                    if let LightAsk::Open(next) = ask {
+                        tab.set(next);
+                    }
+                },
+                on_desk: move |press: DeskPress| {
+                    say.call(format!("{press:?}"));
+                    pressed(&mut desk.write(), &press);
+                },
+                on_address: move |press| say.call(format!("{press:?}")),
+                on_test: move |press| say.call(format!("{press:?}")),
+            }
         }
     }
 }

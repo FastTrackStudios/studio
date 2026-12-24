@@ -167,8 +167,8 @@ pub fn Holding(hands: Hands, family: Family) -> Element {
         div { class, "data-desk-hold": "{hold:?}",
             span { class: "gn-lamp on" }
             b { "{words}" }
-            button { class: "gn-key", disabled: hold == Hold::Show, "aria-pressed": "{locked}", title: "Hold it past the show's next clips", "data-desk-press": "lock", onclick: move |_| hands.each(family, |column| DeskPress::Lock { column: column.id, on: !locked }), "Lock" }
-            button { class: "gn-key", disabled: hold == Hold::Show, "data-desk-press": "release", onclick: move |_| hands.each(family, |column| DeskPress::Release { column: column.id }), "Give back" }
+            button { class: "gn-key", disabled: hold == Hold::Show, "aria-pressed": "{locked}", title: "Hold it past the show's next clips", "data-desk-press": "lock", onclick: move |_| if hold != Hold::Show { hands.each(family, |column| DeskPress::Lock { column: column.id, on: !locked }) }, "Lock" }
+            button { class: "gn-key", disabled: hold == Hold::Show, "data-desk-press": "release", onclick: move |_| if hold != Hold::Show { hands.each(family, |column| DeskPress::Release { column: column.id }) }, "Give back" }
         }
     }
 }

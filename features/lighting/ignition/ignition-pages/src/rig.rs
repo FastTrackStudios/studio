@@ -126,7 +126,7 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
                                         let (id, who) = (column.id, holder(column));
                                         rsx! {
                                             button { key: "{word}", class: "gn-own-part {who}", disabled: who == "show", title: if who == "show" { "The show's" } else { "Give it back to the show" }, "data-rig-part-of": "{group.name}/{word}", "data-whose": who,
-                                                onclick: move |_| hands.press.call(DeskPress::Release { column: id }),
+                                                onclick: move |_| if who != "show" { hands.press.call(DeskPress::Release { column: id }) },
                                                 span {}
                                             }
                                         }
@@ -139,7 +139,7 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
             }
         }
         div { class: "gn-foot-row",
-            button { class: "gn-key wide", disabled: taken == 0, "data-desk-press": "release-all", onclick: move |_| hands.press.call(DeskPress::ReleaseAll), if taken == 0 { "Show has it all" } else { "Give back all {taken}" } }
+            button { class: "gn-key wide", disabled: taken == 0, "data-desk-press": "release-all", onclick: move |_| if taken > 0 { hands.press.call(DeskPress::ReleaseAll) }, if taken == 0 { "Show has it all" } else { "Give back all {taken}" } }
             button { class: "gn-key wide", "data-desk-press": "refresh", onclick: move |_| hands.press.call(DeskPress::RefreshDesk), Icon { name: I::Scan, size: 18 } "Read the rig" }
         }
     }
@@ -295,6 +295,7 @@ fn Mover(patch: PhonePatch, chan: u32, press: Callback<AddressPress>) -> Element
     let over: Vec<String> = patch.clashes(chan, now.universe, now.start).iter().filter_map(|other| patch.fixture(*other)).map(|other| other.name.clone()).collect();
     let free = patch.next_free(chan, now.universe);
     let moved = was != Some((now.universe, now.start));
+    let settable = moved && over.is_empty();
     let by = i32::from(footprint);
     rsx! {
         div { class: "gn-mover", "data-address-editor": "{chan}",
@@ -320,7 +321,7 @@ fn Mover(patch: PhonePatch, chan: u32, press: Callback<AddressPress>) -> Element
                 }
                 div { class: "gn-mover-row",
                     button { class: "gn-key wide", disabled: free.is_none(), "data-address-press": "next-free", onclick: move |_| if let Some(start) = free { draft.set(Draft { start, ..draft() }) }, "Next free" }
-                    button { class: "gn-key wide on", disabled: !moved || !over.is_empty(), "data-address-press": "set", onclick: move |_| press.call(AddressPress::Set { chan, universe: now.universe, start: now.start }), if was.is_none() { "Patch" } else { "Move" } }
+                    button { class: "gn-key wide on", disabled: !settable, "data-address-press": "set", onclick: move |_| if settable { press.call(AddressPress::Set { chan, universe: now.universe, start: now.start }) }, if was.is_none() { "Patch" } else { "Move" } }
                 }
             }
             div { class: "gn-mover-row",

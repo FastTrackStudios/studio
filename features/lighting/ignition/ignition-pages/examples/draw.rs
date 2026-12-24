@@ -47,7 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A selector splits at spaces: a `~` stands for one inside a name.
         for selector in steps {
             let selector = &selector.replace('~', "\u{a0}");
-            match window.middle(selector) {
+            // `@x,y`: a press there (the bottom bar's buttons have no marker).
+            let spot = selector.strip_prefix('@').and_then(|at| at.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+            match spot.or_else(|| window.middle(selector)) {
                 Some(at) => {
                     window.down(at, 200.0);
                     window.up(at, 260.0);
@@ -57,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         window.settle(1000.0);
+        if std::env::var_os("DRAW_TREE").is_some() {
+            println!("{}", window.tree().snapshot());
+        }
         let picture = window.pixels();
         write_png(&folder.join(format!("{name}.png")), &picture)?;
         sheet.push(picture);

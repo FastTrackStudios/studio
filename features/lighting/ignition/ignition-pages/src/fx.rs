@@ -166,7 +166,9 @@ fn Library(hands: Hands, on_light: Callback<LightAsk>) -> Element {
                         button { class: "gn-line", disabled: none, "data-fx-effect": "{effect}",
                             onclick: { let effect = effect.clone(); move |_| {
                                 let runs = hands.desk.peek().library_run(&hands.picked.peek(), &effect);
-                                on_light.call(LightAsk::Fx(runs));
+                                if !runs.is_empty() {
+                                    on_light.call(LightAsk::Fx(runs));
+                                }
                             } },
                             b { "{effect}" }
                             i { {tags.join(" · ")} }

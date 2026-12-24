@@ -345,6 +345,16 @@ fn LiveState(strip: Strip) -> Element {
     }
 }
 
+/// The width a control bar needs for the pages, the transport and what's
+/// live side by side; under it the transport is at the page's foot.
+const TRANSPORT_IN_THE_BAR: f64 = 1100.0;
+
+/// Whether the window's control bar has the transport: a wide one's does.
+#[must_use]
+pub fn bar_has_transport(size: Option<(f64, f64)>) -> bool {
+    size.is_some_and(|(width, height)| width >= TRANSPORT_IN_THE_BAR && form_factor(width, height) != app_shell::ui::FormFactor::Phone)
+}
+
 /// A desktop's control bar: the pages, the song and its transport, the
 /// live state.
 #[component]
@@ -369,7 +379,7 @@ fn DeskBar(status: Option<Element>) -> Element {
                 }
             }
             div { class: "gn-bar-middle",
-                if let Some(playing) = strip.playing {
+                if let Some(playing) = strip.playing.filter(|_| bar_has_transport((shell.size)())) {
                     Transport { playing, on: move |press| shell.press(press), size: 16 }
                 }
                 div { class: "gn-bar-song",

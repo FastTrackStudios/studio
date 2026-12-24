@@ -92,6 +92,12 @@
 .gn-showbar .gn-key { background: var(--g4) !important; min-height: 44px; }
 /* Over the stage's foot, so the pads keep their size. */
 .gn-body.staged > .gn-showbar { margin-top: -48px; background: rgba(12, 13, 15, 0.82); border-bottom: none; }
+.gn-viewbar { flex: none; display: flex; flex-direction: row; align-items: center; gap: 6px; height: 44px; padding: 6px 8px; }
+.gn-viewbar b { flex: 1 1 0px; min-width: 0; padding-left: 4px; font-size: 14px; white-space: nowrap; overflow: hidden; }
+.gn-viewbar .gn-key { min-width: 64px; }
+.gn-viewbar .gn-cell.view { height: 44px; flex-direction: row; justify-content: center; }
+.gn-body.staged > .gn-viewbar { height: 44px; margin-top: -50px; margin-bottom: 6px; padding: 0 8px; }
+.gn-body.staged > .gn-viewbar .gn-key, .gn-body.staged > .gn-viewbar .gn-cell.view { box-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
 .gn-body.staged .gn-points { margin-top: -58px; margin-bottom: 8px; }
 .gn-body.staged .gn-points button { background: rgba(26, 28, 32, 0.9); }
 .gn-body.staged .gn-points button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); }
@@ -340,7 +346,7 @@
 .gn-paint .gn-palettes { flex: none; height: 97px; }
 .gn-paint .gn-palettes.one { height: 46px; }
 .gn-paint .gn-palettes.k-word.one { height: 97px; }
-.gn-program.fx > .gn-palettes, .gn-looks .gn-palettes.k-colour { flex: 1 1 0px; padding: 0 8px 6px; }
+.gn-program.fx > .gn-palettes, .gn-looks .gn-scroll .gn-palettes.k-colour { flex: 1 1 0px; padding: 0 8px 6px; }
 .gn-palettes.k-level { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 46px; }
 .gn-palettes.k-colour { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 46px; }
 .gn-looks .gn-scroll .gn-palettes.k-colour { grid-auto-rows: 62px; }

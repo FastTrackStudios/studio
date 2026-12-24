@@ -148,7 +148,10 @@ pub fn Fader(
     let grab = Grab::here();
     let mut length = use_signal(|| if upright { 200.0 } else { 300.0 });
     let mut track = use_signal(|| None::<Rc<MountedData>>);
+    // The last press that didn't move (when), and the one under way: when,
+    // Alt with it, moved. A drag straight after another is a drag.
     let mut last = use_signal(|| 0.0_f64);
+    let mut press = use_signal(|| (0.0_f64, false, false));
     // What's being typed in its place; none: not typing.
     let mut typing = use_signal(|| None::<String>);
     let mut from = use_signal(|| (0.0_f32, 0.0_f64, 0.0_f64));
@@ -166,11 +169,19 @@ pub fn Fader(
     let moved = use_callback(move |(x, y): (f64, f64)| {
         let (start, x0, y0) = *from.peek();
         let by = if upright { y0 - y } else { x - x0 };
-        if by.abs() >= STILL {
+        if by.abs() >= STILL || press.peek().2 {
+            press.write().2 = true;
             set.call(slid(start, by, *length.peek()));
         }
     });
-    let done = use_callback(move |()| {});
+    let done = use_callback(move |()| {
+        let (at, alt, moved) = *press.peek();
+        let twice = !moved && at - *last.peek() < DOUBLE_MS;
+        last.set(if moved || twice { 0.0 } else { at });
+        if twice {
+            if alt { typing.set(Some(String::new())) } else { set.call(rest) }
+        }
+    });
     let commit = use_callback(move |()| {
         if let Some(value) = typing.take().as_deref().and_then(typed) {
             set.call(value);
@@ -190,13 +201,7 @@ pub fn Fader(
                     return;
                 }
                 measure();
-                let now = now_ms();
-                if now - *last.peek() < DOUBLE_MS {
-                    last.set(0.0);
-                    if event.modifiers().alt() { typing.set(Some(String::new())) } else { set.call(rest) }
-                    return;
-                }
-                last.set(now);
+                press.set((now_ms(), event.modifiers().alt(), false));
                 let at = event.client_coordinates();
                 from.set((value, at.x, at.y));
                 grab.hold(event.pointer_id(), Held { moved, done });

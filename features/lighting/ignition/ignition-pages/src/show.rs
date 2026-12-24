@@ -202,17 +202,20 @@ fn Keys(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionP
     rsx! {
         div { class: "gn-show-keys",
             button { class: "gn-key undo", title: "Back a cue", "data-ignition-press": "back", disabled: on.is_none(),
+                // Blitz presses a disabled button all the same.
                 onclick: move |_| match on {
+                    None => {}
                     Some(on) if following() => press.call(IgnitionPress::Cue(on.saturating_sub(1))),
-                    _ => press.call(IgnitionPress::Back),
+                    Some(_) => press.call(IgnitionPress::Back),
                 },
                 Icon { name: I::SkipBack, size: 24 }
                 "Back"
             }
             button { class: if after.is_some() { "gn-key go lit" } else { "gn-key go" }, "data-ignition-press": "go", disabled: after.is_none(),
                 onclick: move |_| match after {
+                    None => {}
                     Some(n) if following() => press.call(IgnitionPress::Cue(n)),
-                    _ => press.call(IgnitionPress::Go),
+                    Some(_) => press.call(IgnitionPress::Go),
                 },
                 b { "GO" }
                 span { class: "gn-go-words",

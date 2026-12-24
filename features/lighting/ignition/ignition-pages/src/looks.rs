@@ -141,6 +141,7 @@ fn LookEditor(hands: Hands, look: PhoneLook, on_light: Callback<LightAsk>, on_cl
             on_light.call(LightAsk::Look(LookPress::Rename { look: id, name }));
         }
     });
+    let recorded = look.is_recorded(step, focus);
     let steps = look.steps.len().max(1);
     rsx! {
         div { class: "gn-scroll", "data-look-editing": "{look.name}",
@@ -186,7 +187,7 @@ fn LookEditor(hands: Hands, look: PhoneLook, on_light: Callback<LightAsk>, on_cl
             }
             div { class: "gn-pad-row",
                 button { class: "gn-key record", "data-look-press": "record", onclick: move |_| ask(LookPress::Record { look: id, step, focus }), span { class: "gn-lamp on", style: "--c:#ff5a5f;" } "Record" }
-                button { class: "gn-key", disabled: !look.is_recorded(step, focus), "data-look-press": "clear", onclick: move |_| ask(LookPress::Clear { look: id, step, focus }), "Clear" }
+                button { class: "gn-key", disabled: !recorded, "data-look-press": "clear", onclick: move |_| if recorded { ask(LookPress::Clear { look: id, step, focus }) }, "Clear" }
             }
             StepKeys { look: look.clone(), step, on_light }
             div { class: "gn-head", b { "Effects" } }
@@ -222,7 +223,7 @@ fn StepKeys(look: PhoneLook, step: u8, on_light: Callback<LightAsk>) -> Element 
             }
             button { class: "gn-key", title: "The step earlier", "data-look-press": "step-earlier", onclick: move |_| put(look.peek().step_reordered(step, -1)), Icon { name: I::ChevLeft, size: 18 } }
             button { class: "gn-key", title: "The step later", "data-look-press": "step-later", onclick: move |_| put(look.peek().step_reordered(step, 1)), Icon { name: I::ChevRight, size: 18 } }
-            button { class: "gn-key", title: "Take the step away", "data-look-press": "step-remove", disabled: look.read().steps.len() <= 1, onclick: move |_| put(look.peek().step_removed(step)), Icon { name: I::Trash, size: 18 } }
+            button { class: "gn-key", title: "Take the step away", "data-look-press": "step-remove", disabled: look.read().steps.len() <= 1, onclick: move |_| if look.peek().steps.len() > 1 { put(look.peek().step_removed(step)) }, Icon { name: I::Trash, size: 18 } }
             button { class: "gn-key", title: "Add a step", "data-look-press": "step-add", onclick: move |_| { let look = look.peek(); put(look.step_added(&format!("Step {}", look.steps.len() + 1))) }, Icon { name: I::Plus, size: 18 } }
         }
     }

@@ -15,7 +15,7 @@ use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
 use launcher_view::{InLauncher, now_ms, use_busk, use_send};
 
-use crate::busk::{BuskPage, Ui};
+use crate::busk::{BuskPage, Ui, ViewBar};
 use crate::fx::FxPage;
 use crate::groups::{Hands, use_picked};
 use crate::home::HomePage;
@@ -23,7 +23,7 @@ use crate::looks::LooksPage;
 use crate::parts::{Room, Say};
 use crate::show::ShowPage;
 use crate::rig::RigPage;
-use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, use_shell};
+use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
 
 /// How the page is laid out: a phone's one column, an iPad upright (the
 /// stage over the page), a wide window (the page beside the stage and the
@@ -246,8 +246,8 @@ pub fn Pages(
     };
     // An action's controls open where the stage was: the pads don't move.
     let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Live && ui.read().controls_open());
-    // A desktop's transport is on its control bar.
-    let song = playing.filter(|_| layout == Layout::Phone).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Live | Page::Show) || home } });
+    // A wide window's transport is on its control bar.
+    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Live | Page::Show) || home } });
     rsx! {
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
@@ -255,7 +255,12 @@ pub fn Pages(
                 if staged {
                     div { class: if matches!(page, Page::Live | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
-                div { class: if staged { "gn-body staged" } else { "gn-body" }, {body} }
+                div { class: if staged { "gn-body staged" } else { "gn-body" },
+                    if page != Page::Live && !home {
+                        ViewBar { send }
+                    }
+                    {body}
+                }
                 {song}
                 if view != View::Live {
                     div { class: "gn-ring v-{view.name().to_lowercase()}" }
