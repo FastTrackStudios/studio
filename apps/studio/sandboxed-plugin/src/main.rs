@@ -4,7 +4,9 @@
 //! takes only this process.
 //!
 //! `sandboxed-plugin scan <format> <bundle>`: read one bundle and print
-//! what it holds as the scan's one line (`plugin_scan`).
+//! what it holds as the scan's one line (`plugin_scan`). It does so through
+//! `sandboxed-plugin read <format> <bundle>`, so that what a plug-in starts
+//! ends with its reading.
 
 use std::process::ExitCode;
 
@@ -23,6 +25,7 @@ fn main() -> ExitCode {
         ["serve"] => studio_sandbox_assembly::serve(false),
         ["serve", "--offline"] => studio_sandbox_assembly::serve(true),
         ["scan", format, bundle] => studio_sandbox_assembly::scan(format, std::path::Path::new(bundle)),
+        ["read", format, bundle] => studio_sandbox_assembly::read_one(format, std::path::Path::new(bundle)),
         _ => {
             eprintln!("usage: sandboxed-plugin serve [--offline] | sandboxed-plugin scan <format> <bundle> (the engine runs it)");
             return ExitCode::FAILURE;

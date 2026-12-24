@@ -17532,6 +17532,7 @@ version = "26.12.3"
 dependencies = [
  "plugin-host",
  "plugin-host-conformance",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
 ]
