@@ -7,6 +7,7 @@ use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, KindValue};
 use project::{ProjectState, lanes::Owner};
 use track::TrackId;
 
+use crate::carried;
 use crate::edited::{SHORTEST, gain_of, room_before};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
 
@@ -317,6 +318,10 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         } else {
             merged(gone.iter().map(|item| (item.position, item.end())).collect())
         };
+        let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).chain(on.tracks.iter().copied()).collect();
+        tracks.sort_unstable();
+        tracks.dedup();
+        to.carried = carried::closed(project, &tracks, &taken);
         let rows: Vec<(TrackId, Option<comping::LaneId>)> = items.iter().map(|item| (item.track, item.lane)).collect();
         let later: Vec<Item> = to
             .items
@@ -385,6 +390,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
             position: item.position + seconds,
         })?;
     }
+    to.carried = carried::opened(project, &tracks, at, seconds);
     Ok(())
 }
 

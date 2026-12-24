@@ -48,5 +48,4 @@ Tighten follows the kick and snare's close mics, one lead part, or the grid. *Sl
 ## Not yet
 
 - A stretched or trimmed edge can't be dragged on open take lanes.
-- Closing up moves items, not markers or automation.
 - Time can't be moved on a track where a comp plays: flatten the comp first.
