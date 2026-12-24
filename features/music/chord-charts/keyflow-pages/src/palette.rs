@@ -283,6 +283,9 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Palette
         | Action::NewChart
         | Action::Print
+        | Action::PrintParts
+        | Action::ShowLyrics
+        | Action::ShowCues
         | Action::SaveFile
         | Action::SaveAs(_)
         | Action::ShowFor(_)
