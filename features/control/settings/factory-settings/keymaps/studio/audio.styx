@@ -10,4 +10,18 @@ bindings (
     {keys "f", action "audio_editor.fit_all", context @Custom"audio", desc "Show everything"}
     {keys "z", action "audio_editor.fit_selection", context @Custom"audio", desc "Show the selection"}
     {keys "b", action "audio_editor.switch_sides", context @Custom"audio", desc "Show the edit, or the recording under it"}
+    // The hits.
+    {keys "<tab>", action "audio_editor.next_hit", context @Custom"audio", desc "The next hit, the playhead with it"}
+    {keys "<S-tab>", action "audio_editor.previous_hit", context @Custom"audio", desc "The hit before, the playhead with it"}
+    {keys "<left>", action "audio_editor.nudge_earlier", context @Custom"audio", desc "Move the picked hits 1 ms earlier"}
+    {keys "<right>", action "audio_editor.nudge_later", context @Custom"audio", desc "Move the picked hits 1 ms later"}
+    {keys "<S-left>", action "audio_editor.nudge_far_earlier", context @Custom"audio", desc "Move the picked hits 10 ms earlier"}
+    {keys "<S-right>", action "audio_editor.nudge_far_later", context @Custom"audio", desc "Move the picked hits 10 ms later"}
+    {keys "l", action "audio_editor.lock_hits", context @Custom"audio", desc "Lock the picked hits: every search keeps them"}
+    {keys "<delete>", action "audio_editor.delete_hits", context @Custom"audio", desc "Delete the picked hits"}
+    {keys "<backspace>", action "audio_editor.delete_hits", context @Custom"audio", desc "Delete the picked hits"}
+    {keys "<C-a>", action "audio_editor.pick_all_hits", context @Custom"audio", desc "Pick every hit"}
+    {keys "<D-a>", action "audio_editor.pick_all_hits", context @Custom"audio", desc "Pick every hit"}
+    {keys "<escape>", action "audio_editor.pick_none", context @Custom"audio", desc "Pick nothing"}
+    {keys "h", action "audio_editor.find_hits", context @Custom"audio", desc "Find the hits of every drum"}
 )

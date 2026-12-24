@@ -14,6 +14,7 @@
 
 mod controls;
 mod drawn;
+mod heads;
 pub mod model;
 mod recording;
 mod remote;
@@ -44,6 +45,8 @@ pub enum Edit {
     View(AudioEditorAction),
     /// One undo step.
     Items(Vec<ItemAction>),
+    /// What the project keeps of the hits, one undo step.
+    Editing(Vec<EditingAction>),
     /// In order, off the window's thread.
     Engine(Vec<Ask>),
     Select(Vec<ItemId>),

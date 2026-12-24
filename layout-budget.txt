@@ -76,7 +76,7 @@
   11 comp-engine
  194 comping
    8 comping-dsp
-  22 components
+  23 components
   23 control-surface
    0 cradle-mix
    4 crash-report
@@ -561,7 +561,7 @@
   10 tuner-dsp
   41 unison
   10 unison-engine
-  35 value-drag
+  37 value-drag
    0 valverig-nam
   55 video
   30 video-decoder
