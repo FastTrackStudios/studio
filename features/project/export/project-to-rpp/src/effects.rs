@@ -335,16 +335,34 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32)
 /// while the lanes they became are as they were.
 fn original_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32) -> Option<Vec<String>> {
     let original = Original::parse(slot.state.as_deref()?)?;
-    let lanes = project
+    let lanes: Vec<(u32, &Envelope)> = project
         .automation
         .envelopes()
         .iter()
         .filter_map(|envelope| match Target::from_address(&envelope.target)? {
-            Target::Parameter { slot: of, index } if of == slot.id && index != SLOT_BYPASS => Some((index, lane(envelope))),
+            Target::Parameter { slot: of, index } if of == slot.id && index != SLOT_BYPASS => Some((index, envelope)),
             _ => None,
         })
         .collect();
-    original.envelopes(&lanes, instances)
+    // An automation item put on one here plays over what REAPER's is.
+    if lanes
+        .iter()
+        .any(|(_, envelope)| project.automation_items.on(envelope.id).next().is_some())
+    {
+        return None;
+    }
+    let lanes = lanes.into_iter().map(|(index, envelope)| (index, lane(envelope))).collect();
+    let pool = |id| project.automation_items.pool(automation::PoolId(id)).map(played);
+    original.envelopes(&lanes, pool, instances)
+}
+
+/// `pool`'s [`digest`], as the import took it.
+fn played(pool: &automation::Pool) -> u64 {
+    let points = pool
+        .points
+        .iter()
+        .map(|point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension]);
+    digest(true, points.chain([[pool.length, 0.0, 0.0, 0.0]]))
 }
 
 /// `envelope`'s [`digest`], as the import took it.

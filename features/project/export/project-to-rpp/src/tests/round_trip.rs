@@ -787,7 +787,7 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
         "<PARMENV 556 0 1 0.5\n",
         "<PARMENV 556 -1 1 0\n",
         "<PARMENV 0 10 23760 11885\n",
-        "<PARMENV 1 0 1 0.25\n",
+        "<PARMENV 1:_Gain_Low_Shelf 0 1 0.25 ",
     ] {
         assert!(written.text.contains(header), "{header} in:\n{}", written.text);
     }
@@ -796,7 +796,8 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
         assert!(written.text.contains(point), "{point} in:\n{}", written.text);
     }
     let second = read(&written.text);
-    assert_eq!(second.automation.envelopes().len(), 4);
+    // ReaEQ's is two on Studio's EQ, whose shelf's Q goes with its gain.
+    assert_eq!(second.automation.envelopes().len(), 5);
     for (before, after) in first.automation.envelopes().iter().zip(second.automation.envelopes()) {
         assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
     }
@@ -874,7 +875,11 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
         slots(Owner::Input(track))
     );
     assert!(first.effects.chain(Owner::Track(track)).is_none(), "the track's own chain is empty");
-    assert_eq!(first.automation.envelopes().len(), 2, "the master's two parameter envelopes");
+    assert_eq!(
+        first.automation.envelopes().len(),
+        3,
+        "the volume's, and ReaEQ's: the shelf's Q goes with its gain on Studio's EQ"
+    );
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
@@ -924,16 +929,17 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-envelope-items.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
-    let [envelope] = first.automation.envelopes() else {
-        panic!("one envelope: {:?}", first.automation.envelopes())
+    // The band's gain; its Q goes with it, a little.
+    let moves = |envelope: &&automation::Envelope| {
+        let values = || envelope.points.iter().map(|point| point.value);
+        values().fold(f64::MIN, f64::max) - values().fold(f64::MAX, f64::min)
     };
-    assert!(
-        matches!(
-            automation::Target::from_address(&envelope.target),
-            Some(automation::Target::Parameter { .. })
-        ),
-        "the band's gain"
-    );
+    let envelope = first
+        .automation
+        .envelopes()
+        .iter()
+        .max_by(|a, b| moves(a).total_cmp(&moves(b)))
+        .expect("the band's gain");
     assert_eq!(first.automation_items.items(), [], "played into the lane");
     let on_the_item = envelope.points.iter().filter(|point| (1.0..=3.0).contains(&point.at)).count();
     assert!(on_the_item > 2, "{:?}", envelope.points);

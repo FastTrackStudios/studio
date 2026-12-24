@@ -463,7 +463,7 @@ impl fmt::Display for AutomationItem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "POOLEDENVINST {} {:.6} {:.6} {:.6} {:.6} {} {:.6} {:.6} {} {:.6} {:.6} {} {} {:.6} {:.6} {}",
+            "POOLEDENVINST {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             self.pool_index,
             self.position,
             self.length,

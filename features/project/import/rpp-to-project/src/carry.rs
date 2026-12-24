@@ -599,7 +599,7 @@ pub(crate) fn chain(
         let native = values.is_some();
         // REAPER's own effects, which only REAPER loads, as Studio's: always.
         let stock = crate::cockos::Stock::of(plugin).and_then(|stock| {
-            let mut converted = stock.convert(plugin, &curves(plugin, &numbers.pools));
+            let mut converted = stock.convert(plugin, &curves(plugin, &numbers.pools), &numbers.pools);
             if let Ok(converted) = &mut converted {
                 if converted.keyed && !(fed_here && hears_a_key(plugin, carried)) {
                     let near = converted.near.get_or_insert_default();

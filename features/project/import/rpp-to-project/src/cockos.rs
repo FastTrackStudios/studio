@@ -104,8 +104,9 @@ impl Stock {
     }
 
     /// `plugin` (this one) as Studio's values, with `curves` (its envelopes
-    /// but its bypass); why not, when it stays REAPER's.
-    pub(super) fn convert(self, plugin: &FxPlugin, curves: &[Curve]) -> Result<Converted, &'static str> {
+    /// but its bypass, their items on the project's `pools`); why not, when
+    /// it stays REAPER's.
+    pub(super) fn convert(self, plugin: &FxPlugin, curves: &[Curve], pools: &[automation::Pool]) -> Result<Converted, &'static str> {
         if plugin.parallel {
             return Err("it runs in parallel with the effect before it");
         }
@@ -148,21 +149,30 @@ impl Stock {
                 }
             }
         }
+        let numbers = |point: &Point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension];
         let digests = lanes
             .iter()
-            .map(|lane| {
-                let points = lane
-                    .points
+            .map(|lane| (lane.index, digest(!lane.bypassed, lane.points.iter().map(numbers))))
+            .collect();
+        let kept = || {
+            plugin
+                .param_envelopes
+                .iter()
+                .filter(|envelope| !crate::carry::is_bypass(&envelope.param))
+        };
+        let played = kept()
+            .flat_map(|envelope| &envelope.automation_items)
+            .filter_map(|item| {
+                let pool = pools
                     .iter()
-                    .map(|point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension]);
-                (lane.index, digest(!lane.bypassed, points))
+                    .find(|pool| i64::try_from(pool.id.0) == Ok(i64::from(item.pool_index)))?;
+                let points = pool.points.iter().map(numbers).chain([[pool.length, 0.0, 0.0, 0.0]]);
+                Some((pool.id.0, digest(true, points)))
             })
             .collect();
-        let kept = plugin
-            .param_envelopes
-            .iter()
-            .filter(|envelope| !crate::carry::is_bypass(&envelope.param));
-        let state = Original::of(plugin, self.shown(), &values).with_envelopes(kept, digests).text();
+        let state = Original::of(plugin, self.shown(), &values)
+            .with_envelopes(kept(), digests, played)
+            .text();
         let names = |curves: Vec<&Curve>| curves.iter().map(|curve| curve.name.clone()).collect();
         Ok(Converted {
             values,
@@ -707,7 +717,8 @@ fn reverberation(numbers: [f64; 8], moving: bool, near: &mut Vec<&'static str>) 
     let mix = (1.0 - dry).max(10f64.powf((loudest - reverb::MAX_WET_GAIN_DB) / 20.0)).min(1.0);
     let level = wet_db - decibels(mix);
     values.push((id::MIX.to_owned(), mix));
-    values.push((id::WET_GAIN.to_owned(), if wet <= 1e-6 { -reverb::MAX_WET_GAIN_DB } else { level }));
+    // A wet under Studio's range is as good as silent.
+    values.push((id::WET_GAIN.to_owned(), level.max(-reverb::MAX_WET_GAIN_DB)));
     Ok(values)
 }
 

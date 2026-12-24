@@ -17,6 +17,7 @@ const FIRST_LINE: &str = "REAPER effect 1";
 const VALUES: &str = "values";
 const ENVELOPES: &str = "envelopes";
 const LANES: &str = "lanes";
+const POOLS: &str = "pools";
 
 /// A converted effect as REAPER had it, and the values it became.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,10 +33,12 @@ pub struct Original {
     /// The state's lines, as REAPER wrote them.
     lines: Vec<String>,
     values: BTreeMap<String, f64>,
-    /// Its parameters' envelopes (`<PARMENV`) as REAPER wrote them, a line
-    /// each, and what they became: each lane's parameter and [`digest`].
+    /// Its parameters' envelopes (`<PARMENV`), a line each, and what they
+    /// became: each lane's parameter and [`digest`]. Their automation items
+    /// play the project's pools: each one's number and digest.
     envelopes: Vec<String>,
     lanes: BTreeMap<u32, u64>,
+    pools: BTreeMap<u64, u64>,
 }
 
 /// One number for a lane's points (time, value, shape and tension) and
@@ -46,8 +49,8 @@ pub fn digest(plays: bool, points: impl IntoIterator<Item = [f64; 4]>) -> u64 {
     points
         .into_iter()
         .flatten()
-        // -0 is 0.
-        .map(|number| (number + 0.0).to_bits())
+        // A time through another timebase and back is off by its last bit.
+        .map(|number| ((number * 1e6).round() as i64).cast_unsigned())
         .chain([u64::from(plays)])
         .flat_map(u64::to_le_bytes)
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
@@ -70,18 +73,25 @@ impl Original {
             values: values.iter().cloned().collect(),
             envelopes: Vec::new(),
             lanes: BTreeMap::new(),
+            pools: BTreeMap::new(),
         }
     }
 
-    /// With `plugin`'s envelopes `kept`, which became `lanes`.
+    /// With `plugin`'s envelopes `kept`, which became `lanes`, their items
+    /// playing `pools`.
     #[must_use]
-    pub fn with_envelopes<'a>(mut self, kept: impl IntoIterator<Item = &'a FxParamEnvelope>, lanes: BTreeMap<u32, u64>) -> Self {
+    pub fn with_envelopes<'a>(
+        mut self,
+        kept: impl IntoIterator<Item = &'a FxParamEnvelope>,
+        lanes: BTreeMap<u32, u64>,
+        pools: BTreeMap<u64, u64>,
+    ) -> Self {
         let mut text = String::new();
         for envelope in kept {
             envelope.write_rpp(&mut text, "");
         }
         self.envelopes = text.lines().map(|line| line.trim().to_owned()).collect();
-        self.lanes = lanes;
+        (self.lanes, self.pools) = (lanes, pools);
         self
     }
 
@@ -106,6 +116,10 @@ impl Original {
             for (parameter, digest) in &self.lanes {
                 let _ = write!(text, "\n{parameter} {digest}");
             }
+            let _ = write!(text, "\n{POOLS}");
+            for (pool, digest) in &self.pools {
+                let _ = write!(text, "\n{pool} {digest}");
+            }
         }
         text
     }
@@ -128,9 +142,17 @@ impl Original {
             .collect::<Option<_>>()?;
         let envelopes = lines.by_ref().take_while(|line| *line != LANES).map(str::to_owned).collect();
         let lanes = lines
+            .by_ref()
+            .take_while(|line| *line != POOLS)
             .map(|line| {
                 let (parameter, digest) = line.split_once(' ')?;
                 Some((parameter.parse().ok()?, digest.parse().ok()?))
+            })
+            .collect::<Option<_>>()?;
+        let pools = lines
+            .map(|line| {
+                let (pool, digest) = line.split_once(' ')?;
+                Some((pool.parse().ok()?, digest.parse().ok()?))
             })
             .collect::<Option<_>>()?;
         Some(Self {
@@ -143,15 +165,17 @@ impl Original {
             values,
             envelopes,
             lanes,
+            pools,
         })
     }
 
     /// Its envelopes as REAPER reads them, a line each, while `lanes` (each
-    /// parameter's [`digest`]) are still what they became. Their automation
-    /// items are numbered on from `instances`.
+    /// parameter's [`digest`]) and the pools their items play (`pool`'s) are
+    /// still what they became. Those items are numbered on from `instances`.
     #[must_use]
-    pub fn envelopes(&self, lanes: &BTreeMap<u32, u64>, instances: &mut i32) -> Option<Vec<String>> {
-        (self.lanes == *lanes).then(|| {
+    pub fn envelopes(&self, lanes: &BTreeMap<u32, u64>, pool: impl Fn(u64) -> Option<u64>, instances: &mut i32) -> Option<Vec<String>> {
+        let same = self.lanes == *lanes && self.pools.iter().all(|(id, was)| pool(*id) == Some(*was));
+        same.then(|| {
             self.envelopes
                 .iter()
                 .map(|line| match line.strip_prefix("POOLEDENVINST ") {
@@ -247,10 +271,10 @@ mod tests {
             automation_items: Vec::new(),
         };
         let lanes = BTreeMap::from([(4, digest(true, [[0.0, 1.0, 0.0, 0.0]]))]);
-        let original = original.with_envelopes([&kept], lanes.clone());
+        let original = original.with_envelopes([&kept], lanes.clone(), BTreeMap::from([(1, 7)]));
         assert_eq!(Original::parse(&original.text()).as_ref(), Some(&original));
         assert_eq!(
-            original.envelopes(&lanes, &mut 2).unwrap(),
+            original.envelopes(&lanes, |pool| (pool == 1).then_some(7), &mut 2).unwrap(),
             [
                 "<PARMENV 0:_Threshold 0 2 1",
                 "  POOLEDENVINST 1 1 2 0 1.5 1 0.4 0.8 1 0 0 3 0 0 0.012 0 1",
@@ -259,8 +283,9 @@ mod tests {
             ]
         );
         for changed in [digest(false, [[0.0, 1.0, 0.0, 0.0]]), digest(true, [[0.0, 0.9, 0.0, 0.0]])] {
-            assert_eq!(original.envelopes(&BTreeMap::from([(4, changed)]), &mut 0), None);
+            assert_eq!(original.envelopes(&BTreeMap::from([(4, changed)]), |_| Some(7), &mut 0), None);
         }
+        assert_eq!(original.envelopes(&lanes, |_| Some(8), &mut 0), None, "its pool is another");
         let block = original.block("Glue").unwrap();
         assert_eq!(
             block[0],

@@ -16,7 +16,10 @@ fn bytes(text: &str) -> Vec<u8> {
 
 fn converted(fx: impl StockFx) -> (BTreeMap<String, f64>, Option<String>) {
     let plugin = fx.into_fx_plugin();
-    let converted = Stock::of(&plugin).expect("one of them").convert(&plugin, &[]).expect("converts");
+    let converted = Stock::of(&plugin)
+        .expect("one of them")
+        .convert(&plugin, &[], &[])
+        .expect("converts");
     (converted.values.into_iter().collect(), converted.near)
 }
 
@@ -203,7 +206,7 @@ fn a_state_reaper_refuses_is_its_defaults() {
     use base64::Engine as _;
     plugin.state_data[0] = base64::engine::general_purpose::STANDARD.encode(header);
     let values: BTreeMap<_, _> = Stock::Compressor
-        .convert(&plugin, &[])
+        .convert(&plugin, &[], &[])
         .unwrap_or_else(|why| panic!("{why}"))
         .values
         .into_iter()
@@ -535,9 +538,27 @@ fn a_jump_at_the_first_point_is_from_the_one_before_it() {
 
 #[test]
 fn more_points_than_an_import_takes_leave_the_effect_reapers() {
-    let points: Vec<_> = (0..100_001).map(|n| (f64::from(n) * 0.01, f64::from(n % 2), 0)).collect();
-    let (_, said) = automated(ReaComp::new(), &envelope("0:_Threshold 0 2 1", &points));
-    assert!(said.iter().any(|note| note.contains("more points")), "{said:?}");
+    let curve = Curve {
+        index: 0,
+        name: "Threshold".to_owned(),
+        envelope: automation::Envelope {
+            points: (0..=100_000).map(|n| Point::new(f64::from(n) * 0.01, 0.5)).collect(),
+            ..automation::Envelope::new(
+                automation::EnvelopeId(1),
+                automation::Target::Parameter {
+                    slot: effect_chains::BlockId(1),
+                    index: 0,
+                },
+            )
+        },
+        range: automation::ParameterRange {
+            minimum: 0.0,
+            maximum: 2.0,
+            default: 1.0,
+        },
+    };
+    let why = Stock::Compressor.convert(&ReaComp::new().into_fx_plugin(), &[curve], &[]).err();
+    assert!(why.is_some_and(|why| why.contains("more points")));
 }
 
 #[test]

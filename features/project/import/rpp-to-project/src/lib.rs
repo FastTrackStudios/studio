@@ -292,7 +292,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                     && child
                         .master_send
                         .as_ref()
-                        .is_some_and(|send| send.enabled && send.unknown_field_2 >= 2)
+                        .is_some_and(|send| send.enabled && (send.unknown_field_2 >= 2 || child.channel_count > 2))
             });
             let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, inputs, &mut numbers, &mut items, &place, &mut notes);
             // FX 0: the track's effects switched off as one (its chain's bypass).
