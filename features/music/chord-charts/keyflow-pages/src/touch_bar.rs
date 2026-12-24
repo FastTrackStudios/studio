@@ -346,6 +346,12 @@ fn SelectionKeys() -> Element {
     let keyflow: Keyflow = use_context();
     let now = (keyflow.touch)();
     let marks = keyflow.page.read().notes.is_some_and(|notes| notes.marks != 0);
+    let marked = keyflow
+        .page
+        .read()
+        .marked
+        .clone()
+        .filter(|marked| marked.retypes() || marked.stretches());
     rsx! {
         Line {
             Does { action: Action::CopyBars, says: "Copy", icon: COPY }
@@ -360,6 +366,16 @@ fn SelectionKeys() -> Element {
         }
         if let Some(choices) = now.choices {
             ChoiceRow { choices }
+        } else if let Some(marked) = marked {
+            Line {
+                if marked.retypes() {
+                    Key { mark: "mark-change", says: "Change", lit: false, onpress: move |()| keyflow.touch_does(V::RenameSection) }
+                }
+                if marked.stretches() {
+                    Key { mark: "mark-shorter", says: "Shorter", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: -1 }) }
+                    Key { mark: "mark-longer", says: "Longer", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: 1 }) }
+                }
+            }
         } else {
             Line {
                 Does { action: Action::Slur, says: "Slur", glyph: Glyph::Slur }
