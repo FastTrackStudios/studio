@@ -357,6 +357,16 @@ async function run() {
         await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
       }
     }
+    if (label === "phone") {
+      const shown = (tab) => `document.querySelector("[data-signal-to=${tab}]")?.getAttribute("aria-current") === "page"`;
+      await js(`history.back()`);
+      const back = await until(shown("Browser"), 10000);
+      check(`${tag}: the browser's Back goes from Signal to Browser`, back === true, await js(`location.href`));
+      await page("Page.reload", {});
+      await wait(500);
+      const again = await until(shown("Browser"), 30000);
+      check(`${tag}: a reload stays on Browser`, again === true, await js(`location.href`));
+    }
     if (label === "desktop") {
       await press("[data-signal-load]");
       const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);

@@ -173,6 +173,22 @@ pub mod bar {
         };
     }
 
+    /// What follows the address's `#`.
+    pub fn fragment() -> String {
+        let hash = web_sys::window()
+            .and_then(|window| window.location().hash().ok())
+            .unwrap_or_default();
+        hash.trim_start_matches('#').to_owned()
+    }
+
+    /// A step more, the address the same but for `fragment` after its `#`.
+    pub fn show_fragment(fragment: &str) {
+        if let Some(history) = web_sys::window().and_then(|window| window.history().ok()) {
+            // Ignored: as in `show`.
+            let _ = history.push_state_with_url(&JsValue::NULL, "", Some(&format!("#{fragment}")));
+        }
+    }
+
     /// `then` with the step gone to, each time the browser goes back or on,
     /// for the page's life.
     pub fn on_gone(then: impl Fn(usize) + 'static) {
