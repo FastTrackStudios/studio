@@ -487,10 +487,17 @@ impl Walker {
     /// The middle of the `at`th thing of `kind` to be seen, round the end.
     fn spot(&self, kind: &str, at: usize) -> Option<(f32, f32)> {
         let tree = self.window.tree();
+        let (width, height) = self.window.size();
+        let middle = |(x, y, w, h): (f32, f32, f32, f32)| (x + w / 2.0, y + h / 2.0);
         let seen: Vec<_> = tree
             .elements
             .iter()
             .filter(|element| element.shown.2 >= 1.0 && element.shown.3 >= 1.0)
+            // Scrolled out of the window, nobody can press it.
+            .filter(|element| {
+                let (x, y) = middle(element.shown);
+                (0.0..width as f32).contains(&x) && (0.0..height as f32).contains(&y)
+            })
             .filter(|element| {
                 if kind == "any" {
                     !element.attrs.is_empty()
@@ -501,8 +508,7 @@ impl Walker {
             .collect();
         let on = seen.get(at.checked_rem(seen.len())?)?;
         self.on.borrow_mut().push(format!("{:?} {}", on.attrs, on.text));
-        let (x, y, w, h) = on.shown;
-        Some((x + w / 2.0, y + h / 2.0))
+        Some(middle(on.shown))
     }
 
     fn tick(&mut self) -> f64 {
