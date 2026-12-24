@@ -3,7 +3,7 @@
 //! sign or words of its own on its line, the others four to a line), and the text is
 //! read back before it is handed on.
 
-use chord_chart::RoadSign;
+use chord_chart::chart::RoadSign;
 use keyflow_lang::text::chart::parse_chart;
 use keyflow_lang::text::rests::bar_rest;
 
