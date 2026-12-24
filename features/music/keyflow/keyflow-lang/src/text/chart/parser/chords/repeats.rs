@@ -139,6 +139,7 @@ impl<'a> ChartParser<'a> {
         // be the bar just before it on this line, not the last bar of the line
         // above: `| Ebm | % |` repeats Ebm.
         let carried_into_line = self.carried_measure.clone();
+        let carried_bars = self.carried_bars.clone();
         for (part_offset, part) in Self::split_top_level_measures_spanned(line) {
             let trim_left = part.len() - part.trim_start().len();
             let trimmed = part.trim();
@@ -147,6 +148,7 @@ impl<'a> ChartParser<'a> {
             }
             split_found_something = true;
             self.carried_measure = measures.last().cloned().or_else(|| carried_into_line.clone());
+            self.carried_bars = Self::last_bars(&carried_bars, &measures);
             let mut parsed = self.parse_chord_line_inner(
                 trimmed,
                 section_type,
@@ -159,6 +161,7 @@ impl<'a> ChartParser<'a> {
             measures.append(&mut parsed);
         }
         self.carried_measure = carried_into_line;
+        self.carried_bars = carried_bars;
 
         // Retry the whole line only when the split found nothing to try. A
         // split that found bars and parsed no measures out of them is an

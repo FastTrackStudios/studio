@@ -199,7 +199,8 @@ impl ChordBar {
             locked: None,
             beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
             written: Vec::new(),
-            simile: measure.simile,
+            // Under a sign for several bars a bar has no `%` of its own.
+            simile: measure.simile && measure.simile_run.is_none(),
             tied_at: Vec::new(),
             read: Vec::new(),
         };

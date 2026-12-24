@@ -176,7 +176,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .collect(),
         },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
-        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
+        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatBars(_) | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",
             title: "Road signs",

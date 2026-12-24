@@ -410,8 +410,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
-        if measure.simile {
-            values.push("simile".into());
+        match measure.simile_run {
+            Some(run) if run.is_first() => values.push(format!("simile*{}", run.bars)),
+            _ if measure.simile => values.push("simile".into()),
+            _ => {}
         }
         if let Some(run) = measure.rest_run.filter(|run| run.is_first()) {
             values.push(format!("rest*{}", run.bars));
@@ -852,6 +854,8 @@ struct Bar {
     at: i64,
     meter: (u8, u8),
     simile: bool,
+    /// A sign for several bars opens here, this many (`%%`).
+    similes: Option<usize>,
     /// A long rest opens here, this many bars (`R1*4`).
     rests: Option<usize>,
     /// A repeat starts here (`|:`), ends here (`:|`, its passes).
@@ -931,6 +935,10 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                     at: *at,
                     meter,
                     simile: notation.values.iter().any(|v| v == "simile"),
+                    similes: notation
+                        .values
+                        .iter()
+                        .find_map(|v| v.strip_prefix("simile*")?.parse().ok().filter(|bars| matches!(bars, 2 | 4))),
                     rests: notation
                         .values
                         .iter()
@@ -1347,6 +1355,10 @@ fn text(
             .collect();
         if bar.simile && !tokens.is_empty() {
             tokens = vec![(bar.at, "%".into())];
+        }
+        if let Some(bars) = bar.similes {
+            tokens = vec![(bar.at, "%".repeat(bars))];
+            resting = bars - 1;
         }
         if let Some(rests) = bar.rests {
             tokens = vec![(bar.at, format!("R1*{rests}"))];

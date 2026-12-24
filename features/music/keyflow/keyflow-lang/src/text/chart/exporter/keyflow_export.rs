@@ -77,7 +77,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             let mut pending_passes: Option<usize> = None;
             for measure in row {
                 // A long rest is written once, by its first bar.
-                if measure.rest_run.is_some_and(|run| !run.is_first()) {
+                if measure.rest_run.or(measure.simile_run).is_some_and(|run| !run.is_first()) {
                     pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
                     pending_passes = pending_close.then(|| measure.repeat_count.max(2));
                     continue;
@@ -284,7 +284,7 @@ fn rows(measures: &[Measure]) -> Vec<&[Measure]> {
     let mut starts = vec![0];
     let mut on_line = 0;
     for (at, measure) in measures.iter().enumerate() {
-        if measure.rest_run.is_some_and(|run| !run.is_first()) {
+        if measure.rest_run.or(measure.simile_run).is_some_and(|run| !run.is_first()) {
             continue;
         }
         if on_line == 4 {
@@ -342,7 +342,7 @@ fn measure_notation_to_keyflow(measure: &Measure, default_chord_length: Option<&
     // stands for. Spelling them out is what the mark exists to avoid, and it
     // is what the reader would have to fold back up in their head.
     if measure.simile {
-        parts.push("%".to_string());
+        parts.push("%".repeat(measure.simile_run.map_or(1, |run| run.bars)));
         return parts.join(" ");
     }
 

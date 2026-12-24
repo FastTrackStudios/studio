@@ -3180,3 +3180,23 @@ fn a_tempo_mark_stands_clear_of_its_section_s_badge() {
         }
     }
 }
+
+/// A sign for two bars is drawn once, over the barline between them, and a
+/// line ends before it rather than inside it.
+#[test]
+fn a_sign_for_two_bars_is_never_cut_by_a_line_s_end() {
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.draw_similes = true;
+    let engine = ChartLayoutEngine::with_config(config, test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut chart = long_chart(1, 8, "G");
+    let bars = chart.sections[0].measures_mut();
+    for (index, bar) in bars[3..5].iter_mut().enumerate() {
+        bar.simile = true;
+        bar.simile_run = Some(crate::chart::RestRun { index, bars: 2 });
+    }
+    let bars = chart.sections[0].measures().to_vec();
+    let lines = engine.group_measures_into_systems(&bars, 500.0, &[]);
+    assert_eq!(lines[0], [0, 1, 2], "{lines:?}");
+    assert_eq!(lines[1][..2], [3, 4], "{lines:?}");
+    assert_eq!(lines.concat(), (0..8).collect::<Vec<_>>());
+}

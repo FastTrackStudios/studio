@@ -181,7 +181,7 @@ const MATRIX: &[Row] = &[
     row("tuplets", None, Yes, Yes, Yes, No, Yes),
     row("rests", Some(Feature::Rest), Yes, Yes, Yes, No, Yes),
     row("spaces", Some(Feature::Space), Yes, Yes, Yes, No, Yes),
-    row("simile `%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, Yes, No, Yes),
+    row("simile `%`, `%%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, Yes, No, Yes),
     row("pushes and pulls", Some(Feature::Push), Yes, Yes, Yes, No, Yes),
     row(
         "accent, staccato, marcato, fermata, stop",

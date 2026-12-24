@@ -223,6 +223,7 @@ fn a_long_rest_comes_back_as_one() {
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
             "->90 R1*2\nT2/4 R1*3\nC",
+            "C\nG\n%%\nF",
         ] {
             let text = format!(
                 "Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n",
