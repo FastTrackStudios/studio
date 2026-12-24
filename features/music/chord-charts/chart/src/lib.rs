@@ -322,6 +322,9 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// Whose part it is, in the page's corner: `\part "Alto sax"` (blank:
+    /// the master rhythm, or a lead sheet).
+    Part,
 }
 
 /// The clefs a chart's header can name.

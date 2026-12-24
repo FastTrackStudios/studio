@@ -12189,6 +12189,7 @@ dependencies = [
 name = "keyflow-export"
 version = "26.12.3"
 dependencies = [
+ "chart-editing",
  "chart-midi",
  "chord-chart",
  "keyflow-import",

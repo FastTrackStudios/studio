@@ -251,6 +251,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Print
         | Action::SaveFile
         | Action::SaveAs(_)
+        | Action::ShowFor(_)
         | Action::CopyChart
         | Action::CloseTab
         | Action::NextTab

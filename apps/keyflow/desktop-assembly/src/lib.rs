@@ -23,6 +23,7 @@
 
 mod chain;
 pub mod live;
+pub mod memory;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

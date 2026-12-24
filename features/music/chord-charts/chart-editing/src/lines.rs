@@ -24,6 +24,8 @@ pub struct Header {
     pub count: String,
     /// The clef named on the header line, as written.
     pub clef: String,
+    /// `\part`'s: whose part it is.
+    pub part: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -32,6 +34,7 @@ pub fn header_of(text: &str) -> Header {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
     let (name, had, rest) = title_parts(lines.first().copied().unwrap_or_default());
     let subtitle = lines.iter().find_map(|line| directive(line, "\\subtitle")).or(had).unwrap_or_default();
+    let part = lines.iter().find_map(|line| directive(line, "\\part")).unwrap_or_default().to_owned();
     let credit = lines
         .iter()
         .find(|line| line.to_lowercase().starts_with("transcribed by"))
@@ -49,7 +52,7 @@ pub fn header_of(text: &str) -> Header {
         .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
         .unwrap_or_default()
         .to_owned();
-    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count, clef }
+    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count, clef, part }
 }
 
 /// A clef as a header line names it.
@@ -293,6 +296,18 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
                 }
             }
+        }
+        HeaderField::Part => {
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
+            let new = if value.is_empty() { String::new() } else { format!("\\part \"{value}\"\n") };
+            if let Some(line) = head.iter().find(|(_, line)| directive(line, "\\part").is_some()) {
+                return Ok(splice(text, vec![(range(line), new)]));
+            }
+            // Under the title, who wrote it down, and the title's directives.
+            let above = |line: &str| line.trim().to_lowercase().starts_with("transcribed by") || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some());
+            let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
+            Ok(splice(text, vec![((at, at), new)]))
         }
         HeaderField::CountIn => {
             let bars: u8 = if value.is_empty() { 0 } else { value.parse().map_err(|_| ChartRefusal::NotAMark { why: "a count-in is 0 to 8 bars".to_owned() })? };

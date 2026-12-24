@@ -717,7 +717,7 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
-    let chart_editing::Header { title, subtitle, credit, count, clef } = chart_editing::header_of(&keyflow.chart.read().text);
+    let chart_editing::Header { title, subtitle, credit, count, clef, part } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
             if keyflow.phone() {
@@ -727,6 +727,7 @@ fn Inspector() -> Element {
             HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
+            HeaderInput { field: chart::HeaderField::Part, label: "Part", value: part, hint: "Alto sax, Rhythm …" }
             HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
             ClefChoice { clef }
             crate::shown::ShownForChoice {}

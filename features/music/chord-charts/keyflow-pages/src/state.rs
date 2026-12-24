@@ -247,6 +247,9 @@ pub const HEARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(6
 /// Typing this long after the last key is a new undo step.
 pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
 
+/// What the choice of who the chart is shown for is remembered as.
+const SHOWN_FOR: &str = "shown-for";
+
 impl Keyflow {
     /// The window's state, made once in its root, over `library`, opening
     /// `open` (or the library's first chart) on the chart space.
@@ -259,6 +262,11 @@ impl Keyflow {
         supply: Option<Supply>,
     ) -> Keyflow {
         // A library that is only listed starts on Home: nothing in it is read yet.
+        let shown_for = supply
+            .as_ref()
+            .and_then(|supply| supply.memory.as_ref()?.0.get(SHOWN_FOR))
+            .and_then(|who| crate::shown::ShownFor::named(&who))
+            .unwrap_or_default();
         let home_first = supply.as_ref().is_some_and(|supply| supply.home_first);
         let first = open
             .or_else(|| library.first().cloned().filter(|_| !home_first))
@@ -286,7 +294,7 @@ impl Keyflow {
             bare: Signal::new(true),
             stage: Signal::new(None),
             hints: Signal::new(false),
-            shown_for: Signal::new(crate::shown::ShownFor::default()),
+            shown_for: Signal::new(shown_for),
             said: Signal::new(None),
             note: Signal::new(None),
             player: Signal::new(player),
@@ -513,6 +521,10 @@ impl Keyflow {
                     why => why,
                 },
                 Action::Print | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
+                Action::ShowFor(who) => {
+                    self.show_for(who);
+                    None
+                }
                 Action::CloseTab => self.close_shown(),
                 Action::NextTab => {
                     self.step_tab(1);
@@ -673,6 +685,15 @@ impl Keyflow {
 
     /// The whole chart `by` semitones up: its keys, chords and written
     /// notes. A song's recording stays as it is.
+    /// The chart shown for `who` from here on, in the next window too.
+    pub fn show_for(self, who: crate::shown::ShownFor) {
+        let mut shown = self.shown_for;
+        shown.set(who);
+        if let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) {
+            memory.0.set(SHOWN_FOR, &who.id());
+        }
+    }
+
     fn transpose(self, by: i8) -> Result<(), String> {
         self.flush_typed();
         let text = chart_editing::transpose(&self.chart.peek().text, by).map_err(|why| why.to_string())?;

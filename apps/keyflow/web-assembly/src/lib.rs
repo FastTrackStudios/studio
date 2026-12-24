@@ -5,6 +5,7 @@ pub mod leaving;
 pub mod library;
 pub mod live;
 pub mod marks;
+pub mod memory;
 pub mod offline;
 pub mod paper;
 pub mod playback;
