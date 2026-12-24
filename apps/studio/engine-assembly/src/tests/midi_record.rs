@@ -9,13 +9,16 @@
 use super::studio_parts;
 use std::sync::Arc;
 
+use crate::{Config, Engine, Output};
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
 use midi_item::MidiItem;
-use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
+use midi_ports::{
+    Clock, MidiPorts,
+    fake::{Computer, Source},
+};
 use mixer::{Input, MixerAction, Monitoring};
 use project::{Project, ProjectAction};
 use recording::RecorderAction;
-use crate::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -53,7 +56,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -77,14 +84,26 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Keys"),
+            }
+            .into(),
             add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, "fts:synth", "fts:synth")),
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(1),
-                input: Some(Input::Midi { device: Some(device), channel: None }),
+                input: Some(Input::Midi {
+                    device: Some(device),
+                    channel: None,
+                }),
             }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::Auto }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(1),
+                monitoring: Monitoring::Auto,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(1),
+                armed: true,
+            }),
         ])
         .unwrap();
     engine.run_recorder(RecorderAction::StartRecording, session::Author::LOCAL).unwrap();

@@ -22,10 +22,11 @@ use setlist::{Date, EntryId, SetlistId};
 use signal_cues::{CueEdit, suggest_section};
 use signal_live_view::colors::{TAPE_GAFFER, name_colour, tape_for};
 use signal_live_view::menu::{Item, MoreButton, Picked, RowMenu, open_naming_under};
-use signal_widgets::PopupHost;
 use signal_live_view::tokens::{
-    CLEAR, DIM, FILL, FILL_ON, FOCUS_FG, FONT, HEADER_H, INK, INK_2, INK_3, LIVE, LIVE_BG, R, R_MD, RULE, RULE_STRONG, SHEET, SHEET_2, UP, pick, tint,
+    CLEAR, DIM, FILL, FILL_ON, FOCUS_FG, FONT, HEADER_H, INK, INK_2, INK_3, LIVE, LIVE_BG, R, R_MD, RULE, RULE_STRONG, SHEET, SHEET_2, UP,
+    pick, tint,
 };
+use signal_widgets::PopupHost;
 
 use crate::host::SongSection;
 
@@ -135,7 +136,9 @@ pub fn section_colour(name: &str) -> &'static str {
 #[must_use]
 pub fn split_key(key: &str) -> (String, String) {
     let key = key.trim();
-    let end = key.find(|c: char| c.is_whitespace() || matches!(c, '(' | ',' | ';')).unwrap_or(key.len());
+    let end = key
+        .find(|c: char| c.is_whitespace() || matches!(c, '(' | ',' | ';'))
+        .unwrap_or(key.len());
     let (head, rest) = key.split_at(end);
     let mut rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';'));
     if let Some(r) = rest.strip_prefix("sig") {
@@ -153,14 +156,20 @@ pub fn split_key(key: &str) -> (String, String) {
 /// first word that is a stack with a tape of its own.
 #[must_use]
 pub fn stack_named_in(patch: &str) -> String {
-    patch.split_whitespace().find(|word| tape_for(word) != TAPE_GAFFER).map(str::to_owned).unwrap_or_default()
+    patch
+        .split_whitespace()
+        .find(|word| tape_for(word) != TAPE_GAFFER)
+        .map(str::to_owned)
+        .unwrap_or_default()
 }
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// Today, on this machine's clock (UTC days).
 fn today() -> Date {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     date_of(i64::try_from(since.as_secs() / 86_400).unwrap_or_default())
 }
 
@@ -174,7 +183,11 @@ pub fn date_parts(date: Date) -> (&'static str, u8, &'static str) {
 #[must_use]
 pub fn date_label(date: Date, today: Date) -> String {
     let (month, day, weekday) = date_parts(date);
-    let year = if date.year == today.year { String::new() } else { format!(" {}", date.year) };
+    let year = if date.year == today.year {
+        String::new()
+    } else {
+        format!(" {}", date.year)
+    };
     format!("{weekday} {day} {month}{year}")
 }
 
@@ -198,7 +211,10 @@ pub fn when_label(date: Date, today: Date) -> String {
 
 /// Lowercased, with only its letters, digits and spaces left.
 fn bare(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Whether a song (its title, its key) answers `query`: every word typed
@@ -264,8 +280,15 @@ fn profile_items(rigs: &[String], chosen: Option<&str>) -> Vec<Item> {
     if rigs.is_empty() {
         return Vec::new();
     }
-    let mut items = vec![Item::Sep, Item::head("Plays"), Item::run(PLAYS, "The set's rig").checked(chosen.is_none())];
-    items.extend(rigs.iter().map(|rig| Item::run(format!("{PLAYS}{rig}"), rig.clone()).checked(chosen.is_some_and(|c| c.eq_ignore_ascii_case(rig)))));
+    let mut items = vec![
+        Item::Sep,
+        Item::head("Plays"),
+        Item::run(PLAYS, "The set's rig").checked(chosen.is_none()),
+    ];
+    items.extend(
+        rigs.iter()
+            .map(|rig| Item::run(format!("{PLAYS}{rig}"), rig.clone()).checked(chosen.is_some_and(|c| c.eq_ignore_ascii_case(rig)))),
+    );
     items
 }
 
@@ -288,9 +311,11 @@ pub fn SetlistSide(
     #[props(default)] sets: Vec<SetlistCard>,
     #[props(default)] actions: Option<SetlistActions>,
     /// The rigs (profiles) a song can play, for its menu.
-    #[props(default)] rigs: Vec<String>,
+    #[props(default)]
+    rigs: Vec<String>,
     /// Each song's own profile, where it names one.
-    #[props(default)] song_profiles: Vec<(EntryId, String)>,
+    #[props(default)]
+    song_profiles: Vec<(EntryId, String)>,
 ) -> Element {
     let query = use_signal(String::new);
     let mut panel = use_signal(|| None::<SidePanel>);
@@ -315,8 +340,15 @@ pub fn SetlistSide(
                 key,
                 bpm,
                 rig: order.rigs.iter().find(|(entry, _)| *entry == row.entry).map(|(_, rig)| rig.clone()),
-                profile: song_profiles.iter().find(|(entry, _)| *entry == row.entry).map(|(_, name)| name.clone()),
-                sections: sections.iter().find(|(entry, _)| *entry == row.entry).map(|(_, each)| each.clone()).unwrap_or_default(),
+                profile: song_profiles
+                    .iter()
+                    .find(|(entry, _)| *entry == row.entry)
+                    .map(|(_, name)| name.clone()),
+                sections: sections
+                    .iter()
+                    .find(|(entry, _)| *entry == row.entry)
+                    .map(|(_, each)| each.clone())
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -405,7 +437,16 @@ pub fn SetlistSide(
 /// and profile in words, the set as a bar of song colours — played ones
 /// dim, the one up full and taller — and its place; ⋯ manages the set.
 #[component]
-fn SetHeader(name: String, date: Option<Date>, kind: String, profile: String, songs: Vec<String>, at: Option<usize>, sets: usize, on_sets: EventHandler<()>) -> Element {
+fn SetHeader(
+    name: String,
+    date: Option<Date>,
+    kind: String,
+    profile: String,
+    songs: Vec<String>,
+    at: Option<usize>,
+    sets: usize,
+    on_sets: EventHandler<()>,
+) -> Element {
     let count = songs.len();
     let place = at.map_or(0, |at| at + 1);
     let today = today();
@@ -486,9 +527,17 @@ fn SetHeader(name: String, date: Option<Date>, kind: String, profile: String, so
 #[component]
 fn Sheet(top: bool, title: String, sub: String, on_close: EventHandler<()>, children: Element) -> Element {
     let (justify, radius, edge) = if top {
-        ("flex-start", format!("0 0 {R_MD} {R_MD}"), format!("border-bottom: 1px solid {RULE_STRONG};"))
+        (
+            "flex-start",
+            format!("0 0 {R_MD} {R_MD}"),
+            format!("border-bottom: 1px solid {RULE_STRONG};"),
+        )
     } else {
-        ("flex-end", format!("{R_MD} {R_MD} 0 0"), format!("border-top: 1px solid {RULE_STRONG};"))
+        (
+            "flex-end",
+            format!("{R_MD} {R_MD} 0 0"),
+            format!("border-top: 1px solid {RULE_STRONG};"),
+        )
     };
     rsx! {
         div { "data-signal-sheet": "{title}", style: "position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; justify-content: {justify};",
@@ -523,9 +572,17 @@ fn Sheet(top: bool, title: String, sub: String, on_close: EventHandler<()>, chil
 fn SetsBody(sets: Vec<SetlistCard>, open: Option<SetlistId>, on_pick: EventHandler<SetlistId>) -> Element {
     let today = today();
     let shown: Vec<SetlistCard> = sets.into_iter().filter(|set| !set.studio).collect();
-    let mut upcoming: Vec<SetlistCard> = shown.iter().filter(|set| set.date.is_some_and(|date| days_of(date) >= days_of(today))).cloned().collect();
+    let mut upcoming: Vec<SetlistCard> = shown
+        .iter()
+        .filter(|set| set.date.is_some_and(|date| days_of(date) >= days_of(today)))
+        .cloned()
+        .collect();
     upcoming.sort_by_key(|set| set.date.map(days_of));
-    let mut past: Vec<SetlistCard> = shown.iter().filter(|set| set.date.is_some_and(|date| days_of(date) < days_of(today))).cloned().collect();
+    let mut past: Vec<SetlistCard> = shown
+        .iter()
+        .filter(|set| set.date.is_some_and(|date| days_of(date) < days_of(today)))
+        .cloned()
+        .collect();
     past.sort_by_key(|set| std::cmp::Reverse(set.date.map(days_of)));
     let undated: Vec<SetlistCard> = shown.iter().filter(|set| set.date.is_none()).cloned().collect();
     rsx! {
@@ -665,8 +722,16 @@ fn Badge(live: bool, children: Element) -> Element {
 fn PatchChip(patch: String, small: bool, lit: bool) -> Element {
     let stack = stack_named_in(&patch);
     let tape = tape_for(&stack);
-    let stack_ink = if tape == TAPE_GAFFER { INK_3.to_string() } else { format!("color-mix(in oklab, {tape} 80%, white)") };
-    let (pad, size, stack_size) = if small { ("2px 8px 2px 7px", 12, 10.5) } else { ("5px 9px 5px 8px", 13, 11.0) };
+    let stack_ink = if tape == TAPE_GAFFER {
+        INK_3.to_string()
+    } else {
+        format!("color-mix(in oklab, {tape} 80%, white)")
+    };
+    let (pad, size, stack_size) = if small {
+        ("2px 8px 2px 7px", 12, 10.5)
+    } else {
+        ("5px 9px 5px 8px", 13, 11.0)
+    };
     rsx! {
         span { "data-signal-patch": "{patch}", style: "display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: {pad}; border-radius: 4px; background: {pick(lit, FILL_ON, FILL)}; color: {pick(lit, INK, INK_2)}; font-size: {size}px; font-weight: 600; white-space: nowrap; box-sizing: border-box;",
             if !stack.is_empty() {
@@ -681,14 +746,30 @@ fn PatchChip(patch: String, small: bool, lit: bool) -> Element {
 /// Next, its key and tempo, what it starts on; ⋯ (and a right-click) its
 /// menu.
 #[component]
-fn SongRow(song: SongLine, index: usize, mark: Mark, open: bool, actions: Option<SetlistActions>, #[props(default)] rigs: Vec<String>, on_start: EventHandler<EntryId>) -> Element {
+fn SongRow(
+    song: SongLine,
+    index: usize,
+    mark: Mark,
+    open: bool,
+    actions: Option<SetlistActions>,
+    #[props(default)] rigs: Vec<String>,
+    on_start: EventHandler<EntryId>,
+) -> Element {
     let colour = song_colour(&song.title);
     let up = mark == Mark::Now;
     let played = mark == Mark::Done;
-    let number_bg = if played { format!("color-mix(in srgb, {colour} 35%, {SHEET})") } else { colour.to_owned() };
+    let number_bg = if played {
+        format!("color-mix(in srgb, {colour} 35%, {SHEET})")
+    } else {
+        colour.to_owned()
+    };
     let bg = if open { tint(colour, pick(up, 7, 4)) } else { CLEAR.to_string() };
     let (key_chip, key_rest) = split_key(&song.key);
-    let start = song.sections.first().map(|section| section.patch.clone()).filter(|patch| !patch.is_empty());
+    let start = song
+        .sections
+        .first()
+        .map(|section| section.patch.clone())
+        .filter(|patch| !patch.is_empty());
     // Its own rig: its session's, else the one its overrides name.
     let own_rig = match &song.rig {
         Some(SongRig::Rig { profile, .. }) => Some(profile.clone()),
@@ -867,14 +948,27 @@ fn Sections(song: SongLine, on: Option<usize>, actions: Option<SetlistActions>, 
 /// plays; a tap plays it; ⋯ (and a right-click) plays, picks its patch,
 /// renames, moves or deletes it.
 #[component]
-fn SectionRow(song: SongLine, section: SongSection, index: usize, count: usize, names: Vec<String>, mark: Mark, actions: Option<SetlistActions>, on_patch: EventHandler<(EntryId, usize)>) -> Element {
+fn SectionRow(
+    song: SongLine,
+    section: SongSection,
+    index: usize,
+    count: usize,
+    names: Vec<String>,
+    mark: Mark,
+    actions: Option<SetlistActions>,
+    on_patch: EventHandler<(EntryId, usize)>,
+) -> Element {
     let entry = song.entry;
     let colour = song_colour(&song.title);
     let is_now = mark == Mark::Now;
     let items = vec![
         Item::head(section.name.clone()),
         Item::run("go", "Play from here").unless(is_now.then(|| "It's playing".to_string())),
-        Item::run("patch", "Patch…").detail(if section.patch.is_empty() { "keeps".to_string() } else { section.patch.clone() }),
+        Item::run("patch", "Patch…").detail(if section.patch.is_empty() {
+            "keeps".to_string()
+        } else {
+            section.patch.clone()
+        }),
         Item::name("rename", "Rename…", section.name.clone(), "Rename", names.clone()),
         Item::Sep,
         Item::run("earlier", "Move earlier").unless((index == 0).then(|| "Already first".to_string())),
@@ -894,9 +988,18 @@ fn SectionRow(song: SongLine, section: SongSection, index: usize, count: usize, 
             }
         }
         "patch" => on_patch.call((entry, index)),
-        "rename" => edit(CueEdit::Rename { section: index, name: p.text.clone() }),
-        "earlier" => edit(CueEdit::Move { from: index, to: index.saturating_sub(1) }),
-        "later" => edit(CueEdit::Move { from: index, to: index + 1 }),
+        "rename" => edit(CueEdit::Rename {
+            section: index,
+            name: p.text.clone(),
+        }),
+        "earlier" => edit(CueEdit::Move {
+            from: index,
+            to: index.saturating_sub(1),
+        }),
+        "later" => edit(CueEdit::Move {
+            from: index,
+            to: index + 1,
+        }),
         "delete" => edit(CueEdit::Delete { section: index }),
         _ => {}
     });
@@ -906,7 +1009,11 @@ fn SectionRow(song: SongLine, section: SongSection, index: usize, count: usize, 
         Mark::Next | Mark::Ahead => INK_2,
     };
     let row_bg = if is_now { tint(colour, 18) } else { CLEAR.to_string() };
-    let pin = if is_now { format!("box-shadow: 0 1px 0 {RULE_STRONG};") } else { String::new() };
+    let pin = if is_now {
+        format!("box-shadow: 0 1px 0 {RULE_STRONG};")
+    } else {
+        String::new()
+    };
     rsx! {
         RowMenu {
             items: items.clone(),
@@ -954,7 +1061,13 @@ mod tests {
     fn a_songs_menu_offers_the_sets_rig_and_each_profile_its_own_checked() {
         let rigs = ["Worship".to_owned(), "Rock".to_owned()];
         let checked = |items: &[Item]| -> Vec<String> {
-            items.iter().filter_map(|item| match item { Item::Run { id, checked: true, .. } => Some(id.clone()), _ => None }).collect()
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Run { id, checked: true, .. } => Some(id.clone()),
+                    _ => None,
+                })
+                .collect()
         };
         assert_eq!(checked(&profile_items(&rigs, None)), ["plays:"]);
         assert_eq!(checked(&profile_items(&rigs, Some("rock"))), ["plays:Rock"]);

@@ -55,13 +55,21 @@ fn vst2_name(file: &str) -> &str {
     let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
     [".vst.dylib", ".vst", ".dll", ".so", ".dylib"]
         .iter()
-        .find_map(|extension| file.len().checked_sub(extension.len()).filter(|&at| file[at..].eq_ignore_ascii_case(extension)).map(|at| &file[..at]))
+        .find_map(|extension| {
+            file.len()
+                .checked_sub(extension.len())
+                .filter(|&at| file[at..].eq_ignore_ascii_case(extension))
+                .map(|at| &file[..at])
+        })
         .unwrap_or(file)
 }
 
 /// A name as names are compared: its letters and digits, lower case.
 fn squeezed(name: &str) -> String {
-    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 /// `chunk`, a VST2's, as the state of VST3 class `class` (its id's hex).

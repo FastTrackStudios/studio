@@ -25,17 +25,9 @@ pub const FTS_AUTOMATION_KEEP_USER_EDITS: u32 = 1 << 2;
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct fts_host_automation {
-    pub lanes:
-        Option<unsafe extern "C" fn(host: *const clap_host, out_json: *const clap_ostream) -> bool>,
-    pub read: Option<
-        unsafe extern "C" fn(
-            host: *const clap_host,
-            param_id: clap_id,
-            from: f64,
-            to: f64,
-            out_json: *const clap_ostream,
-        ) -> bool,
-    >,
+    pub lanes: Option<unsafe extern "C" fn(host: *const clap_host, out_json: *const clap_ostream) -> bool>,
+    pub read:
+        Option<unsafe extern "C" fn(host: *const clap_host, param_id: clap_id, from: f64, to: f64, out_json: *const clap_ostream) -> bool>,
     pub write: Option<
         unsafe extern "C" fn(
             host: *const clap_host,
@@ -47,11 +39,8 @@ pub struct fts_host_automation {
             out_json: *const clap_ostream,
         ) -> bool,
     >,
-    pub clear: Option<
-        unsafe extern "C" fn(host: *const clap_host, param_id: clap_id, from: f64, to: f64) -> bool,
-    >,
-    pub begin_edit:
-        Option<unsafe extern "C" fn(host: *const clap_host, label: *const c_char) -> bool>,
+    pub clear: Option<unsafe extern "C" fn(host: *const clap_host, param_id: clap_id, from: f64, to: f64) -> bool>,
+    pub begin_edit: Option<unsafe extern "C" fn(host: *const clap_host, label: *const c_char) -> bool>,
     pub end_edit: Option<unsafe extern "C" fn(host: *const clap_host) -> bool>,
 }
 
@@ -59,15 +48,8 @@ pub struct fts_host_automation {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct fts_host_actions {
-    pub list:
-        Option<unsafe extern "C" fn(host: *const clap_host, out_json: *const clap_ostream) -> bool>,
-    pub describe: Option<
-        unsafe extern "C" fn(
-            host: *const clap_host,
-            action_id: *const c_char,
-            out_json: *const clap_ostream,
-        ) -> bool,
-    >,
+    pub list: Option<unsafe extern "C" fn(host: *const clap_host, out_json: *const clap_ostream) -> bool>,
+    pub describe: Option<unsafe extern "C" fn(host: *const clap_host, action_id: *const c_char, out_json: *const clap_ostream) -> bool>,
     pub run: Option<
         unsafe extern "C" fn(
             host: *const clap_host,
@@ -76,8 +58,7 @@ pub struct fts_host_actions {
             out_json: *const clap_ostream,
         ) -> bool,
     >,
-    pub subscribe:
-        Option<unsafe extern "C" fn(host: *const clap_host, topic: *const c_char) -> u64>,
+    pub subscribe: Option<unsafe extern "C" fn(host: *const clap_host, topic: *const c_char) -> u64>,
     pub unsubscribe: Option<unsafe extern "C" fn(host: *const clap_host, subscription: u64)>,
     pub load_file: Option<
         unsafe extern "C" fn(
@@ -93,14 +74,8 @@ pub struct fts_host_actions {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct fts_plugin_host_events {
-    pub on_event: Option<
-        unsafe extern "C" fn(
-            plugin: *const clap_plugin,
-            subscription: u64,
-            topic: *const c_char,
-            event_json: *const c_char,
-        ),
-    >,
+    pub on_event:
+        Option<unsafe extern "C" fn(plugin: *const clap_plugin, subscription: u64, topic: *const c_char, event_json: *const c_char)>,
 }
 
 /// `fts_signal_mod_source_info_t`.
@@ -116,9 +91,7 @@ pub struct fts_signal_mod_source_info {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct fts_plugin_signal {
-    pub list_actions: Option<
-        unsafe extern "C" fn(plugin: *const clap_plugin, out_json: *const clap_ostream) -> bool,
-    >,
+    pub list_actions: Option<unsafe extern "C" fn(plugin: *const clap_plugin, out_json: *const clap_ostream) -> bool>,
     pub run_action: Option<
         unsafe extern "C" fn(
             plugin: *const clap_plugin,
@@ -127,35 +100,15 @@ pub struct fts_plugin_signal {
             out_json: *const clap_ostream,
         ) -> bool,
     >,
-    pub chain: Option<
-        unsafe extern "C" fn(plugin: *const clap_plugin, out_json: *const clap_ostream) -> bool,
-    >,
+    pub chain: Option<unsafe extern "C" fn(plugin: *const clap_plugin, out_json: *const clap_ostream) -> bool>,
     pub revision: Option<unsafe extern "C" fn(plugin: *const clap_plugin) -> u64>,
-    pub param_stable_id: Option<
-        unsafe extern "C" fn(
-            plugin: *const clap_plugin,
-            param_id: clap_id,
-            out: *mut c_char,
-            out_capacity: u32,
-        ) -> bool,
-    >,
+    pub param_stable_id:
+        Option<unsafe extern "C" fn(plugin: *const clap_plugin, param_id: clap_id, out: *mut c_char, out_capacity: u32) -> bool>,
     pub mod_source_count: Option<unsafe extern "C" fn(plugin: *const clap_plugin) -> u32>,
-    pub mod_source_info: Option<
-        unsafe extern "C" fn(
-            plugin: *const clap_plugin,
-            index: u32,
-            info: *mut fts_signal_mod_source_info,
-        ) -> bool,
-    >,
-    pub mod_source_value:
-        Option<unsafe extern "C" fn(plugin: *const clap_plugin, index: u32) -> f64>,
-    pub set_session: Option<
-        unsafe extern "C" fn(
-            plugin: *const clap_plugin,
-            session_id: *const c_char,
-            port: *const c_char,
-        ) -> bool,
-    >,
+    pub mod_source_info:
+        Option<unsafe extern "C" fn(plugin: *const clap_plugin, index: u32, info: *mut fts_signal_mod_source_info) -> bool>,
+    pub mod_source_value: Option<unsafe extern "C" fn(plugin: *const clap_plugin, index: u32) -> f64>,
+    pub set_session: Option<unsafe extern "C" fn(plugin: *const clap_plugin, session_id: *const c_char, port: *const c_char) -> bool>,
 }
 
 // ── signal-revisions/1 ──────────────────────────────────────────────────
@@ -246,10 +199,8 @@ pub struct fts_timeline_header {
 #[derive(Debug, Clone, Copy)]
 pub struct fts_host_timeline {
     pub revision: Option<unsafe extern "C" fn(host: *const clap_host) -> u64>,
-    pub read:
-        Option<unsafe extern "C" fn(host: *const clap_host, out: *const clap_ostream) -> bool>,
-    pub set_playback_claimed:
-        Option<unsafe extern "C" fn(host: *const clap_host, claimed: bool) -> bool>,
+    pub read: Option<unsafe extern "C" fn(host: *const clap_host, out: *const clap_ostream) -> bool>,
+    pub set_playback_claimed: Option<unsafe extern "C" fn(host: *const clap_host, claimed: bool) -> bool>,
 }
 
 // The header's sizes, held at compile time.

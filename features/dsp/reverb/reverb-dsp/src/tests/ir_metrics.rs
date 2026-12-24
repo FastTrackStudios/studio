@@ -16,11 +16,11 @@
 
 use std::f64::consts::PI;
 
+use crate::algorithm::AlgorithmParams;
+use crate::algorithms::create;
 use dsp_core::num;
 use realfft::RealFftPlanner;
 use reverb::AlgorithmType;
-use crate::algorithm::AlgorithmParams;
-use crate::algorithms::create;
 
 const SR: f64 = 48000.0;
 const MAX_LEN: usize = 480_000; // 10 s

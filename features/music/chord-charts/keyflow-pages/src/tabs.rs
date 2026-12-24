@@ -52,7 +52,14 @@ impl Parked {
 
     /// What the window shows with no chart open.
     fn none() -> Parked {
-        let nothing = Entry { title: "Untitled".to_owned(), from: String::new(), text: String::new(), song: None, snippet: false, unread: false };
+        let nothing = Entry {
+            title: "Untitled".to_owned(),
+            from: String::new(),
+            text: String::new(),
+            song: None,
+            snippet: false,
+            unread: false,
+        };
         Parked::of(&nothing, None)
     }
 }
@@ -117,7 +124,11 @@ impl Keyflow {
                     Some(parked) => parked.last_page.title.clone(),
                     None => self.last_page.read().title.clone(),
                 };
-                Shown { id: tab.id, title: if title.is_empty() { "Untitled".to_owned() } else { title }, current: tabs.shown == Some(tab.id) }
+                Shown {
+                    id: tab.id,
+                    title: if title.is_empty() { "Untitled".to_owned() } else { title },
+                    current: tabs.shown == Some(tab.id),
+                }
             })
             .collect()
     }
@@ -130,7 +141,11 @@ impl Keyflow {
         let tabs = self.tabs.peek();
         tabs.all
             .iter()
-            .find(|tab| tab.parked.as_ref().map_or_else(|| self.chart.peek().from == from, |parked| parked.chart.from == from))
+            .find(|tab| {
+                tab.parked
+                    .as_ref()
+                    .map_or_else(|| self.chart.peek().from == from, |parked| parked.chart.from == from)
+            })
             .map(|tab| tab.id)
     }
 
@@ -177,7 +192,9 @@ impl Keyflow {
     pub(crate) fn step_tab(mut self, by: isize) {
         let next = {
             let tabs = self.tabs.peek();
-            let Some(at) = tabs.shown.and_then(|id| tabs.place(id)) else { return };
+            let Some(at) = tabs.shown.and_then(|id| tabs.place(id)) else {
+                return;
+            };
             let count = isize::try_from(tabs.all.len()).unwrap_or(isize::MAX);
             let to = (isize::try_from(at).unwrap_or(0) + by).rem_euclid(count);
             tabs.all[usize::try_from(to).unwrap_or(0)].id
@@ -223,7 +240,10 @@ impl Keyflow {
             let mut tabs = tabs.write();
             tabs.all.remove(at);
             let next = at.min(tabs.all.len().saturating_sub(1));
-            let next = tabs.all.get_mut(next).and_then(|tab| tab.parked.take().map(|parked| (tab.id, parked)));
+            let next = tabs
+                .all
+                .get_mut(next)
+                .and_then(|tab| tab.parked.take().map(|parked| (tab.id, parked)));
             tabs.shown = next.as_ref().map(|(id, _)| *id);
             next
         };
@@ -276,7 +296,16 @@ impl Keyflow {
 
     /// `parked` made the window's own chart, on the chart space.
     fn take_up(mut self, parked: Parked) {
-        let Parked { chart, live, seen, last_page, selected, resume, editor, agreed } = parked;
+        let Parked {
+            chart,
+            live,
+            seen,
+            last_page,
+            selected,
+            resume,
+            editor,
+            agreed,
+        } = parked;
         self.seen.set(seen);
         self.live.set(live);
         self.others.set(Vec::new());
@@ -301,10 +330,9 @@ impl Keyflow {
     /// when the window opened. One read when it's opened is left to that.
     fn list(self, chart: &OpenChart) {
         let mut library = self.library;
-        let at = library
-            .peek()
-            .iter()
-            .position(|entry| !chart.from.is_empty() && entry.from == chart.from && !entry.unread && (entry.text != chart.text || entry.song != chart.song));
+        let at = library.peek().iter().position(|entry| {
+            !chart.from.is_empty() && entry.from == chart.from && !entry.unread && (entry.text != chart.text || entry.song != chart.song)
+        });
         if let Some(at) = at {
             let mut library = library.write();
             library[at].text.clone_from(&chart.text);
@@ -346,8 +374,17 @@ impl Keyflow {
     pub fn follow_parked(self) {
         let changed: Vec<usize> = {
             let tabs = self.tabs.peek();
-            let behind = |tab: &Tab| tab.parked.as_ref().is_some_and(|parked| parked.live.as_ref().is_some_and(|live| live.changed() != parked.seen));
-            tabs.all.iter().enumerate().filter(|(_, tab)| behind(tab)).map(|(at, _)| at).collect()
+            let behind = |tab: &Tab| {
+                tab.parked
+                    .as_ref()
+                    .is_some_and(|parked| parked.live.as_ref().is_some_and(|live| live.changed() != parked.seen))
+            };
+            tabs.all
+                .iter()
+                .enumerate()
+                .filter(|(_, tab)| behind(tab))
+                .map(|(at, _)| at)
+                .collect()
         };
         for at in changed {
             let mut tabs = self.tabs;

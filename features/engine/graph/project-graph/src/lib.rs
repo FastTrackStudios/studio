@@ -116,7 +116,10 @@ pub enum Role {
     /// costs nothing.
     Trim(TrackId),
     /// The player for one kind of item on one track.
-    Player { track: TrackId, kind: &'static str },
+    Player {
+        track: TrackId,
+        kind: &'static str,
+    },
     /// A track's MIDI input, while it's monitored: MIDI from a device,
     /// placed on the timeline; routed as a player's MIDI is.
     MidiInput(TrackId),
@@ -305,10 +308,18 @@ struct Placed<'s> {
 /// so bypassing never clicks and never changes the chain's latency); an
 /// unloaded one is left out.
 fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
-    let Some(of) = project.effects.chain(chain) else { return Vec::new() };
+    let Some(of) = project.effects.chain(chain) else {
+        return Vec::new();
+    };
     effects::of(of, chain)
         .into_iter()
-        .filter_map(|(id, run)| (makes.effect)(&run.block).map(|takes| Placed { id, block: run.block, takes }))
+        .filter_map(|(id, run)| {
+            (makes.effect)(&run.block).map(|takes| Placed {
+                id,
+                block: run.block,
+                takes,
+            })
+        })
         .collect()
 }
 
@@ -331,8 +342,9 @@ pub const MOST_LANES: usize = 31;
 /// output of every effect that takes sound on it: `lane2` carries channels
 /// 3 and 4, `lane3` 5 and 6, …
 pub const LANES: [&str; MOST_LANES] = [
-    "lane2", "lane3", "lane4", "lane5", "lane6", "lane7", "lane8", "lane9", "lane10", "lane11", "lane12", "lane13", "lane14", "lane15", "lane16", "lane17",
-    "lane18", "lane19", "lane20", "lane21", "lane22", "lane23", "lane24", "lane25", "lane26", "lane27", "lane28", "lane29", "lane30", "lane31", "lane32",
+    "lane2", "lane3", "lane4", "lane5", "lane6", "lane7", "lane8", "lane9", "lane10", "lane11", "lane12", "lane13", "lane14", "lane15",
+    "lane16", "lane17", "lane18", "lane19", "lane20", "lane21", "lane22", "lane23", "lane24", "lane25", "lane26", "lane27", "lane28",
+    "lane29", "lane30", "lane31", "lane32",
 ];
 
 /// Lane `k` (from 1: channels `2k + 1` and `2k + 2`).
@@ -401,10 +413,7 @@ pub fn place_taps(
             TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
             TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
             TapAt::PreFx => into(description, entry(&effects, fader)),
-            TapAt::Input => into(description, head)
-                .into_iter()
-                .filter(|(from, _)| own(from))
-                .collect(),
+            TapAt::Input => into(description, head).into_iter().filter(|(from, _)| own(from)).collect(),
         };
         for (from, output) in heard {
             description.connect_ordered(from, output, node, "in");
@@ -432,9 +441,11 @@ fn entry(effects: &[Placed<'_>], then: Role) -> Role {
 /// it. A kind that makes sound is left playing: the fader silences it
 /// without a click. A track at volume 0 isn't muted.
 pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Plays) -> bool {
-    let makes_sound = plays.outputs.iter().any(|port| Destination::of(port.kind) == Some(Destination::Fader));
-    !makes_sound
-        && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
+    let makes_sound = plays
+        .outputs
+        .iter()
+        .any(|port| Destination::of(port.kind) == Some(Destination::Fader));
+    !makes_sound && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
 }
 
 /// The nodes and connections every engine has, whatever the project: the
@@ -477,7 +488,9 @@ pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
 /// monitored (on, or auto).
 pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
     let strip = project.mixer.strip(track);
-    strip.armed && matches!(strip.input, Some(mixer::Input::Audio { .. } | mixer::Input::Stereo { .. })) && strip.monitoring != mixer::Monitoring::Off
+    strip.armed
+        && matches!(strip.input, Some(mixer::Input::Audio { .. } | mixer::Input::Stereo { .. }))
+        && strip.monitoring != mixer::Monitoring::Off
 }
 
 /// The graph `project` plays through, on an engine that `makes` these.
@@ -507,7 +520,10 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
             .collect();
         for plays in &plays {
-            description.node_ordered(Role::Player { track: track.id, kind: plays.kind });
+            description.node_ordered(Role::Player {
+                track: track.id,
+                kind: plays.kind,
+            });
         }
         let effects = in_graph(project, makes, Chain::Track(track.id));
         // The track's own sound goes in through its trim, when it has one,
@@ -531,8 +547,13 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             }
             None => after_trim,
         };
-        let taps = effects.iter().filter(|placed| placed.takes == Takes::AudioWithMidiTap).map(|placed| Role::Effect(placed.id));
-        let instrument_placed = effects.iter().find(|placed| placed.takes.midi() && placed.takes != Takes::AudioWithMidiTap);
+        let taps = effects
+            .iter()
+            .filter(|placed| placed.takes == Takes::AudioWithMidiTap)
+            .map(|placed| Role::Effect(placed.id));
+        let instrument_placed = effects
+            .iter()
+            .find(|placed| placed.takes.midi() && placed.takes != Takes::AudioWithMidiTap);
         let instrument = instrument_placed.map(|placed| Role::Effect(placed.id));
         let live_port = instrument_placed.is_some_and(|placed| (makes.live_in)(&placed.block));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
@@ -549,11 +570,16 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 description.connect_ordered(from, output, instrument, "midi");
             }
             if let Some(click) = click {
-                description.connect_ordered(from, output, click, "midi").connect_ordered(click, "out", into, "in");
+                description
+                    .connect_ordered(from, output, click, "midi")
+                    .connect_ordered(click, "out", into, "in");
             }
         };
         for plays in &plays {
-            let player = Role::Player { track: track.id, kind: plays.kind };
+            let player = Role::Player {
+                track: track.id,
+                kind: plays.kind,
+            };
             description.connect_ordered(Role::Transport, "timeline", player, "timeline");
             for port in plays.outputs {
                 match Destination::of(port.kind) {
@@ -573,7 +599,9 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         }
         if hears_midi_live(project, track.id) {
             let live = Role::MidiInput(track.id);
-            description.node_ordered(live).connect_ordered(Role::Transport, "timeline", live, "timeline");
+            description
+                .node_ordered(live)
+                .connect_ordered(Role::Transport, "timeline", live, "timeline");
             match instrument.filter(|_| live_port) {
                 // Its own input: the instrument tells it from the track's.
                 Some(instrument) => {
@@ -619,8 +647,11 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 
     for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
         let Some(to) = send.to_track_id() else { continue };
-        let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
-        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
+        let of =
+            |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
+        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else {
+            continue;
+        };
         for &(from, output) in &sources {
             for &(node, input) in &into {
                 description.connect_ordered(from, output, node, input);
@@ -666,13 +697,22 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
             let effects = in_graph(project, makes, Chain::Track(track));
             let lanes = lanes_of(project, Chain::Track(track));
             let head = effects.iter().find(|placed| placed.takes.audio());
-            if channels.start >= 2 && lanes > 0 && let Some(head) = head {
+            if channels.start >= 2
+                && lanes > 0
+                && let Some(head) = head
+            {
                 // A wide chain: into the lanes of its channels, at its head.
                 let first = channels.start as usize / 2;
                 let last = (channels.start as usize + channels.count.max(1) as usize - 1) / 2;
-                (first..=last.min(lanes)).filter_map(lane).map(|name| (Role::Effect(head.id), name)).collect()
+                (first..=last.min(lanes))
+                    .filter_map(lane)
+                    .map(|name| (Role::Effect(head.id), name))
+                    .collect()
             } else if channels.start >= 2 {
-                keyed(&effects, makes, channels).into_iter().map(|placed| (Role::Effect(placed.id), "key")).collect()
+                keyed(&effects, makes, channels)
+                    .into_iter()
+                    .map(|placed| (Role::Effect(placed.id), "key"))
+                    .collect()
             } else {
                 vec![(entry(&effects, Role::Fader(track)), "in")]
             }
@@ -689,7 +729,9 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Vec<(R
 fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>, channels: routing::Channels) -> Vec<&'p Placed<'s>> {
     let keys: Vec<&Placed<'s>> = effects.iter().filter(|placed| (makes.key_in)(&placed.block)).collect();
     if keys.iter().any(|placed| placed.block.key.is_some()) {
-        keys.into_iter().filter(|placed| placed.block.key.as_deref().is_some_and(|key| listens(key, channels))).collect()
+        keys.into_iter()
+            .filter(|placed| placed.block.key.as_deref().is_some_and(|key| listens(key, channels)))
+            .collect()
     } else {
         keys.into_iter().take(1).collect()
     }
@@ -699,7 +741,10 @@ fn keyed<'p, 's>(effects: &'p [Placed<'s>], makes: &Makes<'_>, channels: routing
 /// `sidechain:a-b` (1-based) one where they overlap; any other, always.
 fn listens(key: &str, channels: routing::Channels) -> bool {
     let Some(range) = key.strip_prefix("sidechain:") else { return true };
-    let Some((first, last)) = range.split_once('-').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))) else {
+    let Some((first, last)) = range
+        .split_once('-')
+        .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
+    else {
         return true;
     };
     let (from, to) = (channels.start + 1, channels.start + channels.count);
@@ -725,9 +770,12 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
         .flat_map(|send| destination(project, makes, send).into_iter().map(move |to| (send, to)))
         .collect();
     for (send, (to, input)) in &sounding {
-        description
-            .connect_ordered(Role::Send(send.id), "out", *to, input)
-            .connect_ordered(Role::Transport, "timeline", Role::Send(send.id), "timeline");
+        description.connect_ordered(Role::Send(send.id), "out", *to, input).connect_ordered(
+            Role::Transport,
+            "timeline",
+            Role::Send(send.id),
+            "timeline",
+        );
     }
     let mut tapping: Vec<&Send> = sounding.iter().map(|(send, _)| *send).collect();
     // A send keying several effects is tapped once.

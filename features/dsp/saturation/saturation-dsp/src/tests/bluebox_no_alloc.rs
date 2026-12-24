@@ -4,8 +4,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use saturation::SatFreq;
 use crate::bluebox::{Bluebox, BlueboxParams, Cal};
+use saturation::SatFreq;
 
 struct Counting;
 

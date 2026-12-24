@@ -52,7 +52,15 @@ pub const FIRST_STEP_AT: f32 = 0.2;
 #[must_use]
 pub fn evenly(names: &[String]) -> Vec<Step> {
     let last = names.len().saturating_sub(1).max(1) as f32;
-    names.iter().enumerate().map(|(n, name)| Step { id: n as u8, name: name.clone(), at: FIRST_STEP_AT + (1.0 - FIRST_STEP_AT) * n as f32 / last }).collect()
+    names
+        .iter()
+        .enumerate()
+        .map(|(n, name)| Step {
+            id: n as u8,
+            name: name.clone(),
+            at: FIRST_STEP_AT + (1.0 - FIRST_STEP_AT) * n as f32 / last,
+        })
+        .collect()
 }
 
 impl PhoneLook {
@@ -94,7 +102,9 @@ impl PhoneLook {
     /// The step nearest `energy`: what the fader shows and Record records.
     #[must_use]
     pub fn nearest(&self, energy: f32) -> Option<&Step> {
-        self.steps.iter().min_by(|a, b| (a.at - energy).abs().total_cmp(&(b.at - energy).abs()))
+        self.steps
+            .iter()
+            .min_by(|a, b| (a.at - energy).abs().total_cmp(&(b.at - energy).abs()))
     }
 
     /// What the energy fader reads at `energy`: the nearest step's name;
@@ -102,7 +112,9 @@ impl PhoneLook {
     /// fades to dark at 0), the first step and how much of it, `Glow 45%`.
     #[must_use]
     pub fn label(&self, energy: f32) -> String {
-        let Some(first) = self.steps.iter().min_by(|a, b| a.at.total_cmp(&b.at)) else { return String::new() };
+        let Some(first) = self.steps.iter().min_by(|a, b| a.at.total_cmp(&b.at)) else {
+            return String::new();
+        };
         let fade = intensity(&self.steps, energy);
         if fade < 1.0 {
             return format!("{} {}%", first.name, (fade * 100.0).round());
@@ -113,9 +125,15 @@ impl PhoneLook {
     /// Its steps with one more named `name`, all evenly along the fader.
     #[must_use]
     pub fn step_added(&self, name: &str) -> Vec<Step> {
-        let id = (0..=u8::MAX).find(|id| self.steps.iter().all(|step| step.id != *id)).unwrap_or(u8::MAX);
+        let id = (0..=u8::MAX)
+            .find(|id| self.steps.iter().all(|step| step.id != *id))
+            .unwrap_or(u8::MAX);
         let mut steps = self.steps.clone();
-        steps.push(Step { id, name: name.to_owned(), at: 1.0 });
+        steps.push(Step {
+            id,
+            name: name.to_owned(),
+            at: 1.0,
+        });
         respaced(steps)
     }
 
@@ -128,13 +146,27 @@ impl PhoneLook {
     /// Its steps with `id` named `name`.
     #[must_use]
     pub fn step_renamed(&self, id: u8, name: &str) -> Vec<Step> {
-        self.steps.iter().map(|step| if step.id == id { Step { name: name.to_owned(), ..step.clone() } } else { step.clone() }).collect()
+        self.steps
+            .iter()
+            .map(|step| {
+                if step.id == id {
+                    Step {
+                        name: name.to_owned(),
+                        ..step.clone()
+                    }
+                } else {
+                    step.clone()
+                }
+            })
+            .collect()
     }
 
     /// Its steps with `id` at `at`, held between its neighbours.
     #[must_use]
     pub fn step_moved(&self, id: u8, at: f32) -> Vec<Step> {
-        let Some(n) = self.steps.iter().position(|step| step.id == id) else { return self.steps.clone() };
+        let Some(n) = self.steps.iter().position(|step| step.id == id) else {
+            return self.steps.clone();
+        };
         let low = if n == 0 { 0.0 } else { self.steps[n - 1].at };
         let high = self.steps.get(n + 1).map_or(1.0, |step| step.at);
         let mut steps = self.steps.clone();
@@ -146,7 +178,9 @@ impl PhoneLook {
     /// recordings keep its name, the places stay where they were).
     #[must_use]
     pub fn step_reordered(&self, id: u8, by: isize) -> Vec<Step> {
-        let Some(n) = self.steps.iter().position(|step| step.id == id) else { return self.steps.clone() };
+        let Some(n) = self.steps.iter().position(|step| step.id == id) else {
+            return self.steps.clone();
+        };
         let other = n.saturating_add_signed(by).min(self.steps.len() - 1);
         let mut steps = self.steps.clone();
         let (a, b) = (steps[n].at, steps[other].at);
@@ -164,19 +198,30 @@ impl PhoneLook {
 pub fn intensity(steps: &[Step], energy: f32) -> f32 {
     let first = steps.iter().map(|step| step.at).fold(f32::INFINITY, f32::min);
     let energy = energy.clamp(0.0, 1.0);
-    if first.is_finite() && first > 0.0 && energy < first { energy / first } else { 1.0 }
+    if first.is_finite() && first > 0.0 && energy < first {
+        energy / first
+    } else {
+        1.0
+    }
 }
 
 /// `steps` in their order, evenly along the fader.
 fn respaced(steps: Vec<Step>) -> Vec<Step> {
     let names: Vec<String> = steps.iter().map(|step| step.name.clone()).collect();
-    steps.into_iter().zip(evenly(&names)).map(|(step, even)| Step { at: even.at, ..step }).collect()
+    steps
+        .into_iter()
+        .zip(evenly(&names))
+        .map(|(step, even)| Step { at: even.at, ..step })
+        .collect()
 }
 
 /// A name for a new look not among `taken`: "Look 1", "Look 2"…
 #[must_use]
 pub fn new_name(taken: &[PhoneLook]) -> String {
-    (1..).map(|n| format!("Look {n}")).find(|name| taken.iter().all(|look| look.name != *name)).unwrap_or_default()
+    (1..)
+        .map(|n| format!("Look {n}"))
+        .find(|name| taken.iter().all(|look| look.name != *name))
+        .unwrap_or_default()
 }
 
 /// A press on the Looks page.
@@ -185,22 +230,47 @@ pub enum LookPress {
     /// A new look of this name, nothing recorded.
     New(String),
     /// What's live on the desk stored in `look` at `step` and `focus`.
-    Record { look: u32, step: u8, focus: Focus },
+    Record {
+        look: u32,
+        step: u8,
+        focus: Focus,
+    },
     /// Nothing recorded at `step` and `focus`.
-    Clear { look: u32, step: u8, focus: Focus },
-    Rename { look: u32, name: String },
-    Delete { look: u32 },
+    Clear {
+        look: u32,
+        step: u8,
+        focus: Focus,
+    },
+    Rename {
+        look: u32,
+        name: String,
+    },
+    Delete {
+        look: u32,
+    },
     /// `look`'s energy steps.
-    Steps { look: u32, steps: Vec<Step> },
+    Steps {
+        look: u32,
+        steps: Vec<Step>,
+    },
     /// The tags `look` adds to the `kind` palette and those it leaves out.
-    Fx { look: u32, kind: crate::live_fx::FxKind, include: Vec<String>, exclude: Vec<String> },
+    Fx {
+        look: u32,
+        kind: crate::live_fx::FxKind,
+        include: Vec<String>,
+        exclude: Vec<String>,
+    },
 }
 
 impl PhoneLook {
     /// What it adds to and leaves out of the `kind` palette.
     #[must_use]
     pub fn fx_of(&self, kind: crate::live_fx::FxKind) -> (Vec<String>, Vec<String>) {
-        self.fx.iter().find(|(each, _, _)| *each == kind).map(|(_, include, exclude)| (include.clone(), exclude.clone())).unwrap_or_default()
+        self.fx
+            .iter()
+            .find(|(each, _, _)| *each == kind)
+            .map(|(_, include, exclude)| (include.clone(), exclude.clone()))
+            .unwrap_or_default()
     }
 
     /// The press that turns `tag` of the `kind` palette in it: a tag the
@@ -214,7 +284,16 @@ impl PhoneLook {
             }
             None => list.push(tag.to_owned()),
         };
-        if desk_selects { flip(&mut exclude) } else { flip(&mut include) }
-        LookPress::Fx { look: self.id, kind, include, exclude }
+        if desk_selects {
+            flip(&mut exclude)
+        } else {
+            flip(&mut include)
+        }
+        LookPress::Fx {
+            look: self.id,
+            kind,
+            include,
+            exclude,
+        }
     }
 }

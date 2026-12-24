@@ -47,13 +47,7 @@ impl<V: Copy> ZoomHistory<V> {
     /// it was. A `toggle` pressed again while the view is still what it
     /// framed (`showing` says whether a view is that one) goes back
     /// instead. `None` when that back has nowhere to go.
-    pub fn frame(
-        &mut self,
-        now: V,
-        toggle: bool,
-        showing: impl Fn(&V) -> bool,
-        framed: impl FnOnce() -> V,
-    ) -> Option<V> {
+    pub fn frame(&mut self, now: V, toggle: bool, showing: impl Fn(&V) -> bool, framed: impl FnOnce() -> V) -> Option<V> {
         if toggle && self.toggled.as_ref().is_some_and(&showing) {
             self.toggled = None;
             let to = self.back.pop()?;

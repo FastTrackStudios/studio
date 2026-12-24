@@ -53,14 +53,24 @@ pub fn place(group: &EditGroup, picked: &Picked) -> Where {
 /// The quantise the bar stands for.
 #[must_use]
 pub fn request(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> EditRequest {
-    EditRequest::QuantizeEvents { group: group.id, place: place(group, picked), settings: patch(quantise), lock: None, plan: Vec::new() }
+    EditRequest::QuantizeEvents {
+        group: group.id,
+        place: place(group, picked),
+        settings: patch(quantise),
+        lock: None,
+        plan: Vec::new(),
+    }
 }
 
 /// That, tried and nothing changed; none for a group with nothing to move.
 #[must_use]
 pub fn preview(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Option<EditQuery> {
     let ready = !group.events.is_empty() && group.tracks.iter().any(|track| track.lanes.is_some());
-    ready.then(|| EditQuery::Preview { request: Box::new(request(group, picked, quantise)), items: false, limit: Some(0) })
+    ready.then(|| EditQuery::Preview {
+        request: Box::new(request(group, picked, quantise)),
+        items: false,
+        limit: Some(0),
+    })
 }
 
 /// The moves drawn over the lanes, in time order of where they go.
@@ -85,9 +95,18 @@ pub fn moves(said: &Previewed, classes: &[ClassLabel]) -> Vec<Move> {
 pub fn grooves(project: &ProjectState, shown: &Shown) -> Vec<(TrackId, String)> {
     let mics: Vec<TrackId> = shown.mics.iter().map(|mic| mic.track).collect();
     let filled = |track: TrackId| {
-        project.items.on(track).any(|item| [audio_item::KIND, MIDI].contains(&item.kind.as_str()))
+        project
+            .items
+            .on(track)
+            .any(|item| [audio_item::KIND, MIDI].contains(&item.kind.as_str()))
     };
-    project.tracks.all().iter().filter(|track| !mics.contains(&track.id) && filled(track.id)).map(|track| (track.id, track.name.clone())).collect()
+    project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| !mics.contains(&track.id) && filled(track.id))
+        .map(|track| (track.id, track.name.clone()))
+        .collect()
 }
 
 /// A MIDI item's kind: its notes say where a groove is.
@@ -116,9 +135,17 @@ pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) 
             (Some(folder), Some(last)) if last.folder == Some(folder) => last.held.push((track, name)),
             (Some(folder), _) => {
                 let called = project.tracks.get(folder).map_or_else(String::new, |track| track.name.clone());
-                out.push(Under { folder: Some(folder), called, held: vec![(track, name)] });
+                out.push(Under {
+                    folder: Some(folder),
+                    called,
+                    held: vec![(track, name)],
+                });
             }
-            (None, _) => out.push(Under { folder: None, called: String::new(), held: vec![(track, name)] }),
+            (None, _) => out.push(Under {
+                folder: None,
+                called: String::new(),
+                held: vec![(track, name)],
+            }),
         }
     }
     let row = |(track, name): &(TrackId, String)| MenuRow::item(name.clone(), now == Some(*track));
@@ -139,7 +166,11 @@ pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) 
 /// it's in triplets.
 #[must_use]
 pub fn split(grid: u32) -> (u32, bool) {
-    if grid.is_multiple_of(3) { (grid / 3 * 2, true) } else { (grid, false) }
+    if grid.is_multiple_of(3) {
+        (grid / 3 * 2, true)
+    } else {
+        (grid, false)
+    }
 }
 
 /// The two put together again.
@@ -163,27 +194,56 @@ mod tests {
 
     #[test]
     fn a_grid_chosen_is_that_grid_and_none_leaves_the_lines_to_the_engine() {
-        let chosen = patch(&Quantise { grid: Some(12), swing: 33.4, strength: 50.0, leave_ms: 8.0, groove: Some(TrackId(4)), method: Method::Stretch });
+        let chosen = patch(&Quantise {
+            grid: Some(12),
+            swing: 33.4,
+            strength: 50.0,
+            leave_ms: 8.0,
+            groove: Some(TrackId(4)),
+            method: Method::Stretch,
+        });
         assert_eq!((chosen.grid, chosen.target), (Some(12), Some(Target::Grid)));
-        assert_eq!((chosen.swing, chosen.strength, chosen.tolerance_ms), (Some(66.7), Some(0.5), Some(8.0)));
+        assert_eq!(
+            (chosen.swing, chosen.strength, chosen.tolerance_ms),
+            (Some(66.7), Some(0.5), Some(8.0))
+        );
         assert_eq!((chosen.groove, chosen.method), (Some(TrackId(4)), Some(editing::Method::Stretch)));
-        let open = patch(&Quantise { swing: 20.0, ..Quantise::default() });
-        assert_eq!((open.grid, open.target, open.swing, open.groove), (None, None, Some(STRAIGHT), Some(TrackId(0))), "no grid: nothing to swing");
+        let open = patch(&Quantise {
+            swing: 20.0,
+            ..Quantise::default()
+        });
+        assert_eq!(
+            (open.grid, open.target, open.swing, open.groove),
+            (None, None, Some(STRAIGHT), Some(TrackId(0))),
+            "no grid: nothing to swing"
+        );
     }
 
     #[test]
     fn it_acts_from_the_first_picked_hit_to_the_last_else_everywhere() {
         let picked = |ids: &[&str]| ids.iter().map(|id| EventId((*id).into())).collect::<Picked>();
         assert!(place(&group(), &picked(&[])).is_everywhere());
-        assert!(place(&group(), &picked(&["b"])).is_everywhere(), "one hit picked is where you are, not a stretch");
+        assert!(
+            place(&group(), &picked(&["b"])).is_everywhere(),
+            "one hit picked is where you are, not a stretch"
+        );
         let spans = place(&group(), &picked(&["c", "a"])).spans;
         assert!((spans[0].from - 0.999).abs() < 1e-9 && (spans[0].to - 2.251).abs() < 1e-9);
-        assert_eq!(preview(&group(), &picked(&[]), &Quantise::default()), None, "no lanes to cut on yet");
+        assert_eq!(
+            preview(&group(), &picked(&[]), &Quantise::default()),
+            None,
+            "no lanes to cut on yet"
+        );
     }
 
     #[test]
     fn a_move_is_drawn_when_it_goes_somewhere_and_its_drum_is_shown() {
-        let moved = |id: &str, class: &str, from, to| editing::Moved { id: EventId(id.into()), class: ClassLabel::new(class), from, to };
+        let moved = |id: &str, class: &str, from, to| editing::Moved {
+            id: EventId(id.into()),
+            class: ClassLabel::new(class),
+            from,
+            to,
+        };
         let said = Previewed {
             report: editing::Report::default(),
             before: Timing::default(),
@@ -200,7 +260,21 @@ mod tests {
             items: Vec::new(),
         };
         let drawn = moves(&said, &[ClassLabel::new("Kick"), ClassLabel::new("Snare")]);
-        assert_eq!(drawn, [Move { from: 1.02, to: 1.0, class: 1 }, Move { from: 2.01, to: 2.0, class: 0 }]);
+        assert_eq!(
+            drawn,
+            [
+                Move {
+                    from: 1.02,
+                    to: 1.0,
+                    class: 1
+                },
+                Move {
+                    from: 2.01,
+                    to: 2.0,
+                    class: 0
+                }
+            ]
+        );
     }
 
     #[test]

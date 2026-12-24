@@ -66,8 +66,15 @@ pub fn pages(text: &str) -> Vec<Page> {
             group = heading.trim().to_owned();
         } else if line.is_empty() || line.starts_with('#') {
         } else if let Some((name, rest)) = line.split_once('|') {
-            let (at, press) = rest.split_once('|').map_or((rest, None), |(at, press)| (at, Some(press.trim().to_owned()).filter(|press| !press.is_empty())));
-            out.push(Page { group: group.clone(), name: name.trim().to_owned(), at: at.trim().to_owned(), press });
+            let (at, press) = rest.split_once('|').map_or((rest, None), |(at, press)| {
+                (at, Some(press.trim().to_owned()).filter(|press| !press.is_empty()))
+            });
+            out.push(Page {
+                group: group.clone(),
+                name: name.trim().to_owned(),
+                at: at.trim().to_owned(),
+                press,
+            });
         }
     }
     out
@@ -145,28 +152,50 @@ fn run(args: &[String]) -> Result<(), String> {
     } else {
         "apps/studio/gallery/phone.txt"
     };
-    let list = args.first().filter(|arg| !arg.starts_with("--")).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
+    let list = args
+        .first()
+        .filter(|arg| !arg.starts_with("--"))
+        .map_or_else(|| PathBuf::from(fallback), PathBuf::from);
     let text = std::fs::read_to_string(&list).map_err(|why| format!("{}: {why}", list.display()))?;
     let only = flag(args, "--only").map(|word| word.to_lowercase());
     let pages: Vec<Page> = pages(&text)
         .into_iter()
-        .filter(|page| only.as_ref().is_none_or(|word| page.name.to_lowercase().contains(word) || page.group.to_lowercase().contains(word)))
+        .filter(|page| {
+            only.as_ref()
+                .is_none_or(|word| page.name.to_lowercase().contains(word) || page.group.to_lowercase().contains(word))
+        })
         .collect();
     if pages.is_empty() {
         return Err(format!("{} lists no pages", list.display()));
     }
-    let stem = list.file_stem().map_or_else(|| "gallery".to_owned(), |stem| stem.to_string_lossy().into_owned());
-    let suffix = if args.iter().any(|arg| arg == "--windowed") { "-windowed" } else { "" };
+    let stem = list
+        .file_stem()
+        .map_or_else(|| "gallery".to_owned(), |stem| stem.to_string_lossy().into_owned());
+    let suffix = if args.iter().any(|arg| arg == "--windowed") {
+        "-windowed"
+    } else {
+        ""
+    };
     let out = flag(args, "--out").map_or_else(|| PathBuf::from("target/gallery").join(format!("{stem}{suffix}")), PathBuf::from);
     std::fs::create_dir_all(&out).map_err(|why| format!("{}: {why}", out.display()))?;
     let wait = flag(args, "--wait").and_then(|ms| ms.parse().ok()).unwrap_or(2500);
-    let columns = flag(args, "--columns").and_then(|n| n.parse().ok()).unwrap_or(if desktop { 3usize } else { 6 }).max(1);
+    let columns = flag(args, "--columns")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(if desktop { 3usize } else { 6 })
+        .max(1);
     let sizes = match flag(args, "--sizes") {
         Some(listed) => sizes_of(&listed)?,
-        None => vec![Sized { name: String::new(), size: flag(args, "--size").as_deref().map_or(Ok(if desktop { DESKTOP } else {PHONE }), size_of)? }],
+        None => vec![Sized {
+            name: String::new(),
+            size: flag(args, "--size")
+                .as_deref()
+                .map_or(Ok(if desktop { DESKTOP } else { PHONE }), size_of)?,
+        }],
     };
     let size = sizes[0].size;
-    let density = flag(args, "--density").and_then(|density| density.parse::<f64>().ok()).unwrap_or(if desktop { 2.0 } else {1.0 });
+    let density = flag(args, "--density")
+        .and_then(|density| density.parse::<f64>().ok())
+        .unwrap_or(if desktop { 2.0 } else { 1.0 });
     let mode = if args.iter().any(|arg| arg == "--running") {
         Mode::Running
     } else if args.iter().any(|arg| arg == "--windowed") {
@@ -204,10 +233,15 @@ fn run(args: &[String]) -> Result<(), String> {
     for (n, sized) in sizes.iter().enumerate() {
         // Each size on a Studio that has just started: what the last size's
         // pages loaded and pressed isn't in its first page.
-        if n > 0 && let Some((before, starting_as)) = own.take() {
+        if n > 0
+            && let Some((before, starting_as)) = own.take()
+        {
             before.stop();
             std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
-            own = Some((Own::start(mode, &follow, sized.size, &starting_as, &out.join("studio.log"))?, starting_as));
+            own = Some((
+                Own::start(mode, &follow, sized.size, &starting_as, &out.join("studio.log"))?,
+                starting_as,
+            ));
         }
         let client = match &own {
             Some((own, _)) => own.client.clone(),
@@ -219,7 +253,11 @@ fn run(args: &[String]) -> Result<(), String> {
             Mode::Headless => json!({ "picture": true, "width": sized.size.0, "height": sized.size.1, "density": density }),
             Mode::Windowed | Mode::Running => json!({ "picture": true }),
         };
-        let folder = if sizes.len() > 1 { out.join(format!("{}x{}", sized.size.0, sized.size.1)) } else { out.clone() };
+        let folder = if sizes.len() > 1 {
+            out.join(format!("{}x{}", sized.size.0, sized.size.1))
+        } else {
+            out.clone()
+        };
         std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
         let taken = shoot(&windows, &follow, &pages, &asked, &folder, wait)?;
         every.push((sized.clone(), taken.clone()));
@@ -251,7 +289,14 @@ fn run(args: &[String]) -> Result<(), String> {
 /// each gone to through `follow` and given `wait` ms to settle, its press
 /// (if any) made, into `folder` as `NN-name.png`: the pages shot, in order.
 /// A page that can't be shot is said, and left out.
-fn shoot(windows: &Windows, follow: &Path, pages: &[Page], asked: &Value, folder: &Path, wait: u64) -> Result<Vec<(Page, PathBuf)>, String> {
+fn shoot(
+    windows: &Windows,
+    follow: &Path,
+    pages: &[Page],
+    asked: &Value,
+    folder: &Path,
+    wait: u64,
+) -> Result<Vec<(Page, PathBuf)>, String> {
     let mut shot = Vec::new();
     for (n, page) in pages.iter().enumerate() {
         std::fs::write(follow, &page.at).map_err(|why| format!("{}: {why}", follow.display()))?;
@@ -264,7 +309,14 @@ fn shoot(windows: &Windows, follow: &Path, pages: &[Page], asked: &Value, folder
         let looking = std::time::Instant::now();
         match look(windows, &asked, &file) {
             Ok(()) => {
-                println!("{:>2}/{} {} → {} (looked at in {:.1} s)", n + 1, pages.len(), page.name, file.display(), looking.elapsed().as_secs_f64());
+                println!(
+                    "{:>2}/{} {} → {} (looked at in {:.1} s)",
+                    n + 1,
+                    pages.len(),
+                    page.name,
+                    file.display(),
+                    looking.elapsed().as_secs_f64()
+                );
                 shot.push((page.clone(), file));
             }
             Err(why) => eprintln!("{:>2}/{} {}: {why}", n + 1, pages.len(), page.name),
@@ -288,7 +340,10 @@ fn sizes_of(text: &str) -> Result<Vec<Sized>, String> {
         .filter(|one| !one.is_empty())
         .map(|one| {
             let (name, size) = one.rsplit_once(':').unwrap_or(("", one));
-            Ok(Sized { name: name.trim().to_owned(), size: size_of(size)? })
+            Ok(Sized {
+                name: name.trim().to_owned(),
+                size: size_of(size)?,
+            })
         })
         .collect::<Result<_, String>>()?;
     if sizes.is_empty() {
@@ -301,7 +356,11 @@ fn sizes_of(text: &str) -> Result<Vec<Sized>, String> {
 /// page in it, and its shot at every size, linked relative to `out`.
 fn readme_of(title: &str, out: &Path, every: &[(Sized, Vec<(Page, PathBuf)>)]) -> String {
     let mut text = format!("# {title}\n\nMade by `just ignition-pages-gallery`; do not edit by hand.\n\n");
-    let sizes = every.iter().map(|(sized, _)| format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned()).collect::<Vec<_>>().join(" · ");
+    let sizes = every
+        .iter()
+        .map(|(sized, _)| format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned())
+        .collect::<Vec<_>>()
+        .join(" · ");
     text.push_str(&format!("Sizes: {sizes}.\n"));
     let Some((_, first)) = every.first() else { return text };
     let mut group = None::<&str>;
@@ -312,7 +371,9 @@ fn readme_of(title: &str, out: &Path, every: &[(Sized, Vec<(Page, PathBuf)>)]) -
         }
         text.push_str(&format!("\n### {}\n\n", page.name));
         for (sized, shots) in every {
-            let Some((_, file)) = shots.iter().find(|(shot, _)| shot == page) else { continue };
+            let Some((_, file)) = shots.iter().find(|(shot, _)| shot == page) else {
+                continue;
+            };
             let link = file.strip_prefix(out).unwrap_or(file).display().to_string();
             let label = format!("{} {}×{}", sized.name, sized.size.0, sized.size.1).trim().to_owned();
             text.push_str(&format!("**{label}**\n\n![{}, {label}]({link})\n\n", page.name));
@@ -435,7 +496,11 @@ impl Own {
         let until = std::time::Instant::now() + Duration::from_secs(90);
         while std::time::Instant::now() < until {
             if let Ok(client) = connect(&agent_socket::Which::Socket(socket.clone())) {
-                eprintln!("studio gallery: a {} Studio of its own, process {}", if mode == Mode::Headless { "headless" } else { "windowed" }, child.id());
+                eprintln!(
+                    "studio gallery: a {} Studio of its own, process {}",
+                    if mode == Mode::Headless { "headless" } else { "windowed" },
+                    child.id()
+                );
                 return Ok(Own { child, client });
             }
             if let Ok(Some(status)) = child.try_wait() {
@@ -445,7 +510,10 @@ impl Own {
         }
         let _ = child.kill();
         let _ = child.wait();
-        Err(format!("the gallery's Studio (process {}) didn't open its control socket within 90 s", child.id()))
+        Err(format!(
+            "the gallery's Studio (process {}) didn't open its control socket within 90 s",
+            child.id()
+        ))
     }
 
     /// Stopped as Ctrl-C stops it (its sockets and lock taken away), killed
@@ -481,7 +549,12 @@ fn difference(a: &Rgba, b: &Rgba) -> Difference {
     if (a.width, a.height) != (b.width, b.height) {
         return Difference::Size((a.width, a.height), (b.width, b.height));
     }
-    let off = a.pixels.chunks(4).zip(b.pixels.chunks(4)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 8)).count();
+    let off = a
+        .pixels
+        .chunks(4)
+        .zip(b.pixels.chunks(4))
+        .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
+        .count();
     if off == 0 { Difference::Same } else { Difference::Pixels(off) }
 }
 
@@ -516,7 +589,12 @@ fn compare(here: &Path, other: &Path, shot: &[(Page, PathBuf)]) -> Result<(), St
         println!("every page the same as {}", other.display());
         Ok(())
     } else {
-        Err(format!("{differ} of {} pages differ from {} (here: {})", shot.len(), other.display(), here.display()))
+        Err(format!(
+            "{differ} of {} pages differ from {} (here: {})",
+            shot.len(),
+            other.display(),
+            here.display()
+        ))
     }
 }
 
@@ -524,8 +602,13 @@ fn compare(here: &Path, other: &Path, shot: &[(Page, PathBuf)]) -> Result<(), St
 fn look(windows: &Windows, asked: &Value, file: &Path) -> Result<(), String> {
     use architect_surface::Surface as _;
     let seen = windows.call("studio.look", asked.clone()).map_err(|fault| fault.to_string())?;
-    let data = seen.get("_images").and_then(|images| images[0]["data"].as_str()).ok_or("the look came back without a picture")?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|why| why.to_string())?;
+    let data = seen
+        .get("_images")
+        .and_then(|images| images[0]["data"].as_str())
+        .ok_or("the look came back without a picture")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|why| why.to_string())?;
     std::fs::write(file, bytes).map_err(|why| format!("{}: {why}", file.display()))
 }
 
@@ -544,7 +627,10 @@ fn read_png(file: &Path) -> Result<Rgba, String> {
     let (width, height) = (info.width as usize, info.height as usize);
     let pixels = match info.color_type {
         png::ColorType::Rgba => buffer[..width * height * 4].to_vec(),
-        png::ColorType::Rgb => buffer[..width * height * 3].chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::Rgb => buffer[..width * height * 3]
+            .chunks(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
         other => return Err(format!("{}: {other:?} pictures aren't read", file.display())),
     };
     Ok(Rgba { width, height, pixels })
@@ -558,7 +644,10 @@ fn shrink(picture: &Rgba, width: usize) -> Rgba {
     for y in 0..height {
         for x in 0..width {
             let (x0, y0) = ((x as f64 * scale) as usize, (y as f64 * scale) as usize);
-            let (x1, y1) = ((((x + 1) as f64 * scale) as usize).min(picture.width).max(x0 + 1), (((y + 1) as f64 * scale) as usize).min(picture.height).max(y0 + 1));
+            let (x1, y1) = (
+                (((x + 1) as f64 * scale) as usize).min(picture.width).max(x0 + 1),
+                (((y + 1) as f64 * scale) as usize).min(picture.height).max(y0 + 1),
+            );
             let mut sum = [0u32; 4];
             for sy in y0..y1 {
                 for sx in x0..x1 {
@@ -588,7 +677,11 @@ const WIDE_CELL: usize = 560;
 /// app's dark ground.
 fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, cell: usize, file: &Path) -> Result<(), String> {
     const GAP: usize = 24;
-    let pictures: Vec<Rgba> = shots.iter().filter_map(|(_, file)| read_png(file).ok()).map(|picture| shrink(&picture, cell)).collect();
+    let pictures: Vec<Rgba> = shots
+        .iter()
+        .filter_map(|(_, file)| read_png(file).ok())
+        .map(|picture| shrink(&picture, cell))
+        .collect();
     if pictures.is_empty() {
         return Err("no shots to lay out".into());
     }
@@ -605,7 +698,11 @@ fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, cell: usize, file: &
             sheet[to..to + picture.width * 4].copy_from_slice(&picture.pixels[from..from + picture.width * 4]);
         }
     }
-    let mut encoder = png::Encoder::new(std::fs::File::create(file).map_err(|why| why.to_string())?, width as u32, height as u32);
+    let mut encoder = png::Encoder::new(
+        std::fs::File::create(file).map_err(|why| why.to_string())?,
+        width as u32,
+        height as u32,
+    );
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|why| why.to_string())?;
@@ -616,7 +713,12 @@ fn contact_sheet(shots: &[(Page, PathBuf)], columns: usize, cell: usize, file: &
 /// (a phone's 240, a desktop's wider).
 fn index(title: &str, shots: &[(Page, PathBuf)], cell: usize) -> String {
     let shown = cell * 201 / CELL;
-    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
     let mut body = String::new();
     let mut group = None::<&str>;
     for (page, file) in shots {
@@ -628,7 +730,12 @@ fn index(title: &str, shots: &[(Page, PathBuf)], cell: usize) -> String {
             group = Some(&page.group);
         }
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        body.push_str(&format!("<figure><img src=\"{}\" loading=lazy><figcaption>{}<small>{}</small></figcaption></figure>", escape(&name), escape(&page.name), escape(&page.at)));
+        body.push_str(&format!(
+            "<figure><img src=\"{}\" loading=lazy><figcaption>{}<small>{}</small></figcaption></figure>",
+            escape(&name),
+            escape(&page.name),
+            escape(&page.at)
+        ));
     }
     body.push_str("</div>");
     let value: Value = json!(title);
@@ -645,7 +752,10 @@ mod tests {
     fn a_list_is_pages_in_groups() {
         let pages = super::pages("# a comment\n## Ignition\nSynced | setlist=a,tab=ignition,ignition=synced\n\nRealtime | realtime\n");
         assert_eq!(pages.len(), 2);
-        assert_eq!((pages[0].group.as_str(), pages[0].name.as_str(), pages[0].at.as_str()), ("Ignition", "Synced", "setlist=a,tab=ignition,ignition=synced"));
+        assert_eq!(
+            (pages[0].group.as_str(), pages[0].name.as_str(), pages[0].at.as_str()),
+            ("Ignition", "Synced", "setlist=a,tab=ignition,ignition=synced")
+        );
         assert_eq!(super::slug("Ignition · Synced"), "ignition-synced");
     }
 
@@ -654,7 +764,10 @@ mod tests {
         let pages = super::pages("## Live\nSets | realtime | [data-home-press=sets]\n");
         assert_eq!(pages[0].press.as_deref(), Some("[data-home-press=sets]"));
         let sizes = super::sizes_of("Desktop:1440x900, iPhone:390x844").expect("sizes");
-        assert_eq!(sizes.iter().map(|sized| (sized.name.as_str(), sized.size)).collect::<Vec<_>>(), [("Desktop", (1440, 900)), ("iPhone", (390, 844))]);
+        assert_eq!(
+            sizes.iter().map(|sized| (sized.name.as_str(), sized.size)).collect::<Vec<_>>(),
+            [("Desktop", (1440, 900)), ("iPhone", (390, 844))]
+        );
         assert!(super::sizes_of("Desktop:wide").is_err());
     }
 
@@ -662,7 +775,15 @@ mod tests {
     fn the_readme_has_every_page_at_every_size() {
         use std::path::{Path, PathBuf};
         let page = super::pages("## Live\nThe live page | setlist=a,tab=ignition\n").remove(0);
-        let at = |w: u32, h: u32| (super::Sized { name: "Desktop".into(), size: (w, h) }, vec![(page.clone(), PathBuf::from(format!("out/{w}x{h}/01-the-live-page.png")))]);
+        let at = |w: u32, h: u32| {
+            (
+                super::Sized {
+                    name: "Desktop".into(),
+                    size: (w, h),
+                },
+                vec![(page.clone(), PathBuf::from(format!("out/{w}x{h}/01-the-live-page.png")))],
+            )
+        };
         let text = super::readme_of("Ignition's pages", Path::new("out"), &[at(1440, 900), at(1920, 1080)]);
         assert!(text.starts_with("# Ignition's pages"));
         assert!(text.contains("## Live") && text.contains("### The live page"));
@@ -678,10 +799,18 @@ mod tests {
     #[test]
     fn two_shots_differ_by_their_pixels_past_a_shade_or_their_size() {
         use super::{Difference, Rgba, difference};
-        let picture = |shade: u8| Rgba { width: 2, height: 1, pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255] };
+        let picture = |shade: u8| Rgba {
+            width: 2,
+            height: 1,
+            pixels: vec![shade, 0, 0, 255, 10, 10, 10, 255],
+        };
         assert_eq!(difference(&picture(100), &picture(104)), Difference::Same, "anti-aliasing aside");
         assert_eq!(difference(&picture(100), &picture(200)), Difference::Pixels(1));
-        let wide = Rgba { width: 1, height: 2, pixels: vec![0; 8] };
+        let wide = Rgba {
+            width: 1,
+            height: 2,
+            pixels: vec![0; 8],
+        };
         assert_eq!(difference(&picture(0), &wide), Difference::Size((2, 1), (1, 2)));
     }
 }

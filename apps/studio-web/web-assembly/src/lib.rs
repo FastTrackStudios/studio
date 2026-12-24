@@ -5,7 +5,8 @@
 //! (`signal-rig-link`).
 
 use drive_access::{
-    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink, ShareRequest, Shared, SignedUrl, Subscription,
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
+    ShareRequest, Shared, SignedUrl, Subscription,
 };
 
 pub use drive_access_fake::FakeDrive;
@@ -31,7 +32,11 @@ impl RigLink {
     pub async fn open(url: &str, pass: &str, me: u64) -> Result<RigLink, String> {
         let (carrier, socket) = web_carrier::open(url, carrier::PeerId(me), pass).await?;
         let dial = RigDial::new(std::sync::Arc::new(carrier.clone()), std::sync::Arc::new(builtin_parameters));
-        Ok(RigLink { dial: std::cell::RefCell::new(dial), carrier, socket })
+        Ok(RigLink {
+            dial: std::cell::RefCell::new(dial),
+            carrier,
+            socket,
+        })
     }
 
     /// The screen's calls sent and the machine's answers heard
@@ -191,8 +196,17 @@ mod tests {
         let fake = FakeDrive::new();
         fake.add_org(OrgId("o".into()));
         assert_eq!(pollster::block_on(AnyDrive::Fake(fake).session()).unwrap().orgs.len(), 1);
-        assert!(pollster::block_on(AnyDrive::Web(web_drive("/api", None)).session()).is_err(), "natively there's no fetch");
-        let store = store(Folders { songs: "/d/Songs".into(), setlists: "/d/Setlists".into() }, MemoryFiles::default());
+        assert!(
+            pollster::block_on(AnyDrive::Web(web_drive("/api", None)).session()).is_err(),
+            "natively there's no fetch"
+        );
+        let store = store(
+            Folders {
+                songs: "/d/Songs".into(),
+                setlists: "/d/Setlists".into(),
+            },
+            MemoryFiles::default(),
+        );
         assert!(setlist::SetlistStore::setlists(&store).setlists().next().is_none());
     }
 }

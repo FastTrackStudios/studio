@@ -81,7 +81,9 @@ pub fn block_name(block: &Block) -> String {
 /// `VST3: Comp 3 (Maker)`. A name nobody's host wrote stays as it is.
 fn product(listed: &str) -> &str {
     const FORMATS: [&str; 9] = ["VST3", "VST3i", "VST", "VSTi", "CLAP", "CLAPi", "AU", "AUi", "AAX"];
-    let Some((_, name)) = listed.split_once(": ").filter(|(format, _)| FORMATS.contains(format)) else { return listed };
+    let Some((_, name)) = listed.split_once(": ").filter(|(format, _)| FORMATS.contains(format)) else {
+        return listed;
+    };
     match name.find(" (") {
         Some(maker) if maker > 0 && name.ends_with(')') => &name[..maker],
         _ => name,
@@ -94,13 +96,21 @@ fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
 
 /// The number of the next block: past every one in the song.
 fn fresh(project: &ProjectState) -> u64 {
-    let blocks = project.effects.chains().iter().flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| &layer.blocks));
+    let blocks = project
+        .effects
+        .chains()
+        .iter()
+        .flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| &layer.blocks));
     blocks.filter_map(|block| block.id.parse::<u64>().ok()).max().unwrap_or(0) + 1
 }
 
 /// The layer an effect is added to: the chain's first.
 fn first_layer(project: &ProjectState, owner: Owner) -> String {
-    project.effects.chain(owner).and_then(|chain| chain.lanes.first()).map_or_else(|| MAIN.to_owned(), |layer| layer.name.clone())
+    project
+        .effects
+        .chain(owner)
+        .and_then(|chain| chain.lanes.first())
+        .map_or_else(|| MAIN.to_owned(), |layer| layer.name.clone())
 }
 
 /// Effect `processor` (`fts:eq`) added at the end of `owner`'s chain, and
@@ -110,7 +120,11 @@ pub fn add(project: &ProjectState, owner: Owner, processor: &str) -> Option<(Blo
     let id = PluginId::parse(processor).ok()?;
     let number = fresh(project);
     let block = Block::new(number.to_string(), BlockKind::from_processor(&id, effect_name(processor)));
-    let add = ChainAction::AddBlock { layer: first_layer(project, owner), block, at: None };
+    let add = ChainAction::AddBlock {
+        layer: first_layer(project, owner),
+        block,
+        at: None,
+    };
     Some((BlockId(number), Edit::Project(effects(owner, add))))
 }
 
@@ -119,7 +133,13 @@ pub fn add(project: &ProjectState, owner: Owner, processor: &str) -> Option<(Blo
 pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
     let mut rows: Vec<Row<Ask>> = OFFERED
         .iter()
-        .filter_map(|(id, name)| add(project, owner, id).map(|(block, edit)| Row::Pick { label: (*name).into(), checked: false, edit: Ask::Added(block, edit) }))
+        .filter_map(|(id, name)| {
+            add(project, owner, id).map(|(block, edit)| Row::Pick {
+                label: (*name).into(),
+                checked: false,
+                edit: Ask::Added(block, edit),
+            })
+        })
         .collect();
     let more = rows.split_off(MOST);
     rows.push(Row::Sub("More".into(), more));
@@ -132,14 +152,26 @@ pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<
 fn found(project: &ProjectState, id: BlockId) -> Option<(Owner, String, usize, Block)> {
     let (owner, layer, block) = project.effects.block(id.0)?;
     let blocks = &project.effects.chain(owner)?.lanes.iter().find(|each| each.name == layer)?.blocks;
-    Some((owner, layer.to_owned(), blocks.iter().position(|each| each.id == block.id)?, block.clone()))
+    Some((
+        owner,
+        layer.to_owned(),
+        blocks.iter().position(|each| each.id == block.id)?,
+        block.clone(),
+    ))
 }
 
 /// The block switched off, or on.
 #[must_use]
 pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
     let (owner, layer, _, block) = found(project, id)?;
-    Some(Edit::Project(effects(owner, ChainAction::BypassBlock { layer, block: block.id, bypass: !block.bypass })))
+    Some(Edit::Project(effects(
+        owner,
+        ChainAction::BypassBlock {
+            layer,
+            block: block.id,
+            bypass: !block.bypass,
+        },
+    )))
 }
 
 /// The block let go at place `to` of `onto`'s chain (its last when there's
@@ -148,17 +180,42 @@ pub fn toggle_bypass(project: &ProjectState, id: BlockId) -> Option<Edit> {
 pub fn dropped(project: &ProjectState, id: BlockId, onto: Owner, to: usize, copy: bool) -> Option<Edit> {
     let (owner, layer, at, block) = found(project, id)?;
     if copy {
-        let block = Block { id: fresh(project).to_string(), ..block };
+        let block = Block {
+            id: fresh(project).to_string(),
+            ..block
+        };
         let layer = if onto == owner { layer } else { first_layer(project, onto) };
-        return Some(Edit::Project(effects(onto, ChainAction::AddBlock { layer, block, at: Some(to as u32) })));
+        return Some(Edit::Project(effects(
+            onto,
+            ChainAction::AddBlock {
+                layer,
+                block,
+                at: Some(to as u32),
+            },
+        )));
     }
     if onto != owner {
-        let action = EffectsMove::MoveBlockToChain { block: block.id, owner: onto, layer: Some(first_layer(project, onto)), at: Some(to as u32) };
+        let action = EffectsMove::MoveBlockToChain {
+            block: block.id,
+            owner: onto,
+            layer: Some(first_layer(project, onto)),
+            at: Some(to as u32),
+        };
         return Some(Edit::Project(ProjectAction::EffectsMove(action)));
     }
     // A place is a gap between rows: past itself, one less once it's out.
     let to = if to > at { to - 1 } else { to };
-    (to != at).then(|| Edit::Project(effects(owner, ChainAction::MoveBlock { layer, block: block.id, to: to as u32, to_layer: None })))
+    (to != at).then(|| {
+        Edit::Project(effects(
+            owner,
+            ChainAction::MoveBlock {
+                layer,
+                block: block.id,
+                to: to as u32,
+                to_layer: None,
+            },
+        ))
+    })
 }
 
 /// `blocks` copied to the end of each of `onto`, in their order, as one step.
@@ -167,8 +224,18 @@ fn copied(project: &ProjectState, blocks: &[Block], onto: &[Owner]) -> Edit {
     let mut actions = Vec::new();
     for owner in onto {
         for block in blocks {
-            let block = Block { id: number.to_string(), ..block.clone() };
-            actions.push(effects(*owner, ChainAction::AddBlock { layer: first_layer(project, *owner), block, at: None }));
+            let block = Block {
+                id: number.to_string(),
+                ..block.clone()
+            };
+            actions.push(effects(
+                *owner,
+                ChainAction::AddBlock {
+                    layer: first_layer(project, *owner),
+                    block,
+                    at: None,
+                },
+            ));
             number += 1;
         }
     }
@@ -178,17 +245,29 @@ fn copied(project: &ProjectState, blocks: &[Block], onto: &[Owner]) -> Edit {
 /// Where a chain's blocks may be copied: every other track picked at once,
 /// then any one track.
 fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[TrackId]) -> Vec<Row<Ask>> {
-    let others: Vec<Owner> = picked.iter().map(|track| Owner::Track(*track)).filter(|owner| *owner != from).collect();
+    let others: Vec<Owner> = picked
+        .iter()
+        .map(|track| Owner::Track(*track))
+        .filter(|owner| *owner != from)
+        .collect();
     let mut rows = Vec::new();
     if !others.is_empty() {
         let label = format!("The {} selected tracks", others.len());
         let label = if others.len() == 1 { "The selected track".into() } else { label };
-        rows.push(Row::Pick { label, checked: false, edit: Ask::Edit(copied(project, blocks, &others)) });
+        rows.push(Row::Pick {
+            label,
+            checked: false,
+            edit: Ask::Edit(copied(project, blocks, &others)),
+        });
         rows.push(Row::Separator);
     }
     let every = project.tracks.all().iter().filter(|track| Owner::Track(track.id) != from);
     let every: Vec<Row<Ask>> = every
-        .map(|track| Row::Pick { label: track.name.clone(), checked: false, edit: Ask::Edit(copied(project, blocks, &[Owner::Track(track.id)])) })
+        .map(|track| Row::Pick {
+            label: track.name.clone(),
+            checked: false,
+            edit: Ask::Edit(copied(project, blocks, &[Owner::Track(track.id)])),
+        })
         .collect();
     if every.is_empty() {
         rows.push(Row::Dim("No other track".into()));
@@ -199,16 +278,49 @@ fn copy_rows(project: &ProjectState, from: Owner, blocks: &[Block], picked: &[Tr
 
 /// The presets of the block's own effect, to load over its settings.
 fn block_presets(owner: Owner, layer: &str, block: &Block, presets: &Presets) -> Vec<Row<Ask>> {
-    let own = presets.blocks.iter().filter(|preset| preset.block.kind.processor() == block.kind.processor());
-    let load = |id: &PresetId| PresetAction::LoadBlockPreset { id: id.clone(), owner: preset_owner(owner), layer: layer.into(), block: block.id.clone() };
-    let rows: Vec<Row<Ask>> = own.map(|preset| Row::Pick { label: preset.name.clone(), checked: false, edit: Ask::Edit(Edit::Preset(load(&preset.id))) }).collect();
-    if rows.is_empty() { vec![Row::Dim("None saved".into())] } else { folded(rows, MOST) }
+    let own = presets
+        .blocks
+        .iter()
+        .filter(|preset| preset.block.kind.processor() == block.kind.processor());
+    let load = |id: &PresetId| PresetAction::LoadBlockPreset {
+        id: id.clone(),
+        owner: preset_owner(owner),
+        layer: layer.into(),
+        block: block.id.clone(),
+    };
+    let rows: Vec<Row<Ask>> = own
+        .map(|preset| Row::Pick {
+            label: preset.name.clone(),
+            checked: false,
+            edit: Ask::Edit(Edit::Preset(load(&preset.id))),
+        })
+        .collect();
+    if rows.is_empty() {
+        vec![Row::Dim("None saved".into())]
+    } else {
+        folded(rows, MOST)
+    }
 }
 
 fn chain_presets(owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
-    let load = |id: &PresetId| PresetAction::LoadChainPreset { id: id.clone(), owner: preset_owner(owner) };
-    let rows: Vec<Row<Ask>> = presets.chains.iter().map(|preset| Row::Pick { label: preset.name.clone(), checked: false, edit: Ask::Edit(Edit::Preset(load(&preset.id))) }).collect();
-    if rows.is_empty() { vec![Row::Dim("None saved".into())] } else { folded(rows, MOST) }
+    let load = |id: &PresetId| PresetAction::LoadChainPreset {
+        id: id.clone(),
+        owner: preset_owner(owner),
+    };
+    let rows: Vec<Row<Ask>> = presets
+        .chains
+        .iter()
+        .map(|preset| Row::Pick {
+            label: preset.name.clone(),
+            checked: false,
+            edit: Ask::Edit(Edit::Preset(load(&preset.id))),
+        })
+        .collect();
+    if rows.is_empty() {
+        vec![Row::Dim("None saved".into())]
+    } else {
+        folded(rows, MOST)
+    }
 }
 
 /// The presets' name for an owner.
@@ -230,16 +342,36 @@ pub fn save(project: &ProjectState, owner: Owner, block: Option<BlockId>, name: 
     if name.is_empty() {
         return None;
     }
-    let words: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect();
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
     let base = format!("{}-{}", if block.is_some() { "block" } else { "chain" }, words.join("-"));
-    let taken = |id: &PresetId| presets.blocks.iter().map(|preset| &preset.id).chain(presets.chains.iter().map(|preset| &preset.id)).any(|each| each == id);
-    let id = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).map(PresetId).find(|id| !taken(id))?;
+    let taken = |id: &PresetId| {
+        presets
+            .blocks
+            .iter()
+            .map(|preset| &preset.id)
+            .chain(presets.chains.iter().map(|preset| &preset.id))
+            .any(|each| each == id)
+    };
+    let id = std::iter::once(base.clone())
+        .chain((2..).map(|n| format!("{base}-{n}")))
+        .map(PresetId)
+        .find(|id| !taken(id))?;
     let (name, owner) = (name.to_owned(), preset_owner(owner));
     Some(Edit::Preset(match block {
         None => PresetAction::SaveChainPreset { id, name, owner },
         Some(block) => {
             let (_, layer, _, block) = found(project, block)?;
-            PresetAction::SaveBlockPreset { id, name, owner, layer, block: block.id }
+            PresetAction::SaveBlockPreset {
+                id,
+                name,
+                owner,
+                layer,
+                block: block.id,
+            }
         }
     }))
 }
@@ -250,38 +382,93 @@ const MIXES: [f64; 6] = [100.0, 75.0, 50.0, 35.0, 20.0, 10.0];
 /// The list insert `id` opens, its controls `shown` in the strip or not.
 #[must_use]
 pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId], presets: &Presets) -> Vec<Row<Ask>> {
-    let Some((owner, layer, at, block)) = found(project, id) else { return Vec::new() };
-    let last = project.effects.chain(owner).and_then(|chain| chain.lanes.iter().find(|each| each.name == layer)).map_or(0, |layer| layer.blocks.len()) - 1;
-    let pick = |label: &str, checked: bool, action: ChainAction| Row::Pick { label: label.into(), checked, edit: Ask::Edit(Edit::Project(effects(owner, action))) };
+    let Some((owner, layer, at, block)) = found(project, id) else {
+        return Vec::new();
+    };
+    let last = project
+        .effects
+        .chain(owner)
+        .and_then(|chain| chain.lanes.iter().find(|each| each.name == layer))
+        .map_or(0, |layer| layer.blocks.len())
+        - 1;
+    let pick = |label: &str, checked: bool, action: ChainAction| Row::Pick {
+        label: label.into(),
+        checked,
+        edit: Ask::Edit(Edit::Project(effects(owner, action))),
+    };
     let moved = |label: &str, to: Option<usize>| match to.and_then(|to| dropped(project, id, owner, to, false)) {
-        Some(edit) => Row::Pick { label: label.into(), checked: false, edit: Ask::Edit(edit) },
+        Some(edit) => Row::Pick {
+            label: label.into(),
+            checked: false,
+            edit: Ask::Edit(edit),
+        },
         None => Row::Dim(label.into()),
     };
     let named = |processor: &str, name: &str| {
         let kind = BlockKind::from_processor(&PluginId::parse(processor).ok()?, name);
         let same = kind.processor() == block.kind.processor();
-        let action = ChainAction::ReplaceBlock { layer: layer.clone(), block: block.id.clone(), kind, name: String::new(), state: None };
+        let action = ChainAction::ReplaceBlock {
+            layer: layer.clone(),
+            block: block.id.clone(),
+            kind,
+            name: String::new(),
+            state: None,
+        };
         (!same).then(|| pick(name, false, action))
     };
     let mix = |percent: f64| {
-        let action = ChainAction::SetBlockWet { layer: layer.clone(), block: block.id.clone(), wet: percent / 100.0 };
+        let action = ChainAction::SetBlockWet {
+            layer: layer.clone(),
+            block: block.id.clone(),
+            wet: percent / 100.0,
+        };
         pick(&format!("{percent:.0} %"), (block.wet * 100.0).round() == percent, action)
     };
     let mut rows = vec![
-        Row::Pick { label: "Open".into(), checked: false, edit: Ask::Open(id) },
-        Row::Pick { label: "Controls in the strip".into(), checked: shown, edit: Ask::Controls(id) },
-        pick("Bypassed", block.bypass, ChainAction::BypassBlock { layer: layer.clone(), block: block.id.clone(), bypass: !block.bypass }),
+        Row::Pick {
+            label: "Open".into(),
+            checked: false,
+            edit: Ask::Open(id),
+        },
+        Row::Pick {
+            label: "Controls in the strip".into(),
+            checked: shown,
+            edit: Ask::Controls(id),
+        },
+        pick(
+            "Bypassed",
+            block.bypass,
+            ChainAction::BypassBlock {
+                layer: layer.clone(),
+                block: block.id.clone(),
+                bypass: !block.bypass,
+            },
+        ),
         Row::Sub(format!("Mix: {:.0} %", block.wet * 100.0), MIXES.map(mix).to_vec()),
         Row::Separator,
         moved("Move up", at.checked_sub(1)),
         moved("Move down", (at < last).then_some(at + 2)),
         Row::Sub("Copy to".into(), copy_rows(project, owner, std::slice::from_ref(&block), picked)),
-        Row::Sub("Replace with".into(), folded(OFFERED.iter().filter_map(|(id, name)| named(id, name)).collect(), MOST)),
+        Row::Sub(
+            "Replace with".into(),
+            folded(OFFERED.iter().filter_map(|(id, name)| named(id, name)).collect(), MOST),
+        ),
         Row::Separator,
         Row::Sub("Presets".into(), block_presets(owner, &layer, &block, presets)),
-        Row::Pick { label: "Save preset".into(), checked: false, edit: Ask::NamePreset(Some(id)) },
+        Row::Pick {
+            label: "Save preset".into(),
+            checked: false,
+            edit: Ask::NamePreset(Some(id)),
+        },
         Row::Separator,
-        pick("Remove", false, ChainAction::RemoveBlock { layer: layer.clone(), block: block.id.clone() }),
+        pick(
+            "Remove",
+            false,
+            ChainAction::RemoveBlock {
+                layer: layer.clone(),
+                block: block.id.clone(),
+            },
+        ),
     ];
     rows.retain(|row| !matches!(row, Row::Sub(_, inside) if inside.is_empty()));
     rows
@@ -302,14 +489,33 @@ pub fn chain_menu(project: &ProjectState, owner: Owner, picked: &[TrackId], pres
     }
     // All of them off, or, when they are, all on.
     let bypass = blocks.iter().any(|(_, block)| !block.bypass);
-    let each = |action: &dyn Fn(String, String) -> ChainAction| Edit::Together(blocks.iter().map(|(layer, block)| effects(owner, action(layer.clone(), block.id.clone()))).collect());
+    let each = |action: &dyn Fn(String, String) -> ChainAction| {
+        Edit::Together(
+            blocks
+                .iter()
+                .map(|(layer, block)| effects(owner, action(layer.clone(), block.id.clone())))
+                .collect(),
+        )
+    };
     let whole: Vec<Block> = blocks.iter().map(|(_, block)| block.clone()).collect();
-    let pick = |label: &str, checked: bool, edit: Edit| Row::Pick { label: label.into(), checked, edit: Ask::Edit(edit) };
+    let pick = |label: &str, checked: bool, edit: Edit| Row::Pick {
+        label: label.into(),
+        checked,
+        edit: Ask::Edit(edit),
+    };
     rows.extend([
-        pick("All bypassed", !bypass, each(&|layer, block| ChainAction::BypassBlock { layer, block, bypass })),
+        pick(
+            "All bypassed",
+            !bypass,
+            each(&|layer, block| ChainAction::BypassBlock { layer, block, bypass }),
+        ),
         Row::Sub("Copy all to".into(), copy_rows(project, owner, &whole, picked)),
         Row::Separator,
-        Row::Pick { label: "Save chain preset".into(), checked: false, edit: Ask::NamePreset(None) },
+        Row::Pick {
+            label: "Save chain preset".into(),
+            checked: false,
+            edit: Ask::NamePreset(None),
+        },
         Row::Separator,
         pick("Remove all", false, each(&|layer, block| ChainAction::RemoveBlock { layer, block })),
     ]);
@@ -341,7 +547,13 @@ mod tests {
 
     #[test]
     fn a_plug_ins_row_is_its_own_name_not_its_format_or_maker() {
-        let names = ["VST3: Comp 3 (Maker)", "CLAP: Verb", "VSTi: Keys (Maker) (32 out)", "Vocal: Air (wide)", "EQ"];
+        let names = [
+            "VST3: Comp 3 (Maker)",
+            "CLAP: Verb",
+            "VSTi: Keys (Maker) (32 out)",
+            "Vocal: Air (wide)",
+            "EQ",
+        ];
         assert_eq!(names.map(product), ["Comp 3", "Verb", "Keys", "Vocal: Air (wide)", "EQ"]);
     }
 
@@ -351,7 +563,9 @@ mod tests {
 
     fn pick(rows: &[Row<Ask>], named: &str) -> Ask {
         fn all(rows: &[Row<Ask>]) -> Vec<&Row<Ask>> {
-            rows.iter().flat_map(|row| if let Row::Sub(_, inside) = row { all(inside) } else { vec![row] }).collect()
+            rows.iter()
+                .flat_map(|row| if let Row::Sub(_, inside) = row { all(inside) } else { vec![row] })
+                .collect()
         }
         let row = all(rows).into_iter().find_map(|row| match row {
             Row::Pick { label, edit, .. } if label == named => Some(edit.clone()),
@@ -361,14 +575,22 @@ mod tests {
     }
 
     fn edit(ask: Ask) -> Option<Edit> {
-        if let Ask::Edit(edit) | Ask::Added(_, edit) = ask { Some(edit) } else { None }
+        if let Ask::Edit(edit) | Ask::Added(_, edit) = ask {
+            Some(edit)
+        } else {
+            None
+        }
     }
 
     #[test]
     fn every_effect_offered_can_be_added_and_reads_by_its_name() {
         let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
         for (id, name) in OFFERED {
-            assert_eq!(on(&done(&song, edit(pick(&add_menu(&song, KICK, &Presets::default()), name))), KICK), [name], "{id}");
+            assert_eq!(
+                on(&done(&song, edit(pick(&add_menu(&song, KICK, &Presets::default()), name))), KICK),
+                [name],
+                "{id}"
+            );
         }
     }
 
@@ -377,9 +599,19 @@ mod tests {
         let song = song();
         let below = done(&song, dropped(&song, BlockId(1), KICK, 2, false));
         assert_eq!(on(&below, KICK), ["Compressor", "EQ"]);
-        assert_eq!((dropped(&song, BlockId(1), KICK, 0, false), dropped(&song, BlockId(1), KICK, 1, false)), (None, None), "let go where it is");
+        assert_eq!(
+            (
+                dropped(&song, BlockId(1), KICK, 0, false),
+                dropped(&song, BlockId(1), KICK, 1, false)
+            ),
+            (None, None),
+            "let go where it is"
+        );
         let over = done(&song, dropped(&song, BlockId(2), SNARE, 0, false));
-        assert_eq!((on(&over, KICK), on(&over, SNARE)), (vec!["EQ".to_owned()], vec!["Compressor".to_owned()]));
+        assert_eq!(
+            (on(&over, KICK), on(&over, SNARE)),
+            (vec!["EQ".to_owned()], vec!["Compressor".to_owned()])
+        );
         let copy = done(&song, dropped(&song, BlockId(2), SNARE, 0, true));
         assert_eq!((on(&copy, KICK).len(), on(&copy, SNARE)), (2, vec!["Compressor".to_owned()]));
     }
@@ -416,13 +648,33 @@ mod tests {
     fn a_preset_is_saved_by_name_and_offered_to_its_own_effect() {
         let song = song();
         assert_eq!(save(&song, KICK, Some(BlockId(1)), "  ", &Presets::default()), None);
-        let Some(Edit::Preset(PresetAction::SaveBlockPreset { id, name, .. })) = save(&song, KICK, Some(BlockId(1)), "Kick cut!", &Presets::default()) else { panic!("saved") };
+        let Some(Edit::Preset(PresetAction::SaveBlockPreset { id, name, .. })) =
+            save(&song, KICK, Some(BlockId(1)), "Kick cut!", &Presets::default())
+        else {
+            panic!("saved")
+        };
         assert_eq!((id.0.as_str(), name.as_str()), ("block-kick-cut", "Kick cut!"));
         let block = song.effects.block(1).expect("there").2.clone();
-        let kept = Presets { blocks: vec![signal::BlockPreset { id: id.clone(), name, block }], ..Presets::default() };
-        let Some(Edit::Preset(PresetAction::SaveBlockPreset { id: second, .. })) = save(&song, KICK, Some(BlockId(1)), "kick cut", &kept) else { panic!("saved") };
+        let kept = Presets {
+            blocks: vec![signal::BlockPreset {
+                id: id.clone(),
+                name,
+                block,
+            }],
+            ..Presets::default()
+        };
+        let Some(Edit::Preset(PresetAction::SaveBlockPreset { id: second, .. })) = save(&song, KICK, Some(BlockId(1)), "kick cut", &kept)
+        else {
+            panic!("saved")
+        };
         assert_eq!(second.0, "block-kick-cut-2", "never over another");
-        assert!(matches!(edit(pick(&menu(&song, BlockId(1), false, &[], &kept), "Kick cut!")), Some(Edit::Preset(PresetAction::LoadBlockPreset { id: loaded, .. })) if loaded == id));
-        assert!(menu(&song, BlockId(2), false, &[], &kept).iter().any(|row| matches!(row, Row::Sub(label, inside) if label == "Presets" && inside == &[Row::Dim("None saved".into())])));
+        assert!(
+            matches!(edit(pick(&menu(&song, BlockId(1), false, &[], &kept), "Kick cut!")), Some(Edit::Preset(PresetAction::LoadBlockPreset { id: loaded, .. })) if loaded == id)
+        );
+        assert!(
+            menu(&song, BlockId(2), false, &[], &kept)
+                .iter()
+                .any(|row| matches!(row, Row::Sub(label, inside) if label == "Presets" && inside == &[Row::Dim("None saved".into())]))
+        );
     }
 }

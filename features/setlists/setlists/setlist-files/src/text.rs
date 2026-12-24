@@ -6,11 +6,11 @@
 
 use std::fmt::Write as _;
 
-use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
-};
 use people::{Org, OrgId, PersonKey, SeatId};
+use setlist::{
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Published, Recurrence,
+    Setlist, SetlistId, Slot, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+};
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
 use styx_tree::{Payload, ScalarKind, Span, Value};
@@ -237,7 +237,12 @@ pub fn song_to_text(song: &Song) -> String {
 /// a concert part and one given as well as the master chart leaving those
 /// out.
 fn part_text(part: &PartChart) -> String {
-    let PartChart { seat, chart, written, instead } = part;
+    let PartChart {
+        seat,
+        chart,
+        written,
+        instead,
+    } = part;
     let mut fields = vec![format!("seat {}", text(seat)), format!("chart {}", quoted(chart.as_str()))];
     if *written != Written::Concert {
         fields.push(format!("written {}", written.name()));
@@ -250,7 +255,12 @@ fn part_text(part: &PartChart) -> String {
 
 /// A setlist's file.
 pub fn setlist_to_text(setlist: &Setlist) -> String {
-    let Setlist { id, name, details, entries } = setlist;
+    let Setlist {
+        id,
+        name,
+        details,
+        entries,
+    } = setlist;
     let Details {
         kind: set_kind,
         date: set_date,
@@ -304,7 +314,13 @@ pub fn setlist_to_text(setlist: &Setlist) -> String {
     if !notes.is_empty() {
         line(&mut out, "notes", &quoted(notes));
     }
-    if let Some(Published { revision, date: when, by, note }) = published {
+    if let Some(Published {
+        revision,
+        date: when,
+        by,
+        note,
+    }) = published
+    {
         let mut parts = vec![format!("revision {revision}")];
         parts.extend(when.map(|when| format!("date {}", date(when))));
         parts.extend(by.as_ref().map(|by| format!("by {}", text(&by.0))));
@@ -418,7 +434,10 @@ fn position_text(position: &Position) -> String {
         fields.push(format!("then {}", list(&then.iter().map(holder_text).collect::<Vec<_>>())));
     }
     if !songs.is_empty() {
-        fields.push(format!("songs {}", list(&songs.iter().map(|id| id.0.to_string()).collect::<Vec<_>>())));
+        fields.push(format!(
+            "songs {}",
+            list(&songs.iter().map(|id| id.0.to_string()).collect::<Vec<_>>())
+        ));
     }
     if !notes.is_empty() {
         fields.push(format!("notes {}", quoted(notes)));
@@ -465,7 +484,12 @@ fn slot_item_text(one: &SlotItem) -> String {
 }
 
 fn slot_text(slot: &Slot) -> String {
-    let Slot { starts, ends, items, notes } = slot;
+    let Slot {
+        starts,
+        ends,
+        items,
+        notes,
+    } = slot;
     let mut fields = Vec::new();
     if let Some(value) = starts {
         fields.push(format!("starts {}", time(*value)));
@@ -728,9 +752,18 @@ impl<'t> Reader<'t> {
         let seat = self.text(self.required(&mut fields, "seat")?)?;
         let chart = self.path(self.required(&mut fields, "chart")?)?;
         let written = fields.take("written").map(|v| self.written(v)).transpose()?.unwrap_or_default();
-        let instead = fields.take("instead").map(|v| self.flag(v, "true or false")).transpose()?.unwrap_or(false);
+        let instead = fields
+            .take("instead")
+            .map(|v| self.flag(v, "true or false"))
+            .transpose()?
+            .unwrap_or(false);
         self.finish(fields)?;
-        Ok(PartChart { seat, chart, written, instead })
+        Ok(PartChart {
+            seat,
+            chart,
+            written,
+            instead,
+        })
     }
 
     fn texts(&self, value: &Value) -> Result<Vec<String>> {
@@ -832,7 +865,12 @@ pub fn song_from_text(text: &str) -> Result<Song> {
         }
         if let Some(v) = fields.take("stage") {
             let name = reader.text(v)?;
-            song.stage = Some(song::Stage::named(&name).ok_or_else(|| reader.refused(v, "not a stage: one of writing, recording, editing, mixing, mastering, approval, complete, released, archived"))?);
+            song.stage = Some(song::Stage::named(&name).ok_or_else(|| {
+                reader.refused(
+                    v,
+                    "not a stage: one of writing, recording, editing, mixing, mastering, approval, complete, released, archived",
+                )
+            })?);
         }
         if let Some(v) = fields.take("energy") {
             song.energy = reader.whole(v, "an energy (1 to 5)")?;
@@ -882,7 +920,11 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
         }
         details.colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
         // `series` is version 1's word for a recurring event.
-        details.event = fields.take("event").or_else(|| fields.take("series")).map(|v| reader.text(v).map(EventId)).transpose()?;
+        details.event = fields
+            .take("event")
+            .or_else(|| fields.take("series"))
+            .map(|v| reader.text(v).map(EventId))
+            .transpose()?;
         details.from = fields.take("from").map(|v| reader.text(v).map(SetlistId)).transpose()?;
         if let Some(v) = fields.take("hear") {
             details.hear = match reader.scalar(v, "how it's heard")?.0 {
@@ -915,7 +957,12 @@ pub fn setlist_from_text(text: &str) -> Result<Setlist> {
                 entries.push(entry);
             }
         }
-        let setlist = Setlist { id, name, details, entries };
+        let setlist = Setlist {
+            id,
+            name,
+            details,
+            entries,
+        };
         setlist.check().map_err(|why| reader.refused(id_value, why))?;
         setlist
             .details
@@ -941,7 +988,10 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
             part: match (fields.take("from"), fields.take("to")) {
                 (None, None) => None,
                 (Some(from), Some(to)) => {
-                    let part = setlist::Part { start: reader.number(from, "where its part starts, seconds")?, end: reader.number(to, "where its part ends, seconds")? };
+                    let part = setlist::Part {
+                        start: reader.number(from, "where its part starts, seconds")?,
+                        end: reader.number(to, "where its part ends, seconds")?,
+                    };
                     if !part.is_valid() {
                         return Err(reader.expected(to, "a part's end after its start (seconds, from 0)"));
                     }
@@ -951,7 +1001,9 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
             },
         }
     } else if let Some(section) = fields.take("section") {
-        Piece::Section { name: reader.text(section)? }
+        Piece::Section {
+            name: reader.text(section)?,
+        }
     } else if let Some(kind) = fields.take("item") {
         let item = reader.item(kind)?;
         Piece::Item {
@@ -1004,7 +1056,12 @@ impl Reader<'_> {
             "video" => ItemKind::Video,
             "changeover" => ItemKind::Changeover,
             "other" => ItemKind::Other,
-            _ => return Err(self.expected(value, "a kind of item (break, reading, announcement, prayer, video, changeover, other)")),
+            _ => {
+                return Err(self.expected(
+                    value,
+                    "a kind of item (break, reading, announcement, prayer, video, changeover, other)",
+                ));
+            }
         })
     }
 
@@ -1038,7 +1095,11 @@ impl Reader<'_> {
     fn position(&self, value: &Value) -> Result<Position> {
         let mut fields = self.fields(value, "a position ({seat guitar, number 2, person sam})")?;
         let seat = SeatId(self.text(self.required(&mut fields, "seat")?)?);
-        let number = fields.take("number").map(|v| self.whole(v, "a seat's number (1 to 255)")).transpose()?.unwrap_or(0);
+        let number = fields
+            .take("number")
+            .map(|v| self.whole(v, "a seat's number (1 to 255)"))
+            .transpose()?
+            .unwrap_or(0);
         let label = fields.take("label").map(|v| self.text(v)).transpose()?.unwrap_or_default();
         let mut holders = Vec::new();
         if let Some(person) = fields.take("person") {
@@ -1091,7 +1152,12 @@ impl Reader<'_> {
         }
         let notes = fields.take("notes").map(|v| self.text(v)).transpose()?.unwrap_or_default();
         self.finish(fields)?;
-        Ok(Slot { starts, ends, items, notes })
+        Ok(Slot {
+            starts,
+            ends,
+            items,
+            notes,
+        })
     }
 
     fn slot_item(&self, value: &Value) -> Result<SlotItem> {
@@ -1153,7 +1219,11 @@ pub fn event_from_text(text: &str) -> Result<Event> {
         if let Some(v) = fields.take("recurs") {
             event.recurs = Some(Recurrence {
                 days: reader.weekdays(v)?,
-                size: fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0),
+                size: fields
+                    .take("size")
+                    .map(|v| reader.whole(v, "a number of songs"))
+                    .transpose()?
+                    .unwrap_or(0),
             });
         }
         event.of = fields.take("of").map(|v| reader.text(v).map(EventId)).transpose()?;
@@ -1168,7 +1238,10 @@ pub fn event_from_text(text: &str) -> Result<Event> {
             }
         }
         event.check().map_err(|why| reader.refused(id_value, why))?;
-        event.crew.check(None, |_| true, &event.monitors).map_err(|why| reader.refused(id_value, why))?;
+        event
+            .crew
+            .check(None, |_| true, &event.monitors)
+            .map_err(|why| reader.refused(id_value, why))?;
         Ok(event)
     })
 }
@@ -1180,7 +1253,11 @@ pub fn series_from_text(text: &str) -> Result<Event> {
         let id_value = reader.required(fields, "id")?;
         let mut event = Event::named(&reader.text(id_value)?, &reader.text(reader.required(fields, "name")?)?);
         let days = reader.weekdays(reader.required(fields, "days")?)?;
-        let size = fields.take("size").map(|v| reader.whole(v, "a number of songs")).transpose()?.unwrap_or(0);
+        let size = fields
+            .take("size")
+            .map(|v| reader.whole(v, "a number of songs"))
+            .transpose()?
+            .unwrap_or(0);
         event.recurs = Some(Recurrence { days, size });
         event.venue = VenueRef::named(&fields.take("room").map(|v| reader.text(v)).transpose()?.unwrap_or_default());
         event.starts = fields.take("starts").map(|v| reader.time(v)).transpose()?;

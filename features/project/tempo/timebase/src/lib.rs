@@ -226,7 +226,10 @@ impl Placed {
             Timebase::Time => return *self,
             Timebase::BeatsPosition => {}
             Timebase::Beats | Timebase::BeatsStretch => {
-                let end = keep_if_close(self.position + self.length, tempo.seconds_at(Beats(beats.position + beats.length)).0);
+                let end = keep_if_close(
+                    self.position + self.length,
+                    tempo.seconds_at(Beats(beats.position + beats.length)).0,
+                );
                 next.length = end - start;
                 if next.length > 0.0 && self.ruler != Ruler::Project {
                     next.rate = (self.rate * self.length / next.length).clamp(MIN_RATE, MAX_RATE);
@@ -312,7 +315,11 @@ impl Placed {
 }
 
 fn keep_if_close(stored: f64, worked_out: f64) -> f64 {
-    if (stored - worked_out).abs() <= SAME_PLACE { stored } else { worked_out }
+    if (stored - worked_out).abs() <= SAME_PLACE {
+        stored
+    } else {
+        worked_out
+    }
 }
 
 /// The project's default timebase and each track's override.

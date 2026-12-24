@@ -91,10 +91,7 @@ fn dress(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), l: &Look) {
             vec![(0.0, y), (w, y)]
         })
         .collect();
-    b.add(
-        panel,
-        ui::strokes("brush", &lines, 0.5, draw::solid(&ui::alpha(l.ink, 0.035))),
-    );
+    b.add(panel, ui::strokes("brush", &lines, 0.5, draw::solid(&ui::alpha(l.ink, 0.035))));
 }
 
 /// A six-armed crystal `r` across at (`cx`, `cy`): its arms and their
@@ -121,12 +118,7 @@ fn crystal(cx: f64, cy: f64, r: f64) -> Vec<Vec<(f64, f64)>> {
 fn shard(cx: f64, cy: f64, len: f64, a: f64) -> String {
     let (tx, ty) = draw::polar(0.0, 0.0, len / 2.0, a);
     let (sx, sy) = draw::polar(0.0, 0.0, len * 0.13, a + 90.0);
-    shell::closed(&[
-        (cx + tx, cy + ty),
-        (cx + sx, cy + sy),
-        (cx - tx, cy - ty),
-        (cx - sx, cy - sy),
-    ])
+    shell::closed(&[(cx + tx, cy + ty), (cx + sx, cy + sy), (cx - tx, cy - ty), (cx - sx, cy - sy)])
 }
 
 fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
@@ -135,16 +127,10 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     let n = (w / 40.0) as u32;
     for k in 0..n {
         let fk = f64::from(k);
-        let (x, y) = (
-            w * jitter(fk * 3.1 + 0.4),
-            18.0 + (h - 24.0) * jitter(fk * 7.7 + 1.3),
-        );
+        let (x, y) = (w * jitter(fk * 3.1 + 0.4), 18.0 + (h - 24.0) * jitter(fk * 7.7 + 1.3));
         frost.extend(crystal(x, y, 4.0 + 7.0 * jitter(fk * 1.9)));
     }
-    b.add(
-        v,
-        ui::strokes("frost", &frost, 0.6, draw::solid(&ui::alpha(l.faint, 0.1))),
-    );
+    b.add(v, ui::strokes("frost", &frost, 0.6, draw::solid(&ui::alpha(l.faint, 0.1))));
     let small = w < 300.0;
     let lead = if small { 22.0 } else { 30.0 };
     let span = w - lead - 24.0;
@@ -155,12 +141,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     b.add(
         v,
         ui::glowing(
-            ui::strokes(
-                "crystal",
-                &crystal(lead, mid, r),
-                1.4,
-                draw::solid("#ffffff"),
-            ),
+            ui::strokes("crystal", &crystal(lead, mid, r), 1.4, draw::solid("#ffffff")),
             ICE,
             1.3,
             kit::BLOOM,
@@ -172,16 +153,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     for i in 1..=8_u32 {
         let fi = f64::from(i);
         let cy = mid - (fi * h * 0.03).min(h * 0.16);
-        let g = b.add(
-            v,
-            draw::frame(
-                &format!("repeat {i}"),
-                lead - cw / 2.0,
-                cy - ch / 2.0,
-                cw,
-                ch,
-            ),
-        );
+        let g = b.add(v, draw::frame(&format!("repeat {i}"), lead - cw / 2.0, cy - ch / 2.0, cw, ch));
         let spray = b.add(g, draw::frame("spray", 0.0, 0.0, cw, ch));
         let mut d = String::new();
         for s in 0..7 {
@@ -253,11 +225,7 @@ const DEVICE: Device = Device {
         ("high_cut", "Tone"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("mod_depth", "Scatter"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("mod_depth", "Scatter"), ("level", "Level")],
     look,
     dress,
     picture,

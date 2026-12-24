@@ -20,10 +20,25 @@ fn a_drawn_copy_renders_nothing_and_the_window_keeps_the_engines_time() {
 
     advance(500.0);
     let screen = window.screen.clone();
-    let drawn = window.dom.in_runtime(|| draw(&screen.platform, &screen, Drawing { size: (1280, 800), density: 1.0 }, false, None, &[]));
+    let drawn = window.dom.in_runtime(|| {
+        draw(
+            &screen.platform,
+            &screen,
+            Drawing {
+                size: (1280, 800),
+                density: 1.0,
+            },
+            false,
+            None,
+            &[],
+        )
+    });
     drawn.expect("the copy is drawn");
     assert_eq!(engine.device_status().frames, before, "the drawn copy's frames rendered nothing");
 
     window.tick();
-    assert!(engine.device_status().frames > before, "the window's next frame renders the time that passed");
+    assert!(
+        engine.device_status().frames > before,
+        "the window's next frame renders the time that passed"
+    );
 }

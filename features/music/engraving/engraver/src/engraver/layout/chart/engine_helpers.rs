@@ -217,7 +217,10 @@ impl ChartLayoutEngine {
                     })
                     .collect()
             }
-            None => vec![(section_layout::section_label(&section.section_type, section.number, letter), self.get_section_theme(&section.section_type))],
+            None => vec![(
+                section_layout::section_label(&section.section_type, section.number, letter),
+                self.get_section_theme(&section.section_type),
+            )],
         };
         let mut x = left;
         for (label, style) in labels {
@@ -230,7 +233,13 @@ impl ChartLayoutEngine {
                     stroke_width: style.border_width,
                     corner_radius: Some(height / 4.0),
                 },
-                PaintCommand::text_centered(label, "sans-serif", font_size, Point::new(x + width / 2.0, baseline), style.text_color),
+                PaintCommand::text_centered(
+                    label,
+                    "sans-serif",
+                    font_size,
+                    Point::new(x + width / 2.0, baseline),
+                    style.text_color,
+                ),
             ]));
             x += width + sp * 0.8;
         }

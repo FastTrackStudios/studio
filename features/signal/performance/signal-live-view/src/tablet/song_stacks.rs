@@ -41,7 +41,11 @@ pub fn song_stacks(profile: &Profile) -> Vec<StackView> {
         .map(|stack| {
             let on = stack.id == profile.playing.stack;
             let cursor = if on {
-                stack.patches.iter().position(|patch| patch.id == profile.playing.patch).unwrap_or(stack.playing_patch)
+                stack
+                    .patches
+                    .iter()
+                    .position(|patch| patch.id == profile.playing.patch)
+                    .unwrap_or(stack.playing_patch)
             } else {
                 stack.playing_patch
             };
@@ -57,7 +61,9 @@ pub fn song_stacks(profile: &Profile) -> Vec<StackView> {
 /// The profile the rig plays, by name (empty outside the rig's screen).
 #[must_use]
 pub fn profile_name() -> String {
-    try_consume_context::<Rig>().map(|rig| rig.profile.read().name.clone()).unwrap_or_default()
+    try_consume_context::<Rig>()
+        .map(|rig| rig.profile.read().name.clone())
+        .unwrap_or_default()
 }
 
 /// Whether `patch` (a cue's: an id or a name, any case) is `name` or `id`.
@@ -133,10 +139,16 @@ fn StackRow(
     let stack = view.stack.clone();
     let n = stack.patches.len();
     // The section's own patch, while something else plays by hand: home.
-    let saved = own.as_ref().and_then(|o| stack.patches.iter().position(|patch| names(o, &patch.name, &patch.id.0)));
+    let saved = own
+        .as_ref()
+        .and_then(|o| stack.patches.iter().position(|patch| names(o, &patch.name, &patch.id.0)));
     let home = live && saved.is_some();
     let by_hand = on && live;
-    let pos = if on { view.cursor } else { saved.filter(|_| home).unwrap_or(view.cursor) };
+    let pos = if on {
+        view.cursor
+    } else {
+        saved.filter(|_| home).unwrap_or(view.cursor)
+    };
     let showing = stack.patches.get(pos).cloned();
     let showing_name = showing.as_ref().map(|patch| patch.name.clone()).unwrap_or_default();
     let is_default = saved.is_some_and(|s| s == pos);
@@ -144,10 +156,18 @@ fn StackRow(
     let tape = tape_for(&stack.name);
     let in_song = on_section_patch.is_some();
 
-    let head = if showing.is_some() { format!("{} · {showing_name}", stack.name) } else { format!("{} · empty", stack.name) };
+    let head = if showing.is_some() {
+        format!("{} · {showing_name}", stack.name)
+    } else {
+        format!("{} · empty", stack.name)
+    };
     let mut items = vec![Item::head(head)];
     for (k, patch) in stack.patches.iter().enumerate() {
-        items.push(Item::run(format!("p{k}"), patch.name.clone()).detail(format!("from {}, passed through", rig.profile.peek().name)).checked(k == pos && on));
+        items.push(
+            Item::run(format!("p{k}"), patch.name.clone())
+                .detail(format!("from {}, passed through", rig.profile.peek().name))
+                .checked(k == pos && on),
+        );
     }
     if by_hand && in_song {
         items.push(Item::Sep);
@@ -157,13 +177,24 @@ fn StackRow(
     // The section playing gets this patch as its own.
     if in_song && showing.is_some() {
         items.push(Item::Sep);
-        items.push(Item::run("default", format!("Make “{showing_name}” default for {where_}")).unless(is_default.then(|| format!("It's {where_}'s already"))));
+        items.push(
+            Item::run("default", format!("Make “{showing_name}” default for {where_}"))
+                .unless(is_default.then(|| format!("It's {where_}'s already"))),
+        );
     }
 
     // Green bar: what plays (amber when picked by hand). A ring: the
     // section's own patch, while something else plays — tap it to go back.
-    let fill = if on { format!("background: {};", pick(by_hand, MODIFIED, LIVE)) } else { String::new() };
-    let ring = if home { format!("border: 1.25px solid {LIVE}; box-sizing: border-box;") } else { String::new() };
+    let fill = if on {
+        format!("background: {};", pick(by_hand, MODIFIED, LIVE))
+    } else {
+        String::new()
+    };
+    let ring = if home {
+        format!("border: 1.25px solid {LIVE}; box-sizing: border-box;")
+    } else {
+        String::new()
+    };
     // The section's own patch, played: back to it.
     let back_home = {
         let (rig, stack, own) = (rig.clone(), stack.clone(), own.clone());
@@ -186,13 +217,21 @@ fn StackRow(
             "back" => back_home(),
             other => {
                 // Land the stack on that patch and play it.
-                if let Some(patch) = other.strip_prefix('p').and_then(|k| k.parse::<usize>().ok()).and_then(|k| stack.patches.get(k)) {
+                if let Some(patch) = other
+                    .strip_prefix('p')
+                    .and_then(|k| k.parse::<usize>().ok())
+                    .and_then(|k| stack.patches.get(k))
+                {
                     rig.play_patch(&stack.id, &patch.id);
                 }
             }
         }
     });
-    let label = if showing.is_some() { showing_name.clone() } else { "Empty".to_string() };
+    let label = if showing.is_some() {
+        showing_name.clone()
+    } else {
+        "Empty".to_string()
+    };
     let id: StackId = stack.id.clone();
     rsx! {
         RowMenu {
@@ -259,7 +298,11 @@ fn StackRow(
 /// is the one up.
 #[component]
 fn RotationDot(lit: bool) -> Element {
-    let style = if lit { format!("background: {INK_2};") } else { format!("border: 1.25px solid {INK_3}; box-sizing: border-box;") };
+    let style = if lit {
+        format!("background: {INK_2};")
+    } else {
+        format!("border: 1.25px solid {INK_3}; box-sizing: border-box;")
+    };
     rsx! {
         span { style: "width: {pick(lit, 12, 5)}px; height: 5px; border-radius: 999px; flex-shrink: 0; {style}" }
     }
@@ -274,7 +317,16 @@ pub fn PatchList(current: Option<String>, default_label: &'static str, on_pick: 
     let profile = rig.profile.read().clone();
     let stacks: Vec<(String, Vec<(String, String)>)> = song_stacks(&profile)
         .into_iter()
-        .map(|view| (view.stack.name.clone(), view.stack.patches.iter().map(|patch| (patch.name.clone(), patch.id.0.clone())).collect()))
+        .map(|view| {
+            (
+                view.stack.name.clone(),
+                view.stack
+                    .patches
+                    .iter()
+                    .map(|patch| (patch.name.clone(), patch.id.0.clone()))
+                    .collect(),
+            )
+        })
         .collect();
     let is = |name: &str, id: &str| current.as_deref().is_some_and(|c| names(c, name, id));
     let grid = "display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px;";
@@ -313,7 +365,11 @@ pub fn PatchList(current: Option<String>, default_label: &'static str, on_pick: 
 fn Tape(stack: String) -> Element {
     let tape = tape_for(&stack);
     let pressed = tape == TAPE_GAFFER;
-    let bg = if pressed { "rgba(0,0,0,0.5)".to_string() } else { format!("color-mix(in srgb, {tape} 20%, transparent)") };
+    let bg = if pressed {
+        "rgba(0,0,0,0.5)".to_string()
+    } else {
+        format!("color-mix(in srgb, {tape} 20%, transparent)")
+    };
     rsx! {
         span { style: "display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: {pick(pressed, \"#fafafa\", INK)}; background: {bg};",
             if !pressed {

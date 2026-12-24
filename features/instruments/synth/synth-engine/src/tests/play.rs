@@ -1,12 +1,12 @@
 //! `process`, called by hand: the synth plays each MIDI message on its own
 //! frame, and what it plays is exactly synth-dsp's generator, called directly.
 
+use crate::Synth;
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use plugin_instance::{PluginEvents, PluginMidiEvent, midi_event::MidiEvent as Message};
 use processor::{Format, Processor, Rig};
 use synth_dsp::{NativeOscillator, Soundsource};
-use crate::Synth;
 use time::{Block, SampleRate};
 
 const SR: u32 = 48_000;
@@ -24,7 +24,16 @@ fn messages(n: u32) -> Vec<MidiEvent> {
     match n {
         0 => vec![MidiEvent::note_on(100, 0, 60, 100)],
         5 => vec![MidiEvent::note_on(255, 0, 64, 90)],
-        10 => vec![MidiEvent { offset: 7, bytes: [0xB0, 1, 127] }, MidiEvent { offset: 7, bytes: [0xE0, 0, 96] }],
+        10 => vec![
+            MidiEvent {
+                offset: 7,
+                bytes: [0xB0, 1, 127],
+            },
+            MidiEvent {
+                offset: 7,
+                bytes: [0xE0, 0, 96],
+            },
+        ],
         20 => vec![MidiEvent::note_off(3, 0, 60)],
         30 => vec![MidiEvent::note_off(0, 0, 64)],
         _ => Vec::new(),
@@ -80,7 +89,13 @@ fn by_hand() -> (Vec<f32>, Vec<f32>) {
                 midi: &here,
                 ..PluginEvents::EMPTY
             };
-            source.render(&[], &[], &mut left[base + from..base + to], &mut right[base + from..base + to], &events);
+            source.render(
+                &[],
+                &[],
+                &mut left[base + from..base + to],
+                &mut right[base + from..base + to],
+                &events,
+            );
         }
     }
     (left, right)

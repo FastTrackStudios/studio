@@ -7,13 +7,13 @@
 use super::studio_parts;
 use std::sync::{Arc, Mutex};
 
+use crate::{Config, Output};
 use midi_conventions::TRIGGER_LENGTH;
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
 use midi_item::{MidiItem, Note, NoteId};
 use midi_ports::{Clock, fake::Computer};
 use mixer::{MidiOutput, MixerAction};
 use project::{Project, ProjectAction};
-use crate::{Config, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -49,7 +49,10 @@ fn a_tracks_midi_leaves_by_the_output_its_strip_names_on_its_channel() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Keys"),
+            }
+            .into(),
             item::ItemAction::AddItem {
                 item: content.item(item::ItemId(1), TrackId(1), 0.0, 1.0),
             }

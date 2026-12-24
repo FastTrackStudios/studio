@@ -22,10 +22,10 @@ use bevy::post_process::auto_exposure::AutoExposureCompensationCurve;
 use bevy::prelude::*;
 use bevy::window::WindowResolution;
 
+use crate::DmxUniverses;
 use crate::app::{CameraSpec, VizConfig, VizPlugin, spawn_camera};
 use crate::budget::Spend;
 use crate::gdtf_geometry::GdtfLibrary;
-use crate::DmxUniverses;
 
 /// Where a web stage draws and fetches from.
 #[derive(Debug, Clone)]
@@ -43,8 +43,20 @@ pub struct WebTarget {
 /// Starts the stage `config` says in `target`'s canvas, lit by `dmx`,
 /// spending what `spend` says, with whatever `host` adds to the app (a
 /// system that counts pictures). Returns at once: the browser drives it.
-pub fn run_web(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, target: &WebTarget, host: impl FnOnce(&mut App)) {
-    let config = VizConfig { quality: spend.quality, assets_dir: target.assets.clone(), venue_dir: None, ..config };
+pub fn run_web(
+    config: VizConfig,
+    dmx: DmxUniverses,
+    gdtf: Option<GdtfLibrary>,
+    spend: Spend,
+    target: &WebTarget,
+    host: impl FnOnce(&mut App),
+) {
+    let config = VizConfig {
+        quality: spend.quality,
+        assets_dir: target.assets.clone(),
+        venue_dir: None,
+        ..config
+    };
     let quality = config.quality.for_rig(&config.venue, gdtf.as_ref());
     let spec = CameraSpec::new(&config, quality);
     let mut app = App::new();
@@ -80,10 +92,17 @@ pub fn run_web(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, 
                 // The page's logger is already the subscriber.
                 .disable::<bevy::log::LogPlugin>(),
         )
-        .add_plugins(VizPlugin { config, dmx, gdtf: Mutex::new(gdtf) })
-        .add_systems(Startup, move |mut commands: Commands, mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
-            spawn_camera(&mut commands, &mut curves, spec);
-        });
+        .add_plugins(VizPlugin {
+            config,
+            dmx,
+            gdtf: Mutex::new(gdtf),
+        })
+        .add_systems(
+            Startup,
+            move |mut commands: Commands, mut curves: ResMut<Assets<AutoExposureCompensationCurve>>| {
+                spawn_camera(&mut commands, &mut curves, spec);
+            },
+        );
     host(&mut app);
     app.run();
 }

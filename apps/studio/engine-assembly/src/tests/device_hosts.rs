@@ -6,11 +6,11 @@
 //! followed and one is led.
 
 use super::studio_parts;
+use crate::{Config, Engine, Output};
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use mackie_control::{mcu, taper};
 use project::Project as _;
 use serde_json::{Value, json};
-use crate::{Config, Engine, Output};
 use track::{Track, TrackId};
 
 fn offline() -> Engine {
@@ -26,7 +26,10 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     value["action"] = json!(name);
     let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
     let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
-    engine.run(Request { by: session::Author::LOCAL, action })
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
 }
 
 fn desk() -> Value {
@@ -44,7 +47,9 @@ fn sample(name: &str) -> Option<Value> {
         "midi_device.virtual_note" => json!({"note": 60, "velocity": 100, "channel": 1, "on": true}),
         "control_surface.add_surface" => json!({"surface": {"id": "other", "name": "Other", "controls": [], "bank_size": 8}}),
         "control_surface.remove_surface" => json!({"id": "desk"}),
-        "control_surface.map_control" => json!({"surface": "desk", "mapping": {"control": "select1", "target": {"does": "run", "call": {"action": "transport.play"}}}}),
+        "control_surface.map_control" => {
+            json!({"surface": "desk", "mapping": {"control": "select1", "target": {"does": "run", "call": {"action": "transport.play"}}}})
+        }
         "control_surface.unmap_control" => json!({"surface": "desk", "control": "fader1"}),
         "control_surface.bank_surface" => json!({"surface": "desk", "by": 8}),
         "control_surface.go_to_zone" => json!({"surface": "desk", "zone": "home"}),
@@ -81,7 +86,12 @@ fn every_device_host_name_is_served() {
         let engine = offline();
         run(&engine, "control_surface.add_surface", json!({"surface": desk()})).unwrap();
         // Detaching and attaching need something followed.
-        run(&engine, "transport_link.follow_clock", sample("transport_link.follow_clock").unwrap()).unwrap();
+        run(
+            &engine,
+            "transport_link.follow_clock",
+            sample("transport_link.follow_clock").unwrap(),
+        )
+        .unwrap();
         let Some(value) = sample(name) else {
             problems.push(format!("{name}: no sample: serve it and give it one"));
             continue;
@@ -103,17 +113,30 @@ fn every_device_host_name_is_served() {
 #[test]
 fn a_port_s_settings_asked_before_the_ports_open_are_kept() {
     let engine = offline();
-    let state = run(&engine, "midi_device.map_input_channel", json!({"port": "in:Keys", "to": 10})).unwrap().unwrap();
+    let state = run(&engine, "midi_device.map_input_channel", json!({"port": "in:Keys", "to": 10}))
+        .unwrap()
+        .unwrap();
     assert_eq!(state["inputs"]["in:Keys"]["map_to"], json!(10));
     let refused = run(&engine, "midi_device.map_input_channel", json!({"port": "in:Keys", "to": 17}));
-    assert!(matches!(refused, Err(Refusal::MidiDevice(midi_device::MidiDeviceError::BadChannel { channel: 17 }))), "{refused:?}");
+    assert!(
+        matches!(
+            refused,
+            Err(Refusal::MidiDevice(midi_device::MidiDeviceError::BadChannel { channel: 17 }))
+        ),
+        "{refused:?}"
+    );
 }
 
 /// Three tracks and the desk.
 fn three_tracks() -> Engine {
     let engine = offline();
     for n in 1..=3 {
-        run(&engine, "track.add_track", json!({"track": Track::new(TrackId(n), format!("Track {n}"))})).unwrap();
+        run(
+            &engine,
+            "track.add_track",
+            json!({"track": Track::new(TrackId(n), format!("Track {n}"))}),
+        )
+        .unwrap();
     }
     run(&engine, "control_surface.add_surface", json!({"surface": desk()})).unwrap();
     engine
@@ -122,15 +145,24 @@ fn three_tracks() -> Engine {
 #[test]
 fn a_mackie_fader_moves_the_banked_track_and_a_change_elsewhere_moves_the_motor() {
     let engine = three_tracks();
-    assert!(engine.surface_bytes("desk", &mcu::encode_fader(1, 12_000)).is_empty(), "run without a refusal");
+    assert!(
+        engine.surface_bytes("desk", &mcu::encode_fader(1, 12_000)).is_empty(),
+        "run without a refusal"
+    );
     let gain = engine.project.state().mixer.strip(TrackId(2)).gain;
     assert!((gain - taper::fader_to_volume(12_000)).abs() < 1e-12, "fader 2 is track 2: {gain}");
     assert!(!engine.surface_feedback("desk").is_empty(), "everything, the first time");
     run(&engine, "mixer.set_volume", json!({"id": 1, "gain": 0.5})).unwrap();
-    assert_eq!(engine.surface_feedback("desk"), [mcu::encode_fader(0, taper::volume_to_fader(0.5)).to_vec()]);
+    assert_eq!(
+        engine.surface_feedback("desk"),
+        [mcu::encode_fader(0, taper::volume_to_fader(0.5)).to_vec()]
+    );
     // Channel right: through the dispatch, the desk banked by one.
     assert!(engine.surface_bytes("desk", &[0x90, 0x31, 0x7f]).is_empty());
-    assert!(engine.surface_feedback("desk").contains(&mcu::encode_lcd(0, 0, "Track 2")), "strip 1 shows track 2");
+    assert!(
+        engine.surface_feedback("desk").contains(&mcu::encode_lcd(0, 0, "Track 2")),
+        "strip 1 shows track 2"
+    );
     assert!(engine.surface_bytes("desk", &[0x90, 0x10, 0x7f]).is_empty(), "mute 1: track 2");
     assert!(engine.project.state().mixer.strip(TrackId(2)).muted);
 }
@@ -145,7 +177,14 @@ mod on_ports {
     use super::*;
 
     fn port(ports: &MidiPorts, name: &str, direction: Direction) -> String {
-        ports.state().ports.into_iter().find(|p| p.name == name && p.direction == direction).unwrap().id.0
+        ports
+            .state()
+            .ports
+            .into_iter()
+            .find(|p| p.name == name && p.direction == direction)
+            .unwrap()
+            .id
+            .0
     }
 
     #[test]
@@ -157,7 +196,12 @@ mod on_ports {
         engine.open_midi(ports.clone());
         let mut sender = computer.source("studio test clock", "Clock");
         let id = port(&ports, "Clock", Direction::Input);
-        run(&engine, "transport_link.follow_clock", json!({"source": {"kind": "midi_clock", "port": id}})).unwrap();
+        run(
+            &engine,
+            "transport_link.follow_clock",
+            json!({"source": {"kind": "midi_clock", "port": id}}),
+        )
+        .unwrap();
         // Start, then two beats of ticks at 100 bpm (25 ms a tick).
         let mut send = |at: u64, bytes: &[u8]| {
             let before = ports.listened();
@@ -194,9 +238,16 @@ mod on_ports {
         engine.open_midi(ports.clone());
         let heard = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
         let keep = heard.clone();
-        let _follower = computer.destination("studio test follower", "Follower", move |bytes| keep.lock().unwrap().push(bytes.to_vec()));
+        let _follower = computer.destination("studio test follower", "Follower", move |bytes| {
+            keep.lock().unwrap().push(bytes.to_vec())
+        });
         let id = port(&ports, "Follower", Direction::Output);
-        run(&engine, "transport_link.lead_clock", json!({"outputs": [{"kind": "midi_clock", "port": id}]})).unwrap();
+        run(
+            &engine,
+            "transport_link.lead_clock",
+            json!({"outputs": [{"kind": "midi_clock", "port": id}]}),
+        )
+        .unwrap();
         run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
         run(&engine, "transport.play", json!({})).unwrap();
         // 120 bpm at 48 kHz: a tick every 1,000 frames. 48 blocks of 512

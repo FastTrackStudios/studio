@@ -47,7 +47,9 @@ pub fn slider_to_zoom(at: f64) -> f64 {
 pub fn slider_dragged(does: value_drag::Does, pressed: (f64, f64), x: f64) -> f64 {
     match does {
         value_drag::Does::AdjustFine => value_drag::moved(pressed.1, x - pressed.0, 1.0 / TRACK_W, does, (0.0, 1.0)),
-        value_drag::Does::Adjust | value_drag::Does::AdjustAlone | value_drag::Does::Reset | value_drag::Does::TypeValue => (x / TRACK_W).clamp(0.0, 1.0),
+        value_drag::Does::Adjust | value_drag::Does::AdjustAlone | value_drag::Does::Reset | value_drag::Does::TypeValue => {
+            (x / TRACK_W).clamp(0.0, 1.0)
+        }
     }
 }
 
@@ -83,7 +85,13 @@ pub fn slider_to_rows(at: f64, (least, most): (f64, f64)) -> f64 {
 /// moved by each step of a zoom as it goes), read here alone: the sliders
 /// follow a zoom tool's drag or the wheel in real time.
 #[component]
-pub fn LiveZoomSliders(live: ReadSignal<(f64, f64)>, range: (f64, f64), fill_rows: f64, on_zoom: EventHandler<f64>, on_rows: EventHandler<f64>) -> Element {
+pub fn LiveZoomSliders(
+    live: ReadSignal<(f64, f64)>,
+    range: (f64, f64),
+    fill_rows: f64,
+    on_zoom: EventHandler<f64>,
+    on_rows: EventHandler<f64>,
+) -> Element {
     let (zoom, rows) = live();
     rsx! {
         ZoomSliders { zoom, rows, range, fill_rows, on_zoom, on_rows }
@@ -145,7 +153,11 @@ fn Slider(
     let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
     // A drag under way: what it does, and where it was pressed (x, at).
     let mut dragging = use_signal(|| None::<(value_drag::Does, (f64, f64))>);
-    let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+    let held = |modifiers: Modifiers| value_drag::Held {
+        ctrl: modifiers.ctrl() || modifiers.meta(),
+        shift: modifiers.shift(),
+        alt: modifiers.alt(),
+    };
     let (pressing, double) = (values.clone(), values);
     let knob = (at.clamp(0.0, 1.0) * (TRACK_W - KNOB)).round();
     let fill = (knob + KNOB / 2.0).round();
@@ -198,7 +210,10 @@ mod tests {
     #[test]
     fn a_plain_drag_follows_the_pointer_and_a_fine_one_moves_ten_times_less_from_where_it_was() {
         let pressed = (10.0, 0.5);
-        assert!((slider_dragged(value_drag::Does::Adjust, pressed, 28.0) - 0.5).abs() < 1e-9, "under the pointer: 28 of 56 px");
+        assert!(
+            (slider_dragged(value_drag::Does::Adjust, pressed, 28.0) - 0.5).abs() < 1e-9,
+            "under the pointer: 28 of 56 px"
+        );
         let fine = slider_dragged(value_drag::Does::AdjustFine, pressed, 10.0 + TRACK_W);
         assert!((fine - 0.6).abs() < 1e-9, "a whole track's travel is a tenth of it: {fine}");
         assert_eq!(slider_dragged(value_drag::Does::Adjust, pressed, -40.0), 0.0, "kept on the track");

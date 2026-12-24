@@ -2,10 +2,7 @@
 //! Prepare once per graph update, then evaluate the complete frequency grid.
 
 use super::eq_graph_model::{EqBand, EqBandShape, StereoMode};
-use eq_dsp::{
-    BandConfig, CutSlope, EqConfig, Filter, Placement, PreparedEq, PreparedFilter, ProcessSpec,
-    Steepness,
-};
+use eq_dsp::{BandConfig, CutSlope, EqConfig, Filter, Placement, PreparedEq, PreparedFilter, ProcessSpec, Steepness};
 
 /// The highest frequency a filter can actually be designed at, as a fraction
 /// of the sample rate.
@@ -131,9 +128,7 @@ fn realisable(band: &EqBand, sample_rate: f64) -> EqBand {
 }
 
 pub fn prepare_band(band: &EqBand, sample_rate: f64) -> Result<PreparedFilter, eq_dsp::Error> {
-    config(&realisable(band, sample_rate))
-        .filter
-        .prepare(sample_rate)
+    config(&realisable(band, sample_rate)).filter.prepare(sample_rate)
 }
 
 /// Prepare the visible EQ.

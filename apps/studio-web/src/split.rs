@@ -29,7 +29,10 @@ use dioxus::prelude::*;
 
 /// A tab set's page, from its own chunk.
 #[derive(Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum Chunk {
     #[cfg(feature = "session-pages")]
     Session(crate::session_view::SessionViewsProps),
@@ -62,7 +65,12 @@ impl Chunk {
 #[cfg(feature = "session-pages")]
 fn session_entry(props: crate::session_view::SessionViewsProps) -> Element {
     mark("session");
-    let crate::session_view::SessionViewsProps { tab, project, song, played } = props;
+    let crate::session_view::SessionViewsProps {
+        tab,
+        project,
+        song,
+        played,
+    } = props;
     rsx! { crate::session_view::SessionViews { tab, project, song, played } }
 }
 
@@ -76,7 +84,17 @@ fn signal_entry(props: crate::signal::SignalTabProps) -> Element {
 #[cfg(feature = "lights-pages")]
 fn ignition_entry(props: crate::lights::LightsTabProps) -> Element {
     mark("ignition");
-    let crate::lights::LightsTabProps { tab, library, seconds, at, playing, progress, folder, arranged, on_open } = props;
+    let crate::lights::LightsTabProps {
+        tab,
+        library,
+        seconds,
+        at,
+        playing,
+        progress,
+        folder,
+        arranged,
+        on_open,
+    } = props;
     rsx! { crate::lights::LightsTab { tab, library, seconds, at, playing, progress, folder, arranged, on_open } }
 }
 
@@ -103,7 +121,10 @@ pub fn Split(chunk: Chunk) -> Element {
 /// `data-chunk-<name>` on the page's root once a chunk is here, for whoever looks.
 fn mark(name: &str) {
     #[cfg(target_arch = "wasm32")]
-    if let Some(root) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.document_element()) {
+    if let Some(root) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+    {
         let _ = root.set_attribute(&format!("data-chunk-{name}"), "");
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -122,9 +143,12 @@ mod split {
     use crate::session_view::SessionViewsProps;
     use crate::signal::SignalTabProps;
 
-    static SESSION: wasm_split::LazyLoader<SessionViewsProps, Element> = wasm_split::lazy_loader!(extern "session" fn session_entry(props: SessionViewsProps) -> Element);
-    static SIGNAL: wasm_split::LazyLoader<SignalTabProps, Element> = wasm_split::lazy_loader!(extern "signal" fn signal_entry(props: SignalTabProps) -> Element);
-    static IGNITION: wasm_split::LazyLoader<LightsTabProps, Element> = wasm_split::lazy_loader!(extern "ignition" fn ignition_entry(props: LightsTabProps) -> Element);
+    static SESSION: wasm_split::LazyLoader<SessionViewsProps, Element> =
+        wasm_split::lazy_loader!(extern "session" fn session_entry(props: SessionViewsProps) -> Element);
+    static SIGNAL: wasm_split::LazyLoader<SignalTabProps, Element> =
+        wasm_split::lazy_loader!(extern "signal" fn signal_entry(props: SignalTabProps) -> Element);
+    static IGNITION: wasm_split::LazyLoader<LightsTabProps, Element> =
+        wasm_split::lazy_loader!(extern "ignition" fn ignition_entry(props: LightsTabProps) -> Element);
 
     pub fn show(chunk: Chunk) -> Element {
         let name = chunk.name();

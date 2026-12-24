@@ -154,8 +154,12 @@ impl ChartLayoutEngine {
                     content_width,
                 },
             );
-            let (melody_data_map, key_changes_in_section, section_folded, systems) =
-                (&plan.melody_data_map, &plan.key_changes_in_section, plan.section_folded, &plan.systems);
+            let (melody_data_map, key_changes_in_section, section_folded, systems) = (
+                &plan.melody_data_map,
+                &plan.key_changes_in_section,
+                plan.section_folded,
+                &plan.systems,
+            );
 
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
                 // Reset chord tracking at line breaks (new systems)
@@ -484,8 +488,21 @@ impl ChartLayoutEngine {
                         measure_x += this_measure_width;
                     }
                 }
-                let span = LineSpan { start_x: content_x + prefix_width, staff_y, spatium: self.config.spatium };
-                self.finish_line(&mut line, chart_section, span, system_lyrics && !section_folded, &mut carried, &text_metrics, &mut id_counter, &mut root);
+                let span = LineSpan {
+                    start_x: content_x + prefix_width,
+                    staff_y,
+                    spatium: self.config.spatium,
+                };
+                self.finish_line(
+                    &mut line,
+                    chart_section,
+                    span,
+                    system_lyrics && !section_folded,
+                    &mut carried,
+                    &text_metrics,
+                    &mut id_counter,
+                    &mut root,
+                );
 
                 // Track system layout
                 let actual_system_height = self.drawn_system_height(&SystemInk {

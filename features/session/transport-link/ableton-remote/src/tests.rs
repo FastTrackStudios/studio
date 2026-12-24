@@ -68,12 +68,23 @@ impl FakeLive {
                 let to = told_there.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if let (Some((host, port)), false) = (to, blocked) {
                     beats += 0.02;
-                    let transport = osc::Transport { stamp_ms: beats * 500.0, beats, playing: true, bpm: 120.0, signature: (4, 4) };
+                    let transport = osc::Transport {
+                        stamp_ms: beats * 500.0,
+                        beats,
+                        playing: true,
+                        bpm: 120.0,
+                        signature: (4, 4),
+                    };
                     let _ = socket.send_to(&osc::encode(&transport), (host.as_str(), port));
                 }
             }
         });
-        FakeLive { address, told, stop, thread: Some(thread) }
+        FakeLive {
+            address,
+            told,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     fn told(&self) -> Option<(String, u16)> {
@@ -112,10 +123,29 @@ fn a_connect_says_hello_with_studios_own_address_and_is_done_once_live_is_heard(
     let (follow, listen) = listening();
     let started = Instant::now();
     let connected = connect("localhost", &[live.address], listen, Duration::from_secs(3), hears(&follow)).expect("heard");
-    assert_eq!(live.told(), Some(("127.0.0.1".to_string(), listen)), "Studio's address on the way to Live: loopback here");
-    assert_eq!(connected.live, Remote { host: "localhost".into(), port: live.address.port() });
-    assert_eq!(connected.studio, Remote { host: "127.0.0.1".into(), port: listen });
-    assert!(connected.heard_after_ms < 1_000.0 && started.elapsed() < Duration::from_secs(1), "{connected:?}");
+    assert_eq!(
+        live.told(),
+        Some(("127.0.0.1".to_string(), listen)),
+        "Studio's address on the way to Live: loopback here"
+    );
+    assert_eq!(
+        connected.live,
+        Remote {
+            host: "localhost".into(),
+            port: live.address.port()
+        }
+    );
+    assert_eq!(
+        connected.studio,
+        Remote {
+            host: "127.0.0.1".into(),
+            port: listen
+        }
+    );
+    assert!(
+        connected.heard_after_ms < 1_000.0 && started.elapsed() < Duration::from_secs(1),
+        "{connected:?}"
+    );
 }
 
 #[test]
@@ -125,19 +155,36 @@ fn a_connect_with_no_port_tries_each_port_of_the_list_until_live_answers() {
     let silent_a = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let silent_b = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let live = FakeLive::start(false);
-    let ports = [silent_a.local_addr().expect("bound"), silent_b.local_addr().expect("bound"), live.address];
+    let ports = [
+        silent_a.local_addr().expect("bound"),
+        silent_b.local_addr().expect("bound"),
+        live.address,
+    ];
     let (follow, listen) = listening();
     let connected = connect("localhost", &ports, listen, Duration::from_secs(3), hears(&follow)).expect("heard on the third");
-    assert_eq!(connected.live, Remote { host: "localhost".into(), port: live.address.port() }, "controls Live on the port that answered");
+    assert_eq!(
+        connected.live,
+        Remote {
+            host: "localhost".into(),
+            port: live.address.port()
+        },
+        "controls Live on the port that answered"
+    );
     assert_eq!(live.told(), Some(("127.0.0.1".to_string(), listen)));
 }
 
 #[test]
 fn nothing_on_lives_port_is_said() {
     // A port just let go of: nothing takes it.
-    let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound");
+    let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+        .expect("a port")
+        .local_addr()
+        .expect("bound");
     let (follow, listen) = listening();
-    let Err(LinkError::NotHeard { host, port, seconds, hint, .. }) = connect("127.0.0.1", &[free], listen, Duration::from_millis(600), hears(&follow)) else {
+    let Err(LinkError::NotHeard {
+        host, port, seconds, hint, ..
+    }) = connect("127.0.0.1", &[free], listen, Duration::from_millis(600), hears(&follow))
+    else {
         panic!("nothing to hear")
     };
     assert_eq!((host.as_str(), port, seconds), ("127.0.0.1", free.port(), 0.6));
@@ -148,10 +195,14 @@ fn nothing_on_lives_port_is_said() {
 fn live_answering_with_its_transport_blocked_points_at_this_firewall() {
     let live = FakeLive::start(true);
     let (follow, listen) = listening();
-    let Err(LinkError::NotHeard { hint, .. }) = connect("127.0.0.1", &[live.address], listen, Duration::from_millis(600), hears(&follow)) else {
+    let Err(LinkError::NotHeard { hint, .. }) = connect("127.0.0.1", &[live.address], listen, Duration::from_millis(600), hears(&follow))
+    else {
         panic!("the transport never arrives")
     };
-    assert!(hint.contains("answered the hello") && hint.contains(&format!("UDP {listen}")), "{hint}");
+    assert!(
+        hint.contains("answered the hello") && hint.contains(&format!("UDP {listen}")),
+        "{hint}"
+    );
 }
 
 /// At the recital a Studio Follow device on Live's Main track kept Studio
@@ -175,7 +226,10 @@ fn live_kept_quiet_by_the_studio_follow_device_says_so() {
 
 #[test]
 fn a_name_with_no_address_is_refused_before_anything_is_sent() {
-    assert!(matches!(live_address("no-such-live.invalid", 9001), Err(LinkError::NoAddress { .. })));
+    assert!(matches!(
+        live_address("no-such-live.invalid", 9001),
+        Err(LinkError::NoAddress { .. })
+    ));
     assert_eq!(live_address(" 127.0.0.1 ", 9001), Ok(SocketAddr::from((Ipv4Addr::LOCALHOST, 9001))));
 }
 
@@ -184,13 +238,24 @@ fn find_lists_each_live_that_answers_once() {
     let (voyager, other) = (FakeLive::start(false), FakeLive::start(false));
     // Told already: it says where it sends.
     let (_follow, listen) = listening();
-    let _ = connect("127.0.0.1", &[other.address], listen, Duration::from_millis(100), || other.told().is_some());
+    let _ = connect("127.0.0.1", &[other.address], listen, Duration::from_millis(100), || {
+        other.told().is_some()
+    });
     let found = find(&[voyager.address, other.address, voyager.address], Duration::from_millis(300)).expect("a socket");
     assert_eq!(found.len(), 2, "{found:?}");
     let first = found.iter().find(|live| live.live.port == voyager.address.port()).expect("voyager");
-    assert_eq!((first.name.as_str(), first.version.as_str(), &first.sends_to), ("voyager", "Live 12.1.5", &None));
+    assert_eq!(
+        (first.name.as_str(), first.version.as_str(), &first.sends_to),
+        ("voyager", "Live 12.1.5", &None)
+    );
     let told = found.iter().find(|live| live.live.port == other.address.port()).expect("the other");
-    assert_eq!(told.sends_to, Some(Remote { host: "127.0.0.1".into(), port: listen }));
+    assert_eq!(
+        told.sends_to,
+        Some(Remote {
+            host: "127.0.0.1".into(),
+            port: listen
+        })
+    );
     assert!(find(&[], Duration::from_millis(50)).expect("a socket").is_empty());
 }
 

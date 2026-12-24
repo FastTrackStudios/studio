@@ -596,7 +596,11 @@ impl MidiOutputSettings {
     /// The number REAPER writes: device × 32 + channel, or the device's
     /// negative value for none.
     pub fn value(&self) -> i32 {
-        if self.device < 0 { self.device } else { self.device * 32 + self.channel }
+        if self.device < 0 {
+            self.device
+        } else {
+            self.device * 32 + self.channel
+        }
     }
 }
 
@@ -1256,7 +1260,11 @@ impl Track {
                 let value = Self::parse_int(&tokens[1])?;
                 let second = tokens.get(2).map(Self::parse_int).transpose()?;
                 track.midi_output = Some(if value < 0 {
-                    MidiOutputSettings { device: value, channel: 0, second }
+                    MidiOutputSettings {
+                        device: value,
+                        channel: 0,
+                        second,
+                    }
                 } else {
                     MidiOutputSettings {
                         device: value / 32,
@@ -1406,7 +1414,11 @@ impl Track {
 
                     if options.parse_fx_chain && (nested_block.name == "FXCHAIN" || nested_block.name == "FXCHAIN_REC") {
                         // The input chain (`FXCHAIN_REC`) is its own, not the track's.
-                        let into = if nested_block.name == "FXCHAIN_REC" { &mut track.input_fx } else { &mut track.fx_chain };
+                        let into = if nested_block.name == "FXCHAIN_REC" {
+                            &mut track.input_fx
+                        } else {
+                            &mut track.fx_chain
+                        };
                         match FxChain::from_block(nested_block) {
                             Ok(parsed) => *into = Some(parsed),
                             Err(_) => {

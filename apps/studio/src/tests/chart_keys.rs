@@ -108,7 +108,10 @@ fn every_key_the_chart_reads_is_bound_in_its_context_to_the_same_action() {
             (false, false, true),
         ] {
             let shift = key.chars().count() == 1 && key.chars().next().is_some_and(char::is_uppercase) || matches!(*key, "+");
-            for shift in [shift, shift || key.starts_with("Arrow") || (alt && !ctrl && key.chars().all(|c| c.is_ascii_digit()))] {
+            for shift in [
+                shift,
+                shift || key.starts_with("Arrow") || (alt && !ctrl && key.chars().all(|c| c.is_ascii_digit())),
+            ] {
                 let Some(chord) = Chord::from_key(key, Modifiers { ctrl, alt, shift, meta }) else {
                     continue;
                 };

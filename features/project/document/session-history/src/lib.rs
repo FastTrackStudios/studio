@@ -22,14 +22,16 @@
 //! - **neither**: a new, empty session.
 //!
 //! Without a folder it's a document in memory, as `project-document` is.
-#![expect(clippy::result_large_err, reason = "SessionError says where and why a session did not read or write")]
-
+#![expect(
+    clippy::result_large_err,
+    reason = "SessionError says where and why a session did not read or write"
+)]
 
 mod kept;
 mod store;
-mod writer;
 #[cfg(test)]
 mod tests;
+mod writer;
 
 use std::{
     fs,
@@ -42,8 +44,8 @@ use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
-pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::Store;
+pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use sync::{SyncError, Update, Version};
 
 /// The history's file name, in the session folder.
@@ -157,7 +159,10 @@ impl Prepared {
     /// stamp behind the file, so the copy counts as stale and is read
     /// again, never as fresh with the text before.
     fn read(inner: Inner, state: ProjectState, text: Option<(u64, std::time::SystemTime)>) -> Prepared {
-        Prepared { text, ..Prepared::new(inner, state) }
+        Prepared {
+            text,
+            ..Prepared::new(inner, state)
+        }
     }
 
     /// `inner`, ready, its project `state` as it is now.
@@ -177,7 +182,11 @@ impl Prepared {
     /// Its project as it is now: as worked out, unless edited since.
     fn state(&self) -> ProjectState {
         let inner = self.doc.inner();
-        if inner.doc.version() == self.version { self.state.clone() } else { inner.doc.state() }
+        if inner.doc.version() == self.version {
+            self.state.clone()
+        } else {
+            inner.doc.state()
+        }
     }
 
     /// Whether its text on disk is still what it was made ready from (or
@@ -392,7 +401,10 @@ impl SessionHistory {
     }
 
     fn inner(&self) -> HeldInner<'_> {
-        HeldInner { inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner), folder_now: &self.shared.folder_now }
+        HeldInner {
+            inner: self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner),
+            folder_now: &self.shared.folder_now,
+        }
     }
 
     /// Call `follower` with the project after every change: an action, an
@@ -547,7 +559,11 @@ impl SessionHistory {
     /// The songs opened to be edited while another is open
     /// ([`song`](Self::song)), by folder.
     pub fn songs_edited(&self) -> Vec<PathBuf> {
-        self.prepared().iter().filter(|(_, prepared)| prepared.pinned).map(|(key, _)| key.clone()).collect()
+        self.prepared()
+            .iter()
+            .filter(|(_, prepared)| prepared.pinned)
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// How many times this session wrote its text.
@@ -588,7 +604,10 @@ impl SessionHistory {
                 })?;
             }
         }
-        let since_snapshot = store.last_update().and_then(|last| Ok(last - store.last_snapshot()?)).map_err(history_error(&history))?;
+        let since_snapshot = store
+            .last_update()
+            .and_then(|last| Ok(last - store.last_snapshot()?))
+            .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
         let text_file = folder.text_file();
         let text = match fs::read_to_string(&text_file) {
@@ -598,12 +617,20 @@ impl SessionHistory {
                 Some(text)
             }
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
-            Err(why) => return Err(SessionError::File { path: shown(&text_file), why }),
+            Err(why) => {
+                return Err(SessionError::File {
+                    path: shown(&text_file),
+                    why,
+                });
+            }
         };
         let last_save = folder.store.store().last_save().map_err(history_error(&history))?;
         // A show named whose file isn't here (not synced yet, moved): the
         // history's lighting stands, never taken away by its absence.
-        let show_missing = folder.show.as_ref().is_some_and(|name| !session_text::light_show::file(&folder.path, name).exists());
+        let show_missing = folder
+            .show
+            .as_ref()
+            .is_some_and(|name| !session_text::light_show::file(&folder.path, name).exists());
         let opened = match (had_history, text) {
             (true, Some(_)) if show_missing => Opened::History,
             (true, Some(text)) if last_save.is_some_and(|save| save.hash == hash_of(&text)) => Opened::History,
@@ -622,13 +649,25 @@ impl SessionHistory {
                 folder.keep(&doc);
                 folder.check()?;
                 folder.note_save(&text)?;
-                if had_history { Opened::HistoryAndText { actions: count } } else { Opened::Text }
+                if had_history {
+                    Opened::HistoryAndText { actions: count }
+                } else {
+                    Opened::Text
+                }
             }
             (true, None) => Opened::History,
             (false, None) => Opened::New,
         };
         let kept = kept::Kept::load(&folder, doc.version(), before).map_err(history_error(&history))?;
-        Ok((Inner { doc, id: fresh_document(), folder: Some(folder), kept }, opened))
+        Ok((
+            Inner {
+                doc,
+                id: fresh_document(),
+                folder: Some(folder),
+                kept,
+            },
+            opened,
+        ))
     }
 
     /// The project as it is now.
@@ -696,15 +735,26 @@ impl SessionHistory {
             let actions = match fs::read_to_string(&show_file) {
                 Ok(show) => {
                     let (song, _) = session_text::light_show::split(&state);
-                    let text = |error| SessionError::Text { path: shown(&show_file), error };
+                    let text = |error| SessionError::Text {
+                        path: shown(&show_file),
+                        error,
+                    };
                     let joined = session_text::light_show::join(&session_text::to_text(&song), &show).map_err(text)?;
                     session_text::import(&joined, &state).map_err(text)?
                 }
                 Err(why) if why.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-                Err(why) => return Err(SessionError::File { path: shown(&show_file), why }),
+                Err(why) => {
+                    return Err(SessionError::File {
+                        path: shown(&show_file),
+                        why,
+                    });
+                }
             };
             if !actions.is_empty() {
-                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(&show_file), why })?;
+                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused {
+                    path: shown(&show_file),
+                    why,
+                })?;
             }
             let Inner { doc, folder, .. } = &mut *inner;
             let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
@@ -839,7 +889,10 @@ impl SessionHistory {
                     fs::create_dir_all(dir).map_err(file_error(dir))?;
                 }
                 write_whole(&show_file, &show)?;
-                let joined = session_text::light_show::join(&song, &show).map_err(|error| SessionError::Text { path: shown(&show_file), error })?;
+                let joined = session_text::light_show::join(&song, &show).map_err(|error| SessionError::Text {
+                    path: shown(&show_file),
+                    error,
+                })?;
                 (session_text::light_show::choosing(&song, name), joined)
             }
             None => {
@@ -850,7 +903,11 @@ impl SessionHistory {
         write_whole(&file, &text)?;
         folder.note_save(&joined)?;
         // The history file whole on disk, its log emptied, as of the save.
-        folder.store.store().checkpoint().map_err(history_error(&folder.path.join(HISTORY)))?;
+        folder
+            .store
+            .store()
+            .checkpoint()
+            .map_err(history_error(&folder.path.join(HISTORY)))?;
         self.shared.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(file)
     }
@@ -863,12 +920,13 @@ impl SessionHistory {
         let text = read_text(file)?;
         let count = {
             let mut inner = self.inner();
-            let actions = session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text {
-                path: shown(file),
-                error,
-            })?;
+            let actions =
+                session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text { path: shown(file), error })?;
             if !actions.is_empty() {
-                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(file), why })?;
+                inner
+                    .doc
+                    .execute_all(&actions)
+                    .map_err(|why| SessionError::Refused { path: shown(file), why })?;
             }
             let Inner { doc, folder, .. } = &mut *inner;
             if let Some(folder) = folder {
@@ -952,7 +1010,9 @@ impl Folder {
         let (confirmed, failed) = (self.confirmed.clone(), self.append_failed.clone());
         let written = version.clone();
         self.store.write("a change", move |store| {
-            let appended = store.append(&missing).and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
+            let appended = store
+                .append(&missing)
+                .and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
             match &appended {
                 Ok(()) => *confirmed.lock().unwrap_or_else(PoisonError::into_inner) = written,
                 Err(_) => failed.store(true, Ordering::Release),
@@ -1003,7 +1063,12 @@ impl sync::SharedDocument for SessionHistory {
         let taken = {
             let mut inner = self.inner();
             let taken = {
-                let _span = tracing::info_span!("history.import", changes = changes.len(), bytes = changes.iter().map(Vec::len).sum::<usize>()).entered();
+                let _span = tracing::info_span!(
+                    "history.import",
+                    changes = changes.len(),
+                    bytes = changes.iter().map(Vec::len).sum::<usize>()
+                )
+                .entered();
                 inner.doc.receive(&changes)
             };
             let _span = tracing::info_span!("history.keep").entered();
@@ -1078,6 +1143,10 @@ impl SessionHistory {
     pub fn update_count(&self) -> Result<i64, SessionError> {
         let inner = self.inner();
         let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
-        folder.store.store().update_count().map_err(history_error(&folder.path.join(HISTORY)))
+        folder
+            .store
+            .store()
+            .update_count()
+            .map_err(history_error(&folder.path.join(HISTORY)))
     }
 }

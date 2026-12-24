@@ -10,8 +10,8 @@ use crate::engraver::layout::segment_list::SegmentList;
 use crate::engraver::layout::spacing::HorizontalSpacing;
 use crate::engraver::layout::tlayout::{
     Accidental, BarlineParams, BarlineType, BeamLayoutConfig, BeamNote, ChordNote, ChordParams, ClefParams, ClefType, NoteHeadType,
-    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote, TupletRatio, layout_barline,
-    layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
+    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote,
+    TupletRatio, layout_barline, layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
 };
 use crate::engraver::quantize::{QuantizeConfig, QuantizedDuration, detect_tuplet_groups};
 use crate::engraver::scene::id::{ElementType, SemanticId};
@@ -480,10 +480,12 @@ impl MeasureBuilder {
         // 4. Eighth notes and shorter → stemmed (specific rhythms need visual clarity)
         // 5. In a meter of plain eighths (7/8) the eighth is the beat, a
         //    slash like any other → stemless (sixteenths in 5/16)
-        let short_beat = self.time_signature.and_then(|ts| match simple_beat((ts.numerator, ts.denominator)).kind {
-            DurationKind::Quarter => None,
-            kind => Some(kind),
-        });
+        let short_beat = self
+            .time_signature
+            .and_then(|ts| match simple_beat((ts.numerator, ts.denominator)).kind {
+                DurationKind::Quarter => None,
+                kind => Some(kind),
+            });
         for (i, dur) in self.rhythm.iter().enumerate() {
             // Skip tuplet notes - they need stems for bracket attachment
             if in_tuplet[i] {
@@ -1227,7 +1229,11 @@ impl MeasureBuilder {
         if self.beam_grouping == BeamGroupingMode::HalfBarEighths {
             groups = merge_half_bar_eighths(groups, ts);
         }
-        if self.beams.is_empty() { groups } else { by_hand(groups, &self.beams, &self.rest_positions) }
+        if self.beams.is_empty() {
+            groups
+        } else {
+            by_hand(groups, &self.beams, &self.rest_positions)
+        }
     }
 
     /// Build the final scene from computed segment positions.
@@ -1323,7 +1329,8 @@ impl MeasureBuilder {
                     rhythm_index: _,
                 } => {
                     let x = find_chord_x(*tick);
-                    let mut container = SceneNode::group(SemanticId::new(ElementType::Rest, *id)).with_metadata(metadata_keys::TICK, tick.to_string());
+                    let mut container =
+                        SceneNode::group(SemanticId::new(ElementType::Rest, *id)).with_metadata(metadata_keys::TICK, tick.to_string());
                     container.transform = Affine::translate((x, 0.0));
                     container.add_child(node.clone());
                     root.add_child(container);
@@ -1381,7 +1388,8 @@ impl MeasureBuilder {
                             },
                             ctx,
                         );
-                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id)).with_metadata(metadata_keys::TICK, info.tick.to_string());
+                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id))
+                            .with_metadata(metadata_keys::TICK, info.tick.to_string());
                         container.transform = Affine::translate((x, 0.0));
                         container.add_child(note_node);
                         root.add_child(container);
@@ -1405,7 +1413,8 @@ impl MeasureBuilder {
                                 ctx,
                             );
                             let mut extra_container =
-                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32))).with_metadata(metadata_keys::TICK, info.tick.to_string());
+                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32)))
+                                    .with_metadata(metadata_keys::TICK, info.tick.to_string());
                             extra_container.transform = Affine::translate((x, 0.0));
                             extra_container.add_child(extra_node);
                             root.add_child(extra_container);
@@ -1415,7 +1424,12 @@ impl MeasureBuilder {
                     // Layout beam
                     let beam_config = BeamLayoutConfig::default();
                     let beam_result = layout_beam(&beam_notes, spatium, &beam_config);
-                    beamed_tips.extend(notes.iter().map(|info| info.rhythm_index).zip(beam_result.stem_tips.iter().copied()));
+                    beamed_tips.extend(
+                        notes
+                            .iter()
+                            .map(|info| info.rhythm_index)
+                            .zip(beam_result.stem_tips.iter().copied()),
+                    );
                     // The beam (with the stems it draws) names the notes it
                     // joins: a selection of all of them draws it too.
                     let beamed: Vec<String> = notes.iter().map(|info| info.id.to_string()).collect();
@@ -1530,8 +1544,14 @@ impl MeasureBuilder {
                             (None, StemDirection::Up) // Default for stemless
                         } else {
                             match stem_dir {
-                                StemDirection::Up => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head - stem_length)), StemDirection::Up),
-                                StemDirection::Down => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head + stem_length)), StemDirection::Down),
+                                StemDirection::Up => (
+                                    Some(beamed_tips.get(&idx).copied().unwrap_or(y_head - stem_length)),
+                                    StemDirection::Up,
+                                ),
+                                StemDirection::Down => (
+                                    Some(beamed_tips.get(&idx).copied().unwrap_or(y_head + stem_length)),
+                                    StemDirection::Down,
+                                ),
                                 StemDirection::Auto => {
                                     // Auto defaults to up for slash notation
                                     (Some(y_head - stem_length), StemDirection::Up)
@@ -1803,7 +1823,11 @@ fn by_hand(groups: Vec<BeamGroup>, beams: &[(usize, usize)], rests: &[bool]) -> 
             let beam = beam_of(note);
             let flagged = duration.needs_flag() && !rests.get(note).copied().unwrap_or(false);
             let before = note.checked_sub(1).and_then(beam_of);
-            let with = if beam.is_some() { beam == before && joins && flagged } else { nth > 0 && before.is_none() };
+            let with = if beam.is_some() {
+                beam == before && joins && flagged
+            } else {
+                nth > 0 && before.is_none()
+            };
             match out.last_mut().filter(|_| with) {
                 Some(last) => last.notes.push(duration),
                 None => out.push(BeamGroup { notes: vec![duration] }),
@@ -2148,7 +2172,11 @@ mod tests {
     fn a_beam_by_hand_replaces_the_meter_s() {
         use RhythmEntry::{Note, Rest};
         let sizes = |entries: Vec<RhythmEntry>, beams: &[(usize, usize)]| -> Vec<usize> {
-            let builder = MeasureBuilder::new().time_signature(4, 4).beam_grouping(BeamGroupingMode::HalfBarEighths).entries(entries).beams(beams.to_vec());
+            let builder = MeasureBuilder::new()
+                .time_signature(4, 4)
+                .beam_grouping(BeamGroupingMode::HalfBarEighths)
+                .entries(entries)
+                .beams(beams.to_vec());
             builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
         };
         let eighths = || vec![Note(Duration::Eighth); 8];

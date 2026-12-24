@@ -11,13 +11,13 @@ use std::{
     time::Duration,
 };
 
-use audio::Audio;
-use plugin_host::{AudioPort, Ports};
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
+use audio::Audio;
+use plugin_host::{AudioPort, Ports};
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate};
 
@@ -53,7 +53,9 @@ impl Processor for Granted {
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for (channel, buffer) in out.channels_mut().enumerate() {
             buffer[..block.frames as usize].copy_from_slice(&input.channel(channel)[..block.frames as usize]);
         }
@@ -62,7 +64,14 @@ impl Processor for Granted {
 
 fn region(name: &str) -> Region {
     let path = std::env::temp_dir().join(format!("plugin-sandbox-latency-{}-{name}", std::process::id()));
-    Region::create(&path, Shape { channels: 2, max_frames: FRAMES }).unwrap()
+    Region::create(
+        &path,
+        Shape {
+            channels: 2,
+            max_frames: FRAMES,
+        },
+    )
+    .unwrap()
 }
 
 fn rig(sound: &SandboxedProcessor) -> Rig {

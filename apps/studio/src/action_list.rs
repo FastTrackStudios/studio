@@ -72,7 +72,11 @@ pub(crate) fn bindable(entry: &actions::Entry) -> bool {
 fn required(schema: &serde_json::Value, op: &str) -> Option<Vec<String>> {
     match schema {
         serde_json::Value::Object(fields) => {
-            let names = fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).and_then(serde_json::Value::as_str);
+            let names = fields
+                .get("properties")
+                .and_then(|p| p.get("action"))
+                .and_then(|a| a.get("const"))
+                .and_then(serde_json::Value::as_str);
             if names == Some(op) {
                 let listed = fields.get("required").and_then(serde_json::Value::as_array).into_iter().flatten();
                 return Some(listed.filter_map(|field| field.as_str().map(str::to_owned)).collect());

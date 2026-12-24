@@ -57,7 +57,11 @@ impl LightsLink {
 /// The pass isn't one (the words), or no thread to dial from.
 pub fn lights_link(address: &str, me: u64, pass: &str) -> Result<LightsLink, String> {
     let pass = lan_carrier::Pass::parse(pass).map_err(|why| why.to_string())?;
-    let address = if address.contains(':') { address.trim().to_owned() } else { format!("{}:{}", address.trim(), lan_carrier::PORT) };
+    let address = if address.contains(':') {
+        address.trim().to_owned()
+    } else {
+        format!("{}:{}", address.trim(), lan_carrier::PORT)
+    };
     let link = lan_carrier::Link::open(&address, carrier::PeerId(me), pass).map_err(|why| why.to_string())?;
     Ok(LightsLink { link })
 }
