@@ -225,6 +225,7 @@ input-select = { path = "features/ui/kit/input-select" }
 jsfx-host = { path = "features/engine/plugin-hosting/jsfx-host" }
 keyflow-desktop-assembly = { path = "apps/keyflow/desktop-assembly" }
 keyflow-drive = { path = "features/music/chord-charts/keyflow-drive" }
+keyflow-export = { path = "features/music/chord-charts/keyflow-export" }
 keyflow-import = { path = "features/music/chord-charts/keyflow-import" }
 keyflow-pages = { path = "features/music/chord-charts/keyflow-pages" }
 keyflow-playback = { path = "features/music/chord-charts/keyflow-playback" }
