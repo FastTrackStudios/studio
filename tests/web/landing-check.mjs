@@ -1,8 +1,10 @@
-// Keyflow's landing page in headless Chrome (docs/web/landing.md), on one
+// The apps' landing pages in headless Chrome (docs/web/landing.md), on one
 // origin with the app, as keyflow.fasttrackstudio.app is: `/` the page of
 // web/site, `/editor` and every other path the app.
 //
-//  - `/` is the landing, signed in or not, at a phone's and a desktop's width:
+//  - Session's, Signal's and Ignition's: static too, every picture there, Open to
+//    /home, and an old address with a word the app reads goes on there;
+//  - Keyflow's `/` is the landing, signed in or not, at a phone's and a desktop's width:
 //    static (nothing of the app or its wasm is asked for), nothing wider than
 //    the page, the window's height never moving while the chart types itself,
 //    still under prefers-reduced-motion;
@@ -14,7 +16,7 @@
 //    landing) gets the landing there, and the app with no network at /editor.
 //
 //   node tests/web/landing-check.mjs <Keyflow's public dir> [shots dir]
-//   PARTS=page,app,sign-in,worker: only these.
+//   PARTS=page,family,app,sign-in,worker: only these.
 
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -31,7 +33,7 @@ if (!root) {
   process.exit(2);
 }
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".jpg": "image/jpeg" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 
 // The site on an origin of its own: a Drive nobody is signed in to, whose
 // issuer signs anyone in at once. `old`: as it was before the landing page.
@@ -117,6 +119,30 @@ async function page(landing, name, size) {
     await wait(4500);
     check(at("with less motion asked for it stands still"), (await ann.evaluate(`document.querySelector("[data-source]").textContent`)) === whole && !state.asked.includes("/_site/frames.json"));
     check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+  } finally {
+    await ann.close();
+    await close();
+  }
+}
+
+// Session's, Signal's and Ignition's page: the app itself isn't here, only what is asked for.
+async function family(landing, id) {
+  const { origin, state, close } = await site(landing);
+  const ann = await visitor(desktop);
+  const at = (what) => `${id}: ${what}`;
+  const ready = `document.querySelector(".hero .button")`;
+  try {
+    for (const [name, size] of [["desktop", desktop], ["phone", { width: 390, height: 844, mobile: true }]]) {
+      await ann.page("Emulation.setDeviceMetricsOverride", { ...size, mobile: !!size.mobile, deviceScaleFactor: 1 });
+      check(at(`/ is its landing, on a ${name}`), (await ann.go(origin, ready)) && (await ann.evaluate(`document.title.toLowerCase().startsWith(${JSON.stringify(id)})`)));
+      check(at("nothing is wider than the page, and every picture is there"), await ann.evaluate(`Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode().then(() => true, () => false); })).then((all) => all.every(Boolean) && document.documentElement.scrollWidth <= innerWidth)`));
+      await ann.shot(`landing-${id}-${name}`);
+    }
+    check(at("Open goes to /home"), (await ann.evaluate(`${ready}.href`)) === `https://${id}.fasttrackstudio.app/home`);
+    check(at("nothing of the app is asked for"), state.asked.every((path) => path === "/" || path.startsWith("/_site/")), [...new Set(state.asked)].join(" "));
+    check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+    await ann.go(`${origin}/?setlist=Sunday%20Morning&tab=lyrics#x`, `location.pathname !== "/"`);
+    check(at("an old address goes on to the app, whole"), state.asked.includes("/home"));
   } finally {
     await ann.close();
     await close();
@@ -218,7 +244,7 @@ try {
   execFileSync("bun", ["src/build.ts", built], { cwd: join(here, "../../web/site"), stdio: "inherit" });
   const landing = join(built, "keyflow");
   const parts = process.env.PARTS?.split(",");
-  const all = { page: [() => page(landing, "desktop", desktop), () => page(landing, "phone", { width: 390, height: 844, mobile: true })], app: [() => app(landing)], "sign-in": [() => signIn(landing)], worker: [() => worker(landing)] };
+  const all = { family: ["session", "signal", "ignition"].map((id) => () => family(join(built, id), id)), page: [() => page(landing, "desktop", desktop), () => page(landing, "phone", { width: 390, height: 844, mobile: true })], app: [() => app(landing)], "sign-in": [() => signIn(landing)], worker: [() => worker(landing)] };
   // Each in a browser and on a site of its own, side by side.
   await Promise.all(Object.entries(all).filter(([name]) => !parts || parts.includes(name)).flatMap(([name, runs]) => runs.map((run) => run().catch((why) => check(`${name}: it went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | "))))));
 } finally {

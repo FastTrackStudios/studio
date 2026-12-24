@@ -1,9 +1,9 @@
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { brotliCompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { keyflow } from "./keyflow";
 import { page } from "./page";
-import { domain } from "./products";
+import { apps, domain, home } from "./products";
 
 // `bun src/build.ts [out]`: one folder per domain, `dist/` unless said.
 const dist = process.argv[2] ?? "dist";
@@ -39,6 +39,20 @@ cpSync("public", studio, { recursive: true });
 await Bun.write(studio + "/_site/site.js", await script("src/client.ts"));
 await Bun.write(studio + "/index.html", page("studio"));
 await about(studio, domain);
+
+// Each app's: its page, and of the files only those it names.
+for (const id of apps) {
+  const root = join(dist, id);
+  const html = page(id);
+  await Bun.write(root + "/index.html", html);
+  await Bun.write(root + "/_site/site.js", await script("src/client.ts"));
+  const named = [...html.matchAll(/\/_site\/([\w.-]+)/g)].map(([, file]) => file);
+  for (const file of new Set([...named, ...readdirSync("public/_site").filter((file) => /woff2$|^LICENSE/.test(file))]))
+    if (file !== "site.js")
+      cpSync([`apps/${file}`, `public/_site/${file}`].find(existsSync) ?? file, `${root}/_site/${file}`);
+  await about(root, home(id));
+  compress(root);
+}
 
 const flow = join(dist, "keyflow");
 const frames = gunzipSync(readFileSync("keyflow/frames.json.gz"));
