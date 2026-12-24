@@ -3,7 +3,11 @@
 //! what macros, switches and the rig address, so an edit keeps the ids of
 //! the blocks it isn't about; a macro lets go of a block that's gone.
 
-use alloc::{format, string::{String, ToString}, vec::Vec};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Layer};
@@ -15,16 +19,38 @@ use crate::{guitar::profile, presets::rank};
 #[serde(rename_all = "snake_case", tag = "block_edit")]
 pub enum BlockEdit {
     /// `block`, just after block `after` and in its module; none: first.
-    Add { block: Block, after: Option<String> },
+    Add {
+        block: Block,
+        after: Option<String>,
+    },
     /// Block `block` just after block `after` (none: first), in the module
     /// it lands in.
-    Move { block: String, after: Option<String> },
+    Move {
+        block: String,
+        after: Option<String>,
+    },
+    /// Block `block` where `onto` is; `onto` and what's between them move up
+    /// to where it came from. In module `module` from now on (none: the one
+    /// it's in).
+    Drop {
+        block: String,
+        onto: String,
+        #[serde(default)]
+        module: Option<String>,
+    },
     /// A copy of `block` just after it: a second drive into the first.
-    Stack { block: String },
+    Stack {
+        block: String,
+    },
     /// `with` where `block` is, under its id: what it was set to goes, and
     /// what macros moved on it, unless they are of one kind.
-    Replace { block: String, with: Block },
-    Delete { block: String },
+    Replace {
+        block: String,
+        with: Block,
+    },
+    Delete {
+        block: String,
+    },
 }
 
 /// A block as it was set when it was kept under `name`: `block.id` says
@@ -39,7 +65,14 @@ impl Variation {
     /// `block` is set so now, whether it's bypassed or not.
     #[must_use]
     pub fn is(&self, block: &Block) -> bool {
-        self.block == Block { bypass: self.block.bypass, module: self.block.module.clone(), phase: self.block.phase, face: self.block.face.clone(), ..block.clone() }
+        self.block
+            == Block {
+                bypass: self.block.bypass,
+                module: self.block.module.clone(),
+                phase: self.block.phase,
+                face: self.block.face.clone(),
+                ..block.clone()
+            }
     }
 }
 
@@ -48,10 +81,19 @@ impl Variation {
 #[serde(rename_all = "snake_case", tag = "variation_edit")]
 pub enum VariationEdit {
     /// Block `block` as it's set now, kept as `name` (over one so called).
-    Keep { block: String, name: String },
+    Keep {
+        block: String,
+        name: String,
+    },
     /// Block `block` set as its variation `name`; bypassed as it was.
-    Recall { block: String, name: String },
-    Forget { block: String, name: String },
+    Recall {
+        block: String,
+        name: String,
+    },
+    Forget {
+        block: String,
+        name: String,
+    },
 }
 
 /// Why an edit of a chain's blocks was refused.
@@ -83,28 +125,34 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             Ok(Some(id))
         }
         BlockEdit::Move { block, after } => {
+            let from = find(chain, &block)?;
             if after.as_deref() == Some(block.as_str()) {
-                find(chain, &block)?;
                 return Ok(Some(block));
             }
-            let (from, at) = find(chain, &block)?;
             // Refused before anything moves.
             place(chain, after.as_deref())?;
-            let mut moved = chain.lanes[from].blocks.remove(at);
+            let moved = chain.lanes[from.0].blocks.remove(from.1);
             let (lane, to) = place(chain, after.as_deref())?;
-            if lane != from {
-                let id = free_id(&chain.lanes[lane], &moved.id);
-                let (was, now) = (chain.lanes[from].name.clone(), chain.lanes[lane].name.clone());
-                for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
-                    if target.lane == was && target.block == moved.id {
-                        target.lane.clone_from(&now);
-                        target.block.clone_from(&id);
-                    }
-                }
-                moved.id = id;
-            }
+            let moved = settle(chain, from.0, lane, moved);
             let id = moved.id.clone();
             join(&mut chain.lanes[lane], to, moved);
+            Ok(Some(id))
+        }
+        BlockEdit::Drop { block, onto, module } => {
+            let from = find(chain, &block)?;
+            let (lane, to) = find(chain, &onto)?;
+            let phase = chain.lanes[lane].blocks[to].phase;
+            let moved = chain.lanes[from.0].blocks.remove(from.1);
+            let moved = settle(chain, from.0, lane, moved);
+            let moved = Block {
+                module: module.or(moved.module.clone()),
+                phase,
+                ..moved
+            };
+            let id = moved.id.clone();
+            // Counted before it was taken out: later in its own layer, it
+            // lands after `onto`.
+            chain.lanes[lane].blocks.insert(to, moved);
             Ok(Some(id))
         }
         BlockEdit::Stack { block } => {
@@ -150,11 +198,15 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
 ///
 /// It names a block or a variation there isn't; nothing is changed.
 pub fn edit_variations(chain: &mut Chain, variations: &mut Vec<Variation>, edit: VariationEdit) -> Result<Option<String>, BlockError> {
-    let found = |variations: &[Variation], block: &str, name: &str| variations.iter().position(|each| each.block.id == block && each.name == name);
+    let found =
+        |variations: &[Variation], block: &str, name: &str| variations.iter().position(|each| each.block.id == block && each.name == name);
     match edit {
         VariationEdit::Keep { block, name } => {
             let (lane, at) = find(chain, &block)?;
-            let kept = Variation { name: name.trim().to_string(), block: chain.lanes[lane].blocks[at].clone() };
+            let kept = Variation {
+                name: name.trim().to_string(),
+                block: chain.lanes[lane].blocks[at].clone(),
+            };
             match found(variations, &block, &kept.name) {
                 Some(at) => variations[at] = kept,
                 None => variations.push(kept),
@@ -188,7 +240,11 @@ pub fn starters() -> Vec<(String, Block)> {
         let name = match slot.kind.as_str() {
             "eq" => "EQ".to_string(),
             "trem" => "Tremolo".to_string(),
-            kind => kind.chars().enumerate().map(|(at, c)| if at == 0 { c.to_ascii_uppercase() } else { c }).collect(),
+            kind => kind
+                .chars()
+                .enumerate()
+                .map(|(at, c)| if at == 0 { c.to_ascii_uppercase() } else { c })
+                .collect(),
         };
         let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
         if let Some(block) = starting(&slot.kind, id, &name) {
@@ -219,13 +275,28 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
         "trem" => ("modulation", &[("profile", profile::MOD_OPTO), ("depth", 0.5)]),
         "delay" => (
             "delay",
-            &[("profile", profile::DELAY_DIGITAL), ("mix", 0.3), ("feedback", 0.35), ("link", 1.0), ("time_sync", 1.0), ("div_l", EIGHTH), ("div_r", EIGHTH)],
+            &[
+                ("profile", profile::DELAY_DIGITAL),
+                ("mix", 0.3),
+                ("feedback", 0.35),
+                ("link", 1.0),
+                ("time_sync", 1.0),
+                ("div_l", EIGHTH),
+                ("div_r", EIGHTH),
+            ],
         ),
-        "reverb" => ("reverb", &[("profile", profile::VERB_PLATE), ("mix", 0.25), ("decay", 0.4), ("width", 1.0)]),
+        "reverb" => (
+            "reverb",
+            &[("profile", profile::VERB_PLATE), ("mix", 0.25), ("decay", 0.4), ("width", 1.0)],
+        ),
         _ => return None,
     };
     let params = values.iter().map(|(key, value)| ((*key).to_string(), *value)).collect();
-    Some(Block { name: name.to_string(), params, ..Block::signal(id, processor) })
+    Some(Block {
+        name: name.to_string(),
+        params,
+        ..Block::signal(id, processor)
+    })
 }
 
 /// The block a new block `id` goes after in `chain`: the last one that
@@ -234,7 +305,11 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
 pub fn comes_after(chain: &Chain, id: &str) -> Option<String> {
     let new = rank(id);
     let blocks = chain.lanes.first().map(|lane| lane.blocks.as_slice()).unwrap_or_default();
-    blocks.iter().rev().find(|block| rank(&block.id) <= new).map(|block| block.id.clone())
+    blocks
+        .iter()
+        .rev()
+        .find(|block| rank(&block.id) <= new)
+        .map(|block| block.id.clone())
 }
 
 /// Where block `id` is: its layer and its place there.
@@ -259,12 +334,33 @@ fn place(chain: &Chain, after: Option<&str>) -> Result<(usize, usize), BlockErro
 /// `block` in `layer` at `at`, in the module of the one before it (the one
 /// after, when it's first).
 fn join(layer: &mut Layer, at: usize, mut block: Block) {
-    let beside = at.checked_sub(1).and_then(|before| layer.blocks.get(before)).or(layer.blocks.get(at));
+    let beside = at
+        .checked_sub(1)
+        .and_then(|before| layer.blocks.get(before))
+        .or(layer.blocks.get(at));
     if let Some(beside) = beside {
         block.module.clone_from(&beside.module);
         block.phase = beside.phase;
     }
     layer.blocks.insert(at, block);
+}
+
+/// `moved`, taken out of layer `from`, for layer `to`: under an id free
+/// there, the macros that moved it following.
+fn settle(chain: &mut Chain, from: usize, to: usize, mut moved: Block) -> Block {
+    if from == to {
+        return moved;
+    }
+    let id = free_id(&chain.lanes[to], &moved.id);
+    let (was, now) = (chain.lanes[from].name.clone(), chain.lanes[to].name.clone());
+    for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
+        if target.lane == was && target.block == moved.id {
+            target.lane.clone_from(&now);
+            target.block.clone_from(&id);
+        }
+    }
+    moved.id = id;
+    moved
 }
 
 /// No macro moves block `block` of layer `lane` any more.
@@ -291,7 +387,12 @@ fn free_id(layer: &Layer, base: &str) -> String {
 /// The blocks of `chain`, by id, in order.
 #[cfg(test)]
 fn ids(chain: &Chain) -> alloc::vec::Vec<&str> {
-    chain.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.id.as_str()).collect()
+    chain
+        .lanes
+        .iter()
+        .flat_map(|layer| &layer.blocks)
+        .map(|block| block.id.as_str())
+        .collect()
 }
 
 #[cfg(test)]
@@ -303,26 +404,54 @@ mod tests {
         let mut chain = Chain::serial("Lead", ["drive-1", "amp", "verb"].map(|id| Block::signal(id, id)).into());
         chain.lanes[0].blocks[1].module = Some("amp".into());
         let lane = chain.lanes[0].name.clone();
-        let target = |block: &str| MacroTarget { lane: lane.clone(), block: block.into(), param: "mix".into(), mode: signal::MacroMode::default(), min: 0.0, max: 1.0 };
-        chain.macros = alloc::vec![Macro { name: "Space".into(), targets: alloc::vec![target("verb"), target("amp")], value: parameters::Normalized::new(0.0) }];
+        let target = |block: &str| MacroTarget {
+            lane: lane.clone(),
+            block: block.into(),
+            param: "mix".into(),
+            mode: signal::MacroMode::default(),
+            min: 0.0,
+            max: 1.0,
+        };
+        chain.macros = alloc::vec![Macro {
+            name: "Space".into(),
+            targets: alloc::vec![target("verb"), target("amp")],
+            value: parameters::Normalized::new(0.0)
+        }];
         chain
     }
 
     #[test]
     fn a_block_is_added_after_another_in_its_module() {
         let mut chain = chain();
-        let id = edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("amp", "nam"), after: Some("amp".into()) }).expect("added");
+        let id = edit_blocks(
+            &mut chain,
+            BlockEdit::Add {
+                block: Block::signal("amp", "nam"),
+                after: Some("amp".into()),
+            },
+        )
+        .expect("added");
         assert_eq!(id.as_deref(), Some("amp-2"), "an id of its own");
         assert_eq!(ids(&chain), ["drive-1", "amp", "amp-2", "verb"]);
         assert_eq!(chain.lanes[0].blocks[2].module.as_deref(), Some("amp"));
-        edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("comp", "comp"), after: None }).expect("added");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Add {
+                block: Block::signal("comp", "comp"),
+                after: None,
+            },
+        )
+        .expect("added");
         assert_eq!(ids(&chain)[0], "comp");
     }
 
     #[test]
     fn a_new_delay_is_on_the_tempo_at_an_eighth_and_goes_where_a_delay_goes() {
         let delay = starting("delay", "delay", "DLY 1").expect("a delay");
-        assert_eq!((delay.params["time_sync"], delay.params["div_l"], delay.params["div_r"]), (1.0, 9.0, 9.0));
+        assert_eq!(
+            (delay.params["time_sync"], delay.params["div_l"], delay.params["div_r"]),
+            (1.0, 9.0, 9.0)
+        );
         let chain = chain();
         assert_eq!(comes_after(&chain, "delay").as_deref(), Some("verb"));
         assert_eq!(comes_after(&chain, "drive-2").as_deref(), Some("drive-1"));
@@ -333,27 +462,87 @@ mod tests {
     #[test]
     fn a_block_moves_either_way_and_onto_itself_stays() {
         let mut chain = chain();
-        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: Some("verb".into()) }).expect("moved");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "drive-1".into(),
+                after: Some("verb".into()),
+            },
+        )
+        .expect("moved");
         assert_eq!(ids(&chain), ["amp", "verb", "drive-1"]);
-        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: None }).expect("moved");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "drive-1".into(),
+                after: None,
+            },
+        )
+        .expect("moved");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
-        edit_blocks(&mut chain, BlockEdit::Move { block: "amp".into(), after: Some("amp".into()) }).expect("stays");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "amp".into(),
+                after: Some("amp".into()),
+            },
+        )
+        .expect("stays");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
+    }
+
+    #[test]
+    fn a_block_dropped_on_another_takes_its_place_and_goes_into_a_module() {
+        let drop = |block: &str, onto: &str, module: Option<&str>| {
+            let mut chain = chain();
+            let edit = BlockEdit::Drop {
+                block: block.into(),
+                onto: onto.into(),
+                module: module.map(Into::into),
+            };
+            assert_eq!(edit_blocks(&mut chain, edit), Ok(Some(block.into())));
+            chain
+        };
+        let back = drop("verb", "amp", Some("Amp"));
+        assert_eq!(ids(&back), ["drive-1", "verb", "amp"]);
+        assert_eq!(back.lanes[0].blocks[1].module.as_deref(), Some("Amp"));
+        let on = drop("amp", "verb", None);
+        assert_eq!(ids(&on), ["drive-1", "verb", "amp"]);
+        assert_eq!(on.lanes[0].blocks[2].module.as_deref(), Some("amp"), "the one it was in");
+        assert_eq!(ids(&drop("drive-1", "verb", None)), ["amp", "verb", "drive-1"]);
+        assert_eq!(ids(&drop("amp", "amp", None)), ["drive-1", "amp", "verb"], "onto itself it stays");
     }
 
     #[test]
     fn a_stacked_copy_counts_on() {
         let mut chain = chain();
-        assert_eq!(edit_blocks(&mut chain, BlockEdit::Stack { block: "drive-1".into() }), Ok(Some("drive-2".into())));
+        assert_eq!(
+            edit_blocks(&mut chain, BlockEdit::Stack { block: "drive-1".into() }),
+            Ok(Some("drive-2".into()))
+        );
         assert_eq!(ids(&chain), ["drive-1", "drive-2", "amp", "verb"]);
     }
 
     #[test]
     fn a_replaced_block_keeps_its_place_and_macros_only_of_its_kind() {
         let mut chain = chain();
-        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "verb") }).expect("replaced");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Replace {
+                block: "verb".into(),
+                with: Block::signal("x", "verb"),
+            },
+        )
+        .expect("replaced");
         assert_eq!(chain.macros[0].targets.len(), 2, "one of its kind keeps its macros");
-        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "delay") }).expect("replaced");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Replace {
+                block: "verb".into(),
+                with: Block::signal("x", "delay"),
+            },
+        )
+        .expect("replaced");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
         assert_eq!(chain.macros[0].targets.len(), 1);
     }
@@ -365,19 +554,34 @@ mod tests {
             chain.lanes[0].blocks[2].params.insert("mix".into(), to);
         };
         let named = |name: &str| (String::from("verb"), String::from(name));
-        let mut edit = |chain: &mut Chain, edit| edit_variations(chain, &mut kept, edit).map(|_| kept.iter().map(|each| (each.name.clone(), each.is(&chain.lanes[0].blocks[2]))).collect::<Vec<_>>());
+        let mut edit = |chain: &mut Chain, edit| {
+            edit_variations(chain, &mut kept, edit).map(|_| {
+                kept.iter()
+                    .map(|each| (each.name.clone(), each.is(&chain.lanes[0].blocks[2])))
+                    .collect::<Vec<_>>()
+            })
+        };
         mix(&mut chain, 0.2);
         let (block, name) = named(" Small ");
-        assert_eq!(edit(&mut chain, VariationEdit::Keep { block, name }), Ok(alloc::vec![("Small".into(), true)]));
+        assert_eq!(
+            edit(&mut chain, VariationEdit::Keep { block, name }),
+            Ok(alloc::vec![("Small".into(), true)])
+        );
         mix(&mut chain, 0.7);
         chain.lanes[0].blocks[2].bypass = true;
         let (block, name) = named("Small");
-        assert_eq!(edit(&mut chain, VariationEdit::Recall { block, name }), Ok(alloc::vec![("Small".into(), true)]));
+        assert_eq!(
+            edit(&mut chain, VariationEdit::Recall { block, name }),
+            Ok(alloc::vec![("Small".into(), true)])
+        );
         assert_eq!(chain.lanes[0].blocks[2].params["mix"], 0.2);
         assert!(chain.lanes[0].blocks[2].bypass, "still bypassed");
         assert_eq!(chain.macros[0].targets.len(), 2, "its macros stay");
         let (block, name) = named("Large");
-        assert_eq!(edit(&mut chain, VariationEdit::Recall { block, name }), Err(BlockError::NoVariation("Large".into())));
+        assert_eq!(
+            edit(&mut chain, VariationEdit::Recall { block, name }),
+            Err(BlockError::NoVariation("Large".into()))
+        );
         let (block, name) = named("Small");
         assert_eq!(edit(&mut chain, VariationEdit::Forget { block, name }), Ok(alloc::vec![]));
     }
@@ -393,7 +597,10 @@ mod tests {
     #[test]
     fn a_deleted_block_leaves_its_macros_and_picks_a_neighbour() {
         let mut chain = chain();
-        assert_eq!(edit_blocks(&mut chain, BlockEdit::Delete { block: "verb".into() }), Ok(Some("amp".into())));
+        assert_eq!(
+            edit_blocks(&mut chain, BlockEdit::Delete { block: "verb".into() }),
+            Ok(Some("amp".into()))
+        );
         assert_eq!(chain.macros[0].targets.len(), 1);
     }
 
@@ -402,8 +609,24 @@ mod tests {
         let mut chain = chain();
         let before = chain.clone();
         for edit in [
-            BlockEdit::Move { block: "amp".into(), after: Some("gone".into()) },
-            BlockEdit::Move { block: "gone".into(), after: None },
+            BlockEdit::Move {
+                block: "amp".into(),
+                after: Some("gone".into()),
+            },
+            BlockEdit::Move {
+                block: "gone".into(),
+                after: None,
+            },
+            BlockEdit::Drop {
+                block: "amp".into(),
+                onto: "gone".into(),
+                module: None,
+            },
+            BlockEdit::Drop {
+                block: "gone".into(),
+                onto: "amp".into(),
+                module: None,
+            },
             BlockEdit::Stack { block: "gone".into() },
             BlockEdit::Delete { block: "gone".into() },
         ] {

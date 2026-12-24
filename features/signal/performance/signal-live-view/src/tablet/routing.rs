@@ -29,6 +29,7 @@
 
 use dioxus::prelude::*;
 use signal::{Block, BlockKind};
+use signal_performance::blocks::BlockEdit;
 use signal_performance::layout::{Module, Slot};
 
 use super::routing_canvas::{CanvasCell, CanvasItem, CanvasModule, CanvasPick, CanvasSel};
@@ -44,12 +45,21 @@ pub fn Routing() -> Element {
     let blocks = rig::blocks(&profile);
     // A delay's machine, a reverb's algorithm: what picks its face.
     let algorithm = |b: &Block| {
-        let parameter = rig.live.rig.parameters_of(b)?.into_iter().find(|p| signal::parameter_key(&p.id) == "profile")?;
+        let parameter = rig
+            .live
+            .rig
+            .parameters_of(b)?
+            .into_iter()
+            .find(|p| signal::parameter_key(&p.id) == "profile")?;
         let value = b.params.get("profile").copied().unwrap_or(parameter.default);
         Some(parameter.text(value))
     };
     // The profile's layout, else old Signal's guitar rig.
-    let layout = if profile.layout.is_empty() { signal_performance::layout::guitar() } else { profile.layout.clone() };
+    let layout = if profile.layout.is_empty() {
+        signal_performance::layout::guitar()
+    } else {
+        profile.layout.clone()
+    };
     let placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
     let modules = canvas_modules(placed, &faces);
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
@@ -75,7 +85,7 @@ pub fn Routing() -> Element {
                 }
             });
         }
-        CanvasPick::Move(id, onto) => super::block_menu::drop_on(&picking, &id, &onto),
+        CanvasPick::Move(block, onto, module) => picking.edit_blocks(BlockEdit::Drop { block, onto, module }),
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {
@@ -141,7 +151,8 @@ const LOOSE: &str = "Dynamics";
 /// The patch's blocks on the profile's layout, module by module: each slot
 /// with the block that fills it — the first of its ids the patch has (one
 /// on before one off), else a block of its kind no slot names — or off,
-/// or empty when it's an open slot. `preset` names the block preset a
+/// or empty when it's an open slot. A block put into a module by hand is in
+/// that one, whatever its kind. `preset` names the block preset a
 /// block last had applied; `algorithm` its machine.
 pub(super) fn place(
     layout: &[Module],
@@ -150,18 +161,27 @@ pub(super) fn place(
     algorithm: impl Fn(&Block) -> Option<String>,
 ) -> Vec<(Module, Vec<Live>)> {
     let blocks: Vec<&Block> = blocks.iter().filter(|b| processor(b) != "cab").collect();
-    let slots: Vec<(usize, &Slot)> = layout.iter().enumerate().flat_map(|(m, module)| module.slots.iter().map(move |s| (m, s))).collect();
+    let slots: Vec<(usize, &Slot)> = layout
+        .iter()
+        .enumerate()
+        .flat_map(|(m, module)| module.slots.iter().map(move |s| (m, s)))
+        .collect();
     let mut filled: Vec<Option<&Block>> = vec![None; slots.len()];
     let mut taken = vec![false; blocks.len()];
+    let homes: Vec<Option<usize>> = blocks
+        .iter()
+        .map(|b| layout.iter().position(|m| b.module.as_ref() == Some(&m.name)))
+        .collect();
+    let fits = |block: usize, module: usize| homes[block].is_none_or(|home| home == module);
     // By id: a slot's ids in order, one on before one off.
-    for (at, (_, slot)) in slots.iter().enumerate() {
+    for (at, (m, slot)) in slots.iter().enumerate() {
         let mine = |b: &&Block| slot.blocks.contains(&b.id);
         let pick = slot
             .blocks
             .iter()
             .find_map(|id| blocks.iter().position(|b| &b.id == id && !b.bypass))
             .or_else(|| slot.blocks.iter().find_map(|id| blocks.iter().position(|b| &b.id == id)))
-            .filter(|&i| !taken[i] && mine(&blocks[i]));
+            .filter(|&i| !taken[i] && fits(i, *m) && mine(&blocks[i]));
         if let Some(i) = pick {
             taken[i] = true;
             filled[at] = Some(blocks[i]);
@@ -172,10 +192,12 @@ pub(super) fn place(
     let mut loose = Vec::new();
     for (i, b) in blocks.iter().enumerate().filter(|(i, _)| !taken[*i]) {
         let kinds = kinds_of(b, last_capture.as_deref() == Some(b.id.as_str()));
-        let free = kinds.iter().find_map(|k| (0..slots.len()).find(|&s| filled[s].is_none() && slots[s].1.kind == *k));
+        let free = kinds
+            .iter()
+            .find_map(|k| (0..slots.len()).find(|&s| filled[s].is_none() && fits(i, slots[s].0) && slots[s].1.kind == *k));
         match free {
             Some(s) => filled[s] = Some(blocks[i]),
-            None => loose.push(*b),
+            None => loose.push((*b, homes[i], kinds.first().copied().unwrap_or("utility"))),
         }
     }
     let limiter = blocks.iter().copied().find(|b| processor(b) == "limiter");
@@ -188,13 +210,19 @@ pub(super) fn place(
         };
         out[*m].1.push(live);
     }
+    let home = layout
+        .iter()
+        .position(|m| m.name == LOOSE)
+        .unwrap_or(layout.len().saturating_sub(1));
+    for (b, put, kind) in loose {
+        // One of a kind no slot here takes, put here: drawn as its own kind.
+        let kind = if put.is_some() { kind } else { "utility" };
+        if let Some((module, cells)) = out.get_mut(put.unwrap_or(home)) {
+            cells.push(live(b, &module.name, "", kind, &preset, &algorithm, limiter));
+        }
+    }
     for (_, cells) in &mut out {
         in_chain_order(cells, &blocks);
-    }
-    let home = layout.iter().position(|m| m.name == LOOSE).unwrap_or(layout.len().saturating_sub(1));
-    if let Some((module, cells)) = out.get_mut(home) {
-        let name = module.name.clone();
-        cells.extend(loose.into_iter().map(|b| live(b, &name, "", "utility", &preset, &algorithm, limiter)));
     }
     out
 }
@@ -223,7 +251,10 @@ fn live(
     limiter: Option<&Block>,
 ) -> Live {
     let capture = b.state.as_deref().filter(|_| processor(b) == "nam").unwrap_or_default();
-    let file = std::path::Path::new(capture).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let file = std::path::Path::new(capture)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     // A capture's folder: the pedal or amp it is a capture of.
     let folder = std::path::Path::new(capture)
         .parent()
@@ -240,7 +271,10 @@ fn live(
         _ => String::new(),
     };
     let algorithm = matches!(kind, "delay" | "reverb").then(|| algorithm(b)).flatten();
-    let preset = preset(b).or_else(|| (!unit.is_empty()).then_some(unit)).or_else(|| algorithm.clone()).unwrap_or_default();
+    let preset = preset(b)
+        .or_else(|| (!unit.is_empty()).then_some(unit))
+        .or_else(|| algorithm.clone())
+        .unwrap_or_default();
     let mut params: Vec<(String, f64)> = b.params.iter().map(|(k, v)| (k.clone(), *v)).collect();
     if name == "Patch Trim" {
         params.push(("gain_db".into(), trim_db(limiter)));
@@ -251,7 +285,11 @@ fn live(
         module: module.to_string(),
         kind: kind.to_string(),
         preset,
-        detail: if folder.is_empty() { file.chars().take(18).collect() } else { folder },
+        detail: if folder.is_empty() {
+            file.chars().take(18).collect()
+        } else {
+            folder
+        },
         asset: capture.to_string(),
         empty: false,
         bypassed: b.bypass,
@@ -266,7 +304,12 @@ fn slot_id(module: &str, slot: &Slot) -> String {
 }
 
 fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<&'a Slot> {
-    layout.iter().find_map(|module| module.slots.iter().find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id))
+    layout.iter().find_map(|module| {
+        module
+            .slots
+            .iter()
+            .find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id)
+    })
 }
 
 /// A slot the patch doesn't play: off, or empty when it's an open one (a
@@ -284,7 +327,11 @@ fn slot(module: &str, slot: &Slot, limiter: Option<&Block>) -> Live {
         asset: String::new(),
         empty: slot.open,
         bypassed: !trim,
-        params: if trim { vec![("gain_db".into(), trim_db(limiter))] } else { Vec::new() },
+        params: if trim {
+            vec![("gain_db".into(), trim_db(limiter))]
+        } else {
+            Vec::new()
+        },
         algorithm: None,
     }
 }
@@ -327,7 +374,10 @@ pub(super) fn canvas_modules(placed: Vec<(Module, Vec<Live>)>, faces: &Faces) ->
         .map(|(module, blocks)| {
             let cells: Vec<CanvasCell> = blocks.iter().map(|b| cell(b, faces)).collect();
             let items = match module.name.as_str() {
-                "Time" => cells.chunks(4).map(|c| CanvasItem::Lanes(c.iter().cloned().zip(-1..).map(|(c, l)| (l, c)).collect())).collect(),
+                "Time" => cells
+                    .chunks(4)
+                    .map(|c| CanvasItem::Lanes(c.iter().cloned().zip(-1..).map(|(c, l)| (l, c)).collect()))
+                    .collect(),
                 "Amp" => amp_items(cells),
                 _ => cells.chunks(MODULE_ROWS).map(|c| CanvasItem::Col(c.to_vec())).collect(),
             };
@@ -349,7 +399,11 @@ fn cell(b: &Live, faces: &Faces) -> CanvasCell {
     CanvasCell {
         id: b.id.clone(),
         name: b.name.clone(),
-        sub: if b.preset.is_empty() || b.preset == b.name { b.detail.clone() } else { b.preset.clone() },
+        sub: if b.preset.is_empty() || b.preset == b.name {
+            b.detail.clone()
+        } else {
+            b.preset.clone()
+        },
         kind: b.kind.clone(),
         colour: if b.module == "Motion" { MOTION } else { type_colour(&b.kind) }.to_string(),
         lit: !b.bypassed,
@@ -363,7 +417,12 @@ fn cell(b: &Live, faces: &Faces) -> CanvasCell {
         value: level_of(b),
         // The trim levels the patch: under the dynamics, not theirs.
         loose: b.name.eq_ignore_ascii_case("Patch Trim"),
-        params: b.params.iter().cloned().chain([("on".to_string(), if b.bypassed { 0.0 } else { 1.0 })]).collect(),
+        params: b
+            .params
+            .iter()
+            .cloned()
+            .chain([("on".to_string(), if b.bypassed { 0.0 } else { 1.0 })])
+            .collect(),
     }
 }
 
@@ -386,7 +445,9 @@ fn pedal(b: &Live, faces: &Faces) -> Option<(String, String, bool)> {
             .or_else(|| Faces::pick(&faces.drives, &b.detail))
             .or_else(|| Faces::pick(&faces.pre, &b.preset))
             .map(|f| (f.face.clone(), f.ns.clone(), false)),
-        "Pre-FX" => Faces::pick(&faces.pre, &b.preset).or_else(|| Faces::pick(&faces.pre, &b.name)).map(|f| (f.face.clone(), f.ns.clone(), false)),
+        "Pre-FX" => Faces::pick(&faces.pre, &b.preset)
+            .or_else(|| Faces::pick(&faces.pre, &b.name))
+            .map(|f| (f.face.clone(), f.ns.clone(), false)),
         "Amp" if b.kind == "amp" => {
             let file = b.asset.rsplit(['/', '\\']).next().unwrap_or(&b.asset);
             let f = Faces::pick(&faces.amps, file).or_else(|| Faces::pick(&faces.amps, &b.preset))?;
@@ -450,7 +511,11 @@ fn amp_items(cells: Vec<CanvasCell>) -> Vec<CanvasItem> {
         None => CanvasItem::Lanes(amps),
     }];
     let placed = ["Amp L", "Amp R", AMP_EQ];
-    let rest: Vec<CanvasCell> = cells.iter().filter(|c| !placed.iter().any(|n| c.name.eq_ignore_ascii_case(n))).cloned().collect();
+    let rest: Vec<CanvasCell> = cells
+        .iter()
+        .filter(|c| !placed.iter().any(|n| c.name.eq_ignore_ascii_case(n)))
+        .cloned()
+        .collect();
     items.extend(rest.chunks(MODULE_ROWS).map(|c| CanvasItem::Col(c.to_vec())));
     items
 }
@@ -509,14 +574,24 @@ impl Faces {
                             Some(FaceEntry {
                                 face: e.get("face")?.as_str()?.trim_start_matches("rig-faces/").to_string(),
                                 ns: e.get("ns")?.as_str()?.to_string(),
-                                words: e.get("match")?.as_array()?.iter().filter_map(|w| w.as_str().map(str::to_lowercase)).collect(),
+                                words: e
+                                    .get("match")?
+                                    .as_array()?
+                                    .iter()
+                                    .filter_map(|w| w.as_str().map(str::to_lowercase))
+                                    .collect(),
                             })
                         })
                         .collect()
                 })
                 .unwrap_or_default()
         };
-        Faces { drives: list("drives"), pre: list("pre"), input: list("input"), amps: list("amps") }
+        Faces {
+            drives: list("drives"),
+            pre: list("pre"),
+            input: list("input"),
+            amps: list("amps"),
+        }
     }
 
     /// The first entry one of whose words `name` has (`a+b` needs every word).
@@ -525,10 +600,10 @@ impl Faces {
         if name.is_empty() {
             return None;
         }
-        list.iter().find(|e| e.words.iter().any(|w| w.split('+').all(|part| name.contains(part.trim()))))
+        list.iter()
+            .find(|e| e.words.iter().any(|w| w.split('+').all(|part| name.contains(part.trim()))))
     }
 }
-
 
 /// A block's kind, lower case: its Signal kind, or its plug-in's name (what
 /// the FX row's editor is picked by).
@@ -559,23 +634,48 @@ mod tests {
     }
 
     fn grid(blocks: &[Block]) -> Vec<CanvasModule> {
-        canvas_modules(place(&signal_performance::layout::guitar(), blocks, |_| None, |_| None), &Faces::default())
+        canvas_modules(
+            place(&signal_performance::layout::guitar(), blocks, |_| None, |_| None),
+            &Faces::default(),
+        )
     }
 
-    const COLUMNS: [&str; 9] = ["Input", "Drive", "Pre-FX", "Amp", "Dynamics", "Motion", "Modulation", "Time", "Master"];
+    const COLUMNS: [&str; 9] = [
+        "Input",
+        "Drive",
+        "Pre-FX",
+        "Amp",
+        "Dynamics",
+        "Motion",
+        "Modulation",
+        "Time",
+        "Master",
+    ];
 
     #[test]
     fn every_column_of_old_signal_is_there_whatever_the_patch_plays() {
         assert_eq!(names(&grid(&[])), COLUMNS);
         let profile = signal_performance::worship_bass("/signal/captures");
-        let chain_of = |id: &str| profile.stacks.iter().find(|s| s.id.0 == id).unwrap().patches[0].chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect::<Vec<Block>>();
+        let chain_of = |id: &str| {
+            profile.stacks.iter().find(|s| s.id.0 == id).unwrap().patches[0]
+                .chain
+                .lanes
+                .iter()
+                .flat_map(|l| l.blocks.clone())
+                .collect::<Vec<Block>>()
+        };
         assert_eq!(names(&grid(&chain_of("flame"))), COLUMNS);
     }
 
     #[test]
     fn each_column_holds_old_signals_slots() {
         let modules = grid(&[]);
-        let slot_names = |m: &str| cells(modules.iter().find(|x| x.name == m).unwrap()).into_iter().map(|c| c.name).collect::<Vec<_>>();
+        let slot_names = |m: &str| {
+            cells(modules.iter().find(|x| x.name == m).unwrap())
+                .into_iter()
+                .map(|c| c.name)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(slot_names("Drive"), ["Clean Boost", "Drive 1", "Drive 2", "Drive 3"]);
         assert_eq!(slot_names("Pre-FX"), ["Chorus", "Delay", "Tremolo", "Verb"]);
         assert_eq!(slot_names("Amp"), ["Amp L", "Amp R", "Amp EQ"]);
@@ -616,21 +716,76 @@ mod tests {
         let drives = |ids: [&str; 2]| -> Vec<String> {
             let blocks = ids.map(|id| Block::signal(id, "saturation"));
             let placed = place(&layout, &blocks, |_| None, |_| None);
-            placed.into_iter().find(|(module, _)| module.name == "Drive").expect("the drives").1.into_iter().map(|cell| cell.id).collect()
+            placed
+                .into_iter()
+                .find(|(module, _)| module.name == "Drive")
+                .expect("the drives")
+                .1
+                .into_iter()
+                .map(|cell| cell.id)
+                .collect()
         };
-        assert_eq!(drives(["drive-1", "drive-3"]), ["slot:Drive/Clean Boost", "drive-1", "slot:Drive/Drive 2", "drive-3"]);
-        assert_eq!(drives(["drive-3", "drive-1"]), ["slot:Drive/Clean Boost", "drive-3", "slot:Drive/Drive 2", "drive-1"], "the other way round");
+        assert_eq!(
+            drives(["drive-1", "drive-3"]),
+            ["slot:Drive/Clean Boost", "drive-1", "slot:Drive/Drive 2", "drive-3"]
+        );
+        assert_eq!(
+            drives(["drive-3", "drive-1"]),
+            ["slot:Drive/Clean Boost", "drive-3", "slot:Drive/Drive 2", "drive-1"],
+            "the other way round"
+        );
+    }
+
+    #[test]
+    fn a_block_put_into_a_module_is_drawn_there_whatever_its_kind() {
+        let blocks = ["drive-1", "delay", "drive-2"].map(|id| {
+            let mut block = Block::signal(id, if id == "delay" { "delay" } else { "saturation" });
+            block.module = (id == "delay").then(|| "Drive".into());
+            block
+        });
+        let modules = grid(&blocks);
+        let of = |name: &str| {
+            cells(modules.iter().find(|module| module.name == name).expect("the module"))
+                .into_iter()
+                .map(|cell| cell.id)
+        };
+        let played: Vec<String> = of("Drive").filter(|id| !id.starts_with("slot:")).collect();
+        assert_eq!(played, ["drive-1", "delay", "drive-2"], "where it sounds");
+        assert!(of("Time").all(|id| id.starts_with("slot:")));
     }
 
     #[test]
     fn the_profiles_own_layout_is_the_grid() {
         use signal_performance::layout::{Module, Slot};
-        let slot = |name: &str, kind: &str, id: &str| Slot { name: name.into(), kind: kind.into(), blocks: vec![id.into()], open: false };
+        let slot = |name: &str, kind: &str, id: &str| Slot {
+            name: name.into(),
+            kind: kind.into(),
+            blocks: vec![id.into()],
+            open: false,
+        };
         let layout = vec![
-            Module { name: "Front".into(), colour: "#123456".into(), bare: false, slots: vec![slot("Squash", "compressor", "comp")] },
-            Module { name: "Back".into(), colour: "#abcdef".into(), bare: false, slots: vec![slot("Echo", "delay", "delay")] },
+            Module {
+                name: "Front".into(),
+                colour: "#123456".into(),
+                bare: false,
+                slots: vec![slot("Squash", "compressor", "comp")],
+            },
+            Module {
+                name: "Back".into(),
+                colour: "#abcdef".into(),
+                bare: false,
+                slots: vec![slot("Echo", "delay", "delay")],
+            },
         ];
-        let modules = canvas_modules(place(&layout, &[Block::signal("delay", "delay"), Block::signal("comp", "comp")], |_| None, |_| None), &Faces::default());
+        let modules = canvas_modules(
+            place(
+                &layout,
+                &[Block::signal("delay", "delay"), Block::signal("comp", "comp")],
+                |_| None,
+                |_| None,
+            ),
+            &Faces::default(),
+        );
         assert_eq!(names(&modules), ["Front", "Back"]);
         assert_eq!(modules[0].colour, "#123456");
         assert_eq!(cells(&modules[0])[0].id, "comp");
@@ -640,18 +795,26 @@ mod tests {
     #[test]
     fn a_starter_with_no_layout_is_drawn_on_old_signals_and_the_guitar_starter_carries_it() {
         assert!(signal_performance::worship_bass("/c").layout.is_empty());
-        assert_eq!(signal_performance::worship_guitar("/c").layout, signal_performance::layout::guitar());
+        assert_eq!(
+            signal_performance::worship_guitar("/c").layout,
+            signal_performance::layout::guitar()
+        );
     }
 
     #[test]
     fn the_manifest_names_the_pedals() {
-        let faces = Faces::parse(r#"{"drives":[{"face":"15-drive-king-of-tone","ns":"kot","match":["king of tone"]}],"amps":[{"face":"24-amp-deluxe","ns":"deluxe","match":["deluxe"]}]}"#);
+        let faces = Faces::parse(
+            r#"{"drives":[{"face":"15-drive-king-of-tone","ns":"kot","match":["king of tone"]}],"amps":[{"face":"24-amp-deluxe","ns":"deluxe","match":["deluxe"]}]}"#,
+        );
         let mut drive = Block::signal("drive-1", "nam");
         drive.name = "King of Tone (Drive)".into();
         let mut amp = Block::signal("amp", "nam");
         amp.name = "Fender Deluxe · DRRI".into();
         amp.state = Some("/c/Fender Deluxe/DRRI.nam".into());
-        let live: Vec<Live> = place(&signal_performance::layout::guitar(), &[drive, amp], |_| None, |_| None).into_iter().flat_map(|(_, l)| l).collect();
+        let live: Vec<Live> = place(&signal_performance::layout::guitar(), &[drive, amp], |_| None, |_| None)
+            .into_iter()
+            .flat_map(|(_, l)| l)
+            .collect();
         let of = |id: &str| pedal(live.iter().find(|l| l.id == id).unwrap(), &faces);
         assert_eq!(of("drive-1"), Some(("15-drive-king-of-tone".into(), "kot".into(), false)));
         assert_eq!(of("amp"), Some(("24-amp-deluxe-block".into(), "deluxe".into(), true)));

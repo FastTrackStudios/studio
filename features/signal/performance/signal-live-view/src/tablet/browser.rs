@@ -45,8 +45,8 @@ use super::colors::{TAPE_GAFFER, name_colour, tape_mark};
 use super::marks::{OverrideIcon, ProfileIcon, module_colour};
 use super::tokens::*;
 use crate::library::{self, slug, split_name};
-use signal_performance::blocks::starters;
 use crate::{adapter::Rig, rig};
+use signal_performance::blocks::starters;
 
 /// Old Signal's: below this width the preset columns are steps (presets,
 /// then a preset's variations).
@@ -91,7 +91,9 @@ impl Kind {
             Self::Block(b) if b == "nam" => "Capture levels".into(),
             Self::Block(b) => {
                 let mut c = b.chars();
-                c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
             }
             Self::Captures(m) if m == "Captures" => "Other".into(),
             Self::Captures(m) => m.clone(),
@@ -150,7 +152,15 @@ struct Thing {
 
 impl Thing {
     fn new(id: impl Into<String>, name: impl Into<String>, colour: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), from: String::new(), colour: colour.into(), state: None, group: String::new(), profile_mark: false }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            from: String::new(),
+            colour: colour.into(),
+            state: None,
+            group: String::new(),
+            profile_mark: false,
+        }
     }
 }
 
@@ -169,17 +179,36 @@ struct Disk {
 }
 
 fn read_disk(files: &dyn signal_performance::RigFiles, profile: &signal_performance::Profile) -> Disk {
-    let captures: Vec<(String, PathBuf)> = files.captures().into_iter().map(|(folder, path)| (folder, PathBuf::from(path))).collect();
-    let modules: Vec<(String, Vec<String>)> = library::module_order(files.modules()).into_iter().map(|m| (m.clone(), files.module_presets(&m))).collect();
+    let captures: Vec<(String, PathBuf)> = files
+        .captures()
+        .into_iter()
+        .map(|(folder, path)| (folder, PathBuf::from(path)))
+        .collect();
+    let modules: Vec<(String, Vec<String>)> = library::module_order(files.modules())
+        .into_iter()
+        .map(|m| (m.clone(), files.module_presets(&m)))
+        .collect();
     let blocks = files.preset_kinds().into_iter().map(|k| (k.clone(), files.presets(&k))).collect();
     // The amps' and pedals' module presets say which folder is whose.
     let players: Vec<(String, signal_performance::presets::ModulePreset)> = modules
         .iter()
         .filter(|(m, _)| m == "Amp" || m == "Drive")
-        .flat_map(|(m, names)| names.iter().filter_map(|n| files.load_module_preset(m, n).ok()).map(|p| (m.clone(), p)).collect::<Vec<_>>())
+        .flat_map(|(m, names)| {
+            names
+                .iter()
+                .filter_map(|n| files.load_module_preset(m, n).ok())
+                .map(|p| (m.clone(), p))
+                .collect::<Vec<_>>()
+        })
         .collect();
     let folders = library::folder_modules(profile, &players);
-    Disk { captures, profiles: files.profiles(), modules, blocks, folders }
+    Disk {
+        captures,
+        profiles: files.profiles(),
+        modules,
+        blocks,
+        folders,
+    }
 }
 
 /// The kinds there are, in the rail's order.
@@ -211,7 +240,11 @@ fn target_block(rig: &Rig, module: &str) -> Option<String> {
     let profile = rig.profile.peek();
     let blocks = rig::blocks(&profile);
     let is_capture = |b: &signal::Block| b.kind == signal::BlockKind::Signal("nam".into());
-    let picked = rig.selected.peek().clone().filter(|id| blocks.iter().any(|b| b.id == *id && is_capture(b)));
+    let picked = rig
+        .selected
+        .peek()
+        .clone()
+        .filter(|id| blocks.iter().any(|b| b.id == *id && is_capture(b)));
     picked.or_else(|| {
         blocks
             .iter()
@@ -247,7 +280,11 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
         Kind::Profiles => disk
             .profiles
             .iter()
-            .map(|name| Thing { state: (*name == profile.name).then_some(State::Playing), profile_mark: true, ..Thing::new(name.clone(), name.clone(), name_colour(name)) })
+            .map(|name| Thing {
+                state: (*name == profile.name).then_some(State::Playing),
+                profile_mark: true,
+                ..Thing::new(name.clone(), name.clone(), name_colour(name))
+            })
             .collect(),
         Kind::Module(m) => {
             let applied = rig.modules_applied.read().get(m).cloned();
@@ -268,7 +305,11 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
         Kind::New => starters()
             .into_iter()
             .map(|(kind, block)| {
-                let colour = if let signal::BlockKind::Signal(kind) = &block.kind { block_colour(kind) } else { INK_2 };
+                let colour = if let signal::BlockKind::Signal(kind) = &block.kind {
+                    block_colour(kind)
+                } else {
+                    INK_2
+                };
                 Thing::new(kind, block.name, colour)
             })
             .collect(),
@@ -279,7 +320,11 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
                 .filter(|(each, _)| each == b)
                 .flat_map(|(_, names)| names.iter())
                 .map(|name| {
-                    let on: Vec<String> = applied.iter().filter(|(_, (n, _))| n == name).map(|(block, _)| block.clone()).collect();
+                    let on: Vec<String> = applied
+                        .iter()
+                        .filter(|(_, (n, _))| n == name)
+                        .map(|(block, _)| block.clone())
+                        .collect();
                     Thing {
                         from: on.join(", "),
                         state: (!on.is_empty()).then_some(State::Playing),
@@ -290,13 +335,25 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
         }
         Kind::Captures(m) => {
             let playing: Vec<signal::Block> = rig::blocks(profile);
-            let in_patch = |path: &Path| playing.iter().filter(|b| b.state.as_deref() == Some(&*path.display().to_string())).map(rig::block_name).next();
+            let in_patch = |path: &Path| {
+                playing
+                    .iter()
+                    .filter(|b| b.state.as_deref() == Some(&*path.display().to_string()))
+                    .map(rig::block_name)
+                    .next()
+            };
             let everywhere = |path: &Path| {
                 profile
                     .stacks
                     .iter()
                     .flat_map(|s| s.patches.iter())
-                    .filter(|p| p.chain.lanes.iter().flat_map(|l| &l.blocks).any(|b| b.state.as_deref() == Some(&*path.display().to_string())))
+                    .filter(|p| {
+                        p.chain
+                            .lanes
+                            .iter()
+                            .flat_map(|l| &l.blocks)
+                            .any(|b| b.state.as_deref() == Some(&*path.display().to_string()))
+                    })
                     .map(|p| p.name.clone())
                     .collect::<Vec<_>>()
             };
@@ -343,7 +400,9 @@ fn take_from(rig: &Rig, host: Option<signal_widgets::PopupHost>, name: &str, x: 
         y,
         items,
         EventHandler::new(move |picked: super::menu::Picked| {
-            let Some((from, patch)) = super::take::source_picked(&source, &picked) else { return };
+            let Some((from, patch)) = super::take::source_picked(&source, &picked) else {
+                return;
+            };
             let (from, patch, loaded, rig) = (from.clone(), patch.clone(), rig.profile.peek().clone(), rig.clone());
             let targets = super::take::target_items(&loaded, &from, &patch);
             super::menu::open_menu(
@@ -352,7 +411,9 @@ fn take_from(rig: &Rig, host: Option<signal_widgets::PopupHost>, name: &str, x: 
                 y,
                 targets,
                 EventHandler::new(move |picked: super::menu::Picked| {
-                    let Some(edit) = super::take::target_picked(&loaded, &from, &patch, &picked) else { return };
+                    let Some(edit) = super::take::target_picked(&loaded, &from, &patch, &picked) else {
+                        return;
+                    };
                     if let Ok(made) = rig.edit_profile(edit)
                         && let (Some(stack), Some(patch)) = (made.stack, made.patch)
                     {
@@ -368,7 +429,10 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
     match kind {
         Kind::Patches => {
             if let Some((stack, patch)) = t.id.split_once('/') {
-                rig.play_patch(&signal_performance::StackId(stack.into()), &signal_performance::PatchId(patch.into()));
+                rig.play_patch(
+                    &signal_performance::StackId(stack.into()),
+                    &signal_performance::PatchId(patch.into()),
+                );
             }
         }
         Kind::Profiles => {
@@ -385,16 +449,18 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
             }
         }
         Kind::Block(b) => rig.try_out(&t.name, |rig| rig.apply_block_preset_to_patch(b, &t.id)),
-        Kind::Captures(m) => rig.try_out(&t.name, |rig| match target_block(rig, m).filter(|_| rig.filling.peek().is_none() && rig.replacing.peek().is_none()) {
-            Some(block) => {
-                if let Err(why) = rig.set_capture(&block, Path::new(&t.id)) {
-                    tracing::warn!(%why, "the capture wasn't swapped in");
-                    rig.say(format!("Not swapped: {why}"));
+        Kind::Captures(m) => rig.try_out(&t.name, |rig| {
+            match target_block(rig, m).filter(|_| rig.filling.peek().is_none() && rig.replacing.peek().is_none()) {
+                Some(block) => {
+                    if let Err(why) = rig.set_capture(&block, Path::new(&t.id)) {
+                        tracing::warn!(%why, "the capture wasn't swapped in");
+                        rig.say(format!("Not swapped: {why}"));
+                    }
                 }
-            }
-            None => {
-                let id = signal_performance::presets::module_blocks(m).first().copied().unwrap_or("amp");
-                rig.fill_with_capture(id, &t.id);
+                None => {
+                    let id = signal_performance::presets::module_blocks(m).first().copied().unwrap_or("amp");
+                    rig.fill_with_capture(id, &t.id);
+                }
             }
         }),
     }
@@ -403,9 +469,15 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
 /// Where a routing pick points the browser (old `focus_for`): a capture
 /// block's folder's module, else the block's kind's presets.
 fn focus_for(block: &signal::Block, disk: &Disk) -> Option<Kind> {
-    let signal::BlockKind::Signal(kind) = &block.kind else { return None };
+    let signal::BlockKind::Signal(kind) = &block.kind else {
+        return None;
+    };
     if kind == "nam" {
-        let folder = block.state.as_deref().and_then(|p| Path::new(p).parent()?.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
+        let folder = block
+            .state
+            .as_deref()
+            .and_then(|p| Path::new(p).parent()?.file_name().map(|f| f.to_string_lossy().into_owned()))
+            .unwrap_or_default();
         return Some(Kind::Captures(module_of_folder(disk, &folder)));
     }
     disk.blocks.iter().any(|(k, _)| k == kind).then(|| Kind::Block(kind.clone()))
@@ -441,7 +513,10 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
     if *focused.peek() != picked {
         focused.set(picked.clone());
         let profile = rig.profile.peek();
-        if let Some(kind) = picked.and_then(|id| rig::blocks(&profile).into_iter().find(|b| b.id == id)).and_then(|b| focus_for(&b, &disk)) {
+        if let Some(kind) = picked
+            .and_then(|id| rig::blocks(&profile).into_iter().find(|b| b.id == id))
+            .and_then(|b| focus_for(&b, &disk))
+        {
             kind_id.set(kind.id());
         }
     }
@@ -463,12 +538,17 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
             kind_id.set(Kind::New.id());
         }
     }
-    let all: Vec<Kind> = all.into_iter().filter(|kind| !replaces
-        || match kind {
-        Kind::New | Kind::Captures(_) => true,
-        Kind::Block(kind) => kind != "nam",
-        _ => false,
-    }).collect();
+    let all: Vec<Kind> = all
+        .into_iter()
+        .filter(|kind| {
+            !replaces
+                || match kind {
+                    Kind::New | Kind::Captures(_) => true,
+                    Kind::Block(kind) => kind != "nam",
+                    _ => false,
+                }
+        })
+        .collect();
     let mut replacing = rig.replacing;
     use_drop(move || replacing.set(None));
     let mut query = use_signal(String::new);
@@ -576,7 +656,13 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
 fn TryBar() -> Element {
     let rig = use_context::<Rig>();
     let Some(now) = rig.trying.read().clone() else { return rsx! {} };
-    let side = |on: bool| format!("height: {HIT}px; padding: 0 16px; border: none; border-radius: {R}; background: {}; color: {}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;", pick(on, LIVE, FILL), pick(on, ON_LIVE, INK));
+    let side = |on: bool| {
+        format!(
+            "height: {HIT}px; padding: 0 16px; border: none; border-radius: {R}; background: {}; color: {}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;",
+            pick(on, LIVE, FILL),
+            pick(on, ON_LIVE, INK)
+        )
+    };
     let (before, after, cancel, keep) = (rig.clone(), rig.clone(), rig.clone(), rig);
     rsx! {
         div { "data-trying": "{now.named}", "data-trying-before": "{now.before_heard}",
@@ -606,7 +692,13 @@ fn SearchGlyph(size: u32, colour: &'static str) -> Element {
 fn KindRow(kind: Kind, on: bool, items: Vec<Thing>, onclick: EventHandler<MouseEvent>) -> Element {
     let colour = kind.colour();
     let cur = items.iter().find(|i| i.state == Some(State::Playing));
-    let label = cur.map(|c| if c.group.is_empty() || c.group == c.name { c.name.clone() } else { format!("{} · {}", c.group, c.name) });
+    let label = cur.map(|c| {
+        if c.group.is_empty() || c.group == c.name {
+            c.name.clone()
+        } else {
+            format!("{} · {}", c.group, c.name)
+        }
+    });
     let bg = if on { UP } else { CLEAR };
     let sub_ink = INK_3.to_string();
     let count = items.len();
@@ -681,7 +773,11 @@ fn Row(kind: Kind, item: Thing, sub: String) -> Element {
         None => "",
     };
     let state_ink = LIVE.to_string();
-    let mark = if item.colour == TAPE_GAFFER { INK_3.to_string() } else { item.colour.clone() };
+    let mark = if item.colour == TAPE_GAFFER {
+        INK_3.to_string()
+    } else {
+        item.colour.clone()
+    };
     let weight = if on { 700 } else { 560 };
     let thing = slug(if matches!(kind, Kind::Captures(_)) { &item.name } else { &item.id });
     let (k2, i2) = (kind.clone(), item.clone());
@@ -736,12 +832,20 @@ fn PresetColumns(kind: Kind, items: Vec<Thing>) -> Element {
         }
     }
     // The preset it opens on, fixed when it opens: the one in use, else the first.
-    let in_use = groups.iter().find(|g| g.2.iter().any(|i| i.state.is_some())).or_else(|| groups.first()).map(|g| g.0.clone());
+    let in_use = groups
+        .iter()
+        .find(|g| g.2.iter().any(|i| i.state.is_some()))
+        .or_else(|| groups.first())
+        .map(|g| g.0.clone());
     let mut picked = use_signal(|| in_use);
     let mut variations = use_signal(|| false);
     let width = use_signal(|| None::<f64>);
     let narrow = width().is_some_and(|w| w < COLUMNS_NARROW_W);
-    let current = groups.iter().find(|g| Some(&g.0) == picked().as_ref()).or_else(|| groups.first()).map(|g| g.0.clone());
+    let current = groups
+        .iter()
+        .find(|g| Some(&g.0) == picked().as_ref())
+        .or_else(|| groups.first())
+        .map(|g| g.0.clone());
     let preset = groups.iter().find(|g| Some(&g.0) == current.as_ref()).cloned();
     let show_presets = !narrow || !variations();
     let show_variations = !narrow || variations();
@@ -878,15 +982,21 @@ fn SearchResults(disk: Disk, kinds: Vec<Kind>, q: String, raw: String) -> Elemen
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn disk() -> Disk {
         Disk {
-            captures: vec![("Deluxe".into(), "/c/Deluxe/clean.nam".into()), ("King of Tone".into(), "/c/King of Tone/kot.nam".into()), ("Loose".into(), "/c/Loose/x.nam".into())],
-            modules: vec![("Time".into(), vec!["Ambience · Hall".into(), "Ambience · Room".into(), "Lead · Quarter".into()])],
+            captures: vec![
+                ("Deluxe".into(), "/c/Deluxe/clean.nam".into()),
+                ("King of Tone".into(), "/c/King of Tone/kot.nam".into()),
+                ("Loose".into(), "/c/Loose/x.nam".into()),
+            ],
+            modules: vec![(
+                "Time".into(),
+                vec!["Ambience · Hall".into(), "Ambience · Room".into(), "Lead · Quarter".into()],
+            )],
             blocks: vec![("delay".into(), vec!["Slap".into()]), ("reverb".into(), vec!["Plate".into()])],
             folders: BTreeMap::from([("Deluxe".into(), "Amp".into()), ("King of Tone".into(), "Drive".into())]),
             ..Disk::default()
@@ -896,7 +1006,19 @@ mod tests {
     #[test]
     fn the_kinds_are_the_modules_the_block_kinds_and_the_capture_folders_by_module() {
         let ids: Vec<String> = kinds(&disk()).iter().map(Kind::id).collect();
-        assert_eq!(ids, ["patches", "profiles", "Time", "block-delay", "block-reverb", "captures-amp", "captures-drive", "captures-captures"]);
+        assert_eq!(
+            ids,
+            [
+                "patches",
+                "profiles",
+                "Time",
+                "block-delay",
+                "block-reverb",
+                "captures-amp",
+                "captures-drive",
+                "captures-captures"
+            ]
+        );
         assert_eq!(Kind::Captures("Captures".into()).label(), "Other");
         assert_eq!(Kind::Block("eq".into()).label(), "EQ");
     }
@@ -907,8 +1029,10 @@ mod tests {
         let mut pedal = signal::Block::signal("drive-1", "nam");
         pedal.state = Some("/c/King of Tone/kot.nam".into());
         assert_eq!(focus_for(&pedal, &disk), Some(Kind::Captures("Drive".into())));
-        assert_eq!(focus_for(&signal::Block::signal("delay", "delay"), &disk), Some(Kind::Block("delay".into())));
+        assert_eq!(
+            focus_for(&signal::Block::signal("delay", "delay"), &disk),
+            Some(Kind::Block("delay".into()))
+        );
         assert_eq!(focus_for(&signal::Block::signal("eq", "eq"), &disk), None);
     }
 }
-

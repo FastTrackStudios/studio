@@ -15,10 +15,10 @@ use std::{
 };
 
 use dioxus::prelude::*;
-use web_time::Instant;
 use parameters::{Normalized, Parameter};
 use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
+use web_time::Instant;
 
 use signal_performance::blocks::{BlockEdit, VariationEdit, comes_after, starting};
 use signal_performance::layout::Slot;
@@ -85,7 +85,22 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
-        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner, history: RefCell::default(), tapped: Cell::default(), before: RefCell::default() }
+        Live {
+            rig,
+            document,
+            files,
+            footswitch,
+            device,
+            block,
+            rate,
+            profile,
+            starter,
+            autosaves: false,
+            tuner,
+            history: RefCell::default(),
+            tapped: Cell::default(),
+            before: RefCell::default(),
+        }
     }
 
     /// Taking over from `before`, the same rig made again: what was done on
@@ -100,15 +115,26 @@ impl Live {
     /// The profile a screen of it opens on: as it's edited by now, on the
     /// patch heard.
     fn profile_now(&self) -> Profile {
-        let mut profile = self.document.profile().filter(|held| held.validate().is_ok()).unwrap_or_else(|| self.profile.clone());
+        let mut profile = self
+            .document
+            .profile()
+            .filter(|held| held.validate().is_ok())
+            .unwrap_or_else(|| self.profile.clone());
         if let Some(bpm) = self.tapped.get() {
             profile.tempo_bpm = bpm;
         }
         let heard = self.rig.playing();
         for stack in &mut profile.stacks {
-            if let Some(at) = stack.patches.iter().position(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard) {
+            if let Some(at) = stack
+                .patches
+                .iter()
+                .position(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard)
+            {
                 stack.playing_patch = at;
-                profile.playing = signal_performance::Playing { stack: stack.id.clone(), patch: stack.patches[at].id.clone() };
+                profile.playing = signal_performance::Playing {
+                    stack: stack.id.clone(),
+                    patch: stack.patches[at].id.clone(),
+                };
                 break;
             }
         }
@@ -132,7 +158,10 @@ impl Tuner {
     /// Starts its thread, listening to `rig` at `rate` while the rig is there.
     #[cfg(not(target_arch = "wasm32"))]
     fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
-        let tuner = Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)) };
+        let tuner = Tuner {
+            shown: Arc::new(AtomicBool::new(false)),
+            latest: Arc::new(Mutex::new(None)),
+        };
         let (shown, latest) = (tuner.shown.clone(), tuner.latest.clone());
         std::thread::Builder::new()
             .name("tuner".into())
@@ -153,7 +182,11 @@ impl Tuner {
     /// Listening to `rig` at `rate`, read when the screen asks.
     #[cfg(target_arch = "wasm32")]
     fn start(rig: Weak<dyn LiveRig>, rate: u32) -> Self {
-        Tuner { shown: Arc::new(AtomicBool::new(false)), latest: Arc::new(Mutex::new(None)), rig: (rig, rate) }
+        Tuner {
+            shown: Arc::new(AtomicBool::new(false)),
+            latest: Arc::new(Mutex::new(None)),
+            rig: (rig, rate),
+        }
     }
 
     fn show(&self, shown: bool) {
@@ -173,7 +206,9 @@ impl Tuner {
     #[cfg(target_arch = "wasm32")]
     fn take(&self) -> Option<TunerReading> {
         let rig = self.rig.0.upgrade()?;
-        self.shown.load(Relaxed).then(|| pitch::read(&rig.heard(), self.rig.1 as f32, pitch::BASS_FLOOR_HZ))
+        self.shown
+            .load(Relaxed)
+            .then(|| pitch::read(&rig.heard(), self.rig.1 as f32, pitch::BASS_FLOOR_HZ))
     }
 }
 
@@ -312,10 +347,25 @@ pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Pro
                     id: stack.clone(),
                     name: "Stack".into(),
                     colour: "#38bdf8".into(),
-                    patches: vec![Patch { id: patch.clone(), name: "Patch".into(), chain: signal::Chain::serial("Patch", Vec::new()), modules: Vec::new(), variations: Vec::new() }],
+                    patches: vec![Patch {
+                        id: patch.clone(),
+                        name: "Patch".into(),
+                        chain: signal::Chain::serial("Patch", Vec::new()),
+                        modules: Vec::new(),
+                        variations: Vec::new(),
+                    }],
                     playing_patch: 0,
                 }],
-                switches: SwitchBank { main: [Switch::Stack(stack.clone()), Switch::Empty, Switch::Empty, Switch::Empty, Switch::TapTempo], hold: Default::default() },
+                switches: SwitchBank {
+                    main: [
+                        Switch::Stack(stack.clone()),
+                        Switch::Empty,
+                        Switch::Empty,
+                        Switch::Empty,
+                        Switch::TapTempo,
+                    ],
+                    hold: Default::default(),
+                },
                 playing: Playing { stack, patch },
                 tempo_bpm: 120.0,
                 layout: factory.layout.clone(),
@@ -331,7 +381,9 @@ pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Pro
 #[must_use]
 pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module) -> signal_performance::presets::ModulePreset {
     let owned = |id: &str| module.slots.iter().any(|slot| slot.blocks.iter().any(|b| b == id));
-    signal_performance::presets::ModulePreset { blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect() }
+    signal_performance::presets::ModulePreset {
+        blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect(),
+    }
 }
 
 /// Where an edit of the song's own values goes, and what keeps it.
@@ -412,7 +464,11 @@ impl Rig {
     /// A main-row switch went down.
     pub fn switch_down(&self, switch: usize) {
         let mut pressed = self.pressed;
-        pressed.set(Some(Press { switch, at: Instant::now(), held: false }));
+        pressed.set(Some(Press {
+            switch,
+            at: Instant::now(),
+            held: false,
+        }));
     }
 
     /// A main-row switch came up: a tap, unless its hold already fired.
@@ -445,7 +501,10 @@ impl Rig {
 
     /// A patch pressed on the screen (a stack's row, the browser).
     pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
-        self.by_hand(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        self.by_hand(PerformAction::PlayPatch {
+            stack: stack.clone(),
+            patch: patch.clone(),
+        });
     }
 
     /// A press on the screen. What came before it and still waits for the
@@ -609,7 +668,10 @@ impl Rig {
         self.live.rig.mute_input(shown);
         self.live.tuner.show(shown);
         let mut tuner = self.tuner;
-        tuner.set(TunerView { shown, ..TunerView::default() });
+        tuner.set(TunerView {
+            shown,
+            ..TunerView::default()
+        });
         tracing::info!(shown, "tuner");
     }
 
@@ -619,7 +681,11 @@ impl Rig {
     pub fn set_capture(&self, block: &str, path: &std::path::Path) -> Result<(), String> {
         let path = path.display().to_string();
         tracing::info!(%block, capture = %path, "capture swapped");
-        if self.change_block(block, |found| found.state = Some(path)) { Ok(()) } else { Err(format!("no block {block} in the playing patch")) }
+        if self.change_block(block, |found| found.state = Some(path)) {
+            Ok(())
+        } else {
+            Err(format!("no block {block} in the playing patch"))
+        }
     }
 
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
@@ -717,9 +783,18 @@ impl Rig {
             Err(why) => return self.say(format!("Preset {name} didn't load: {why}")),
         };
         let target = self.selected.peek().clone();
-        let of_kind = |id: &String| self.profile.peek().blocks().iter().any(|block| block.id == *id && block.kind == signal::BlockKind::Signal(kind.to_owned()));
+        let of_kind = |id: &String| {
+            self.profile
+                .peek()
+                .blocks()
+                .iter()
+                .any(|block| block.id == *id && block.kind == signal::BlockKind::Signal(kind.to_owned()))
+        };
         if let Some(block) = self.replacing.peek().clone().filter(|id| !of_kind(id)) {
-            self.edit_blocks(BlockEdit::Replace { block, with: crate::library::from_preset(kind, name, &preset) });
+            self.edit_blocks(BlockEdit::Replace {
+                block,
+                with: crate::library::from_preset(kind, name, &preset),
+            });
             return self.say(name);
         }
         if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
@@ -764,7 +839,9 @@ impl Rig {
     /// picked: that one (none: refused, or no block is left).
     pub fn edit_blocks(&self, change: BlockEdit) -> Option<String> {
         let Playing { stack, patch } = self.profile.peek().playing.clone();
-        let made = self.edit_profile(signal_performance::ProfileEdit::Blocks { stack, patch, change }).ok()?;
+        let made = self
+            .edit_profile(signal_performance::ProfileEdit::Blocks { stack, patch, change })
+            .ok()?;
         self.select(made.block.clone());
         made.block
     }
@@ -773,14 +850,19 @@ impl Rig {
     /// A synced delay's times are its note's at the rig's tempo.
     pub fn add_block(&self, block: signal::Block) -> Option<String> {
         let after = comes_after(&self.profile.peek().playing_patch().chain, &block.id);
-        self.edit_blocks(BlockEdit::Add { block: self.on_the_tempo(block), after })
+        self.edit_blocks(BlockEdit::Add {
+            block: self.on_the_tempo(block),
+            after,
+        })
     }
 
     /// `block`, its delay times their notes' at the rig's tempo when synced.
     fn on_the_tempo(&self, mut block: signal::Block) -> signal::Block {
         let alone = signal::Chain::serial("", vec![block.clone()]);
         let times = signal_cues::synced_times(&alone, self.profile.peek().tempo_bpm);
-        block.params.extend(times.into_iter().map(|each| (each.parameter.to_owned(), each.ms)));
+        block
+            .params
+            .extend(times.into_iter().map(|each| (each.parameter.to_owned(), each.ms)));
         block
     }
 
@@ -789,7 +871,10 @@ impl Rig {
     pub fn place_block(&self, with: signal::Block) -> Option<String> {
         let replacing = self.replacing.peek().clone();
         match replacing {
-            Some(block) => self.edit_blocks(BlockEdit::Replace { block, with: self.on_the_tempo(with) }),
+            Some(block) => self.edit_blocks(BlockEdit::Replace {
+                block,
+                with: self.on_the_tempo(with),
+            }),
             None => self.add_block(with),
         }
     }
@@ -828,8 +913,15 @@ impl Rig {
     pub fn fill_with_capture(&self, id: &str, path: &str) -> Option<String> {
         let slot = self.filling.peek().clone();
         let id = slot.as_ref().and_then(|slot| slot.blocks.first()).map_or(id, String::as_str);
-        let name = std::path::Path::new(path).parent().and_then(|folder| folder.file_name()).map(|name| name.to_string_lossy().into_owned());
-        let block = signal::Block { name: name.unwrap_or_default(), state: Some(path.to_owned()), ..signal::Block::signal(id, "nam") };
+        let name = std::path::Path::new(path)
+            .parent()
+            .and_then(|folder| folder.file_name())
+            .map(|name| name.to_string_lossy().into_owned());
+        let block = signal::Block {
+            name: name.unwrap_or_default(),
+            state: Some(path.to_owned()),
+            ..signal::Block::signal(id, "nam")
+        };
         self.place_block(block)
     }
 
@@ -845,8 +937,17 @@ impl Rig {
             return;
         }
         let mut trying = self.trying;
-        let before = trying.peek().as_ref().filter(|now| now.before.playing == here.playing).map_or(here, |now| now.before.clone());
-        trying.set(Some(Trying { named: named.to_owned(), before, after: self.profile.peek().clone(), before_heard: false }));
+        let before = trying
+            .peek()
+            .as_ref()
+            .filter(|now| now.before.playing == here.playing)
+            .map_or(here, |now| now.before.clone());
+        trying.set(Some(Trying {
+            named: named.to_owned(),
+            before,
+            after: self.profile.peek().clone(),
+            before_heard: false,
+        }));
     }
 
     /// Hear the patch as it was before the browser's try, or with it.
@@ -887,7 +988,14 @@ impl Rig {
     #[must_use]
     pub fn as_preset(&self, block: &str) -> Option<signal_performance::presets::BlockPreset> {
         let profile = self.profile.peek();
-        profile.blocks().into_iter().find(|b| b.id == block).map(|b| signal_performance::presets::BlockPreset { params: b.params, bypass: b.bypass })
+        profile
+            .blocks()
+            .into_iter()
+            .find(|b| b.id == block)
+            .map(|b| signal_performance::presets::BlockPreset {
+                params: b.params,
+                bypass: b.bypass,
+            })
     }
 
     /// Save block `block` as preset `name` of its kind (over one of that name).
@@ -897,7 +1005,11 @@ impl Rig {
         let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.save_preset(kind, name, &preset) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
+                self.did(Step::File(FileStep::Was {
+                    shelf,
+                    name: name.to_owned(),
+                    was,
+                }));
                 let mut applied = self.applied;
                 applied.write().insert(block.to_owned(), (name.to_owned(), preset));
                 self.say(format!("Saved {name}"));
@@ -910,7 +1022,11 @@ impl Rig {
     pub fn rename_block_preset(&self, block: &str, kind: &str, from: &str, to: &str) {
         match self.live.files.rename_preset(kind, from, to) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Named { shelf: Shelf::Block(kind.to_owned()), from: from.to_owned(), to: to.to_owned() }));
+                self.did(Step::File(FileStep::Named {
+                    shelf: Shelf::Block(kind.to_owned()),
+                    from: from.to_owned(),
+                    to: to.to_owned(),
+                }));
                 let mut applied = self.applied;
                 if let Some(entry) = applied.write().get_mut(block) {
                     entry.0 = to.to_owned();
@@ -927,7 +1043,11 @@ impl Rig {
         let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.delete_preset(kind, name) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
+                self.did(Step::File(FileStep::Was {
+                    shelf,
+                    name: name.to_owned(),
+                    was,
+                }));
                 let mut applied = self.applied;
                 applied.write().remove(block);
                 self.say(format!("Deleted {name}"));
@@ -980,7 +1100,15 @@ impl Rig {
             self.live.rig.set(&self.profile.peek().playing_id(), block, key, value);
             return;
         }
-        if !self.profile.peek().playing_patch().chain.lanes.iter().any(|lane| lane.blocks.iter().any(|each| each.id == block)) {
+        if !self
+            .profile
+            .peek()
+            .playing_patch()
+            .chain
+            .lanes
+            .iter()
+            .any(|lane| lane.blocks.iter().any(|each| each.id == block))
+        {
             return;
         }
         self.turned(&format!("{block} {key}"), || self.profile.peek().clone());
@@ -1092,7 +1220,11 @@ impl Rig {
         let was = history::read(&*self.live.files, &shelf, name.trim());
         match self.live.files.save_module_preset(&module.name, name.trim(), &preset) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Was { shelf, name: name.trim().to_owned(), was }));
+                self.did(Step::File(FileStep::Was {
+                    shelf,
+                    name: name.trim().to_owned(),
+                    was,
+                }));
                 let mut applied = self.modules_applied;
                 applied.write().insert(module.name.clone(), name.trim().to_owned());
                 self.say(format!("{}: kept as {}", module.name, name.trim()));
@@ -1105,7 +1237,11 @@ impl Rig {
     pub fn rename_module_preset(&self, module: &str, from: &str, to: &str) {
         match self.live.files.rename_module_preset(module, from, to.trim()) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Named { shelf: Shelf::Module(module.to_owned()), from: from.to_owned(), to: to.trim().to_owned() }));
+                self.did(Step::File(FileStep::Named {
+                    shelf: Shelf::Module(module.to_owned()),
+                    from: from.to_owned(),
+                    to: to.trim().to_owned(),
+                }));
                 let mut applied = self.modules_applied;
                 if applied.peek().get(module).is_some_and(|name| name == from) {
                     applied.write().insert(module.to_owned(), to.trim().to_owned());
@@ -1121,7 +1257,11 @@ impl Rig {
         let was = history::read(&*self.live.files, &shelf, name);
         match self.live.files.delete_module_preset(module, name) {
             Ok(()) => {
-                self.did(Step::File(FileStep::Was { shelf, name: name.to_owned(), was }));
+                self.did(Step::File(FileStep::Was {
+                    shelf,
+                    name: name.to_owned(),
+                    was,
+                }));
                 let mut applied = self.modules_applied;
                 if applied.peek().get(module).is_some_and(|playing| playing == name) {
                     applied.write().remove(module);
@@ -1139,14 +1279,20 @@ impl Rig {
     /// The files refused it (the name is taken, or can't be a file's).
     pub fn new_profile(&self, from: NewProfile, name: &str) -> Result<Profile, String> {
         let made = new_profile(from, name, &self.profile.peek(), &self.live.starter);
-        self.live.files.create_profile(&made).map_err(|why| why.to_string()).inspect_err(|why| self.say(format!("Not made: {why}")))?;
+        self.live
+            .files
+            .create_profile(&made)
+            .map_err(|why| why.to_string())
+            .inspect_err(|why| self.say(format!("Not made: {why}")))?;
         Ok(made)
     }
 
     /// The last step undone (a profile edit, a preset saved, renamed or
     /// deleted); false when there's none or it couldn't be.
     pub fn undo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_undo() else { return false };
+        let Some(step) = self.live.history.borrow_mut().take_undo() else {
+            return false;
+        };
         let Some(inverse) = self.revert(step) else { return false };
         self.live.history.borrow_mut().undone(inverse);
         self.history_changed();
@@ -1155,7 +1301,9 @@ impl Rig {
 
     /// The last undo done again; false when there's none or it couldn't be.
     pub fn redo(&self) -> bool {
-        let Some(step) = self.live.history.borrow_mut().take_redo() else { return false };
+        let Some(step) = self.live.history.borrow_mut().take_redo() else {
+            return false;
+        };
         let Some(inverse) = self.revert(step) else { return false };
         self.live.history.borrow_mut().redone(inverse);
         self.history_changed();
@@ -1257,7 +1405,11 @@ impl Rig {
         health.round_trip_ms = f64::from(status.round_trip_frames) / f64::from(self.live.rate.max(1)) * 1000.0;
         let db = if peak > 0.0 { 20.0 * peak.log10() } else { -90.0 };
         health.peak_db = db.max(health.peak_db - 3.0).max(-90.0);
-        health.midi = self.live.footswitch.as_ref().is_some_and(|footswitch| footswitch.connected().is_some());
+        health.midi = self
+            .live
+            .footswitch
+            .as_ref()
+            .is_some_and(|footswitch| footswitch.connected().is_some());
         if *signal.peek() != health {
             signal.set(health);
         }
@@ -1269,7 +1421,10 @@ impl Rig {
             && logic::is_hold(press.at.elapsed())
         {
             pressed.set(Some(Press { held: true, ..press }));
-            self.by_hand(PerformAction::Press { switch: press.switch, hold: true });
+            self.by_hand(PerformAction::Press {
+                switch: press.switch,
+                hold: true,
+            });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -1303,7 +1458,6 @@ fn stepped(parameter: &Parameter, value: f64, delta: f64) -> f64 {
         _ => parameter.plain(Normalized::new(at + delta)),
     }
 }
-
 
 /// A rig with no engine under it: `profile` as its switches show it,
 /// pressed as on stage (a stack played lights, its patch steps), but no
@@ -1376,7 +1530,9 @@ impl RigFiles for NoFiles {
         Vec::new()
     }
     fn load_preset(&self, _: &str, name: &str) -> Result<signal_performance::presets::BlockPreset, signal_performance::PresetError> {
-        Err(signal_performance::PresetError::Files { why: format!("{name}: the rig isn't running, so no presets are read") })
+        Err(signal_performance::PresetError::Files {
+            why: format!("{name}: the rig isn't running, so no presets are read"),
+        })
     }
     fn save_preset(&self, _: &str, _: &str, _: &signal_performance::presets::BlockPreset) -> Result<(), signal_performance::PresetError> {
         Ok(())
@@ -1407,23 +1563,50 @@ impl Live {
     /// they'd play, silent.
     #[must_use]
     pub fn unplugged(profile: Profile) -> Live {
-        let patches: Vec<String> = profile.stacks.iter().flat_map(|stack| &stack.patches).map(|patch| patch.id.0.clone()).collect();
+        let patches: Vec<String> = profile
+            .stacks
+            .iter()
+            .flat_map(|stack| &stack.patches)
+            .map(|patch| patch.id.0.clone())
+            .collect();
         let playing = Mutex::new(patches.first().cloned().unwrap_or_default());
         let rig: Arc<dyn LiveRig> = Arc::new(Unplugged { patches, playing });
-        Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, "Not running".to_owned(), 0, profile.clone(), profile)
+        Live::new(
+            rig,
+            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            Arc::new(NoFiles),
+            None,
+            "Not running".to_owned(),
+            0,
+            profile.clone(),
+            profile,
+        )
     }
     /// `profile` with no engine under it, its edits in `document` and its
     /// presets and captures in `files`: a rig not loaded yet, its patches
     /// built from the library all the same.
     #[must_use]
     pub fn unplugged_with(profile: Profile, document: Rc<dyn ProfileDocument>, files: Arc<dyn RigFiles>) -> Live {
-        Live { document, files, ..Live::unplugged(profile) }
+        Live {
+            document,
+            files,
+            ..Live::unplugged(profile)
+        }
     }
     /// `profile` playing on `rig` (a browser's worklet, through a link),
     /// kept in memory: no session holds it, no files are saved.
     #[must_use]
     pub fn held(rig: Arc<dyn LiveRig>, device: String, profile: Profile) -> Live {
-        Live::new(rig, Rc::new(Held(std::cell::RefCell::new(profile.clone()))), Arc::new(NoFiles), None, device, 128, profile.clone(), profile)
+        Live::new(
+            rig,
+            Rc::new(Held(std::cell::RefCell::new(profile.clone()))),
+            Arc::new(NoFiles),
+            None,
+            device,
+            128,
+            profile.clone(),
+            profile,
+        )
     }
 }
 
@@ -1453,10 +1636,23 @@ mod tests {
     }
 
     /// [`after_on`] with what `footswitch` was already pressed.
-    fn after_with(profile: fn() -> Profile, footswitch: FakeFootswitch, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+    fn after_with(
+        profile: fn() -> Profile,
+        footswitch: FakeFootswitch,
+        gesture: fn(&Rig, &FakeDocument),
+    ) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
         let document = Rc::new(FakeDocument::holding(profile()));
         let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
-        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), Some(Arc::new(footswitch)), "made up".into(), 128, profile(), profile()));
+        let live = Rc::new(Live::new(
+            rig.clone(),
+            document.clone(),
+            Arc::new(FakeFiles::default()),
+            Some(Arc::new(footswitch)),
+            "made up".into(),
+            128,
+            profile(),
+            profile(),
+        ));
         let shown = Rc::new(RefCell::new(None));
         #[derive(Clone)]
         struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
@@ -1486,7 +1682,10 @@ mod tests {
         let (document, _, shown) = after(|rig, _| rig.set_bypass("comp", Some(true)));
         let edits = document.edits();
         assert_eq!(edits.len(), 1, "one edit");
-        assert!(edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass), "the session's profile has it");
+        assert!(
+            edits[0].blocks().iter().any(|b| b.id == "comp" && b.bypass),
+            "the session's profile has it"
+        );
         assert_eq!(document.profile(), Some(shown));
     }
 
@@ -1513,17 +1712,30 @@ mod tests {
     fn a_modules_preset_is_the_patchs_blocks_its_slots_hold() {
         use super::module_of;
         let profile = guitar();
-        let time = signal_performance::layout::guitar().into_iter().find(|m| m.name == "Time").expect("a Time module");
+        let time = signal_performance::layout::guitar()
+            .into_iter()
+            .find(|m| m.name == "Time")
+            .expect("a Time module");
         let ids: Vec<String> = module_of(&profile, &time).blocks.into_iter().map(|b| b.id).collect();
-        assert!(!ids.is_empty() && ids.iter().all(|id| time.slots.iter().any(|slot| slot.blocks.contains(id))), "{ids:?}");
+        assert!(
+            !ids.is_empty() && ids.iter().all(|id| time.slots.iter().any(|slot| slot.blocks.contains(id))),
+            "{ids:?}"
+        );
     }
 
     #[test]
     fn undo_walks_back_profile_edits_and_preset_files_in_the_order_they_were_done() {
         after_on(guitar, |rig, _| {
-            let time = signal_performance::layout::guitar().into_iter().find(|m| m.name == "Time").expect("Time");
+            let time = signal_performance::layout::guitar()
+                .into_iter()
+                .find(|m| m.name == "Time")
+                .expect("Time");
             let stack = rig.profile.peek().stacks[0].id.clone();
-            rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack, name: "Glass".into() }).expect("renamed");
+            rig.edit_profile(signal_performance::ProfileEdit::RenameStack {
+                stack,
+                name: "Glass".into(),
+            })
+            .expect("renamed");
             rig.save_module_preset(&time, "Dotted");
             rig.delete_module_preset("Time", "Dotted");
             assert!(rig.live.files.module_presets("Time").is_empty());
@@ -1544,7 +1756,11 @@ mod tests {
     fn a_profile_edit_is_kept_undone_and_redone_and_a_refused_one_changes_nothing() {
         let (document, _, shown) = after_on(guitar, |rig, _| {
             let stack = rig.profile.peek().stacks[0].id.clone();
-            rig.edit_profile(signal_performance::ProfileEdit::RenameStack { stack: stack.clone(), name: "Glass".into() }).expect("renamed");
+            rig.edit_profile(signal_performance::ProfileEdit::RenameStack {
+                stack: stack.clone(),
+                name: "Glass".into(),
+            })
+            .expect("renamed");
             assert_eq!(rig.profile.peek().stacks[0].name, "Glass");
             assert!(rig.undo(), "undone");
             assert_ne!(rig.profile.peek().stacks[0].name, "Glass");
@@ -1582,8 +1798,16 @@ mod tests {
     fn a_tempo_tapped_reaches_the_synced_delays_and_stays_on_them() {
         let (_, rig, shown) = after_on(guitar, |rig, _| {
             rig.play_at(100.0);
-            let id = rig.add_block(signal_performance::blocks::starting("delay", "delay2", "DLY 2").expect("a delay")).expect("added");
-            let added = rig.profile.peek().blocks().into_iter().find(|block| block.id == id).expect("the delay");
+            let id = rig
+                .add_block(signal_performance::blocks::starting("delay", "delay2", "DLY 2").expect("a delay"))
+                .expect("added");
+            let added = rig
+                .profile
+                .peek()
+                .blocks()
+                .into_iter()
+                .find(|block| block.id == id)
+                .expect("the delay");
             assert_eq!(added.params["time_l"], 300.0, "an eighth at 100");
             rig.panic();
         });
@@ -1591,7 +1815,12 @@ mod tests {
         let times = signal_cues::synced_times(&shown.playing_patch().chain, 100.0);
         assert!(!times.is_empty());
         for each in times {
-            assert_eq!(rig.told().values[&(id.clone(), each.block.clone())][each.parameter], each.ms, "{}", each.block);
+            assert_eq!(
+                rig.told().values[&(id.clone(), each.block.clone())][each.parameter],
+                each.ms,
+                "{}",
+                each.block
+            );
         }
     }
 
@@ -1614,7 +1843,13 @@ mod tests {
     fn an_empty_slot_tapped_is_filled_heard_and_undone() {
         after_on(guitar, |rig, _| {
             let id = rig.profile.peek().playing_id();
-            let slot = |name: &str| signal_performance::layout::guitar().into_iter().flat_map(|module| module.slots).find(|slot| slot.name == name).expect("a slot");
+            let slot = |name: &str| {
+                signal_performance::layout::guitar()
+                    .into_iter()
+                    .flat_map(|module| module.slots)
+                    .find(|slot| slot.name == name)
+                    .expect("a slot")
+            };
             rig.fill_slot(&slot("DLY 2"));
             assert_eq!(rig.selected.peek().as_deref(), Some("delay2"), "picked, its controls at hand");
             assert_eq!(rig.live.rig.bypassed(&id, "delay2"), Some(false), "on the rig");
@@ -1625,7 +1860,13 @@ mod tests {
             assert!(rig.filling.peek().is_some() && !rig.can_undo_redo().0, "waits for its capture");
             assert_eq!(rig.fill_with_capture("amp", "/c/AC30/clean.nam").as_deref(), Some("amp-r"));
             assert!(rig.filling.peek().is_none());
-            let block = rig.profile.peek().blocks().into_iter().find(|block| block.id == "amp-r").expect("the amp");
+            let block = rig
+                .profile
+                .peek()
+                .blocks()
+                .into_iter()
+                .find(|block| block.id == "amp-r")
+                .expect("the amp");
             assert_eq!((block.name.as_str(), block.state.as_deref()), ("AC30", Some("/c/AC30/clean.nam")));
         });
     }
@@ -1639,7 +1880,10 @@ mod tests {
             let new = |kind: &str| signal_performance::blocks::starting(kind, "new", "New").expect("one to start with");
             rig.replace("delay");
             rig.place_block(new("chorus"));
-            assert_eq!((here(rig).id.as_str(), &here(rig).kind), ("delay", &signal::BlockKind::Signal("modulation".into())));
+            assert_eq!(
+                (here(rig).id.as_str(), &here(rig).kind),
+                ("delay", &signal::BlockKind::Signal("modulation".into()))
+            );
             assert!(rig.replacing.peek().is_some(), "another can be tried");
             rig.place_block(new("reverb"));
             assert_eq!(rig.profile.peek().blocks().len(), was.len(), "in its place");
@@ -1656,13 +1900,19 @@ mod tests {
         after_on(guitar, |rig, _| {
             let (block, name) = (String::from("delay"), String::from("Long"));
             let kept = |rig: &Rig| rig.profile.peek().playing_patch().variations.len();
-            rig.edit_variations(VariationEdit::Keep { block: block.clone(), name: name.clone() });
+            rig.edit_variations(VariationEdit::Keep {
+                block: block.clone(),
+                name: name.clone(),
+            });
             assert_eq!(kept(rig), 1);
             let delay = |rig: &Rig| rig.profile.peek().blocks().into_iter().find(|block| block.id == "delay");
             let was = delay(rig);
             rig.replace("delay");
             rig.place_block(signal_performance::blocks::starting("chorus", "new", "New").expect("a chorus"));
-            rig.edit_variations(VariationEdit::Recall { block: block.clone(), name: name.clone() });
+            rig.edit_variations(VariationEdit::Recall {
+                block: block.clone(),
+                name: name.clone(),
+            });
             assert_eq!(delay(rig), was);
             rig.edit_variations(VariationEdit::Forget { block, name });
             assert_eq!(kept(rig), 0);
@@ -1697,7 +1947,8 @@ mod tests {
     #[test]
     fn a_capture_swapped_is_heard_and_undone() {
         after_on(guitar, |rig, _| {
-            rig.set_capture("delay", std::path::Path::new("/made/up/other.nam")).expect("swapped");
+            rig.set_capture("delay", std::path::Path::new("/made/up/other.nam"))
+                .expect("swapped");
             assert!(rig.can_undo_redo().0);
             assert!(rig.undo());
             assert_eq!(rig.profile.peek().stacks, guitar().stacks);
@@ -1709,8 +1960,17 @@ mod tests {
     /// The delay's values as the rig has them, and as the profile does.
     fn delay(rig: &FakeRig, shown: &Profile) -> (std::collections::BTreeMap<String, f64>, std::collections::BTreeMap<String, f64>) {
         let told = rig.told();
-        let on_rig = told.values.get(&(shown.playing_id(), "delay".to_owned())).cloned().unwrap_or_default();
-        let saved = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params.into_iter().collect()).unwrap_or_default();
+        let on_rig = told
+            .values
+            .get(&(shown.playing_id(), "delay".to_owned()))
+            .cloned()
+            .unwrap_or_default();
+        let saved = shown
+            .blocks()
+            .into_iter()
+            .find(|b| b.id == "delay")
+            .map(|b| b.params.into_iter().collect())
+            .unwrap_or_default();
         (on_rig, saved)
     }
 
@@ -1719,7 +1979,10 @@ mod tests {
         let (document, rig, shown) = after_on(guitar, |rig, _| rig.set_macro("Delay", 1.0));
         let (on_rig, saved) = delay(&rig, &shown);
         let before = guitar().blocks().into_iter().find(|b| b.id == "delay").unwrap().params;
-        assert!(on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"], "the rig hears more delay: {on_rig:?} from {before:?}");
+        assert!(
+            on_rig["mix"] > before["mix"] && on_rig["feedback"] > before["feedback"],
+            "the rig hears more delay: {on_rig:?} from {before:?}"
+        );
         assert_eq!(on_rig["mix"], saved["mix"], "the profile keeps what the rig plays");
         assert_eq!(document.edits().len(), 1, "saved");
     }
@@ -1727,7 +1990,10 @@ mod tests {
     #[test]
     fn an_agents_macro_turn_is_the_bars() {
         let (_, rig, shown) = after_on(guitar, |rig, _| {
-            rig.perform(PerformAction::SetMacro { name: "Delay".into(), value: 0.0 });
+            rig.perform(PerformAction::SetMacro {
+                name: "Delay".into(),
+                value: 0.0,
+            });
         });
         let (on_rig, saved) = delay(&rig, &shown);
         assert_eq!(on_rig["mix"], 0.0, "no delay at all: {on_rig:?}");
@@ -1749,7 +2015,12 @@ mod tests {
         let id = shown.playing_id();
         for block in crate::rig::blocks(&shown) {
             assert!(block.bypass, "{} saved bypassed", block.id);
-            assert_eq!(signal_performance::LiveRig::bypassed(&*rig, &id, &block.id), Some(true), "{} bypassed on the rig", block.id);
+            assert_eq!(
+                signal_performance::LiveRig::bypassed(&*rig, &id, &block.id),
+                Some(true),
+                "{} bypassed on the rig",
+                block.id
+            );
         }
         let (on_rig, saved) = delay(&rig, &shown);
         assert_eq!((on_rig["mix"], saved["mix"]), (0.25, 0.25), "the parameter on the rig and saved");
@@ -1757,9 +2028,15 @@ mod tests {
 
     #[test]
     fn a_patch_switched_plays_and_isnt_an_edit() {
-        let (document, rig, shown) = after(|rig, _| { rig.perform(PerformAction::Press { switch: 1, hold: false }); });
+        let (document, rig, shown) = after(|rig, _| {
+            rig.perform(PerformAction::Press { switch: 1, hold: false });
+        });
         assert!(document.edits().is_empty(), "playing, not editing");
-        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
+        assert_eq!(
+            signal_performance::LiveRig::playing(&*rig),
+            shown.playing_id(),
+            "the rig plays what the screen shows"
+        );
         assert_ne!(shown.playing, profile().playing);
     }
 

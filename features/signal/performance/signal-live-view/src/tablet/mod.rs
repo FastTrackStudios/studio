@@ -36,8 +36,8 @@ mod routing_canvas;
 mod shell;
 pub mod sidebar;
 mod song_scope;
-mod stage;
 pub mod song_stacks;
+mod stage;
 pub mod status;
 #[allow(dead_code)]
 mod switches;
@@ -55,7 +55,7 @@ use dioxus::prelude::*;
 
 pub use self::prefs::{PrefsHost, ViewPrefs};
 use self::shell::{Dock, Frame, Group, Main, Middle, Rule, Sidebar, ink};
-pub use self::shell::{FootBar, FootButton,WindowButtons, WindowDrag, drag_window, window_buttons};
+pub use self::shell::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 use self::tokens::*;
 use crate::adapter::{Live, Rig};
 
@@ -103,7 +103,10 @@ mod faces_dir_tests {
     fn the_variable_wins_over_the_bundle() {
         let root = std::env::temp_dir().join(format!("signal-faces-var-{}", std::process::id()));
         let program = bundle(&root, "MacOS/../Resources/signal-frame");
-        assert_eq!(found_faces_dir(Some("/dev/faces".into()), Some(&program)), PathBuf::from("/dev/faces"));
+        assert_eq!(
+            found_faces_dir(Some("/dev/faces".into()), Some(&program)),
+            PathBuf::from("/dev/faces")
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -111,7 +114,10 @@ mod faces_dir_tests {
     fn the_bundles_resources_are_found() {
         let root = std::env::temp_dir().join(format!("signal-faces-res-{}", std::process::id()));
         let program = bundle(&root, "Resources/signal-frame");
-        assert_eq!(found_faces_dir(None, Some(&program)), program.parent().expect("folder").join("../Resources/signal-frame"));
+        assert_eq!(
+            found_faces_dir(None, Some(&program)),
+            program.parent().expect("folder").join("../Resources/signal-frame")
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -196,7 +202,9 @@ pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
 /// A command's keys as this computer writes them, for a tooltip ("" when
 /// none, or no screen).
 pub(crate) fn key_hint(command: keys::Command) -> String {
-    try_consume_context::<SignalKeys>().map(|k| keys::hint(&k.0.peek(), command, keys::on_mac())).unwrap_or_default()
+    try_consume_context::<SignalKeys>()
+        .map(|k| keys::hint(&k.0.peek(), command, keys::on_mac()))
+        .unwrap_or_default()
 }
 
 /// `label` with `command`'s keys after it, as a tooltip says it.
@@ -381,7 +389,9 @@ fn Root(live: LiveRef, around: Option<Around>) -> Element {
     // The song on's overrides, laid on what the FX row shows; a new song
     // starts with edits going to the profile.
     let lent = around.as_ref().and_then(|around| around.overrides.clone());
-    let same = |a: &Option<crate::adapter::SongOverridesNow>| a.as_ref().map(|s| (&s.title, &s.overrides)) == lent.as_ref().map(|s| (&s.title, &s.overrides));
+    let same = |a: &Option<crate::adapter::SongOverridesNow>| {
+        a.as_ref().map(|s| (&s.title, &s.overrides)) == lent.as_ref().map(|s| (&s.title, &s.overrides))
+    };
     if !same(&rig.song.peek()) {
         let (mut song_on, mut scope) = (rig.song, rig.scope);
         if rig.song.peek().as_ref().map(|s| &s.title) != lent.as_ref().map(|s| &s.title) {
@@ -469,7 +479,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
     // back), decided once.
     let mut fitted = use_signal(|| false);
     use_effect(move || {
-        let Some(size) = try_consume_context::<shell::WindowSize>() else { return };
+        let Some(size) = try_consume_context::<shell::WindowSize>() else {
+            return;
+        };
         let (width, height) = size.0();
         if *fitted.peek() || width <= 0.0 {
             return;
@@ -486,7 +498,23 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let toast = rig.toast.read().clone();
     let letting_go = rig.clone();
     let (status, way_out, narrow, setlist, strip, engine, chart, arrangement, kept, own_keys) = match around {
-        Some(Around { way_out, narrow, setlist, status, strip, engine, chart, arrangement, song: _, program: _, prefs, load_rig, keys: own_keys, overrides: _, tempo: _ }) => {
+        Some(Around {
+            way_out,
+            narrow,
+            setlist,
+            status,
+            strip,
+            engine,
+            chart,
+            arrangement,
+            song: _,
+            program: _,
+            prefs,
+            load_rig,
+            keys: own_keys,
+            overrides: _,
+            tempo: _,
+        }) => {
             if let Some(load) = load_rig {
                 provide_context(LoadRig(load));
             }
@@ -496,7 +524,11 @@ fn TabletRemote(around: Option<Around>) -> Element {
     };
     // The keys: the defaults, and the player's own over them.
     let key_map = use_context_provider(|| {
-        let own = own_keys.as_deref().and_then(|text| serde_json::from_str::<key_bindings::Profile>(text).inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read")).ok());
+        let own = own_keys.as_deref().and_then(|text| {
+            serde_json::from_str::<key_bindings::Profile>(text)
+                .inspect_err(|why| tracing::warn!(%why, "signal: keys.json doesn't read"))
+                .ok()
+        });
         SignalKeys(Signal::new(keys::bindings(own.as_ref())))
     });
     // The layout choices: the app's at the start, each change handed back.
@@ -802,7 +834,12 @@ fn TabletFoot(
     on_fx: EventHandler<()>,
 ) -> Element {
     let rig = use_context::<Rig>();
-    let (chart, routing, browser, arrangement) = (middle == MainView::Chart && has_chart, middle == MainView::Routing || (middle == MainView::Chart && !has_chart), middle == MainView::Browser, middle == MainView::Arrangement);
+    let (chart, routing, browser, arrangement) = (
+        middle == MainView::Chart && has_chart,
+        middle == MainView::Routing || (middle == MainView::Chart && !has_chart),
+        middle == MainView::Browser,
+        middle == MainView::Arrangement,
+    );
     // Narrower than every label needs: the buttons are their marks, their
     // names in their titles.
     let compact = narrow || try_use_context::<shell::WindowSize>().is_some_and(|size| compact_foot(size.0.read().0));
@@ -919,8 +956,16 @@ mod fit_tests {
     #[test]
     fn a_phone_starts_without_the_sidebar_and_a_short_window_without_the_macros() {
         assert_eq!(phone_fit(1194.0, 834.0, 360.0), (true, true), "an iPad held flat: both");
-        assert_eq!(phone_fit(834.0, 1194.0, 360.0), (true, true), "an iPad upright: 474 pt left, the sidebar stays");
-        assert_eq!(phone_fit(844.0, 390.0, 360.0), (true, false), "a phone on its side: the sidebar fits, the macros don't");
+        assert_eq!(
+            phone_fit(834.0, 1194.0, 360.0),
+            (true, true),
+            "an iPad upright: 474 pt left, the sidebar stays"
+        );
+        assert_eq!(
+            phone_fit(844.0, 390.0, 360.0),
+            (true, false),
+            "a phone on its side: the sidebar fits, the macros don't"
+        );
         assert_eq!(phone_fit(390.0, 844.0, 360.0), (false, true), "a phone upright");
     }
 }

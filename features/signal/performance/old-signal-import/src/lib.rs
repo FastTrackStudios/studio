@@ -228,17 +228,37 @@ fn patch(
     let flat = compose::flatten(libs, def, p, report, place);
     let chain_state = compose::chain_state(&flat, report, place);
     let lanes = convert::lanes(&flat, &chain_state, captures_root, captures, report, place);
-    let mut chain = signal::Chain { name: p.name.clone(), inputs: 2, outputs: 2, macros: Vec::new(), lanes, bypass: false };
+    let mut chain = signal::Chain {
+        name: p.name.clone(),
+        inputs: 2,
+        outputs: 2,
+        macros: Vec::new(),
+        lanes,
+        bypass: false,
+    };
     // Old Signal's macro bar (`signal_performance::macros`), each knob then
     // where the patch kept it: old Signal's saved offsets from rest.
     chain.macros = signal_performance::macros::chain_macros(&chain);
     for at in &flat.macros {
-        let moves = chain.macros.iter().any(|m| m.name.eq_ignore_ascii_case(&at.id) && !m.targets.is_empty());
+        let moves = chain
+            .macros
+            .iter()
+            .any(|m| m.name.eq_ignore_ascii_case(&at.id) && !m.targets.is_empty());
         if !moves || !signal_performance::macros::set_offset(&mut chain, &at.id, f64::from(at.value)) {
-            report.add(place, format!("macro position {} {:+.2}", at.id, at.value), "no knob of that name moves anything in this patch: left at rest");
+            report.add(
+                place,
+                format!("macro position {} {:+.2}", at.id, at.value),
+                "no knob of that name moves anything in this patch: left at rest",
+            );
         }
     }
-    Patch { id: PatchId(id), name: p.name.clone(), chain, modules: Default::default(), variations: Default::default() }
+    Patch {
+        id: PatchId(id),
+        name: p.name.clone(),
+        chain,
+        modules: Default::default(),
+        variations: Default::default(),
+    }
 }
 
 /// Profile `def` with `song_patches` (each in a stack of its song's own),
@@ -394,7 +414,13 @@ fn profile(
             // (the delay: a toggle is one block), the set's next song, the
             // boost and the tuner.
             main: [on(0), on(1), on(2), on(3), Switch::TapTempo],
-            hold: [on(4), toggle("FX Toggle", "delay"), Switch::Song, toggle("Boost", "boost"), Switch::Tuner],
+            hold: [
+                on(4),
+                toggle("FX Toggle", "delay"),
+                Switch::Song,
+                toggle("Boost", "boost"),
+                Switch::Tuner,
+            ],
         },
         stacks,
         playing,

@@ -42,28 +42,44 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
         {"id": "verb", "kind": {"signal": "reverb"}, "name": "VERB 1", "params": {"mix": 0.66, "decay": 0.7}, "bypass": false},
     ]});
     write(&home.join("presets/modules/Time/Ambience · Hall.json"), &hall);
-    write(&home.join("presets/modules/Time/Lead · Quarter.json"), &serde_json::json!({"blocks": []}));
-    write(&home.join("presets/blocks/flanger/Jet.json"), &serde_json::json!({"params": {"rate": 0.3}, "bypass": false}));
+    write(
+        &home.join("presets/modules/Time/Lead · Quarter.json"),
+        &serde_json::json!({"blocks": []}),
+    );
+    write(
+        &home.join("presets/blocks/flanger/Jet.json"),
+        &serde_json::json!({"params": {"rate": 0.3}, "bypass": false}),
+    );
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
     run.opened();
-    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.until("the rig's screen", Duration::from_secs(10), |run| {
+        run.has("[data-signal-live=screen]")
+    });
 
     run.step = "the Browser, on Time";
     run.tap("[data-foot=browser]");
     run.until("the Time kind", Duration::from_secs(10), |run| run.has("[data-browser-kind=Time]"));
     assert!(run.has("[data-browser-kind=block-flanger]"), "each block kind listed");
     run.tap("[data-browser-kind=Time]");
-    run.until("Time's presets", Duration::from_secs(10), |run| run.has("[data-browser-preset=ambience]"));
+    run.until("Time's presets", Duration::from_secs(10), |run| {
+        run.has("[data-browser-preset=ambience]")
+    });
     assert!(run.has("[data-browser-preset=lead]"), "each preset of the module");
     run.tap("[data-browser-preset=ambience]");
-    run.until("Ambience's variations", Duration::from_secs(10), |run| run.has("[data-browser-thing=ambience-hall]"));
+    run.until("Ambience's variations", Duration::from_secs(10), |run| {
+        run.has("[data-browser-thing=ambience-hall]")
+    });
 
     run.step = "Ambience · Hall applied";
-    let before = playing(&home).or_else(|| Some(signal_performance::worship_guitar("captures").playing_patch().clone())).expect("a patch");
+    let before = playing(&home)
+        .or_else(|| Some(signal_performance::worship_guitar("captures").playing_patch().clone()))
+        .expect("a patch");
     assert_ne!(block(&before, "delay").and_then(|b| b.params.get("mix")), Some(&0.55));
     run.tap("[data-browser-thing=ambience-hall]");
-    run.until("it marked playing", Duration::from_secs(10), |run| run.has("[data-browser-thing=ambience-hall][data-browser-playing=true]"));
+    run.until("it marked playing", Duration::from_secs(10), |run| {
+        run.has("[data-browser-thing=ambience-hall][data-browser-playing=true]")
+    });
     run.until("the patch's delay and reverb, kept", Duration::from_secs(10), |_| {
         playing(&home).is_some_and(|p| {
             block(&p, "delay").is_some_and(|b| b.params.get("mix") == Some(&0.55) && b.params.get("feedback") == Some(&0.44) && !b.bypass)
@@ -73,10 +89,17 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
 
     run.step = "a block preset of a kind the patch hasn't";
     run.tap("[data-browser-kind=block-flanger]");
-    run.until("the flanger presets", Duration::from_secs(10), |run| run.has("[data-browser-thing=jet]"));
+    run.until("the flanger presets", Duration::from_secs(10), |run| {
+        run.has("[data-browser-thing=jet]")
+    });
     run.tap("[data-browser-thing=jet]");
     run.until("a flanger added", Duration::from_secs(10), |_| {
-        playing(&home).is_some_and(|p| p.chain.lanes[0].blocks.iter().any(|b| b.kind == signal::BlockKind::Signal("flanger".into()) && b.params.get("rate") == Some(&0.3)))
+        playing(&home).is_some_and(|p| {
+            p.chain.lanes[0]
+                .blocks
+                .iter()
+                .any(|b| b.kind == signal::BlockKind::Signal("flanger".into()) && b.params.get("rate") == Some(&0.3))
+        })
     });
 }
 
@@ -90,14 +113,28 @@ fn a_new_block_is_added_and_another_put_in_its_place() {
     let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
     let mut run = Run::open(host, DESKTOP);
     run.opened();
-    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.until("the rig's screen", Duration::from_secs(10), |run| {
+        run.has("[data-signal-live=screen]")
+    });
     run.tap("[data-foot=browser]");
     run.until("the new blocks", Duration::from_secs(10), |run| run.has("[data-browser-kind=new]"));
     run.tap("[data-browser-kind=new]");
     run.until("a chorus", Duration::from_secs(10), |run| run.has("[data-browser-thing=chorus]"));
-    let names = |home: &Path| playing(home).map(|patch| patch.chain.lanes[0].blocks.iter().map(|block| block.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let names = |home: &Path| {
+        playing(home)
+            .map(|patch| {
+                patch.chain.lanes[0]
+                    .blocks
+                    .iter()
+                    .map(|block| block.name.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
     run.tap("[data-browser-thing=chorus]");
-    run.until("it's in the chain", Duration::from_secs(10), |_| names(&home).contains(&"Chorus".to_owned()));
+    run.until("it's in the chain", Duration::from_secs(10), |_| {
+        names(&home).contains(&"Chorus".to_owned())
+    });
     let long = names(&home).len();
 
     run.step = "another in its place";
@@ -105,9 +142,13 @@ fn a_new_block_is_added_and_another_put_in_its_place() {
     run.frame();
     let now = run.now();
     run.window.press("alt+r", now);
-    run.until("blocks, and nothing else", Duration::from_secs(10), |run| run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]"));
+    run.until("blocks, and nothing else", Duration::from_secs(10), |run| {
+        run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]")
+    });
     run.tap("[data-browser-thing=tremolo]");
-    run.until("the tremolo", Duration::from_secs(10), |_| names(&home).contains(&"Tremolo".to_owned()));
+    run.until("the tremolo", Duration::from_secs(10), |_| {
+        names(&home).contains(&"Tremolo".to_owned())
+    });
     assert!(!names(&home).contains(&"Chorus".to_owned()));
     assert_eq!(names(&home).len(), long);
 }

@@ -86,10 +86,19 @@ fn the_worship_profile_keeps_its_stacks_patches_and_switches() {
         name: name.into(),
         patch_block: block.into(),
     };
-    assert_eq!(profile.switches.main, [stack("clean"), stack("crunch"), stack("drive"), stack("lead"), Switch::TapTempo]);
+    assert_eq!(
+        profile.switches.main,
+        [stack("clean"), stack("crunch"), stack("drive"), stack("lead"), Switch::TapTempo]
+    );
     assert_eq!(
         profile.switches.hold,
-        [stack("ambient"), toggle("FX Toggle", "delay"), Switch::Song, toggle("Boost", "boost"), Switch::Tuner]
+        [
+            stack("ambient"),
+            toggle("FX Toggle", "delay"),
+            Switch::Song,
+            toggle("Boost", "boost"),
+            Switch::Tuner
+        ]
     );
     assert_eq!(profile.playing.patch.0, "clean");
 }
@@ -140,7 +149,11 @@ fn a_second_amp_in_parallel_is_two_lanes_summed_at_half() {
     let ids = |lane: usize| chain.lanes[lane].blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>();
     assert_eq!(ids(1), ["amp", "cab"]);
     assert_eq!(ids(2), ["amp-r"], "the AC30 capture has its cab in it");
-    assert!(!ids(0).iter().any(|id| id.starts_with("amp") || id.starts_with("cab")), "{:?}", ids(0));
+    assert!(
+        !ids(0).iter().any(|id| id.starts_with("amp") || id.starts_with("cab")),
+        "{:?}",
+        ids(0)
+    );
     assert!(ids(3).contains(&"limit") && ids(3).contains(&"verb"));
     let main = &chain.lanes[0];
     assert_eq!((main.input.as_slice(), main.to.as_deref()), (&[0, 1][..], Some("Amp L")));
@@ -419,7 +432,10 @@ fn a_reverbs_variant_picks_its_profile_and_its_cuts_are_post_eq_cuts() {
     assert_eq!(values["profile"], profile("Reflections"));
     // The cuts: band 1 a low cut, band 2 a high cut; the level kept as it
     // was, under the post EQ's make-up.
-    let (_, values, report) = convert("reverb", &[("low_cut", 250.0), ("high_cut", 6_000.0), ("level", -20.0), ("duck", 0.25)]);
+    let (_, values, report) = convert(
+        "reverb",
+        &[("low_cut", 250.0), ("high_cut", 6_000.0), ("level", -20.0), ("duck", 0.25)],
+    );
     assert_eq!((values["pshape_1"], values["pfreq_1"]), (3.0, 250.0));
     assert_eq!((values["pshape_2"], values["pfreq_2"]), (4.0, 6_000.0));
     assert!(values["mix"] < 0.1 && values["mix"] > 0.02, "{}", values["mix"]);
@@ -436,12 +452,41 @@ fn the_profile_carries_old_signals_rig_layout_and_its_slots_name_the_imported_bl
     let imported = imported();
     let profile = &imported.profiles[0];
     let modules: Vec<&str> = profile.layout.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(modules, ["Input", "Drive", "Pre-FX", "Amp", "Dynamics", "Motion", "Modulation", "Time", "Master"]);
-    let slotted: Vec<&str> = profile.layout.iter().flat_map(|m| &m.slots).flat_map(|s| &s.blocks).map(String::as_str).collect();
+    assert_eq!(
+        modules,
+        [
+            "Input",
+            "Drive",
+            "Pre-FX",
+            "Amp",
+            "Dynamics",
+            "Motion",
+            "Modulation",
+            "Time",
+            "Master"
+        ]
+    );
+    let slotted: Vec<&str> = profile
+        .layout
+        .iter()
+        .flat_map(|m| &m.slots)
+        .flat_map(|s| &s.blocks)
+        .map(String::as_str)
+        .collect();
     // Every block a patch plays has its slot (the cab is drawn with its amp;
     // the transposer, the dive bomb's, has none in old Signal's grid).
-    for block in profile.stacks.iter().flat_map(|s| &s.patches).flat_map(|p| &p.chain.lanes).flat_map(|l| &l.blocks) {
-        assert!(slotted.contains(&block.id.as_str()) || ["cab", "cab-r", "transpose"].contains(&block.id.as_str()), "{} has no slot", block.id);
+    for block in profile
+        .stacks
+        .iter()
+        .flat_map(|s| &s.patches)
+        .flat_map(|p| &p.chain.lanes)
+        .flat_map(|l| &l.blocks)
+    {
+        assert!(
+            slotted.contains(&block.id.as_str()) || ["cab", "cab-r", "transpose"].contains(&block.id.as_str()),
+            "{} has no slot",
+            block.id
+        );
     }
 }
 
@@ -454,9 +499,25 @@ fn every_patch_has_old_signals_sixteen_knobs_and_its_saved_positions() {
         assert_eq!(names, signal_performance::macros::NAMES, "{}", patch.name);
         for knob in &patch.chain.macros {
             for target in &knob.targets {
-                let lane = patch.chain.lanes.iter().find(|l| l.name == target.lane).unwrap_or_else(|| panic!("{} {}: lane {}", patch.name, knob.name, target.lane));
-                let block = lane.blocks.iter().find(|b| b.id == target.block).unwrap_or_else(|| panic!("{} {}: {}", patch.name, knob.name, target.block));
-                assert!(block.params.contains_key(&target.param), "{} {}: {}.{}", patch.name, knob.name, target.block, target.param);
+                let lane = patch
+                    .chain
+                    .lanes
+                    .iter()
+                    .find(|l| l.name == target.lane)
+                    .unwrap_or_else(|| panic!("{} {}: lane {}", patch.name, knob.name, target.lane));
+                let block = lane
+                    .blocks
+                    .iter()
+                    .find(|b| b.id == target.block)
+                    .unwrap_or_else(|| panic!("{} {}: {}", patch.name, knob.name, target.block));
+                assert!(
+                    block.params.contains_key(&target.param),
+                    "{} {}: {}.{}",
+                    patch.name,
+                    knob.name,
+                    target.block,
+                    target.param
+                );
             }
         }
     }
