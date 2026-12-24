@@ -434,6 +434,18 @@ pub fn feed_kind(feed: &str) -> FeedKind {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
         },
+        // Cents from the note, over the last seconds.
+        "pitch_sung" | "pitch_played" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar { range: Range::linear(-100.0, 100.0, Unit::None) },
+            len: HISTORY,
+        },
+        "pitch_note" => FeedKind::Tuner,
+        // One of the twelve notes, by its number: off, on, or the one gone to.
+        f if f.starts_with("pitch_key_") => FeedKind::Scalar { range: Range::linear(0.0, 1.0, Unit::None) },
+        // A note's number; below any while nobody sings.
+        "note_sung" | "note_aimed" => FeedKind::Scalar { range: Range::linear(-1.0, 127.0, Unit::None) },
+        // Cents.
+        "pitch_pull" => FeedKind::Scalar { range: Range::linear(-1200.0, 1200.0, Unit::None) },
         // A decay time, s, at each of a spectrum's frequencies: declared as
         // one, since Frame gives only a spectrum's values a band, and a
         // curve that lets each frequency ring its own time looks them up by

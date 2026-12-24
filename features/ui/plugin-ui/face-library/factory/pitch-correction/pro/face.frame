@@ -1,0 +1,282 @@
+<Document id="4d4ee4e1-baec-5641-a378-f53cbec7d4b9">
+  <Page name="Surface" id="5eed2806-6827-5ef2-9405-fa8f44a57955">
+    <Frame name="Pitch Correction Pro" id="84854459-7a31-59d8-8522-fd11dd3a95eb" w=1000 h=560>
+      <Frame name="Pro" id="81dbe059-4e2b-5087-96ec-60d045318f0c" w=1000 h=560 fill="#121419">
+        <Text name="PITCH CORRECTION" id="3943164a-7896-5322-aa14-93955a06472a" x=16 y=15 w=160 h=17 fill="#38bdf8" size=12>PITCH CORRECTION</Text>
+        <Frame name="Voice" id="277b6155-3e92-50d0-a428-3515ee039c81" x=184 y=10 w=400 h=28 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
+          <Frame name="Soprano" id="6ed24bf4-0b4e-5f77-b80e-d4800d1479ec" w=100 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/voice"}}},"kind":{"Button":{"mode":{"Select":{"count":4,"index":0}}}},"slots":[{"node":"056ee136-298c-5aab-bbce-bcc2b53b8b8d","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="056ee136-298c-5aab-bbce-bcc2b53b8b8d" x=1 y=1 w=98 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="416b2302-cc0f-5f84-abe5-2189a7c32c2b" y=7.5 w=100 h=13 fill="#d9dde5" size=9.5 text-align="center">Soprano</Text>
+          </Frame>
+          <Frame name="Alto, tenor" id="05d05f80-85d9-5112-ab59-5baab808a38f" x=100 w=100 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/voice"}}},"kind":{"Button":{"mode":{"Select":{"count":4,"index":1}}}},"slots":[{"node":"0966341b-77fc-5427-befb-93b64a821524","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="0966341b-77fc-5427-befb-93b64a821524" x=1 y=1 w=98 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Rectangle name="rule" id="9d49d6f7-9e88-5aed-9811-e926ce0d845c" y=4 w=1 h=20 fill="#2c313b" />
+            <Text name="text" id="670eb4c2-6cff-5b35-9791-a8fb423b6b6f" y=7.5 w=100 h=13 fill="#d9dde5" size=9.5 text-align="center">Alto, tenor</Text>
+          </Frame>
+          <Frame name="Low male" id="337f959f-4fe5-5a6e-9ccb-908e266948e4" x=200 w=100 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/voice"}}},"kind":{"Button":{"mode":{"Select":{"count":4,"index":2}}}},"slots":[{"node":"d7c4838e-ccf4-5732-9171-4c4e6f33acc6","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="d7c4838e-ccf4-5732-9171-4c4e6f33acc6" x=1 y=1 w=98 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Rectangle name="rule" id="f9360388-fe8d-5c0e-9518-9eccbd89c20f" y=4 w=1 h=20 fill="#2c313b" />
+            <Text name="text" id="95a03577-8ffc-55c9-80fe-d097f22cd254" y=7.5 w=100 h=13 fill="#d9dde5" size=9.5 text-align="center">Low male</Text>
+          </Frame>
+          <Frame name="Instrument" id="11f53016-29c0-50f2-9444-e1197b7109da" x=300 w=100 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/voice"}}},"kind":{"Button":{"mode":{"Select":{"count":4,"index":3}}}},"slots":[{"node":"ba0f90b9-1542-5327-8a64-51af6e8153f9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="ba0f90b9-1542-5327-8a64-51af6e8153f9" x=1 y=1 w=98 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Rectangle name="rule" id="05c49ebe-97a4-5a75-bc84-7452843ab110" y=4 w=1 h=20 fill="#2c313b" />
+            <Text name="text" id="412e367e-0745-583e-93a3-f6d32052c4a8" y=7.5 w=100 h=13 fill="#d9dde5" size=9.5 text-align="center">Instrument</Text>
+          </Frame>
+        </Frame>
+        <Text name="LATENCY" id="0337c175-2d13-563f-9199-e89db2729b01" x=610 y=17 w=60 h=12 fill="#5d6574" size=8.5 text-align="right">LATENCY</Text>
+        <Frame name="Mode" id="e6252c8a-0ae7-524c-bcfb-b45a8c534250" x=680 y=10 w=140 h=28 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
+          <Frame name="Playback" id="348e1fbb-2960-5e53-9811-abafd1e15344" w=70 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/latency"}}},"kind":{"Button":{"mode":{"Select":{"count":2,"index":0}}}},"slots":[{"node":"bc0a1070-7384-5524-aeee-bcbe9a135c90","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="bc0a1070-7384-5524-aeee-bcbe9a135c90" x=1 y=1 w=68 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Text name="text" id="155b400a-f6f5-5bb8-aed1-cea18ec29a0a" y=7.5 w=70 h=13 fill="#d9dde5" size=9.5 text-align="center">Playback</Text>
+          </Frame>
+          <Frame name="Live" id="6d66aa23-f813-5297-a45d-4e29e3df22e8" x=70 w=70 h=28 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/latency"}}},"kind":{"Button":{"mode":{"Select":{"count":2,"index":1}}}},"slots":[{"node":"b55bb851-1740-582d-a982-dedd64ddeafd","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="lit" id="b55bb851-1740-582d-a982-dedd64ddeafd" x=1 y=1 w=68 h=26 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+            <Rectangle name="rule" id="58113ad6-f035-5b0f-adb2-3cbcadd3eea3" y=4 w=1 h=20 fill="#2c313b" />
+            <Text name="text" id="e9b98cd7-8318-5b16-a95f-cf2392093499" y=7.5 w=70 h=13 fill="#d9dde5" size=9.5 text-align="center">Live</Text>
+          </Frame>
+        </Frame>
+        <Text name="POWER" id="955f0214-35ed-5272-a101-790438c3a9b1" x=866 y=17 w=56 h=12 fill="#5d6574" size=8.5 text-align="right">POWER</Text>
+        <Frame name="ON" id="5dcd654a-790f-511f-8e49-b8667ed25fda" x=930 y=10 w=58 h=28 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/on"}}},"kind":{"Button":{"mode":"Toggle"}},"slots":[{"node":"079e8861-642d-521c-ab13-3c1f8685b2bc","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+          <Rectangle name="lit" id="079e8861-642d-521c-ab13-3c1f8685b2bc" w=58 h=28 radius=4 fill="#38bdf838" stroke="#38bdf8" stroke-align="inside" />
+          <Text name="text" id="9ff68bb8-e712-5bbc-868d-55bfc3aaaf81" y=7.5 w=58 h=13 fill="#d9dde5" size=9.5 text-align="center">ON</Text>
+        </Frame>
+        <Frame name="Pitch" id="b234b9ea-6079-5d3a-a49f-df0fa96da31a" x=12 y=48 w=812 h=210 radius=6 fill="#14171c" stroke="#2c313b" stroke-align="inside">
+          <Rectangle name="line" id="ebad09c4-95a7-5dc1-9430-13afff22f3bc" x=44 y=197.5 w=756 h=1 fill="#2c313b" />
+          <Text name="−100" id="bd314fdd-3621-5c9d-b5cb-9e0c4ec87bec" y=192 w=36 h=13 fill="#8b93a3" size=9 text-align="right">−100</Text>
+          <Rectangle name="line" id="5f28ddb7-d1e0-5298-8b32-842e8c63a0b7" x=44 y=151 w=756 h=1 fill="#2c313b" />
+          <Text name="−50" id="b9b509ee-d2a6-5774-a7e6-555a309663e5" y=145.5 w=36 h=13 fill="#8b93a3" size=9 text-align="right">−50</Text>
+          <Rectangle name="line" id="b5311118-671a-5a44-87d5-bc3db831dfce" x=44 y=104.5 w=756 h=1 fill="#5d6574" />
+          <Text name="0" id="860de1cd-a8f0-5c65-af03-d609eaf51439" y=99 w=36 h=13 fill="#8b93a3" size=9 text-align="right">0</Text>
+          <Rectangle name="line" id="31c1513a-2508-5c67-b94f-0040bbf42486" x=44 y=58 w=756 h=1 fill="#2c313b" />
+          <Text name="+50" id="670724ae-9e2c-56b2-a9e4-38ed5d7ed572" y=52.5 w=36 h=13 fill="#8b93a3" size=9 text-align="right">+50</Text>
+          <Rectangle name="line" id="6758b70c-4640-56b6-95cc-3126815e600b" x=44 y=11.5 w=756 h=1 fill="#2c313b" />
+          <Text name="+100" id="225284d2-77c5-51f7-bf66-de61a6e5c80a" y=6 w=36 h=13 fill="#8b93a3" size=9 text-align="right">+100</Text>
+          <Frame name="SUNG" id="efdd68a3-4fcd-5c6b-bec2-853f748c9496" x=44 y=12 w=756 h=186 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"tune/sung"}}},"kind":{"Plot":{"style":"Line","x":{"Time":{"len":240}},"y":{"curve":"Linear","max":100.0,"min":-100.0}}},"slots":[{"node":"87e81b8b-cf34-5ad1-9f3d-7eea33287fa3","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="87e81b8b-cf34-5ad1-9f3d-7eea33287fa3" w=756 h=186 stroke="#f7b955" stroke-weight=1.4 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Text name="SUNG" id="5c4a9f68-161c-50ea-b3cd-74839df5664a" x=52 y=16 w=48 h=12 fill="#f7b955" size=8.5>SUNG</Text>
+          <Frame name="PLAYED" id="fb0faf8e-d4f1-59de-916a-45e849a06e2e" x=44 y=12 w=756 h=186 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"id":"tune/played"}}},"kind":{"Plot":{"style":"Line","x":{"Time":{"len":240}},"y":{"curve":"Linear","max":100.0,"min":-100.0}}},"slots":[{"node":"586b0cec-0f8d-52b5-a8e2-f22746ca6fa3","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="586b0cec-0f8d-52b5-a8e2-f22746ca6fa3" w=756 h=186 stroke="#38bdf8" stroke-weight=2 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Text name="PLAYED" id="01a51ed0-6974-5aac-ac69-40cc85a315d4" x=104 y=16 w=48 h=12 fill="#38bdf8" size=8.5>PLAYED</Text>
+        </Frame>
+        <Frame name="Levels" id="e48e6cd0-2bd7-5cca-a8ce-48ac25a974cc" x=832 y=48 w=156 h=210 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="82941644-09de-5cd5-8162-66a399af8a9d" x=10 y=6 w=136 h=13 fill="#5d6574" size=9>LEVELS</Text>
+          <Frame name="tune/in" id="acea5cda-69c5-5e10-a58b-be98eca1faae" x=22 y=30 w=10 h=140 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":0,"id":"tune/in"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"30e2594f-af52-5e93-ac69-d3df8ea32e1b","role":"Fill"},{"node":"764c055a-9a6a-5fdb-952e-281686e01c08","role":"PeakHold"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="fill" id="30e2594f-af52-5e93-ac69-d3df8ea32e1b" w=10 h=140 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#38bdf8","position":0.0},{"color":"#38bdf8","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="764c055a-9a6a-5fdb-952e-281686e01c08" w=10 h=2 fill="#d9dde5" />
+          </Frame>
+          <Text name="IN" id="9b8df8f3-f3bd-56be-8d64-3756fd18db62" x=18 y=174 w=40 h=11 fill="#8b93a3" size=8>IN</Text>
+          <Frame name="tune/in" id="2abaff49-31fa-5280-bcf0-0143aab226be" x=35 y=30 w=10 h=140 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":1,"id":"tune/in"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"71b3d940-da6c-569c-8c0d-1d1746a519de","role":"Fill"},{"node":"43cf393a-c16d-5f30-8f2e-2099119b00a1","role":"PeakHold"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="fill" id="71b3d940-da6c-569c-8c0d-1d1746a519de" w=10 h=140 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#38bdf8","position":0.0},{"color":"#38bdf8","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="43cf393a-c16d-5f30-8f2e-2099119b00a1" w=10 h=2 fill="#d9dde5" />
+          </Frame>
+          <Frame name="tune/out" id="2fd00ef7-abe4-569d-9853-798b1148fe4d" x=65 y=30 w=10 h=140 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":0,"id":"tune/out"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"5cc4f44d-db27-57dd-9118-61fb25552acd","role":"Fill"},{"node":"a2e07bb7-211c-516b-abe5-0f8242142135","role":"PeakHold"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="fill" id="5cc4f44d-db27-57dd-9118-61fb25552acd" w=10 h=140 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#f7b955","position":0.0},{"color":"#f7b955","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="a2e07bb7-211c-516b-abe5-0f8242142135" w=10 h=2 fill="#d9dde5" />
+          </Frame>
+          <Text name="OUT" id="aec274a8-c4d9-5f58-a2df-f18f9193c24a" x=61 y=174 w=40 h=11 fill="#8b93a3" size=8>OUT</Text>
+          <Frame name="tune/out" id="a563d023-7111-502a-bc0d-bb046d5afa62" x=78 y=30 w=10 h=140 radius=2 clip=true fill="#14171c" control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Stream":{"channel":1,"id":"tune/out"}}},"kind":{"Meter":{"orientation":"Vertical"}},"slots":[{"node":"05b76417-d2c8-5b19-957e-7e3a94b95a32","role":"Fill"},{"node":"04019ef7-581e-53f5-a8bc-2529b1ff44ec","role":"PeakHold"}],"tint_shades":false,"to_edges":false}}>
+            <Rectangle name="fill" id="05b76417-d2c8-5b19-957e-7e3a94b95a32" w=10 h=140 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#f7b955","position":0.0},{"color":"#f7b955","position":0.8},{"color":"#f87171","position":1.0}],"transform":{"a":1.0,"b":5.551115123125783e-17,"c":-5.551115123125783e-17,"d":1.0,"tx":-2.7755575615628914e-17,"ty":0.0}}}}]} />
+            <Rectangle name="peak" id="04019ef7-581e-53f5-a8bc-2529b1ff44ec" w=10 h=2 fill="#d9dde5" />
+          </Frame>
+        </Frame>
+        <Frame name="Key and scale" id="bede24b1-697e-5e97-9a07-745e4a1a6935" x=12 y=266 w=976 h=142 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="d0d184cd-327d-52d9-8cec-8ede54225ad6" x=10 y=6 w=956 h=13 fill="#5d6574" size=9>KEY AND SCALE</Text>
+          <Frame name="Key" id="815ad022-8fd5-5109-9066-00e0592e2bb8" x=12 y=26 w=952 h=34 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
+            <Frame name="C" id="0dfc6b69-5532-50cc-bcd2-ecb45ccd6bfb" w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":0}}}},"slots":[{"node":"327ba0ec-d950-5fd0-b1e4-00cda97cd931","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="327ba0ec-d950-5fd0-b1e4-00cda97cd931" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="1be97c75-dbba-5733-98cf-eba946809a8f" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">C</Text>
+            </Frame>
+            <Frame name="C♯" id="6e6557eb-7694-5045-a9b6-de2cbebf26eb" x=79.33333333333333 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":1}}}},"slots":[{"node":"862f532c-54f4-5c34-accd-d3457049ab2d","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="862f532c-54f4-5c34-accd-d3457049ab2d" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="f3523252-7543-52dc-90f5-1d543ac9cb9d" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">C♯</Text>
+            </Frame>
+            <Frame name="D" id="5f58bcf5-a03c-558b-9ac8-a9012957f7ae" x=158.66666666666666 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":2}}}},"slots":[{"node":"dfa30e7a-6b83-5e8d-8103-384d1934f4f0","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="dfa30e7a-6b83-5e8d-8103-384d1934f4f0" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="ce8cd18a-05de-5742-aa2a-b5dc48464645" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">D</Text>
+            </Frame>
+            <Frame name="E♭" id="e6e0d0b4-1a39-5f72-a8cd-bb75b5b1d21a" x=238 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":3}}}},"slots":[{"node":"e1dc5bca-4f67-542c-88af-708c2752938d","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="e1dc5bca-4f67-542c-88af-708c2752938d" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="cad1a5c1-125f-5aee-a1b1-cd443ae2480f" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">E♭</Text>
+            </Frame>
+            <Frame name="E" id="92651911-4407-5950-aac0-9a665234f994" x=317.3333333333333 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":4}}}},"slots":[{"node":"bf54e4c3-bab1-5cb5-a293-6888aa545e34","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="bf54e4c3-bab1-5cb5-a293-6888aa545e34" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="fafaa282-07c9-5072-bc58-bb874d0e532f" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">E</Text>
+            </Frame>
+            <Frame name="F" id="25c8b140-8ab9-5215-a883-bf39d3a7faaa" x=396.66666666666663 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":5}}}},"slots":[{"node":"9395a3da-ef4f-5e71-b40e-5aa61e78437c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="9395a3da-ef4f-5e71-b40e-5aa61e78437c" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="1d620990-9e4e-51e5-a835-66e1511b16eb" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">F</Text>
+            </Frame>
+            <Frame name="F♯" id="e1e6a420-da14-52db-b77b-c9ac6cb5c627" x=476 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":6}}}},"slots":[{"node":"f9273dd0-bbf4-525f-bc4b-ccfa1b724d5a","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="f9273dd0-bbf4-525f-bc4b-ccfa1b724d5a" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="0aef2c6d-7cc1-5ce2-838b-80cc350cfbad" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">F♯</Text>
+            </Frame>
+            <Frame name="G" id="c52ffaa0-9c70-55de-8698-b9697232830d" x=555.3333333333333 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":7}}}},"slots":[{"node":"d70b1a80-40d8-52ac-bb4d-6f44bc60a86f","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="d70b1a80-40d8-52ac-bb4d-6f44bc60a86f" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="138b6b81-7bfb-5098-b42b-f561149aa6b2" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">G</Text>
+            </Frame>
+            <Frame name="A♭" id="47b414d8-a378-5137-9f01-3733f68441a8" x=634.6666666666666 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":8}}}},"slots":[{"node":"e52a2999-8de0-5886-b0bd-0e41a27d7915","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="e52a2999-8de0-5886-b0bd-0e41a27d7915" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="57899dc6-dce1-5680-864b-5bfb61132dbb" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">A♭</Text>
+            </Frame>
+            <Frame name="A" id="a673b557-dba5-5cdb-87c8-cb6a489d302b" x=714 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":9}}}},"slots":[{"node":"a499684e-1a5f-5783-8538-088197acae51","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="a499684e-1a5f-5783-8538-088197acae51" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="3aaa6dac-6316-5d4b-aa69-0ddb420a45cf" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">A</Text>
+            </Frame>
+            <Frame name="B♭" id="280c75ae-fd1d-5ddb-8b2d-390b34676ea3" x=793.3333333333333 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":10}}}},"slots":[{"node":"2743bba7-7a2d-5c6f-88b7-aede938bb619","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="2743bba7-7a2d-5c6f-88b7-aede938bb619" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="4ccfa5b1-745a-5168-b605-81faeb0d8d5d" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">B♭</Text>
+            </Frame>
+            <Frame name="B" id="9852707f-0064-5468-94e3-7623095644d5" x=872.6666666666666 w=79.33333333333333 h=34 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/key"}}},"kind":{"Button":{"mode":{"Select":{"count":12,"index":11}}}},"slots":[{"node":"0a9248f4-ae8c-5a0b-bdeb-0d3f374dfd1c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="0a9248f4-ae8c-5a0b-bdeb-0d3f374dfd1c" x=1 y=1 w=77.33333333333333 h=32 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="1bb26b96-a9c8-5d93-b1e0-3fcf12ea8fee" x=2 y=10.5 w=75.33333333333333 h=13 fill="#d9dde5" size=9.5 text-align="center">B</Text>
+            </Frame>
+          </Frame>
+          <Frame name="Scale" id="70c0226f-b910-52c1-bde9-c1b9a0d71b12" x=12 y=68 w=952 h=62 radius=4 fill="#14171c" stroke="#2c313b" stroke-align="inside">
+            <Frame name="Chromatic" id="ec78e8eb-6ab4-563b-8eed-b03cf349c4d4" w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":0}}}},"slots":[{"node":"500ef2e1-d41e-5c53-98b5-1bb157e443ea","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="500ef2e1-d41e-5c53-98b5-1bb157e443ea" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="d068d4be-e8b8-5681-9e73-9d2630495e9a" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Chromatic</Text>
+            </Frame>
+            <Frame name="Major" id="52951f83-86f4-55f8-8492-aeab38c97b4c" x=136 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":1}}}},"slots":[{"node":"07de5bc4-813a-542a-a8cc-6187d41406dd","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="07de5bc4-813a-542a-a8cc-6187d41406dd" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="1587eaa5-6da2-5d58-8e78-c87f8a3b0c07" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Major</Text>
+            </Frame>
+            <Frame name="Minor" id="33b3f151-1ad4-58fd-a2a5-4339748dfd42" x=272 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":2}}}},"slots":[{"node":"c0ff246f-4957-52d8-85db-06b9868da752","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="c0ff246f-4957-52d8-85db-06b9868da752" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="50c1005a-1f05-563a-baea-50f3838c9892" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Minor</Text>
+            </Frame>
+            <Frame name="Harmonic minor" id="f0f0ffdd-0ac0-5ccb-9565-8dbcbdc28002" x=408 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":3}}}},"slots":[{"node":"81109783-d1f9-5fb1-aaac-08907e987cb2","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="81109783-d1f9-5fb1-aaac-08907e987cb2" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="d4e4872b-e31b-5c38-bf1e-7c191d1a372d" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Harmonic minor</Text>
+            </Frame>
+            <Frame name="Melodic minor" id="a3c0a7b5-8d0f-5716-8ad2-97897330cc32" x=544 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":4}}}},"slots":[{"node":"a6c94c89-262a-5a7e-9dc9-c2d8d2e2816c","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="a6c94c89-262a-5a7e-9dc9-c2d8d2e2816c" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="6f8d5a0a-e24e-5a44-9a23-940ca5277889" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Melodic minor</Text>
+            </Frame>
+            <Frame name="Major pentatonic" id="58d3f156-63b0-5559-a6b8-64f926fcba57" x=680 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":5}}}},"slots":[{"node":"f1c76e83-1386-55f0-80cb-dbbc7ab5f6ee","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="f1c76e83-1386-55f0-80cb-dbbc7ab5f6ee" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="52743113-1b96-57dd-ab97-13f9c803ca2b" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Major pentatonic</Text>
+            </Frame>
+            <Frame name="Minor pentatonic" id="0ace2239-53b2-5561-b114-731283eb10a2" x=816 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":6}}}},"slots":[{"node":"e6ac4da6-2fbc-54b7-9462-0aabe57de8df","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="e6ac4da6-2fbc-54b7-9462-0aabe57de8df" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="9001ba27-10ee-5dc7-91c3-d52c56168187" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Minor pentatonic</Text>
+            </Frame>
+            <Frame name="Blues" id="b077b7a7-f31e-5ad0-b7a0-e3cb75789452" y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":7}}}},"slots":[{"node":"fda02b1d-fa7e-5153-ab7c-2a89390e0c08","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="fda02b1d-fa7e-5153-ab7c-2a89390e0c08" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="2c9142a5-591a-55bc-9ec8-45076c609e75" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Blues</Text>
+            </Frame>
+            <Frame name="Dorian" id="e87c9865-6a69-5ca4-a7e7-8321d07bf363" x=136 y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":8}}}},"slots":[{"node":"bb00f5d4-948b-5097-a791-da1d663338b9","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="bb00f5d4-948b-5097-a791-da1d663338b9" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="de37f62f-6b9f-52a3-acbd-f8270bdd2b81" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Dorian</Text>
+            </Frame>
+            <Frame name="Phrygian" id="ac9f9146-4609-5831-b1de-f110d5862f8e" x=272 y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":9}}}},"slots":[{"node":"7d5554f6-4d9a-59dc-9b00-c21686ab6e7e","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="7d5554f6-4d9a-59dc-9b00-c21686ab6e7e" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="aaa2a4eb-ea0a-55f4-8191-ec83cb786647" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Phrygian</Text>
+            </Frame>
+            <Frame name="Lydian" id="86af9e82-9acc-5481-a902-0047279595b1" x=408 y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":10}}}},"slots":[{"node":"6534a579-c5c1-58a9-9768-3a6cd3a00475","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="6534a579-c5c1-58a9-9768-3a6cd3a00475" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="1fadff90-375d-5b17-beec-cc27c91e7b2f" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Lydian</Text>
+            </Frame>
+            <Frame name="Mixolydian" id="b203f7ae-e43b-5dc7-b176-c403c72d50ad" x=544 y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":11}}}},"slots":[{"node":"cf0f7e80-5b8a-5079-8608-7e2087c3ef15","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="cf0f7e80-5b8a-5079-8608-7e2087c3ef15" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="25069c54-743b-52de-a473-c75a6ef24e7f" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Mixolydian</Text>
+            </Frame>
+            <Frame name="Locrian" id="308b634f-5b6a-592e-9743-cfd3bebae519" x=680 y=31 w=136 h=31 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/scale"}}},"kind":{"Button":{"mode":{"Select":{"count":13,"index":12}}}},"slots":[{"node":"d8547ba6-20ae-5cc8-a87c-447db641e946","role":"Led"}],"tint_shades":false,"to_edges":false}}>
+              <Rectangle name="lit" id="d8547ba6-20ae-5cc8-a87c-447db641e946" x=1 y=1 w=134 h=29 radius=3 fill="#38bdf830" stroke="#38bdf8" stroke-align="inside" />
+              <Text name="text" id="43fd2088-14d1-5b90-a3bc-0f834613ea59" x=2 y=9 w=132 h=13 fill="#d9dde5" size=9.5 text-align="center">Locrian</Text>
+            </Frame>
+          </Frame>
+        </Frame>
+        <Frame name="Correction" id="c92d9056-c9b0-53ed-9916-dc5748adce07" x=12 y=416 w=976 h=132 radius=6 fill="#1f232b" stroke="#2c313b" stroke-align="inside">
+          <Text name="title" id="b3377ac4-3483-5935-ad07-2e70cef35071" x=10 y=6 w=956 h=13 fill="#5d6574" size=9>CORRECTION</Text>
+          <Frame name="Retune speed" id="1f866ba9-d3be-5377-a896-8d3fd163b188" x=35.91428571428571 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/speed"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"2cdf3628-6d19-563d-b928-bd93552be3ff","role":"ValueArc"},{"node":"0b11eb21-0e11-55c7-b0f4-9374eeb4178a","role":"Needle"},{"node":"ecd10259-ee4f-5af5-8063-39180f20be5f","role":"Value"},{"node":"61e4ee88-a2f0-5195-95a4-2146de3c80c7","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="6f9878d8-b11e-5672-9dce-5ff0e0c8d99e" x=7.8 w=52 h=52>
+              <Vector name="track" id="af0c7c8b-0700-5e7c-8adf-26d44a6ff619" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="2cdf3628-6d19-563d-b928-bd93552be3ff" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="ec52a89b-9375-525d-9c83-aa76ee7f9b98" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="0b11eb21-0e11-55c7-b0f4-9374eeb4178a" w=52 h=52>
+                <Rectangle name="pointer" id="022af7a0-4302-5f75-9346-d90af492c2cb" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="ecd10259-ee4f-5af5-8063-39180f20be5f" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="61e4ee88-a2f0-5195-95a4-2146de3c80c7" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Speed</Text>
+          </Frame>
+          <Frame name="Humanise" id="e49d0bb4-c109-5d1e-9acf-4064a09b0db6" x=175.3428571428571 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/humanise"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"48aa84a9-bbea-5cd5-8dc6-77fa538df04a","role":"ValueArc"},{"node":"2711c187-5022-5fd2-850c-8a4b5f1abc10","role":"Needle"},{"node":"5565a25c-012c-53df-b38b-33a2ad76c0ef","role":"Value"},{"node":"4c6968d0-83cb-585f-a5d2-0cd876e3f389","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="1e55e8fc-06cd-5ee5-92f4-79014ed19131" x=7.8 w=52 h=52>
+              <Vector name="track" id="f5e7cb09-06c2-50ff-9a25-f93ee1ec63bb" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="48aa84a9-bbea-5cd5-8dc6-77fa538df04a" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="459c268a-4aa1-5d21-a70b-addee8c7e002" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="2711c187-5022-5fd2-850c-8a4b5f1abc10" w=52 h=52>
+                <Rectangle name="pointer" id="92d49449-82a0-5bb7-9418-8c995650efb3" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="5565a25c-012c-53df-b38b-33a2ad76c0ef" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="4c6968d0-83cb-585f-a5d2-0cd876e3f389" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Humanise</Text>
+          </Frame>
+          <Frame name="Amount" id="e01408a2-d8cc-5530-af83-df9b57b1dd42" x=314.77142857142854 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/amount"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"978db64b-fd16-5409-837f-7108997cd160","role":"ValueArc"},{"node":"e281e0e2-1b6d-5f7f-870f-215dfb89781a","role":"Needle"},{"node":"7cb4109e-f0af-592e-81a5-d0d3a0303747","role":"Value"},{"node":"50625d35-1e6f-5a27-9518-f03fdb320a02","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="1f10d45d-2b4f-5e3a-b058-de7bb43f5b5a" x=7.8 w=52 h=52>
+              <Vector name="track" id="a889d6eb-f71a-5d5b-a534-a0fb793603c7" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="978db64b-fd16-5409-837f-7108997cd160" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="384194d1-575b-575d-8237-31eecad5987e" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="e281e0e2-1b6d-5f7f-870f-215dfb89781a" w=52 h=52>
+                <Rectangle name="pointer" id="f3821388-83f0-5c8c-adf0-6ea52cd3ae3b" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="7cb4109e-f0af-592e-81a5-d0d3a0303747" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="50625d35-1e6f-5a27-9518-f03fdb320a02" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Amount</Text>
+          </Frame>
+          <Frame name="Formant" id="c739324a-790a-53bc-9c98-3b37470f9abd" x=454.19999999999993 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/formant"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"04a070fc-7528-5645-b7e9-1ba94e8c3737","role":"ValueArc"},{"node":"5ffbcf23-663f-51ab-81df-c7672349a6b5","role":"Needle"},{"node":"afc966d9-6e09-5a0f-b475-a41fd50ea9ec","role":"Value"},{"node":"476d1653-db33-5dd1-86fa-b45f4c6bbe7e","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="2be75b96-7cc4-53ff-8876-31699dfd5706" x=7.8 w=52 h=52>
+              <Vector name="track" id="2c532004-ebf4-5a01-894c-76b331c0c8b7" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="04a070fc-7528-5645-b7e9-1ba94e8c3737" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="e05839d9-28fa-54d6-ae75-7b7fcbf4944c" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="5ffbcf23-663f-51ab-81df-c7672349a6b5" w=52 h=52>
+                <Rectangle name="pointer" id="8b5b3b9e-d4f5-5109-94e6-be468848e282" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="afc966d9-6e09-5a0f-b475-a41fd50ea9ec" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="476d1653-db33-5dd1-86fa-b45f4c6bbe7e" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Formant</Text>
+          </Frame>
+          <Frame name="Reference" id="9c5993dc-abde-533e-8ce2-2d04f6da57fe" x=593.6285714285714 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/reference"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"11d2bf22-2dca-5a91-89b2-203cde7628cc","role":"ValueArc"},{"node":"c6a934cb-3b1a-5448-ad20-4a2e00eea9dd","role":"Needle"},{"node":"009bd2ee-06c7-5373-99f0-046a165ff480","role":"Value"},{"node":"8f2aeb4f-5eb0-5458-91bc-5af4e32eb113","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="e4695588-6889-5a6e-9c5a-c5732431c9df" x=7.8 w=52 h=52>
+              <Vector name="track" id="3e172c7b-1d21-5ab2-9728-6f30b65bfad3" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="11d2bf22-2dca-5a91-89b2-203cde7628cc" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="9b7e23b1-3adf-5b38-9179-0087cff74577" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="c6a934cb-3b1a-5448-ad20-4a2e00eea9dd" w=52 h=52>
+                <Rectangle name="pointer" id="6196ab64-c733-5d0f-9fc5-e78aa9ffb646" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="009bd2ee-06c7-5373-99f0-046a165ff480" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="8f2aeb4f-5eb0-5458-91bc-5af4e32eb113" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Reference</Text>
+          </Frame>
+          <Frame name="Mix" id="c00186b7-4803-5ab8-b9f5-2800b2fb04f1" x=733.0571428571428 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/mix"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"33a18f13-2b4f-52df-907a-65a48a678e2c","role":"ValueArc"},{"node":"87612e10-e7fe-59e5-9f05-821b3cebc35b","role":"Needle"},{"node":"04029c27-1011-54f4-a775-6c0e7c92c315","role":"Value"},{"node":"cbce72a5-22a3-5aa0-a57d-7d8140abcbd0","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="85edde1c-75fa-57ee-a051-1ca5865d9f74" x=7.8 w=52 h=52>
+              <Vector name="track" id="4853ec50-9cec-56f6-a48e-10616503d4ef" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="33a18f13-2b4f-52df-907a-65a48a678e2c" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="22df7d61-6e3b-5309-942f-73527960a567" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="87612e10-e7fe-59e5-9f05-821b3cebc35b" w=52 h=52>
+                <Rectangle name="pointer" id="9a9d4cd9-ec42-5559-b908-acea3bf5f388" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="04029c27-1011-54f4-a775-6c0e7c92c315" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="cbce72a5-22a3-5aa0-a57d-7d8140abcbd0" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Mix</Text>
+          </Frame>
+          <Frame name="Output" id="37196e13-a393-51c9-85f8-dad6840bd588" x=872.4857142857143 y=30 w=67.6 h=90.17272727272729 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"tune/output"}}},"kind":{"Knob":{"sweep_degrees":270.0}},"slots":[{"node":"2225ae3c-7014-5f05-bcd5-f1e9f3c054d1","role":"ValueArc"},{"node":"ff1ecb79-7f5f-50cf-a10f-7e949027f48b","role":"Needle"},{"node":"f0e3a293-0e53-5cce-aade-d73439617144","role":"Value"},{"node":"3665cbbd-9506-542e-8bd9-96def57b56b3","role":"Label"}],"tint_shades":false,"to_edges":false}}>
+            <Frame name="knob" id="092507bc-716b-5e5b-8c36-b32cc4c9fce1" x=7.8 w=52 h=52>
+              <Vector name="track" id="ff7d2f1a-a411-570c-a70b-85f112d74d43" w=52 h=52 fill="#3a3b40" geometry="M 7.615 44.385 A 26.000 26.000 0 1 1 44.385 44.385 L 41.811 41.811 A 22.360 22.360 0 1 0 10.189 41.811 Z" />
+              <Ellipse name="value arc" id="2225ae3c-7014-5f05-bcd5-f1e9f3c054d1" w=52 h=52 fill="#38bdf8" />
+              <Ellipse name="cap" id="f5a31399-e581-5017-827a-d27e41e1d183" x=6.240000000000002 y=6.240000000000002 w=39.519999999999996 h=39.519999999999996 fill={[{"kind":{"RadialGradient":{"stops":[{"color":"#2b2c30","position":0.0},{"color":"#2b2c30","position":1.0}],"transform":{"a":1.6,"b":0.0,"c":0.0,"d":1.6,"tx":-0.35000000000000003,"ty":-0.4}}}}]} stroke="#3e3f44" stroke-weight=0.9454545454545455 stroke-align="inside" />
+              <Frame name="body" id="ff1ecb79-7f5f-50cf-a10f-7e949027f48b" w=52 h=52>
+                <Rectangle name="pointer" id="781d5c4b-dd81-5807-a515-29672663fd16" x=24.936363636363637 y=8.367272727272727 w=2.1272727272727274 h=17.632727272727273 radius=1.0636363636363637 fill="#e8e9ec" />
+              </Frame>
+            </Frame>
+            <Text name="value" id="f0e3a293-0e53-5cce-aade-d73439617144" x=-44.2 y=55.031363636363636 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=600 letter-spacing=0.44909090909090915 text-align="center" />
+            <Text name="legend" id="3665cbbd-9506-542e-8bd9-96def57b56b3" x=-44.2 y=72.99499999999999 w=156 h=16 fill="#dfe0e3" size=11.227272727272728 weight=700 letter-spacing=0.44909090909090915 text-align="center">Output</Text>
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

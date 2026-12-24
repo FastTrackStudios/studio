@@ -790,6 +790,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        chords: None,
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),

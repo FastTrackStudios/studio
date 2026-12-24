@@ -41,6 +41,7 @@ pub const ENGINES: &[&str] = &[
     "modulation",
     "pitch",
     "unison",
+    "pitch-correction",
     "transient",
     "drum-trigger",
     "nam",
@@ -270,6 +271,7 @@ fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Resul
         "modulation" => made!(modulation_engine::Modulation::new(rate, max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(rate, max_frames), collect),
         "unison" => made!(unison_engine::Unison::new(rate, max_frames)),
+        "pitch-correction" => made!(pitch_correction_engine::PitchCorrection::new(rate)),
         "transient" => made!(transient_engine::Transient::new(rate)),
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(rate, max_frames), collect),
         "nam" => {

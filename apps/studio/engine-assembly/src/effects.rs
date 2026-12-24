@@ -222,6 +222,7 @@ fn silent_no_op() -> Made {
         parameters: Box::new(|_: &effect_making::Values| None),
         most_latency: 0,
         collect: Box::new(|| {}),
+        chords: None,
         instance: None,
     }
 }
@@ -392,6 +393,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     }
     let started = host
         .execute(InstanceAction::Activate {
+            chords: None,
             instance,
             rate: making.rate.hz(),
             max_frames: making.max_frames,
@@ -428,6 +430,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
         }),
         most_latency,
         collect: Box::new(|| {}),
+        chords: None,
         instance: Some(instance),
     })
 }

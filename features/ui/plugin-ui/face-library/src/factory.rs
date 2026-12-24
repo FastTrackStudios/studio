@@ -233,6 +233,8 @@ pub const FILES: &[(&str, &[u8])] = &[
     ("pitch/transpose/face.styx", include_bytes!("../factory/pitch/transpose/face.styx")),
     ("pitch/voices/face.frame", include_bytes!("../factory/pitch/voices/face.frame")),
     ("pitch/voices/face.styx", include_bytes!("../factory/pitch/voices/face.styx")),
+    ("pitch-correction/pro/face.frame", include_bytes!("../factory/pitch-correction/pro/face.frame")),
+    ("pitch-correction/pro/face.styx", include_bytes!("../factory/pitch-correction/pro/face.styx")),
     ("reverb/bloom/face.frame", include_bytes!("../factory/reverb/bloom/face.frame")),
     ("reverb/bloom/face.frame.assets/f0d52c2f97abf8af7d0a0f182a071cf8f9edc91f74a4e7535bef91996296917c.wgsl", include_bytes!("../factory/reverb/bloom/face.frame.assets/f0d52c2f97abf8af7d0a0f182a071cf8f9edc91f74a4e7535bef91996296917c.wgsl")),
     ("reverb/bloom/face.frame.assets/manifest.json", include_bytes!("../factory/reverb/bloom/face.frame.assets/manifest.json")),

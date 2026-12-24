@@ -530,5 +530,20 @@ pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem
     text.and_then(|text| written_chords(&text, tempo).ok()).unwrap_or_default()
 }
 
+/// A chord symbol's root and its notes, as pitch classes (C the lowest bit),
+/// a slash bass among them; a numeral read in `key`. None: no such chord.
+#[must_use]
+pub fn chord_pitches(name: &str, key: Option<Key>) -> Option<(u8, u16)> {
+    let chord = chord_chart::Chord::parse(&chord_chart::Lexer::new(name.to_owned()).tokenize()).ok()?;
+    let key = key.map(|key| {
+        let root = chord_chart::MusicalNote::from_semitone(key.root, key.sharps);
+        if key.minor { chord_chart::Key::minor(root) } else { chord_chart::Key::major(root) }
+    });
+    let root = chord.root_note(key.as_ref())?.semitone % 12;
+    let bass = chord.bass.as_ref().and_then(|bass| bass.resolve(key.as_ref())).map(|bass| bass.semitone % 12);
+    let notes = chord.pitch_classes().into_iter().map(|interval| (root + interval) % 12).chain(bass);
+    Some((root, notes.fold(0, |set, note| set | 1 << note)))
+}
+
 #[cfg(test)]
 mod tests;

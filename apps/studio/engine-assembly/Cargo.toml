@@ -115,6 +115,11 @@ lighting-item-player.workspace = true
 # `lighting_item_read.unreachable`: what an item plays that no press could.
 desk-items.workspace = true
 tempo-map.workspace = true
+chart-editing.workspace = true
+song-key.workspace = true
+song-chart.workspace = true
+chart-reader.workspace = true
+pitch-correction.workspace = true
 # What lighting items play against, made from the project; the DMX rate.
 show-cook.workspace = true
 # `patch_import.import_venue`: a venue folder read as a rig, its fixture types from the lighting data.
@@ -283,6 +288,7 @@ eq-engine.workspace = true
 modulation-engine.workspace = true
 pitch-engine.workspace = true
 unison-engine.workspace = true
+pitch-correction-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 delay-engine.workspace = true

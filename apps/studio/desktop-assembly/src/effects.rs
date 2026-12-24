@@ -51,6 +51,7 @@ pub const ENGINES: &[&str] = &[
     "modulation",
     "pitch",
     "unison",
+    "pitch-correction",
     "transient",
     "mic-modeling",
     "drum-trigger",
@@ -64,7 +65,7 @@ pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
 /// The built-ins that follow the transport: each has a `timeline` input of
 /// its own (a synced reverb decay or pre-delay, a synced delay time, a
 /// synced tremolo or wah, synced compressor timing or a saturation XLFO).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp", "saturation"];
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation", "comp", "saturation", "pitch-correction"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).
@@ -106,6 +107,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "modulation" => modulation::parameters(),
         "pitch" => pitch::parameters(),
         "unison" => unison::parameters(),
+        "pitch-correction" => pitch_correction::parameters(),
         "transient" => transient::parameters(),
         "mic-modeling" => mic_modeling::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
@@ -132,7 +134,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     }
 
     fn takes(&self, name: &str) -> Option<Takes> {
-        if matches!(name, "eq" | "saturation") {
+        if matches!(name, "eq" | "saturation" | "pitch-correction") {
             Some(Takes::AudioWithMidiTap)
         } else if INSTRUMENTS.contains(&name) {
             Some(Takes::Midi)
@@ -460,6 +462,7 @@ macro_rules! made {
             }),
             most_latency,
             collect: Box::new(|| {}),
+            chords: None,
             instance: None,
         });
     }};
@@ -485,6 +488,7 @@ macro_rules! made {
             collect: Box::new(move || {
                 kept.collect();
             }),
+            chords: None,
             instance: None,
         });
     }};
@@ -508,6 +512,7 @@ macro_rules! made {
             collect: Box::new(move || {
                 kept.collect();
             }),
+            chords: None,
             instance: None,
         });
     }};
@@ -529,6 +534,7 @@ macro_rules! made {
             }),
             most_latency,
             collect: Box::new(|| {}),
+            chords: None,
             instance: None,
         });
     }};
@@ -536,6 +542,29 @@ macro_rules! made {
 
 fn offline_saturation(making: Making) -> Result<Made, Unmade> {
     made!(saturation_engine::Saturation::offline(making.rate, making.max_frames), latency)
+}
+
+/// Live pitch correction: it also takes the song's chords.
+fn pitch_correction_made(making: Making) -> Made {
+    let (controller, processor) = pitch_correction_engine::PitchCorrection::new(making.rate);
+    let controller = Arc::new(controller);
+    let (kept, chords, heard) = (Arc::clone(&controller), Arc::clone(&controller), controller.heard());
+    let most_latency = controller.most_latency();
+    Made {
+        compressor_meters: None,
+        feeds: Some(Arc::new(move || heard.feeds())),
+        processor: Box::new(processor),
+        parameters: Box::new(move |values: &Values| {
+            controller.set_all(slot_values(values));
+            Some(controller.latency())
+        }),
+        most_latency,
+        collect: Box::new(move || {
+            kept.collect();
+        }),
+        chords: Some(Box::new(move |spans| chords.set_chords(spans))),
+        instance: None,
+    }
 }
 
 fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, Unmade> {
@@ -602,6 +631,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
+        "pitch-correction" => Ok(pitch_correction_made(making)),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.
@@ -643,6 +673,7 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),
+                chords: None,
                 instance: None,
             })
         }

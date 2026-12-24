@@ -34,6 +34,7 @@ fn chain_made(pair: (signal_engine::SlotParameters, signal_engine::SignalChain))
         collect: Box::new(move || {
             kept.collect();
         }),
+        chords: None,
         instance: None,
     }
 }
