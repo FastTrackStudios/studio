@@ -111,7 +111,8 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
             window.does(|screen| screen.refused.peek().clone())
         );
         room.pump();
-        window.settle();
+        // A frame: when a window takes the engine's answers in.
+        window.tick();
     }
     assert_eq!(source(&mut window), file.display().to_string());
     assert_eq!(
