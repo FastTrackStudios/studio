@@ -378,6 +378,7 @@ fn TempoAndMeter(screen: ScreenHandle) -> Element {
                         keying.run(timeline_view_model::song_lanes::key_change(key_from, key));
                     }
                 }),
+                typed: None,
             },
         }
     }

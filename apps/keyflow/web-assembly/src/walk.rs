@@ -519,6 +519,25 @@ impl Walker {
         self.window.frame_cost(now);
     }
 
+    /// What has the keyboard, outwards.
+    fn keyboard(&self) -> String {
+        let document = self.window.document();
+        let document = document.borrow();
+        let mut at = document.get_focussed_node_id();
+        let mut said = Vec::new();
+        while let Some(node) = at.and_then(|at| document.get_node(at)) {
+            let data = node
+                .attrs()
+                .into_iter()
+                .flatten()
+                .filter(|attr| attr.name.local.starts_with("data-"));
+            said.extend(data.map(|attr| format!("{}={}", attr.name.local, attr.value)));
+            at = node.parent;
+        }
+        said.truncate(4);
+        said.join(" < ")
+    }
+
     /// Whether keys go to something in the window.
     fn focused(&self) -> bool {
         let document = self.window.document();
@@ -548,6 +567,7 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
     let doing: Arc<Mutex<(usize, Instant)>> = Arc::new(Mutex::new((0, Instant::now())));
     let (steps_there, doing_there) = (steps.to_vec(), doing.clone());
     panics();
+    let say = std::env::var_os("KEYFLOW_WALK_REPLAY").is_some();
     let walked = std::thread::Builder::new()
         .name("walk".to_owned())
         .stack_size(16 << 20)
@@ -559,6 +579,9 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 *doing_there.lock().unwrap_or_else(PoisonError::into_inner) = (at, began);
                 walker.take(step);
                 let took = began.elapsed();
+                if say {
+                    println!("{step}: {took:?}, the keyboard on: {}", walker.keyboard());
+                }
                 let fault = |key: String, said: String| Some(Fault { key, said, at });
                 let fault = if let Some((place, said)) = panics().into_iter().next() {
                     fault(place, said)
