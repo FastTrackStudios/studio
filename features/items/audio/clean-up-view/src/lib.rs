@@ -4,8 +4,9 @@
 //! settings change and listed; a press goes there to hear it, a switch
 //! leaves it alone; the button does the rest as one step.
 //!
-//! The window owns its settings; what's selected, what the engine answered
-//! and what the presses do are its host's.
+//! What's selected, what the engine answered and what the presses do are its
+//! host's; its settings are its own, kept by the host ([`Kept`]) so that they
+//! outlast it.
 
 mod asks;
 
@@ -36,6 +37,43 @@ pub struct Said {
     pub report: Option<Result<Rc<Report>, String>>,
 }
 
+/// What was last asked, and of what recordings: asked again when either changes.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    request: ArrangeRequest,
+    heard: asks::Heard,
+}
+
+/// What the window leaves with its host, to open again as it was: the page,
+/// every setting, and what it last asked, with its number.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Kept {
+    pub page: Signal<Page>,
+    pub settings: Signal<Settings>,
+    asked: Signal<(u64, Option<Asked>)>,
+}
+
+impl Default for Kept {
+    /// Made where signals are: in a component of the host's that outlasts
+    /// the window.
+    fn default() -> Kept {
+        Kept {
+            page: Signal::new(Page::Silence),
+            settings: Signal::new(Settings::default()),
+            asked: Signal::new((0, None)),
+        }
+    }
+}
+
+impl Kept {
+    /// Another song is open: the tracks followed were the last one's, and
+    /// so was what's been answered.
+    pub fn forget_song(mut self) {
+        self.settings.write().follow_grid();
+        self.asked.write().1 = None;
+    }
+}
+
 /// The most spots listed: past it the count says the rest.
 const LISTED: usize = 400;
 
@@ -45,6 +83,7 @@ pub fn CleanUp(
     /// What's selected.
     on: On,
     said: Said,
+    kept: Kept,
     /// Work out what a request would do.
     ask: EventHandler<(u64, ArrangeRequest)>,
     apply: EventHandler<ArrangeRequest>,
@@ -57,21 +96,32 @@ pub fn CleanUp(
 ) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
-    let mut page = use_signal(|| Page::Silence);
-    let settings = use_signal(Settings::default);
+    let Kept {
+        mut page,
+        settings,
+        mut asked,
+    } = kept;
     let mut leave = use_signal(Vec::<f64>::new);
-    let mut asked = use_signal(|| (0_u64, None::<ArrangeRequest>));
     // Shown without the places left out, so they stay listed to switch back.
     let shown = settings.read().request(page(), on.clone(), &[]);
     let wanted = shown.clone();
+    let heard = use_memo(use_reactive!(|(project, wanted)| asks::heard(&project, &wanted)));
+    let heard = heard();
     let nothing = on == On::default() || (on.items.is_empty() && on.tracks.is_empty());
-    // Asked again whenever the page, a setting or the selection changes it.
-    use_effect(use_reactive!(|(wanted, nothing)| {
-        if !nothing && asked.peek().1.as_ref() != Some(&wanted) {
-            let number = asked.peek().0 + 1;
-            asked.set((number, Some(wanted.clone())));
+    // Asked again whenever the page, a setting, the selection or what's
+    // recorded there changes it. The places left alone are times: they'd be
+    // others' after that.
+    use_effect(use_reactive!(|(wanted, heard, nothing)| {
+        let wanted = Asked { request: wanted, heard };
+        let (last, same) = {
+            let asked = asked.read();
+            (asked.0, asked.1.as_ref() == Some(&wanted))
+        };
+        if !nothing && !same {
+            let request = wanted.request.clone();
+            asked.set((last + 1, Some(wanted)));
             leave.set(Vec::new());
-            ask.call((number, wanted));
+            ask.call((last + 1, request));
         }
     }));
     let current = said.number == asked.read().0 && !nothing;
@@ -144,7 +194,7 @@ pub fn CleanUp(
                     apply.call(request.clone());
                     // What's still to be found once that's done.
                     let number = asked.peek().0 + 1;
-                    asked.set((number, Some(shown.clone())));
+                    asked.write().0 = number;
                     leave.set(Vec::new());
                     ask.call((number, shown.clone()));
                 } }

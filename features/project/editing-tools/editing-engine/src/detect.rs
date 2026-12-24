@@ -57,7 +57,7 @@ fn only_bleeds(group: &EditGroup, track: &GroupTrack) -> bool {
 }
 
 /// The kit detector's settings for these.
-fn kit_settings(settings: &DetectSettings) -> KitSettings {
+pub(crate) fn kit_settings(settings: &DetectSettings) -> KitSettings {
     let retrig_secs = settings.retrig_ms / 1000.0;
     KitSettings {
         retrig_secs,

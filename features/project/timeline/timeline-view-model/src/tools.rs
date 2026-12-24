@@ -569,7 +569,8 @@ impl Drag {
         if snapping.step.is_none() {
             return gridded;
         }
-        let copy = scene.bindings.copies(held) || matches!(grab, Grab::Move { copy: true, .. });
+        // Alt on an edge stretches it: only a move copies.
+        let copy = matches!(grab, Grab::Move { copy, .. } if copy || scene.bindings.copies(held));
         drag::neighbours::pointer(&scene.project, &scene.timeline, grab, (at, gridded), scene.pixels_per_second, copy)
     }
 
@@ -630,7 +631,15 @@ impl Drag {
                 Grab::NextFadeShape { .. } => Vec::new(),
                 _ => drag::land::land(&scene.project, &scene.timeline, grab, snapped, keys, &scene.bindings),
             };
-            let going = landings.first().map(drag::land::Landing::gesture);
+            let going = match grab {
+                // As far as all the areas go, before the start none of them.
+                Grab::MoveRazor { from } => {
+                    let by = drag::razor_by(&scene.timeline.presence.razor, snapped.seconds - from);
+                    let copy = scene.bindings.copies(keys);
+                    (by != 0.0).then_some(Gesture::MoveRazor { by, copy })
+                }
+                _ => landings.first().map(drag::land::Landing::gesture),
+            };
             (
                 going.or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)),
                 landings,
@@ -677,6 +686,7 @@ impl Drag {
             let add = keys == scene.bindings.add_to_selection;
             let under = item_under(&scene, geometry, at).and_then(|anchor| anchor.id.strip_prefix("item:"));
             edits.push(clicked(&scene, under, add));
+            edits.extend(drag::razor_gone(&scene.timeline, add));
         }
         self.done();
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }

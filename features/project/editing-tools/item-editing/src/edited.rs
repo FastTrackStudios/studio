@@ -8,10 +8,15 @@ use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemError, ItemId, Items,
 use project::ProjectState;
 use track::TrackId;
 
+use crate::copied::{Origin, copies};
 use crate::{Left, Outcome, Report};
 
 /// The shortest piece an edit leaves.
 pub const SHORTEST: f64 = 0.001;
+
+/// The groups the pieces after a cut are given: by the group they were in,
+/// and which cut.
+pub type Groups = BTreeMap<(u32, usize), u32>;
 
 pub struct Edited {
     pub items: Items,
@@ -21,6 +26,10 @@ pub struct Edited {
     pub report: Report,
     next: u64,
     next_group: u32,
+    /// The project before the edit: what hangs on its items.
+    project: ProjectState,
+    /// What each item made was made of.
+    origins: BTreeMap<ItemId, Origin>,
 }
 
 impl Edited {
@@ -34,6 +43,8 @@ impl Edited {
             actions: Vec::new(),
             carried: Vec::new(),
             report: Report::default(),
+            project: project.clone(),
+            origins: BTreeMap::new(),
         }
     }
 
@@ -72,6 +83,46 @@ impl Edited {
         self.next_group - 1
     }
 
+    /// Say `made` was added as a copy of `of` from `starts` seconds into it,
+    /// so that it gets `of`'s envelopes, effects and choice of take.
+    pub fn copied(&mut self, made: ItemId, of: ItemId, starts: f64) {
+        let origin = self.origin(of);
+        let starts = origin.starts + starts;
+        self.origins.insert(
+            made,
+            Origin {
+                starts,
+                added: true,
+                ..origin
+            },
+        );
+    }
+
+    /// Where `id` comes from: itself, when it was there before the edit.
+    fn origin(&self, id: ItemId) -> Origin {
+        let itself = Origin {
+            from: id,
+            starts: 0.0,
+            added: false,
+        };
+        self.origins.get(&id).copied().unwrap_or(itself)
+    }
+
+    /// Put `later`, cut off an item that was in group `was`, in a group with
+    /// what that `cut` cut off the group's others, so the two sides move
+    /// apart. One in no group stays in none.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn regroup(&mut self, later: ItemId, was: Option<u32>, cut: usize, groups: &mut Groups) -> Result<(), ItemError> {
+        let Some(was) = was else { return Ok(()) };
+        let group = *groups.entry((was, cut)).or_insert_with(|| self.fresh_group());
+        self.make(ItemAction::SetItemGroup {
+            id: later,
+            group: Some(group),
+        })
+    }
+
     /// Cut an item at `at`, a fade there shortened to reach it: the later
     /// piece's id, or none where `at` isn't inside it.
     ///
@@ -90,6 +141,9 @@ impl Edited {
         let new_id = self.fresh();
         self.make(ItemAction::SplitItem { id, at, new_id })?;
         self.report.made.push(new_id);
+        let origin = self.origin(id);
+        let starts = origin.starts + (at - item.position);
+        self.origins.insert(new_id, Origin { starts, ..origin });
         Ok(Some(new_id))
     }
 
@@ -111,7 +165,11 @@ impl Edited {
                 fade_out: fade_out * scale,
             })?;
         }
-        self.make(ItemAction::TrimItem { id, start, end })
+        self.make(ItemAction::TrimItem { id, start, end })?;
+        if let Some(origin) = self.origins.get_mut(&id) {
+            origin.starts += start - item.position;
+        }
+        Ok(())
     }
 
     /// Set one end's fade, kept clear of the other.
@@ -146,7 +204,8 @@ impl Edited {
     }
 
     /// Turn an item to `gain` (1 as recorded), its other fields kept; with
-    /// `found`, marked as a sound that was found and what it was before.
+    /// `found`, marked as a sound that was found and what it was before. One
+    /// marked already goes back to `gain` from here on.
     ///
     /// # Errors
     /// What the item contract refuses.
@@ -157,9 +216,30 @@ impl Edited {
         let mut data = item.data.clone();
         if let Some(found) = found {
             data.insert(String::from(crate::FOUND), KindValue::Text(String::from(found)));
-            data.insert(String::from(crate::FOUND_GAIN), KindValue::Number(gain_of(&item)));
+            // Turned down again, it still goes back to what it was at first.
+            data.entry(String::from(crate::FOUND_GAIN))
+                .or_insert_with(|| KindValue::Number(gain_of(&item)));
+        } else if let Some(was) = data.get_mut(crate::FOUND_GAIN) {
+            *was = KindValue::Number(in_range(gain));
         }
-        data.insert(String::from("gain"), KindValue::Number(gain.clamp(0.0, 1_000.0)));
+        data.insert(String::from("gain"), KindValue::Number(in_range(gain)));
+        self.make(ItemAction::SetItemData { id, data })
+    }
+
+    /// Turn an item up or down to `ratio` of its gain, and with it the gain
+    /// a found sound goes back to.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn turn(&mut self, id: ItemId, ratio: f64) -> Result<(), ItemError> {
+        let Some(item) = self.item(id) else {
+            return Err(ItemError::NoSuchItem { id });
+        };
+        let mut data = item.data.clone();
+        if let Some(KindValue::Number(was)) = data.get_mut(crate::FOUND_GAIN) {
+            *was = in_range(*was * ratio);
+        }
+        data.insert(String::from("gain"), KindValue::Number(in_range(gain_of(&item) * ratio)));
         self.make(ItemAction::SetItemData { id, data })
     }
 
@@ -222,6 +302,12 @@ impl Edited {
             .iter()
             .filter(|action| matches!(action, ItemAction::RemoveItem { .. }))
             .count() as u32;
+        let kept: Vec<(Item, Origin)> = self
+            .origins
+            .iter()
+            .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
+            .collect();
+        self.carried.extend(copies(&self.project, &kept));
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,
@@ -236,6 +322,11 @@ fn marked(action: &ItemAction) -> Option<ItemId> {
         ItemAction::SetItemData { id, .. } => Some(*id),
         _ => None,
     }
+}
+
+/// `gain` as far as an item's goes.
+fn in_range(gain: f64) -> f64 {
+    gain.clamp(0.0, 1_000.0)
 }
 
 /// How much recording there is before an item's start, on the timeline.

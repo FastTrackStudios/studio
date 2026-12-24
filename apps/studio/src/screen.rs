@@ -479,11 +479,20 @@ pub struct Screen {
     /// How many of those change the song when they're done: until then it
     /// isn't undone, saved or exported.
     working: Rc<Cell<usize>>,
+    /// Held once more by each edit an agent has worked out on this window's
+    /// copy, until it's done ([`Screen::agent_at_work`]).
+    agents_at_work: Rc<RefCell<std::sync::Arc<()>>>,
+    /// The song all of those are of ([`Studio::song`]).
+    asked_on: Rc<Cell<u64>>,
     /// How many times the audio editor has asked for a change: whether a key
     /// of its did anything.
     audio_asked: Rc<Cell<u64>>,
     /// What the engine last said to the Clean Up window.
     pub clean_up_said: Signal<clean_up_view::Said>,
+    /// Its page and settings, as they were left.
+    pub clean_up: clean_up_view::Kept,
+    /// What it wants worked out next, once it has stopped changing.
+    clean_up_wanted: Rc<RefCell<Option<PreviewWanted>>>,
     /// The places it lists, drawn on their tracks.
     pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
@@ -589,6 +598,7 @@ impl Screen {
             )
         };
         let version = platform.studio.borrow().version();
+        let song = platform.studio.borrow().song();
         let mode = platform.studio.borrow().workspace().mode;
         Screen {
             freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
@@ -697,10 +707,14 @@ impl Screen {
             deferred: Rc::default(),
             held_items: Rc::default(),
             clean_up_said: Signal::new(clean_up_view::Said::default()),
+            clean_up: clean_up_view::Kept::default(),
+            clean_up_wanted: Rc::default(),
             found_places: Signal::new(Vec::new()),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             working: Rc::default(),
+            agents_at_work: Rc::default(),
+            asked_on: Rc::new(Cell::new(song)),
             audio_asked: Rc::default(),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
@@ -1080,7 +1094,32 @@ impl Screen {
     /// the last thing refused: what a caller outside waits on
     /// (`crate::control`).
     pub(crate) fn still_working(&self) -> (usize, Option<String>) {
-        (self.working.get(), self.refused.peek().clone())
+        self.follow_open_song();
+        let agents = std::sync::Arc::strong_count(&self.agents_at_work.borrow()) - 1;
+        (self.working.get() + agents, self.refused.peek().clone())
+    }
+
+    /// An agent's edit begins to be worked out on this window's copy: it's
+    /// counted until what this answers is dropped.
+    pub(crate) fn agent_at_work(&self) -> std::sync::Arc<()> {
+        self.follow_open_song();
+        self.agents_at_work.borrow().clone()
+    }
+
+    /// Another song opened in this window: what was asked for the last one
+    /// is waited for no more, and its answers are dropped as they come.
+    fn follow_open_song(&self) {
+        let song = self.platform.studio.borrow().song();
+        if self.asked_on.replace(song) == song {
+            return;
+        }
+        self.working.set(0);
+        self.agents_at_work.take();
+        let (mut busy, mut hearing) = (self.engine_busy, self.tuning_hearing);
+        busy.set(0);
+        hearing.set(0);
+        self.clean_up_wanted.take();
+        self.clean_up.forget_song();
     }
 
     /// Why `action` waits for an edit still being worked out: an undo would
@@ -1093,7 +1132,7 @@ impl Screen {
             Action::AudioEditor(key) => key.edits(),
             _ => false,
         };
-        if self.working.get() == 0 || !after_it {
+        if !after_it || self.still_working().0 == 0 {
             return Ok(());
         }
         Err(actions::Refusal::Action(actions::ActionError::BadArguments {
@@ -1273,10 +1312,8 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks
-                .borrow_mut()
-                .get_or_insert_with(|| EngineAsks::start(apart))
-                .ask(action, AskedFor::Done);
+            let asked = AskedFor::step_of(&action);
+            self.send_asks(&apart, vec![(action, asked)]);
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -1870,7 +1907,7 @@ impl Screen {
         if let Some(kind) = command.panel() {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
-        let actions = {
+        let (asks, actions) = {
             let studio = self.platform.studio.borrow();
             let project = studio.project();
             let timeline = studio.timeline();
@@ -1892,12 +1929,16 @@ impl Screen {
             let copied = matches!(command, key_bindings::Command::CopyItems | key_bindings::Command::CutItems)
                 .then(|| timeline_view_model::by_hand::held(&now))
                 .filter(|copied| !copied.is_empty());
-            let asked = timeline_view_model::commands::resolve(command, &now);
+            let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
                 *held = copied;
             }
-            crate::keys::actions(asked)
+            let asks = crate::keys::engine_asks(&mut asked);
+            (asks, crate::keys::actions(asked))
         };
+        if !asks.is_empty() {
+            self.ask_engine(asks);
+        }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
         if !actions.is_empty() {
             self.run_actions(actions);
@@ -2394,7 +2435,11 @@ impl Screen {
                 .map(|ask| match ask {
                     EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
                     EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
-                    EngineAsk::Arrange(request) => (Action::Arrange(request), AskedFor::Done),
+                    EngineAsk::Arrange(request) => {
+                        let action = Action::Arrange(request);
+                        let asked = AskedFor::step_of(&action);
+                        (action, asked)
+                    }
                     EngineAsk::NextAttack { tracks, at, back } => (
                         Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
                         AskedFor::Cursor,
@@ -2417,16 +2462,26 @@ impl Screen {
             refused.set(Some("the engine isn't here to do it".into()));
             return false;
         };
-        let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
-        let mut busy = self.engine_busy;
-        *busy.write() += asks.len();
+        self.send_asks(&apart, asks);
+        true
+    }
+
+    /// `asks` given to the engine's thread, each for the song open now, and
+    /// counted until they're answered.
+    fn send_asks(&self, apart: &crate::studio::Apart, asks: Vec<(Action, AskedFor)>) {
+        self.follow_open_song();
+        let waited = asks.iter().filter(|(_, asked)| asked.is_waited_for()).count();
+        if waited > 0 {
+            let mut busy = self.engine_busy;
+            *busy.write() += waited;
+        }
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
+        let mut held = self.engine_asks.borrow_mut();
+        let asking = held.get_or_insert_with(EngineAsks::start);
         for (action, asked) in asks {
-            asking.ask(action, asked);
+            asking.ask(apart.clone(), action, asked);
         }
-        true
     }
 
     /// A read for the audio editor, on the same thread, in its turn: what's
@@ -2440,22 +2495,53 @@ impl Screen {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             return;
         };
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(Action::EditRead(query), wanted);
+        self.send_asks(&apart, vec![(Action::EditRead(query), wanted)]);
     }
 
-    /// What an edit would do, worked out for the Clean Up window.
+    /// What an edit would do, worked out for the Clean Up window once it has
+    /// asked for nothing else for a moment ([`ask_clean_up`](Self::ask_clean_up)).
     pub(crate) fn preview_clean_up(&self, number: u64, request: item_editing::ArrangeRequest) {
+        let due = self.now() + PREVIEW_AFTER_MS;
+        self.clean_up_wanted.replace(Some(PreviewWanted { due, number, request }));
+    }
+
+    /// The Clean Up window's ask, sent when its moment has come: never while
+    /// an edit is worked out, which is about to change what it hears.
+    fn ask_clean_up(&self) {
+        let due = self
+            .clean_up_wanted
+            .borrow()
+            .as_ref()
+            .is_some_and(|wanted| self.now() >= wanted.due);
+        if !due || self.still_working().0 > 0 {
+            return;
+        }
+        let Some(PreviewWanted { number, request, .. }) = self.clean_up_wanted.take() else {
+            return;
+        };
         let Some(apart) = self.platform.studio.borrow().apart() else {
             return;
         };
         let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(query, AskedFor::CleanUp(number));
+        self.send_asks(&apart, vec![(query, AskedFor::CleanUp(number))]);
+    }
+
+    /// What an edit of the `named` items made is selected with them, as its
+    /// key does: the next edit reaches all of it (Put Back joins the pieces).
+    fn select_made(&self, named: &[item::ItemId], answer: serde_json::Value) {
+        let Ok(report) = serde_json::from_value::<item_editing::Report>(answer) else {
+            return;
+        };
+        let items = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let selected = &studio.timeline().presence.items;
+            with_made(named, report.made, selected, |id| project.items.get(id).is_some())
+        };
+        if let Some(items) = items {
+            let how = timeline::Pick::Only;
+            self.run(timeline::TimelineAction::SelectItems { items, how }.into());
+        }
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -2473,11 +2559,11 @@ impl Screen {
     /// best proposed is applied as one step, a refusal said.
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
-        let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        let done = answers
-            .iter()
-            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_)))
-            .count();
+        self.follow_open_song();
+        let mut answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        // Of a song no longer open: nobody's now.
+        answers.retain(|(ran, _)| ran.song == self.asked_on.get());
+        let done = answers.iter().filter(|(_, asked)| asked.is_waited_for()).count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
@@ -2527,7 +2613,7 @@ impl Screen {
                 continue;
             }
             if let Some(before) = ran.stepped_from {
-                self.platform.studio.borrow_mut().stepped_apart(before);
+                self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
             }
             if let AskedFor::Notes = asked {
                 let mut hearing = self.tuning_hearing;
@@ -2570,6 +2656,7 @@ impl Screen {
                         self.media_looked_for(finding);
                     }
                 }
+                (Ok(Some(value)), AskedFor::Pieces(named)) => self.select_made(&named, value),
                 (Ok(_), _) => {}
                 (Err(why), _) => {
                     let mut refused = self.refused;
@@ -2954,6 +3041,9 @@ impl Screen {
             let _span = tracing::info_span!("ui.control").entered();
             slot.serve(self, &self.platform);
         }
+        // Before the answers: an edit that lands is drawn first, and what
+        // the Clean Up window wants of the song after it asked then.
+        self.ask_clean_up();
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
         self.take_media_finding();
@@ -4805,6 +4895,8 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
+    /// The engine did it to these items: what it made is selected with them.
+    Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
     BestComp(track::TrackId),
     /// The Clean Up window shows what an edit would do, by its number.
@@ -4826,10 +4918,27 @@ enum AskedFor {
 }
 
 impl AskedFor {
+    /// What an edit the engine makes itself is asked for.
+    fn step_of(action: &Action) -> AskedFor {
+        match action {
+            Action::Arrange(request) => match named_items(request) {
+                [] => AskedFor::Done,
+                named => AskedFor::Pieces(named.to_vec()),
+            },
+            _ => AskedFor::Done,
+        }
+    }
+
+    /// Whether the window says it's busy until it's answered: not for what
+    /// a panel only draws.
+    fn is_waited_for(&self) -> bool {
+        !matches!(self, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_))
+    }
+
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging => true,
+            AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -4839,6 +4948,60 @@ impl AskedFor {
             | AskedFor::Sung(_) => false,
         }
     }
+}
+
+/// The items an edit cuts or changes by name. None for what makes copies:
+/// a copy isn't a piece of what it was made from.
+fn named_items(request: &item_editing::ArrangeRequest) -> &[item::ItemId] {
+    use item_editing::ArrangeRequest as R;
+    match request {
+        R::SplitItems { on, .. }
+        | R::TrimItems { on, .. }
+        | R::NudgeItems { on, .. }
+        | R::SlipItems { on, .. }
+        | R::RemoveItems { on, .. }
+        | R::CrossfadeItems { on, .. }
+        | R::FadeItems { on, .. }
+        | R::JoinPieces { on, .. }
+        | R::CloseGaps { on, .. }
+        | R::ChangeGain { on, .. }
+        | R::SetGain { on, .. }
+        | R::ReverseItems { on }
+        | R::RestoreItems { on, .. }
+        | R::NormalizeItems { on, .. }
+        | R::SplitAtAttacks { on, .. }
+        | R::StripSilence { on, .. }
+        | R::CleanUp { on, .. }
+        | R::Tighten { on, .. } => &on.items,
+        _ => &[],
+    }
+}
+
+/// What's selected once an edit of `named` has `made` items: both, of the
+/// named the ones still there. None when it stays as it is: nothing was
+/// made, or something else was `selected` while it was worked out.
+pub(crate) fn with_made(
+    named: &[item::ItemId],
+    made: Vec<item::ItemId>,
+    selected: &[item::ItemId],
+    there: impl Fn(item::ItemId) -> bool,
+) -> Option<Vec<item::ItemId>> {
+    let elsewhere = !selected.is_empty() && !selected.iter().any(|id| named.contains(id));
+    if made.is_empty() || elsewhere {
+        return None;
+    }
+    Some(named.iter().copied().filter(|id| there(*id)).chain(made).collect())
+}
+
+/// How long the Clean Up window has asked for nothing else before the engine
+/// listens for it, in milliseconds: a drag is one ask, not one a frame.
+const PREVIEW_AFTER_MS: f64 = 250.0;
+
+/// What the Clean Up window wants worked out, and when it's sent.
+struct PreviewWanted {
+    due: f64,
+    number: u64,
+    request: item_editing::ArrangeRequest,
 }
 
 /// A read's answer; refused, or not one, none and why in the log.
@@ -4861,18 +5024,19 @@ type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
-/// window's thread for as long as it took.
+/// window's thread for as long as it took. Each ask brings the copy it's
+/// for: the window may have another song open by the next.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
+    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
-    fn start(apart: crate::studio::Apart) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
+    fn start() -> EngineAsks {
+        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, wanted) in asked {
+            for (apart, action, wanted) in asked {
                 // The window may have closed: nobody to tell is fine.
                 let _ = answer.send((apart.run(action), wanted));
             }
@@ -4883,9 +5047,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, asked: AskedFor) {
+    fn ask(&self, apart: crate::studio::Apart, action: Action, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, asked));
+        let _ = self.asks.send((apart, action, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {

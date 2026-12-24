@@ -30,13 +30,14 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 mod carried;
+mod copied;
 mod edited;
 mod plan;
 mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use edited::{Edited, from_db, gain_of, room_before};
+pub use edited::{Edited, Groups, from_db, gain_of, room_before};
 pub use plan::{cut, pieces, plan};
 pub use reach::{plays, reached};
 
@@ -164,7 +165,8 @@ pub enum ArrangeRequest {
         track: Option<TrackId>,
     },
     /// Take items out, or the stretch from `from` to `to` of them; with
-    /// `close`, what's later on those tracks moves up.
+    /// `close`, what's later on those tracks moves up; a stretch is taken
+    /// out of every lane of them, so takes stay lined up.
     RemoveItems {
         on: On,
         #[serde(default)]
@@ -344,7 +346,8 @@ fn window() -> f64 {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     pub items: Vec<ItemAction>,
-    /// What goes with them when time closes or opens: automation, markers.
+    /// What goes with them: automation and markers when time closes or
+    /// opens; what hangs on an item, on the items made of it. After `items`.
     pub carried: Vec<project::ProjectAction>,
     pub report: Report,
 }

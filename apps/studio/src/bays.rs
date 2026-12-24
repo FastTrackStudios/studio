@@ -278,6 +278,7 @@ pub(crate) fn CleanUpHere() -> Element {
             project,
             on,
             said,
+            kept: screen.clean_up,
             ask: move |(number, request)| asking.preview_clean_up(number, request),
             apply: move |request| run(&applying, request),
             show: move |places: Vec<clean_up_view::Shown>| {

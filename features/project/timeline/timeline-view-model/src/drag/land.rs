@@ -4,8 +4,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use comping::{Choice, LaneId};
 use item::{Item, ItemAction, ItemId, MAX_RATE, MIN_RATE};
-use project::{ProjectAction, ProjectState};
+use project::{ProjectAction, ProjectState, lanes::Owner};
 use timeline::{Gesture, Reshape, Timeline};
 use track::TrackId;
 
@@ -268,6 +269,9 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))
                 .copied()
                 .unwrap_or(item.track);
+            if landed.track != item.track && item.lane.is_some() {
+                landed.lane = heard_lane(project, landed.track);
+            }
             if copy {
                 landed.id = ItemId(next);
                 next += 1;
@@ -286,20 +290,16 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
         .iter()
         .zip(&landed)
         .map(|(item, landed)| {
-            let action = if copy {
-                ItemAction::AddItem { item: landed.clone() }
+            let actions = if copy {
+                vec![ItemAction::AddItem { item: landed.clone() }]
             } else {
-                ItemAction::MoveItem {
-                    id: landed.id,
-                    track: landed.track,
-                    position: landed.position,
-                }
+                moving(item, landed)
             };
             Landing {
                 track: landed.track,
                 start: landed.position,
                 end: landed.end(),
-                ..Landing::staying(item, how, [action])
+                ..Landing::staying(item, how, actions)
             }
         })
         .collect();
@@ -310,12 +310,40 @@ fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, TrackId), co
     landings
 }
 
+/// What moves `item` to where it `landed`. A take leaves its lane first and
+/// takes its new one there: a lane is its own track's.
+fn moving(item: &Item, landed: &Item) -> Vec<ItemAction> {
+    let id = item.id;
+    let place = ItemAction::MoveItem {
+        id,
+        track: landed.track,
+        position: landed.position,
+    };
+    if item.track == landed.track || item.lane.is_none() {
+        return vec![place];
+    }
+    let onto = landed.lane.map(|lane| ItemAction::SetItemLane { id, lane: Some(lane) });
+    [ItemAction::SetItemLane { id, lane: None }, place]
+        .into_iter()
+        .chain(onto)
+        .collect()
+}
+
+/// Where a take put on `track` is heard: on the lane that plays, or on none
+/// where the track has no lanes or plays a comp.
+fn heard_lane(project: &ProjectState, track: TrackId) -> Option<LaneId> {
+    match project.comping(Owner::Track(track)).active() {
+        Some(Choice::Lane(lane)) => Some(lane),
+        _ => None,
+    }
+}
+
 /// The fades that crossfade `landed` with the items staying where they are,
 /// on one track and lane, across each overlap: the earlier out, the later in.
 fn crossfades(project: &ProjectState, landed: &[Item]) -> Vec<ItemAction> {
     let moving: HashSet<ItemId> = landed.iter().map(|item| item.id).collect();
     let tracks: HashSet<TrackId> = landed.iter().map(|item| item.track).collect();
-    let mut staying: HashMap<(TrackId, Option<comping::LaneId>), Vec<&Item>> = HashMap::new();
+    let mut staying: HashMap<(TrackId, Option<LaneId>), Vec<&Item>> = HashMap::new();
     for item in project
         .items
         .all()

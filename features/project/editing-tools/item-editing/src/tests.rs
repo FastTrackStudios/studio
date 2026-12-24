@@ -6,7 +6,7 @@ use item::{Fade, Item, ItemAction, ItemId};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use track::{Track, TrackAction, TrackId};
 
-use crate::{ArrangeError, ArrangeRequest as R, On, Outcome, gain_of, pieces, plan};
+use crate::{ArrangeError, ArrangeRequest as R, FOUND_GAIN, On, Outcome, gain_of, pieces, plan};
 
 const AMP: TrackId = TrackId(1);
 const DI: TrackId = TrackId(2);
@@ -436,4 +436,372 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
         },
     );
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
+}
+
+/// What plays on `tracks` from `from` to `to`.
+fn stretch(tracks: &[TrackId], from: f64, to: f64) -> On {
+    On {
+        tracks: tracks.to_vec(),
+        from: Some(from),
+        to: Some(to),
+        ..On::default()
+    }
+}
+
+/// `project` with takes 1 and 2 on the amp's track, the first playing, and
+/// `items` on them.
+fn with_lanes(items: impl IntoIterator<Item = Item>) -> ProjectState {
+    let lane = |action| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(AMP),
+            action,
+        })
+    };
+    let mut actions: Vec<ProjectAction> = [1, 2]
+        .map(|n| {
+            lane(CompingAction::AddLane {
+                lane: Lane::new(LaneId(n), "take"),
+                at: None,
+            })
+        })
+        .to_vec();
+    actions.push(lane(CompingAction::PlayLane { lane: LaneId(1) }));
+    actions.extend(items.into_iter().map(|item| ProjectAction::from(ItemAction::AddItem { item })));
+    song().apply_all(&actions).unwrap()
+}
+
+#[test]
+fn a_stretch_taken_out_leaves_the_items_that_only_touch_it() {
+    // 0.3 + 0.6 ends a rounding past 0.9; the last starts a rounding before 2.
+    let project = with([
+        piece(1, AMP, 0.3, 0.6, 0.0),
+        piece(2, AMP, 1.0, 0.5, 0.0),
+        piece(3, AMP, 1.9999999, 1.0, 0.0),
+    ]);
+    assert!(project.items.get(ItemId(1)).unwrap().end() > 0.9);
+    let on = stretch(&[AMP], 0.9, 2.0);
+    let (gone, outcome) = after(
+        &project,
+        &R::RemoveItems {
+            on: on.clone(),
+            close: false,
+        },
+    );
+    assert_eq!(outcome.report.removed, 1);
+    assert_eq!(gone.items.get(ItemId(1)), project.items.get(ItemId(1)));
+    assert_eq!(gone.items.get(ItemId(3)), project.items.get(ItemId(3)));
+    let (closed, _) = after(&project, &R::RemoveItems { on, close: true });
+    assert_eq!(places(&closed), [(1, 0.3, 0.6, 0.0), (1, 0.9, 1.0, 0.0)]);
+    let beside = with([piece(1, AMP, 0.3, 0.6, 0.0)]);
+    let request = R::RemoveItems {
+        on: stretch(&[AMP], 0.9, 2.0),
+        close: false,
+    };
+    assert!(matches!(plan(&beside, &request), Err(ArrangeError::NothingToDo { .. })));
+}
+
+#[test]
+fn time_taken_out_moves_a_track_with_nothing_in_it_and_the_takes_that_dont_play() {
+    let project = with([piece(1, AMP, 0.0, 4.0, 0.0), piece(2, DI, 5.0, 1.0, 0.0)]);
+    let (closed, _) = after(
+        &project,
+        &R::RemoveItems {
+            on: stretch(&[AMP, DI], 1.0, 3.0),
+            close: true,
+        },
+    );
+    assert_eq!(places(&closed), [(1, 0.0, 1.0, 0.0), (1, 1.0, 1.0, 3.0), (2, 3.0, 1.0, 0.0)]);
+    let on_lane = |id, lane| Item {
+        lane: Some(LaneId(lane)),
+        ..piece(id, AMP, 0.0, 4.0, 0.0)
+    };
+    let project = with_lanes([on_lane(1, 1), on_lane(2, 2)]);
+    let (closed, _) = after(
+        &project,
+        &R::RemoveItems {
+            on: stretch(&[AMP], 1.0, 3.0),
+            close: true,
+        },
+    );
+    let lane = |n: u64| -> Vec<(f64, f64, f64)> {
+        let items = closed.items.all().iter().filter(|item| item.lane == Some(LaneId(n)));
+        items.map(|item| (item.position, item.length, item.offset)).collect()
+    };
+    assert_eq!(lane(1), [(0.0, 1.0, 0.0), (1.0, 1.0, 3.0)]);
+    assert_eq!(lane(2), lane(1), "the takes still line up");
+}
+
+#[test]
+fn items_taken_out_of_two_tracks_close_each_track_by_its_own() {
+    let project = with([
+        piece(1, AMP, 0.0, 2.0, 0.0),
+        piece(2, AMP, 2.0, 6.0, 0.0),
+        piece(3, AMP, 8.0, 2.0, 0.0),
+        piece(4, DI, 4.0, 2.0, 0.0),
+        piece(5, DI, 6.0, 1.0, 0.0),
+    ])
+    .apply_all(&[volume(1, AMP, &[0.0, 8.0]), volume(2, DI, &[0.0, 8.0])])
+    .unwrap();
+    let (closed, _) = after(
+        &project,
+        &R::RemoveItems {
+            on: on(&[1, 4]),
+            close: true,
+        },
+    );
+    assert_eq!(places(&closed), [(1, 0.0, 6.0, 0.0), (1, 6.0, 2.0, 0.0), (2, 4.0, 1.0, 0.0)]);
+    let last = |n: usize| closed.automation.envelopes()[n].points.last().unwrap().at;
+    assert_eq!((last(0), last(1)), (6.0, 6.0));
+}
+
+#[test]
+fn a_stretch_taken_out_of_a_group_leaves_two_groups() {
+    let grouped = |item: Item| Item { group: Some(7), ..item };
+    let project = with([grouped(piece(1, AMP, 0.0, 10.0, 0.0)), grouped(piece(2, DI, 0.0, 10.0, 0.0))]);
+    let (cut, _) = after(
+        &project,
+        &R::RemoveItems {
+            on: On {
+                items: vec![ItemId(1)],
+                from: Some(4.0),
+                to: Some(5.0),
+                ..On::default()
+            },
+            close: false,
+        },
+    );
+    let later = cut.items.on(AMP).find(|item| item.position == 5.0).unwrap();
+    let request = R::NudgeItems {
+        on: On::items(vec![later.id]),
+        by: 1.0,
+    };
+    let (moved, _) = after(&cut, &request);
+    assert_eq!(
+        places(&moved),
+        [(1, 0.0, 4.0, 0.0), (1, 6.0, 5.0, 5.0), (2, 0.0, 4.0, 0.0), (2, 6.0, 5.0, 5.0)]
+    );
+}
+
+#[test]
+fn a_piece_and_a_copy_keep_the_items_volume_ride_where_it_was() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::Point;
+    let mut ride = Envelope::new(EnvelopeId(5), Target::ItemVolume(ItemId(1)));
+    ride.points = vec![Point::new(0.0, 0.0), Point::new(4.0, 1.0)];
+    let project = with([piece(1, AMP, 1.0, 4.0, 0.0)])
+        .apply_all(&[AutomationAction::AddEnvelope { envelope: ride }.into()])
+        .unwrap();
+    let ride_of = |project: &ProjectState, id: ItemId| -> Vec<(f64, f64)> {
+        let envelope = project.automation.on(&Target::ItemVolume(id).address()).unwrap();
+        envelope.points.iter().map(|point| (point.at, point.value)).collect()
+    };
+    let (cut, outcome) = after(
+        &project,
+        &R::SplitItems {
+            on: on(&[1]),
+            at: vec![2.0, 3.0],
+        },
+    );
+    let made = &outcome.report.made;
+    assert_eq!(ride_of(&cut, made[0]), [(0.0, 0.25), (1.0, 0.5)]);
+    assert_eq!(ride_of(&cut, made[1]), [(0.0, 0.5), (2.0, 1.0)]);
+    let (copied, outcome) = after(
+        &project,
+        &R::CopyItems {
+            on: On {
+                items: vec![ItemId(1)],
+                from: Some(2.0),
+                to: Some(3.0),
+                ..On::default()
+            },
+            to: 10.0,
+            track: Some(DI),
+        },
+    );
+    assert_eq!(ride_of(&copied, outcome.report.made[0]), [(0.0, 0.25), (1.0, 0.5)]);
+}
+
+#[test]
+fn a_piece_has_the_items_effects_and_a_copy_its_chosen_take() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::Point;
+    use effect_chains::{BlockId, EffectsAction, Owner as Holds};
+    use signal::{Block, BlockKind, ChainAction, MAIN};
+    let block = ChainAction::AddBlock {
+        layer: MAIN.into(),
+        block: Block::new("7", BlockKind::Signal("eq".into())),
+        at: None,
+    };
+    let mut turned = Envelope::new(
+        EnvelopeId(1),
+        Target::Parameter {
+            slot: BlockId(7),
+            index: 3,
+        },
+    );
+    turned.points = vec![Point::new(0.0, 0.5)];
+    let takes = Owner::Item(ItemId(1));
+    let lane = |action| ProjectAction::from(LaneAction { owner: takes, action });
+    let add = |n| {
+        lane(CompingAction::AddLane {
+            lane: Lane::new(LaneId(n), "take"),
+            at: None,
+        })
+    };
+    let project = with([Item {
+        takes: vec![item::Take::new(LaneId(2), 1.0, AudioItem::new("second.wav").to_data())],
+        ..piece(1, AMP, 0.0, 4.0, 0.0)
+    }])
+    .apply_all(&[
+        EffectsAction {
+            owner: Holds::Item(ItemId(1)),
+            action: block,
+        }
+        .into(),
+        AutomationAction::AddEnvelope { envelope: turned }.into(),
+        add(1),
+        add(2),
+        lane(CompingAction::PlayLane { lane: LaneId(2) }),
+    ])
+    .unwrap();
+    let kept = |request: &R| {
+        let (state, outcome) = after(&project, request);
+        let made = outcome.report.made[0];
+        let chain = state.effects.chain(Holds::Item(made)).unwrap();
+        assert_eq!(chain.lanes[0].blocks[0].id, "8", "an effect of its own");
+        let its = Target::Parameter {
+            slot: BlockId(8),
+            index: 3,
+        };
+        assert_eq!(state.automation.on(&its.address()).unwrap().points[0].value, 0.5);
+        assert_eq!(state.comping(Owner::Item(made)), project.comping(takes));
+        assert!(state.effects.chain(Holds::Item(ItemId(1))).is_some());
+    };
+    kept(&R::SplitItems {
+        on: on(&[1]),
+        at: vec![2.0],
+    });
+    kept(&R::DuplicateItems { on: on(&[1]), times: 1 });
+}
+
+#[test]
+fn closing_gaps_keeps_a_crossfade_and_leaves_a_comp_alone() {
+    let project = with([
+        piece(1, AMP, 0.0, 1.0, 0.0),
+        piece(2, AMP, 3.0, 2.5, 0.0),
+        piece(3, AMP, 5.0, 2.0, 0.0),
+        piece(4, AMP, 9.0, 1.0, 0.0),
+    ]);
+    let close = R::CloseGaps {
+        on: On {
+            tracks: vec![AMP],
+            ..On::default()
+        },
+        gap: 0.0,
+    };
+    let (closed, _) = after(&project, &close);
+    assert_eq!(
+        places(&closed),
+        [(1, 0.0, 1.0, 0.0), (1, 1.0, 2.5, 0.0), (1, 3.0, 2.0, 0.0), (1, 5.0, 1.0, 0.0)]
+    );
+    let take = |id, position| Item {
+        lane: Some(LaneId(1)),
+        ..piece(id, AMP, position, 1.0, 0.0)
+    };
+    let comp = comping::CompId(1);
+    let lane = |action| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(AMP),
+            action,
+        })
+    };
+    let comped = with_lanes([take(1, 0.0), take(2, 3.0)])
+        .apply_all(&[
+            lane(CompingAction::CreateComp {
+                id: comp,
+                name: "comp".to_string(),
+            }),
+            lane(CompingAction::AddCompArea {
+                comp,
+                area: comping::Area::new(0.0, 4.0, LaneId(1)),
+            }),
+        ])
+        .unwrap();
+    assert!(matches!(plan(&comped, &close), Err(ArrangeError::NothingToDo { .. })));
+}
+
+#[test]
+fn a_muted_piece_isnt_joined_to_its_neighbours() {
+    let project = with([
+        piece(1, AMP, 0.0, 1.0, 0.0),
+        Item {
+            muted: true,
+            ..piece(2, AMP, 1.0, 1.0, 1.0)
+        },
+        piece(3, AMP, 2.0, 1.0, 2.0),
+        piece(4, AMP, 3.0, 1.0, 3.0),
+    ]);
+    let on = On {
+        tracks: vec![AMP],
+        ..On::default()
+    };
+    let (joined, _) = after(&project, &R::RestoreItems { on, across: 60.0 });
+    assert_eq!(places(&joined), [(1, 0.0, 1.0, 0.0), (1, 1.0, 1.0, 1.0), (1, 2.0, 2.0, 2.0)]);
+    let muted: Vec<bool> = joined.items.all().iter().map(|item| item.muted).collect();
+    assert_eq!(muted, [false, true, false]);
+}
+
+#[test]
+fn a_crossfade_leaves_an_item_that_lies_inside_another() {
+    let project = with([
+        piece(1, AMP, 0.0, 10.0, 0.0),
+        piece(2, AMP, 3.0, 2.0, 20.0),
+        piece(3, AMP, 10.0, 2.0, 30.0),
+    ]);
+    let (faded, outcome) = after(
+        &project,
+        &R::CrossfadeItems {
+            on: on(&[1, 2, 3]),
+            seconds: 0.1,
+            shape: item::FadeShape::Linear,
+        },
+    );
+    assert_eq!(places(&faded), [(1, 0.0, 10.05, 0.0), (1, 3.0, 2.0, 20.0), (1, 9.95, 2.05, 29.95)]);
+    let left: Vec<ItemId> = outcome.report.left.iter().map(|left| left.item).collect();
+    assert_eq!(left, [ItemId(2)]);
+}
+
+#[test]
+fn a_found_sound_goes_back_to_the_level_its_neighbours_have_by_then() {
+    let whole = with([piece(1, AMP, 0.0, 3.0, 0.0)]);
+    let mut edited = crate::Edited::new(&whole);
+    let breath = edited.split(ItemId(1), 1.0).unwrap().unwrap();
+    edited.split(breath, 2.0).unwrap().unwrap();
+    edited.gain(breath, 0.25, Some("breath")).unwrap();
+    // Found again and turned down again, it goes back to where it began.
+    edited.gain(breath, 0.125, Some("breath")).unwrap();
+    let actions: Vec<ProjectAction> = edited.outcome().items.into_iter().map(Into::into).collect();
+    let cleaned = whole.apply_all(&actions).unwrap();
+    let all = On {
+        tracks: vec![AMP],
+        ..On::default()
+    };
+    let louder = |request: &R| {
+        let (louder, _) = after(&cleaned, request);
+        let on = all.clone();
+        let (back, _) = after(&louder, &R::RestoreItems { on, across: 0.01 });
+        (louder, back)
+    };
+    let (up, back) = louder(&R::ChangeGain {
+        on: all.clone(),
+        by_db: 6.0,
+    });
+    let ratio = crate::from_db(6.0);
+    assert_eq!(gain_of(up.items.get(breath).unwrap()), 0.125 * ratio);
+    assert_eq!(places(&back), [(1, 0.0, 3.0, 0.0)], "one item again");
+    assert_eq!(gain_of(&back.items.all()[0]), ratio);
+    let (set, back) = louder(&R::SetGain { on: all.clone(), db: 0.0 });
+    let was = set.items.get(breath).unwrap().data.get(FOUND_GAIN).cloned();
+    assert_eq!(was, Some(item::KindValue::Number(1.0)));
+    assert_eq!(gain_of(&back.items.all()[0]), 1.0);
 }

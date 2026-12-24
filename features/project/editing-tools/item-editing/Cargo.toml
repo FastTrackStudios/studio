@@ -19,6 +19,7 @@ parameters.workspace = true
 project.workspace = true
 schemars.workspace = true
 serde.workspace = true
+signal.workspace = true
 thiserror.workspace = true
 time.workspace = true
 track.workspace = true

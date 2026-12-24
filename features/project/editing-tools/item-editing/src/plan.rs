@@ -8,7 +8,7 @@ use project::{ProjectState, lanes::Owner};
 use track::TrackId;
 
 use crate::carried;
-use crate::edited::{SHORTEST, gain_of, room_before};
+use crate::edited::{Groups, SHORTEST, gain_of, room_before};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
 
 type Done = Result<(), ArrangeError>;
@@ -48,8 +48,14 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
             }
         }
         R::CloseGaps { on, gap } => close_gaps(project, to, on, *gap)?,
-        R::ChangeGain { on, by_db } => gain(project, to, on, |was| was * from_db(finite("gain", *by_db).unwrap_or(0.0)))?,
-        R::SetGain { on, db } => gain(project, to, on, |_| from_db(*db))?,
+        R::ChangeGain { on, by_db } => {
+            let ratio = from_db(finite("a gain", *by_db)?);
+            gain(project, on, |id| to.turn(id, ratio))?;
+        }
+        R::SetGain { on, db } => {
+            let set = finite("a gain", from_db(*db))?;
+            gain(project, on, |id| to.gain(id, set, None))?;
+        }
         R::ReverseItems { on } => reverse(project, to, on)?,
         R::RestoreItems { on, across } => restore(project, to, on, *across)?,
         R::NormalizeItems { .. } | R::SplitAtAttacks { .. } | R::StripSilence { .. } | R::CleanUp { .. } | R::Tighten { .. } => {
@@ -100,20 +106,14 @@ fn split(project: &ProjectState, to: &mut Edited, on: &On, at: &[f64]) -> Done {
 /// # Errors
 /// What the item contract refuses.
 pub fn cut(to: &mut Edited, items: &[Item], at: &[f64]) -> Result<u32, ArrangeError> {
-    let mut groups: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+    let mut groups = Groups::new();
     let mut cuts = 0;
     for item in items {
         let mut piece = item.id;
         for (n, at) in at.iter().enumerate() {
             let Some(later) = to.split(piece, *at)? else { continue };
             cuts += 1;
-            if let Some(group) = item.group {
-                let group = *groups.entry((group, n)).or_insert_with(|| to.fresh_group());
-                to.make(ItemAction::SetItemGroup {
-                    id: later,
-                    group: Some(group),
-                })?;
-            }
+            to.regroup(later, item.group, n, &mut groups)?;
             piece = later;
         }
     }
@@ -219,6 +219,9 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         };
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
+        if let Some(starts) = starts_in(project, item) {
+            to.copied(id, item.id, starts);
+        }
         let item = Item {
             id,
             track,
@@ -233,6 +236,18 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         to.report.made.push(id);
     }
     Ok(())
+}
+
+/// How far into the item it was copied from `held` starts, in seconds; none
+/// when that item is gone (cut), or its id is another recording's now.
+fn starts_in(project: &ProjectState, held: &Item) -> Option<f64> {
+    let whole = project.items.get(held.id)?;
+    if whole.kind != held.kind || whole.data.get("source") != held.data.get("source") {
+        return None;
+    }
+    let cut = (held.offset - whole.offset) / whole.rate;
+    // Backwards, what an item starts into its content is cut off its end.
+    Some(if whole.reversed { whole.length - held.length - cut } else { cut })
 }
 
 fn has_lane(project: &ProjectState, item: &Item) -> bool {
@@ -289,56 +304,105 @@ fn no_comps(project: &ProjectState, tracks: &[TrackId]) -> Done {
 }
 
 fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done {
-    let items = reached(project, on)?;
-    let (from, until) = on.span();
-    if close {
-        let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).collect();
-        tracks.dedup();
-        no_comps(project, &tracks)?;
+    let mut items = reached(project, on)?;
+    let span = on.span();
+    if span.1 - span.0 <= SHORTEST {
+        return Err(nothing("that's no stretch of time to take out"));
     }
-    // Only the stretch: cut at its ends, what's inside goes.
+    if !close {
+        return if take_out(to, &items, span)?.is_empty() {
+            Err(nothing("none of these is in that stretch"))
+        } else {
+            Ok(())
+        };
+    }
+    let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).chain(on.tracks.iter().copied()).collect();
+    tracks.sort_unstable();
+    tracks.dedup();
+    no_comps(project, &tracks)?;
+    if on.from.is_some() && on.to.is_some() {
+        // Time goes from every lane, or a take that doesn't play would be late.
+        items = on_tracks(project, &tracks, span);
+        take_out(to, &items, span)?;
+        let taken = tracks.iter().map(|track| (*track, vec![span])).collect();
+        return close_up(project, to, &taken, None);
+    }
+    let gone = take_out(to, &items, span)?;
+    let mut taken: BTreeMap<TrackId, Vec<(f64, f64)>> = BTreeMap::new();
+    for item in &gone {
+        taken.entry(item.track).or_default().push((item.position, item.end()));
+    }
+    let taken = taken.into_iter().map(|(track, spans)| (track, merged(spans))).collect();
+    let rows: Vec<Row> = items.iter().map(|item| (item.track, item.lane)).collect();
+    close_up(project, to, &taken, Some(&rows))
+}
+
+/// A track's lane, or what's on none of its lanes.
+type Row = (TrackId, Option<comping::LaneId>);
+
+/// Everything on `tracks` over a stretch of time, the locked left out.
+fn on_tracks(project: &ProjectState, tracks: &[TrackId], (from, until): (f64, f64)) -> Vec<Item> {
+    let there = |item: &&Item| tracks.contains(&item.track) && !item.locked && item.position < until && item.end() > from;
+    project.items.all().iter().filter(there).cloned().collect()
+}
+
+/// Take what's between `from` and `until` out of `items`, those across an
+/// end cut there: what went. An item that only reaches in by a rounding is
+/// beside the stretch, not in it, and stays.
+fn take_out(to: &mut Edited, items: &[Item], (from, until): (f64, f64)) -> Result<Vec<Item>, ArrangeError> {
     let mut gone: Vec<Item> = Vec::new();
-    for item in &items {
+    let mut groups = Groups::new();
+    for item in items {
         let mut inside = item.id;
-        if item.position < from
-            && let Some(later) = to.split(inside, from)?
-        {
+        if from > item.position + SHORTEST {
+            let Some(later) = to.split(inside, from)? else { continue };
             inside = later;
+        } else if until <= item.position + SHORTEST && item.end() > until {
+            continue;
         }
-        to.split(inside, until)?;
+        if let Some(later) = to.split(inside, until)? {
+            to.regroup(later, item.group, 0, &mut groups)?;
+        }
         gone.extend(to.item(inside));
     }
     for item in &gone {
         to.make(ItemAction::RemoveItem { id: item.id })?;
         to.report.made.retain(|made| *made != item.id);
     }
-    if close {
-        let taken = if on.from.is_some() && on.to.is_some() {
-            vec![(from, until)]
-        } else {
-            merged(gone.iter().map(|item| (item.position, item.end())).collect())
-        };
-        let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).chain(on.tracks.iter().copied()).collect();
-        tracks.sort_unstable();
-        tracks.dedup();
-        to.carried = carried::closed(project, &tracks, &taken);
-        let rows: Vec<(TrackId, Option<comping::LaneId>)> = items.iter().map(|item| (item.track, item.lane)).collect();
-        let later: Vec<Item> = to
-            .items
-            .all()
+    Ok(gone)
+}
+
+/// Move up what's later than the stretches `taken` out of each track (on
+/// `rows`, or on every lane), with the tracks' automation.
+fn close_up(project: &ProjectState, to: &mut Edited, taken: &BTreeMap<TrackId, Vec<(f64, f64)>>, rows: Option<&[Row]>) -> Done {
+    let mut spans = taken.values();
+    let first = spans.next();
+    // Taken out of all of them alike, it may be the whole song's time.
+    if let Some(alike) = first.filter(|first| spans.all(|other| other == *first)) {
+        let tracks: Vec<TrackId> = taken.keys().copied().collect();
+        to.carried = carried::closed(project, &tracks, alike);
+    } else {
+        to.carried = taken
             .iter()
-            .filter(|item| rows.contains(&(item.track, item.lane)))
-            .cloned()
+            .flat_map(|(track, spans)| carried::closed(project, &[*track], spans))
             .collect();
-        for item in later {
-            let by: f64 = taken.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum();
-            if by > 0.0 && !item.locked {
-                to.make(ItemAction::MoveItem {
-                    id: item.id,
-                    track: item.track,
-                    position: item.position - by,
-                })?;
-            }
+    }
+    let later: Vec<Item> = to
+        .items
+        .all()
+        .iter()
+        .filter(|item| !item.locked && rows.is_none_or(|rows| rows.contains(&(item.track, item.lane))))
+        .cloned()
+        .collect();
+    for item in later {
+        let Some(spans) = taken.get(&item.track) else { continue };
+        let by: f64 = spans.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum();
+        if by > 0.0 {
+            to.make(ItemAction::MoveItem {
+                id: item.id,
+                track: item.track,
+                position: item.position - by,
+            })?;
         }
     }
     Ok(())
@@ -399,14 +463,20 @@ fn crossfade(project: &ProjectState, to: &mut Edited, on: &On, seconds: f64, sha
     let items = reached(project, on)?;
     let mut made = 0;
     for row in to.rows(items.iter().map(|item| item.id)) {
-        for pair in row.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if b.position - a.end() > seconds {
+        let mut row = row.into_iter();
+        let Some(mut a) = row.next() else { continue };
+        for b in row {
+            // Laid over the middle of the other: a crossfade would drop the other's end.
+            if b.end() < a.end() - SHORTEST {
+                to.leave(b.id, "it lies inside another, which goes on after it");
                 continue;
             }
-            // About the middle of what's there: the cut, the gap or the overlap.
-            to.crossfade(a.id, b.id, (a.end().min(b.end()) + b.position) / 2.0, seconds, shape)?;
-            made += 1;
+            if b.position - a.end() <= seconds {
+                // About the middle of what's there: the cut, the gap or the overlap.
+                to.crossfade(a.id, b.id, (a.end().min(b.end()) + b.position) / 2.0, seconds, shape)?;
+                made += 1;
+            }
+            a = b;
         }
     }
     if made == 0 { Err(nothing("no two of these meet")) } else { Ok(()) }
@@ -462,6 +532,8 @@ fn goes_on(a: &Item, b: &Item) -> bool {
         && !a.reversed
         && !a.loop_source
         && a.pitch == b.pitch
+        && a.preserve_pitch == b.preserve_pitch
+        && a.muted == b.muted
         && a.takes.is_empty()
         && b.takes.is_empty()
         && a.stretch_markers.is_empty()
@@ -500,13 +572,18 @@ fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Resu
 fn close_gaps(project: &ProjectState, to: &mut Edited, on: &On, gap: f64) -> Done {
     let gap = finite("a gap", gap)?.max(0.0);
     let items = reached(project, on)?;
+    let tracks: Vec<TrackId> = items.iter().map(|item| item.track).collect();
+    no_comps(project, &tracks)?;
     for row in to.rows(items.iter().map(|item| item.id)) {
-        let mut end: Option<f64> = None;
+        // Where what's before ended, and where it ends now.
+        let mut ends: Option<(f64, f64)> = None;
         for item in row {
-            let position = end.map_or(
-                item.position,
-                |end| if item.position > end + gap { end + gap } else { item.position },
-            );
+            let position = match ends {
+                None => item.position,
+                Some((was, now)) if item.position > was + gap => now + gap,
+                // It touches what's before: they move as one, their crossfade kept.
+                Some((was, now)) => item.position - (was - now),
+            };
             if position != item.position {
                 to.make(ItemAction::MoveItem {
                     id: item.id,
@@ -514,7 +591,8 @@ fn close_gaps(project: &ProjectState, to: &mut Edited, on: &On, gap: f64) -> Don
                     position,
                 })?;
             }
-            end = Some(end.unwrap_or(0.0).max(position + item.length));
+            let (was, now) = ends.unwrap_or_default();
+            ends = Some((was.max(item.end()), now.max(position + item.length)));
         }
     }
     if to.actions.is_empty() {
@@ -528,17 +606,17 @@ fn is_audio(item: &Item) -> bool {
     matches!(item.data.get("source"), Some(KindValue::Text(_)))
 }
 
-fn gain(project: &ProjectState, to: &mut Edited, on: &On, change: impl Fn(f64) -> f64) -> Done {
-    for item in reached(project, on)?.into_iter().filter(is_audio) {
-        let gain = change(gain_of(&item));
-        finite("a gain", gain)?;
-        to.gain(item.id, gain, None)?;
+/// `change` made to each recording among the items.
+fn gain(project: &ProjectState, on: &On, mut change: impl FnMut(ItemId) -> Result<(), item::ItemError>) -> Done {
+    let items = reached(project, on)?;
+    let recordings: Vec<ItemId> = items.iter().filter(|item| is_audio(item)).map(|item| item.id).collect();
+    if recordings.is_empty() {
+        return Err(nothing("none of these is a recording"));
     }
-    if to.actions.is_empty() {
-        Err(nothing("none of these is a recording"))
-    } else {
-        Ok(())
+    for id in recordings {
+        change(id)?;
     }
+    Ok(())
 }
 
 fn reverse(project: &ProjectState, to: &mut Edited, on: &On) -> Done {

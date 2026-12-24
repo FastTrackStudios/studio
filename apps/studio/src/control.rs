@@ -71,10 +71,11 @@ enum Ask {
     /// One input to the arrangement's pointer, as the mouse's.
     Point(timeline_view::PointerInput),
     /// What runs a computed edit on this window's copy, on our thread: the
-    /// engine for it, and what its person must be allowed.
-    Apart(Arc<Engine>, Option<session::Permission>),
-    /// A step made that way since a version: to be sent to everyone.
-    Stepped(sync::Version),
+    /// engine for it, what its person must be allowed, and whether it edits
+    /// (undo waits for it then).
+    Apart(Arc<Engine>, Option<session::Permission>, bool),
+    /// A step made that way on a song since a version: to be sent to everyone.
+    Stepped(u64, sync::Version),
     /// How many edits it's still working out, and what it last refused.
     Working,
 }
@@ -84,7 +85,8 @@ enum Answer {
     Described(Value),
     Drawn(Result<Drawn, String>),
     Pointed(Result<Value, String>),
-    Apart(Result<crate::studio::Apart, Refusal>),
+    /// With what's held while an edit is worked out.
+    Apart(Result<crate::studio::Apart, Refusal>, Option<Arc<()>>),
     Stepped,
     Working(usize, Option<String>),
 }
@@ -168,12 +170,13 @@ impl Slot {
                     anchor.as_deref(),
                     &press,
                 )),
-                Ask::Apart(engine, needed) => {
+                Ask::Apart(engine, needed, edits) => {
+                    let at_work = edits.then(|| screen.agent_at_work());
                     let studio = platform.studio.borrow();
-                    Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)))
+                    Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)), at_work)
                 }
-                Ask::Stepped(before) => {
-                    platform.studio.borrow_mut().stepped_apart(before);
+                Ask::Stepped(song, before) => {
+                    platform.studio.borrow_mut().stepped_apart(song, before);
                     screen.redraw();
                     Answer::Stepped
                 }
@@ -700,13 +703,16 @@ impl agent_socket::Host for Host {
         | actions::Action::ArrangeRead(_)
         | actions::Action::Listen(_) = &request.action
         {
-            let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else {
+            let edits = matches!(request.action, actions::Action::Edit(_) | actions::Action::Arrange(_));
+            // Held until its step is in the window's hands: undo waits for it.
+            let Some(Answer::Apart(apart, _at_work)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
+            else {
                 return unanswered();
             };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {
                 // Not answered in time: it's sent with the next step.
-                let _ = self.ask(window, Ask::Stepped(before));
+                let _ = self.ask(window, Ask::Stepped(ran.song, before));
             }
             return ran.answer;
         }

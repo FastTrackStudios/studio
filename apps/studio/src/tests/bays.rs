@@ -1,15 +1,22 @@
 //! The Project Media Bay, the FX Bay and the Track Manager in a window:
 //! each opened by its command (the View menu's, `session do`'s), floating
 //! over the window, closed by it again; and a gesture in one runs as the
-//! window's person.
+//! window's person. And the edits an engine works out for the window while
+//! it goes on: a hand's, an agent's, the Clean Up window's.
 
 use super::common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::{cell::RefCell, rc::Rc};
 
+use actions::{Action, Refusal};
 use common::{Room, Window, engine, run};
 use dioxus::prelude::*;
 use dock_model::dockspace::AreaRef;
+use item::{ItemAction, ItemId};
+use item_editing::{ArrangeRequest, On};
+use track::TrackId;
 
 use crate::studio::Studio;
 
@@ -123,4 +130,326 @@ fn save_from_the_window_is_done_by_the_engine() {
     window.settle();
     let said = window.does(|screen| screen.refused.peek().clone()).unwrap_or_default();
     assert!(!said.contains("not served"), "reached the engine: {said}");
+}
+
+/// An engine that says when it's asked for an edit and works it out once
+/// it's let go on; what an edit would do, it says at once and counts.
+struct Slow {
+    began: mpsc::Sender<()>,
+    go: Mutex<mpsc::Receiver<()>>,
+    previews: Arc<AtomicUsize>,
+}
+
+/// The test's side of a [`Slow`] engine.
+struct Hold {
+    began: mpsc::Receiver<()>,
+    go: mpsc::Sender<()>,
+    previews: Arc<AtomicUsize>,
+}
+
+const LONG: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn slow() -> (Arc<Slow>, Hold) {
+    let ((began, begins), (go, goes)) = (mpsc::channel(), mpsc::channel());
+    let previews = Arc::new(AtomicUsize::new(0));
+    let engine = Slow {
+        began,
+        go: Mutex::new(goes),
+        previews: previews.clone(),
+    };
+    let hold = Hold {
+        began: begins,
+        go,
+        previews,
+    };
+    (Arc::new(engine), hold)
+}
+
+impl Hold {
+    /// The engine has heard the song and is working.
+    fn begun(&self) {
+        self.began.recv_timeout(LONG).expect("the engine is asked");
+    }
+
+    fn go_on(&self) {
+        self.go.send(()).expect("the engine is there");
+    }
+
+    fn previews(&self) -> usize {
+        self.previews.load(Ordering::SeqCst)
+    }
+}
+
+impl crate::studio::Recording for Slow {
+    fn work_out(&self, project: project::ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
+        let Action::Arrange(request) = edit else {
+            unreachable!("only items are edited here")
+        };
+        // The test may have stopped listening.
+        let _ = self.began.send(());
+        self.go.lock().expect("one edit at a time").recv_timeout(LONG).expect("let go on");
+        let outcome = item_editing::plan(&project, request).map_err(Refusal::Arrange)?;
+        Ok(studio_engine::WorkedOut {
+            answer: serde_json::to_value(outcome.report).expect("a report serializes"),
+            actions: outcome.items.into_iter().map(project::ProjectAction::Item).collect(),
+        })
+    }
+    fn read_edit(&self, _: project::ProjectState, _: &Action) -> Result<serde_json::Value, Refusal> {
+        self.previews.fetch_add(1, Ordering::SeqCst);
+        Ok(serde_json::to_value(item_editing::Report::default()).expect("a report serializes"))
+    }
+    fn run(&self, _: recording::RecorderAction, _: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+        unreachable!("nothing records here")
+    }
+    fn recording(&self) -> bool {
+        false
+    }
+    fn set_mode(&self, _: recording::RecordMode) -> Result<(), Refusal> {
+        Ok(())
+    }
+    fn serve(&self, _: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+        Ok(None)
+    }
+    fn input_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn input_devices(&self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+    fn midi_ports(&self, _: bool) -> Option<mixer::ListedPorts> {
+        None
+    }
+}
+
+const TRACK: TrackId = TrackId(1);
+const TAKE: ItemId = ItemId(1);
+
+/// A track with a take of eight seconds at `at`, in the song open now.
+fn record(studio: &Rc<RefCell<Studio>>, at: f64) {
+    let track = track::Track::new(TRACK, "Vox");
+    run(studio, track::TrackAction::AddTrack { track }).expect("a track");
+    let item = audio_item::AudioItem::new("a.wav").item(TAKE, TRACK, at, 8.0);
+    run(studio, ItemAction::AddItem { item }).expect("a take");
+}
+
+fn move_to(studio: &Rc<RefCell<Studio>>, position: f64) {
+    let moved = ItemAction::MoveItem {
+        id: TAKE,
+        track: TRACK,
+        position,
+    };
+    run(studio, moved).expect("it moves");
+}
+
+fn position(studio: &Rc<RefCell<Studio>>) -> f64 {
+    studio.borrow().state().items.get(TAKE).expect("the take").position
+}
+
+fn nudge(by: f64) -> Action {
+    let on = On::items(vec![TAKE]);
+    ArrangeRequest::NudgeItems { on, by }.into()
+}
+
+/// Another song opened in the window: an empty copy, as the hub gives it.
+fn open_another(room: &Room, studio: &Rc<RefCell<Studio>>) {
+    let peer = common::author(1).peer();
+    let copy = studio_assembly::copy(peer);
+    let network = carrier_fake::FakeNetwork::new();
+    let parts = crate::studio::Parts {
+        project: copy.project,
+        shared: copy.shared,
+        carrier: Arc::new(network.join(carrier::PeerId(peer))),
+        invite: carrier::Invite("another song".into()),
+        transport: room.engine.transport.clone(),
+    };
+    studio.borrow_mut().follow_session(parts, 0.0);
+}
+
+/// Frames until `done`, the engine's thread given its turns between them.
+fn until(window: &mut Window, what: &str, mut done: impl FnMut(&mut Window) -> bool) {
+    for _ in 0..20_000 {
+        window.tick();
+        window.settle();
+        if done(window) {
+            return;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    panic!("never: {what}");
+}
+
+fn working(window: &mut Window) -> usize {
+    window.does(|screen| screen.still_working().0)
+}
+
+#[test]
+fn an_edit_asked_after_another_song_is_opened_is_that_songs() {
+    let (room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    window.does(|screen| screen.run_action(nudge(10.0)));
+    hold.begun();
+
+    open_another(&room, &studio);
+    record(&studio, 2.0);
+    assert_eq!(working(&mut window), 0, "the last song's edit is waited for no more");
+    window.does(|screen| screen.run_action(nudge(1.0)));
+    hold.go_on();
+    hold.go_on();
+    until(&mut window, "the new song's edit", |window| working(window) == 0);
+    assert_eq!(position(&studio), 3.0, "moved by its own edit alone");
+    assert_eq!(
+        window.does(|screen| screen.refused.peek().clone()),
+        None,
+        "nothing said of the song that's shut"
+    );
+}
+
+#[test]
+fn an_edit_is_worked_out_again_when_its_items_moved_meanwhile() {
+    let (_room, studio) = person();
+    record(&studio, 1.0);
+    let (engine, hold) = slow();
+    let apart = studio.borrow().apart_on(engine);
+    let edit = std::thread::spawn(move || apart.run(nudge(0.5)).answer);
+    hold.begun();
+    move_to(&studio, 4.0);
+    hold.go_on();
+    hold.begun();
+    hold.go_on();
+    edit.join().expect("it ends").expect("it's done");
+    assert_eq!(position(&studio), 4.5, "from where the hand left it");
+}
+
+#[test]
+fn an_edit_of_a_song_that_keeps_changing_is_refused_and_undoes_no_hand() {
+    let (_room, studio) = person();
+    record(&studio, 1.0);
+    let (engine, hold) = slow();
+    let apart = studio.borrow().apart_on(engine);
+    let edit = std::thread::spawn(move || apart.run(nudge(0.5)));
+    for at in [2.0, 3.0, 4.0] {
+        hold.begun();
+        move_to(&studio, at);
+        hold.go_on();
+    }
+    let ran = edit.join().expect("it ends");
+    let why = ran.answer.expect_err("three times is enough").to_string();
+    assert!(why.starts_with("The song kept changing"), "{why}");
+    assert!(ran.stepped_from.is_none());
+    assert_eq!(position(&studio), 4.0, "where the hand left it");
+}
+
+#[test]
+fn undo_waits_for_an_edit_run_by_name_and_then_takes_it_back() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    let undo = |window: &mut Window| window.does(|screen| screen.run_request(project::HistoryAction::Undo.into()));
+    window.does(|screen| screen.run_request(nudge(0.5))).expect("asked of the engine");
+    hold.begun();
+    let why = undo(&mut window).expect_err("not while it's worked out").to_string();
+    assert!(why.contains("still being worked out"), "{why}");
+    hold.go_on();
+    until(&mut window, "the edit", |window| working(window) == 0);
+    assert_eq!(position(&studio), 1.5);
+    undo(&mut window).expect("undone now");
+    assert_eq!(position(&studio), 1.0, "the edit taken back, not the take");
+}
+
+#[test]
+fn undo_waits_for_an_agents_edit_until_it_lets_go() {
+    let (_room, studio) = person();
+    let mut window = Window::open_on(studio, None, "Session");
+    let at_work = window.does(crate::screen::Screen::agent_at_work);
+    assert_eq!(working(&mut window), 1);
+    drop(at_work);
+    assert_eq!(working(&mut window), 0);
+}
+
+#[test]
+fn the_pieces_an_edit_makes_are_selected_with_what_it_cut() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 0.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    select(&mut window);
+    let on = On::items(vec![TAKE]);
+    let split = ArrangeRequest::SplitItems { on, at: vec![2.0, 4.0] };
+    window.does(|screen| screen.run_action(split.into()));
+    hold.go_on();
+    until(&mut window, "the split", |window| working(window) == 0);
+    let mut selected = studio.borrow().timeline().presence.items.clone();
+    selected.sort_unstable();
+    let pieces: Vec<ItemId> = studio.borrow().state().items.all().iter().map(|item| item.id).collect();
+    assert_eq!((pieces.len(), selected), (3, pieces));
+}
+
+#[test]
+fn a_selection_made_while_an_edit_was_worked_out_is_left_alone() {
+    use crate::screen::with_made;
+    let [cut, gone, made, other] = [1, 2, 3, 4].map(ItemId);
+    let there = |id| id != gone;
+    let named = [cut, gone];
+    assert_eq!(with_made(&named, vec![made], &[cut], there), Some(vec![cut, made]));
+    assert_eq!(with_made(&named, vec![made], &[], there), Some(vec![cut, made]));
+    assert_eq!(with_made(&named, vec![made], &[other], there), None, "a hand has moved on");
+    assert_eq!(with_made(&named, Vec::new(), &[cut], there), None, "nothing made");
+}
+
+fn select(window: &mut Window) {
+    let select = timeline::TimelineAction::SelectItems {
+        items: vec![TAKE],
+        how: timeline::Pick::Only,
+    };
+    window.does(|screen| screen.run_action(select.into()));
+    window.settle();
+}
+
+#[test]
+fn clean_up_listens_again_once_a_drag_is_over_and_keeps_its_settings() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    select(&mut window);
+    let toggle = |window: &mut Window| {
+        window.does(|screen| screen.run_named("command.toggle_clean_up"));
+        window.settle();
+    };
+    toggle(&mut window);
+    until(&mut window, "the first look", |window| {
+        window.does(|screen| screen.clean_up_said.peek().report.is_some())
+    });
+    assert_eq!(hold.previews(), 1);
+
+    for n in 1..=8 {
+        move_to(&studio, 1.0 + f64::from(n));
+        window.tick();
+        window.settle();
+    }
+    assert_eq!(hold.previews(), 1, "not while it moves");
+    until(&mut window, "a look at where it went", |_| hold.previews() == 2);
+    for _ in 0..60 {
+        window.tick();
+        window.settle();
+    }
+    assert_eq!(hold.previews(), 2, "and once");
+
+    window.does(|screen| {
+        let mut page = screen.clean_up.page;
+        page.set(clean_up_view::Page::Tighten);
+    });
+    window.settle();
+    assert!(window.html().contains("Furthest"), "the page of timing");
+    toggle(&mut window);
+    assert!(!window.html().contains("data-clean-up"), "shut");
+    toggle(&mut window);
+    assert!(window.html().contains("Furthest"), "opened again as it was left");
 }

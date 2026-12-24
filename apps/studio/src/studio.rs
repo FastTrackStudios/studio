@@ -16,6 +16,9 @@
 //! Every edit, from every screen, is one named action ([`actions::Request`])
 //! to [`Studio::execute`].
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use actions::{Action, ActionError, Refusal, Request, read::ReadAction};
 use carrier::{CarrierRef, Connection, Invite};
 use project::{Project, ProjectAction, ProjectRef, ProjectState};
@@ -97,48 +100,100 @@ pub struct Apart {
     shared: SharedDocumentRef,
     engine: std::sync::Arc<dyn Recording + Send + Sync>,
     by: Author,
+    /// The song this copy is of, and the one the window has open now
+    /// ([`Studio::song`]).
+    song: u64,
+    open: Arc<AtomicU64>,
 }
 
-/// Something run apart: its answer, and the version the copy was at when
-/// it took a step, for [`Studio::stepped_apart`].
+/// Something run apart: its answer, the song it was run on, and the version
+/// the copy was at when it took a step, for [`Studio::stepped_apart`].
 pub struct RanApart {
     pub answer: Result<Option<Value>, Refusal>,
     pub stepped_from: Option<sync::Version>,
+    pub song: u64,
 }
+
+/// What a step run apart answers, and the version it was made from.
+type Stepped = (Option<Value>, Option<sync::Version>);
+
+/// How many times an edit is worked out while the song changes under it.
+const WORKED_OUT_AT_MOST: usize = 3;
 
 impl Apart {
     /// Run `action`: a computed edit or a project action as one step on
     /// this copy, a read of it, anything else on the engine's.
     pub fn run(&self, action: Action) -> RanApart {
-        let before = self.shared.version();
-        let ran = self.run_steps(action);
+        let (answer, stepped_from) = match self.run_steps(action) {
+            Ok((answer, stepped_from)) => (Ok(answer), stepped_from),
+            Err(why) => (Err(why), None),
+        };
         RanApart {
-            stepped_from: matches!(ran, Ok((_, true))).then_some(before),
-            answer: ran.map(|(answer, _)| answer),
+            answer,
+            stepped_from,
+            song: self.song,
         }
     }
 
-    /// The answer, and whether the copy took a step.
-    fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
+    fn run_steps(&self, action: Action) -> Result<Stepped, Refusal> {
+        self.still_open()?;
         match action {
-            Action::Edit(_) | Action::Arrange(_) => {
-                let worked = self.engine.work_out(self.project.state(), &action)?;
-                let steps = !worked.actions.is_empty();
-                if steps {
-                    self.project.execute_all(worked.actions)?;
-                }
-                Ok((Some(worked.answer), steps))
-            }
-            Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), false)),
+            Action::Edit(_) | Action::Arrange(_) => self.work_out(&action),
+            Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), None)),
             action => match action.project() {
                 Some(step) => {
+                    let before = self.shared.version();
                     self.project.execute(step)?;
-                    Ok((None, true))
+                    Ok((None, Some(before)))
                 }
-                None => Ok((self.engine.serve(Request { by: self.by, action })?, false)),
+                None => Ok((self.engine.serve(Request { by: self.by, action })?, None)),
             },
         }
     }
+
+    /// `edit` worked out and made as one step: again when what it stands on
+    /// changed meanwhile, so it never lands on another song than it heard.
+    fn work_out(&self, edit: &Action) -> Result<Stepped, Refusal> {
+        for _ in 0..WORKED_OUT_AT_MOST {
+            let heard = self.project.state();
+            let worked = self.engine.work_out(heard.clone(), edit)?;
+            self.still_open()?;
+            if worked.actions.is_empty() {
+                return Ok((Some(worked.answer), None));
+            }
+            if same_ground(&heard, &self.project.state()) {
+                let before = self.shared.version();
+                self.project.execute_all(worked.actions)?;
+                return Ok((Some(worked.answer), Some(before)));
+            }
+        }
+        Err(refused("The song kept changing while this was worked out: nothing was done"))
+    }
+
+    /// Refused once the window has another song open.
+    fn still_open(&self) -> Result<(), Refusal> {
+        if self.open.load(Ordering::Acquire) == self.song {
+            Ok(())
+        } else {
+            Err(refused("Another song was opened before this was done"))
+        }
+    }
+}
+
+/// `why`, as an edit's refusal in its own words.
+fn refused(why: &str) -> Refusal {
+    Refusal::Arrange(item_editing::ArrangeError::NothingToDo { why: why.into() })
+}
+
+/// Whether an edit worked out for `heard` still fits `now`: what it's worked
+/// out from is the same. A fader moved meanwhile changes none of it.
+fn same_ground(heard: &ProjectState, now: &ProjectState) -> bool {
+    heard.items == now.items
+        && heard.tracks == now.tracks
+        && heard.compings == now.compings
+        && heard.editing == now.editing
+        && heard.tempo == now.tempo
+        && heard.marks == now.marks
 }
 
 pub struct Studio {
@@ -150,6 +205,9 @@ pub struct Studio {
     /// few bytes, whether the project changed (reading the project is a
     /// copy of all of it).
     shared: SharedDocumentRef,
+    /// How many songs this window has gone on to: which one is open. Shared
+    /// with what runs apart, which stops at another.
+    song: Arc<AtomicU64>,
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
@@ -437,6 +495,7 @@ impl Studio {
             pointer: None,
             tool: timeline::Tool::Pointer,
             gesture: None,
+            song: Arc::default(),
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             midi_view: midi_editor::MidiView::default(),
@@ -470,6 +529,8 @@ impl Studio {
             role: self.who.role,
             device: self.who.device,
         };
+        // What's still worked out for the old song is for nobody now.
+        self.song.fetch_add(1, Ordering::AcqRel);
         // The old host, its link and its carrier go here, before the new one connects.
         self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
         self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
@@ -518,6 +579,12 @@ impl Studio {
     /// (when not, its read is under way: ask again next frame).
     pub fn latest(&self) -> project::Latest {
         self.project.latest()
+    }
+
+    /// Which of the songs this window has opened is open: another number,
+    /// another document.
+    pub fn song(&self) -> u64 {
+        self.song.load(Ordering::Acquire)
     }
 
     /// The project's version: what it has seen, a few bytes. The same
@@ -609,13 +676,17 @@ impl Studio {
             shared: self.shared.clone(),
             engine,
             by: self.who.author,
+            song: self.song(),
+            open: self.song.clone(),
         }
     }
 
-    /// A step made apart ([`Apart::run`]) since `before`: sent to everyone,
-    /// as one made here is.
-    pub fn stepped_apart(&mut self, before: sync::Version) {
-        self.stepped(before);
+    /// A step made apart ([`Apart::run`]) on `song` since `before`: sent to
+    /// everyone, as one made here is. Of a song no longer open, nothing is.
+    pub fn stepped_apart(&mut self, song: u64, before: sync::Version) {
+        if song == self.song() {
+            self.stepped(before);
+        }
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
