@@ -15,9 +15,9 @@
 use std::collections::BTreeMap;
 
 use chart_midi::PlacedBar;
+use chart_midi::loudness::{Loudness, chord_louder, louder};
 use chord_chart::Chart;
 use chord_chart::chart::Command;
-use chord_chart::chart::notations::{DynamicLevel, HairpinKind};
 use chord_chart::chart::types::RhythmElement;
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
 use midi_conventions::chart as convention;
@@ -30,8 +30,6 @@ use crate::rhythm::{QUARTER, Ticks, exact};
 use crate::score::{Bar, Head, Score, beat, signature};
 use crate::{Exported, Format};
 
-/// How hard a note is struck where no dynamic says.
-const VELOCITY: f64 = 80.0;
 const DRUMS: u8 = 9;
 /// The General MIDI side stick.
 const CLICK: u8 = 37;
@@ -117,8 +115,7 @@ struct PlayedBar {
 struct Played<'s, 'c> {
     score: &'s Score<'c>,
     bars: Vec<PlayedBar>,
-    /// Where the chart's loudness is set, over the written score.
-    loudness: Vec<(Ticks, f64)>,
+    loudness: Loudness,
     /// How far into a beat its second half starts, of the beat's length.
     swing: Option<f64>,
     ends: i64,
@@ -152,7 +149,7 @@ impl<'s, 'c> Played<'s, 'c> {
         Played {
             score,
             bars,
-            loudness: loudness(score),
+            loudness: Loudness::of(score.chart),
             swing,
             ends: file_ticks(at),
         }
@@ -172,15 +169,10 @@ impl<'s, 'c> Played<'s, 'c> {
         }
     }
 
-    /// How hard a note at `at` of the written score is struck.
-    fn velocity(&self, at: Ticks) -> f64 {
-        let next = self.loudness.partition_point(|(from, _)| *from <= at);
-        let (from, was) = next.checked_sub(1).map_or((0, VELOCITY), |last| self.loudness[last]);
-        match self.loudness.get(next) {
-            // Points a hairpin made lead to each other; a dynamic is two.
-            Some(&(to, level)) if to > from => was + (level - was) * (at - from) as f64 / (to - from) as f64,
-            _ => was,
-        }
+    /// How hard a note `into` a bar is struck, `louder` than its level.
+    fn velocity(&self, bar: &Bar, into: Ticks, louder: f64) -> u8 {
+        let level = self.loudness.at(bar.section, bar.index, into as f64 / QUARTER as f64);
+        (level + louder).round().clamp(1.0, 127.0) as u8
     }
 
     fn conductor(&self) -> Track {
@@ -271,18 +263,10 @@ impl<'s, 'c> Played<'s, 'c> {
                 let start = file_ticks(played.at + self.felt(from, bar)).max(0);
                 let mut end = file_ticks(played.at + self.felt(to, bar)).max(start + 1);
                 let ring = end;
-                let marked = |command: Command| chord.commands.contains(&command);
-                if marked(Command::Staccato) {
+                if chord.commands.contains(&Command::Staccato) {
                     end = start + ((end - start) / 2).clamp(1, TICKS_PER_QUARTER / 4);
                 }
-                let louder = if marked(Command::Marcato) {
-                    24.0
-                } else if marked(Command::Accent) || marked(Command::AccentOnPush) {
-                    14.0
-                } else {
-                    0.0
-                };
-                let velocity = strength(self.velocity(bar.at + from) + louder);
+                let velocity = self.velocity(bar, from, chord_louder(&chord.commands));
                 let name = bar
                     .key
                     .and_then(|key| chord.resolved_symbol(key))
@@ -341,14 +325,8 @@ impl<'s, 'c> Played<'s, 'c> {
                     let start = file_ticks(played.at + self.felt(tone.start, bar));
                     let end = file_ticks(played.at + self.felt(tone.end, bar)).max(start + 1);
                     let marked = |name: &str| tone.marks.iter().any(|mark| mark == name);
-                    let louder = if marked("marcato") {
-                        24.0
-                    } else if marked("accent") {
-                        14.0
-                    } else {
-                        0.0
-                    };
-                    let velocity = strength(self.velocity(bar.at + tone.start) + 10.0 + louder);
+                    // The tune over its chords.
+                    let velocity = self.velocity(bar, tone.start, 10.0 + louder(marked("marcato"), marked("accent")));
                     let Head::Pitches(pitches) = &tone.head else { continue };
                     for &(name, octave) in pitches {
                         let Some(pitch) = pitch(name, octave) else { continue };
@@ -424,71 +402,11 @@ impl<'s, 'c> Played<'s, 'c> {
     }
 }
 
-fn strength(velocity: f64) -> u8 {
-    velocity.round().clamp(1.0, 127.0) as u8
-}
-
 fn pitch(name: Spelling, octave: u8) -> Option<u8> {
     let natural = name.letter.natural();
     u8::try_from((i32::from(octave) + 1) * 12 + natural + i32::from(name.accidental))
         .ok()
         .filter(|pitch| *pitch < 128)
-}
-
-fn level(dynamic: DynamicLevel) -> f64 {
-    match dynamic {
-        DynamicLevel::Ppp => 16.0,
-        DynamicLevel::Pp => 33.0,
-        DynamicLevel::P => 49.0,
-        DynamicLevel::Mp => 64.0,
-        DynamicLevel::Mf => 80.0,
-        DynamicLevel::F => 96.0,
-        DynamicLevel::Ff => 112.0,
-        DynamicLevel::Fff => 126.0,
-        DynamicLevel::Sf | DynamicLevel::Sfz | DynamicLevel::Fp => 100.0,
-    }
-}
-
-/// The written score's loudness, as points to go between: a dynamic holds
-/// until the next, a hairpin leads to the dynamic at its end (or one step
-/// further when there is none).
-fn loudness(score: &Score) -> Vec<(Ticks, f64)> {
-    let mut set: BTreeMap<Ticks, f64> = BTreeMap::new();
-    let mut hairpins: Vec<(Ticks, Ticks, f64)> = Vec::new();
-    for (nth, bar) in score.bars.iter().enumerate() {
-        let unit = QUARTER * 4 / i64::from(bar.meter.1);
-        for dynamic in &bar.measure.classical_dynamics {
-            set.insert(bar.at + (i64::from(dynamic.beat.max(1)) - 1) * unit, level(dynamic.level));
-        }
-        for hairpin in &bar.measure.hairpins {
-            let start = bar.at + (i64::from(hairpin.start_beat.max(1)) - 1) * unit;
-            let ends = crate::score::hairpin_end(score, nth, hairpin);
-            hairpins.push((start, ends, if hairpin.kind == HairpinKind::Crescendo { 16.0 } else { -16.0 }));
-        }
-    }
-    let at_level = |set: &BTreeMap<Ticks, f64>, at: Ticks| set.range(..=at).next_back().map_or(VELOCITY, |(_, level)| *level);
-    let mut ramps: Vec<(Ticks, Ticks)> = Vec::new();
-    for (start, end, step) in hairpins {
-        let from = at_level(&set, start);
-        let to = set.range(start + 1..=end).next().map(|(at, level)| (*at, *level));
-        let (end, to) = to.unwrap_or((end, (from + step).clamp(16.0, 126.0)));
-        set.insert(start, from);
-        set.insert(end, to);
-        ramps.push((start, end));
-    }
-    let mut out: Vec<(Ticks, f64)> = Vec::new();
-    for (&at, &to) in &set {
-        if let Some(&(before, held)) = out.last()
-            && !ramps.contains(&(before, at))
-        {
-            // Held to here, then set.
-            out.push((at, held));
-        } else if out.is_empty() && at > 0 {
-            out.extend([(0, VELOCITY), (at, VELOCITY)]);
-        }
-        out.push((at, to));
-    }
-    out
 }
 
 /// The kinds of text a file holds.
