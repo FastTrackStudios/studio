@@ -40,6 +40,8 @@ pub struct Inks {
 pub struct Score {
     pub inks: Inks,
     pub tempo: Rc<TempoMap>,
+    /// The arrangement's grid, quarter notes a line; none, by the zoom.
+    pub grid: Option<f64>,
     pub scale: Scale,
     pub takes: Rc<Vec<Take>>,
     /// Each take's pitch curve as its notes ask for it.
@@ -127,7 +129,13 @@ fn grid(score: &Score, camera: &Camera, (width, height): (f64, f64), at: Affine,
         lane: 1.0,
         gain: 1.0,
     };
-    let (mut bars, mut small) = (BezPath::new(), BezPath::new());
+    let (mut bars, mut small, mut fine) = (BezPath::new(), BezPath::new(), BezPath::new());
+    for line in crate::grid::lines(&score.tempo, score.grid, camera.zoom, camera.shown_in(width)) {
+        let x = camera.x_of(line).round();
+        if (0.0..=width).contains(&x) {
+            add(&mut fine, Rect::new(x, 0.0, x + 1.0, height));
+        }
+    }
     for beat in beats(&score.tempo, &looking, width, 48.0) {
         let x = camera.x_of(beat.at).round();
         if (0.0..=width).contains(&x) {
@@ -137,6 +145,7 @@ fn grid(score: &Score, camera: &Camera, (width, height): (f64, f64), at: Affine,
             );
         }
     }
+    fill(canvas, at, inks.rule.multiply_alpha(0.5), &fine);
     fill(canvas, at, inks.rule, &small);
     fill(canvas, at, inks.bar, &bars);
 }

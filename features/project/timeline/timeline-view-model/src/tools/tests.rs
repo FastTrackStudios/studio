@@ -186,6 +186,70 @@ fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
     );
 }
 
+/// The grid is on and the riff off it: only a drag takes it to a line.
+#[test]
+fn a_click_moves_and_trims_nothing_however_the_hand_shakes() {
+    let scene = scene();
+    {
+        let mut scene = scene.borrow_mut();
+        let off = ItemAction::PlaceItem {
+            id: RIFF,
+            track: GUITAR,
+            position: 2.3,
+            copy: None,
+        };
+        scene.project = scene.project.apply_all(&[off.into()]).expect("places");
+        scene.timeline.view.snap = true;
+        scene.timeline.view.grid = timeline::Grid::Bar;
+    }
+    let (geometry, none) = (geometry(), tool::Held::default());
+    let picked = commit(vec![crate::gesture::select_item(Some(RIFF), false)]);
+    for x in [300.0, 202.0, 597.0] {
+        let mut tool = Drag::new(scene.clone());
+        tool.input(&geometry, &press(Point { x, y: 30.0 }, none));
+        assert_eq!(
+            tool.input(
+                &geometry,
+                &Input::Move {
+                    at: Point { x: x + 2.0, y: 31.0 },
+                    held: none
+                }
+            ),
+            Out::Nothing,
+            "{x}"
+        );
+        assert!(scene.borrow().gesture.is_none(), "{x}");
+        assert_eq!(
+            tool.input(
+                &geometry,
+                &Input::Release {
+                    at: Point { x: x + 1.0, y: 30.0 },
+                    held: none
+                }
+            ),
+            picked,
+            "{x}"
+        );
+    }
+    let mut tool = Drag::new(scene);
+    tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none));
+    tool.input(
+        &geometry,
+        &Input::Move {
+            at: Point { x: 400.0, y: 30.0 },
+            held: none,
+        },
+    );
+    let back = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 301.0, y: 30.0 },
+            held: none,
+        },
+    );
+    assert_ne!(back, picked, "a drag that comes back is still one");
+}
+
 #[test]
 fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
     // Guitar a shut folder holding Bass: its lane draws the bass's two

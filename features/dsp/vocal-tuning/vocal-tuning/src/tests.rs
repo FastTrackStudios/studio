@@ -444,6 +444,16 @@ fn a_scale_finds_its_nearest_note_and_notes_find_their_scale() {
     assert_eq!(best_scale(&[]), None);
 }
 
+/// F sharps sung nearly a quarter tone flat would otherwise be Fs.
+#[test]
+fn a_note_sung_between_two_hardly_counts_for_the_scale() {
+    let line = [67.0, 71.0, 74.0, 60.0, 64.0, 69.0, 66.0, 65.45, 65.45, 65.45, 67.0]
+        .iter()
+        .enumerate();
+    let notes: Vec<Note> = line.map(|(n, sung)| note(n as u32, n as f64, n as f64 + 0.9, *sung)).collect();
+    assert_eq!(best_scale(&notes), Some(Scale::new(7, ScaleKind::Major)));
+}
+
 #[test]
 fn an_action_reads_from_the_little_json_an_agent_writes() {
     let action: TuningAction =

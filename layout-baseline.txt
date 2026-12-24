@@ -104,6 +104,7 @@
 3	features/project/mixer/mixer-view/src/components/strip.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/project/timeline/song-arrangement/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/project/timeline/timeline-lanes/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+4	features/project/routing/routing-matrix/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 6	features/project/timeline/timeline-view/src/arrangement_view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/project/timeline/timeline-view/src/snap_controls.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/project/timeline/timeline-view/src/tcp.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

@@ -425,3 +425,14 @@ fn a_cue_is_what_the_band_plays_not_what_was_found() {
         assert_eq!(cue(found), None, "{found}");
     }
 }
+
+#[test]
+fn a_chords_notes_are_its_own_and_its_bass() {
+    let set = |notes: &[u8]| notes.iter().fold(0u16, |set, note| set | 1 << note);
+    let key = Some(song_key::Key::major(7));
+    assert_eq!(crate::chord_pitches("A", None), Some((9, set(&[9, 1, 4]))));
+    assert_eq!(crate::chord_pitches("Fm7", None), Some((5, set(&[5, 8, 0, 3]))));
+    assert_eq!(crate::chord_pitches("C/D", None), Some((0, set(&[0, 4, 7, 2]))));
+    assert_eq!(crate::chord_pitches("4", key), Some((0, set(&[0, 4, 7]))), "the fourth of G");
+    assert_eq!(crate::chord_pitches("4", None), None, "a numeral with no key");
+}
