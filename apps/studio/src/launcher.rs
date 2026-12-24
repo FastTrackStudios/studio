@@ -1681,90 +1681,90 @@ pub(crate) fn desk_of(project: &project::ProjectState, live: &playback::Live) ->
             .into_iter()
             .collect()
     };
-    let columns = desk
-        .columns
-        .iter()
-        .map(|column| {
-            let state = live.columns.get(&column.id);
-            let family = Family::of(
-                &serde_json::to_value(column.family)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default(),
-            );
-            let entries = column
-                .entries
-                .iter()
-                .map(|entry| {
-                    let (off, swatch) = match &entry.content {
-                        playback::Content::Off => (true, Vec::new()),
-                        playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => {
-                            (false, swatch_of(&palette.name))
-                        }
-                        _ if family == Family::Hit => (false, swatch_of(&entry.name)),
-                        _ => (false, Vec::new()),
-                    };
-                    DeskEntry {
-                        id: entry.id.0,
-                        name: entry.name.clone(),
-                        swatch,
-                        flash: entry.mode == playback::Mode::Flash,
-                        live: state.is_some_and(|s| s.live.contains(&entry.id)),
-                        held: state.is_some_and(|s| s.held.contains(&entry.id)),
-                        off,
-                        effect: match &entry.content {
-                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Fx => {
-                                match palettes.get(palette::PaletteKind::Fx, &palette.name).map(|found| &found.body) {
-                                    Some(palette::Body::Fx(fx)) => Some(fx.effect.clone()),
-                                    _ => None,
-                                }
+    let columns =
+        desk.columns
+            .iter()
+            .map(|column| {
+                let state = live.columns.get(&column.id);
+                let family = Family::of(
+                    &serde_json::to_value(column.family)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default(),
+                );
+                let entries = column
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        let (off, swatch) = match &entry.content {
+                            playback::Content::Off => (true, Vec::new()),
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Colour => {
+                                (false, swatch_of(&palette.name))
                             }
-                            _ => None,
-                        },
-                        tags: entry.tags.clone(),
-                        level: match &entry.content {
-                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => match palettes
-                                .get(palette::PaletteKind::Intensity, &palette.name)
-                                .map(|found| found.swatch(palettes))
-                            {
-                                Some(palette::Swatch::Level(level)) => Some(level),
+                            _ if family == Family::Hit => (false, swatch_of(&entry.name)),
+                            _ => (false, Vec::new()),
+                        };
+                        DeskEntry {
+                            id: entry.id.0,
+                            name: entry.name.clone(),
+                            swatch,
+                            flash: entry.mode == playback::Mode::Flash,
+                            live: state.is_some_and(|s| s.live.contains(&entry.id)),
+                            held: state.is_some_and(|s| s.held.contains(&entry.id)),
+                            off,
+                            effect: match &entry.content {
+                                playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Fx => {
+                                    match palettes.get(palette::PaletteKind::Fx, &palette.name).map(|found| &found.body) {
+                                        Some(palette::Body::Fx(fx)) => Some(fx.effect.clone()),
+                                        _ => None,
+                                    }
+                                }
                                 _ => None,
                             },
-                            _ => None,
-                        },
-                    }
-                })
-                .collect();
-            let params = state.map(|s| s.params).unwrap_or_default();
-            let whose = match state.map(|s| &s.owner) {
-                None | Some(playback::Owner::Timeline) => Whose::Show,
-                Some(playback::Owner::Auto) => Whose::Auto,
-                Some(playback::Owner::Hand { by }) => Whose::Hand(by.clone()),
-            };
-            let made = DeskColumn {
-                id: column.id.0,
-                name: column.name.clone(),
-                family,
-                whose,
-                locked: state.is_some_and(|s| s.locked),
-                active: state.is_some_and(|s| !s.live.is_empty() || !s.held.is_empty()),
-                level: params.level,
-                rate: params.rate,
-                size: params.size,
-                phase: params.phase,
-                entries,
-            };
-            // The group by the column's own name ("Tower 1 colour"), which
-            // reads better than its target ("Towers + 24 fixtures").
-            let group = column.target.as_ref().map(|target| {
-                column
-                    .name
-                    .rsplit_once(' ')
-                    .map_or_else(|| target_name(target), |(group, _)| group.to_owned())
-            });
-            (group, made)
-        })
-        .collect();
+                            tags: entry.tags.clone(),
+                            level: match &entry.content {
+                                playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => match palettes
+                                    .get(palette::PaletteKind::Intensity, &palette.name)
+                                    .map(|found| found.swatch(palettes))
+                                {
+                                    Some(palette::Swatch::Level(level)) => Some(level),
+                                    _ => None,
+                                },
+                                _ => None,
+                            },
+                        }
+                    })
+                    .collect();
+                let params = state.map(|s| s.params).unwrap_or_default();
+                let whose = match state.map(|s| &s.owner) {
+                    None | Some(playback::Owner::Timeline) => Whose::Show,
+                    Some(playback::Owner::Auto) => Whose::Auto,
+                    Some(playback::Owner::Hand { by }) => Whose::Hand(by.clone()),
+                };
+                let made = DeskColumn {
+                    id: column.id.0,
+                    name: column.name.clone(),
+                    family,
+                    whose,
+                    locked: state.is_some_and(|s| s.locked),
+                    active: state.is_some_and(|s| !s.live.is_empty() || !s.held.is_empty()),
+                    level: params.level,
+                    rate: params.rate,
+                    size: params.size,
+                    phase: params.phase,
+                    entries,
+                };
+                // The group by the column's own name ("Tower 1 colour"), which
+                // reads better than its target ("Towers + 24 fixtures").
+                let group = column.target.as_ref().map(|target| {
+                    column
+                        .name
+                        .rsplit_once(' ')
+                        .map_or_else(|| target_name(target), |(group, _)| group.to_owned())
+                });
+                (group, made)
+            })
+            .collect();
     PhoneDesk::of(columns)
 }
 
