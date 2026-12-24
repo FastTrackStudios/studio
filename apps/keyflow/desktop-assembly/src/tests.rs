@@ -54,6 +54,7 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
         references,
         metronome,
         mix,
+        strikes: chain.strikes(),
         decoded: std::sync::Arc::default(),
         followed: std::sync::Mutex::default(),
         rate,
@@ -117,6 +118,7 @@ fn the_piano_plays_the_chart_out_loud() {
         references,
         metronome,
         mix,
+        strikes: chain.strikes(),
         decoded: std::sync::Arc::default(),
         followed: std::sync::Mutex::default(),
         rate,
@@ -157,6 +159,91 @@ fn the_piano_plays_the_chart_out_loud() {
             .collect();
         sample_stream::write_wav_f32(std::path::Path::new(&path), RATE, &sides).expect("the WAV is written");
     }
+}
+
+/// A note struck by itself, through the real piano (skipped where it isn't
+/// installed): it sounds, a new one cuts it short, silence comes back, and
+/// the transport is where it was; while the chart plays nothing is struck.
+#[test]
+fn a_note_struck_sounds_for_a_moment_and_the_transport_stays() {
+    let pack = crate::piano_pack();
+    if !pack.is_file() {
+        eprintln!("skipped: no piano at {}", pack.display());
+        return;
+    }
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+    let (items, items_processor) = midi_item_player::MidiItemPlayer::pair();
+    let (sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let mut bank = sampler_bank::SamplerBank::new(RATE);
+    bank.load_pack(crate::PIANO, &pack).expect("the pack loads");
+    bank.preload_instrument(crate::PIANO).expect("its samples decode");
+    bank.set_default_instrument(crate::PIANO);
+    sampler.play(bank).expect("the sampler takes it");
+    let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = crate::chain::click(rate);
+    let mix = std::sync::Arc::new(crate::Mix::default());
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        metronome_processor,
+        mix.clone(),
+    );
+    let piano = crate::Piano {
+        transport: transport.clone(),
+        items,
+        references,
+        metronome,
+        mix,
+        strikes: chain.strikes(),
+        decoded: std::sync::Arc::default(),
+        followed: std::sync::Mutex::default(),
+        rate,
+        silent: std::sync::Arc::default(),
+        _card: None,
+    };
+    transport.execute(TransportAction::Seek { seconds: 3.0 }).expect("it seeks");
+    let mut block = Block::new(0, BLOCK, rate);
+    let (mut left, mut right) = (vec![0.0; BLOCK as usize], vec![0.0; BLOCK as usize]);
+    // The loudest sample of `seconds`, and every note on and off sent to the piano.
+    let mut listen = |seconds: f64| {
+        let (mut peak, mut sent) = (0.0_f32, Vec::new());
+        for _ in 0..(seconds * f64::from(RATE) / f64::from(BLOCK)) as u32 {
+            chain.process(&block, &mut left, &mut right);
+            block = block.next();
+            peak = left.iter().fold(peak, |peak, sample| peak.max(sample.abs()));
+            let midi = chain.piano_in[0].get::<Midi>().expect("MIDI in");
+            sent.extend(midi.iter().map(|event| (event.bytes[0] & 0xf0 == 0x90, event.bytes[1])));
+            sampler.collect();
+        }
+        (peak, sent)
+    };
+    assert_eq!(listen(0.2), (0.0, vec![]), "nothing asked: silence");
+    let before = transport.state().anchor;
+
+    piano.strike(&[60, 64]);
+    let (peak, sent) = listen(0.2);
+    assert!(peak > 0.01, "it sounds: {peak}");
+    assert_eq!(sent, [(true, 60), (true, 64)]);
+    piano.strike(&[67]);
+    assert_eq!(listen(0.2).1, [(false, 60), (false, 64), (true, 67)], "the last cut short");
+    assert_eq!(listen(0.4).1, [(false, 67)], "let go after its moment");
+    listen(3.0);
+    let (peak, _) = listen(0.5);
+    assert!(peak < 1e-3, "silence again: {peak}");
+    assert_eq!(piano.position(), None, "it never played");
+    assert_eq!(transport.state().anchor, before, "nor moved");
+
+    piano.strike(&[60]);
+    listen(0.1);
+    transport.execute(TransportAction::Play).expect("it plays");
+    assert_eq!(listen(0.1).1, [(false, 60)], "let go as the chart plays");
+    piano.strike(&[60]);
+    assert!(listen(0.6).1.is_empty(), "and nothing struck while it does");
+    piano.stop();
+    assert!(listen(0.6).1.is_empty(), "nor once it stops");
 }
 
 #[test]

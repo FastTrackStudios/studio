@@ -1,5 +1,6 @@
 mod clef;
 mod bars;
+mod bars_beside;
 mod editing;
 mod lines;
 mod part;

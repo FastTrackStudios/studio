@@ -285,6 +285,14 @@ mod bridge {
             }
         }
 
+        fn strike(&self, pitches: &[u8]) {
+            // Not open yet: silent, and nothing of the sound fetched for it.
+            // The first press of Play opens it.
+            if let Some(engine) = &self.state.borrow().engine {
+                let _ = call(engine, "strike", &[js_sys::Uint8Array::from(pitches).into()]);
+            }
+        }
+
         fn mix(&self, piano: f32) {
             let mut state = self.state.borrow_mut();
             state.mix = Some(piano);

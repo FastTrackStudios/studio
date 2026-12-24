@@ -1601,7 +1601,9 @@ actions! {
         CarryOver "carry_over" Changes,
         SetPush "set_push" Changes,
         AddBar "add_bar" Changes,
+        InsertBars "insert_bars" Changes,
         RemoveBar "remove_bar" Destroys,
+        RemoveBars "remove_bars" Destroys,
         NameSection "name_section" Changes,
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
@@ -1699,6 +1701,7 @@ actions! {
         ExtendToNextNote "extend_to_next_note" Changes,
         TogglePush "toggle_push" Changes,
         InsertBar "insert_bar" Changes,
+        InsertBarBefore "insert_bar_before" Changes,
         RenameSection "rename_section" Changes,
     }
     MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {

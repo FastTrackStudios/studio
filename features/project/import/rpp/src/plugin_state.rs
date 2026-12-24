@@ -152,7 +152,7 @@ impl FxPlugin {
     }
 
     /// The lines inside its block, its header and its closing `>` left out.
-    fn block_lines(&self) -> Vec<&str> {
+    pub(crate) fn block_lines(&self) -> Vec<&str> {
         if self.raw_block.is_empty() {
             return self.state_data.iter().map(|line| line.trim()).collect();
         }
