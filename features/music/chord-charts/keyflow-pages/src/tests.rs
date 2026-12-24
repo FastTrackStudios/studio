@@ -577,6 +577,26 @@ mod window {
     }
 
     #[test]
+    fn the_bars_pasted_are_selected() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        window.settle(50.0);
+        let keyflow = state();
+        for copy in [Action::CopyBars, Action::CopyChords] {
+            window.in_runtime(|| {
+                keyflow.select(Selected::Bars { from: 1, to: 2 });
+                keyflow.run(copy);
+                keyflow.select(Selected::Beat { bar: 2, beat: 1 });
+                keyflow.run(Action::PasteBars);
+            });
+            window.settle(100.0);
+            let selected = window.in_runtime(|| keyflow.page.peek().selected);
+            assert_eq!(selected, Selected::Bars { from: 2, to: 3 }, "{copy:?}");
+        }
+    }
+
+    #[test]
     fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
         use crate::actions::Action;
         let mut window = window();

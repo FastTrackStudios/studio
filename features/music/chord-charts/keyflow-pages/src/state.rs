@@ -892,11 +892,19 @@ impl Keyflow {
         self.whole_bars().map(|(from, to)| chart::BarRange { from, to })
     }
 
-    /// The bars kept written over the bars from the selected one; chords
-    /// kept, over their chords only.
+    /// The bars kept written over the bars from the selected one, which are
+    /// selected then; chords kept, over their chords only.
     fn paste_bars(self) -> Result<(), String> {
         let copied = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
         let (bar, _) = self.bars_or_section().ok_or("Select the bar to paste at")?;
+        let put = match &copied {
+            Clip::Bars(bars) => chart_editing::bars_put(bars),
+            // Those past the chart's end aren't put anywhere.
+            Clip::Chords(chords) => {
+                let there = u32::try_from(self.last_page.peek().bars().count()).unwrap_or(u32::MAX);
+                chords.bars().min((there + 1).saturating_sub(bar))
+            }
+        };
         let write = match copied {
             Clip::Bars(bars) => chart::ChartAction::WriteBars { bar, bars },
             Clip::Chords(chords) => chart::ChartAction::SetChartText {
@@ -905,7 +913,21 @@ impl Keyflow {
         };
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&write).err());
-        refused.map_or(Ok(()), |why| Err(why.to_string()))
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        self.select_bars(bar, bar + put.max(1) - 1);
+        Ok(())
+    }
+
+    /// Bars `from` to `to` selected.
+    fn select_bars(self, from: u32, to: u32) {
+        use notation_view::gesture::Selected;
+        self.select(if from == to {
+            Selected::Bar(from)
+        } else {
+            Selected::Bars { from, to }
+        });
     }
 
     /// The selected bars kept to paste, then taken out: one step.
@@ -935,7 +957,6 @@ impl Keyflow {
     /// The bars kept put in as new bars before the selection, which moves
     /// along; they are selected then.
     fn paste_as_new_bars(self) -> Result<(), String> {
-        use notation_view::gesture::Selected;
         let Some(Clip::Bars(bars)) = self.clipboard.peek().clone() else {
             return Err("Copy some bars first (Ctrl+C)".to_owned());
         };
@@ -946,18 +967,13 @@ impl Keyflow {
         if let Some(why) = refused {
             return Err(why.to_string());
         }
-        self.select(if before == last {
-            Selected::Bar(before)
-        } else {
-            Selected::Bars { from: before, to: last }
-        });
+        self.select_bars(before, last);
         Ok(())
     }
 
     /// In note input the last note again; else the selected bars written over
     /// the ones after them, which are selected then: pressed again, again.
     fn repeat(self) -> Result<(), String> {
-        use notation_view::gesture::Selected;
         if self.page.peek().input.mode.is_input() || self.on_notes() {
             return self.keys().run(chart::ChartViewAction::RepeatNote);
         }
@@ -971,11 +987,7 @@ impl Keyflow {
             return Err(why.to_string());
         }
         let (first, last) = (to + 1, to + 1 + (to - from));
-        self.select(if first == last {
-            Selected::Bar(first)
-        } else {
-            Selected::Bars { from: first, to: last }
-        });
+        self.select_bars(first, last);
         Ok(())
     }
 

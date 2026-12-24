@@ -7,12 +7,13 @@
 
 use std::ops::Range;
 
-use kurbo::{Point, Rect};
+use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
 use crate::chart::RestRun;
 use crate::chart::types::Measure;
 use crate::engraver::layout::context::LayoutContext;
+use crate::engraver::notation::MeasureScene;
 use crate::engraver::scene::node::SceneNode;
 use crate::engraver::scene::paint::PaintCommand;
 use crate::engraver::scene::{ElementType, SemanticId};
@@ -72,6 +73,38 @@ pub(super) fn scene(alone: &SceneNode, run: RestRun, from: f64, bar_width: f64, 
     }
     scene.add_child(rest);
     scene
+}
+
+/// The middle of a bar `bar_width` wide whose music starts at `from`: where
+/// a rest that lasts all of it stands.
+pub(super) fn middle(from: f64, bar_width: f64, spatium: f64) -> f64 {
+    f64::midpoint(from, (bar_width - spatium * 1.2).max(from))
+}
+
+/// A rest alone in its bar drawn in the bar's middle. Only its ink moves: the
+/// bar's beats stay where they were, for the cursor, the chords and a press.
+pub(super) fn centre_alone(bar: &mut MeasureScene, bar_width: f64, spatium: f64) {
+    let starts = super::chord_layout::get_chord_rest_positions(bar);
+    let [from] = starts[..] else { return };
+    let kind = |node: &SceneNode| node.id.as_ref().map(|id| id.element_type);
+    let plays = |node: &SceneNode| {
+        matches!(
+            kind(node),
+            Some(ElementType::Rest | ElementType::Chord | ElementType::Note | ElementType::Beam)
+        )
+    };
+    if bar.scene.children.iter().filter(|node| plays(node)).count() != 1 {
+        return;
+    }
+    if let Some(rest) = bar.scene.children.iter_mut().find(|node| kind(node) == Some(ElementType::Rest)) {
+        // The group's own empty bounds would count as ink at its origin.
+        let ink = rest
+            .children
+            .first()
+            .map_or_else(|| rest.world_bounds(Affine::IDENTITY), |drawn| drawn.world_bounds(rest.transform));
+        let ink = ink.center().x;
+        rest.transform = Affine::translate((middle(from, bar_width, spatium) - ink, 0.0)) * rest.transform;
+    }
 }
 
 /// How wide a meter figure is of its size (1.7 of 4 staff spaces).

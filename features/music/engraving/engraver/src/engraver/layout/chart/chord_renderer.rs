@@ -1421,7 +1421,13 @@ fn held_rests(ctx: &ChordRenderContext<'_>, measure: &Measure) -> Vec<f64> {
         if matches!(element, RhythmElement::Rest(rest) if rest.fermata) {
             let onset = (beats * per_beat).round() as i32;
             let drawn = ctx.segment_ticks.iter().position(|tick| *tick == onset);
-            let x = drawn.and_then(|segment| ctx.segment_positions.get(segment));
+            let x = drawn.and_then(|segment| ctx.segment_positions.get(segment)).copied();
+            // Alone in its bar it stands in the middle (`rest_runs::centre_alone`).
+            let alone = measure.rhythm_elements.len() == 1 && ctx.segment_positions.len() == 1;
+            let x = x.map(|x| match alone {
+                true => super::rest_runs::middle(x, ctx.measure_width, ctx.spatium) - ctx.spatium * 0.65,
+                false => x,
+            });
             held.push(x.map_or_else(|| chord_x_from_local_beat(ctx, beats), |x| ctx.measure_x + x));
         }
         beats += duration.to_beats(time);

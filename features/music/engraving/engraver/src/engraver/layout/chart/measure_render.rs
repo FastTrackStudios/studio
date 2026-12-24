@@ -485,6 +485,8 @@ impl ChartLayoutEngine {
             .then(|| super::chord_layout::get_chord_rest_positions(&result).first().copied())
             .flatten();
 
+        super::rest_runs::centre_alone(&mut result, measure_width, ctx.spatium());
+
         // A simile bar swaps its ink for the mark, and keeps everything else.
         //
         // The segments, widths and tick positions come from the layout above

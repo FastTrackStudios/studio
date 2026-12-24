@@ -3085,6 +3085,40 @@ fn a_cue_at_a_lines_start_stands_clear_of_the_bar_number() {
     }
 }
 
+/// A rest that lasts its whole bar stands in the middle of it, its fermata
+/// over it, while the bar's first beat stays where a chord's would be.
+#[test]
+fn a_rest_alone_in_its_bar_stands_in_the_middle() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    for (bar, held) in [("r1", false), ("r1 \\fermata", true), ("<< G ; m{ r1 } >>", false)] {
+        let text = format!("Rests - Test\n#G 100bpm 4/4\n\nVS 4\nG\nC\n{bar}\nD_2 r2\n");
+        let chart = keyflow_lang::text::chart::parse_chart(&text).expect("it reads");
+        let result = engine.layout_chart(&chart, &LayoutMode::ContinuousScroll { width: 2000.0 });
+        let starts = |bar: usize| {
+            let first = |beat: &&crate::engraver::layout::chart::types::BeatPosition| beat.measure == bar && beat.absolute_tick >= 0;
+            result.beat_positions.iter().find(first).expect("the bar has beats").x
+        };
+        let glyphs = |which: &[char]| -> Vec<f64> {
+            let drawn = |(node, at): (&SceneNode, kurbo::Affine)| {
+                let is = |cmd: &PaintCommand| matches!(cmd, PaintCommand::Glyph { codepoint, .. } if which.contains(codepoint));
+                node.commands
+                    .iter()
+                    .any(is)
+                    .then(|| at.transform_rect_bbox(node.compute_bounds()).center().x)
+            };
+            result.scene.iter_with_transforms().filter_map(drawn).collect()
+        };
+        let (from, to) = (starts(2), starts(3));
+        let rest = glyphs(&['\u{e4e3}', '\u{e4f4}']);
+        assert_eq!(rest.len(), 1, "{bar}: {rest:?}");
+        let along = (rest[0] - from) / (to - from);
+        assert!((0.35..0.55).contains(&along), "{bar}: {along} of its bar");
+        for fermata in glyphs(&['\u{e4c0}']) {
+            assert!(held && (fermata - rest[0]).abs() < 5.0, "{bar}: {fermata} over {}", rest[0]);
+        }
+    }
+}
+
 /// A multi-measure rest is one bar on the page: one thick rest with its
 /// count, on one line, as wide as a bar, every bar of it still to be found
 /// by the cursor.

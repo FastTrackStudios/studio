@@ -13,6 +13,13 @@ use crate::page::drawn_bars;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chords(Vec<Option<ChordBar>>);
 
+impl Chords {
+    /// How many bars they are over.
+    pub fn bars(&self) -> u32 {
+        u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+    }
+}
+
 /// The chords of bars `from` to `to` (page numbers, from 1) of the chart
 /// `text`.
 ///
