@@ -253,6 +253,7 @@ impl Keyflow {
     pub fn annotate(self, action: AnnotationAction) {
         let mut marking = self.marking;
         if marking.write().act(action) {
+            self.keep_if_new();
             self.keep_marks();
         }
     }

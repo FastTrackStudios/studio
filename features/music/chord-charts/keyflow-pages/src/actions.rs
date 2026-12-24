@@ -199,6 +199,8 @@ pub enum Action {
     /// A new chart in the library, opened: a title, a key, a tempo and a
     /// meter, and one section of empty bars to write in.
     NewChart,
+    /// The open chart's title, artist, key, meter, tempo, clef and pickup.
+    ChartSetup,
     /// The chart printed as this window shows it, or kept as a PDF by the
     /// print dialog ([`crate::handout`]).
     Print,
@@ -678,6 +680,7 @@ impl Action {
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
+            Action::ChartSetup,
             Action::Print,
             Action::PrintParts,
             Action::SaveFile,
@@ -785,6 +788,7 @@ impl Action {
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
+            Action::ChartSetup => "chart.setup".into(),
             Action::Print => "chart.print".into(),
             Action::PrintParts => "chart.print-parts".into(),
             Action::ShowLyrics => "chart.show-lyrics".into(),
@@ -903,6 +907,7 @@ impl Action {
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
+            Action::ChartSetup => "Chart setup".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::PrintParts => "Print every part".into(),
             Action::ShowLyrics => "Show or hide the lyrics".into(),
@@ -1020,6 +1025,7 @@ impl Action {
             Action::SectionLater => "Ctrl+Alt+↓",
             Action::UnlinkSection => "Ctrl+U",
             Action::NewChart => "Ctrl+N",
+            Action::ChartSetup => "Ctrl+Alt+N",
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Ctrl+Alt+X",
@@ -1179,6 +1185,7 @@ impl Action {
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
+            | Action::ChartSetup
             | Action::Print
             | Action::PrintParts
             | Action::ShowLyrics
@@ -1224,6 +1231,7 @@ impl Action {
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
+            ("n", true, true, _) => Some(Action::ChartSetup),
             ("w", true, false, false) => Some(Action::CloseTab),
             ("tab", true, false, false) => Some(Action::NextTab),
             ("tab", true, false, true) => Some(Action::PreviousTab),

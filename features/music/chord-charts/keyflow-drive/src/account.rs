@@ -69,6 +69,14 @@ impl<D: DriveAccess> Account<D> {
         Ok(state)
     }
 
+    /// The title the chart of the song at `path` has; none: it has none, or
+    /// can't be read now. Only asked: nothing is held of it.
+    pub async fn title(&self, path: &DocPath) -> Option<String> {
+        let held = read(&self.drive, &self.org, path).await.ok()?;
+        let title = session_chart::open(&held.state)?.header.title.trim().to_owned();
+        (!title.is_empty()).then_some(title)
+    }
+
     /// A URL the page streams the file at `path` from (a song's recording,
     /// beside its session): Drive signs the hash its folder lists for it.
     ///

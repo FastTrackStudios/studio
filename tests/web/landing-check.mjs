@@ -142,6 +142,8 @@ async function app(landing) {
     await ann.until(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "New chart")`, 8000);
     await ann.evaluate(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "New chart").dataset.checked = "new"`);
     await ann.click("[data-checked=new]");
+    await ann.until(`document.querySelector("[data-untitled]")`, 20000);
+    await ann.click('[data-opening="title"]');
     await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`, 8000);
     await ann.page("Input.insertText", { text: "Made Here" });
     await ann.click("[data-name-make]");
