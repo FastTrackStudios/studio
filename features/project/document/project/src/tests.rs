@@ -2559,7 +2559,7 @@ mod rides {
     use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, EnvelopeTime, Pool, PoolId, Target};
     use comping::LaneId;
     use curve::Point;
-    use item::{Item, ItemAction, ItemId};
+    use item::{Item, ItemAction, ItemId, Take};
     use std::{vec, vec::Vec};
     use tempo_map::{TempoAction, TempoPoint};
     use track::{Track, TrackId};
@@ -2597,7 +2597,10 @@ mod rides {
             envelope(3, Target::TakeVolume { item: id, lane: LaneId(3) }, &[(2.0, 1.0), (6.0, 0.5)]),
         ];
         actions.extend(rides.map(|envelope| AutomationAction::AddEnvelope { envelope }.into()));
-        let item = Item::new(id, TrackId(1), "audio", 2.0, 8.0);
+        let item = Item {
+            takes: vec![Take::new(LaneId(3), 0.0, item::KindData::new())],
+            ..Item::new(id, TrackId(1), "audio", 2.0, 8.0)
+        };
         ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [item])
             .apply_all(&actions)
             .unwrap()

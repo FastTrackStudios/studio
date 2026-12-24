@@ -795,6 +795,26 @@ impl Automation {
         Ok(())
     }
 
+    /// `envelope` in place of the one of its id, on the same parameter.
+    ///
+    /// # Errors
+    /// None of that id there, or points an envelope can't have.
+    pub fn replace(&mut self, mut envelope: Envelope) -> Result<(), AutomationError> {
+        envelope.check()?;
+        if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
+            return Err(AutomationError::OutOfOrder);
+        }
+        envelope.number_points();
+        let id = envelope.id;
+        let was = self
+            .envelopes
+            .iter_mut()
+            .find(|was| was.id == id && was.target == envelope.target)
+            .ok_or(AutomationError::NoSuchEnvelope { id })?;
+        *was = envelope;
+        Ok(())
+    }
+
     /// The automation after `action`, or why it's refused.
     pub fn apply(&self, action: &AutomationAction) -> Result<Automation, AutomationError> {
         let mut next = self.clone();
