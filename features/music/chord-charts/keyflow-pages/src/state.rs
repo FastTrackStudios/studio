@@ -418,6 +418,17 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::CutNotes if !self.on_notes() => Some("Select the notes to cut".to_owned()),
+                Action::CopyBars | Action::CutNotes if self.on_notes() => {
+                    // What is pasted next is these, not bars copied before.
+                    let mut clipboard = self.clipboard;
+                    clipboard.set(None);
+                    let cut = action == Action::CutNotes;
+                    self.keys().run(if cut { chart::ChartViewAction::ChartCut } else { chart::ChartViewAction::ChartCopy }).err()
+                }
+                Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::ChartPaste).err(),
+                Action::Transpose(by) if self.on_notes() => self.keys().run(chart::ChartViewAction::StepPitch { up: by > 0 }).err(),
+                Action::CutNotes => None,
                 Action::CopyBars => match self.copy_bars() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -608,8 +619,8 @@ impl Keyflow {
     /// articulation taken off.
     fn articulate(self, articulation: chart::Articulation) -> Result<(), String> {
         use notation_view::gesture::Selected;
-        // In note input: the input's selected chord.
-        if self.page.peek().input.mode.is_input() {
+        // In note input: the input's selected chord; notes selected: them.
+        if self.page.peek().input.mode.is_input() || self.on_notes() {
             return self.keys().run(chart::ChartViewAction::ToggleChordMark { articulation });
         }
         let (bar, beat) = match self.page.peek().selected {
@@ -673,7 +684,7 @@ impl Keyflow {
     /// the ones after them, which are selected then: pressed again, again.
     fn repeat(self) -> Result<(), String> {
         use notation_view::gesture::Selected;
-        if self.page.peek().input.mode.is_input() {
+        if self.page.peek().input.mode.is_input() || self.on_notes() {
             return self.keys().run(chart::ChartViewAction::RepeatNote);
         }
         let (from, to) = self.selected_bars().ok_or("Select the bars to repeat")?;
@@ -910,6 +921,12 @@ impl Keyflow {
     #[must_use]
     pub fn snippets(&self) -> Vec<Entry> {
         self.library.read().iter().filter(|entry| entry.snippet).cloned().collect()
+    }
+
+    /// Whether notes themselves are selected, not a chord or bars.
+    fn on_notes(self) -> bool {
+        let page = self.page.peek();
+        page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
     /// The selected bars, first to last.
