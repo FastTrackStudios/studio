@@ -83,10 +83,11 @@ pub mod read {
         /// `get_project` is the whole song, millions of characters once its
         /// drums are cut.
         GetTracks,
-        /// The items sounding from `from` to `to` (seconds) on `tracks`
+        /// The items heard from `from` to `to` (seconds) on `tracks`
         /// (every one when none are named), the earliest first, at most
         /// `limit` (100 when none), and how many there are
-        /// (`project::ItemsBetween`).
+        /// (`project::ItemsBetween`). `every_lane`: the silent lanes' too,
+        /// such as the recording kept under an edit.
         GetItems {
             #[serde(default)]
             tracks: alloc::vec::Vec<track::TrackId>,
@@ -96,6 +97,8 @@ pub mod read {
             to: Option<f64>,
             #[serde(default)]
             limit: Option<u32>,
+            #[serde(default)]
+            every_lane: bool,
         },
         /// The transport: playing or not, where, the tempo, the loop, the
         /// metronome (`transport::TransportState`).
@@ -1661,6 +1664,8 @@ actions! {
         NameSection "name_section" Changes,
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
+        TransposeChart "transpose_chart" Changes,
+        TransposeChartTo "transpose_chart_to" Changes,
         SetLyric "set_lyric" Changes,
         SetSyllables "set_syllables" Changes,
         SetBarMark "set_bar_mark" Changes,

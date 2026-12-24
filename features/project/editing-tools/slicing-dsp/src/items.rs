@@ -45,6 +45,37 @@ pub struct Placed {
 /// the sample before it, and unfaded that is a click.
 const SPAN_JOIN: f64 = 0.005;
 
+/// `item` cut down to start at `offset` in its content and play for
+/// `length` at `rate`: every take's content, its stretch markers and where
+/// it snaps left where a trim (`ItemAction::TrimItem`) leaves them.
+/// Forwards only: an item that plays backwards starts from its content's
+/// end, so it isn't cut here ([`plays_backwards`]).
+pub(crate) fn cut_down(item: &Item, offset: f64, length: f64, rate: f64) -> Item {
+    let by = offset - item.offset;
+    let mut out = item.clone();
+    (out.offset, out.length, out.rate) = (offset, length, rate);
+    for take in &mut out.takes {
+        take.offset = (take.offset + by).max(0.0);
+    }
+    // Counted in seconds played at the item's rate, so a new rate leaves
+    // them where they are in its content.
+    for marker in &mut out.stretch_markers {
+        marker.position -= by;
+    }
+    // One that snaps where it starts still does.
+    if item.snap_offset > 0.0 {
+        out.snap_offset = ((item.snap_offset * item.rate - by) / rate).clamp(0.0, length.max(0.0));
+    }
+    out
+}
+
+/// The first of `items` that plays backwards, which no edit cuts yet: each
+/// slice of it would start from the wrong place.
+#[must_use]
+pub fn plays_backwards(items: &[Item]) -> Option<&Item> {
+    items.iter().find(|item| item.reversed)
+}
+
 /// The items `placed` is, copied from `source` onto `lane`: one when it
 /// isn't stretched, else one per marker span at that span's rate (the
 /// source's rate times the span's), the first fading in, the last out,
@@ -79,13 +110,10 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
         .iter()
         .enumerate()
         .map(|(k, (from, length, offset, rate))| {
-            let mut item = source.clone();
+            let mut item = cut_down(source, *offset, length + join(k), *rate);
             item.id = new_id();
             item.lane = Some(lane);
             item.position = placed.at + from;
-            item.length = length + join(k);
-            item.offset = *offset;
-            item.rate = *rate;
             let fade_in = if k == 0 { placed.fade_in } else { join(k - 1) };
             let fade_out = if k == last { placed.fade_out } else { join(k) };
             (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
@@ -100,14 +128,16 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
 /// `item`, drawn out from `source`, told to turn its phases as the item of `guide` (one
 /// track's source lane) playing with its content does: the same track for
 /// every mic, so their phases stay as they were to one another. Nothing
-/// there (or not audio): it goes by itself.
+/// there (or not audio, or stretched by markers of its own, so that its
+/// content isn't where its offset says): it goes by itself.
 pub(crate) fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
     let at = source.position + (item.offset - source.offset) / source.rate;
     let Some(leads) = guide.iter().find(|lead| lead.position <= at + GRAIN && at < lead.end()) else {
         return;
     };
     // Both at one speed, or there is no one distance between them.
-    if (leads.rate - source.rate).abs() > GRAIN {
+    let marked = !leads.stretch_markers.is_empty() || !source.stretch_markers.is_empty();
+    if marked || (leads.rate - source.rate).abs() > GRAIN {
         return;
     }
     let (Some(mut audio), Some(lead)) = (AudioItem::from_data(&item.data), AudioItem::from_data(&leads.data)) else {
@@ -158,11 +188,9 @@ pub fn trimmed(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -
 /// `item`'s part from `start` to `end` as a new item, its content where it
 /// was, with these fades.
 pub fn part(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_id: &mut dyn FnMut() -> ItemId) -> ItemAction {
-    let mut rest = item.clone();
+    let mut rest = cut_down(item, item.content_time(start), end - start, item.rate);
     rest.id = new_id();
-    rest.offset = item.content_time(start);
     rest.position = start;
-    rest.length = end - start;
     (rest.fade_in, rest.fade_out) = fitted(fade_in, fade_out, end - start);
     ItemAction::AddItem { item: rest }
 }

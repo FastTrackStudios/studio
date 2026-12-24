@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Feel, Navigation, NoteMark, Push, Starts, Swell};
+use chart::{Articulation, BarMark, Barline, ChartViewAction, Feel, Gradual, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -129,6 +129,8 @@ pub enum Action {
     /// The whole chart a semitone up (1) or down (-1): its keys, chords and
     /// written notes together.
     Transpose(i8),
+    /// The whole chart, or the bars selected, to a key asked for.
+    TransposeTo,
     /// The selected bars kept to be pasted.
     CopyBars,
     /// The selected bars' chords kept without their melodies: pasted, they
@@ -331,8 +333,14 @@ pub enum Mark {
     Feel(Feel),
     /// The bar starts a line, or a page.
     Break(Starts),
+    /// The line a bar is closed with.
+    Barline(Barline),
     /// Louder or softer little by little over the selected bars.
     Hairpin(Swell),
+    /// Slower or faster little by little over the selected bars.
+    Gradual(Gradual),
+    /// Back to the tempo before it.
+    ATempo,
 }
 
 /// The meters the palette offers, as MuseScore's does.
@@ -356,9 +364,12 @@ impl Mark {
             Mark::Ending(3),
         ]);
         all.extend(Navigation::ALL.map(Mark::Sign));
+        all.extend(Barline::ALL.map(Mark::Barline));
         all.extend(Feel::ALL.map(Mark::Feel));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
+        all.extend(Gradual::ALL.map(Mark::Gradual));
+        all.push(Mark::ATempo);
         all
     }
 
@@ -380,11 +391,16 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
             Mark::Ending(n) => format!("ending.{n}"),
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+            Mark::Barline(Barline::Double) => "barline.double".into(),
+            Mark::Barline(Barline::Final) => "barline.final".into(),
+            Mark::Barline(Barline::Dashed) => "barline.dashed".into(),
             Mark::Feel(feel) => format!("feel.{}", feel.words().to_lowercase()),
             Mark::Break(Starts::Line) => "break.line".into(),
             Mark::Break(Starts::Page) => "break.page".into(),
             Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
             Mark::Hairpin(Swell::Diminuendo) => "hairpin.diminuendo".into(),
+            Mark::Gradual(change) => format!("tempo.{}", change.word()),
+            Mark::ATempo => "tempo.a-tempo".into(),
         }
     }
 
@@ -402,11 +418,18 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
             Mark::Ending(n) => format!("Ending {n}"),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "Double barline after this bar".into(),
+            Mark::Barline(Barline::Final) => "Final barline after this bar".into(),
+            Mark::Barline(Barline::Dashed) => "Dashed barline after this bar".into(),
             Mark::Feel(feel) => format!("{} from here", feel.words()),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
             Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
             Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over what is selected".into(),
+            Mark::Gradual(Gradual::Rit) => "Ritardando over what is selected".into(),
+            Mark::Gradual(Gradual::Rall) => "Rallentando over what is selected".into(),
+            Mark::Gradual(Gradual::Accel) => "Accelerando over what is selected".into(),
+            Mark::ATempo => "Back to the tempo before".into(),
         }
     }
 
@@ -423,11 +446,16 @@ impl Mark {
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
             Mark::Ending(n) => format!("{n}."),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "‖".into(),
+            Mark::Barline(Barline::Final) => "𝄂".into(),
+            Mark::Barline(Barline::Dashed) => "┆".into(),
             Mark::Feel(feel) => feel.words().into(),
             Mark::Break(Starts::Line) => "New line".into(),
             Mark::Break(Starts::Page) => "New page".into(),
             Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
             Mark::Hairpin(Swell::Diminuendo) => "dim.".into(),
+            Mark::Gradual(change) => format!("{}.", change.word()),
+            Mark::ATempo => "a tempo".into(),
         }
     }
 
@@ -456,6 +484,7 @@ impl Mark {
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
+            Mark::Barline(line) => BarMark::Barline { line },
             Mark::Feel(feel) => BarMark::Feel { feel },
             Mark::Break(starts) => BarMark::Break { starts },
             Mark::Hairpin(swell) => BarMark::Hairpin {
@@ -464,6 +493,14 @@ impl Mark {
                 beat: 1,
                 until: 0,
             },
+            Mark::Gradual(change) => BarMark::Gradual {
+                change,
+                bars: 1,
+                beat: 1,
+                until: 0,
+                to: None,
+            },
+            Mark::ATempo => BarMark::ATempo { beat: 1 },
         }
     }
 
@@ -475,6 +512,8 @@ impl Mark {
             (Mark::Tempo, BarMark::Tempo { .. }) => true,
             (Mark::Dynamic(n), BarMark::Dynamic { level, .. }) => Mark::dynamic(n) == level,
             (Mark::Hairpin(swell), BarMark::Hairpin { swell: had, .. }) => swell == *had,
+            (Mark::Gradual(change), BarMark::Gradual { change: had, .. }) => change == *had,
+            (Mark::ATempo, BarMark::ATempo { .. }) => true,
             (mark, had) => mark.bar_mark(0) == *had,
         })
     }
@@ -580,6 +619,7 @@ impl Action {
         all.extend([
             Action::Transpose(1),
             Action::Transpose(-1),
+            Action::TransposeTo,
             Action::CopyBars,
             Action::CopyChords,
             Action::CutNotes,
@@ -678,6 +718,7 @@ impl Action {
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
+            Action::TransposeTo => "chart.transpose-to".into(),
             Action::CopyBars => "bars.copy".into(),
             Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
@@ -789,8 +830,9 @@ impl Action {
                 let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
                 format!("Add {article} {name}")
             }
-            Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
-            Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
+            Action::Transpose(by) if by > 0 => "Transpose up a semitone".into(),
+            Action::Transpose(_) => "Transpose down a semitone".into(),
+            Action::TransposeTo => "Transpose to a key".into(),
             Action::CopyBars => "Copy".into(),
             Action::CopyChords => "Copy the chords only".into(),
             Action::CutNotes => "Cut".into(),
@@ -825,6 +867,8 @@ impl Action {
             Action::ShowLyrics => "Show or hide the lyrics".into(),
             Action::ShowCues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(crate::shown::ShownFor::Numbers) => "Show the chords in numbers".into(),
+            Action::ShowFor(crate::shown::ShownFor::Letters) => "Show the chords in letters".into(),
             Action::ShowFor(who) => who.name().map_or_else(
                 || "Show the chart as written".into(),
                 |name| format!("Show the chart for {name}").into(),
@@ -910,6 +954,7 @@ impl Action {
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
+            Action::TransposeTo => "Ctrl+Shift+K",
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
@@ -1097,6 +1142,7 @@ impl Action {
             | Action::Articulate(_)
             | Action::AddSection(_)
             | Action::Transpose(_)
+            | Action::TransposeTo
             | Action::CopyBars
             | Action::CopyChords
             | Action::CutNotes
@@ -1164,6 +1210,7 @@ impl Action {
             ("delete", true, false, true) => Some(Action::RemoveSection),
             ("arrowup", true, false, true) => Some(Action::Transpose(1)),
             ("arrowdown", true, false, true) => Some(Action::Transpose(-1)),
+            ("k", true, false, true) => Some(Action::TransposeTo),
             ("arrowup", true, true, _) => Some(Action::SectionEarlier),
             ("arrowdown", true, true, _) => Some(Action::SectionLater),
             ("f", true, true, _) => Some(Action::ChartOnly),

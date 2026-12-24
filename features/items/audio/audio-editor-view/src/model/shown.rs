@@ -3,11 +3,11 @@
 use audio_editor::{AudioView, Side};
 use comping::{Choice, Comping, CompingAction};
 use edit_classes_dsp as classes;
-use editing::{ClassLabel, EditGroup, EditGroupId, Preset};
-use item::{Item, ItemId};
+use editing::{ClassLabel, EditGroup, EditGroupId, EditLanes, Editing, Preset};
+use item::{Item, ItemId, Items};
 use project::{
     ProjectState,
-    lanes::{LaneAction, Owner},
+    lanes::{Compings, LaneAction, Owner},
 };
 use track::TrackId;
 
@@ -227,22 +227,36 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
 /// comp and takes; or, `Recorded`, what its edit was cut from.
 #[must_use]
 pub fn playing(project: &ProjectState, track: TrackId, side: Side) -> Vec<Item> {
-    let source = match side {
-        Side::Playing => None,
-        Side::Recorded => project
-            .editing
-            .group_of(track)
-            .and_then(|group| group.tracks.iter().find(|held| held.track == track))
-            .and_then(|held| held.lanes)
-            .map(|lanes| lanes.source),
-    };
-    let audio = project.items.on(track).filter(|item| item.kind == audio_item::KIND);
-    let mut out = match source {
-        Some(lane) => audio.filter(|item| item.lane == Some(lane)).cloned().collect(),
-        None => audio_item::comp::pieces(audio, project.compings.get(Owner::Track(track)), |item| {
-            project.compings.get(Owner::Item(item))
-        }),
-    };
+    laid(&project.items, &project.compings, &project.editing, track, side)
+}
+
+/// [`playing`], from only what says it: a fader moved lays out nothing.
+#[must_use]
+pub fn laid(items: &Items, compings: &Compings, editing: &Editing, track: TrackId, side: Side) -> Vec<Item> {
+    if side == Side::Recorded && lanes_of(editing, track).is_some() {
+        return recorded(items, editing, track);
+    }
+    let audio = items.on(track).filter(|item| item.kind == audio_item::KIND);
+    let mut out = audio_item::comp::pieces(audio, compings.get(Owner::Track(track)), |item| compings.get(Owner::Item(item)));
+    out.sort_by(|a, b| a.position.total_cmp(&b.position));
+    out
+}
+
+/// The lane `track`'s edit was cut from, and the edit's.
+fn lanes_of(editing: &Editing, track: TrackId) -> Option<EditLanes> {
+    let group = editing.group_of(track)?;
+    group.tracks.iter().find(|held| held.track == track)?.lanes
+}
+
+/// What `track`'s edit was cut from, in time order; nothing, when it has none.
+#[must_use]
+pub fn recorded(items: &Items, editing: &Editing, track: TrackId) -> Vec<Item> {
+    let Some(lanes) = lanes_of(editing, track) else { return Vec::new() };
+    let mut out: Vec<Item> = items
+        .on(track)
+        .filter(|item| item.kind == audio_item::KIND && item.lane == Some(lanes.source))
+        .cloned()
+        .collect();
     out.sort_by(|a, b| a.position.total_cmp(&b.position));
     out
 }

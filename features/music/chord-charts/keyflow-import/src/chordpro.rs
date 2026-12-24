@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use keyflow_lang::chordpro::{Directive, DirectiveKind, Document, Environment, Line};
 use keyflow_lang::text::chart::parse_chart;
 use keyflow_lang::text::lyric_lane::{BarWord, PlaceOptions, place_bar_words, write_lanes};
+use keyflow_lang::text::rests::bar_rest;
 
 use crate::title::song_name;
 use crate::{Format, Imported, Refused};
@@ -28,7 +29,17 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
         format: Format::ChordPro,
         why: why.to_string(),
     })?;
-    let song = Song::read(&document);
+    bring(
+        &Song::read(&document),
+        Format::ChordPro,
+        stem,
+        Some("ChordPro has no rhythm: each chord became a bar of its own, the words in the bar of the chord they were sung over"),
+    )
+}
+
+/// `song` written as a chart, its words laid over the bars of their chords;
+/// `rhythm` is said of how its bars were made.
+pub(crate) fn bring(song: &Song, format: Format, stem: &str, rhythm: Option<&str>) -> Result<Imported, Refused> {
     let mut losses = song.losses.clone();
     let mut chords = ChordCheck::default();
     let written = song.write(&mut chords);
@@ -38,9 +49,7 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
     let title = song_name(song.title.as_deref(), stem);
     let mut notes = Vec::new();
     if written.chords > 0 {
-        notes.push(
-            "ChordPro has no rhythm: each chord became a bar of its own, the words in the bar of the chord they were sung over".to_owned(),
-        );
+        notes.extend(rhythm.map(str::to_owned));
     }
     if song.stanzas > 0 {
         notes.push(format!(
@@ -50,14 +59,14 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
     }
     if written.bars == 0 {
         return Err(Refused::DoesNotRead {
-            format: Format::ChordPro,
+            format,
             why: "it has no chords or words to bring over".to_owned(),
         });
     }
     // The skeleton (chords only) must read; the words are then laid over it.
     if written.bars > crate::keyflow::MOST_BARS {
         return Err(Refused::DoesNotRead {
-            format: Format::ChordPro,
+            format,
             why: format!(
                 "it would be {} bars, over the {} a chart may have here",
                 written.bars,
@@ -66,7 +75,7 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
         });
     }
     let chart = parse_chart(&written.text).map_err(|why| Refused::DoesNotRead {
-        format: Format::ChordPro,
+        format,
         why: format!("its chords don't make a chart: {}", first_words(&why)),
     })?;
     let mut out = written.text.clone();
@@ -87,7 +96,7 @@ pub(crate) fn import(stem: &str, text: &str) -> Result<Imported, Refused> {
         }
     }
     Ok(Imported {
-        format: Format::ChordPro,
+        format,
         title,
         text: out,
         losses,
@@ -118,14 +127,18 @@ pub(crate) fn plural(n: usize, what: &str) -> String {
 }
 
 /// One chunk of a lyric line: a chord, a note to the player, and the words after them.
-struct Chunk {
-    chord: Option<String>,
-    cue: Option<String>,
-    words: String,
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Chunk {
+    pub chord: Option<String>,
+    /// A bar already written out, instead of a chord: the sheet has bar lines.
+    pub bar: Option<String>,
+    pub cue: Option<String>,
+    pub words: String,
 }
 
 /// What a section's rows are.
-enum Row {
+#[derive(Debug, Clone)]
+pub(crate) enum Row {
     /// A line of the song: chords with words.
     Line(Vec<Chunk>),
     /// A comment inside the section: a text cue on the next chord.
@@ -133,49 +146,80 @@ enum Row {
 }
 
 /// A section's name as Keyflow heads it.
-#[derive(Clone, PartialEq)]
-struct Head {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Head {
     /// `VS`, `CH`, `BR`, `IN`…, or a name of its own.
-    kind: String,
+    pub kind: String,
     /// Words the header carries beside the kind: `CH 8 (Final)`.
-    sub: Option<String>,
-    custom: bool,
+    pub sub: Option<String>,
+    pub custom: bool,
 }
 
-struct Section {
-    head: Head,
-    rows: Vec<Row>,
+impl Head {
+    /// One of Keyflow's own kinds (`VS`).
+    pub(crate) fn known(kind: &str) -> Head {
+        Head {
+            kind: kind.to_owned(),
+            sub: None,
+            custom: false,
+        }
+    }
+
+    /// A section called `name`, whatever that is: the kind it names, else a
+    /// name of its own; none when it says nothing.
+    pub(crate) fn called(name: &str) -> Option<Head> {
+        let name = name.trim().trim_end_matches(':').trim();
+        // `Verse 1 (soft)`: the words in brackets go beside the kind.
+        if let Some((kind, sub)) = name.strip_suffix(')').and_then(|name| name.split_once('('))
+            && let Some(head) = heading_of(kind)
+        {
+            return Some(Head {
+                sub: clean_label(sub),
+                ..head
+            });
+        }
+        heading_of(name).or_else(|| {
+            let kind: String = clean_label(name)?.chars().take(40).collect();
+            // A number in brackets is an ending, and these words head a track of the section before.
+            let kind = match kind.chars().next() {
+                Some(first) if !first.is_alphabetic() => format!("Section {kind}"),
+                _ => kind,
+            };
+            Some(Head {
+                kind,
+                sub: None,
+                custom: true,
+            })
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Section {
+    pub head: Head,
+    pub rows: Vec<Row>,
     /// `{chorus}`: the last section of this kind again.
-    recall: bool,
+    pub recall: bool,
 }
 
 /// A ChordPro file, sorted into what a chart is made of.
-struct Song {
-    title: Option<String>,
-    subtitle: Option<String>,
-    artist: Option<String>,
-    key: Option<String>,
-    tempo: Option<u32>,
-    meter: Option<(u8, u8)>,
-    sections: Vec<Section>,
-    losses: Vec<String>,
+#[derive(Debug, Default)]
+pub(crate) struct Song {
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub artist: Option<String>,
+    pub key: Option<String>,
+    pub tempo: Option<u32>,
+    pub meter: Option<(u8, u8)>,
+    pub sections: Vec<Section>,
+    pub losses: Vec<String>,
     /// How many stanzas were made sections for want of headings (0: headed).
-    stanzas: usize,
+    pub stanzas: usize,
 }
 
 impl Song {
     fn read(document: &Document) -> Song {
-        let mut song = Song {
-            title: None,
-            subtitle: None,
-            artist: None,
-            key: None,
-            tempo: None,
-            meter: None,
-            sections: Vec::new(),
-            losses: Vec::new(),
-            stanzas: 0,
-        };
+        let mut song = Song::default();
         let mut lost = Lost::default();
         // The open section, and whether a blank line ends it (a stanza made for want of a heading).
         let mut open: Option<usize> = None;
@@ -345,6 +389,7 @@ impl Song {
             line.push(format!("{tempo}bpm"));
         }
         let (n, d) = self.meter.unwrap_or((4, 4));
+        let rest = bar_rest((n, d));
         line.push(format!("{n}/{d}"));
         text.push_str(&line.join(" "));
         text.push('\n');
@@ -357,13 +402,13 @@ impl Song {
         for section in &self.sections {
             let mut bars: Vec<Bar> = Vec::new();
             if section.recall {
-                // The chorus again: as many bars as the last one had.
-                let count = kinds.get("CH").copied().unwrap_or(0);
+                // The chorus (or another) again: as many bars as the last one had.
+                let count = kinds.get(&section.head.kind).copied().unwrap_or(0);
                 text.push('\n');
                 text.push_str(&heading(&section.head, count.max(1)));
                 text.push('\n');
                 if count == 0 {
-                    text.push_str("r1\n");
+                    text.push_str(&format!("{rest}\n"));
                 }
                 bars_so_far += count.max(1);
                 bar_total += count.max(1);
@@ -383,6 +428,14 @@ impl Song {
                         for (n, chunk) in chunks.iter().enumerate() {
                             if let Some(cue) = &chunk.cue {
                                 pending.push(cue.clone());
+                            }
+                            if let Some(bar) = &chunk.bar {
+                                chord_total += 1;
+                                bars.push(Bar {
+                                    chord: Some(bar.clone()),
+                                    cues: std::mem::take(&mut pending),
+                                });
+                                current = Some(bars.len() - 1);
                             }
                             if let Some(chord) = &chunk.chord {
                                 chord_total += usize::from(chords.reads(chord));
@@ -447,7 +500,7 @@ impl Song {
             text.push_str(&heading(&section.head, bars.len()));
             text.push('\n');
             for row in bars.chunks(BARS_A_LINE) {
-                let tokens: Vec<String> = row.iter().map(Bar::token).collect();
+                let tokens: Vec<String> = row.iter().map(|bar| bar.token(&rest)).collect();
                 text.push_str(&tokens.join(" "));
                 text.push('\n');
             }
@@ -478,7 +531,8 @@ struct Bar {
 }
 
 impl Bar {
-    fn token(&self) -> String {
+    /// `rest`: a bar of nothing.
+    fn token(&self, rest: &str) -> String {
         let mut out = String::new();
         for cue in &self.cues {
             let cue: String = cue.chars().filter(|c| !matches!(c, '"' | ';' | '\n' | '\r')).collect();
@@ -487,12 +541,12 @@ impl Bar {
                 out.push_str(&format!("\"{cue}\" "));
             }
         }
-        out.push_str(self.chord.as_deref().unwrap_or("r1"));
+        out.push_str(self.chord.as_deref().unwrap_or(rest));
         out
     }
 }
 
-fn heading(head: &Head, bars: usize) -> String {
+pub(crate) fn heading(head: &Head, bars: usize) -> String {
     let name = if head.custom {
         format!("[{}]", head.kind)
     } else {
@@ -530,7 +584,7 @@ impl ChordCheck {
 }
 
 /// Whether the chart parser reads `symbol` as one chord filling a bar.
-fn is_one_chord(symbol: &str) -> bool {
+pub(crate) fn is_one_chord(symbol: &str) -> bool {
     if symbol.is_empty()
         || symbol.len() > 24
         || symbol.contains(|c: char| c.is_whitespace() || matches!(c, '"' | ';' | '[' | ']' | '{' | '}' | '|' | '@'))
@@ -560,6 +614,7 @@ fn chunk_of(chunk: &keyflow_lang::chordpro::ChordChunk) -> Chunk {
             .map(str::trim)
             .filter(|chord| !chord.is_empty())
             .map(str::to_owned),
+        bar: None,
         cue: chunk.annotation.as_ref().map(|annotation| annotation.text.clone()),
         words: chunk.text.clone(),
     }
@@ -575,7 +630,7 @@ fn non_empty(text: &str) -> Option<String> {
 }
 
 /// Words fit for a header's parentheses or a title line.
-fn clean_label(text: &str) -> Option<String> {
+pub(crate) fn clean_label(text: &str) -> Option<String> {
     let clean: String = text
         .chars()
         .filter(|c| !matches!(c, '(' | ')' | '[' | ']' | '"' | ';' | '#') && !c.is_control())
@@ -585,7 +640,7 @@ fn clean_label(text: &str) -> Option<String> {
 }
 
 /// A key as the chart's header writes it (`#G`, `bBb`, `#Em`): `{key: Bb}`, `{key: F#m}`.
-fn key_syntax(value: &str) -> Option<String> {
+pub(crate) fn key_syntax(value: &str) -> Option<String> {
     let value = value.trim();
     let mut chars = value.chars();
     let letter = chars.next().filter(|c| ('A'..='G').contains(c))?;
@@ -615,7 +670,7 @@ fn key_syntax(value: &str) -> Option<String> {
 }
 
 /// `3/4` as a meter.
-fn meter_of(value: &str) -> Option<(u8, u8)> {
+pub(crate) fn meter_of(value: &str) -> Option<(u8, u8)> {
     let (n, d) = value.trim().split_once('/')?;
     let (n, d): (u8, u8) = (n.trim().parse().ok()?, d.trim().parse().ok()?);
     ((1..=32).contains(&n) && matches!(d, 1 | 2 | 4 | 8 | 16)).then_some((n, d))
@@ -666,8 +721,14 @@ fn kind_head(kind: &str, label: Option<&str>, own: &[&str]) -> Head {
 }
 
 /// A comment that names a section (`Chorus`, `Verse 2:`, `Bridge`, `Intro`), as its header.
-fn heading_of(text: &str) -> Option<Head> {
+pub(crate) fn heading_of(text: &str) -> Option<Head> {
     let text = text.trim().trim_end_matches(':').trim();
+    // `Pre Chorus` is one word everywhere else.
+    let joined = text
+        .get(..4)
+        .filter(|pre| pre.eq_ignore_ascii_case("pre "))
+        .map(|_| format!("pre-{}", text[4..].trim_start()));
+    let text = joined.as_deref().unwrap_or(text);
     if text.is_empty() || text.split_whitespace().count() > 4 {
         return None;
     }

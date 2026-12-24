@@ -124,7 +124,14 @@ fn a_chart_with_nothing_to_move_says_so() {
     assert!(why.contains("nothing to transpose"), "{why}");
 }
 
-fn charts(at: &Path, out: &mut Vec<PathBuf>) {
+#[test]
+fn a_bar_behind_a_break_or_a_barline_moves_too() {
+    let text = "S - B\n#G 120bpm 4/4\n\nVS 3\nG\n\\doubleBar D\n\\break \\finalBar C // D //\n";
+    let moved = transpose(text, 2).expect("it moves");
+    assert!(moved.contains("\nA\n\\doubleBar E\n\\break \\finalBar D // E //\n"), "{moved}");
+}
+
+pub(super) fn charts(at: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -166,4 +173,123 @@ fn every_chart_of_the_repository_goes_round_the_keys() {
     }
     assert!(refused.is_empty(), "{refused:#?}");
     assert!(round > 200, "only {round} charts moved");
+}
+
+/// To a key asked for, whole or some of its bars.
+mod to_a_key {
+    use chart::{BarRange, ChartAction, Way};
+
+    use crate::edit_text;
+
+    const HEAD: &str = "Song - Band\n120bpm 4/4 ";
+
+    fn run(key: &str, body: &str, action: &ChartAction) -> Result<String, String> {
+        edit_text(&format!("{HEAD}{key}\n\n{body}"), action)
+            .map(|text| text.replacen(HEAD, "", 1))
+            .map_err(|why| why.to_string())
+    }
+
+    fn to(key: &str, way: Way, bars: Option<(u32, u32)>) -> ChartAction {
+        ChartAction::TransposeChartTo {
+            key: key.into(),
+            way,
+            bars: bars.map(|(from, to)| BarRange { from, to }),
+        }
+    }
+
+    fn by(semitones: i8, from: u32, to: u32) -> ChartAction {
+        ChartAction::TransposeChart {
+            semitones,
+            bars: Some(BarRange { from, to }),
+        }
+    }
+
+    #[test]
+    fn a_chart_goes_to_a_key_the_way_asked_spelled_as_asked() {
+        let body = "VS 3\nG D/F#\n<< Em ; m{ E:44 G:44 B:42 } >>\n";
+        let sharp = run("#G", body, &to("F#", Way::Closest, None)).expect("moves");
+        assert_eq!(sharp, "#F#\n\nVS 3\nF# C#/F\n<< D#m ; m{ D#:44 F#:44 A#:42 } >>\n");
+        let flat = run("#G", body, &to("Gb", Way::Up, None)).expect("moves");
+        assert_eq!(flat, "bGb\n\nVS 3\nGb Db/F\n<< Ebm ; m{ Eb:54 Gb:54 Bb:52 } >>\n");
+        assert_eq!(
+            run("#F#", "VS 2\nF# C#/F\n", &to("Gb", Way::Closest, None)).as_deref(),
+            Ok("bGb\n\nVS 2\nGb Db/F\n")
+        );
+        // G is nearer below C than above.
+        let near = run("#C", "VS 1\n<< C ; m{ C:51 } >>\n", &to("G", Way::Closest, None)).expect("moves");
+        assert!(near.contains("G:41"), "{near}");
+        let up = run("#C", "VS 1\n<< C ; m{ C:51 } >>\n", &to("G", Way::Up, None)).expect("moves");
+        assert!(up.contains("G:51"), "{up}");
+        // Major or minor as it is; a change of key inside moves along.
+        assert_eq!(
+            run("#Em", "VS 1\nEm\n\nBR 1 #G\nG\n", &to("G", Way::Closest, None)).as_deref(),
+            Ok("bGm\n\nVS 1\nGm\n\nBR 1 bBb\nBb\n")
+        );
+        assert!(
+            run("#G", body, &to("G", Way::Up, None))
+                .expect_err("there")
+                .contains("in G already")
+        );
+        assert!(
+            run("", "VS 1\nG\n", &to("A", Way::Up, None))
+                .expect_err("no key")
+                .contains("names no key")
+        );
+    }
+
+    #[test]
+    fn some_bars_go_a_semitone_up_and_the_key_stays() {
+        assert_eq!(
+            run("#G", "VS 4\nG C Em D\n", &by(1, 2, 3)).as_deref(),
+            Ok("#G\n\nVS 4\nG Db Fm D\n")
+        );
+        assert_eq!(
+            run("#G", "VS 2\nG\nC\n\nCH 1\n<< Em ; m{ B:41 } >>\n", &by(-2, 3, 3)).as_deref(),
+            Ok("#G\n\nVS 2\nG\nC\n\nCH 1\n<< Dm ; m{ A:41 } >>\n")
+        );
+        assert!(
+            run("#G", "VS 2\n1\n4\n", &by(1, 1, 1))
+                .expect_err("numbers")
+                .contains("nothing there to transpose")
+        );
+    }
+
+    #[test]
+    fn some_bars_go_to_a_key_and_the_old_one_comes_again_after() {
+        assert_eq!(
+            run("#G", "VS 4\nG\nC\nEm\nD\n", &to("A", Way::Closest, Some((2, 3)))).as_deref(),
+            Ok("#G\n\nVS 4\nG\n#A D\nF#m\n#G D\n")
+        );
+        // A section: on its header, and on the next one's.
+        assert_eq!(
+            run("#G", "VS 1\nG\n\nCH 2\nC\nD\n\nOUT 1\nG\n", &to("Ab", Way::Up, Some((2, 3)))).as_deref(),
+            Ok("#G\n\nVS 1\nG\n\nCH 2 bAb\nDb\nEb\n\nOUT 1 #G\nG\n")
+        );
+        // The first bars: the chart opens in the new key.
+        assert_eq!(
+            run("#G", "VS 2\nG\nD\n", &to("A", Way::Closest, Some((1, 1)))).as_deref(),
+            Ok("#A\n\nVS 2\nA\n#G D\n")
+        );
+        // The next section has a key of its own already.
+        assert_eq!(
+            run("#G", "VS 1\nG\n\nCH 1 #D\nD\n", &to("A", Way::Closest, Some((1, 1)))).as_deref(),
+            Ok("#A\n\nVS 1\nA\n\nCH 1 #D\nD\n")
+        );
+        // Numbers stay, their key moves.
+        assert_eq!(
+            run("#G", "VS 2\n1\n4\n", &to("A", Way::Closest, Some((2, 2)))).as_deref(),
+            Ok("#G\n\nVS 2\n1\n#A 4\n")
+        );
+    }
+
+    #[test]
+    fn bars_played_again_elsewhere_are_written_out_and_only_these_move() {
+        assert_eq!(
+            run("#G", "VS 2\nG\nC\n\nCH 1\nD\n\nVS 2\n", &by(2, 1, 2)).as_deref(),
+            Ok("#G\n\nVS 2\nA\nD\n\nCH 1\nD\n\nVS 2\nG\nC\n")
+        );
+        assert_eq!(run("#G", "VS 4\nG C x2\n", &by(2, 3, 4)).as_deref(), Ok("#G\n\nVS 4\nG C\nA D\n"));
+        assert_eq!(run("#G", "VS 3\nG\n%\nC\n", &by(2, 1, 1)).as_deref(), Ok("#G\n\nVS 3\nA\nG\nC\n"));
+        assert_eq!(run("#G", "VS 3\nG\n%\nC\n", &by(2, 2, 3)).as_deref(), Ok("#G\n\nVS 3\nG\nA\nD\n"));
+    }
 }

@@ -122,6 +122,7 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
         ],
         vec![
             (true, Row::window("Go to a bar or section", Action::GoTo)),
+            (true, Row::window("Transpose to a key", Action::TransposeTo)),
             (
                 true,
                 Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),

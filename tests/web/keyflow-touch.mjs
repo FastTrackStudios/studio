@@ -149,6 +149,8 @@ const run = async ([name, width, height]) => {
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.go-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.go-to"]'); await wait(300); await shot("19-go-to");
       check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "3" }); await page("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await page("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await wait(700);
       const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
+      await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.transpose-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.transpose-to"]'); await wait(300); await shot("20-transpose");
+      const sheet = await rect("[data-transpose-to] [role=dialog]"); check("the keys to transpose to are on the page", !!sheet && sheet.x >= 0 && sheet.x + sheet.w <= width && sheet.y + sheet.h <= height, JSON.stringify(sheet)); await tap(width / 2, height - 6); await wait(200); check("and go away", !(await rect("[data-transpose-to]")));
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
     });
     await step("typing", async () => {

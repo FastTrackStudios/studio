@@ -90,12 +90,16 @@ impl OpenChart {
         }
     }
 
-    /// The tempo map its bars are timed on: the chart's own opening tempo
-    /// and meter (a chart alone; joined, the song's).
+    /// The tempo map its bars are timed on: the one the chart is laid out
+    /// on as a song, every tempo and meter change in it (a chart alone;
+    /// joined, the song's).
     #[must_use]
     pub fn tempo(&self) -> TempoMap {
         if let Some(song) = &self.song {
             return song.tempo.clone();
+        }
+        if let Ok(layout) = chart_apply::layout(&self.text) {
+            return layout.tempo;
         }
         let (bpm, (numerator, denominator)) = chart_editing::opening_of(&self.text).unwrap_or((None, (4, 4)));
         let bpm = bpm.unwrap_or(120.0);
@@ -252,6 +256,8 @@ impl OpenChart {
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. }
             | ChartAction::SetKey { .. }
+            | ChartAction::TransposeChart { .. }
+            | ChartAction::TransposeChartTo { .. }
             | ChartAction::SetLyric { .. }
             | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
