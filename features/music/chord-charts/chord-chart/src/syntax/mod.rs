@@ -8,9 +8,12 @@
 
 pub mod ast;
 
+mod comments;
+
 #[cfg(feature = "highlighting")]
 pub mod highlighting;
 
 pub mod parsing;
 
+pub use comments::comment_start;
 pub use parsing::{Lexer, ParseError, TextSpan, Token, TokenType};
