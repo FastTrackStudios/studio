@@ -31,6 +31,7 @@
 pub mod builtin;
 mod gate_face;
 pub mod strip;
+pub mod window;
 
 use std::rc::Rc;
 

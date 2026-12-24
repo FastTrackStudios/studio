@@ -42,9 +42,9 @@ const PRINT: &str = r#"
 "#;
 
 const SAVE: &str = r#"
-    const [name, text] = await dioxus.recv();
+    const [name, type, body] = await dioxus.recv();
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    link.href = URL.createObjectURL(new Blob([typeof body === "string" ? body : new Uint8Array(body)], { type }));
     link.download = name;
     document.body.append(link);
     link.click();
@@ -59,8 +59,13 @@ impl HandOut for Browser {
         }
     }
 
-    fn save(&self, name: &str, text: &str) {
-        if let Err(why) = document::eval(SAVE).send((name, text)) {
+    fn save(&self, name: &str, kind: &str, bytes: &[u8]) {
+        // Text goes over as text, the rest as its numbers.
+        let sent = match std::str::from_utf8(bytes) {
+            Ok(text) => document::eval(SAVE).send((name, kind, text)),
+            Err(_) => document::eval(SAVE).send((name, kind, bytes)),
+        };
+        if let Err(why) = sent {
             tracing::warn!(%why, "the file didn't reach the browser");
         }
     }

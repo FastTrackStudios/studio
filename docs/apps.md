@@ -408,7 +408,8 @@ it loads inside Session as Signal does. It is also what a band member
 downloads when all they want is the chart: they open it, join the Session
 that is playing, and read along.
 
-- **Does:** reads and writes charts (Keyflow `.kf`), steps through a chart
+- **Does:** reads and writes charts (Keyflow `.kf`), brings in ChordPro and
+  MusicXML, saves MusicXML and MIDI files, steps through a chart
   setlist, transposes, picks an instrument part, annotates, shares a part
   by link, and **follows live playback**: the chart scrolls and lights the
   section and bar while Session or Ignition plays elsewhere.
@@ -532,6 +533,11 @@ changes):
 Session's chart pane draws `keyflow_pages::ChartSheet`, so there is one
 chart UI; the chart crates (`chart`, `chart-editing`, `chord-chart`,
 `notation-view`, `part-charts`) are used as they are.
+
+**Installed** (2026-12-24): `just install-keyflow` (`scripts/desktop/install-app.sh`, shared with
+`just install-session`): on a Mac the signed `Keyflow.app` (`APP=keyflow scripts/bundle/macos.sh`)
+into `/Applications`, on Linux the release build under `~/.local`, with a launcher entry. Opened from
+its icon it keeps charts in `Keyflow` in the Documents folder (`apps/keyflow/README.md`).
 
 ## The layout: 3 apps × 3 platforms
 

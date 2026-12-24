@@ -32,16 +32,7 @@ impl Engine {
                     return sent.map(|()| None).map_err(Refusal::from);
                 }
                 self.move_transport(*action).map_err(Refusal::from)?;
-                // The writer hears what the transport did.
-                let moved = match action {
-                    TransportAction::Play => Some(automation_writing::Transport::Play),
-                    TransportAction::Stop => Some(automation_writing::Transport::Stop),
-                    TransportAction::Seek { .. } | TransportAction::SeekNow { .. } | TransportAction::LocateOnBlock { .. } => Some(automation_writing::Transport::Locate),
-                    _ => None,
-                };
-                if let Some(moved) = moved {
-                    self.writer_heard(moved);
-                }
+                self.hear_transport();
                 Ok(None)
             }
             // Ableton Live by its address, and the Lives on the network.

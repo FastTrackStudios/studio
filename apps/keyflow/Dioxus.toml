@@ -12,6 +12,21 @@ publisher = "FastTrackStudios"
 category = "Music"
 copyright = "© FastTrackStudios"
 short_description = "Keyflow: Master Rhythm Charts, engraved and edited"
+# Keyflow's mark (taste/fasttrackstudio/marks/keyflow.svg), rendered at 1024.
+icon = ["bundle/icon.png"]
+
+# The Mac app: `APP=keyflow just bundle-macos` (scripts/bundle/macos.sh).
+# No helpers beside `keyflow` and no resources: the piano is content, read
+# from the user's content folder (keyflow-desktop-assembly's `piano_pack`).
+[bundle.macos]
+minimum_system_version = "13.0"
+# codesign matches a part of the certificate's name: the build keychain's one
+# Developer ID Application identity.
+signing_identity = "Developer ID Application"
+entitlements = "bundle/macos.entitlements"
+hardened_runtime = true
+# bundle/Info.plist.in with this build's version and number (macos.sh).
+info_plist_path = "../../target/bundle/Info.plist"
 
 [web.app]
 title = "Keyflow"

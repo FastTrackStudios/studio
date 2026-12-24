@@ -155,6 +155,8 @@ pub enum Action {
     Print,
     /// The chart saved as a `.kf` file.
     SaveFile,
+    /// The chart saved as a file for other programs.
+    SaveAs(keyflow_export::Format),
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -264,6 +266,8 @@ pub enum Mark {
     Meter(u8, u8),
     /// The meter of this bar only, the one before it back after.
     OneBar(u8, u8),
+    /// The bar before it again, drawn as the sign for it.
+    RepeatBar,
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
@@ -286,7 +290,7 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
+        all.extend([Mark::RepeatBar, Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
@@ -305,6 +309,7 @@ impl Mark {
             Mark::Tempo => "tempo".into(),
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
             Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
+            Mark::RepeatBar => "repeat.bar".into(),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
@@ -325,6 +330,7 @@ impl Mark {
             Mark::Tempo => "Tempo change".into(),
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
             Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
+            Mark::RepeatBar => "Repeat the bar before".into(),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
@@ -344,6 +350,7 @@ impl Mark {
             Mark::Dynamic(n) => Mark::dynamic(n).into(),
             Mark::Tempo => format!("♩ = {tempo}"),
             Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
+            Mark::RepeatBar => "%".into(),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
@@ -365,6 +372,7 @@ impl Mark {
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
             Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
             Mark::OneBar(numerator, denominator) => BarMark::Meter { numerator, denominator, once: true },
+            Mark::RepeatBar => BarMark::RepeatBar,
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
@@ -459,6 +467,8 @@ impl Action {
             Action::NewChart,
             Action::Print,
             Action::SaveFile,
+            Action::SaveAs(keyflow_export::Format::MusicXml),
+            Action::SaveAs(keyflow_export::Format::Midi),
             Action::CopyChart,
             Action::CloseTab,
             Action::NextTab,
@@ -533,6 +543,7 @@ impl Action {
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
             Action::CopyChart => "chart.copy".into(),
             Action::CloseTab => "tab.close".into(),
             Action::NextTab => "tab.next".into(),
@@ -616,6 +627,8 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
+            Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
             Action::CloseTab => "Close the chart".into(),
             Action::NextTab => "Next open chart".into(),
@@ -688,6 +701,8 @@ impl Action {
             Action::NewChart => "Ctrl+N",
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
+            Action::SaveAs(keyflow_export::Format::MusicXml) => "Ctrl+Alt+X",
+            Action::SaveAs(keyflow_export::Format::Midi) => "Ctrl+Alt+M",
             Action::CopyChart => "Ctrl+Alt+D",
             Action::CloseTab => "Ctrl+W",
             Action::NextTab => "Ctrl+Tab",
@@ -814,6 +829,7 @@ impl Action {
             | Action::NewChart
             | Action::Print
             | Action::SaveFile
+            | Action::SaveAs(_)
             | Action::CopyChart
             | Action::CloseTab
             | Action::NextTab
@@ -847,6 +863,8 @@ impl Action {
             ("tab", true, false, true) => Some(Action::PreviousTab),
             ("p", true, false, false) => Some(Action::Print),
             ("s", true, true, _) => Some(Action::SaveFile),
+            ("x", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::MusicXml)),
+            ("m", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::Midi)),
             ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
             ("v", true, false, false) => Some(Action::PasteBars),

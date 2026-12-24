@@ -49,6 +49,9 @@ pub enum ChartSetting {
     /// When a chord symbol that repeats the one before it is printed. See
     /// [`RepeatChordSymbols`]: `changes` (default), `clusters`, `always`.
     RepeatChordSymbols,
+    /// Whether a `%` bar is drawn as the repeat-bar sign, or as the chords
+    /// it plays. Not set: as the page it is drawn on does.
+    RepeatBarSigns,
 }
 
 /// One writable directive, described once so everything downstream can read
@@ -146,6 +149,12 @@ pub const DIRECTIVES: &[DirectiveSpec] = &[
         summary: "changes (default), clusters, or always: when a still-sounding chord is named again",
     },
     DirectiveSpec {
+        key: "repeat_bar_signs",
+        label: "Repeat-bar signs",
+        example: "\\repeat_bar_signs = false",
+        summary: "a % bar is drawn as the repeat-bar sign, or (false) as the chords it plays",
+    },
+    DirectiveSpec {
         key: "downbeat",
         label: "Downbeat",
         example: "\\downbeat = 1.25",
@@ -181,6 +190,7 @@ impl ChartSetting {
             Self::Swing => "swing",
             Self::ChordMemory => "chord_memory",
             Self::RepeatChordSymbols => "repeat_chord_symbols",
+            Self::RepeatBarSigns => "repeat_bar_signs",
         }
     }
 
@@ -193,6 +203,7 @@ impl ChartSetting {
         Self::Swing,
         Self::ChordMemory,
         Self::RepeatChordSymbols,
+        Self::RepeatBarSigns,
     ];
 }
 
@@ -323,6 +334,11 @@ impl ChartSettings {
                 let mode = RepeatChordSymbols::parse(value)
                     .ok_or_else(|| format!("Invalid repeat_chord_symbols value: '{value}'. Expected 'changes', 'clusters' or 'always'"))?;
                 self.set(ChartSetting::RepeatChordSymbols, SettingValue::String(mode.as_str().to_string()));
+                Ok(())
+            }
+            "REPEAT_BAR_SIGNS" | "REPEATBARSIGNS" => {
+                let bool_value = Self::parse_bool(value)?;
+                self.set(ChartSetting::RepeatBarSigns, SettingValue::Bool(bool_value));
                 Ok(())
             }
             "DOWNBEAT" => {
@@ -463,6 +479,17 @@ impl ChartSettings {
         self.get_bool(ChartSetting::ChordMemory)
     }
 
+    /// Whether the chart asks for its `%` bars as the repeat-bar sign, or as
+    /// the chords they play (`\repeat_bar_signs = …`). None: as the page it
+    /// is drawn on does.
+    #[must_use]
+    pub fn repeat_bar_signs(&self) -> Option<bool> {
+        match self.settings.get(&ChartSetting::RepeatBarSigns) {
+            Some(SettingValue::Bool(signs)) => Some(*signs),
+            _ => None,
+        }
+    }
+
     /// When a still-sounding chord's symbol is printed again
     /// (`\repeat_chord_symbols = …`). Default [`RepeatChordSymbols::Changes`].
     pub fn repeat_chord_symbols(&self) -> RepeatChordSymbols {
@@ -563,6 +590,7 @@ impl ChartSetting {
             ChartSetting::Swing => "SWING",
             ChartSetting::ChordMemory => "CHORD_MEMORY",
             ChartSetting::RepeatChordSymbols => "REPEAT_CHORD_SYMBOLS",
+            ChartSetting::RepeatBarSigns => "REPEAT_BAR_SIGNS",
         }
     }
 }
@@ -639,6 +667,16 @@ mod tests {
         assert!(settings.chord_memory());
         settings.parse_setting_line("\\chord-memory = false").unwrap();
         assert!(!settings.chord_memory());
+    }
+
+    #[test]
+    fn repeat_bar_signs_are_the_pages_choice_until_set() {
+        let mut settings = ChartSettings::new();
+        assert_eq!(settings.repeat_bar_signs(), None);
+        settings.parse_setting_line("\\repeat_bar_signs = false").unwrap();
+        assert_eq!(settings.repeat_bar_signs(), Some(false));
+        settings.parse_setting_line("\\REPEAT_BAR_SIGNS=true").unwrap();
+        assert_eq!(settings.repeat_bar_signs(), Some(true));
     }
 
     #[test]

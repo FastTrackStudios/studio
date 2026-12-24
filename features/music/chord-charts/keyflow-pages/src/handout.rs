@@ -1,5 +1,5 @@
 //! A chart kept again under another name, and the chart out of the window: printed (a browser's print dialog saves it
-//! as a PDF too), or saved as a `.kf` file. What the window shows is what's
+//! as a PDF too), or saved as a `.kf`, a MusicXML or a MIDI file. What the window shows is what's
 //! printed, a B♭ part when it is shown for one; the file is the chart as
 //! written. The app says how each is done ([`HandOut`]): a window only
 //! makes the pages.
@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use app_frame::look::{FAINT, INK, RIM};
 use dioxus::prelude::*;
+use keyflow_export::Format;
 use notation_view::engraving::{Room, engrave};
 
 use crate::actions::Action;
@@ -17,8 +18,8 @@ use crate::state::Keyflow;
 pub trait HandOut {
     /// Print `pages`, each a whole A4 page as SVG, as `title`.
     fn print(&self, title: &str, pages: Vec<String>);
-    /// Save `text` as a file called `name`.
-    fn save(&self, name: &str, text: &str);
+    /// Save `bytes` as a file called `name`, of the media type `kind`.
+    fn save(&self, name: &str, kind: &str, bytes: &[u8]);
 }
 
 /// A [`HandOut`] handed to the window: equal to itself only.
@@ -41,13 +42,14 @@ pub fn paper(text: &str) -> Result<Vec<String>, String> {
     Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(notation_view::engraving::Page::svg).collect())
 }
 
-/// `title` as a file's name: what a disk won't take in one left out.
+/// `title` as the name of a file with `extension`: what a disk won't take in
+/// one left out.
 #[must_use]
-pub fn file_name(title: &str) -> String {
+pub fn file_name(title: &str, extension: &str) -> String {
     let kept: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
     let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = words.trim_matches('.').trim();
-    format!("{}.kf", if name.is_empty() { "Chart" } else { name })
+    format!("{}.{extension}", if name.is_empty() { "Chart" } else { name })
 }
 
 impl Keyflow {
@@ -58,8 +60,17 @@ impl Keyflow {
         };
         let chart = self.chart.peek();
         if action == Action::SaveFile {
-            out.save(&file_name(&chart.title), &chart.text);
+            out.save(&file_name(&chart.title, "kf"), "text/plain;charset=utf-8", chart.text.as_bytes());
             return None;
+        }
+        if let Action::SaveAs(format) = action {
+            return match keyflow_export::export_text(&chart.text, format) {
+                Ok(file) => {
+                    out.save(&file_name(&chart.title, format.extension()), format.media_type(), &file.bytes);
+                    (!file.losses.is_empty()).then(|| format!("Saved. Not in the file: {}", file.losses.join("; ")))
+                }
+                Err(why) => Some(format!("Not saved: {why}")),
+            };
         }
         let shown = *self.shown_for.peek();
         let pages = match shown.of(&chart) {
@@ -76,7 +87,7 @@ impl Keyflow {
     }
 }
 
-/// Info's buttons for it: Make a copy, and in a window that can, the two that
+/// Info's buttons for it: Make a copy, and in a window that can, those that
 /// take the chart out of it.
 #[component]
 pub fn HandOutChoice() -> Element {
@@ -85,6 +96,7 @@ pub fn HandOutChoice() -> Element {
     let mut offers = vec![(Action::CopyChart, "Make a copy")];
     if out {
         offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
+        offers.extend([(Action::SaveAs(Format::MusicXml), "Save as MusicXML"), (Action::SaveAs(Format::Midi), "Save as MIDI")]);
     }
     let heading = if out { "Copy, print and share" } else { "Copy" };
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 28.0 };
@@ -122,8 +134,8 @@ mod tests {
 
     #[test]
     fn a_files_name_is_the_title_a_disk_takes() {
-        assert_eq!(file_name("Harbor Lights"), "Harbor Lights.kf");
-        assert_eq!(file_name("AC/DC: Who?"), "AC DC Who.kf");
-        assert_eq!(file_name(" .. "), "Chart.kf");
+        assert_eq!(file_name("Harbor Lights", "kf"), "Harbor Lights.kf");
+        assert_eq!(file_name("AC/DC: Who?", "musicxml"), "AC DC Who.musicxml");
+        assert_eq!(file_name(" .. ", "mid"), "Chart.mid");
     }
 }

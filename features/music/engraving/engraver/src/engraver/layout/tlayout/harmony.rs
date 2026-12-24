@@ -1009,23 +1009,16 @@ fn format_quality(quality: &str, notation: ChordNotation, symbol_set: SymbolSet)
 
 /// Format extension for display based on notation style and symbol set.
 fn format_extension(ext: &str, notation: ChordNotation, symbol_set: SymbolSet) -> String {
+    // The major seventh family is drawn with the triangle.
+    if let Some(number) = ext.strip_prefix("Maj") {
+        let triangle = match symbol_set {
+            SymbolSet::Smufl => smufl::MAJOR_SEVENTH,
+            SymbolSet::MuseJazz => musejazz::TRIANGLE,
+            SymbolSet::Unicode => unicode_fallback::TRIANGLE,
+        };
+        return format!("{triangle}{number}");
+    }
     match (ext, notation, symbol_set) {
-        // Major seventh family uses the triangle form in chart chord symbols.
-        ("Maj7", _, SymbolSet::Smufl) => format!("{}7", smufl::MAJOR_SEVENTH),
-        ("Maj9", _, SymbolSet::Smufl) => format!("{}9", smufl::MAJOR_SEVENTH),
-        ("Maj13", _, SymbolSet::Smufl) => format!("{}13", smufl::MAJOR_SEVENTH),
-        ("Maj7", _, SymbolSet::MuseJazz) => format!("{}7", musejazz::TRIANGLE),
-        ("Maj9", _, SymbolSet::MuseJazz) => format!("{}9", musejazz::TRIANGLE),
-        ("Maj13", _, SymbolSet::MuseJazz) => format!("{}13", musejazz::TRIANGLE),
-        ("Maj7", _, SymbolSet::Unicode) => {
-            format!("{}7", unicode_fallback::TRIANGLE)
-        }
-        ("Maj9", _, SymbolSet::Unicode) => {
-            format!("{}9", unicode_fallback::TRIANGLE)
-        }
-        ("Maj13", _, SymbolSet::Unicode) => {
-            format!("{}13", unicode_fallback::TRIANGLE)
-        }
         // Half-diminished (m7b5) in jazz uses oslash
         ("7b5", ChordNotation::Jazz, SymbolSet::Smufl) => format!("{}7", smufl::HALF_DIMINISHED),
         ("7b5", ChordNotation::Jazz, SymbolSet::MuseJazz) => format!("{}7", musejazz::OSLASH),
@@ -1146,16 +1139,26 @@ pub fn parse_chord(chord_str: &str) -> HarmonyParams {
 
     let remaining: String = chars[i..].iter().collect();
 
-    // Check for slash chord
-    let (main_part, bass_part) = if let Some(slash_pos) = remaining.find('/') {
+    // Check for slash chord (a 6/9 chord's own slash isn't one)
+    let own = remaining.find("6/9").map(|at| at + 1);
+    let slash = remaining.match_indices('/').map(|(at, _)| at).find(|&at| Some(at) != own);
+    let (main_part, bass_part) = if let Some(slash_pos) = slash {
         let (main, bass) = remaining.split_at(slash_pos);
         (main.to_string(), Some(bass[1..].to_string()))
     } else {
         (remaining, None)
     };
 
+    // On a scale degree `M` marks a major triad: `6M7` is the dominant
+    // seventh on 6, not a major one.
+    let degree = params.root.ends_with(|c: char| c.is_ascii_digit());
+    let main_part = match main_part.strip_prefix('M').filter(|_| degree) {
+        Some(seventh) if seventh.starts_with(|c: char| c.is_ascii_digit()) => seventh,
+        _ => &main_part,
+    };
+
     // Parse quality and extensions from main part
-    parse_quality_and_extensions(&main_part, &mut params);
+    parse_quality_and_extensions(main_part, &mut params);
 
     // Parse bass note
     if let Some(bass) = bass_part {
@@ -1186,15 +1189,20 @@ fn parse_quality_and_extensions(s: &str, params: &mut HarmonyParams) {
     let patterns = [
         // Major 7th variants (MUST come before "m" patterns!)
         ("maj13", "", "Maj13"),
+        ("maj11", "", "Maj11"),
         ("maj9", "", "Maj9"),
         ("maj7", "", "Maj7"),
         ("Maj13", "", "Maj13"),
+        ("Maj11", "", "Maj11"),
         ("Maj9", "", "Maj9"),
         ("Maj7", "", "Maj7"),
         ("M7", "", "Maj7"),
         ("M9", "", "Maj9"),
+        ("M11", "", "Maj11"),
         ("M13", "", "Maj13"),
         // Minor-major patterns
+        ("mMaj13", "m", "Maj13"),
+        ("mMaj11", "m", "Maj11"),
         ("mMaj9", "m", "Maj9"),
         ("mMaj7", "m", "Maj7"),
         ("mMaj", "m", "Maj"),
@@ -1216,6 +1224,7 @@ fn parse_quality_and_extensions(s: &str, params: &mut HarmonyParams) {
         ("m9", "m", "9"),
         ("m11", "m", "11"),
         ("m13", "m", "13"),
+        ("m6/9", "m", "6/9"),
         ("m6", "m", "6"),
         ("m", "m", ""),
         ("-7", "m", "7"),
@@ -1254,18 +1263,13 @@ fn parse_quality_and_extensions(s: &str, params: &mut HarmonyParams) {
         ("add2", "", "add2"),
         ("add11", "", "add11"),
         // Dominant extensions with alterations
-        ("7b9", "", "7b9"),
-        ("7#9", "", "7#9"),
-        ("7b5", "", "7b5"),
-        ("7#5", "", "7#5"),
         ("7alt", "", "7alt"),
-        ("9b5", "", "9b5"),
-        ("9#5", "", "9#5"),
         // Basic extensions
         ("13", "", "13"),
         ("11", "", "11"),
         ("9", "", "9"),
         ("7", "", "7"),
+        ("6/9", "", "6/9"),
         ("69", "", "69"),
         ("6sus4", "", "6sus4"),
         ("6sus2", "", "6sus2"),
@@ -1302,7 +1306,8 @@ fn parse_quality_and_extensions(s: &str, params: &mut HarmonyParams) {
                         params.alterations.push(alt.clone());
                         alt_str = alt_str[alt.len()..].to_string();
                     } else {
-                        break;
+                        // `add9`, `sus4`, `no3`…: as written.
+                        params.alterations.push(std::mem::take(&mut alt_str));
                     }
                 }
             }
@@ -1525,6 +1530,30 @@ mod tests {
 
         assert!(layout.width > 0.0);
         assert!(!node.commands.is_empty());
+    }
+
+    #[test]
+    fn a_dominant_seventh_on_a_degree_has_no_triangle() {
+        assert_eq!(parse_chord("6M7").extension, "7");
+        assert_eq!(parse_chord("6maj7").extension, "Maj7");
+        assert_eq!(parse_chord("CM7").extension, "Maj7");
+    }
+
+    /// Whatever a chord is, all of it is drawn: nothing after a part the
+    /// parser knows is dropped.
+    #[test]
+    fn every_part_of_a_symbol_is_drawn() {
+        for symbol in [
+            "C", "Cm", "C6/9", "Cm6/9", "C6/9/G", "Cmaj7", "Cmaj9", "Cmaj11", "Cmaj13", "Cmaj7#11", "Cmaj9#11", "Cmaj7#5", "CmMaj7", "CmMaj9",
+            "CmMaj11", "CmMaj7/Eb", "Cm7b5", "Cm11", "C7b5", "C7#5#9", "C7b9b13", "C7alt", "C9#11", "C13b9", "C13#11", "C9sus4", "Cmadd9", "Cadd9",
+            "C5", "Csus2", "C+7", "Cdim7", "F#m7b5/C", "Bbmaj7#11",
+        ] {
+            let params = parse_chord(symbol);
+            let bass = params.bass.as_ref().map(|bass| format!("/{bass}{}", params.bass_accidental)).unwrap_or_default();
+            let drawn = format!("{}{}{}{}{}{bass}", params.root, params.root_accidental, params.quality, params.extension, params.alterations.concat());
+            let drawn = drawn.replace("aug", "+").to_lowercase();
+            assert_eq!(drawn, symbol.to_lowercase(), "{symbol}");
+        }
     }
 
     #[test]

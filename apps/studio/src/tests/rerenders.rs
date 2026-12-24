@@ -191,7 +191,7 @@ mod ignition_page {
         let mut busk = crate::lights_busk::use_ignition(screen, shown);
         use_hook(move || busk.write().auto = true);
         rsx! {
-            crate::launcher::IgnitionHere { tab: Tab::LightMacros, shows: Default::default(), feed: rsx! {}, status: String::new() }
+            crate::launcher::IgnitionHere { tab: Tab::LightMacros, shows: Default::default(), feed: rsx! {} }
         }
     }
 }
@@ -229,7 +229,7 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
     // Drawn, and drawn again: what the first frame starts (AUTO's first
     // pick, the desk read) settles.
     page.settle_until_quiet(0.0, std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
-    assert!(page.tree().elements.iter().any(|element| element.attrs.iter().any(|(name, _)| name == "data-macro-row")), "the Macros page is drawn");
+    assert!(page.tree().elements.iter().any(|element| element.attrs.iter().any(|(name, _)| name == "data-desk-group")), "the Groups page is drawn");
     // Still: nothing re-renders, however long the clock runs.
     let watching = std::time::Instant::now();
     let mut updates = 0;

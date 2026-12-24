@@ -239,6 +239,7 @@ impl ChartLayoutConfig {
     pub fn with_chart_settings(mut self, settings: &crate::chart::ChartSettings) -> Self {
         self.auto_rhythm_slashes = settings.auto_rhythm_slashes();
         self.push_alters_rhythm = settings.push_alters_rhythm();
+        self.draw_similes = settings.repeat_bar_signs().unwrap_or(self.draw_similes);
         match settings.repeat_chord_symbols() {
             crate::chart::RepeatChordSymbols::Changes => {}
             crate::chart::RepeatChordSymbols::Clusters => self.name_cluster_beat_one = true,
