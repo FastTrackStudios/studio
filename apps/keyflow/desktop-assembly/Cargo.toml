@@ -52,9 +52,16 @@ dirs = "7"
 # The chart as a PDF, and the system's save dialog (the one Import's file
 # picker opens, in the same version).
 engraver = { workspace = true, default-features = false, features = ["pdf"] }
-rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
 futures-channel = "0.3"
 tracing.workspace = true
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
+
+# A phone's audio session, set before the sound card opens.
+[target.'cfg(target_os = "ios")'.dependencies]
+audio-session.workspace = true
+audio-session-ios.workspace = true
 
 [dev-dependencies]
 # A chart alone's document is its text.
@@ -62,5 +69,6 @@ song-chart.workspace = true
 # The chart out loud, written for a listen (`KEYFLOW_WAV`).
 sample-stream = { workspace = true, features = ["write"] }
 tempfile = "3.8"
+futures-executor = "0.3"
 # A PDF made, read back.
 lopdf = "0.36"
