@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Extent, Side};
+use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Side};
 use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, HIT_ROW, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
@@ -20,6 +20,7 @@ use crate::Edit;
 use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::model::cuts;
 use crate::model::hits::{self, Heard, Offer, Picked};
 use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
 use crate::model::touch::{Fingers, Touched};
@@ -27,6 +28,8 @@ use crate::model::{Shown, look as looking, playing, shown};
 use crate::remote::{AudioRemote, Served};
 use crate::samples::Samples;
 
+/// How long before a hit it's cut in a kit that says nothing of it, s.
+const LEAD: f64 = 0.005;
 /// How tall the bar is.
 const BAR: f64 = 38.0;
 /// A mouse event this soon after a finger is that finger's, said again.
@@ -226,6 +229,9 @@ pub fn AudioEditor(
         sheet.set(Some(Rc::new(drawn::sheet(&project, &look, shown, made.read().0.clone(), marks_drawn))));
         let mut scene = scene.borrow_mut();
         scene.head = head;
+        (scene.tool, scene.lead) = (view.read().tool, shown.group.and_then(|id| project.editing.group(id)).map_or(LEAD, |group| group.settings.lead_ms / 1000.0));
+        let recorded = side() == Side::Recorded && edited(&project, shown);
+        scene.audio = (!recorded).then(|| (plays.clone(), project.items.clone()));
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
         // One an edit took away isn't picked any more.
@@ -319,7 +325,7 @@ pub fn AudioEditor(
         }
     };
     let offered = {
-        let chosen = chosen.clone();
+        let (chosen, scene) = (chosen.clone(), scene.clone());
         use_callback(move |offer: Offer| {
             // Worked out first, sent with nothing held: the edit writes what
             // this reads.
@@ -327,6 +333,7 @@ pub fn AudioEditor(
                 let (opened, project) = (opened.peek(), project.peek());
                 let Some(shown) = opened.as_ref() else { return };
                 match offer {
+                    Offer::Slice(at) => Some(Edit::Items(scene.borrow().sliced(kit_row(&scene.borrow()), &[at]))),
                     Offer::Lock => chosen()
                         .and_then(|(id, picked)| Some(hits::locked(project.editing.group(id)?, &picked)))
                         .map(Edit::Editing),
@@ -360,7 +367,8 @@ pub fn AudioEditor(
                 pick.call([on.clone()].into());
             }
             let all_locked = chosen().is_some_and(|(id, picked)| project.peek().editing.group(id).is_some_and(|group| hits::all_locked(group, &picked)));
-            let rows = hits::offers(on.is_some(), all_locked, class.as_ref(), time);
+            let cut = on.is_some().then(|| scene.borrow().cut_at(at.x, false).unwrap_or(time));
+            let rows = hits::offers(cut, all_locked, class.as_ref(), time);
             if !rows.is_empty() {
                 menu.set(Some(Opened { at: (at.x, at.y), rows }));
             }
@@ -368,12 +376,24 @@ pub fn AudioEditor(
     };
     let does: Rc<dyn Fn(Effects<Act>)> = {
         let (live, scene, open_menu, chosen) = (live.clone(), scene.clone(), open_menu.clone(), chosen.clone());
+        let (sheet, sounds) = (sheet.clone(), sounds.clone());
+        // Whether the lanes are drawn as a drag would leave them.
+        let redrawn = Cell::new(false);
+        let lay = move |lanes: Rc<Vec<Lane>>| {
+            if let Some(was) = sheet.with(Clone::clone) {
+                sheet.set(Some(Rc::new(Sheet { lanes, ..Sheet::clone(&was) })));
+            }
+        };
         Rc::new(move |effects: Effects<Act>| {
-            let (mut line, mut band, mut carried) = (None, None, Vec::new());
+            let (mut line, mut band, mut carried, mut cut) = (None, None, Vec::new(), None);
+            // A drag let go of leaves its picture until the project says
+            // the same.
+            let commits = !effects.commit.is_empty();
             let mut run = |act: Act| match act {
                 Act::Look(camera) => turn.call(camera),
                 Act::Line(at, lane) => line = Some((at, lane)),
                 Act::Edit(edit) => send.call(edit),
+                Act::Cut(actions) => cut = Some(actions),
                 Act::Band(marquee) => band = Some(marquee),
                 Act::Pick(now) => pick.call(now),
                 Act::Carry(by) => {
@@ -407,6 +427,14 @@ pub fn AudioEditor(
             effects.commit.into_iter().for_each(&mut run);
             if !keep {
                 live.change(|live| (live.line, live.marquee, live.carried) = (line, band, carried));
+                if let Some(actions) = cut {
+                    let tracks: Vec<_> = scene.borrow().rows.iter().map(|row| row.track).collect();
+                    let changed = cuts::previewed(&plays.peek(), &tracks, &actions);
+                    lay(Rc::new(drawn::redrawn(&made.peek().0, &changed, &selected.peek(), sounds.as_ref())));
+                    redrawn.set(true);
+                } else if redrawn.take() && !commits {
+                    lay(made.peek().0.clone());
+                }
             }
         })
     };
@@ -466,8 +494,37 @@ pub fn AudioEditor(
                 }
                 AudioKey::PickNone if chosen().is_none() => return send.call(Edit::Select(Vec::new())),
                 AudioKey::PickNone => return pick.call(Picked::new()),
+                AudioKey::DeleteHits if chosen().is_none() && !selected.peek().is_empty() && scene.borrow().audio.is_some() => {
+                    let gone = cuts::removed(&selected.peek());
+                    return send.call(Edit::Items(gone));
+                }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
+                AudioKey::Tool(tool) => return send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
+                AudioKey::SliceHere => {
+                    let actions = {
+                        let scene = scene.borrow();
+                        let mut at: Vec<f64> = scene.marks.iter().filter(|mark| scene.picked.contains(&mark.id)).map(|mark| mark.at - scene.lead).collect();
+                        if at.is_empty() {
+                            at.push(f64::from(*playhead.peek()));
+                        }
+                        scene.sliced(kit_row(&scene), &at)
+                    };
+                    return if actions.is_empty() { () } else { send.call(Edit::Items(actions)) };
+                }
+                AudioKey::FillGaps => {
+                    let span = {
+                        let (plays, selected) = (plays.peek(), selected.peek());
+                        looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
+                    };
+                    let actions = {
+                        let scene = scene.borrow();
+                        // One slice picked: the gaps it touches.
+                        let (from, to) = span.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+                        scene.filled(kit_row(&scene), (from - 0.001, to + 0.001))
+                    };
+                    return if actions.is_empty() { () } else { send.call(Edit::Items(actions)) };
+                }
                 _ => {}
             }
             let picked = {
@@ -652,20 +709,7 @@ pub fn AudioEditor(
             div { "data-audio-editor": "none", style: "flex:1 1 0; align-self:stretch; background:{chrome.surface_sunken.css()};" }
         };
     };
-    let edited = {
-        let project = project.read();
-        opened
-            .read()
-            .as_ref()
-            .and_then(|shown| shown.group)
-            .and_then(|group| {
-                project
-                    .editing
-                    .group(group)
-                    .map(|group| group.tracks.iter().any(|track| track.lanes.is_some()))
-            })
-            .unwrap_or(false)
-    };
+    let edited = opened.read().as_ref().is_some_and(|shown| edited(&project.read(), shown));
     let (mics, drums, kit) = {
         let (project, opened, marks) = (project.read(), opened.read(), marks.read());
         let shown = opened.as_ref();
@@ -678,6 +722,7 @@ pub fn AudioEditor(
                 ink: drawn::mic_color(&project, &look, shown, mic).css(),
                 class: mic.class.clone(),
                 trigger: mic.trigger,
+                alone: mic.alone,
             })
             .collect();
         let group = shown.and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
@@ -693,6 +738,17 @@ pub fn AudioEditor(
         (mics, drums, shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.len() > 1))
     };
     let following = view.read().following;
+    let held = view.read().tool;
+    let cuts = scene.borrow().audio.is_some();
+    let unlined = live.clone();
+    let cursor = match held {
+        _ if !cuts => "default",
+        EditTool::Pointer => "default",
+        EditTool::Slice => "crosshair",
+        EditTool::Slip => "grab",
+        EditTool::Trim => "col-resize",
+        EditTool::Fade => "ew-resize",
+    };
     let has_selection = !selected.read().is_empty();
     rsx! {
         div {
@@ -708,6 +764,24 @@ pub fn AudioEditor(
                     Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Playing })) }
                     Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })) }
                 }
+                for (tool, icon) in [
+                    (EditTool::Pointer, icon::POINTER),
+                    (EditTool::Slice, icon::SLICE),
+                    (EditTool::Slip, icon::SLIP),
+                    (EditTool::Trim, icon::TRIM),
+                    (EditTool::Fade, icon::FADE),
+                ] {
+                    Press {
+                        key: "{tool.name()}",
+                        name: tool.name(),
+                        icon,
+                        on: held == tool,
+                        off: !cuts && tool != EditTool::Pointer,
+                        onpress: move |()| send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
+                    }
+                }
+                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
+                Gap {}
                 Press { name: "Find hits", word: if busy { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
                 div { style: "flex:1 1 0; min-width:0;" }
                 Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetFollow { on: !following })) }
@@ -736,6 +810,7 @@ pub fn AudioEditor(
                                 menu.set(Some(Opened { at: (-HEADS / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
                             }
                         },
+                        onalone: move |(track, alone): (track::TrackId, bool)| send.call(Edit::View(AudioEditorAction::SetTrackAlone { track, alone })),
                         ontrigger: move |(track, on): (track::TrackId, bool)| {
                             let edit = opened.peek().as_ref().map(|shown| hits::mic_changed(&project.peek(), shown, track, |held| held.key = on));
                             if let Some(edit) = edit {
@@ -759,7 +834,8 @@ pub fn AudioEditor(
                 }
                 div {
                     "data-geometry": "audio-editor",
-                    style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none;",
+                    style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
+                    onmouseleave: move |_| unlined.change(|live| live.line = None),
                     "data-pointer-capture": "",
                     onmousedown: pressed,
                     ondoubleclick: twice,
@@ -818,6 +894,19 @@ fn down(at: Point) -> Raw {
         button: tool::Button::Left,
         clicks: 1,
     }
+}
+
+/// The first mic edited with the kit: what a key or a menu edits through.
+fn kit_row(scene: &Scene) -> usize {
+    scene.rows.iter().position(|row| !row.alone).unwrap_or(0)
+}
+
+/// Whether what's shown has an edit to tell from its recording.
+fn edited(project: &ProjectState, shown: &Shown) -> bool {
+    shown
+        .group
+        .and_then(|group| project.editing.group(group))
+        .is_some_and(|group| group.tracks.iter().any(|track| track.lanes.is_some()))
 }
 
 fn other_side(side: Side) -> AudioEditorAction {

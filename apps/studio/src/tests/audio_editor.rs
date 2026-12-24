@@ -188,3 +188,61 @@ fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
     super::common::run(&cody, project::HistoryAction::Undo).expect("a step to undo");
     assert_eq!(hits().len(), 2, "one step");
 }
+
+#[test]
+fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
+    sized(&mut window);
+    // Each mic's slices: where they are, and what of the recording they play.
+    let slices = |track: u64| -> Vec<[f64; 3]> {
+        let project = cody.borrow().project();
+        let mut on: Vec<[f64; 3]> = project.items.on(TrackId(track)).map(|item| [item.position, item.end(), item.offset].map(|at| (at * 1000.0).round() / 1000.0)).collect();
+        on.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        on
+    };
+    let at = |window: &mut Window, seconds: f64| {
+        let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+        let lane = drawn.of_kind("audio-lane").next().expect("the kick").rect;
+        let first = drawn.of_kind("audio-item").next().expect("a slice");
+        let (item, start, length) = (first.rect, first.num("start"), first.num("length"));
+        tool::Point {
+            x: item.x + item.w * (seconds - start) / length,
+            y: lane.y + lane.h / 2.0,
+        }
+    };
+    assert!(key(&mut window, "2"), "the slice tool");
+    window.settle();
+    for seconds in [2.0, 4.0] {
+        let here = at(&mut window, seconds);
+        drag(&mut window, here, here);
+    }
+    assert_eq!(slices(2).len(), 3);
+    assert_eq!(slices(2), slices(3), "both mics, at the same moments");
+    assert_eq!(slices(4).len(), 1, "the bass is no part of the kit");
+
+    assert!(key(&mut window, "3"), "the slip tool");
+    window.settle();
+    let (from, to) = (at(&mut window, 3.0), at(&mut window, 2.5));
+    drag(&mut window, from, to);
+    let slid = slices(2);
+    assert!((slid[1][2] - 2.5).abs() < 0.01, "half a second more of it has gone by: {slid:?}");
+    assert_eq!(slid, slices(3));
+
+    common::run(&cody, project::HistoryAction::Undo).expect("the slip");
+    assert!((slices(3)[1][2] - 2.0).abs() < 0.01, "back in one step");
+    common::run(&cody, project::HistoryAction::Undo).expect("the second cut");
+    assert_eq!((slices(2).len(), slices(3).len()), (2, 2));
+
+    // A slice taken out.
+    assert!(key(&mut window, "1"), "the pointer");
+    window.settle();
+    let here = at(&mut window, 1.0);
+    drag(&mut window, here, here);
+    assert!(key(&mut window, "<delete>"));
+    window.settle();
+    assert_eq!((slices(2).len(), slices(3).len()), (1, 1), "every mic's");
+}
