@@ -710,6 +710,21 @@ async function plays(origin, size) {
     check(at("nothing is said of why it is silent"), (await engineState(evaluate))?.silent === null, JSON.stringify((await engineState(evaluate))?.silent));
     await shot("playing");
 
+    // The bass and the drums, asked for while it plays: off until then.
+    check(at("no bass or drums until they're asked for"), (await engineState(evaluate))?.levels.band === 0, JSON.stringify((await engineState(evaluate))?.levels));
+    if (phone) await press('[data-phone="practising"]');
+    for (const who of ["bass", "drums"]) {
+      const button = `[data-players] [data-action="practise.${who}"]`;
+      check(at(`the ${who} can be asked for`), await until(`document.querySelector(${JSON.stringify(button)})`, 3000));
+      const box = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(button)}).getBoundingClientRect(); return { w: r.width, h: r.height, left: r.left, right: r.right, iw: innerWidth }; })()`);
+      check(at(`its button is in the window${phone ? ", a thumb's size" : ""}`), box.left >= 0 && box.right <= box.iw && (!phone || (box.w >= 43.5 && box.h >= 43.5)), JSON.stringify(box));
+      await press(button);
+      check(at(`the ${who} is lit`), await until(`document.querySelector(${JSON.stringify(button)}).dataset.on === "true"`, 3000));
+    }
+    check(at("they are heard beside the piano"), await until(`globalThis.keyflowEngine.levels().band > 0.05`, 8000), JSON.stringify((await engineState(evaluate))?.levels));
+    await shot("band");
+    if (phone) await press('[data-phone="practising"]');
+
     // Stop.
     check(at("Stop is pressed"), await press(stopButton));
     check(at("the engine's playhead is gone"), await until(`globalThis.keyflowEngine.position() === null`, 3000));
