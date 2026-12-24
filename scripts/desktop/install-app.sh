@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Session or Keyflow installed for this person: `just install-session`,
-# `just install-keyflow` (APP=session|keyflow: <app>, and <App> its name).
+# Session, Keyflow or Ignition installed for this person: `just install-session`,
+# `just install-keyflow`, `just install-ignition` (APP=session|keyflow|ignition:
+# <app>, and <App> its name).
 # Signal too on a Mac (APP=signal); its Linux one is `just install-signal`.
 #
 # On a Mac: the signed <App>.app (APP=<app> scripts/bundle/macos.sh, or a
@@ -22,6 +23,8 @@
 #                                                Session only: the plug-in
 #                                                hosting's helpers, run from
 #                                                beside it
+#   ~/.local/share/<app>-linux/<rev>/visualizer-3d
+#                                                Ignition only: the 3D stage
 #   ~/.local/share/<app>-linux/<rev>/run-<app>   how it starts
 #   ~/.local/share/<app>-linux/<rev>/<app>.png   its icon
 #   ~/.local/bin/<app>                   -> that build's run-<app>
@@ -32,7 +35,7 @@
 # (Wayland, X11, Vulkan) as the dev shell names them in the nix store:
 # devenv keeps those alive while this checkout's shell is around.
 #
-# Env: APP (session, keyflow; signal on a Mac), ZIP (Mac: install this zip, building
+# Env: APP (session, keyflow, ignition; signal on a Mac), ZIP (Mac: install this zip, building
 # nothing), PROFILE (Linux, default release), PREFIX (default ~/.local),
 # APPLICATIONS (Mac, default /Applications).
 set -euo pipefail
@@ -62,11 +65,21 @@ case "$APP" in
         # The window's app id (apps/keyflow/src/desktop.rs).
         wm_class=app.fasttrackstudio.keyflow
         ;;
+    ignition)
+        Name=Ignition
+        packages=(ignition visualizer-3d)
+        # The 3D stage, a program of its own run from beside Ignition's.
+        helpers=(visualizer-3d)
+        icon=apps/ignition/bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+        generic="Stage lighting"
+        comment="Ignition: the songs' light shows, the busk and the 3D stage"
+        wm_class=studio
+        ;;
     signal)
         Name=Signal
         [ "$(uname -s)" = Darwin ] || { echo "ERROR: Signal on Linux is \`just install-signal\`" >&2; exit 1; }
         ;;
-    *) echo "ERROR: APP is session, keyflow or signal, not '$APP'" >&2; exit 1 ;;
+    *) echo "ERROR: APP is session, keyflow, ignition or signal, not '$APP'" >&2; exit 1 ;;
 esac
 export APP
 
@@ -137,6 +150,12 @@ for helper in ${helpers[@]+"${helpers[@]}"}; do
     install -m 755 "$ROOT/target/$PROFILE/$helper" "$home/$helper.new" && mv -f "$home/$helper.new" "$home/$helper"
 done
 install -m 644 "$ROOT/$icon" "$home/$APP.png"
+if [ "$APP" = ignition ]; then
+    # Where the 3D stage looks for its models on Linux: `../lib/Studio` from its program.
+    models="$PREFIX/share/$APP-linux/lib/Studio"
+    mkdir -p "$models/visualizer-3d-assets"
+    cp -RLf apps/ignition/bundle/visualizer-3d-assets/. "$models/visualizer-3d-assets/"
+fi
 
 drivers="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd: || true)"
 cat > "$home/run-$APP" <<EOF

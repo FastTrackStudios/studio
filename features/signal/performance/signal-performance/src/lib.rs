@@ -82,6 +82,9 @@ pub struct Patch {
     pub chain: signal::Chain,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<presets::ModuleLink>,
+    /// Settings kept of its blocks, to go back to ([`blocks::edit_variations`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variations: Vec<blocks::Variation>,
 }
 
 /// The footswitches: tapped (`main`) and held (`hold`).

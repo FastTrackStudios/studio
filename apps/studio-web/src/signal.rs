@@ -373,14 +373,51 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     // A phone's width: the rig's pages, one at a time, the tabs at the foot.
     let width = crate::browser::use_width();
     let phone = whole && width() <= launcher_view::PHONE_WIDTH;
-    let mut page = use_signal(|| tab);
+    let page = use_phone_page(tab);
     rsx! {
         for key in [key] {
-            SignalPage { key: "{key}", tab: if phone { page() } else { tab }, profile: profile.clone(), started: now.clone(), here: here.clone(), whole: whole && !phone }
+            SignalPage { key: "{key}", tab: if phone { page.0() } else { tab }, profile: profile.clone(), started: now.clone(), here: here.clone(), whole: whole && !phone }
         }
         if phone {
-            PhoneTabs { on: page(), onpick: move |to| page.set(to) }
+            PhoneTabs { on: page.0(), onpick: move |to| page.1.call(to) }
         }
+    }
+}
+
+/// The rig's pages on a phone, in the order of its foot.
+const PHONE_PAGES: [Tab; 4] = [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser];
+
+/// The page a phone is on, `first` until one is picked, and what picks one: a
+/// step of the browser's history each (`#switches`), so Back goes back a page.
+fn use_phone_page(first: Tab) -> (Signal<Tab>, Callback<Tab>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use crate::address::{bar, word};
+        let named = move || {
+            let asked = bar::fragment();
+            PHONE_PAGES.into_iter().find(|tab| word(*tab) == asked).unwrap_or(first)
+        };
+        let mut page = use_signal(named);
+        let gone = use_callback(move |()| page.set(named()));
+        let runtime = dioxus::core::Runtime::current();
+        use_hook(move || {
+            bar::on_gone(move |_| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                gone.call(());
+            });
+        });
+        let pick = use_callback(move |to: Tab| {
+            if to != *page.peek() {
+                bar::show_fragment(&word(to));
+                page.set(to);
+            }
+        });
+        (page, pick)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut page = use_signal(|| first);
+        (page, use_callback(move |to: Tab| page.set(to)))
     }
 }
 
@@ -390,7 +427,7 @@ fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
     rsx! {
         nav { "data-signal-tabs": "",
             style: "position:absolute; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); height:54px; display:flex; padding:4px; box-sizing:border-box; border:1px solid #2c2c31; border-radius:27px; background:#1c1c1f;",
-            for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser] {
+            for tab in PHONE_PAGES {
                 button {
                     key: "{tab.name()}",
                     "data-signal-to": "{tab.name()}",
@@ -837,7 +874,9 @@ mod web {
             }
         }
         // The input remembered here, else the default one.
-        ask(&rig, "useInput", &[]).await.map_err(|why| format!("No instrument: {why}"))?;
+        ask(&rig, "useInput", &[])
+            .await
+            .map_err(|why| format!("no instrument input. Plug one in and let this page use the microphone ({why})"))?;
         let library = library.cloned();
         let fetch_bytes = Closure::<dyn FnMut(JsValue) -> Promise>::new(move |path: JsValue| {
             let library = library.clone();
