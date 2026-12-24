@@ -2428,6 +2428,11 @@ impl Screen {
                 (Ok(Some(value)), AskedFor::Staging) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        if let Some(peak) = staged.peak_that_held_all() {
+                            let mut refused = self.refused;
+                            let most = staged.target.max_true_peak;
+                            refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                        }
                         self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
                     }
                 }
