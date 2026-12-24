@@ -31,6 +31,7 @@ mod rerenders;
 mod seeing;
 mod setlist_show;
 mod stage_keys;
+mod staging;
 mod strip_lists;
 #[cfg(feature = "showcase")]
 mod showcase;

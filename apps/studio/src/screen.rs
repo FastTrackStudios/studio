@@ -2083,6 +2083,12 @@ impl Screen {
                         }
                     }
                 }
+                (Ok(Some(value)), AskedFor::Staging) => {
+                    // Set here, not in the engine: one step this window undoes.
+                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                    }
+                }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
                     if let Ok(finding) = serde_json::from_value(value) {
                         self.media_looked_for(finding);
@@ -2119,6 +2125,13 @@ impl Screen {
         if *shown.peek() != name {
             shown.set(name);
         }
+    }
+
+    /// Tracks brought to a loudness: the engine listens, off this thread,
+    /// and what it proposes is set as this window's own step.
+    pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
+        let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
+        self.ask_apart(vec![(gain_staging::GainStagingAction::MatchLoudness(measured).into(), AskedFor::Staging)]);
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -3984,6 +3997,8 @@ enum AskedFor {
     BestComp(track::TrackId),
     /// The files found are played from where they are.
     MissingMedia,
+    /// The gains proposed are set.
+    Staging,
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -4909,7 +4924,7 @@ pub fn MixerPanelHere() -> Element {
     let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
-    let stage = use_callback(move |wanted| staging.ask_apart([(gain_staging::GainStagingAction::MatchLoudness(wanted).into(), None)]));
+    let stage = use_callback(move |wanted| staging.stage_gains(wanted));
     use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
     // A held fader, heard as it moves and written where its strip's mode writes.
     let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
