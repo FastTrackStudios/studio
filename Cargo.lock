@@ -19487,6 +19487,7 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "media-finding",
  "midi-item",
  "mixer",
  "parameters",
@@ -20479,6 +20480,7 @@ dependencies = [
 name = "session-history"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "automation-conformance",
  "history",
  "history-conformance",
