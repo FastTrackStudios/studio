@@ -1616,6 +1616,7 @@ actions! {
         ChartPasteDouble "chart_paste_double" Changes,
         ChartSwap "chart_swap" Changes,
         ToggleSlur "toggle_slur" Changes,
+        ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
         ToggleRepitch "toggle_repitch" Changes,
         MakeTuplet "make_tuplet" Changes,

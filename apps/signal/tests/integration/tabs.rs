@@ -108,3 +108,36 @@ fn a_rigs_keys_are_heard_before_anything_in_it_is_pressed() {
     press(&mut run, "cmd+z");
     run.until("and taken back", SOON, |run| !unsaved(run));
 }
+
+/// Stage: the rig as it's played, over the whole page, by keys and presses.
+#[test]
+fn the_stage_shows_what_plays_steps_through_patches_and_panics() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _) = desktop_with(root.path(), &library, Mode::Standalone, None, true, Gate::default());
+    let mut run = Run::open(host.clone(), SIZE);
+    run.step = "Alt+7 opens it";
+    run.until("the rig", SOON, |_| plays(&host, "Worship Guitar"));
+    run.until("no loading screen", SOON, |run| !run.has("[data-signal-loading]"));
+    press(&mut run, "alt+7");
+    run.until("the stage", SOON, |run| run.has("[data-signal-stage]"));
+    assert!(!run.has("[data-foot]"), "it's the whole page");
+    picture(&mut run, "stage");
+
+    run.step = "the next patch, by its arrow and by its name";
+    let on = |run: &Run| run.values("data-signal-stage");
+    let first = on(&run);
+    run.tap("[data-stage=next]");
+    run.until("another patch", SOON, |run| on(run) != first);
+    run.tap("[data-stage=before]");
+    run.until("the first again", SOON, |run| on(run) == first);
+
+    run.step = "Panic, and it plays on";
+    run.tap("[data-stage=panic]");
+    run.until("it's said", SOON, |run| run.has("[data-signal-toast=Silenced]"));
+    assert!(plays(&host, "Worship Guitar"));
+
+    run.step = "Escape goes back";
+    press(&mut run, "Escape");
+    run.until("the rig's page", SOON, |run| !run.has("[data-signal-stage]") && run.has("[data-foot=stage]"));
+}
