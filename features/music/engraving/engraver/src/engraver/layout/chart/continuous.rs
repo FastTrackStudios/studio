@@ -8,7 +8,9 @@ use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::spanners::{Carried, LineSpan};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
-use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata, only_slashes, opens_pushed};
+use super::vertical_spacing::{
+    SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata, only_notes, only_slashes, opens_pushed,
+};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -202,9 +204,11 @@ impl ChartLayoutEngine {
                 // The heading is over the first bar: only what that bar writes
                 // above its chords is in its way.
                 let ink_above = system_measures.first().is_some_and(|bar| {
-                    // The tempo's words go beside the heading, not under it.
+                    // The tempo's words go beside the heading, not under it,
+                    // and notes alone are reckoned where they stand.
                     let still = crate::chart::Measure {
                         pace: Vec::new(),
+                        melodies: bar.melodies.iter().filter(|line| !only_notes(line)).cloned().collect(),
                         ..bar.clone()
                     };
                     draws_above_staff(&[still]) || holds_a_fermata(bar)
@@ -247,7 +251,7 @@ impl ChartLayoutEngine {
                         .or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
                     let bare =
                         !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
-                    total_height = self.column_line_top(total_height, system_height, page, if bare { 3.0 } else { 1.0 });
+                    total_height = self.column_line_top(total_height, system_height, page, if bare { 0.5 } else { 1.0 });
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
 
