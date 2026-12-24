@@ -436,6 +436,9 @@ impl<'a> ChartParser<'a> {
         merged.staff_text.extend(branch_measure.staff_text);
         merged.figured_bass.extend(branch_measure.figured_bass);
         merged.dynamics.extend(branch_measure.dynamics);
+        merged.classical_dynamics.extend(branch_measure.classical_dynamics);
+        merged.hairpins.extend(branch_measure.hairpins);
+        merged.suspensions.extend(branch_measure.suspensions);
         chord_chart::chart::melody::add_voice(&mut merged.melodies, branch_measure.melodies);
         merged.repeat_count = merged.repeat_count.max(branch_measure.repeat_count);
         // The block is one bar: a repeat, an ending or a break written on one

@@ -14,6 +14,19 @@ use chord_chart::chart::fold::played_length;
 
 // region:    --- Section Parsing
 
+/// A line's section heading, and the music written on the line with it:
+/// `VS 8: Cm | Fm`, `VS 8, Cm | Fm`.
+fn split_heading(line: &str) -> (&str, Option<&str>) {
+    match line.split_once(':') {
+        Some((_, content)) if content.trim().is_empty() => (line.trim(), None),
+        Some((heading, content)) => (heading.trim(), Some(content.trim())),
+        None => match line.split_once(',') {
+            Some((heading, content)) => (heading.trim(), Some(content.trim())),
+            None => (line.trim(), None),
+        },
+    }
+}
+
 /// Check if a line looks like chord content (bars, chords, slashes, rests, etc.)
 /// This helps detect section-less content that should still be parsed.
 ///
@@ -26,8 +39,8 @@ fn looks_like_chord_content(line: &str) -> bool {
         return false;
     }
 
-    // Starts with pushed chord marker - definitely chord content
-    if trimmed.starts_with('\'') || trimmed.starts_with('>') {
+    // A melody's line, or one that opens with a pushed chord.
+    if trimmed.starts_with("m{") || trimmed.starts_with("m {") || trimmed.starts_with('\'') || trimmed.starts_with('>') {
         return true;
     }
 
@@ -152,24 +165,7 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
-            // Split potential inline content by colon or comma
-            // Colon syntax: "VS 8: Cm | Fm |" - section with inline measures
-            // Comma syntax: "VS 8, Cm | Fm |" - alternative syntax
-            let (marker_part, inline_content) = if let Some(colon_idx) = line.find(':') {
-                let (marker, content) = line.split_at(colon_idx);
-                let content = content[1..].trim();
-                // Only treat as inline content if there's actual content after colon
-                if content.is_empty() {
-                    (line.trim(), None)
-                } else {
-                    (marker.trim(), Some(content))
-                }
-            } else if let Some(comma_idx) = line.find(',') {
-                let (marker, content) = line.split_at(comma_idx);
-                (marker.trim(), Some(content[1..].trim()))
-            } else {
-                (line.trim(), None)
-            };
+            let (marker_part, inline_content) = split_heading(line);
 
             // Check for subsection prefix (^)
             let (is_subsection, section_marker) = if marker_part.starts_with('^') {
@@ -274,12 +270,7 @@ impl<'a> ChartParser<'a> {
                     }
 
                     // Check if this is a new section marker
-                    let (marker_part, _) = if let Some(comma_idx) = content_line.find(',') {
-                        let (marker, content) = content_line.split_at(comma_idx);
-                        (marker.trim(), Some(content[1..].trim()))
-                    } else {
-                        (content_line.trim(), None)
-                    };
+                    let (marker_part, _) = split_heading(content_line);
                     if SectionType::parse_with_measure_count(marker_part).is_some() {
                         break;
                     }
@@ -471,12 +462,7 @@ impl<'a> ChartParser<'a> {
             }
 
             // If this looks like a new section or pre/post, stop collecting content
-            let (marker_part, _) = if let Some(comma_idx) = line.find(',') {
-                let (marker, content) = line.split_at(comma_idx);
-                (marker.trim(), Some(content[1..].trim()))
-            } else {
-                (line.trim(), None)
-            };
+            let (marker_part, _) = split_heading(line);
             if SectionType::parse_with_measure_count(marker_part).is_some() {
                 break;
             }
