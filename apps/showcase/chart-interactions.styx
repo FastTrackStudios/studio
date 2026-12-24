@@ -259,6 +259,6 @@ interactions (
         {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the first note"}
         {at 0.9, does click, on "the note on beat 3 of bar 1", hold shift, says "Shift+click the last"}
         {at 1.6, does key, key "s", says "a slur over them (S)"}
-        {at 2.4, does key, key "shift+v", says "an accent on each (Shift V)"}
+        {at 2.4, does key, key "shift+V", says "an accent on each (Shift V)"}
     )}
 )
