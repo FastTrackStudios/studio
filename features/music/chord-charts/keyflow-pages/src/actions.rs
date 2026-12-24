@@ -114,6 +114,8 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
+    /// The notes selected kept, and rests in their place.
+    CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
     /// In note input the last note again; else the selected bars written
@@ -452,7 +454,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::Repeat, Action::LongRest]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::CutNotes, Action::PasteBars, Action::Repeat, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1)]);
         all.push(Action::SaveSnippet);
@@ -518,6 +520,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
@@ -601,8 +604,9 @@ impl Action {
             }
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
-            Action::CopyBars => "Copy the bars".into(),
-            Action::PasteBars => "Paste the bars".into(),
+            Action::CopyBars => "Copy".into(),
+            Action::CutNotes => "Cut the notes".into(),
+            Action::PasteBars => "Paste".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
@@ -682,6 +686,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
             Action::CopyBars => "Ctrl+C",
+            Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
@@ -833,6 +838,7 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CutNotes
             | Action::PasteBars
             | Action::Repeat
             | Action::LongRest
@@ -861,6 +867,7 @@ impl Action {
             ("m", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::Midi)),
             ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
+            ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),

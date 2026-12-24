@@ -1465,16 +1465,18 @@ impl InputState {
         if at.tick >= length {
             return Outcome { short: true, ..Outcome::refuse("The cursor is at the end of the chart") };
         }
-        let was = score.bars.clone();
+        let was = score.clone();
         let laid = match notes::lay(score, score.voice, at, &[event]) {
             Ok(laid) => laid,
             Err(why) => {
-                score.bars = was;
+                *score = was;
                 return Outcome::refuse(why);
             }
         };
         let mut changed = laid.changed.into_iter().collect();
         notes::untie(score, &mut changed);
+        let mut changed = changed.into_iter().collect();
+        notes::mend_slurs(&was, score, &mut changed);
         // The end of the last bar has no bar after it to start.
         let last = score.bars.len() - 1;
         let end = if laid.end.bar > last { Pos { bar: last, tick: score.bars[last].length } } else { laid.end };
@@ -1492,7 +1494,7 @@ impl InputState {
             self.pitch = top;
         }
         self.accidental = None;
-        let mut outcome = Outcome::bars(changed.into_iter().collect());
+        let mut outcome = Outcome::bars(changed);
         if laid.cut {
             outcome.refused = Some("Cut at the barline: there is no bar after it to tie into".into());
             outcome.short = true;

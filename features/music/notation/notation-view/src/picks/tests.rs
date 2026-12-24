@@ -315,3 +315,38 @@ fn a_letter_begins_note_input_there_and_escape_leaves_its_note_selected() {
     assert_eq!(page.picked(), ["1.96"]);
     assert_eq!(page.context.borrow().input.state.selected, Some(Pos { bar: 0, tick: 96 }));
 }
+
+#[test]
+fn notes_are_copied_repeated_pasted_and_cut() {
+    let mut page = Page::new(&["C:44 D:44 r2", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::CopyNotes), 0);
+    assert!(page.context.borrow().said.as_deref().is_some_and(|said| said.contains("2 notes copied")));
+    assert_eq!(page.run(ChartViewAction::RepeatNote), 1, "after themselves, one edit");
+    assert_eq!(page.picked(), ["1.192", "1.288"]);
+    let names = |page: &Page, bar: usize| page.bar(bar).split(' ').map(|e| e.chars().next().unwrap()).collect::<String>();
+    assert_eq!(names(&page, 1), "CDCD");
+    page.click("rest:2.0.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::PasteNotes), 1);
+    assert_eq!((names(&page, 2).as_str(), page.picked()), ("CDr", vec!["2.0".to_owned(), "2.96".to_owned()]));
+    // Past the end, a bar is added for them.
+    page.click("note:2.0.96.0", PLAIN);
+    page.click("rest:2.0.192", SHIFT);
+    assert_eq!(page.run(ChartViewAction::RepeatNote), 1);
+    assert_eq!(names(&page, 3), "Dr");
+    assert_eq!(page.run(ChartViewAction::CutNotes), 1);
+    assert_eq!(page.bar(3), "r:384");
+}
+
+#[test]
+fn a_slur_and_an_accent_go_on_the_notes_selected() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.192.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::ToggleSlur), 1);
+    assert_eq!(page.run(ChartViewAction::ToggleChordMark { articulation: Articulation::Accent }), 1);
+    let line = page.model().score.bars[0].to_melody();
+    assert_eq!(line.matches("->").count(), 3, "{line}");
+    assert!(line.contains('(') && line.contains(')'), "{line}");
+}

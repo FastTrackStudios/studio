@@ -125,6 +125,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::Transpose(1), "M12 19V5M6 11l6-6 6 6"),
                 icon(Action::Transpose(-1), "M12 5v14M6 13l6 6 6-6"),
                 icon(Action::CopyBars, "M9 9h11v11H9zM15 9V4H4v11h5"),
+                icon(Action::CutNotes, "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"),
                 icon(Action::PasteBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6"),
                 icon(Action::LongRest, "M4 7v10M20 7v10M4 11h16v2H4z"),
             ],
@@ -216,6 +217,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Cue
         | Action::Articulate(_)
         | Action::CopyBars
+        | Action::CutNotes
         | Action::PasteBars
         | Action::LongRest
         | Action::AddBar
