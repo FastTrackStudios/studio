@@ -277,6 +277,9 @@ fn Colours(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     let added = presets.clone();
     rsx! {
         div { class: "gn-scroll", "data-colour-presets": "{added.len()}",
+            if added.is_empty() {
+                div { class: "gn-empty small", b { "No colours" } }
+            }
             for (n , preset) in presets.into_iter().enumerate() {
                 button { key: "{n}", class: "gn-preset", "aria-pressed": "{n == playing}", "data-waits": "{waits && n == playing}", "data-colour-preset": "{preset.name}",
                     onclick: move |_| if editing() {

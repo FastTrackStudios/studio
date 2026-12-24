@@ -1,4 +1,4 @@
-//! Ignition's arrangement of a song (`LightsView`'s `arrangement` on a
+//! Ignition's arrangement of a song (the `arrangement` of `ignition-pages` on a
 //! laptop, the desktop's and the web's): the reference's waveform, the
 //! sections and markers, then the song's lighting lanes (`lighting-lane`),
 //! as the shared arrangement (`song-arrangement`) draws them. What plays it
