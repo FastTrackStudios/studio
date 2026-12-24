@@ -43,7 +43,7 @@ pub(crate) fn use_chart_after_reload(keyflow: Keyflow) {
     });
     let shown = use_memo(move || match keyflow.space() {
         SpaceId::Chart => keyflow.chart.read().from.clone(),
-        SpaceId::Home => String::new(),
+        SpaceId::Home | SpaceId::Setlists => String::new(),
     });
     use_effect(move || {
         let shown = shown();
@@ -206,6 +206,11 @@ impl Keyflow {
         self.take_up(Parked::of(entry, live));
     }
 
+    /// The tab shown; none with no chart open.
+    pub(crate) fn shown_tab(self) -> Option<TabId> {
+        self.tabs.peek().shown
+    }
+
     /// Tab `id`'s chart shown, as it was left.
     pub fn show_tab(mut self, id: TabId) {
         if self.tabs.peek().shown == Some(id) {
@@ -239,7 +244,7 @@ impl Keyflow {
             let to = (isize::try_from(at).unwrap_or(0) + by).rem_euclid(count);
             tabs.all[usize::try_from(to).unwrap_or(0)].id
         };
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             self.go(SpaceId::Chart);
         } else {
             self.show_tab(next);
@@ -248,7 +253,7 @@ impl Keyflow {
 
     /// The tab shown closed (the close key). What it couldn't do, said.
     pub(crate) fn close_shown(self) -> Option<String> {
-        if self.space() == SpaceId::Home {
+        if self.space() != SpaceId::Chart {
             return Some("Home stays open: go to a chart to close it".to_owned());
         }
         // Read first: closing writes the tabs.
@@ -289,13 +294,11 @@ impl Keyflow {
             tabs.shown = next.as_ref().map(|(id, _)| *id);
             next
         };
-        let home = self.space() == SpaceId::Home;
+        let space = self.space();
         match next {
             Some((_, parked)) => {
                 self.take_up(parked);
-                if home {
-                    self.go(SpaceId::Home);
-                }
+                self.go(space);
             }
             None => {
                 self.take_up(Parked::none());

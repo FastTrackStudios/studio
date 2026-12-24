@@ -12,7 +12,7 @@ const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
 
 /// The window once `selector` is drawn. The page is engraved on a thread of
 /// its own, which a busy machine keeps waiting past any count of settles.
-fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
+pub(crate) fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
     let began = std::time::Instant::now();
     while window.find(selector).is_none() {
         assert!(began.elapsed().as_secs() < 10, "{selector} is drawn");

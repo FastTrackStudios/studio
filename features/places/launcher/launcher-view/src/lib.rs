@@ -255,6 +255,16 @@ pub fn LauncherPage(
         scope: here.org.clone(),
         ..home.read().clone()
     };
+    let app = here.app;
+    let sheet = use_memo(use_reactive!(|app| [
+        STYLE,
+        APP_STYLE,
+        HOME_STYLE,
+        LAUNCHER_STYLE,
+        SESSIONS_STYLE,
+        &theme::css(app)
+    ]
+    .concat()));
     let form = if phone { "phone" } else { "desktop" };
     // The now-playing bar over the pill: the pages leave it room.
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
@@ -313,13 +323,9 @@ pub fn LauncherPage(
         (Some(Opened::Show(id)), _) => rsx! { ShowView { home: listed.clone(), id: id.clone(), on_press } },
     };
     rsx! {
-        style { {STYLE} }
-        style { {APP_STYLE} }
-        style { {HOME_STYLE} }
-        style { {LAUNCHER_STYLE} }
-        style { {SESSIONS_STYLE} }
-        // The app's own tokens over the shell's (theme.rs): the same on every platform.
-        style { {theme::css(here.app)} }
+        // One sheet, the app's own tokens last (theme.rs), the same on every
+        // platform: Blitz doesn't keep several in order when the page is shown again.
+        style { {sheet} }
         // Drawn still (a look drawn from state): every way in at its end,
         // as the window shows it once it's settled.
         if try_use_context::<Still>().is_some() {
