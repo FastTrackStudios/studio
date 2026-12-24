@@ -59,6 +59,7 @@ pub fn header_of(text: &str) -> Header {
         .take_while(|line| !line.is_empty())
         .find(|line| is_key_line(line))
         .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
+        .map(|clef| if clef == "perc" { "percussion" } else { clef })
         .unwrap_or_default()
         .to_owned();
     Header {
@@ -72,7 +73,7 @@ pub fn header_of(text: &str) -> Header {
 
 /// A clef as a header line names it.
 pub(crate) fn is_clef(word: &str) -> bool {
-    chart::CLEFS.contains(&word) || matches!(word, "perc" | "percussion")
+    chart::CLEFS.contains(&word) || word == "perc"
 }
 
 /// A tempo as a header line writes it (`97bpm`, `4.=72bpm`).
@@ -350,7 +351,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         HeaderField::Clef => {
             if !value.is_empty() && !chart::CLEFS.contains(&value) {
                 return Err(ChartRefusal::NotAMark {
-                    why: "a chart's clef is bass, treble, alto or tenor".to_owned(),
+                    why: "a chart's clef is bass, treble, alto, tenor or percussion".to_owned(),
                 });
             }
             let title = title.ok_or(ChartRefusal::NoChart)?;

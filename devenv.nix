@@ -13,8 +13,9 @@
 let
   linux = pkgs.stdenv.isLinux;
   # What the window loads at run time (dlopen), not at build time: winit's
-  # Wayland and X11, wgpu's Vulkan and GL, and fontconfig for Blitz's fonts
-  # (fontique's `fontconfig-dlopen`).
+  # Wayland and X11, wgpu's Vulkan and GL, fontconfig for Blitz's fonts
+  # (fontique's `fontconfig-dlopen`), and D-Bus for the system's file dialogs
+  # (rfd asks the desktop portal; without it none opens).
   windowLibraries = lib.optionals linux (with pkgs; [
     wayland
     libxkbcommon
@@ -28,6 +29,7 @@ let
     libxi
     libxrandr
     libxcb
+    dbus
   ]);
   pkgsDx = import inputs.nixpkgs-dx { inherit (pkgs.stdenv) system; };
   # C++ in the browser's wasm (Luau, for the lighting effects on the web):

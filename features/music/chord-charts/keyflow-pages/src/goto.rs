@@ -24,7 +24,12 @@ pub fn find(page: &ChartPage, typed: &str, from: u32) -> Option<Selected> {
         return None;
     }
     // `chorus 2`: a section called that, else the second that starts so.
-    let first_bar = |n: usize| page.sections.get(n).and_then(|section| section.bars.first()).map(|bar| Selected::Bar(bar.number));
+    let first_bar = |n: usize| {
+        page.sections
+            .get(n)
+            .and_then(|section| section.bars.first())
+            .map(|bar| Selected::Bar(bar.number))
+    };
     let starting = |with: &str| -> Vec<usize> {
         let with = with.to_owned();
         (0..page.sections.len())

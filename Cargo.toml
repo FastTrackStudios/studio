@@ -263,6 +263,7 @@ reference-compare = { path = "features/project/mixer/reference-compare" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }
+routing-matrix = { path = "features/project/routing/routing-matrix" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
 session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
@@ -402,6 +403,9 @@ people-files = { path = "features/setlists/people/people-files" }
 people-text = { path = "features/setlists/people/people-text" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
+pitch-correction = { path = "features/dsp/vocal-tuning/pitch-correction" }
+pitch-correction-dsp = { path = "features/dsp/vocal-tuning/pitch-correction-dsp" }
+pitch-correction-engine = { path = "features/dsp/vocal-tuning/pitch-correction-engine" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 pitch-engine = { path = "features/dsp/pitch/pitch-engine" }
@@ -473,6 +477,7 @@ session-host = { path = "features/session/session/session-host" }
 session-link = { path = "features/session/sync/session-link" }
 session-people = { path = "features/session/session/session-people" }
 session-text = { path = "features/project/document/session-text" }
+session-touch = { path = "features/session/session/session-touch" }
 set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
@@ -549,6 +554,7 @@ system-clock = { path = "features/engine/clock/system-clock" }
 system-video-decoder = { path = "features/items/video/system-video-decoder" }
 system-video-writer = { path = "features/items/video/system-video-writer" }
 telemetry = { path = "features/session/telemetry/telemetry" }
+telemetry-view = { path = "features/session/telemetry/telemetry-view" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
 test-plugins = { path = "features/engine/plugin-hosting/test-plugins" }

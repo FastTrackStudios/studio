@@ -15,7 +15,8 @@
 //!   (`placement-dsp`), the same pieces rendered on every track's edit
 //!   lane (`slicing-dsp`), so the group stays phase-locked.
 //! - **Quantizing** ([`quantize`]): each moment's target from the settings,
-//!   zones, plan and the tempo map's grid (`quantize-dsp` for locked runs).
+//!   zones, plan and the tempo map's grid (`quantize-dsp` for locked runs),
+//!   or the section's own groove ([`pattern`]).
 //! - **The written part** ([`written`]): the song's MIDI of what the
 //!   player meant, found by name, read through the learned and hand note
 //!   map; the reads against it, the groove, the planner (`edit-plan-dsp`),
@@ -36,6 +37,7 @@ pub mod cut;
 pub mod detect;
 pub mod judge;
 pub mod lines;
+pub mod pattern;
 pub mod quantize;
 pub mod written;
 
@@ -132,10 +134,10 @@ fn group(song: &Song, request: &EditRequest) -> Result<EditGroup, RequestError> 
 
 /// A folder's tracks as an edit group with its lanes set up.
 fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::TrackId>) -> Result<EditOutcome, RequestError> {
-    let preset = edit_classes_dsp::presets::drums();
     let folder = folder
-        .or_else(|| edit_classes_dsp::kit::kit_folder(&preset, &song.tracks))
+        .or_else(|| edit_classes_dsp::kit::kit_folder(&edit_classes_dsp::presets::drums(), &song.tracks))
         .ok_or(RequestError::NoKit)?;
+    let preset = edit_classes_dsp::kit::preset_of(&song.tracks, folder);
     let holds = |track| song.items.on(track).any(|item| editing::service::source_of(item).is_some());
     let mut made = edit_classes_dsp::kit::group_of_folder(id, preset, &song.tracks, folder, &holds);
     // A kit is quantized as an editor would, on sixteenths where told a grid.
@@ -744,7 +746,12 @@ impl Editor for EditingEngine {
                 };
                 Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
             }
-            EditQuery::Preview { request, items, limit } => {
+            EditQuery::Preview {
+                request,
+                items,
+                limit,
+                moves,
+            } => {
                 let outcome = self.edit(song.clone(), (*request).clone())?;
                 let group = group(request.group())?;
                 let (place, patch) = judge::terms(&request);
@@ -755,7 +762,9 @@ impl Editor for EditingEngine {
                     settings: &settings,
                     lines: &lines,
                 };
-                Ok(EditAnswer::Preview(judge::preview(&song, &group, outcome, &against, items, limit)?))
+                Ok(EditAnswer::Preview(judge::preview(
+                    &song, &group, outcome, &against, items, limit, moves,
+                )?))
             }
             EditQuery::Review {
                 group: id,

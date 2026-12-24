@@ -145,7 +145,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("move by bar", "Ctrl → / ←"),
     ("extend the selection", "Shift → / ←"),
     ("type a chord", "a chord's letter with a beat picked, then Enter (or Ctrl+K)"),
-    ("chords along the beats", "Space while typing a chord: put it, the next beat (Shift+Space or : back)"),
+    (
+        "chords along the beats",
+        "Space while typing a chord: put it, the next beat (Shift+Space or : back)",
+    ),
     ("a chord on the next bar", "Tab while typing a chord: put it, the next bar"),
     ("drop what's typed", "Escape while typing"),
     ("a key change", "K with a bar picked, type, Enter"),
@@ -194,7 +197,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("add a note to the chord", "Shift+A to G after a note"),
     ("a second voice", "Ctrl+Alt+2, then notes"),
     ("respell a note", "J after a note"),
-    ("longer or shorter", "W / Q after a note"),
+    ("longer or shorter", "W / Q before the letter"),
     ("move in note input", "→ / ←, Ctrl → / ← by bar"),
     ("leave note input", "Escape"),
 ];
@@ -612,7 +615,13 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
                 let chord = tidied(page, &text);
                 if chord.is_empty() {
                     let out = ChartAction::CarryOver { bar, beat };
-                    had.map(|_| if page.check(&out).is_ok() { out } else { ChartAction::SetRest { bar, beat } })
+                    had.map(|_| {
+                        if page.check(&out).is_ok() {
+                            out
+                        } else {
+                            ChartAction::SetRest { bar, beat }
+                        }
+                    })
                 } else {
                     (had != Some(chord.as_str())).then_some(ChartAction::SetChord { bar, beat, chord })
                 }
@@ -667,11 +676,20 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
             let to = match key {
                 " " | ";" => pulse_from(page, bar, beat, true),
                 ":" | crate::keys::BACK => pulse_from(page, bar, beat, false),
-                "Tab" => Selected::Beat { bar: bar_from(page, bar, 1), beat: 1 },
-                _ => Selected::Beat { bar: bar_from(page, bar, -1), beat: 1 },
+                "Tab" => Selected::Beat {
+                    bar: bar_from(page, bar, 1),
+                    beat: 1,
+                },
+                _ => Selected::Beat {
+                    bar: bar_from(page, bar, -1),
+                    beat: 1,
+                },
             };
             Outcome {
-                editing: Editing { selected: to, typing: chord_there(page, to) },
+                editing: Editing {
+                    selected: to,
+                    typing: chord_there(page, to),
+                },
                 action: put(),
             }
         }

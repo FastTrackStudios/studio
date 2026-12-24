@@ -45,6 +45,13 @@ pub enum ChartViewAction {
     ExtendChartToLast,
     /// Every bar of the chart selected (Ctrl+A).
     SelectWholeChart,
+    /// Every note of the chord a note is selected of (Ctrl+Alt+A).
+    SelectWholeChord,
+    /// Every note of the chart's melodies of the pitch selected; for a rest,
+    /// every rest as long.
+    SelectSimilar,
+    /// The notes like the one pressed first, in the bars selected.
+    SelectSimilarInRange,
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
     /// The input's cursor to the chart's last note (Ctrl+End).
@@ -60,10 +67,14 @@ pub enum ChartViewAction {
     /// The note spelled the other way (J: C♯ for D♭).
     RespellNote,
     /// A digit (1 to 7): in note input the duration (1 a 64th, 5 a
-    /// quarter, 7 a whole); on a beat in Normal mode a chord by degree.
+    /// quarter, 7 a whole); in Normal mode the length of the notes selected,
+    /// a kick on a beat of slashes, or a chord by degree on an empty beat.
     ChartDigit { digit: u8 },
-    /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4).
+    /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected
+    /// moved to it.
     SetVoice { voice: u8 },
+    /// Voices 1 and 2 exchanged in the bars selected.
+    ExchangeVoices,
     /// A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth);
     /// below zero, that far under its lowest (Alt+Shift+2 to 9, 0).
     AddInterval { interval: i8 },
@@ -90,6 +101,13 @@ pub enum ChartViewAction {
     ToggleBeam,
     /// The notes selected held their full length, or not.
     ToggleTenuto,
+    /// A note's own `mark` on the notes selected, or away: an X for a head,
+    /// a ghost note's parentheses, a tremolo (one stroke, two, three, then
+    /// none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one
+    /// in place of the other).
+    ToggleNoteMark { mark: crate::NoteMark },
+    /// A grace note a step below each note selected, or away.
+    AddGraceNote,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
@@ -118,7 +136,9 @@ pub enum ChartViewAction {
     /// In note input the note before the cursor out; in Normal mode a rest
     /// on the beat, or the bar out (Delete).
     ChartDelete,
-    /// The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures").
+    /// The selected bar out (Ctrl+Delete; MuseScore's "remove selected
+    /// measures"); of notes selected that are part of a bar, them, and the
+    /// later ones moved up into their place.
     ChartRemoveBar,
     /// A note `letter` (A to G) in note input; on a beat in Normal mode, a
     /// chord symbol begun with it.
@@ -126,6 +146,17 @@ pub enum ChartViewAction {
     /// A note `letter` added to the chord (Shift+A to G); on a beat in
     /// Normal mode, a chord symbol begun with it.
     AddToChord { letter: char },
+    /// In note input, the key `note` of a MIDI keyboard (60 is middle C)
+    /// entered at the cursor, spelled by the key signature; with `add`,
+    /// added to the chord just entered (a key pressed while another is held).
+    EnterPitch {
+        note: u8,
+        #[serde(default)]
+        add: bool,
+    },
+    /// In note input, a note `letter` (A to G) put in before what is at the
+    /// cursor, the later notes of its voice moved on (Ctrl+Shift+A to G).
+    InsertNote { letter: char },
     /// Note input onto notes instead of chord symbols, or back (Y).
     SwitchNoteTarget,
     /// A chord symbol typed on the selected beat (Ctrl+K).
@@ -140,9 +171,16 @@ pub enum ChartViewAction {
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },
-    /// In note input, the selected chord written in beat slashes or in its
-    /// note value, whichever it isn't (/).
+    /// The selected chord, or every chord of the bars selected, written in
+    /// beat slashes or in its note value, whichever it isn't (/); of notes
+    /// selected, rhythmic slashes as long, and back.
     ToggleSpelling,
+    /// The bars of the notes selected with their values split, tied, where
+    /// the meter groups its beats, sounding the same.
+    RegroupRhythms,
+    /// Each note selected held through the rests after it, up to the next
+    /// note of its voice (Alt+W).
+    ExtendToNextNote,
     /// The chord on the selected beat pushed an eighth early (') or a
     /// sixteenth ("), or late by one, or back on its beat.
     TogglePush {

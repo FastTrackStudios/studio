@@ -339,22 +339,8 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             SCALE * zoom,
         ),
         Room::Reflow { width } | Room::Paged { width, .. } => {
-            // The master rhythm chart, the same as the page, in a column:
-            // the same four bars a line from edge to edge, each section named
-            // over its first line instead of in a margin.
             let laid = laid_width(room, width);
-            let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
-            config.margins = PageMargins {
-                top: 6.0,
-                right: 8.0,
-                bottom: 24.0,
-                left: 8.0,
-            };
-            // A line with nothing between it and the next sits close to it: a
-            // screen this size is scrolled, and more of the song shows.
-            config.tight_system_spacing = true;
-            config.section_labels_over_staff = true;
-            config.column_page_height = column_page(room);
+            let config = ChartLayoutConfig::phone_column(column_page(room));
             // Placed below, fitted to the room's width.
             (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }

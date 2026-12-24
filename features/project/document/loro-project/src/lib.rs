@@ -34,7 +34,9 @@
 //!
 //! Undo is the document's, per copy: each person's copy undoes its own
 //! steps and leaves everyone else's alone. One action, or one batch, is
-//! one step.
+//! one step. An action that is no step ([`Undo::Unstepped`]) is committed
+//! under an origin the undo leaves out (`UNSTEPPED`): it takes such a
+//! change as it does someone else's, so the steps either side stay right.
 
 use std::collections::BTreeMap;
 
@@ -46,7 +48,7 @@ use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult,
 use marker::{Marker, Marks, Region};
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, Strip};
-use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry};
+use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tempo_map::TempoMap;
@@ -165,11 +167,16 @@ const SIGNAL_CHAINS: &str = "signal-chains";
 const SIGNAL_BLOCKS: &str = "signal-blocks";
 const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 
+/// The origin of a commit that is no undo step. Local: never kept or sent.
+const UNSTEPPED: &str = "unstepped";
+
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
 pub struct LoroProject {
     doc: LoroDoc,
     undo: UndoManager,
+    /// Whether steps are being gathered into one ([`begin_group`](Self::begin_group)).
+    grouping: bool,
     /// The last project read from the document, and the document's state
     /// then: read again only when the document has changed since. A
     /// window and the engine each read the project every frame, and
@@ -264,6 +271,7 @@ impl LoroProject {
         doc.set_peer_id(peer).expect("a peer id");
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
+        undo.add_exclude_origin_prefix(UNSTEPPED);
         let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
         let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
@@ -271,6 +279,7 @@ impl LoroProject {
         LoroProject {
             doc,
             undo,
+            grouping: false,
             seen: std::sync::Mutex::new(None),
             items: std::sync::Mutex::new(None),
             items_changed,
@@ -419,6 +428,7 @@ impl LoroProject {
     /// Run actions as one step. Returns the bytes of the change, to send
     /// to every other copy or to keep. Undo and redo are steps of their
     /// own; in a batch with other actions they're refused as nothing to undo.
+    /// Actions that are all [`Undo::Unstepped`] make no step and keep redo.
     pub fn execute_all(&mut self, actions: &[ProjectAction]) -> Result<Vec<u8>, ProjectError> {
         let version = self.doc.oplog_vv();
         match actions {
@@ -444,6 +454,12 @@ impl LoroProject {
                 let before = self.state();
                 let after = before.apply_all(actions)?;
                 write(&self.doc, &before, &after).expect("an edit to our own document");
+                // Inside a group it joins the group's step: left out, it
+                // would cut the group in two.
+                let unstepped = !self.grouping && actions.iter().all(|action| action.undo() == Undo::Unstepped);
+                if unstepped {
+                    self.doc.set_next_commit_origin(UNSTEPPED);
+                }
                 self.doc.commit();
                 // What the rules made of it is what the document now reads
                 // as: kept, so the next read isn't the whole project again.
@@ -568,11 +584,13 @@ impl LoroProject {
     pub fn begin_group(&mut self) {
         // Already gathering: the steps keep joining the one group.
         let _ = self.undo.group_start();
+        self.grouping = true;
     }
 
     /// The steps since [`begin_group`](Self::begin_group) are one undo now.
     pub fn end_group(&mut self) {
         self.undo.group_end();
+        self.grouping = false;
     }
 }
 

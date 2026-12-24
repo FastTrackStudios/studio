@@ -190,7 +190,10 @@ pub enum BenchFrom {
 pub enum EditRequest {
     /// Make a folder's tracks an edit group, ready to work on: every track
     /// under it read by name (its class, whether it is a trigger), and its
-    /// lanes set up. Without a folder, the song's drum kit.
+    /// lanes set up. Without a folder, the song's drum kit. A folder with no
+    /// drum in it is percussion (shaker, congas, claps...), and a track may
+    /// stand for itself. One group is cut as one: parts recorded apart are
+    /// a group each.
     SetUpKit {
         group: EditGroupId,
         #[serde(default)]
@@ -550,6 +553,10 @@ pub enum EditQuery {
         items: bool,
         #[serde(default)]
         limit: Option<u32>,
+        /// The most moves told, the furthest ones: 40 when none; all of them
+        /// are counted in `report`.
+        #[serde(default)]
+        moves: Option<u32>,
     },
 }
 

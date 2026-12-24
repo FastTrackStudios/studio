@@ -20,9 +20,16 @@
 //!
 //! And each chart's shared document ([`live`]): its copy and session host
 //! on the user's own carrier, hosted or joined.
+//!
+//! And the MIDI keyboards plugged in ([`keyboards`](fn@keyboards)), heard
+//! for note input.
+//!
+//! And the chart as a file or on paper ([`paper`]).
 
 mod chain;
+mod keyboards;
 pub mod live;
+pub mod paper;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,6 +54,7 @@ use transport_engine::TransportController;
 
 pub use chain::Mix;
 use chain::{Chain, MAX_FRAMES, PIANO};
+pub use keyboards::keyboards;
 
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;

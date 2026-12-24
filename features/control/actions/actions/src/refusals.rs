@@ -214,6 +214,7 @@ contracts! {
     Dock: ;
     Windows: ;
     Arrangement: "read.get_project";
+    AudioEditor: ;
     MidiEditor: ;
     CompAnalysis: "read.get_project";
     ProjectHistory: "project_history_read.list_history";
@@ -548,7 +549,7 @@ reasons! {
         NotFound: NoSuchSetlist NoSuchEntry NoSuchEntryHere NoSuchSong NoSuchEvent NoSuchSlot NoSuchMonitor NoSuchTeam
             NoSuchRevision;
         Conflict: SetlistTaken EventTaken PersonInUse NoSongOpen;
-        Refused: NotAnId NoName RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
+        Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
             RecurringHasNoOrder SetlistTwice PastTheEnd NotADate NotATime NotAWeekday NotAColour NoSuchRoot NotATempo NotALength
             UnnamedArrangement SeatTwice HandOverOutOfOrder NoSongsInACrew NotInLineup PlayerTwice NothingToPublish NotPublished
             People;
@@ -623,6 +624,10 @@ reasons! {
     timeline::ArrangementError {
         NotFound: NoSuchSection;
         Refused: NoBars NoTool NoBarZero NotATime EmptySpan;
+    }
+    audio_editor::AudioEditorError {
+        Refused: NoGrid OutOfRange;
+        Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {
         Refused: NoGrid NoSuchCamera;

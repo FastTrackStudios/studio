@@ -28,6 +28,9 @@ tempo-map.workspace = true
 # The device.
 sound-card.workspace = true
 audio-device.workspace = true
+# The MIDI keyboards notes are entered with.
+midi-ports.workspace = true
+midi-device.workspace = true
 # The values between them.
 audio.workspace = true
 processor.workspace = true
@@ -44,6 +47,11 @@ session-host.workspace = true
 carrier.workspace = true
 socket-carrier.workspace = true
 dirs = "7"
+# The chart as a PDF, and the system's save dialog (the one Import's file
+# picker opens, in the same version).
+engraver = { workspace = true, default-features = false, features = ["pdf"] }
+rfd = { version = "0.17.1", default-features = false, features = ["xdg-portal"] }
+futures-channel = "0.3"
 tracing.workspace = true
 
 [dev-dependencies]
@@ -53,3 +61,5 @@ song-chart.workspace = true
 # The chart out loud, written for a listen (`KEYFLOW_WAV`).
 sample-stream = { workspace = true, features = ["write"] }
 tempfile = "3.8"
+# A PDF made, read back.
+lopdf = "0.36"

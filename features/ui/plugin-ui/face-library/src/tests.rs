@@ -240,3 +240,30 @@ fn a_tails_times_lie_on_the_spectrums_band() {
     assert_eq!(band("tail_curve"), Some((bins, f_min, f_max, 0.0)));
     assert_eq!(band("tail_seconds"), None, "one time for the whole");
 }
+
+#[test]
+fn a_watched_library_has_a_saved_file_and_ends_with_its_owner() {
+    let local = scratch("watched");
+    copy(&factory().join("comp/pro"), &local.join("mine"));
+    let manifest = local.join("mine").join(manifest::FILE);
+    let library = Library::open(vec![(local, Origin::Local)], effect_schemas::all());
+    let library = Arc::new(RwLock::new(library));
+    let reads = watch(&library, Duration::from_millis(1));
+    let saved = std::fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("id fts.comp.pro", "id me.comp.pro");
+    std::fs::write(&manifest, saved).unwrap();
+    bump(&manifest);
+    let until = |done: &dyn Fn() -> bool| {
+        let given_up = std::time::Instant::now() + Duration::from_secs(60);
+        while !done() {
+            assert!(std::time::Instant::now() < given_up, "it never came");
+            std::thread::yield_now();
+        }
+    };
+    until(&|| library.read().unwrap().find("me.comp.pro").is_some());
+    until(&|| reads.load(Ordering::Acquire) > 0);
+    // Its owner gone, the thread lets go of the count and ends.
+    drop(library);
+    until(&|| Arc::strong_count(&reads) == 1);
+}

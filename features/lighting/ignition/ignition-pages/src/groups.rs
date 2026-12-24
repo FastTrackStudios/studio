@@ -6,10 +6,13 @@
 use dioxus::prelude::*;
 use launcher_model::busk::{BuskPress, Change};
 use launcher_model::desk::{DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, Hold, PhoneDesk};
+use launcher_model::live_fx::LightAsk;
 use launcher_view::{I, Icon, Picked, now_ms};
 
+use crate::gels::{GelSheet, Recents, remember, short, use_painter};
 use crate::parts::{Fader, Grab, Held, Seg, bands};
 use crate::picture::{FxPicture, lamp_colour, worded};
+use crate::stage::Positions;
 
 /// What the programmer sets.
 const FAMILIES: [Family; 6] = [
@@ -36,6 +39,8 @@ pub struct Hands {
     pub picked: Signal<Vec<usize>>,
     pub press: Callback<DeskPress>,
     pub send: Callback<BuskPress>,
+    /// The last colours picked, newest first.
+    pub recent: Signal<Vec<crate::gels::Picked>>,
 }
 
 impl Hands {
@@ -120,7 +125,13 @@ pub fn value_of(group: &DeskGroup, family: Family) -> String {
     let on = group
         .column(family)
         .and_then(|column| column.entries.iter().find(|entry| entry.live && !entry.off));
-    on.map_or_else(String::new, |entry| worded(&entry.name))
+    on.map_or_else(String::new, |entry| {
+        if family == Family::Colour {
+            short(&entry.name).to_owned()
+        } else {
+            worded(&entry.name)
+        }
+    })
 }
 
 /// The groups: their families across the top, a tile each; a tap picks or
@@ -252,7 +263,7 @@ pub fn Palettes(hands: Hands, family: Family) -> Element {
 }
 
 #[component]
-fn Palette(hands: Hands, family: Family, entry: DeskEntry) -> Element {
+pub fn Palette(hands: Hands, family: Family, entry: DeskEntry) -> Element {
     let waits = {
         let busk = launcher_view::use_busk();
         let presses = hands
@@ -265,14 +276,22 @@ fn Palette(hands: Hands, family: Family, entry: DeskEntry) -> Element {
         !presses.is_empty() && presses.iter().all(|press| busk.read().pending.desk.contains(press))
     };
     let level = if entry.off { 0.0 } else { entry.level.unwrap_or(1.0) };
-    let name = entry.name.clone();
+    let (name, swatch) = (entry.name.clone(), entry.swatch.clone());
     let words = match (entry.off, family) {
         (true, Family::Fx) => "Off".to_owned(),
         (true, _) => "Out".to_owned(),
+        (_, Family::Colour) => short(&entry.name).to_owned(),
         _ => entry.name.clone(),
     };
     rsx! {
-        button { class: "gn-palette", "aria-pressed": "{entry.live}", "data-waits": "{waits}", "data-desk-entry": "{entry.name}", onclick: move |_| hands.select(family, &name),
+        button { class: "gn-palette", "aria-pressed": "{entry.live}", "data-waits": "{waits}", "data-desk-entry": "{entry.name}",
+            onclick: move |_| {
+                if family == Family::Colour && !entry.off {
+                    let mut recent = hands.recent;
+                    remember(&mut recent.write(), (name.clone(), swatch.clone()));
+                }
+                hands.select(family, &name);
+            },
             if family == Family::Colour {
                 span { class: "gn-chipcolour", style: if entry.off { "background:#0b0c0e;".to_owned() } else { format!("background:{};", bands(&entry.swatch)) } }
             }
@@ -319,8 +338,10 @@ fn HitPad(hands: Hands, entry: DeskEntry) -> Element {
 
 /// The programmer's page.
 #[component]
-pub fn GroupsPage(hands: Hands) -> Element {
+pub fn GroupsPage(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     let mut family = use_signal(|| Family::Level);
+    let mut gels = use_signal(|| false);
+    let paint = use_painter(hands, on_light);
     let desk = hands.desk.read();
     if desk.groups.is_empty() {
         return rsx! { NoDesk { press: hands.press } };
@@ -331,6 +352,15 @@ pub fn GroupsPage(hands: Hands) -> Element {
         .copied()
         .find(|each| *each == family())
         .or_else(|| offered.first().copied());
+    if gels() && now == Some(Family::Colour) {
+        let on: Vec<String> = desk
+            .entries(&hands.picked.read(), Family::Colour)
+            .into_iter()
+            .filter(|entry| entry.live)
+            .map(|entry| entry.name)
+            .collect();
+        return rsx! { GelSheet { on, on_pick: paint, on_close: move |()| gels.set(false) } };
+    }
     let master = now.and_then(|now| desk.columns(&hands.picked.read(), now).first().map(|column| column.level));
     rsx! {
         div { class: "gn-program", "data-macros": "{hands.picked.read().len()}",
@@ -338,7 +368,14 @@ pub fn GroupsPage(hands: Hands) -> Element {
             if let Some(now) = now {
                 div { class: "gn-paint",
                     Seg { mark: "family", options: offered.iter().map(|each| (*each, each.name().to_owned())).collect::<Vec<_>>(), on: now, pick: move |each| family.set(each) }
-                    Palettes { hands, family: now }
+                    if now == Family::Position {
+                        Positions { hands }
+                    } else {
+                        Palettes { hands, family: now }
+                    }
+                    if now == Family::Colour {
+                        Recents { hands, on_pick: paint, on_open: move |()| gels.set(true) }
+                    }
                     if let (Family::Level, Some(master)) = (now, master) {
                         Fader { name: "Level", value: master, reads: format!("{}%", (master * 100.0).round()), set: move |value| hands.param(Family::Level, DeskParam::Level, |column| column.level, value, 0.01) }
                     }
