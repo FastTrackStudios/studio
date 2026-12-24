@@ -12241,6 +12241,7 @@ dependencies = [
 name = "keyflow-export"
 version = "26.12.3"
 dependencies = [
+ "chart-editing",
  "chart-midi",
  "chord-chart",
  "keyflow-import",
@@ -12258,6 +12259,7 @@ version = "26.12.3"
 dependencies = [
  "chord-chart",
  "keyflow-lang",
+ "midly",
  "roxmltree 0.20.0",
  "spelling",
  "thiserror 2.0.21",
@@ -12330,6 +12332,7 @@ dependencies = [
  "telemetry-view",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tracing",
  "track",
  "web-time",
@@ -19602,6 +19605,7 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "media-finding",
  "midi-item",
  "mixer",
  "parameters",
@@ -20596,7 +20600,9 @@ dependencies = [
 name = "session-history"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "automation-conformance",
+ "comping",
  "history",
  "history-conformance",
  "item",

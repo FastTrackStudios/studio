@@ -65,8 +65,7 @@ pub fn live(entry: &Entry) -> Option<Live> {
         me: ME,
         changes,
         clock: Arc::new(now_ms),
-        saves: true,
-        joined: None,
+        keeper: keyflow_pages::live::Keeper::default(),
         open_already: false,
         keep: Arc::new(()),
     })

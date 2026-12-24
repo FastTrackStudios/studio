@@ -31,6 +31,8 @@ tracing.workspace = true
 history.workspace = true
 project-file.workspace = true
 item.workspace = true
+# Where an item's data names its media, for a backup's copies.
+audio-item.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
 serde_json.workspace = true
@@ -43,6 +45,7 @@ automation-conformance.workspace = true
 track-conformance.workspace = true
 mixer.workspace = true
 item.workspace = true
+comping.workspace = true
 tempfile = "3"
 # The two stores' promises (tests/kept.rs).
 history-conformance.workspace = true

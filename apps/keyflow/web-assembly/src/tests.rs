@@ -147,7 +147,13 @@ mod account {
             .take
             .expect("it keeps imports");
         let mut library = library;
-        for name in ["lantern-road.cho", "paper-lanterns.musicxml", "paper-lanterns.mxl"] {
+        for name in [
+            "lantern-road.cho",
+            "paper-lanterns.musicxml",
+            "paper-lanterns.mxl",
+            "lantern-street.html",
+            "paper-harbor.txt",
+        ] {
             let taken = (take.0)(&library, &brought(name)).unwrap_or_else(|why| panic!("{name}: {why}"));
             let at = &taken.entry.from;
             assert!(at.starts_with("Studio/Songs/") && at.ends_with(".session"), "{name}: {at}");

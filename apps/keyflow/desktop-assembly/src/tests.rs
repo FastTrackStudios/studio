@@ -343,8 +343,8 @@ mod live {
         let folder = dir.path().join("host");
         let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &Person { name: "Ann".into() }).expect("Ann hosts");
         let bob = live(&chart, &folder, Vec::new, &Person { name: "Bob".into() }).expect("Bob joins");
-        assert!(ann.joined.is_none() && ann.saves, "the first hosts and saves");
-        assert!(bob.joined.is_some() && !bob.saves, "the second joins: {:?}", bob.joined);
+        assert!(ann.keeper.is_here(), "the first hosts and saves");
+        assert!(!bob.keeper.is_here(), "the second joins: {:?}", bob.keeper.with());
 
         assert_eq!(
             text_once(&bob, |text| text == "VS 2\nG\nC\n"),
@@ -381,6 +381,29 @@ mod live {
             undone,
             "Bob's undo takes back his edit only"
         );
+    }
+
+    #[test]
+    fn a_joined_chart_is_kept_by_us_once_the_one_who_kept_it_closes() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let (chart, folder) = (dir.path().join("song.kf"), dir.path().join("host"));
+        let person = |name: &str| Person { name: name.into() };
+        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &person("Ann")).expect("Ann hosts");
+        let bob = live(&chart, &folder, Vec::new, &person("Bob")).expect("Bob joins");
+        text_once(&bob, |text| text == "VS 2\nG\nC\n");
+        drop(ann);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !bob.keeper.is_here() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(bob.keeper.is_here(), "still saved by {:?}", bob.keeper.with());
+        assert!(bob.keeper.owed() && !bob.keeper.owed(), "what Ann hadn't written is Bob's to, once");
+
+        // And he hosts: the next to open it joins him, with all of it.
+        bob.project.execute(set("VS 2\nG\nC Em\n")).expect("Bob types");
+        let cat = live(&chart, &folder, Vec::new, &person("Cat")).expect("Cat joins");
+        assert!(!cat.keeper.is_here(), "joined to Bob");
+        assert_eq!(text_once(&cat, |text| text.contains("Em")), "VS 2\nG\nC Em\n");
     }
 
     /// What Session does as it plays: its playhead, on a clock of its own.
@@ -439,13 +462,13 @@ mod live {
         let folder = dir.path().join("host");
         let me = Person { name: "Ann".into() };
         let first = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("hosted");
-        assert!(first.saves && !first.open_already);
+        assert!(first.keeper.is_here() && !first.open_already);
         first.project.execute(set("VS 2\nG D\n")).expect("typed");
         let again = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("the same");
         assert!(
-            again.saves && again.joined.is_none() && again.open_already,
+            again.keeper.is_here() && again.open_already,
             "not its own guest: {:?}",
-            again.joined
+            again.keeper.with()
         );
         assert_eq!(text_once(&again, |text| text == "VS 2\nG D\n"), "VS 2\nG D\n", "as it was edited");
         drop(first);

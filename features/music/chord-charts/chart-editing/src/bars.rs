@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use chart::{BarMark, ChartRefusal, Swell};
+use chart::{BarMark, ChartRefusal, Feel, Swell};
 use chord_chart::chart::RepeatMark;
 use chord_chart::chart::notations::{BarlineStyle, HairpinKind};
 use chord_chart::chart::road_signs::{RoadSign, Until};
@@ -1100,12 +1100,14 @@ fn put_in(text: &str, bars: &[&Measure], anchor: usize, after: bool, new: &[Stri
     })
 }
 
-/// What is in force from a bar's start: its key, tempo and meter.
+/// What is in force from a bar's start: its key, tempo and meter, and how
+/// far into a beat its second eighth is in swing.
 #[derive(Debug, Clone, PartialEq)]
 struct Force {
     key: Option<String>,
     tempo: Option<f64>,
     meter: (u8, u8),
+    swung: Option<f64>,
 }
 
 impl Force {
@@ -1123,6 +1125,7 @@ impl Force {
             .first()
             .map_or(chart.tempo, |change| change.from_tempo)
             .map(|tempo| tempo.bpm);
+        let swung = chart.swung();
         let mut out = Vec::new();
         for (s, section) in chart.sections.iter().enumerate() {
             for (i, measure) in section.measures().iter().enumerate() {
@@ -1151,6 +1154,7 @@ impl Force {
                         key: key.clone(),
                         tempo,
                         meter: meter(measure),
+                        swung: swung[s][i],
                     });
                 }
                 tempo = later.or(tempo);
@@ -1192,6 +1196,10 @@ fn in_force_again(text: &str, bar: u32, was: &Option<Force>) -> Result<String, C
             tempo
         };
         text = set_bar_mark(&text, &*read(&text)?, bar, &BarMark::Tempo { bpm: beats.round() as u32 }, true)?;
+    }
+    if now(&text)?.is_some_and(|now| now.swung != was.swung) {
+        let feel = if was.swung.is_some() { Feel::Swing } else { Feel::Straight };
+        text = set_bar_mark(&text, &*read(&text)?, bar, &BarMark::Feel { feel }, true)?;
     }
     Ok(text)
 }
@@ -1306,6 +1314,8 @@ fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
             measure.volta_start = None;
             measure.starts = None;
             measure.repeat_count = 1;
+            // Said again on it, or no more: what it plays is in force.
+            measure.staff_text.retain(|text| chord_chart::chart::Feel::of(text).is_none());
         }
         measure
     };

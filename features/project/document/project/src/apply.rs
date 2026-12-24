@@ -214,6 +214,7 @@ impl ProjectState {
             | ItemAction::SplitItem { .. }
             | ItemAction::TrimItem { .. }
             | ItemAction::SetFades { .. }
+            | ItemAction::SetItemData { .. }
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };

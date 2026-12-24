@@ -386,6 +386,9 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// Whose part it is, in the page's corner: `\part "Alto sax"` (blank:
+    /// the master rhythm, or a lead sheet).
+    Part,
     /// How it swings: `triplet`, or the share of the beat its first eighth
     /// takes (`0.6`); blank or `straight` for none.
     Swing,
@@ -398,6 +401,11 @@ pub enum HeaderField {
     /// What stands at the foot of every page (blank: the app's own; `-`
     /// for nothing).
     Footer,
+    /// Whose fretboard diagrams stand under the title, `guitar` or
+    /// `ukulele` (blank: none).
+    Fretboards,
+    /// Shapes of its own: `C x32010, G 320033` (blank: those found).
+    Frets,
 }
 
 impl HeaderField {
@@ -410,7 +418,9 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
-            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef => None,
+            Self::Fretboards => Some("fretboards"),
+            Self::Frets => Some("frets"),
+            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,
         }
     }
 }
@@ -441,6 +451,8 @@ pub enum BarMark {
     Ending { number: u8 },
     /// A road sign over the bar.
     Navigation { sign: Navigation },
+    /// The eighths swing, or are even again, from this bar on.
+    Feel { feel: Feel },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
     /// Louder or softer little by little, from beat `beat` of this bar to
@@ -477,6 +489,33 @@ pub enum Swell {
 pub enum Starts {
     Line,
     Page,
+}
+
+/// How a [`BarMark::Feel`] has the eighths played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Feel {
+    Swing,
+    Straight,
+}
+
+impl Feel {
+    pub const ALL: [Feel; 2] = [Feel::Swing, Feel::Straight];
+
+    /// As it's printed over the bar.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Feel::Swing => "Swing",
+            Feel::Straight => "Straight",
+        }
+    }
+
+    /// The feel printed as `words`, if it's one.
+    #[must_use]
+    pub fn from_words(words: &str) -> Option<Feel> {
+        Feel::ALL.into_iter().find(|feel| feel.words() == words)
+    }
 }
 
 /// The road signs of a chart: where the band jumps, and where it lands.
@@ -857,6 +896,7 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::RepeatEnd { .. }
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
+        | BarMark::Feel { .. }
         | BarMark::Break { .. }
         | BarMark::Hairpin { .. }
         | BarMark::RepeatBar => Ok(()),

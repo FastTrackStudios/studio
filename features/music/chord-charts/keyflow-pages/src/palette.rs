@@ -171,6 +171,15 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::RemoveSection, "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"),
             ],
         },
+        Section {
+            id: "clef",
+            title: "Clef, this section",
+
+            cells: (0_u8..)
+                .zip(["Bass", "Treble", "Alto", "Tenor", "Perc."])
+                .map(|(place, name)| text(Action::Clef(place), name))
+                .collect(),
+        },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
         Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
@@ -182,7 +191,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
                 .collect(),
         },
-        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
+        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Feel(_) | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
         Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
@@ -270,6 +279,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::SectionEarlier
         | Action::SectionLater
         | Action::UnlinkSection
+        | Action::Clef(_)
         | Action::Mark(_)
         | Action::SaveSnippet
         | Action::InsertSnippet(_) => true,
@@ -283,8 +293,12 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Palette
         | Action::NewChart
         | Action::Print
+        | Action::PrintParts
+        | Action::ShowLyrics
+        | Action::ShowCues
         | Action::SaveFile
         | Action::SaveAs(_)
+        | Action::ShowFor(_)
         | Action::CopyChart
         | Action::CloseTab
         | Action::NextTab
@@ -372,6 +386,18 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         Selected::Bars { from, to } => format!("Bars {from}–{to}"),
         Selected::Section(n) => format!("Section {n}"),
         Selected::Nothing => "Press a beat to insert there".into(),
+    }
+}
+
+/// The marks of what is selected, lit: those of the first bar of a range,
+/// the dynamic on the selected beat, or where the notes selected start.
+pub(crate) fn marks_selected(text: &str, page: &PageState) -> Vec<BarMark> {
+    let notes = page.notes.filter(|_| matches!(page.selected, Selected::Beat { .. }));
+    match page.selected {
+        _ if let Some(notes) = notes => marks_on(text, notes.over[0].0, u32::from(notes.over[0].1)),
+        Selected::Beat { bar, beat } => marks_on(text, bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(text, bar, 1),
+        Selected::Section(_) | Selected::Nothing => Vec::new(),
     }
 }
 
@@ -482,15 +508,7 @@ pub fn Palette() -> Element {
         .flat_map(|section| &section.cells)
         .map(|cell| cell.action)
         .next();
-    // The selected bar's marks, lit: the first bar of a range, the
-    // dynamic on the selected beat, or where the notes selected start.
-    let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
-    let marked = match state.selected {
-        _ if let Some(notes) = notes => marks_on(&keyflow.chart.read().text, notes.over[0].0, u32::from(notes.over[0].1)),
-        Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
-        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
-        Selected::Section(_) | Selected::Nothing => Vec::new(),
-    };
+    let marked = marks_selected(&keyflow.chart.read().text, &state);
     let at = place(&state, &page);
     rsx! {
         div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow-y:scroll; overflow-x:hidden; padding:8px 8px 12px; color:{INK};",

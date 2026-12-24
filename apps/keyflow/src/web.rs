@@ -14,12 +14,13 @@ use keyflow_pages::chart::OpenChart;
 use keyflow_pages::handout::HandsOut;
 use keyflow_pages::playback::Player;
 use keyflow_pages::state::{Keyflow, Opener};
-use keyflow_pages::supply::Supply;
+use keyflow_pages::supply::{Memory, Supply};
 use keyflow_pages::window::KeyflowWindow;
 use keyflow_web_assembly::site::{Ready, Start};
 
 /// The page's `main`.
 pub fn main() {
+    keyflow_web_assembly::stopped::start_again();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&format!("keyflow panicked: {info}").into());
     }));
@@ -95,6 +96,7 @@ fn Window(ready: Ready) -> Element {
     // Printing and saving a file are the browser's.
     let supply = use_hook(|| Supply {
         hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
+        memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
         ..ready.supply.clone()
     });
     // The window's state, once it has told it: what keeping a chart needs.

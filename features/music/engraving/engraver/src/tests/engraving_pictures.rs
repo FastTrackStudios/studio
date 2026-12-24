@@ -269,3 +269,14 @@ fn a_chart_sets_its_printed_page() {
     assert!(column.len() > 80);
     assert_eq!(phone("\\staff_size = 140\n\\bars_per_line = 2\n\\paper = letter\n"), column);
 }
+
+/// How each chord is held, under the title: open strings, a barre, a shape
+/// up the neck, and one of the chart's own; more rows on a phone.
+#[test]
+fn fretboard_diagrams_stand_under_the_title() {
+    let text = "Slow River - Test\n#G 96bpm 4/4\n\\fretboards = guitar\n\\frets = \"G 320033\"\n\nVS 8\nG | Bm7 | Cmaj7 | D/F#\nEm7 | F | C#m7b5 | Eb9\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the chart parses");
+    let mut view = ChartView::new().expect("view");
+    assert_golden("engraving/fretboards", &page_one(&mut view, &chart, 1, 1.5, 0.4));
+    assert_golden("engraving/fretboards-phone", &phone_page(&chart, 0, (390.0, 700.0), 1.8));
+}

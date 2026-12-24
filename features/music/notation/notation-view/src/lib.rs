@@ -291,6 +291,14 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// The chart's text as written, where `text` is it at another pitch, bar
+    /// for bar (a transposing instrument's part): notes copied are its.
+    #[props(default)]
+    written: Option<String>,
+    /// What is drawn for `text`, bar for bar it, where the reader leaves
+    /// some of it out: what is edited is `text`.
+    #[props(default)]
+    drawn: Option<String>,
     /// Several edits done as one, undone as one. None: one at a time.
     #[props(default)]
     execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
@@ -516,14 +524,20 @@ pub fn EngravedPage(
     let whole_pages = whole_pages && column && paged.is_some();
     let snaps = if whole_pages { "y mandatory" } else { "none" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
-        asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
+        asking
+            .borrow_mut()
+            .ask(&drawer, &song, drawn.as_ref().unwrap_or(&text), revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
+    let as_written = use_memo(use_reactive((&written,), move |(written,)| {
+        Model::read(&written?).ok().map(Rc::new)
+    }));
     // What the tool works over, kept current.
     {
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        context.written = as_written.read().clone();
         before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
     }
     // What the last edit made, heard now that the chart has it.

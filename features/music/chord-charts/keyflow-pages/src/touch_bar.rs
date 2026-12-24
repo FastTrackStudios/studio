@@ -3,7 +3,7 @@
 //! when it's on. It takes its room from the chart, never lies over it.
 
 use app_shell::ui::{Icon, IconView};
-use chart::{Articulation, ChartViewAction as V, NoteMark, Swell};
+use chart::{Articulation, BarMark, ChartViewAction as V, Feel, NoteMark, Swell};
 use dioxus::prelude::*;
 use keyflow_lang::edit::Target;
 
@@ -209,11 +209,15 @@ fn Does(
     #[props(into)] says: String,
     #[props(default)] glyph: Option<Glyph>,
     #[props(default)] icon: Option<Icon>,
+    /// The marks of what's selected, for a key that puts one.
+    #[props(default)]
+    marks: Vec<BarMark>,
+    #[props(default)] wide: f64,
 ) -> Element {
     let keyflow: Keyflow = use_context();
-    let lit = crate::palette::lit(action, &keyflow.page.read(), &[]);
+    let lit = crate::palette::lit(action, &keyflow.page.read(), &marks);
     rsx! {
-        Key { mark: action.id(), says, lit, glyph, icon, onpress: move |()| keyflow.run(action) }
+        Key { mark: action.id(), says, lit, glyph, icon, wide, onpress: move |()| keyflow.run(action) }
     }
 }
 
@@ -227,11 +231,26 @@ fn Opens(choices: Choices, #[props(into)] says: String, lit: bool) -> Element {
     }
 }
 
+/// What a bar is marked with by finger, what each key says, and its width.
+const BAR_MARKS: [(Mark, &str, f64); 7] = [
+    (Mark::Feel(Feel::Swing), "Swing", 1.3),
+    (Mark::Feel(Feel::Straight), "Straight", 1.6),
+    (Mark::RepeatStart, "|:", 1.0),
+    (Mark::RepeatEnd(2), ":|", 1.0),
+    (Mark::Ending(1), "1.", 1.0),
+    (Mark::Ending(2), "2.", 1.0),
+    (Mark::RepeatBar, "%", 1.0),
+];
+
 /// The choices opened, and the way back.
 #[component]
 fn ChoiceRow(choices: Choices) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
+    let marks = match choices {
+        Choices::Dynamics | Choices::Bar => crate::palette::marks_selected(&keyflow.chart.read().text, &keyflow.page.read()),
+        Choices::Tuplets | Choices::Articulations | Choices::Ornaments => Vec::new(),
+    };
     let dynamics = ["pp", "p", "mp", "mf", "f", "ff"].into_iter().filter_map(|level| {
         chart::DYNAMICS
             .iter()
@@ -267,10 +286,15 @@ fn ChoiceRow(choices: Choices) -> Element {
                 },
                 Choices::Dynamics => rsx! {
                     for (level, mark) in dynamics {
-                        Does { key: "{level}", action: Action::Mark(mark), says: level }
+                        Does { key: "{level}", action: Action::Mark(mark), says: level, marks: marks.clone() }
                     }
-                    Does { action: Action::Mark(Mark::Hairpin(Swell::Crescendo)), says: "Crescendo", glyph: Glyph::Hairpin(Swell::Crescendo) }
-                    Does { action: Action::Mark(Mark::Hairpin(Swell::Diminuendo)), says: "Diminuendo", glyph: Glyph::Hairpin(Swell::Diminuendo) }
+                    Does { action: Action::Mark(Mark::Hairpin(Swell::Crescendo)), says: "Crescendo", glyph: Glyph::Hairpin(Swell::Crescendo), marks: marks.clone() }
+                    Does { action: Action::Mark(Mark::Hairpin(Swell::Diminuendo)), says: "Diminuendo", glyph: Glyph::Hairpin(Swell::Diminuendo), marks: marks.clone() }
+                },
+                Choices::Bar => rsx! {
+                    for (mark, says, wide) in BAR_MARKS {
+                        Does { key: "{says}", action: Action::Mark(mark), says, wide, marks: marks.clone() }
+                    }
                 },
             }
         }
@@ -331,6 +355,7 @@ fn SelectionKeys() -> Element {
             Does { action: Action::Transpose(1), says: "Up", icon: UP }
             Does { action: Action::Transpose(-1), says: "Down", icon: DOWN }
             Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
+            Opens { choices: Choices::Bar, says: "Bar", lit: now.choices == Some(Choices::Bar) }
             Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
         }
         if let Some(choices) = now.choices {
