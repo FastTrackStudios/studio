@@ -401,6 +401,10 @@ impl PluginHost for ClapHost {
         self.descriptor(&id)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         if let Some(Health::Blocked { why }) = self.blocked().get(&id) {
             return Err(PluginError::Blocked {

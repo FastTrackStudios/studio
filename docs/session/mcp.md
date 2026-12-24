@@ -99,6 +99,35 @@ shows. [`render.md`](render.md).
 | `prep-a-setlist {setlist, brief}` | `read_get_setlist`, `read_get_setlist_problems` → `setlist_add_entry`, `_move_entry`, `_remove_entry` → `setlist_set_entry_key` (a `{root, minor, sharps}`), `_arrangement`, `_notes`, `_transition` (`segue` / `stop`) → per song the guide (`read_get_project`: Guide, Click and Cues tracks, `tempo`, `marks`; `transport_set_metronome`) → `perform_open_setlist` |
 | `update-chart-and-lyrics {song, setlist, change}` | open the song (`perform_open_setlist {from}`) → `read_get_chart`, `read_get_chart_at` → `chart_set_lyric {bar, words}`, `chart_name_section {section, name}` (from 1), `chart_set_key`, `chart_set_chord`…, or the whole Keyflow text `chart_set_chart_text` / `song_chart_set_chart` → `history_undo` → save |
 
+### Mix-prep, step by step (as run on an album, 2026-12-24)
+
+What brought a tracked song to a balanced start, in this order:
+
+1. `media_finding_find_missing {dry_run: true}`: nothing silent. Files moved:
+   again with a `folder`.
+2. `mix_snapshot_take_snapshot`. Buses: `routing_add_send` to the bus, then
+   `routing_set_parent_send {track, on: false}`, or the track is heard twice.
+3. Trims before effects. `listen_measure_mix {tracks, span, post_fader: false,
+   master: false}` for each mic's true peak; `mixer_set_trim` brings each to
+   −6 dBTP, so one compressor threshold suits every song. A tom played seldom
+   has only bleed to measure: 12 dB or more under the others says so.
+4. Our effects: `effects_add_block {owner: {track}, layer: "Main", block: {id,
+   name, kind: {signal: "eq"}}}` (`id` a decimal number of your own, in
+   quotes), then `effects_set_block_parameter` with a plain value in the
+   parameter's own unit. A name or a value the effect hasn't is refused with
+   what it has.
+5. Balance by measuring over the choruses, twice: kick −25.5 LUFS, snare −27,
+   cymbals and rooms −34, bass −23.5, rhythm guitars −19.5, lead vocal −20.7;
+   the kit −23 over the song, then left alone.
+6. The vocal ridden: `automation_automate {address: {holder: {track},
+   parameter: "trim_volume"}, new_id}` and `automation_write_points {id,
+   points: [{at, value}]}` (`value` a gain, not dB), so its fader stays free.
+7. `listen_start_render`, `listen_read_render`; the mix bus down until the
+   true peak is −6 dBTP.
+
+Reach for `batch` when there are many: it is one undo step, and the engine
+takes it in once.
+
 ### The drum-mixing skill's old tool names
 
 The skill was written against old Studio's MCP; each name is a Session tool now

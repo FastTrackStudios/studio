@@ -319,8 +319,8 @@ pub enum HeaderField {
     Credit,
     /// The count-in's bars before the first (0: none).
     CountIn,
-    /// The clef its staves open with, one of [`CLEFS`] (blank: bass, as a
-    /// chart with none written is drawn).
+    /// The clef its staves open with, one of [`CLEFS`] (blank: the
+    /// one its melodies sit in, bass for a chart of slashes).
     Clef,
 }
 

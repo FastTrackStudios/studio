@@ -20,8 +20,9 @@ pub trait PerFrameEffects: Send + Sync + std::fmt::Debug {
     /// `effect` plays per frame here.
     fn plays(&self, effect: &str) -> bool;
     /// A player of its own for one build of the lights, made on the
-    /// control side.
-    fn player(&self) -> Box<dyn PerFramePlayer>;
+    /// control side, with what `clips` play and no more: each effect held
+    /// is a script's whole machine, and a set keeps every song's lights.
+    fn player(&self, clips: &[std::sync::Arc<PerFrameClip>]) -> Box<dyn PerFramePlayer>;
 }
 
 /// Plays per-frame effects, frame by frame.
@@ -253,6 +254,8 @@ pub struct PerFrameValue {
 /// its own.
 pub(crate) struct Playing {
     effects: std::sync::Arc<dyn PerFrameEffects>,
+    /// The build's clips that play per frame.
+    clips: std::sync::Arc<[std::sync::Arc<PerFrameClip>]>,
     pub(crate) player: Box<dyn PerFramePlayer>,
     pub(crate) values: Vec<PerFrameValue>,
     /// The frame's room for the song's music.
@@ -260,10 +263,11 @@ pub(crate) struct Playing {
 }
 
 impl Playing {
-    pub(crate) fn new(effects: std::sync::Arc<dyn PerFrameEffects>, music: Option<&Music>) -> Playing {
-        let player = effects.player();
+    pub(crate) fn new(effects: std::sync::Arc<dyn PerFrameEffects>, clips: std::sync::Arc<[std::sync::Arc<PerFrameClip>]>, music: Option<&Music>) -> Playing {
+        let player = effects.player(&clips);
         Playing {
             effects,
+            clips,
             player,
             values: Vec::with_capacity(256),
             scratch: music.map(MusicScratch::for_music).unwrap_or_default(),
@@ -275,7 +279,7 @@ impl Clone for Playing {
     fn clone(&self) -> Playing {
         Playing {
             scratch: self.scratch.clone(),
-            ..Playing::new(self.effects.clone(), None)
+            ..Playing::new(self.effects.clone(), self.clips.clone(), None)
         }
     }
 }

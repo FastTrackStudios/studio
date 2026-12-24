@@ -352,6 +352,10 @@ impl PluginHost for AuHost {
         lock(&self.0.known).found.get(&id).map(|(descriptor, _)| descriptor.clone()).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         if let Health::Blocked { why } = self.health(id.clone()) {
             return Err(PluginError::Blocked { id: id.to_string(), why });

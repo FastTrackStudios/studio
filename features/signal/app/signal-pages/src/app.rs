@@ -90,6 +90,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             });
         }
     });
+    use_context_provider({
+        let host = host.clone();
+        || signal_live_view::AlsoPanic(Callback::new(move |()| host.0.panic_others()))
+    });
     let answers = use_context_provider(|| crate::window::Answers(Signal::new(Vec::new())));
     let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
     let mut choosing = use_signal(|| false);
@@ -228,6 +232,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // remembered one at the start, one chosen in the chooser): a fresh one
     // (`round`) each time, lifting by itself once the rig is in.
     let mut round = use_signal(|| rig.peek().loading_round(Began::Opening, 0));
+    // The last one that's done: lifted, or its rig came in behind Home. A
+    // tab gone back to never shows it again.
+    let mut lifted = use_signal(|| 0);
+    use_effect(move || {
+        if on_home() && !rig.read().loading() {
+            lifted.set(*round.peek());
+        }
+    });
     // Each song's sections (the cue sheet's), read with the set.
     let sections = use_memo({
         let host = host.clone();
@@ -345,10 +357,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let screen = screen.map(|page| {
         let around = Around {
             tempo: tempo(),
-            way_out: Some(("Rigs", EventHandler::new({
-                let has_home = host.0.opens_rigs();
-                move |()| if has_home { on_home.set(true) } else { choosing.set(true) }
-            }))),
+            // The strip's Home, where the host has one.
+            way_out: (!host.0.opens_rigs()).then(|| ("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
             setlist: (order.read().is_some() || !home.read().setlists.is_empty()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
                 rigs: host.0.rigs(),
@@ -551,8 +561,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         rsx! { {screen.clone()} }
     };
     let splash = rsx! {
-        if round() > 0 && !on_home() {
-            crate::splash::Splash { key: "{round}", ready: !rig().loading() }
+        if round() > lifted() && !on_home() {
+            crate::splash::Splash { key: "{round}", ready: !rig().loading(), ongone: move |()| lifted.set(round()) }
         }
     };
     let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
