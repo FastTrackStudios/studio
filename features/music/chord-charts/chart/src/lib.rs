@@ -1080,7 +1080,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
 
 /// Whether `chord` is written as a chord: its root a letter A to G (with
 /// a sharp or flat) or a degree 1 to 7, what follows it letters, digits
-/// and the marks a chord symbol uses, a bass after one slash.
+/// and the marks a chord symbol uses, a bass after one slash. Two run
+/// together (`CDm`) are none: only the first would be read.
 pub fn is_chord(chord: &str) -> bool {
     // Its marks before it, as a chart writes them: an accent, a staccato,
     // a push (`>'G`).
@@ -1096,7 +1097,15 @@ pub fn is_chord(chord: &str) -> bool {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));
     let one_bass = chord.matches('/').count() <= 1 && !chord.ends_with('/');
-    root && rest_ok && one_bass && !chord.is_empty()
+    root && rest_ok && one_bass && !chord.is_empty() && !has_another_root(chord)
+}
+
+/// Whether a letter that names a root comes after `chord`'s own, not as its bass.
+fn has_another_root(chord: &str) -> bool {
+    const QUALITIES: [&str; 4] = ["Add", "Alt", "Aug", "Dim"];
+    chord.char_indices().skip(1).any(|(at, c)| {
+        matches!(c, 'A'..='G') && !chord[..at].ends_with('/') && !QUALITIES.iter().any(|quality| chord[at..].starts_with(quality))
+    })
 }
 
 /// Whether `key` names a key: a letter A to G, then `#` or `b`, then `m`
