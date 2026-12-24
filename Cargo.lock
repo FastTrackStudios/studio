@@ -26658,6 +26658,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vocal-tuning"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "vocal-tuning-dsp"
+version = "26.12.3"
+dependencies = [
+ "pitch-detection-dsp",
+ "vocal-tuning",
+]
+
+[[package]]
 name = "void"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

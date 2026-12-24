@@ -1,0 +1,14 @@
+[package]
+name = "vocal-tuning-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Vocal tuning's ears and voice: a take heard as pitch marks and notes, and its edits rendered pitch-synchronously, formants kept, from a plan the audio thread only reads"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+pitch-detection-dsp.workspace = true
+vocal-tuning.workspace = true
