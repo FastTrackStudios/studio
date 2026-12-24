@@ -33,15 +33,15 @@
 //! read with (REAPER takes them so, and reads the range from the plug-in,
 //! not the header); one made here runs 0 to 1. A JS slider's envelope is
 //! written the same way when it was read with its range (the slider's,
-//! from REAPER's header).
+//! from REAPER's header). Either one's automation items are its
+//! `POOLEDENVINST` lines, as on a track's envelope.
 //!
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
 //! list (pins, keys, lanes), an item's chain, an input chain switched off
-//! as one, a JS slider's envelope made here (no range read with it: the slider's is the
-//! script's), a slot's own bypass envelope, and a parameter envelope
-//! playing automation items.
+//! as one, a JS slider's envelope made here (no range read with it: the
+//! slider's is the script's), and a slot's own bypass envelope.
 
 use std::fmt::Write as _;
 
@@ -209,16 +209,15 @@ fn normalised(slot: &Slot) -> bool {
 }
 
 /// The parameter `envelope` is of, if it's one written with its slot `slot`:
-/// timed in seconds, playing no automation items, not the slot's bypass; on
-/// a JS slot, one read with its slider's range.
-fn parameter_of(project: &ProjectState, slot: &Slot, envelope: &Envelope) -> Option<u32> {
+/// timed in seconds, not the slot's bypass; on a JS slot, one read with its
+/// slider's range.
+fn parameter_of(slot: &Slot, envelope: &Envelope) -> Option<u32> {
     let Target::Parameter { slot: of, index } = Target::from_address(&envelope.target)? else { return None };
     let js = slot.effect.0.starts_with("js:") && envelope.range.is_some();
     let written = of == slot.id
         && index != SLOT_BYPASS
         && (normalised(slot) || js)
-        && envelope.time == EnvelopeTime::Seconds
-        && project.automation_items.on(envelope.id).next().is_none();
+        && envelope.time == EnvelopeTime::Seconds;
     written.then_some(index)
 }
 
@@ -226,20 +225,21 @@ fn parameter_of(project: &ProjectState, slot: &Slot, envelope: &Envelope) -> Opt
 const NORMALIZED: ParameterRange = ParameterRange { minimum: 0.0, maximum: 1.0, default: 0.5 };
 
 /// Slot `slot`'s parameter envelopes, each a `<PARMENV>` block, its points
-/// in the parameter's own units.
-fn parameter_envelopes(project: &ProjectState, slot: &Slot) -> String {
+/// in the parameter's own units, and its automation items (`POOLEDENVINST`,
+/// numbered on from `instances`; a pool's points run 0 to 1 along the
+/// range, as REAPER keeps them).
+fn parameter_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32) -> String {
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
     let mut text = String::new();
     for envelope in project.automation.envelopes() {
-        let Some(index) = parameter_of(project, slot, envelope) else { continue };
+        let Some(index) = parameter_of(slot, envelope) else { continue };
         let range = envelope.range.unwrap_or(NORMALIZED);
         let plain = Envelope {
             points: envelope.points.iter().map(|point| curve::Point { value: range.plain(point.value), ..*point }).collect(),
             ..envelope.clone()
         };
         let header = format!("PARMENV {index} {} {} {}", range.minimum, range.maximum, range.default);
-        let mut instances = 0;
-        text.push_str(&crate::envelopes::chunk(project, &plain, &header, &mut instances, bpm, "      "));
+        text.push_str(&crate::envelopes::chunk(project, &plain, &header, instances, bpm, "      "));
     }
     text
 }
@@ -248,13 +248,13 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot) -> String {
 pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> bool {
     project.effects.chains().iter().any(|owned| {
         matches!(written_chain(project, owned.owner), Some(Ok(_)))
-            && effect_chains::slots::slots_of(&owned.chain).is_ok_and(|slots| slots.iter().any(|slot| parameter_of(project, slot, envelope).is_some()))
+            && effect_chains::slots::slots_of(&owned.chain).is_ok_and(|slots| slots.iter().any(|slot| parameter_of(slot, envelope).is_some()))
     })
 }
 
 /// Slot `slot`'s block, if it's one this writes, set only through its
 /// state, with its parameters' envelopes.
-fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
+fn block(project: &ProjectState, slot: &Slot, instances: &mut i32) -> Option<String> {
     if slot.wet != 1.0 || !slot.params.is_empty() {
         return None;
     }
@@ -273,7 +273,7 @@ fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
             "      BYPASS {} {} 0\n{plugin}      FLOATPOS 0 0 0 0\n{}      WAK 0 0\n",
             u8::from(!slot.enabled),
             u8::from(slot.offline),
-            parameter_envelopes(project, slot)
+            parameter_envelopes(project, slot, instances)
         ));
     }
     let path = slot.effect.0.strip_prefix("js:")?;
@@ -293,7 +293,7 @@ fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
         text.push_str("      >\n");
     }
     let _ = writeln!(text, "      FLOATPOS 0 0 0 0");
-    text.push_str(&parameter_envelopes(project, slot));
+    text.push_str(&parameter_envelopes(project, slot, instances));
     let _ = writeln!(text, "      WAK 0 0");
     Some(text)
 }
@@ -301,7 +301,7 @@ fn block(project: &ProjectState, slot: &Slot) -> Option<String> {
 /// `owner`'s chain played as it would be with its own switch on, and its
 /// slots' blocks, if it has one and every slot of it is written; `None`
 /// for no chain, the slots it can't write otherwise.
-fn slots_written(project: &ProjectState, owner: Owner) -> Option<Result<(bool, String), usize>> {
+fn slots_written(project: &ProjectState, owner: Owner, instances: &mut i32) -> Option<Result<(bool, String), usize>> {
     let chain = project.effects.chain(owner)?;
     // A bypassed chain is its owner's switch (`FX 0`, `MASTER_FX 0`); its
     // slots are as they'd play.
@@ -315,7 +315,7 @@ fn slots_written(project: &ProjectState, owner: Owner) -> Option<Result<(bool, S
     if slots.is_empty() {
         return None;
     }
-    let blocks: Option<Vec<String>> = slots.iter().map(|slot| block(project, slot)).collect();
+    let blocks: Option<Vec<String>> = slots.iter().map(|slot| block(project, slot, instances)).collect();
     let Some(blocks) = blocks else {
         return Some(Err(slots.len()));
     };
@@ -327,37 +327,39 @@ const HEADER: &str = "      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n";
 
 /// Track `track`'s chain as an `FX` line and its `<FXCHAIN>`, if it has
 /// one and every slot of it is written; `None` for no chain.
-pub(crate) fn chain(project: &ProjectState, track: TrackId) -> Option<Result<String, usize>> {
-    Some(slots_written(project, Owner::Track(track))?.map(|(bypass, blocks)| format!("    FX {}\n    <FXCHAIN\n{HEADER}{blocks}    >\n", u8::from(!bypass))))
+pub(crate) fn chain(project: &ProjectState, track: TrackId, instances: &mut i32) -> Option<Result<String, usize>> {
+    Some(slots_written(project, Owner::Track(track), instances)?.map(|(bypass, blocks)| format!("    FX {}\n    <FXCHAIN\n{HEADER}{blocks}    >\n", u8::from(!bypass))))
 }
 
 /// Track `track`'s input chain (what it records through) as its
 /// `<FXCHAIN_REC>`, as REAPER saves one after the track's `<FXCHAIN>`.
 /// REAPER has no switch for the whole input chain: a bypassed one isn't
 /// written.
-pub(crate) fn input_chain(project: &ProjectState, track: TrackId) -> Option<Result<String, usize>> {
+pub(crate) fn input_chain(project: &ProjectState, track: TrackId, instances: &mut i32) -> Option<Result<String, usize>> {
     let chain = project.effects.chain(Owner::Input(track))?;
     if chain.bypass {
         return Some(Err(effect_chains::slots::slots_of(chain).map_or(1, |slots| slots.len().max(1))));
     }
-    Some(slots_written(project, Owner::Input(track))?.map(|(_, blocks)| format!("    <FXCHAIN_REC\n{HEADER}{blocks}    >\n")))
+    Some(slots_written(project, Owner::Input(track), instances)?.map(|(_, blocks)| format!("    <FXCHAIN_REC\n{HEADER}{blocks}    >\n")))
 }
 
 /// The master's chain as the project's `MASTER_FX` line and its
 /// `<MASTERFXLIST>`, one level further out than a track's.
-pub(crate) fn master_chain(project: &ProjectState) -> Option<Result<String, usize>> {
-    Some(slots_written(project, Owner::Master)?.map(|(bypass, blocks)| {
+pub(crate) fn master_chain(project: &ProjectState, instances: &mut i32) -> Option<Result<String, usize>> {
+    Some(slots_written(project, Owner::Master, instances)?.map(|(bypass, blocks)| {
         let inner: String = format!("{HEADER}{blocks}").lines().map(|line| format!("{}\n", line.strip_prefix("  ").unwrap_or(line))).collect();
         format!("  MASTER_FX {}\n  <MASTERFXLIST\n{inner}  >\n", u8::from(!bypass))
     }))
 }
 
-/// `owner`'s chain as it's written, if it's one of the chains written.
+/// `owner`'s chain as it's written, if it's one of the chains written (its
+/// automation items numbered from 0: for asking, not for writing).
 fn written_chain(project: &ProjectState, owner: Owner) -> Option<Result<String, usize>> {
+    let instances = &mut 0;
     match owner {
-        Owner::Track(track) => chain(project, track),
-        Owner::Input(track) => input_chain(project, track),
-        Owner::Master => master_chain(project),
+        Owner::Track(track) => chain(project, track, instances),
+        Owner::Input(track) => input_chain(project, track, instances),
+        Owner::Master => master_chain(project, instances),
         Owner::Item(_) | Owner::Monitoring => None,
     }
 }

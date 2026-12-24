@@ -193,11 +193,14 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             .unwrap_or_default(),
         ..Parts::default()
     };
+    // Automation items, as their envelopes are met (an effect's too).
+    let mut items = Vec::new();
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
         file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
         carry::Inputs { channels: 2, key_source: None },
         &mut numbers,
+        &mut items,
         &Place::Master,
         &mut notes,
     );
@@ -209,7 +212,6 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     // The sends first (their ids don't depend on anything after), so a
     // receive's envelopes can land on the send it became.
     let (sends, made_of) = carry::sends(file, &mut notes);
-    let mut items = Vec::new();
     parts
         .envelopes
         .extend(carry::envelopes(None, &file.envelopes, &carry::TrackSends::default(), &mut numbers, &Place::Master, &mut notes, &mut items));
@@ -239,6 +241,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 &chain.nodes,
                 carry::Inputs::for_track(id, from.channel_count, &sends),
                 &mut numbers,
+                &mut items,
                 &place,
                 &mut notes,
             );
@@ -258,6 +261,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                     key_source: None,
                 },
                 &mut numbers,
+                &mut items,
                 &place,
                 &mut notes,
             );

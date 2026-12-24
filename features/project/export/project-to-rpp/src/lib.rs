@@ -153,7 +153,7 @@ pub fn write(project: &ProjectState) -> Written {
             text.push_str(&envelopes::chunk(project, envelope, name, &mut instances, bpm, "  "));
         }
     }
-    if let Some(Ok(chain)) = effects::master_chain(project) {
+    if let Some(Ok(chain)) = effects::master_chain(project, &mut instances) {
         text.push_str(&chain);
     }
     let depths = depths(tracks);
@@ -417,10 +417,10 @@ fn write_track(
             text.push_str(&envelopes::chunk(project, envelope, &name, instances, bpm, "    "));
         }
     }
-    if let Some(Ok(chain)) = effects::chain(project, track.id) {
+    if let Some(Ok(chain)) = effects::chain(project, track.id, instances) {
         text.push_str(&chain);
     }
-    if let Some(Ok(chain)) = effects::input_chain(project, track.id) {
+    if let Some(Ok(chain)) = effects::input_chain(project, track.id, instances) {
         text.push_str(&chain);
     }
     for item in project.items.all().iter().filter(|item| item.track == track.id) {

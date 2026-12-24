@@ -1270,6 +1270,12 @@ impl RppSerialize for ReaperProject {
             envelope.write_rpp(out, &inner);
         }
 
+        // The automation item pools (`<POOLEDENV>`), whose items the
+        // envelopes' `POOLEDENVINST` lines place.
+        for pool in &self.pooled_envelopes {
+            out.push_str(&pool.to_string());
+        }
+
         // The master's effects (`<MASTERFXLIST>`; `MASTER_FX`, its switch,
         // is a property).
         for chain in &self.fx_chains {
