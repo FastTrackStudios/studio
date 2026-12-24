@@ -119,7 +119,7 @@ impl Surround {
                 dst[..frames].fill(0.);
                 if ch < input.channels() {
                     for (v, x) in dst[..frames].iter_mut().zip(input.channel(ch)) {
-                        *v = f64::from(*x);
+                        *v = f64::from(playable(*x));
                     }
                 }
             }

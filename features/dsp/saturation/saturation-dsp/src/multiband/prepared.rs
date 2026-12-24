@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use dsp_core::modulation::TransportInfo;
+use dsp_core::playable;
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at};
 
 use super::color::{balance, matrix};
@@ -378,7 +379,7 @@ impl MultibandProcessor {
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             if let Some(channels) = key {
                 for ch in channels {
-                    self.modulation.detect_key(f64::from(ch.get(i).copied().unwrap_or_default()));
+                    self.modulation.detect_key(f64::from(playable(ch.get(i).copied().unwrap_or_default())));
                 }
             }
             let [out_l, out_r] = self.process_sample_pair([f64::from(*l), f64::from(*r)]);
