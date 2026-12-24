@@ -583,7 +583,15 @@ install-signal:
 # ~/.local/share/session-linux/<rev>/ and in the launcher.
 # Both: `session` on the PATH (~/.local/bin). No system config.
 install-session:
-    bash scripts/desktop/install-session.sh
+    APP=session bash scripts/desktop/install-app.sh
+
+# Keyflow installed for this person, as Session is (scripts/desktop/install-app.sh).
+# On a Mac the signed Keyflow.app into /Applications/Keyflow.app, the one before
+# kept beside it (ZIP=<Keyflow-…-macos-arm64.zip> installs a build made elsewhere);
+# on Linux ~/.local/share/keyflow-linux/<rev>/ with a launcher entry. Both link
+# ~/.local/bin/keyflow.
+install-keyflow:
+    APP=keyflow bash scripts/desktop/install-app.sh
 
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
