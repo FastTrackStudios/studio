@@ -3558,6 +3558,7 @@ fn catalog() -> Catalog {
         // One effect's own window, opened from its row over a strip: which one is its panel's state.
         kind(EFFECT, "Effect", "FX", floating(220.0, 70.0, 920.0, 700.0), Chrome::Bare, |panel| rsx! { EffectPanelHere { panel } }),
         kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
+        kind(key_bindings::command::ROUTING_MATRIX, "Routing Matrix", "ROUTE", floating(180.0, 120.0, 960.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::RoutingMatrixHere {} }),
         kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
     ])
 }
