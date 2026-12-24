@@ -219,10 +219,12 @@ impl<'a> ChartParser<'a> {
                 // lines of this section so they come out section-relative.
                 self.section_bars_before = i32::try_from(measures.len()).unwrap_or(i32::MAX);
                 self.carried_measure = measures.last().cloned();
+                self.carried_bars = Self::last_bars(&[], &measures);
                 // A `->140bpm` inside the line records the bar it falls in
                 // counted from the line's start; shifted below to the
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
+                self.skipped.clear();
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -231,6 +233,14 @@ impl<'a> ChartParser<'a> {
                     section_melody_duration.clone(),
                     section_melody_octave,
                 )?;
+
+                if !self.skipped.is_empty() {
+                    let words = std::mem::take(&mut self.skipped);
+                    self.unread.push(super::super::super::Unread {
+                        line: line.to_owned(),
+                        words,
+                    });
+                }
 
                 // If we have pending cues, attach them to the first new measure
                 if !pending_cues.is_empty() && !line_measures.is_empty() {
@@ -267,7 +277,14 @@ impl<'a> ChartParser<'a> {
         self.melody_octave_memory = section_melody_octave;
         self.section_bars_before = 0;
         self.carried_measure = None;
+        self.carried_bars.clear();
         Ok(measures)
+    }
+
+    /// How many bars a token stands for by itself: a long rest's, or a
+    /// sign's that repeats several.
+    fn bars_of_token(token: &str) -> Option<usize> {
+        crate::text::rests::parse_rest_run(token).or_else(|| Self::parse_bars_repeat(token).map(|(bars, times)| bars * times))
     }
 
     /// The bars read from `line` marked with it: each bar's provisional,
@@ -281,7 +298,7 @@ impl<'a> ChartParser<'a> {
             let mut cells = Vec::new();
             for (start, len) in crate::text::chart::parser::bar_cells(line) {
                 let cell = &line[start..start + len];
-                let bars = match cell.split_whitespace().next_back().and_then(crate::text::rests::parse_rest_run) {
+                let bars = match cell.split_whitespace().next_back().and_then(Self::bars_of_token) {
                     Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
                     Some(bars) => bars,
                     None => 1,

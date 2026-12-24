@@ -435,11 +435,13 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         | HeaderField::BarsPerLine
         | HeaderField::Paper
         | HeaderField::Footer
+        | HeaderField::CourtesySigns
         | HeaderField::Fretboards
         | HeaderField::Frets => {
             let key = field.directive().unwrap_or_default();
             let usual = match field {
                 HeaderField::Swing => value.eq_ignore_ascii_case("straight"),
+                HeaderField::CourtesySigns => value.eq_ignore_ascii_case("true"),
                 HeaderField::StaffSize => value.trim_end_matches('%').trim() == "100",
                 _ => false,
             };

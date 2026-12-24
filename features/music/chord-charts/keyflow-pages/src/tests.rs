@@ -987,6 +987,45 @@ mod window {
     }
 
     #[test]
+    fn the_page_picking_another_bar_never_moves_the_caret_of_who_types() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let before = buffer_of(&mut window);
+        window.in_runtime(|| {
+            let mut page = state().page;
+            page.write().selected = notation_view::gesture::Selected::Bar(2);
+        });
+        settled(&mut window, &mut at);
+        at += 50.0;
+        window.key("y", at);
+        settled(&mut window, &mut at);
+        assert_eq!(buffer_of(&mut window), format!("{before}y"), "typed on where it was, over nothing");
+    }
+
+    #[test]
+    fn a_key_that_moves_the_texts_caret_is_never_the_pages() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let typed = buffer_of(&mut window);
+        for name in ["Home", "End", "ArrowLeft", "ArrowUp", "Backspace", "Delete"] {
+            for (ctrl, alt, shift) in [(true, false, false), (true, false, true), (false, true, false)] {
+                let took = window.in_runtime(|| state().key_down(name, ctrl, alt, shift));
+                assert!(!took, "{name} is the text's");
+            }
+        }
+        assert_eq!(buffer_of(&mut window), typed);
+        // The page's again once it has the keyboard.
+        window.in_runtime(|| state().page_takes_keys());
+        settled(&mut window, &mut at);
+        assert!(window.in_runtime(|| state().key_down("End", true, false, false)));
+    }
+
+    #[test]
     fn escape_in_the_text_gives_the_page_the_keyboard() {
         let mut window = window();
         let mut at = 0.0;
@@ -2097,13 +2136,15 @@ mod palette {
             for cell in &section.cells {
                 let crate::palette::Face::Text(words) = &cell.face else { continue };
                 let (size, wraps) = crate::palette::lettering(words);
+                // Half an em a letter and a little, as the face is set; a thin
+                // letter is a good deal less.
+                let ems = |word: &str| -> f64 { word.chars().map(|c| if "fijlrt".contains(c) { 0.4 } else { 0.62 }).sum() };
                 let longest = if wraps {
-                    words.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0)
+                    words.split_whitespace().map(ems).fold(0.0, f64::max)
                 } else {
-                    words.chars().count()
+                    ems(words)
                 };
-                // Half an em a letter and a little, as the face is set.
-                assert!(longest as f64 * f64::from(size) * 0.62 <= 38.0, "{words} in {}", section.id);
+                assert!(longest * f64::from(size) <= 38.0, "{words} in {}", section.id);
             }
         }
     }

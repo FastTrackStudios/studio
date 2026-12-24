@@ -32,6 +32,12 @@ impl AudioRemote {
         self.0.borrow().clone()
     }
 
+    /// Whether an editor is shown.
+    #[must_use]
+    pub fn shown(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
     /// A key of the editor's, as the keymap runs it; false, none is shown.
     pub fn key(&self, key: AudioKey) -> bool {
         self.served().map(|served| (served.key)(key)).is_some()

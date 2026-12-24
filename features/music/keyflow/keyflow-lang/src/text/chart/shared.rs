@@ -11,14 +11,17 @@ use std::sync::Arc;
 
 use chord_chart::Chart;
 
-use super::{parse_chart, parse_document};
+use super::{Unread, parse_document, parse_telling};
 
 /// Texts kept: the chart as it is, as an edit makes it, and one more (a
 /// snippet, the engraved view's own copy between the two).
 const KEPT: usize = 3;
 
+/// A text read: its chart, and what of it isn't on the page.
+type Read = Result<(Arc<Chart>, Arc<[Unread]>), String>;
+
 /// What a text read as, newest first.
-type Reads = VecDeque<(String, Result<Arc<Chart>, String>)>;
+type Reads = VecDeque<(String, Read)>;
 
 thread_local! {
     // layout:allow(static) the last texts read and what each says: a parse is a function of its text alone, so nothing can tell a kept one from a new one but the time
@@ -32,6 +35,11 @@ thread_local! {
 ///
 /// The text doesn't read, as the parser says.
 pub fn read_chart(text: &str) -> Result<Arc<Chart>, String> {
+    read_telling(text).map(|(chart, _)| chart)
+}
+
+/// [`read_chart`], and the words of the text that don't read.
+pub(crate) fn read_telling(text: &str) -> Read {
     let kept = READS.with_borrow_mut(|reads| {
         let at = reads.iter().position(|(kept, _)| kept == text)?;
         let found = reads.remove(at)?;
@@ -40,7 +48,7 @@ pub fn read_chart(text: &str) -> Result<Arc<Chart>, String> {
         Some(read)
     });
     kept.unwrap_or_else(|| {
-        let read = parse_chart(text).map(Arc::new);
+        let read = parse_telling(text).map(|(chart, unread)| (Arc::new(chart), unread.into()));
         READS.with_borrow_mut(|reads| {
             reads.push_front((text.to_owned(), read.clone()));
             reads.truncate(KEPT);
@@ -67,6 +75,7 @@ pub fn read_document(text: &str) -> Result<Arc<Chart>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::chart::parse_chart;
 
     const SONG: &str = "Song\n120bpm 4/4 #G\n\nVS 2\nG | D\n";
 
