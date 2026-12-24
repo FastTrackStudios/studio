@@ -1,6 +1,11 @@
 //! Every format brought in, every refusal, and no file that panics. Every
 //! fixture is made up (the four `.kf` charts are keyflow-lang's own).
 
+mod chordsheet;
+mod ireal;
+mod midi;
+mod pasted;
+
 use std::io::Write as _;
 
 use super::*;
@@ -13,6 +18,8 @@ const LANTERN: &str = include_str!("../fixtures/lantern-road.cho");
 const PLAIN: &str = include_str!("../fixtures/plain-stanzas.cho");
 const PAPER: &[u8] = include_bytes!("../fixtures/paper-lanterns.musicxml");
 const PAPER_MXL: &[u8] = include_bytes!("../fixtures/paper-lanterns.mxl");
+const STREET: &str = include_str!("../fixtures/lantern-street.html");
+const SHEET: &str = include_str!("../fixtures/paper-harbor.txt");
 const EVERYTHING: &[u8] = include_bytes!("../fixtures/everything.musicxml");
 
 fn imported(name: &str, bytes: &[u8]) -> Imported {
@@ -478,10 +485,15 @@ fn extensions_are_read_in_any_case() {
         ("a.musicxml", Format::MusicXml),
         ("a.XML", Format::MusicXml),
         ("a.mxl", Format::MusicXml),
+        ("a.HTML", Format::IReal),
+        ("a.irealb", Format::IReal),
+        ("a.txt", Format::ChordSheet),
+        ("a.Mid", Format::Midi),
+        ("a.midi", Format::Midi),
     ] {
         assert_eq!(Format::of(name), Some(format), "{name}");
     }
-    assert_eq!(Format::of("a.txt"), None);
+    assert_eq!(Format::of("a.docx"), None);
     assert_eq!(Format::of("kf"), None);
     for extension in ACCEPT.split(',') {
         assert!(Format::of(&format!("x{extension}")).is_some(), "{extension} is accepted");
@@ -502,7 +514,8 @@ fn damaged_files_never_panic() {
         seed ^= seed << 17;
         seed
     };
-    let originals: [(&str, &[u8]); 7] = [
+    let song = midi::harbor_steps();
+    let originals: [(&str, &[u8]); 10] = [
         ("a.kf", HARBOR.as_bytes()),
         ("a.kf", TWO_ROADS.as_bytes()),
         ("a.cho", LANTERN.as_bytes()),
@@ -510,6 +523,9 @@ fn damaged_files_never_panic() {
         ("a.musicxml", PAPER),
         ("a.xml", EVERYTHING),
         ("a.mxl", PAPER_MXL),
+        ("a.html", STREET.as_bytes()),
+        ("a.txt", SHEET.as_bytes()),
+        ("a.mid", &song),
     ];
     for (name, original) in originals {
         let step = (original.len() / 60).max(1);

@@ -35,6 +35,7 @@ pub mod navigation;
 pub mod notes;
 pub mod palette;
 pub mod parts;
+pub mod paste;
 pub mod phone;
 pub mod playback;
 pub mod practise;

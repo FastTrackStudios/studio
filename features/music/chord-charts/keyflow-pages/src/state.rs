@@ -75,6 +75,8 @@ pub struct Keyflow {
     pub help: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// Whether Home's Paste is open ([`crate::paste`]).
+    pub pasting: Signal<bool>,
     /// Where the chart's right-click menu is open, the window's px
     /// ([`crate::menu`]); none: it isn't.
     pub(crate) menu: Signal<Option<(f64, f64)>>,
@@ -286,6 +288,7 @@ impl Keyflow {
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
             naming: Signal::new(None),
+            pasting: Signal::new(false),
             menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -1239,6 +1242,15 @@ impl Keyflow {
         // Escape closes the sheet over the chart (a phone's panel) first.
         if name == "Escape" && self.sheet.peek().is_some() {
             self.run(Action::CloseSheet);
+            return true;
+        }
+        // On Home there are no bars to paste to: a chart is. In a browser the
+        // paste itself says what (`paste::Listens`), so its key is left alone.
+        if self.space() == SpaceId::Home && Action::for_window_key(name, ctrl, alt, shift) == Some(Action::PasteBars) {
+            if cfg!(target_arch = "wasm32") {
+                return false;
+            }
+            self.open_paste();
             return true;
         }
         // Ctrl+2 is the duplet's, as Ctrl+3 is the triplet's, while there are

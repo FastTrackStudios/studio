@@ -260,6 +260,8 @@ pub fn KeyflowWindow(
             }
             // Over the frame, not in it: a phone's frame draws nothing over itself.
             crate::naming::NameChart {}
+            crate::paste::Paste {}
+            crate::paste::Listens {}
             crate::menu::ChartMenu {}
         }
     }
@@ -691,6 +693,7 @@ fn Home() -> Element {
                     div { style: "display:flex; align-items:center; margin-bottom:8px;",
                         div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
                         crate::import::ImportButton {}
+                        crate::paste::PasteButton {}
                         button {
                             "data-action": "chart.new",
                             style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; cursor:pointer;",

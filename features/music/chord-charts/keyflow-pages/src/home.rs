@@ -160,7 +160,7 @@ pub fn PhoneHome() -> Element {
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
             div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
             div { style: "margin-top:12px;", Search { query, all, first } }
-            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } }
+            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } crate::paste::PasteButton { touch: true } }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
