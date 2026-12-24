@@ -231,8 +231,7 @@ impl Tool for MixerTool {
                 // A right press anywhere on a strip: all it has, in a list.
                 if *button == tool::Button::Right {
                     let (Spot::Step { guid } | Spot::Strip { guid } | Spot::Area { guid, .. }) = spot;
-                    let track = self.strip(&guid).is_some_and(|strip| strip.is_track());
-                    return if track { Out::Commit(vec![Act::Open { guid, menu: hit::Menu::Strip }]) } else { Out::Nothing };
+                    return if self.strip(&guid).is_some() { Out::Commit(vec![Act::Open { guid, menu: hit::Menu::Strip }]) } else { Out::Nothing };
                 }
                 match spot {
                     Spot::Step { guid } => match self.strip(&guid) {

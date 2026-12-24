@@ -646,6 +646,8 @@ pub struct MelodyNoteSegment {
     pub slur_start: bool,
     /// A slur ends on this note (its last piece).
     pub slur_stop: bool,
+    /// A beam written by hand begins on this note, and ends on it.
+    pub beam: (bool, bool),
     /// Articulations by name (`staccato`, `accent`, …), on the first piece.
     pub articulations: Vec<String>,
     /// Resolved absolute octave (None for rests)
@@ -1171,6 +1173,7 @@ fn expand_voice(
                         is_rest: note.is_rest(),
                         slur_start: note.slur_start && is_first_segment,
                         slur_stop: note.slur_stop && is_last_segment,
+                        beam: (note.beam_start && is_first_segment, note.beam_stop && is_last_segment),
                         articulations: if is_first_segment { note.articulations.clone() } else { Vec::new() },
                         octave: resolved_octave,
                         accidental: resolved_accidental,

@@ -2262,7 +2262,7 @@ fn snapshot_seeds() -> impl Strategy<Value = (Vec<SnapshotSeed>, Option<prop::sa
 fn with_mixing(mut parts: Parts, settings: mixer::Settings, (groups, ganging): (Vec<GroupSeed>, bool)) -> Parts {
     use group::{Family, Group, GroupId, Member, Modifier, Role};
     let roles = [Role::Lead, Role::Follow, Role::Both];
-    let modifiers = [Modifier::VolumeReverse, Modifier::PanReverse, Modifier::WidthReverse, Modifier::NoLeadWhenFollow, Modifier::VcaPreFx];
+    let modifiers = [Modifier::VolumeReverse, Modifier::PanReverse, Modifier::WidthReverse, Modifier::NoLeadWhenFollow, Modifier::VcaPreFx, Modifier::VolumeBalance];
     parts.mixing = settings;
     let tracks = track::Tracks::from_tracks(parts.tracks.iter().map(|entry| entry.track.clone()));
     let mut made = Vec::new();

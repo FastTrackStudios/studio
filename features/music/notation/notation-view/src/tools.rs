@@ -42,6 +42,9 @@ pub struct Context {
     pub model: Option<Rc<Model>>,
     /// Normal mode's selection and what's typed.
     pub editing: Editing,
+    /// The bar a reach over bars began at ([`Context::reach_bars`]): it
+    /// stays, the other end moves.
+    pub bar_pivot: Option<u32>,
     /// The note input modes' state.
     pub input: NoteInput,
     /// What the last input couldn't do, or should be told.
@@ -258,6 +261,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
             context.leave_input();
         }
         return edit;
+    }
+    if context.reach_bars(action) {
+        return None;
     }
     let out = gesture::run(&context.page, &context.editing, action);
     context.editing = out.editing;

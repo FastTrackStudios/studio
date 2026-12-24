@@ -12,7 +12,7 @@
 //! window and everyone else's by the same theme pages), and [`tool_of`]
 //! which tool a press would take up.
 
-use comping::{Area, CompId, CompingAction, LaneId};
+use comping::{Area, CompId, CompingAction, Edge, LaneId};
 use item::{ItemAction, ItemId};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use item::Item;
@@ -50,6 +50,11 @@ pub enum Grab {
     /// A lane of a track whose lanes are shown: an area of `comp` on `lane`
     /// from `from`.
     Swipe { track: TrackId, comp: CompId, lane: LaneId, from: f64 },
+    /// Where `comp` goes from one take to another, or starts or ends: the
+    /// `edge` of its area `index`, at `at` seconds. It follows the pointer,
+    /// the area on its other side with it; with Ctrl held the pointer pulls
+    /// a crossfade out of it.
+    Seam { track: TrackId, comp: CompId, index: u32, edge: Edge, at: f64 },
     /// A rectangle from `from`: the items inside are selected (`add`: as well).
     Marquee { from: PointerAt, add: bool },
     /// A razor area from `from` (`add`: as well as the others).
@@ -125,7 +130,85 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
     ];
     let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))?;
     let swipe = swipe.map(|(comp, lane)| (track, comp, lane));
-    grab(does, hit, edge, fade, swipe, at)
+    grab(does, hit, edge, fade, swipe, at).map(|grab| on_seam(project, grab, near))
+}
+
+/// `grab`, or, for a swipe begun within `near` seconds of where its lane's
+/// area of the comp starts or ends, that seam.
+#[must_use]
+pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
+    let Grab::Swipe { track, comp, lane, from } = grab else { return grab };
+    let comping = project.comping(Owner::Track(track));
+    let Some(made) = comping.comp(comp) else { return grab };
+    let edges = made.areas.iter().zip(0_u32..).flat_map(|(area, index)| [(area, index, Edge::Start, area.start), (area, index, Edge::End, area.end)]);
+    // A seam is held from either lane it joins: its own edge, or its neighbour's.
+    let nearest = edges
+        .filter(|(area, ..)| area.lane == lane)
+        .map(|(_, index, edge, at)| (index, edge, at))
+        .filter(|(.., at)| (from - at).abs() <= near)
+        .min_by(|a, b| (from - a.2).abs().total_cmp(&(from - b.2).abs()));
+    nearest.map_or(grab, |(index, edge, at)| Grab::Seam { track, comp, index, edge, at })
+}
+
+/// Where a seam pulled to `to` seconds lands: neither it nor the area beside
+/// it left shorter than [`SHORTEST`], nor an area it doesn't touch crossed.
+fn seam_to(areas: &[Area], index: u32, edge: Edge, to: f64) -> f64 {
+    let Some(area) = areas.get(index as usize) else { return to };
+    let (before, after) = (index.checked_sub(1).and_then(|n| areas.get(n as usize)), areas.get(index as usize + 1));
+    let (low, high) = match edge {
+        Edge::Start => (before.map_or(0.0, |other| if other.end == area.start { other.start + SHORTEST } else { other.end }), area.end - SHORTEST),
+        Edge::End => (area.start + SHORTEST, after.map_or(f64::INFINITY, |other| if other.start == area.end { other.end - SHORTEST } else { other.start })),
+    };
+    to.min(high).max(low)
+}
+
+/// The crossfade a seam pulled `length` seconds gives, at `edge` of area
+/// `index` and at the edge it shares with the next: each side's fade, no
+/// longer than its area has left beside its other fade.
+fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, edge: Edge, length: f64) -> Vec<CompingAction> {
+    let comping = project.comping(Owner::Track(track));
+    let Some(areas) = comping.comp(comp).map(|comp| &comp.areas) else { return Vec::new() };
+    let Some(area) = areas.get(index as usize) else { return Vec::new() };
+    let (at, beside) = match edge {
+        Edge::Start => (area.start, index.checked_sub(1)),
+        Edge::End => (area.end, Some(index + 1)),
+    };
+    let faded = |index: u32, edge: Edge| {
+        let area = areas.get(index as usize)?;
+        let (fade_in, fade_out) = match edge {
+            Edge::Start => (length.min(area.length() - area.fade_out), area.fade_out),
+            Edge::End => (area.fade_in, length.min(area.length() - area.fade_in)),
+        };
+        ((fade_in, fade_out) != (area.fade_in, area.fade_out)).then_some(CompingAction::SetCompAreaFades { comp, index, fade_in, fade_out })
+    };
+    let other = if edge == Edge::Start { Edge::End } else { Edge::Start };
+    let joined = beside.filter(|beside| areas.get(*beside as usize).is_some_and(|next| if edge == Edge::Start { next.end == at } else { next.start == at }));
+    faded(index, edge).into_iter().chain(joined.and_then(|beside| faded(beside, other))).collect()
+}
+
+/// A click on a take: the comp's area there comes from `lane`; where the
+/// comp has none, `lane`'s item there is put in, as far as the areas beside
+/// it. Empty when it's this lane's already, or nothing of it is there.
+fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at: f64) -> Vec<CompingAction> {
+    let comping = project.comping(Owner::Track(track));
+    let made = comping.comp(comp);
+    let areas = made.map_or(&[][..], |comp| &comp.areas);
+    if let Some((area, index)) = areas.iter().zip(0_u32..).find(|(area, _)| (area.start..area.end).contains(&at)) {
+        return if area.lane == lane { Vec::new() } else { vec![CompingAction::SetCompAreaLane { comp, index, lane }] };
+    }
+    let Some(item) = project.items.on(track).find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&at)) else { return Vec::new() };
+    let start = areas.iter().map(|area| area.end).filter(|end| *end <= at).fold(item.position, f64::max);
+    let end = areas.iter().map(|area| area.start).filter(|start| *start > at).fold(item.end(), f64::min);
+    let area = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
+    match made {
+        Some(_) => vec![area],
+        None => first_comp(comp, area),
+    }
+}
+
+/// The takes' first comp, made and chosen, then `area` put in it.
+fn first_comp(comp: CompId, area: CompingAction) -> Vec<CompingAction> {
+    vec![CompingAction::CreateComp { id: comp, name: "Comp".into() }, CompingAction::SetActiveComp { id: Some(comp) }, area]
 }
 
 /// What `does`, started at `at`, takes hold of: `hit` the item under it,
@@ -175,7 +258,7 @@ pub fn tool_of(grab: &Grab) -> Tool {
         Grab::Move { .. } => Tool::Move,
         Grab::Trim { .. } => Tool::Trim,
         Grab::Range { .. } => Tool::Time,
-        Grab::Swipe { .. } => Tool::Swipe,
+        Grab::Swipe { .. } | Grab::Seam { .. } => Tool::Swipe,
         Grab::Marquee { .. } => Tool::Marquee,
         Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
         Grab::Fade { .. } => Tool::Fade,
@@ -213,6 +296,22 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
         }
         Grab::Range { from } => stretch(from, at.seconds).map(|range| Gesture::Time { range }),
         Grab::Swipe { track, from, .. } => stretch(from, at.seconds).map(|range| Gesture::Swipe { track, range }),
+        Grab::Seam { track, comp, index, edge, at: was } => {
+            let comping = project.comping(Owner::Track(track));
+            let area = comping.comp(comp)?.areas.get(index as usize)?;
+            let range = if held.ctrl {
+                // The crossfade, as far out as the pointer on both sides.
+                let length = (at.seconds - was).abs();
+                (was - length, was + length)
+            } else {
+                let to = seam_to(&comping.comp(comp)?.areas, index, edge, at.seconds);
+                match edge {
+                    Edge::Start => (to, area.end),
+                    Edge::End => (area.start, to),
+                }
+            };
+            stretch(range.0, range.1).map(|range| Gesture::Swipe { track, range })
+        }
         Grab::Marquee { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Marquee { from: spot(from), to: spot(at) }),
         Grab::Razor { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Razor { from: spot(from), to: spot(at) }),
         Grab::MoveRazor { from } => {
@@ -280,15 +379,27 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
         }
         Grab::Range { from } => stretch(from, at.seconds).map_or_else(Vec::new, |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into())),
         Grab::Swipe { track, comp, lane, from } => {
-            let Some(Range { start, end }) = stretch(from, at.seconds) else { return Vec::new() };
-            let swiped = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
-            let actions = if project.comping(Owner::Track(track)).comps().iter().any(|made| made.id == comp) {
-                vec![swiped]
-            } else {
-                // The takes' first comp, made and chosen, then swiped into: one step.
-                vec![CompingAction::CreateComp { id: comp, name: "Comp".into() }, CompingAction::SetActiveComp { id: Some(comp) }, swiped]
+            let actions = match stretch(from, at.seconds) {
+                Some(Range { start, end }) => {
+                    let swiped = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
+                    if project.comping(Owner::Track(track)).comp(comp).is_some() { vec![swiped] } else { first_comp(comp, swiped) }
+                }
+                // Not dragged: a click chooses the take there.
+                None => choose(project, track, comp, lane, from),
             };
-            one(comped_across_group(project, track, &actions))
+            if actions.is_empty() { Vec::new() } else { one(comped_across_group(project, track, &actions)) }
+        }
+        Grab::Seam { track, comp, index, edge, at: was } => {
+            let comping = project.comping(Owner::Track(track));
+            let to = seam_to(comping.comp(comp).map_or(&[][..], |comp| &comp.areas), index, edge, at.seconds);
+            let actions = if held.ctrl {
+                seam_fades(project, track, comp, index, edge, (at.seconds - was).abs())
+            } else if to == was {
+                Vec::new()
+            } else {
+                vec![CompingAction::MoveCompAreaEdge { comp, index, edge, to }]
+            };
+            if actions.is_empty() { Vec::new() } else { one(comped_across_group(project, track, &actions)) }
         }
         Grab::Marquee { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
@@ -598,6 +709,45 @@ mod tests {
         let grab = press(&project(), &Timeline::default(), at(1.0, GUITAR), Some(TAKE_2), PPS, Held::NONE, &Bindings::default()).expect("grabs");
         let action = CompingAction::AddCompArea { comp: COMP, area: Area::new(1.0, 3.0, TAKE_2) };
         assert_eq!(release(&project(), &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(Edit::Project(LaneAction { owner: Owner::Track(GUITAR), action }.into())));
+    }
+
+    /// The guitar's comp after `drags` on its lanes, each from, to, the lane
+    /// and what's held, one after another.
+    fn comped(drags: &[(f64, f64, LaneId, Held)]) -> Vec<Area> {
+        let mut project = project();
+        for &(from, to, lane, held) in drags {
+            let grab = press(&project, &Timeline::default(), at(from, GUITAR), Some(lane), PPS, Held::NONE, &Bindings::default()).expect("grabs");
+            for edit in release(&project, &Timeline::default(), grab, at(to, GUITAR), held, &Bindings::default()) {
+                project = match edit {
+                    Edit::Project(action) => project.apply(&action),
+                    Edit::Together(actions) => project.apply_all(&actions),
+                    other => panic!("a project edit: {other:?}"),
+                }
+                .expect("applies");
+            }
+        }
+        project.comping(Owner::Track(GUITAR)).comp(COMP).expect("the comp").areas.clone()
+    }
+
+    #[test]
+    fn a_seam_dragged_moves_both_takes_and_with_ctrl_crossfades_them() {
+        let one = LaneId(1);
+        let swiped = [(1.0, 3.0, one, Held::NONE), (3.0, 5.0, TAKE_2, Held::NONE)];
+        // The second starts on the first's end: off the seam, so it swipes.
+        let two = [swiped[0], (5.0, 3.0, TAKE_2, Held::NONE)];
+        let seam = |to, held| comped(&[two[0], two[1], (3.0, to, TAKE_2, held)]);
+        assert_eq!(seam(3.5, Held::NONE), [Area::new(1.0, 3.5, one), Area::new(3.5, 5.0, TAKE_2)]);
+        assert_eq!(seam(9.0, Held::NONE)[1].length(), 5.0 - (5.0 - SHORTEST), "stopped before the take it eats is gone");
+        let faded = seam(3.1, Held::CTRL);
+        assert!((faded[0].fade_out - 0.1).abs() < 1e-9 && (faded[1].fade_in - 0.1).abs() < 1e-9, "{faded:?}");
+        assert_eq!((faded[0].end, faded[1].start), (3.0, 3.0));
+    }
+
+    #[test]
+    fn a_click_on_a_take_chooses_it_there() {
+        let one = LaneId(1);
+        let chosen = comped(&[(1.0, 3.0, one, Held::NONE), (2.0, 2.0, TAKE_2, Held::NONE)]);
+        assert_eq!(chosen, [Area::new(1.0, 3.0, TAKE_2)]);
     }
 
     #[test]

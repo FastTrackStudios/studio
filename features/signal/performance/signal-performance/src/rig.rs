@@ -149,6 +149,16 @@ pub trait LiveRig: Send + Sync {
     ///
     /// No such patch, a block that can't be built, or [`RigError::Busy`].
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError>;
+    /// Panic: everything sounding cut off, tails too, and `patches` (the one
+    /// playing, and any whose tail may still be in it) built again with
+    /// nothing in them. The rig is heard again as soon as they are.
+    ///
+    /// # Errors
+    ///
+    /// The first patch that couldn't be built; the rest still are.
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+    }
     /// The parameters block `block` has (ids, names, ranges, defaults), for
     /// a face to draw; none for one the engine has no contract for.
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>>;
@@ -326,6 +336,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn heard(&self) -> Vec<f32> {
         (**self).heard()
+    }
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        (**self).panic(patches)
     }
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         (**self).replace_patch(id, chain)
