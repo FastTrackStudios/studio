@@ -1,6 +1,6 @@
 //! Home's Import: charts brought in from files. The Import button picks one
 //! or more, and files dropped on Home are the same. Each is read by
-//! `keyflow-import` (`.kf`, ChordPro, MusicXML), kept as a song by the app
+//! `keyflow-import` (`.kf`, ChordPro, MusicXML, iReal Pro, chord sheets, MIDI), kept as a song by the app
 //! ([`Supply::take`]) the way New chart is, saved by itself, and listed on Home.
 //! One file opens; several stay on Home, which says how many came in, which
 //! didn't and why, and for each what the file had that the chart has no place for.
@@ -95,7 +95,22 @@ impl Keyflow {
     ///
     /// The file isn't one that reads, or the app refused to keep it.
     pub fn import_bytes(self, name: &str, bytes: &[u8]) -> Result<Came, String> {
-        let read = keyflow_import::import(name, bytes).map_err(|why| why.to_string())?;
+        self.bring(name, keyflow_import::import(name, bytes))
+    }
+
+    /// Text pasted (a chord sheet, an iReal Pro link), read as a chart and kept
+    /// as [`Keyflow::import_bytes`] keeps a file.
+    ///
+    /// # Errors
+    ///
+    /// The text isn't a chart, or the app refused to keep it.
+    pub fn import_text(self, text: &str) -> Result<Came, String> {
+        self.bring("what you pasted", keyflow_import::import_text(text))
+    }
+
+    /// A chart read out of `name`, kept.
+    fn bring(self, name: &str, read: Result<keyflow_import::Imported, keyflow_import::Refused>) -> Result<Came, String> {
+        let read = read.map_err(|why| why.to_string())?;
         let brought = Brought {
             title: read.title.clone(),
             text: read.text.clone(),
@@ -198,17 +213,8 @@ impl Keyflow {
     /// One file that comes in is opened; several stay on Home.
     pub fn import_files(self, files: Vec<dioxus::html::FileData>) {
         let mut imports = self.imports;
-        let blocked = self.supply.peek().as_ref().and_then(|supply| supply.import_blocked.clone());
         let round = imports.peek().round + 1;
-        if files.is_empty() {
-            return;
-        }
-        if let Some(why) = blocked {
-            imports.set(Imports {
-                said: Some(why),
-                round,
-                ..Imports::default()
-            });
+        if files.is_empty() || self.import_is_blocked() {
             return;
         }
         self.go_home();
@@ -254,20 +260,67 @@ impl Keyflow {
                 (one && report.failed.is_empty()).then(|| report.came.first().cloned()).flatten()
             };
             if let Some(came) = opens {
-                let entry = self.library.peek().iter().find(|entry| entry.from == came.from).cloned();
-                if let Some(entry) = entry {
-                    self.open(&entry);
-                    if !came.losses.is_empty() {
-                        let mut note = self.note;
-                        note.set(Some(format!(
-                            "Imported {}. {} not brought over: see Home",
-                            came.title,
-                            plural(came.losses.len(), "thing was", "things were")
-                        )));
-                    }
-                }
+                self.open_brought(&came);
             }
         });
+    }
+
+    /// Text pasted on Home, brought in as one file is: opened when it reads, and
+    /// said on Home either way.
+    pub fn paste(self, text: &str) {
+        if self.import_is_blocked() {
+            return;
+        }
+        let mut imports = self.imports;
+        let round = imports.peek().round + 1;
+        let mut report = Imports {
+            round,
+            ..Imports::default()
+        };
+        let result = self.import_text(text);
+        match &result {
+            Ok(came) => report.came.push(came.clone()),
+            Err(why) => report.failed.push(Failed {
+                file: "What you pasted".to_owned(),
+                why: why.clone(),
+            }),
+        }
+        self.go_home();
+        imports.set(report);
+        if let Ok(came) = result {
+            self.open_brought(&came);
+        }
+    }
+
+    /// Whether nothing can be kept here; Home says why.
+    fn import_is_blocked(self) -> bool {
+        let blocked = self.supply.peek().as_ref().and_then(|supply| supply.import_blocked.clone());
+        let mut imports = self.imports;
+        let round = imports.peek().round + 1;
+        let is = blocked.is_some();
+        if is {
+            imports.set(Imports {
+                said: blocked,
+                round,
+                ..Imports::default()
+            });
+        }
+        is
+    }
+
+    /// The one chart that came in, opened, and what it left behind said.
+    fn open_brought(self, came: &Came) {
+        let entry = self.library.peek().iter().find(|entry| entry.from == came.from).cloned();
+        let Some(entry) = entry else { return };
+        self.open(&entry);
+        if !came.losses.is_empty() {
+            let mut note = self.note;
+            note.set(Some(format!(
+                "Imported {}. {} not brought over: see Home",
+                came.title,
+                plural(came.losses.len(), "thing was", "things were")
+            )));
+        }
     }
 
     fn go_home(self) {
@@ -312,12 +365,12 @@ pub fn ImportButton(
     let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
     let round = keyflow.imports.read().round;
     let size = if touch {
-        "display:inline-flex; align-items:center; box-sizing:border-box; height:40px; padding:0 16px; border-radius:20px; font-size:14px; font-weight:600;"
+        "display:inline-flex; align-items:center; box-sizing:border-box; height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
     } else {
         "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
     };
     let look = format!("position:relative; {size} border:1px solid {RIM}; background:#1D1E22; color:{INK}; cursor:pointer;");
-    let title = "Import .kf, ChordPro or MusicXML files: or drop them on this page";
+    let title = "Import .kf, ChordPro, MusicXML, iReal Pro, chord sheet (.txt) or MIDI files: or drop them on this page";
     match blocked {
         Some(why) => rsx! {
             button {

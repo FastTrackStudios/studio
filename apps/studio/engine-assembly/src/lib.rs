@@ -482,6 +482,8 @@ pub struct Engine {
     /// that offers them.
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
+    /// The mix's own, to read without waiting for the mix.
+    lighting: LightingSource,
     _forwarding: dmx_outlet::Forwarding,
     /// Each track's video outlet, as a display reads it.
     pictures: Pictures,
@@ -802,6 +804,7 @@ fn start_shared(
     } else {
         effect_making::Rendering::Live
     };
+    let lighting_read = lighting.clone();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
@@ -887,6 +890,13 @@ fn start_shared(
     {
         let feed = feed.clone();
         session.on_change(move |project| feed.plan(project));
+    }
+    // A panic goes out at once: before the mix makes the show again. A
+    // fixture under test obeys it and strobes off too (held above the show,
+    // it skips the show's clamp).
+    {
+        let lights = lights.clone();
+        session.on_change(move |project| lights.set_safety(project.safety.panic, project.safety.strobe.enabled));
     }
     let following = mix.clone();
     // Parking saves live play's cores, a second after a track goes quiet.
@@ -1046,6 +1056,7 @@ fn start_shared(
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
         lights,
+        lighting: lighting_read,
         _forwarding: forwarding,
         pictures,
         recorder,
@@ -1088,7 +1099,8 @@ impl Engine {
     /// request's author isn't used yet (`actions::Request`).
     pub fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, read::ReadAction};
-        let action = request.action;
+        // A track's MIDI device by its number: its port kept beside it.
+        let action = self.name_ports(request.action);
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
@@ -1162,6 +1174,8 @@ impl Engine {
             | Action::CompAnalysis(_)
             | Action::Edit(_)
             | Action::EditRead(_)
+            | Action::Arrange(_)
+            | Action::ArrangeRead(_)
             | Action::Watch(_)
             | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),

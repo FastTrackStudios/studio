@@ -88,7 +88,7 @@
 .gn-showbar { flex: none; display: flex; flex-direction: row; align-items: center; gap: 9px; height: 48px; padding: 0 6px 0 12px; background: var(--g2); border-bottom: 1px solid var(--rule); }
 .gn-showbar b { white-space: nowrap; overflow: hidden; min-width: 0; }
 .gn-showbar i { color: var(--dim); flex: 1; }
-.gn-said { position: absolute; left: 24px; right: 24px; bottom: 84px; padding: 12px 14px; border-radius: 9px; background: #f0f1f3; color: #121316; font-weight: 600; text-align: center; opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+.gn-said { position: absolute; left: 24px; right: 24px; width: fit-content; margin: 0 auto; bottom: 84px; padding: 12px 14px; border-radius: 9px; background: #f0f1f3; color: #121316; font-weight: 600; text-align: center; opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
 .gn-said.on { opacity: 1; }
 
 .gn-showbar .gn-key { background: var(--g4) !important; min-height: 44px; }
@@ -283,6 +283,7 @@
 /* ---- Looks, Colour, Groups, FX ---- */
 .gn-stage.low { height: 104px; }
 .gn-stage.out { display: none; }
+.gn-stage.kept { position: absolute; visibility: hidden; pointer-events: none; }
 .gn-song.slim { flex-direction: row-reverse; align-items: center; gap: 8px; padding: 4px 8px; }
 .gn-song.slim .gn-song-bar { flex: 1 1 0px; min-width: 0; }
 .gn-song.slim .gn-transport button { display: none; }
@@ -469,7 +470,7 @@
 .gn-pages.is-tall { flex-direction: column-reverse; }
 .gn-pages.is-tall .gn-beside { flex: 0 0 42%; min-height: 0; display: flex; flex-direction: column; }
 .gn-pages.is-tall .gn-beside .gn-stage { flex: 1 1 0px; height: auto; }
-.gn-pages.is-tall .gn-beside .gn-arrangement { flex: 0 0 40%; position: relative; }
+.gn-pages.is-tall .gn-beside .gn-arrangement { flex: 0 0 40%; min-height: 0; overflow: hidden; position: relative; }
 .gn-pages.is-wide { flex-direction: row; }
 .gn-pages.is-wide .gn-page { flex: 0 0 440px; border-right: 1px solid var(--rule); }
 .gn-pages.is-wide .gn-beside { flex: 1 1 0px; min-width: 0; display: flex; flex-direction: column; }

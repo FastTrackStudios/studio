@@ -11,6 +11,7 @@ use crate::text::chord::ChordRhythm;
 use crate::text::key::Key;
 use crate::text::primitives::{Accidental, RootNotation};
 use crate::text::time::{AbsolutePosition, MusicalDuration, MusicalPositionExt};
+use chord_chart::chart::RestRun;
 use chord_chart::chart::{Dynamic, Hairpin, HairpinKind, Placement, RepeatMark, StaffText};
 
 impl<'a> ChartParser<'a> {
@@ -148,9 +149,8 @@ impl<'a> ChartParser<'a> {
         skip_tokens
     }
 
-    /// `%` / `%N`: close the bar being written, then repeat the bar before
-    /// it (or the row before's last bar) `repeats` times.
-    pub(super) fn push_simile(&self, st: &mut LineState, repeats: usize) {
+    /// The bar being written closed, before a sign that opens the next.
+    fn close_bar(st: &mut LineState) {
         if !st.current_measure.chords.is_empty()
             || !st.current_measure.rhythm_elements.is_empty()
             || !st.current_measure.figured_bass.is_empty()
@@ -162,6 +162,39 @@ impl<'a> ChartParser<'a> {
             st.current_measure_beats = 0.0;
             st.measure_has_slash_rhythm = false;
         }
+    }
+
+    /// `bars` bars again, `times` times, each time under one sign.
+    pub(super) fn push_bars_repeat(&self, st: &mut LineState, bars: usize, times: usize) {
+        Self::close_bar(st);
+        let before = Self::last_bars(&self.carried_bars, &st.measures);
+        if before.len() >= bars {
+            let copies = before[before.len() - bars..].iter().enumerate().map(|(index, bar)| Measure {
+                simile_run: Some(RestRun { index, bars }),
+                rest_run: None,
+                ..Self::simile_copy(bar)
+            });
+            let mut played: Vec<Measure> = copies.cycle().take(bars * times).collect();
+            // What is written before the sign is its first bar's.
+            let first = &mut played[0];
+            first.starts = st.current_measure.starts.take();
+            first.volta_start = st.current_measure.volta_start.take();
+            first.start_repeat = std::mem::take(&mut st.current_measure.start_repeat);
+            // A line written there closes the last of them.
+            if let Some(last) = played.last_mut() {
+                last.end_barline = std::mem::take(&mut st.current_measure.end_barline);
+            }
+            st.measures.append(&mut played);
+        }
+        st.pending_start_repeat = false;
+        st.just_processed_separator = false;
+        st.measure_was_created_by_separator = false;
+    }
+
+    /// `%` / `%N`: close the bar being written, then repeat the bar before
+    /// it (or the row before's last bar) `repeats` times.
+    pub(super) fn push_simile(&self, st: &mut LineState, repeats: usize) {
+        Self::close_bar(st);
 
         let previous_measure = st.measures.last().cloned().or_else(|| self.carried_measure.clone());
         if let Some(previous_measure) = previous_measure {
@@ -171,6 +204,7 @@ impl<'a> ChartParser<'a> {
                 starts: st.current_measure.starts.take(),
                 volta_start: st.current_measure.volta_start.take(),
                 start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
+                end_barline: std::mem::take(&mut st.current_measure.end_barline),
                 ..repeated.clone()
             };
             st.measures
@@ -268,8 +302,20 @@ impl<'a> ChartParser<'a> {
     }
 
     /// A `\command` applies to the previous chord: the last one in this bar,
-    /// or the previous bar's last when this bar has none yet.
+    /// or the previous bar's last when this bar has none yet. A fermata right
+    /// after a rest is the rest's.
     pub(super) fn apply_command(st: &mut LineState, cmd: Command) {
+        if cmd == Command::Fermata {
+            let bar = if st.current_measure.rhythm_elements.is_empty() {
+                st.measures.last_mut()
+            } else {
+                Some(&mut st.current_measure)
+            };
+            if let Some(RhythmElement::Rest(rest)) = bar.and_then(|bar| bar.rhythm_elements.last_mut()) {
+                rest.fermata = true;
+                return;
+            }
+        }
         // Apply command to the last chord in rhythm_elements (source of truth)
         // and also to chords for backward compatibility during parsing
         let applied = if let Some(RhythmElement::Chord(c)) = st.current_measure.rhythm_elements.last_mut() {
@@ -366,12 +412,13 @@ impl<'a> ChartParser<'a> {
         // (the in-progress section hasn't been pushed yet).
         let section_index = self.chart.sections.len();
 
-        // Position is section-relative: beats consumed by earlier
-        // lines of this section (`section_beats_offset`, published
-        // by parse_section_measures) plus measures finished in this
-        // line plus beats into the current measure.
-        let beats_into_section = self.section_beats_offset + (st.measures.len() as f64) * st.beats_per_measure + st.current_measure_beats;
-        let position = AbsolutePosition::new(MusicalDuration::from_beats(beats_into_section, st.time_sig), section_index);
+        // Position is section-relative: the bars earlier lines of this
+        // section wrote (`section_bars_before`, published by
+        // parse_section_measures) and those finished in this line, whatever
+        // each one's meter, plus beats into the current one.
+        let mut into = MusicalDuration::from_beats(st.current_measure_beats, st.time_sig);
+        into.measure += self.section_bars_before + i32::try_from(st.measures.len()).unwrap_or(i32::MAX);
+        let position = AbsolutePosition::new(into, section_index);
 
         let key_change = KeyChange::new(position, self.current_key.clone(), new_key.clone(), section_index);
         self.key_changes.push(key_change);

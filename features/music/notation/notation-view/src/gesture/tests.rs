@@ -74,6 +74,14 @@ fn geometry() -> Geometry {
     }
 }
 
+fn over(text: &str) -> Option<Typing> {
+    Some(Typing {
+        entry: Entry::Chord,
+        text: text.to_owned(),
+        selected: true,
+    })
+}
+
 fn chord(text: &str) -> Option<Typing> {
     Some(Typing {
         entry: Entry::Chord,
@@ -209,11 +217,14 @@ fn ctrl_arrows_move_by_bar() {
 fn a_chord_is_typed_on_a_beat_and_put_with_enter() {
     let page = page();
     let started = key(&page, &beat(2, 3), "k", CTRL);
-    assert_eq!(started.editing.typing.as_ref().map(|t| t.text.as_str()), Some(""));
-    let typed = ["A", "m", "7"]
+    let there = started.editing.typing.as_ref().map(|t| (t.text.as_str(), t.selected));
+    assert_eq!(there, Some(("D", true)), "the chord there, to type over");
+    let left = key(&page, &started.editing, "Enter", plain());
+    assert_eq!(left.action, None, "left as it is");
+    let typed = ["a", "m", "7"]
         .iter()
         .fold(started.editing, |editing, k| key(&page, &editing, k, plain()).editing);
-    assert_eq!(typed.typing.as_ref().map(|t| t.text.as_str()), Some("Am7"));
+    assert_eq!(typed.typing.as_ref().map(|t| t.text.as_str()), Some("am7"));
     let put = key(&page, &typed, "Enter", plain());
     assert_eq!(
         put.action,
@@ -267,6 +278,64 @@ fn delete_lets_the_chord_before_carry_on_then_rests() {
     );
 }
 
+/// A section's name selected (just added, say): a letter is a chord on its
+/// first beat, and the arrows go to the beats beside it.
+#[test]
+fn a_section_s_name_selected_a_letter_is_its_first_chord() {
+    let page = page();
+    let first = page.sections[1].bars[0].number;
+    let named = Editing {
+        selected: Selected::Section(2),
+        typing: None,
+    };
+    let letter = key(&page, &named, "g", plain()).editing;
+    let at = Selected::Beat { bar: first, beat: 1 };
+    assert_eq!(
+        letter,
+        Editing {
+            selected: at,
+            typing: chord("G")
+        }
+    );
+    assert_eq!(key(&page, &named, "ArrowRight", plain()).editing.selected, at);
+    let before = key(&page, &named, "ArrowLeft", plain()).editing.selected;
+    assert_eq!(before.bar(), Some(first - 1));
+}
+
+#[test]
+fn a_chord_typed_in_small_letters_is_written_in_capitals() {
+    for (typed, written) in [("ebm7/bb", "Ebm7/Bb"), ("'a", "'A"), ("Dadd9", "Dadd9"), ("bb", "Bb")] {
+        assert_eq!(super::capitals(typed, false), written);
+    }
+    assert_eq!(super::capitals("b7", true), "b7", "a flat degree");
+}
+
+/// Tab on the last bar puts its chord and adds a bar to go on in; over a
+/// chord left as it is, only the bar. A chord taken out there adds none.
+#[test]
+fn tab_past_the_last_bar_adds_one() {
+    let page = page();
+    let last = page.bars().last().expect("bars").number;
+    let on = |typing| Editing {
+        selected: Selected::Beat { bar: last, beat: 1 },
+        typing,
+    };
+    let put = key(&page, &on(chord("F")), "Tab", plain());
+    assert!(matches!(put.action, Some(ChartAction::SetChord { bar, .. }) if bar == last));
+    assert_eq!(put.then, Some(ChartAction::AddBar { after: last }));
+    let kept = key(&page, &on(over("Em")), "Tab", plain());
+    assert_eq!((kept.action, kept.then), (Some(ChartAction::AddBar { after: last }), None));
+    let taken_out = key(&page, &on(chord("")), "Tab", plain());
+    assert_eq!(
+        (taken_out.action, taken_out.then),
+        (Some(ChartAction::SetRest { bar: last, beat: 1 }), None)
+    );
+    for out in [put.editing, kept.editing] {
+        assert_eq!(out.selected, Selected::Beat { bar: last + 1, beat: 1 });
+        assert_eq!(out.typing, chord(""), "what's typed next isn't over the chord just put");
+    }
+}
+
 #[test]
 fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
     let page = page();
@@ -287,7 +356,7 @@ fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
         spaced.editing,
         Editing {
             selected: Selected::Beat { bar: 2, beat: 1 },
-            typing: chord("")
+            typing: over("C")
         }
     );
     let tabbed = key(
@@ -300,12 +369,12 @@ fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
         plain(),
     );
     assert_eq!(tabbed.editing.selected, Selected::Beat { bar: 2, beat: 1 });
-    // Nothing typed: Space only moves.
+    // Nothing typed where nothing is: Space only moves.
     assert_eq!(
         key(
             &page,
             &Editing {
-                selected: Selected::Beat { bar: 1, beat: 1 },
+                selected: Selected::Beat { bar: 1, beat: 3 },
                 typing: chord("")
             },
             " ",
@@ -358,12 +427,6 @@ fn ctrl_a_selects_what_is_typed_and_the_next_key_replaces_it() {
 }
 
 #[test]
-fn words_typed_on_a_later_beat_start_there() {
-    let started = key(&page(), &beat(2, 3), "l", CTRL).editing;
-    assert_eq!(started.typing.map(|t| t.text), Some(":3 ".to_owned()));
-}
-
-#[test]
 fn enter_on_a_bar_renames_its_section() {
     let started = key(&page(), &beat(3, 1), "Enter", plain()).editing;
     assert_eq!(
@@ -404,8 +467,23 @@ fn delete_rests_a_beat_and_removes_a_bar() {
             plain()
         )
         .action,
-        None,
-        "no action removes a range yet"
+        Some(ChartAction::RemoveBars { from: 1, to: 2 })
+    );
+    let ctrl = key(
+        &page,
+        &Editing {
+            selected: Selected::Bars { from: 2, to: 3 },
+            typing: None,
+        },
+        "Delete",
+        CTRL,
+    );
+    assert_eq!(
+        (ctrl.action, ctrl.editing.selected),
+        (
+            Some(ChartAction::RemoveBars { from: 2, to: 3 }),
+            Selected::Bar(page.bars().count() as u32 - 2)
+        )
     );
     assert_eq!(
         key(&page, &beat(2, 3), "Delete", CTRL).action,
@@ -452,30 +530,45 @@ fn insert_adds_a_bar_after_and_selects_it() {
     let out = key(&page(), &beat(2, 3), "Insert", plain());
     assert_eq!(out.action, Some(ChartAction::AddBar { after: 2 }));
     assert_eq!(out.editing.selected, Selected::Bar(3));
+    let before = key(&page(), &beat(1, 1), "Insert", Held { shift: true, ..plain() });
+    assert_eq!(
+        before.action,
+        Some(ChartAction::InsertBars {
+            before: 1,
+            bars: String::new()
+        })
+    );
+    assert_eq!(before.editing.selected, Selected::Bar(1), "the new one");
 }
 
 #[test]
 fn the_status_line_says_where_and_what_is_typed() {
-    assert_eq!(status(&Editing::default()), "Nothing selected");
+    assert_eq!(status(&ChartPage::default(), &Editing::default()), "Nothing selected");
     assert_eq!(
-        status(&Editing {
-            selected: Selected::Beat { bar: 5, beat: 3 },
-            typing: chord("Am")
-        }),
+        status(
+            &ChartPage::default(),
+            &Editing {
+                selected: Selected::Beat { bar: 5, beat: 3 },
+                typing: chord("Am")
+            }
+        ),
         "Bar 5, beat 3 · chord: Am▏"
     );
     assert_eq!(
-        status(&Editing {
-            selected: Selected::Bars { from: 2, to: 4 },
-            typing: None
-        }),
+        status(
+            &ChartPage::default(),
+            &Editing {
+                selected: Selected::Bars { from: 2, to: 4 },
+                typing: None
+            }
+        ),
         "Bars 2 to 4"
     );
 }
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 47);
+    assert_eq!(GESTURES.len(), 52);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();
@@ -504,7 +597,7 @@ fn k_types_a_key_from_the_bar_on() {
             })
         }
     );
-    let typed = ["B", "b"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
+    let typed = ["b", "b"].iter().fold(started.editing, |e, k| key(&page, &e, k, plain()).editing);
     assert_eq!(
         key(&page, &typed, "Enter", plain()).action,
         Some(ChartAction::SetKey { bar: 2, key: "Bb".into() })
@@ -642,9 +735,9 @@ fn a_section_is_selected_by_its_label_and_renamed_by_pressing_it_again_or_enter(
             name: "Big Chorus".into()
         })
     );
-    assert_eq!(key(&page, &picked, "ArrowLeft", plain()).editing.selected, Selected::Section(1));
+    assert_eq!(key(&page, &picked, "ArrowLeft", CTRL).editing.selected, Selected::Section(1));
     assert_eq!(
-        key(&page, &picked, "ArrowRight", plain()).editing.selected,
+        key(&page, &picked, "ArrowRight", CTRL).editing.selected,
         Selected::Section(2),
         "the last stays"
     );
@@ -672,5 +765,5 @@ fn the_status_line_names_what_is_typed() {
             selected: false,
         }),
     };
-    assert_eq!(status(&editing), "Section 2 · section name: Tag▏");
+    assert_eq!(status(&ChartPage::default(), &editing), "Section 2 · section name: Tag▏");
 }

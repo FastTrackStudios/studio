@@ -54,6 +54,7 @@ impl fmt::Display for What {
             What::Feedback { count } => write!(f, "{count} sends that would feed back or are out of range: left out"),
             What::Frozen => write!(f, "frozen: its items play, not the freeze"),
             What::GainClamped { gain } => write!(f, "gain {gain}: held at {}", audio_item::MAX_GAIN),
+            What::TakePolarity => write!(f, "a take's flipped polarity: left out (flip its track's instead)"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
             What::PooledMidi => write!(
@@ -83,6 +84,17 @@ impl fmt::Display for What {
                 write!(f, "slot {slot} takes its external detector from track {source} on channels 3/4")
             }
             What::EqKeyUnmapped { slot } => write!(f, "slot {slot} uses an external detector with no mapped sidechain input"),
+            What::StockEffect {
+                slot,
+                name,
+                kept: Some(reason),
+                ..
+            } => write!(f, "slot {slot}, \"{name}\", stays REAPER's own, which nothing here plays: {reason}"),
+            What::StockEffect { slot, name, near, .. } => write!(
+                f,
+                "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
+                near.as_deref().unwrap_or("alike")
+            ),
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

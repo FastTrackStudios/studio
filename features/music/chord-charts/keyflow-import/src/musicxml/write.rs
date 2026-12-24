@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 
 use chord_chart::SectionType;
 use chord_chart::chart::RoadSign;
+use chord_chart::chart::melody::TupletText;
+use chord_chart::core::duration::TupletRatio;
 use keyflow_lang::text::rests::{bar_rest, rest_run};
 use spelling::Spelling;
 
@@ -129,17 +131,17 @@ pub(super) fn chart(part: &Part, sections: &[Section], heading: &Heading, care: 
     if let Some(bar) = first {
         now = Now {
             key: bar.key,
-            meter: meter_of(bar),
+            meter: if is_pickup(bar) { bar.meter } else { meter_of(bar) },
             clef: bar.clef,
             symbol: None,
         };
         let mut line = Vec::new();
         line.extend(bar.key.map(key_token));
         if let Some((_, quarters)) = opening_tempo(part) {
-            line.push(format!("{}bpm", counted(quarters, now.meter)));
+            line.push(format!("{}bpm", counted(quarters)));
         }
         line.push(format!("{}/{}", now.meter.0, now.meter.1));
-        line.extend(bar.clef.filter(|clef| matches!(*clef, "treble" | "bass")).map(str::to_owned));
+        line.extend(bar.clef.filter(|clef| *clef != "percussion").map(str::to_owned));
         let _ = writeln!(out, "{}", line.join(" "));
     }
     if care.title_apart {
@@ -252,11 +254,9 @@ fn trimmed(number: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// Quarters a minute as a chart counts them: dotted quarters in 6/8.
-fn counted(quarters: f64, meter: (u8, u8)) -> String {
-    let compound = meter.1 == 8 && meter.0 >= 6 && meter.0.is_multiple_of(3);
-    let tempo = if compound { quarters / 1.5 } else { quarters };
-    trimmed((tempo * 100.0).round() / 100.0)
+/// Quarters a minute as a chart writes them: in quarters, whatever the meter.
+fn counted(quarters: f64) -> String {
+    trimmed((quarters * 100.0).round() / 100.0)
 }
 
 fn key_token((fifths, minor): (i8, bool)) -> String {
@@ -264,14 +264,57 @@ fn key_token((fifths, minor): (i8, bool)) -> String {
     format!("#{tonic}{}", if minor { "m" } else { "" })
 }
 
+/// The beams of a voice that a chart wouldn't draw by itself, the first and
+/// last note of each: one that parts the notes of a beat, or joins notes over
+/// the middle of the bar. Whole beats joined two and two are only how another
+/// program beams.
+fn beams_by_hand(voice: &[Note], (beats, value): (u8, u8)) -> Vec<(usize, usize)> {
+    let whole = QUARTER * 4 / i64::from(value.max(1));
+    let beat = if value == 8 && beats % 3 == 0 { whole * 3 } else { QUARTER };
+    let half = if beats == 4 && value == 4 {
+        QUARTER * 2
+    } else {
+        bar_length((beats, value))
+    };
+    let short = |at: usize| {
+        voice
+            .get(at)
+            .filter(|note| matches!(note.head, Head::Pitches(_)) && note.length() < QUARTER)
+    };
+    // Two side by side that stand in one beat.
+    let joined = |at: usize| short(at).zip(short(at + 1)).is_some_and(|(a, b)| a.start / beat == b.start / beat);
+    let mut out = Vec::new();
+    let mut open = None;
+    for (at, note) in voice.iter().enumerate() {
+        open = if note.beam_starts { Some(at) } else { open };
+        if !note.beam_stops {
+            continue;
+        }
+        let Some(first) = open.take().filter(|&first| short(first).is_some() && short(at).is_some()) else {
+            continue;
+        };
+        let parted = first.checked_sub(1).is_some_and(joined) || joined(at);
+        if parted || voice[first].start / half != note.start / half {
+            out.push((first, at));
+        }
+    }
+    out
+}
+
 /// The meter a bar is written in: its own, or one as long as what's in it.
+/// Whether `bar` is a pickup: not counted, by the score's own saying, and
+/// shorter than its meter.
+fn is_pickup(bar: &Bar) -> bool {
+    bar.implicit && bar.length < bar_length(bar.meter)
+}
+
 fn meter_of(bar: &Bar) -> (u8, u8) {
     let rests = bar
         .voices
         .iter()
         .flatten()
         .all(|note| matches!(note.head, Head::Rest | Head::Space));
-    if bar.length == bar_length(bar.meter) || (rests && bar.harmonies.is_empty()) {
+    if bar.length == bar_length(bar.meter) || (rests && bar.harmonies.is_empty() && !is_pickup(bar)) {
         return bar.meter;
     }
     [bar.meter.1, 4, 8, 16, 32]
@@ -283,6 +326,24 @@ fn meter_of(bar: &Bar) -> (u8, u8) {
             (bar.length % unit == 0 && (1..=32).contains(&over)).then_some((over as u8, under))
         })
         .unwrap_or(bar.meter)
+}
+
+/// The value of a note `length` long in a tuplet of `actual` in the time of
+/// `normal`, as it's written: `8t5`, `8.t5:3`.
+fn tuplet_value(length: Ticks, (actual, normal): (u8, u8)) -> Option<String> {
+    // Triplets, and sixes, which are two of them, have their own letter.
+    if !(2..=15).contains(&actual) || !(1..=16).contains(&normal) || u32::from(actual) * 2 == u32::from(normal) * 3 || actual == normal {
+        return None;
+    }
+    let ratio = TupletRatio::new(actual, normal);
+    [1, 2, 4, 8, 16, 32, 64].into_iter().find_map(|value| {
+        let plain = QUARTER * 4 / value;
+        [("", plain), (".", plain * 3 / 2)].into_iter().find_map(|(dot, written)| {
+            // A score's divisions may not hold a ninth of a beat exactly.
+            let lasts = written as f64 * f64::from(normal) / f64::from(actual);
+            ((lasts - length as f64).abs() < 1.5).then(|| format!("{value}{dot}{}", TupletText(ratio)))
+        })
+    })
 }
 
 /// The note values `length` is written with, the longest first: one where
@@ -621,8 +682,26 @@ impl Writer<'_, '_> {
             let bar = &self.part.bars[at];
             let before = self.lines_before(bar, at, at == section.bars.start);
             let run = self.rest_run(at, section.bars.end);
-            let words = self.marks(bar, at);
-            let (text, alone) = if run > 1 {
+            let mut words = self.marks(bar, at);
+            let sign = self.bars_repeat(at, section.bars.clone());
+            // The last bar's final line and a repeat's own need no saying.
+            let closes = at + sign.unwrap_or(run).max(1) - 1;
+            if let Some(line) = self.part.bars[closes]
+                .line
+                .filter(|_| closes + 1 < self.part.bars.len() && self.signs.backward[closes].is_none())
+            {
+                words.insert(0, (0, line.to_owned()));
+            }
+            let (text, alone) = if let Some(bars) = sign {
+                (
+                    format!(
+                        "{}{}",
+                        words.iter().map(|(_, text)| format!("{text} ")).collect::<String>(),
+                        "%".repeat(bars)
+                    ),
+                    true,
+                )
+            } else if run > 1 {
                 (
                     format!(
                         "{}{}",
@@ -633,6 +712,15 @@ impl Writer<'_, '_> {
                 )
             } else {
                 self.bar(bar, at, words)
+            };
+            let (text, alone) = if is_pickup(bar) {
+                let meter = meter_of(bar);
+                let opens = format!("!T{}/{} pickup ", meter.0, meter.1);
+                // In a bar of notes it goes with the chords, inside the `<<`.
+                let at = text.find("<< ").map_or(0, |at| at + 3);
+                (format!("{}{opens}{}", &text[..at], &text[at..]), true)
+            } else {
+                (text, alone)
             };
             // After a chord a stop is that chord's.
             let stops = text.starts_with("!STOP");
@@ -647,7 +735,7 @@ impl Writer<'_, '_> {
             } else {
                 line.push(text);
             }
-            at += run.max(1);
+            at += sign.unwrap_or(run.max(1));
         }
         if !line.is_empty() {
             let _ = writeln!(out, "{}", line.join("  "));
@@ -659,14 +747,15 @@ impl Writer<'_, '_> {
     fn lines_before(&mut self, bar: &Bar, at: usize, opens: bool) -> Vec<String> {
         let mut out = Vec::new();
         if bar.clef != self.now.clef {
-            match bar.clef.filter(|clef| opens && matches!(*clef, "treble" | "bass")) {
+            match bar.clef.filter(|clef| opens && *clef != "percussion") {
                 Some(clef) => out.push(format!("\\clef {clef}")),
                 None => self.lose("Clef changes inside a section"),
             }
             self.now.clef = bar.clef;
         }
         let meter = meter_of(bar);
-        if meter != self.now.meter {
+        // A pickup's meter is its own bar's: what follows is in the score's.
+        if meter != self.now.meter && !is_pickup(bar) {
             out.push(format!("T{}/{}", meter.0, meter.1));
             self.now.meter = meter;
         }
@@ -680,7 +769,7 @@ impl Writer<'_, '_> {
                     .iter()
                     .rev()
                     .find(|(place, _)| *place == 0)
-                    .map(|(_, tempo)| format!("->{}bpm", counted(*tempo, meter))),
+                    .map(|(_, tempo)| format!("->{}bpm", counted(*tempo))),
             );
         }
         let unit = QUARTER * 4 / i64::from(meter.1);
@@ -725,6 +814,24 @@ impl Writer<'_, '_> {
         )
     }
 
+    /// How many bars the sign that opens at `at` repeats, where the bars
+    /// under it say nothing more and what it repeats is in the section.
+    fn bars_repeat(&self, at: usize, section: std::ops::Range<usize>) -> Option<usize> {
+        let bars = &self.part.bars;
+        let (count, 0) = bars[at].simile_run? else { return None };
+        let bare = |bar: &Bar| {
+            bar.words.is_empty() && bar.signs.is_empty() && bar.dynamics.is_empty() && bar.hairpins.is_empty() && bar.tempos.is_empty()
+        };
+        let after = at + 1..at + count;
+        (at >= section.start + count
+            && at + count <= section.end
+            && !(at..at + count).any(|place| self.signs.any(place))
+            && after
+                .clone()
+                .all(|place| bare(&bars[place]) && bars[place].simile_run == Some((count, place - at))))
+        .then_some(count)
+    }
+
     /// How many bars from `at` rest as one long rest.
     fn rest_run(&self, at: usize, end: usize) -> usize {
         let bars = &self.part.bars;
@@ -746,7 +853,11 @@ impl Writer<'_, '_> {
         }
         (at + 1..until.min(end))
             .take_while(|place| {
-                rests(*place) && bare(&bars[*place]) && bars[*place].meter == bars[at].meter && bars[*place].key == bars[at].key
+                rests(*place)
+                    && bars[*place - 1].line.is_none()
+                    && bare(&bars[*place])
+                    && bars[*place].meter == bars[at].meter
+                    && bars[*place].key == bars[at].key
             })
             .count()
             + 1
@@ -773,7 +884,7 @@ impl Writer<'_, '_> {
             bar.tempos
                 .iter()
                 .filter(|(place, _)| *place > 0)
-                .map(|(place, tempo)| (*place, format!("->{}bpm", counted(*tempo, self.now.meter)))),
+                .map(|(place, tempo)| (*place, format!("->{}bpm", counted(*tempo)))),
         );
         out.sort_by_key(|(place, _)| *place);
         if let Some(starts) = bar.starts.filter(|_| at > 0) {
@@ -813,15 +924,17 @@ impl Writer<'_, '_> {
         }
         let elements = self.elements(bar, at);
         let chords = self.rhythm(&elements, words, signed, bar);
-        let lanes: Vec<String> = if bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
+        let mut lanes: Vec<String> = if bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
             bar.voices
                 .iter()
                 .filter(|voice| voice.iter().any(|note| matches!(note.head, Head::Pitches(_) | Head::Slash)))
-                .map(|voice| self.lane(voice))
+                .map(|voice| self.lane(voice, meter_of(bar), false))
                 .collect()
         } else {
             Vec::new()
         };
+        let sounds = |voice: &&Vec<Note>| voice.iter().any(|note| matches!(note.head, Head::Pitches(_)));
+        lanes.extend(bar.cues.iter().filter(sounds).map(|voice| self.lane(voice, meter_of(bar), true)));
         if lanes.is_empty() {
             (format!("{open}{chords}{close}"), signed || marked)
         } else {
@@ -1034,9 +1147,10 @@ impl Writer<'_, '_> {
     }
 
     /// A voice as a melody lane.
-    fn lane(&mut self, voice: &[Note]) -> String {
-        let mut out = String::from("m{");
-        for note in voice {
+    fn lane(&mut self, voice: &[Note], meter: (u8, u8), cue: bool) -> String {
+        let mut out = String::from(if cue { "m{ cue" } else { "m{" });
+        let by_hand = beams_by_hand(voice, meter);
+        for (at, note) in voice.iter().enumerate() {
             let (name, silent) = match &note.head {
                 Head::Rest => ("r".to_owned(), true),
                 Head::Space => ("s".to_owned(), true),
@@ -1053,7 +1167,8 @@ impl Writer<'_, '_> {
                     )
                 }
             };
-            let values = values(note.length());
+            let in_tuplet = note.tuplet.and_then(|ratio| tuplet_value(note.length(), ratio));
+            let values = in_tuplet.map_or_else(|| values(note.length()), |value| vec![value]);
             let last = values.len().saturating_sub(1);
             for (nth, value) in values.iter().enumerate() {
                 let ties = |flag: bool| if flag && !silent { "~" } else { "" };
@@ -1073,6 +1188,12 @@ impl Writer<'_, '_> {
                 }
                 if !silent && nth == 0 && note.slur_starts {
                     out.push('(');
+                }
+                if nth == 0 && by_hand.iter().any(|&(first, _)| first == at) {
+                    out.push('[');
+                }
+                if nth == last && by_hand.iter().any(|&(_, last)| last == at) {
+                    out.push(']');
                 }
             }
         }

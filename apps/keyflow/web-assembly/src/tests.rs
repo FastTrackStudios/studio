@@ -21,6 +21,7 @@ mod account {
     use keyflow_pages::state::Entry;
     use project::Project as _;
     use std::cell::Cell;
+    use std::future::Future as _;
     use std::rc::Rc;
 
     use dioxus::prelude::*;
@@ -147,7 +148,13 @@ mod account {
             .take
             .expect("it keeps imports");
         let mut library = library;
-        for name in ["lantern-road.cho", "paper-lanterns.musicxml", "paper-lanterns.mxl"] {
+        for name in [
+            "lantern-road.cho",
+            "paper-lanterns.musicxml",
+            "paper-lanterns.mxl",
+            "lantern-street.html",
+            "paper-harbor.txt",
+        ] {
             let taken = (take.0)(&library, &brought(name)).unwrap_or_else(|why| panic!("{name}: {why}"));
             let at = &taken.entry.from;
             assert!(at.starts_with("Studio/Songs/") && at.ends_with(".session"), "{name}: {at}");
@@ -364,6 +371,79 @@ mod account {
             pollster::block_on(unwritten(&device).resume(&after)).is_empty(),
             "nothing is left to write"
         );
+    }
+
+    /// What the next page finds put away: each song and its chart.
+    fn put_away(drive: &FakeDrive, device: &Memory) -> Vec<(String, String)> {
+        let next = Account::new(drive.clone(), org());
+        let resumed = pollster::block_on(unwritten(device).resume(&next));
+        resumed.into_iter().map(|chart| (chart.from, chart.text)).collect()
+    }
+
+    #[test]
+    fn a_change_made_while_a_write_hangs_is_on_the_device_when_the_page_is_killed() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            let first = edited(&read(&account, &unsaved, &entries[1]), "Am");
+            let anchor = edited(&read(&account, &unsaved, &entries[0]), "Dm");
+            unsaved.changed(HARBOR, first);
+            drive.network(Network::Silent);
+            let mut writing = std::pin::pin!(keeper.flush());
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(writing.as_mut().poll(&mut context).is_pending(), "the write hangs");
+            let second = edited(&read_of(&unsaved, HARBOR), "Bm");
+            unsaved.changed(HARBOR, second.clone());
+            pollster::block_on(keeper.put_away(HARBOR));
+            unsaved.changed(ANCHOR, anchor.clone());
+            pollster::block_on(keeper.put_away(ANCHOR));
+            assert_eq!(
+                put_away(&drive, &device),
+                [(HARBOR.to_owned(), second.text), (ANCHOR.to_owned(), anchor.text)]
+            );
+        });
+    }
+
+    #[test]
+    fn a_change_made_while_a_write_merges_keeps_what_was_merged() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&device));
+            unsaved.changed(HARBOR, edited(&read(&account, &unsaved, &entries[1]), "Am"));
+            // Someone adds a track; the chart changes again as the write reads that.
+            let theirs = with_a_track(&stored(&drive, HARBOR));
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&theirs));
+            let second = edited(&read_of(&unsaved, HARBOR), "Bm");
+            let (late, changed) = (unsaved.clone(), second.clone());
+            drive.after_next_read(move || {
+                late.changed(HARBOR, changed);
+            });
+            pollster::block_on(keeper.flush());
+            let kept = stored(&drive, HARBOR);
+            assert_eq!(
+                (text_of(&kept), kept.tracks.len()),
+                (second.text, theirs.tracks.len()),
+                "both changes"
+            );
+            assert!(put_away(&drive, &device).is_empty(), "nothing is left to write");
+        });
+    }
+
+    /// The song at `at` as this page has it, not written yet.
+    fn read_of(unsaved: &Unsaved, at: &str) -> Entry {
+        let chart = unsaved.latest(at).expect("not written yet");
+        Entry {
+            title: chart.title,
+            from: at.to_owned(),
+            text: chart.text,
+            song: chart.song,
+            snippet: false,
+            unread: false,
+        }
     }
 
     #[test]
@@ -642,5 +722,65 @@ mod marks {
                 .len(),
             1
         );
+    }
+}
+
+mod here {
+    use kept_drive_access::memory::Memory;
+    use keyflow_pages::chart::OpenChart;
+
+    use super::super::here::{Here, joined};
+    use super::super::made_up;
+
+    fn chart(from: &str, title: &str, text: &str) -> OpenChart {
+        OpenChart {
+            from: from.to_owned(),
+            ..OpenChart::new(title, text)
+        }
+    }
+
+    #[test]
+    fn a_chart_made_with_nobody_signed_in_is_there_when_the_page_is_opened_again() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let here = Here::new(device.clone());
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nG | C")).await);
+            assert!(here.put(&chart("ebb.kf", "Ebb", "CH 4\nD")).await);
+            let charts = Here::new(device).charts().await;
+            let kept: Vec<_> = charts
+                .iter()
+                .map(|chart| (chart.from.as_str(), chart.title.as_str(), chart.text.as_str()))
+                .collect();
+            assert_eq!(
+                kept,
+                [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")],
+                "each once, as last changed"
+            );
+        });
+    }
+
+    #[test]
+    fn an_example_changed_here_is_listed_as_changed_and_new_charts_come_first() {
+        let examples = made_up();
+        let changed = OpenChart {
+            text: "VS 4\nG".to_owned(),
+            ..examples[1].opened()
+        };
+        let here = Here::new(Memory::default());
+        let listed = pollster::block_on(async {
+            here.put(&changed).await;
+            here.put(&chart("tide.kf", "Tide", "VS 4\nG")).await;
+            here.put(&chart("ebb.kf", "Ebb", "VS 4\nG")).await;
+            joined(examples.clone(), here.charts().await)
+        });
+        let froms: Vec<_> = listed.iter().map(|entry| entry.from.clone()).collect();
+        let expected: Vec<_> = ["ebb.kf".to_owned(), "tide.kf".to_owned()]
+            .into_iter()
+            .chain(examples.iter().map(|entry| entry.from.clone()))
+            .collect();
+        assert_eq!(froms, expected);
+        assert_eq!(listed[3].text, "VS 4\nG");
+        assert_eq!(listed[2].text, examples[0].text);
     }
 }

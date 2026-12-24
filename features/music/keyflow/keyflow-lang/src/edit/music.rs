@@ -510,8 +510,8 @@ pub enum EventKind {
 /// The articulations a melody note can carry, by name, as the melody
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
 /// `tremolo1` to `tremolo3` are its strokes: a note has one at most. So it
-/// has of [`GRACES`].
-pub const MARKS: [&str; 15] = [
+/// has of [`GRACES`], and of [`STEMS`].
+pub const MARKS: [&str; 18] = [
     "staccato",
     "accent",
     "tenuto",
@@ -527,11 +527,18 @@ pub const MARKS: [&str; 15] = [
     "flam",
     "drag",
     "grace",
+    "let-ring",
+    "stem-up",
+    "stem-down",
 ];
 
 /// The marks that are small notes before a note: one on its pitch, two, or
 /// those of [`Event::grace`].
 pub const GRACES: [&str; 3] = ["flam", "drag", "grace"];
+
+/// The marks that turn a note's stem by hand, up and down: with neither it
+/// goes as the staff has it.
+pub const STEMS: [&str; 2] = ["stem-up", "stem-down"];
 
 /// The most notes a chord of notes holds.
 pub const CHORD: usize = 8;
@@ -546,7 +553,7 @@ pub struct Event {
     /// Tied into the next note.
     pub tie: bool,
     /// Its articulations ([`MARKS`], a bit each).
-    pub marks: u16,
+    pub marks: u32,
     /// A slur starts on it (`(`).
     pub slur_start: bool,
     /// A slur ends on it (`)`).
@@ -851,6 +858,50 @@ impl Bar {
     #[must_use]
     pub fn to_melody(&self) -> String {
         let notes: Vec<String> = self.events.iter().map(note_text).collect();
+        self.melody_of(&notes)
+    }
+
+    /// [`Bar::to_melody`], a note still as `was` has it in `voice` written as
+    /// it was where a note here says less: a space not drawn (`s4`), a degree
+    /// (`3:4_4`), a tied slash.
+    #[must_use]
+    pub fn to_melody_from(&self, was: &Measure, voice: u8) -> String {
+        let mut at = 0;
+        let mut before = Vec::new();
+        for note in was
+            .melodies
+            .iter()
+            .filter(|melody| melody.voice == voice)
+            .flat_map(|melody| &melody.notes)
+        {
+            let Ok(event) = event_of(note) else { return self.to_melody() };
+            if note.pitch == "s" || note.scale_degree.is_some() || (event.kind == EventKind::Slash && note.tie_start) {
+                before.push((at, event, note));
+            }
+            at += event.duration.ticks();
+        }
+        let notes: Vec<String> = self
+            .events
+            .iter()
+            .zip(self.starts())
+            .map(|(event, start)| {
+                let same = before.iter().find(|(at, was, _)| *at == start && was == event);
+                same.map_or_else(
+                    || note_text(event),
+                    |(_, _, note)| {
+                        let mut note = (*note).clone();
+                        if note.scale_degree.is_none() {
+                            note.octave = None;
+                        }
+                        note.to_string()
+                    },
+                )
+            })
+            .collect();
+        self.melody_of(&notes)
+    }
+
+    fn melody_of(&self, notes: &[String]) -> String {
         format!("m{{ {}{} }}", if self.cue { "cue " } else { "" }, notes.join(" "))
     }
 }
@@ -938,7 +989,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         dots: u8::from(note.dotted),
         tuplet: note.tuplet,
     };
-    let mut marks = 0u16;
+    let mut marks = 0u32;
     let mut grace = [None; 2];
     for name in &note.articulations {
         let graces = grace_pitches(name);
@@ -1037,7 +1088,8 @@ fn grace_text(event: &Event) -> String {
 
 /// How a mark is written after a note; `-grace:` with its pitches after it.
 const MARK_TEXT: [&str; MARKS.len()] = [
-    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3", "-flam", "-drag", "-grace:",
+    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3", "-flam", "-drag", "-grace:", "-lv",
+    "-up", "-down",
 ];
 
 /// `event` as Keyflow writes it in a melody: a note (`F#:44.~-.`), a rest,

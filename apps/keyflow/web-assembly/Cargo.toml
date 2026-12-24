@@ -38,6 +38,8 @@ session-text.workspace = true
 song-chart.workspace = true
 web-time.workspace = true
 tracing.workspace = true
+# One telling of the device at a time.
+futures-util.workspace = true
 # What it plays: the chart's voiced MIDI and recordings, told to the worklet as JSON.
 keyflow-playback.workspace = true
 serde_json.workspace = true
@@ -48,7 +50,7 @@ serde_json.workspace = true
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent", "Location", "Document", "Element"] }
+web-sys = { version = "0.3.104", features = ["Window", "Event", "BeforeUnloadEvent", "Location", "Document", "Element", "Storage"] }
 
 [dev-dependencies]
 # The files whose imports are kept.
@@ -62,3 +64,6 @@ track.workspace = true
 item.workspace = true
 audio-item.workspace = true
 tempo-map.workspace = true
+# The random walk: the window with no screen, its Text panel drawn as a window draws it.
+headless-window.workspace = true
+chord-chart-view = { workspace = true, default-features = false, features = ["native"] }

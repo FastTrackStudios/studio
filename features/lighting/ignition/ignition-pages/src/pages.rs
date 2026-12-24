@@ -96,6 +96,9 @@ pub fn Pages(
     tab: Tab,
     /// The stage's picture, the app's to draw.
     feed: Element,
+    /// The picture is kept while it's turned off: the page's lights live in it (the web).
+    #[props(default)]
+    feed_stays: bool,
     /// The song's shows (none: Realtime, or nothing programmed).
     #[props(default)]
     shows: Shows,
@@ -279,6 +282,8 @@ pub fn Pages(
         }
     };
     // An action's controls open where the stage was: the pads don't move.
+    // Not shown, but a page's stage goes on (a browser stops a frame that's `display: none`).
+    let away = if feed_stays { "gn-stage kept" } else { "gn-stage out" };
     let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Busk && ui.read().controls_open());
     // The busk page has its own view badge, and Home has none.
     let viewed = page != Page::Busk && !home;
@@ -289,8 +294,8 @@ pub fn Pages(
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
                 // Kept while Home or an action's controls cover it: a stage takes seconds to start.
-                if layout == Layout::Phone && stage() {
-                    div { class: if !staged { "gn-stage out" } else if page == Page::Busk { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                if layout == Layout::Phone && (stage() || feed_stays) {
+                    div { class: if !staged { away } else if page == Page::Busk { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
                     if viewed {
@@ -310,8 +315,8 @@ pub fn Pages(
             }
             if matches!(layout, Layout::Tall | Layout::Wide) {
                 div { class: "gn-beside",
-                    if stage() || arrangement.is_none() {
-                        div { class: "gn-stage", "data-lights-feed": "", {feed} }
+                    if stage() || feed_stays || arrangement.is_none() {
+                        div { class: if stage() || arrangement.is_none() { "gn-stage" } else { away }, "data-lights-feed": "", {feed} }
                     }
                     if let Some(arrangement) = arrangement {
                         div { class: "gn-arrangement", "data-lights-arrangement": "", {arrangement} }
@@ -351,10 +356,11 @@ fn tell(
     playing: Option<bool>,
 ) {
     let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
+    let note = try_use_context::<crate::shell::StripNote>().and_then(|note| note.0.read().clone());
     let now = busk.read();
     let strip = Strip {
         song: if song.is_empty() { "Busking".to_owned() } else { song },
-        under: if set.is_empty() { venue.clone().unwrap_or_default() } else { set },
+        under: note.unwrap_or_else(|| if set.is_empty() { venue.clone().unwrap_or_default() } else { set }),
         output,
         master: now.masters.intensity,
         bpm: now.bpm * f64::from(now.time.factor()),

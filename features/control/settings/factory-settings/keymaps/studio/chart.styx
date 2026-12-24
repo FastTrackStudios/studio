@@ -36,6 +36,8 @@ bindings (
     {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}
+    {keys "x", action "chart_view.flip_stem", context @Custom"chart", desc "Flip the stem"}
+    {keys "X", action "chart_view.flip_stem", context @Custom"chart", desc "Flip the stem"}
     {keys "S", action "chart_view.toggle_chord_mark articulation=staccato", context @Custom"chart", desc "Staccato"}
     {keys "V", action "chart_view.toggle_chord_mark articulation=accent", context @Custom"chart", desc "Accent"}
     {keys "O", action "chart_view.toggle_chord_mark articulation=marcato", context @Custom"chart", desc "Marcato"}
@@ -160,7 +162,10 @@ bindings (
     {keys "<D-l>", action "chart_view.type_words", context @Custom"chart", desc "Type words"}
     {keys "<C-e>", action "chart_view.type_cue", context @Custom"chart", desc "Type a cue"}
     {keys "<D-e>", action "chart_view.type_cue", context @Custom"chart", desc "Type a cue"}
+    {keys "<C-d>", action "chart_view.type_dynamic", context @Custom"chart", desc "Type a dynamic"}
+    {keys "<D-d>", action "chart_view.type_dynamic", context @Custom"chart", desc "Type a dynamic"}
     {keys "'", action "chart_view.toggle_push", context @Custom"chart", desc "Push"}
     {keys "<insert>", action "chart_view.insert_bar", context @Custom"chart", desc "Add a bar"}
+    {keys "<S-insert>", action "chart_view.insert_bar_before", context @Custom"chart", desc "Add a bar before"}
     {keys "<enter>", action "chart_view.rename_section", context @Custom"chart", desc "Rename the section"}
 )

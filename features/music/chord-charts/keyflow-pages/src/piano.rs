@@ -10,7 +10,8 @@ const LOWEST: i32 = 36;
 const OCTAVES: i32 = 5;
 const WHITE: f64 = 46.0;
 const TALL: f64 = 128.0;
-const BLACK: (f64, f64) = (32.0, 76.0);
+const LOW: f64 = 96.0;
+const BLACK: f64 = 32.0;
 /// The white keys of an octave, in semitones, and the black ones with the
 /// white they stand after.
 const WHITES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
@@ -39,10 +40,12 @@ pub fn Piano() -> Element {
         (false, true) => "#26262b",
         (false, false) => "#f4f4f6",
     };
+    // On its side a phone is low: shorter keys, and the staff still in sight.
+    let tall = if keyflow.sideways() { LOW } else { TALL };
     rsx! {
         div {
             "data-touch-bar": "piano",
-            style: "flex:none; height:{TALL}px; overflow-x:auto; overflow-y:hidden; touch-action:pan-x; -webkit-user-select:none; user-select:none; background:#17181b;",
+            style: "flex:none; height:{tall}px; overflow-x:auto; overflow-y:hidden; touch-action:pan-x; -webkit-user-select:none; user-select:none; background:#17181b;",
             onmounted: move |event: MountedEvent| {
                 // Opened where the music is.
                 let at = octave_at(keyflow.page.peek().input.pitch.midi());
@@ -50,7 +53,7 @@ pub fn Piano() -> Element {
                     let _ = event.scroll(dioxus::html::geometry::PixelsVector2D::new(at, 0.0), ScrollBehavior::Instant).await;
                 });
             },
-            div { style: "position:relative; width:{f64::from(OCTAVES * 7) * WHITE}px; height:{TALL}px;",
+            div { style: "position:relative; width:{f64::from(OCTAVES * 7) * WHITE}px; height:{tall}px;",
                 for (n, midi) in (0..OCTAVES).flat_map(|octave| WHITES.map(|key| LOWEST + octave * 12 + key)).enumerate() {
                     div {
                         key: "{midi}",
@@ -58,7 +61,7 @@ pub fn Piano() -> Element {
                         class: "kf-touch",
                         role: "button",
                         "aria-label": "{named(midi)}",
-                        style: "position:absolute; box-sizing:border-box; left:{n as f64 * WHITE}px; top:0; width:{WHITE - 2.0}px; height:{TALL - 4.0}px; border-radius:0 0 7px 7px; display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; font-size:12px; font-weight:600; color:#6b6b74; background:{ground(midi, false)};",
+                        style: "position:absolute; box-sizing:border-box; left:{n as f64 * WHITE}px; top:0; width:{WHITE - 2.0}px; height:{tall - 4.0}px; border-radius:0 0 7px 7px; display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; font-size:12px; font-weight:600; color:#6b6b74; background:{ground(midi, false)};",
                         onclick: move |_| press(midi),
                         if midi % 12 == 0 {
                             "{named(midi)}"
@@ -72,7 +75,7 @@ pub fn Piano() -> Element {
                         class: "kf-touch",
                         role: "button",
                         "aria-label": "{named(midi)}",
-                        style: "position:absolute; left:{f64::from(after + 1) * WHITE - BLACK.0 / 2.0 - 1.0}px; top:0; width:{BLACK.0}px; height:{BLACK.1}px; border-radius:0 0 6px 6px; background:{ground(midi, true)};",
+                        style: "position:absolute; left:{f64::from(after + 1) * WHITE - BLACK / 2.0 - 1.0}px; top:0; width:{BLACK}px; height:{tall - 52.0}px; border-radius:0 0 6px 6px; background:{ground(midi, true)};",
                         onclick: move |_| press(midi),
                     }
                 }

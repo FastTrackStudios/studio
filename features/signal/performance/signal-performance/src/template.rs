@@ -60,6 +60,7 @@ fn empty() -> Profile {
         id: PatchId("clean".into()),
         name: "Clean".into(),
         chain: Chain::serial("Clean", Vec::new()),
+        variations: Vec::new(),
         modules: Vec::new(),
     };
     let stack = Stack {

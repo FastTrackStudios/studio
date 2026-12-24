@@ -119,10 +119,8 @@ pub fn piano(item: &MidiItem) -> MidiItem {
         let class = slash_bass(symbol).unwrap_or(lowest % 12);
         let first = played.len();
         played.push(Note::new(start, length, in_range(class, &BASS), scale(velocity, 0.9)));
-        let mut classes: Vec<u8> = tones.iter().map(|(_, note)| note.pitch % 12).collect();
-        classes.sort_unstable();
-        classes.dedup();
-        let voicing = voice(&classes, last.as_deref());
+        let pitches: Vec<u8> = tones.iter().map(|(_, note)| note.pitch).collect();
+        let voicing = voice(&classes(&pitches), last.as_deref());
         played.extend(voicing.iter().map(|pitch| Note::new(start, length, *pitch, scale(velocity, 0.8))));
         tied = goes_on.then_some((end, symbol, first));
         last = Some(voicing);
@@ -131,10 +129,46 @@ pub fn piano(item: &MidiItem) -> MidiItem {
     out
 }
 
+/// What [`piano`] plays of the chord starting at tick `at` of `item`: its bass
+/// and its voicing, led to from the chords before it. Empty: no chord starts there.
+#[must_use]
+pub fn chord_at(item: &MidiItem, at: i64) -> Vec<u8> {
+    let mut chords: BTreeMap<i64, Vec<u8>> = BTreeMap::new();
+    for note in item.notes.values() {
+        if !note.muted && note.channel < MELODY_CHANNEL && note.start <= at {
+            chords.entry(note.start).or_default().push(note.pitch);
+        }
+    }
+    let Some(tones) = chords.get(&at) else { return Vec::new() };
+    let symbol = item.events.values().find_map(|event| match &event.body {
+        Body::Text {
+            kind: TextKind::Text,
+            text,
+        } if event.at == at => Some(text.as_str()),
+        _ => None,
+    });
+    let lowest = tones.iter().min().copied().unwrap_or(48);
+    let class = symbol.and_then(slash_bass).unwrap_or(lowest % 12);
+    let voicing = chords
+        .values()
+        .fold(None, |last: Option<Vec<u8>>, tones| Some(voice(&classes(tones), last.as_deref())));
+    std::iter::once(in_range(class, &BASS)).chain(voicing.unwrap_or_default()).collect()
+}
+
+/// The pitch classes of `pitches`, each once, upward from C.
+fn classes(pitches: &[u8]) -> Vec<u8> {
+    let mut classes: Vec<u8> = pitches.iter().map(|pitch| pitch % 12).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    classes
+}
+
 /// Where the chart swings (`\swing = 0.66`): an off-beat eighth is that far
 /// into its beat, where a beat is a quarter.
 struct Swing {
     share: Option<f64>,
+    /// Where it changes, and to what: none is straight.
+    changes: Vec<(i64, Option<f64>)>,
     /// Where each bar starts, and whether its beat is a quarter.
     bars: Vec<(i64, bool)>,
 }
@@ -143,6 +177,7 @@ impl Swing {
     fn of(item: &MidiItem) -> Swing {
         let mut swing = Swing {
             share: None,
+            changes: Vec::new(),
             bars: Vec::new(),
         };
         for event in item.events.values() {
@@ -151,17 +186,22 @@ impl Swing {
                 (names::SETTING, [name, value]) if name == "swing" => {
                     swing.share = value.parse().ok().filter(|share| *share > 0.5 && *share < 1.0)
                 }
+                (names::FEEL, [share]) => swing.changes.push((event.at, share.parse().ok())),
                 (names::BAR, [meter, ..]) => swing.bars.push((event.at, meter.ends_with("/4"))),
                 _ => {}
             }
         }
         swing.bars.sort_unstable();
+        swing.changes.sort_by_key(|(from, _)| *from);
         swing
     }
 
     /// Where what is written at `at` is played.
     fn at(&self, at: i64) -> i64 {
-        let Some(share) = self.share else { return at };
+        let changed = self.changes.iter().rev().find(|(from, _)| *from <= at);
+        let Some(share) = changed.map_or(self.share, |(_, share)| *share) else {
+            return at;
+        };
         // A later pass of a bar has no event: it is on the same clock.
         let (bar, quarters) = self
             .bars

@@ -180,6 +180,7 @@ fn song(engine: &Engine) -> Song {
                 project::lanes::Owner::Item(_) => None,
             })
             .collect(),
+        takes: std::collections::BTreeMap::new(),
         editing: state.editing,
         tracks: state.tracks,
         items: state.items,
@@ -303,6 +304,51 @@ fn every_editing_name_is_served_or_waits_with_its_reason() {
     );
 }
 
+/// A volume ride belongs to the item it was drawn on: every slice cut from
+/// it plays its own stretch of the ride, from the set-up and from later cuts.
+#[test]
+fn slices_keep_the_volume_ride_of_the_item_they_are_cut_from() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = kit(dir.path());
+    let ride = |at: f64| 1.0 - at / 18.0;
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, ride(0.0)), curve::Point::new(9.0, ride(9.0))],
+        ..Envelope::new(EnvelopeId(1), Target::ItemVolume(item::ItemId(1)))
+    };
+    engine
+        .execute(EngineAction::Project(ProjectAction::Automation(AutomationAction::AddEnvelope {
+            envelope,
+        })))
+        .expect("the ride");
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
+    run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}),
+    )
+    .expect("quantize");
+    let edited = song(&engine);
+    let group = edited.editing.group(GROUP).expect("the kit").clone();
+    let slices = edited.edit_items(&group.tracks[0]);
+    assert!(slices.len() > 5, "cut: {}", slices.len());
+    let automation = engine.project.state().automation;
+    for slice in slices {
+        let target = Target::ItemVolume(slice.id).into();
+        let own = automation.envelopes().iter().find(|envelope| envelope.target == target);
+        let own = own.unwrap_or_else(|| panic!("the slice at {} has no ride", slice.position));
+        let first = own.points.first().expect("points");
+        assert!(
+            (first.value - ride(slice.offset)).abs() < 0.01,
+            "the slice at {} starts at {}, the ride there is {}",
+            slice.position,
+            first.value,
+            ride(slice.offset)
+        );
+    }
+}
+
 #[test]
 fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
     let dir = tempfile::tempdir().expect("a folder");
@@ -349,4 +395,121 @@ fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
         .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Redo)))
         .expect("redo");
     assert!(engine.project.state() == after, "and redoing it is the edit again");
+}
+
+/// A song's whole way: a kit quantized (cut or stretched), its kick ridden
+/// down, saved, and opened by another engine. The song is the same, to the
+/// last action, and so is what it plays.
+#[test]
+fn a_kit_quantized_and_ridden_plays_the_same_after_its_song_is_saved_and_opened_again() {
+    for method in ["slice", "stretch"] {
+        let dir = tempfile::tempdir().expect("a folder");
+        let (engine, _) = prepared(dir.path());
+        let settings = json!({"grid": 16, "target": "Grid", "tolerance_ms": 0.5, "method": method});
+        run(&engine, "edit.quantize_events", json!({ "settings": settings })).expect("quantize");
+        ride(&engine, 1, 0.25);
+        let volume = parameters::Address::new(
+            parameters::Holder::Track(1),
+            parameters::ParameterId::from(parameters::strip::VOLUME),
+        );
+        let state = engine.project.state();
+        assert!(state.automation.on(&volume).is_some(), "{method}: the ride is in the song");
+        let song = dir.path().join("Song");
+        run(&engine, "project_file.save_session", json!({"to": song.display().to_string()})).expect("saved");
+        let again = offline();
+        again.open(&song).expect("opened");
+        assert!(
+            again.project.state() == engine.project.state(),
+            "{method}: the song opened is the song saved"
+        );
+        let (before, after) = (from_the_top(&engine), from_the_top(&again));
+        assert!(before.iter().any(|sample| sample.abs() > 0.1), "{method}: it plays");
+        let apart = before.iter().zip(&after).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(
+            before.len() == after.len() && apart < 1e-4,
+            "{method}: what's heard differs by {apart}"
+        );
+    }
+}
+
+/// The same kit, cut and ridden, written as a REAPER project and opened
+/// from that: what it plays is the song's.
+#[test]
+fn a_kit_quantized_and_ridden_plays_the_same_from_the_reaper_project_it_exports() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = prepared(dir.path());
+    let settings = json!({"grid": 16, "target": "Grid", "tolerance_ms": 0.5, "method": "slice"});
+    run(&engine, "edit.quantize_events", json!({ "settings": settings })).expect("quantize");
+    ride(&engine, 1, 0.25);
+    let song = dir.path().join("Song");
+    run(&engine, "project_file.save_session", json!({"to": song.display().to_string()})).expect("saved");
+    let exported = run(&engine, "project_export.export_project", json!({}))
+        .expect("exported")
+        .expect("an answer");
+    let again = offline();
+    again.open(Path::new(exported["file"].as_str().expect("a file"))).expect("opened");
+    let (before, after) = (from_the_top(&engine), from_the_top(&again));
+    assert!(before.iter().any(|sample| sample.abs() > 0.1), "it plays");
+    assert_eq!(before.len(), after.len());
+    let (at, apart) = before
+        .iter()
+        .zip(&after)
+        .map(|(a, b)| (a - b).abs())
+        .enumerate()
+        .fold((0, 0.0_f32), |most, now| if now.1 > most.1 { now } else { most });
+    let seconds = at as f64 / 2.0 / f64::from(RATE);
+    assert!(
+        apart < 1e-3,
+        "differs by {apart} at {seconds} s; not written: {}",
+        exported["not_written"]
+    );
+}
+
+/// `track`'s fader held at `to` from 2 s to 4 s, in touch.
+fn ride(engine: &Engine, track: u64, to: f64) {
+    use automation_writing::{Touch, WritingAction};
+    let mode = automation::AutomationAction::SetTrackMode {
+        owner: automation::ModeOwner::Track(TrackId(track)),
+        mode: automation::Mode::Touch,
+    };
+    engine
+        .execute(EngineAction::Project(ProjectAction::Automation(mode)))
+        .expect("touch");
+    let write = |action| {
+        engine
+            .run(Request {
+                by: session::Author::LOCAL,
+                action: Action::AutomationWriting(action),
+            })
+            .expect("writes")
+    };
+    engine
+        .execute(EngineAction::Transport(transport::TransportAction::Play))
+        .expect("plays");
+    let address = parameters::Address::new(
+        parameters::Holder::Track(track),
+        parameters::ParameterId::from(parameters::strip::VOLUME),
+    );
+    let touch: Touch =
+        serde_json::from_value(write(WritingAction::BeginTouch { address, at: Some(2.0) }).expect("a touch")).expect("a touch");
+    write(WritingAction::TouchValue {
+        touch,
+        value: to,
+        at: Some(2.1),
+    });
+    write(WritingAction::EndTouch { touch, at: Some(4.0) });
+    engine
+        .execute(EngineAction::Transport(transport::TransportAction::Stop))
+        .expect("stops");
+}
+
+/// Eight seconds of the song from its start, interleaved.
+fn from_the_top(engine: &Engine) -> Vec<f32> {
+    let transport = |action| engine.execute(EngineAction::Transport(action)).expect("the transport");
+    transport(transport::TransportAction::SetMetronome { on: false });
+    transport(transport::TransportAction::Seek { seconds: 0.0 });
+    transport(transport::TransportAction::Play);
+    let mut heard = Vec::new();
+    engine.render_into(8 * u64::from(RATE), &mut heard).expect("renders");
+    heard
 }

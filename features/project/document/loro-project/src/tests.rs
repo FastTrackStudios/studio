@@ -1,4 +1,6 @@
 mod chart_document;
+mod judged;
+mod midi_ports;
 mod old_session_sync;
 
 use super::*;

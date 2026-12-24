@@ -2907,6 +2907,25 @@ fn six_bars_are_still_two_lines_with_the_allowance_on() {
 /// Gould's ending rules: an ending that closes with a repeat sign gets the
 /// right hook, the last one is left open, and a bracket broken over a system
 /// break carries on in the next system without its hook or label.
+/// The second ending is reached from the bar before the first one, so its
+/// chord is named though the first ending closes on the same chord; so is
+/// the chord a repeat goes back to.
+#[test]
+fn an_ending_and_a_repeats_start_name_their_chord() {
+    let named = |body: &str| {
+        let text = format!("Test - Artist\n120bpm 4/4 #C\n\n{body}\n");
+        let chart = keyflow_lang::parse(&text).expect("chart");
+        let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+        count_elements_by_type(&engine.layout_chart(&chart, &LayoutMode::default()).scene, ElementType::ChordSymbol)
+    };
+    assert_eq!(
+        named("VS 4\n|: C | [1] G :| [2] G | G |"),
+        3,
+        "C, and G over each ending, not over the bar after"
+    );
+    assert_eq!(named("VS 4\nC |: C | F | C :|"), 4, "C again where the repeat starts");
+}
+
 #[test]
 fn endings_close_on_a_repeat_and_carry_over_a_system_break() {
     use chord_chart::chart::notations::{RepeatMark, Volta};
@@ -3139,4 +3158,109 @@ fn a_break_starts_its_line_and_a_page_break_its_page() {
         assert_eq!(lines[1].0, lines[0].0, "{mode:?}: a line, on the same page");
         assert_eq!(lines[2].0 - lines[0].0 + 1, pages, "{mode:?}: {lines:?}");
     }
+}
+
+/// The line before a new key or meter ends with it, inside the line's own
+/// width, on a page and in a phone's column; a line before no change
+/// doesn't.
+#[test]
+fn a_line_ends_with_the_signs_of_the_next_ones_change() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart(
+        "Courtesy - Test\n#D 100bpm 4/4\n\nVS 8\nD\nG\nA\nD\nG\nD\nA\nD\n\nCH 4 #Bb\nT3/4 Bb\nEb\nF\nBb\n",
+    )
+    .expect("it reads");
+    let phone = ChartLayoutConfig::phone_column(Some(820.0));
+    let column = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 402.0 }, &phone);
+    let printed = engine.layout_chart(&chart, &LayoutMode::default());
+    let off = {
+        let mut chart = chart.clone();
+        chart.settings.parse_setting_line("\\courtesy_signs = false").expect("a setting");
+        engine.layout_chart(&chart, &LayoutMode::default()).scene
+    };
+    assert!(
+        off.iter_with_transforms().all(|(node, _)| !node.metadata.contains_key("courtesy")),
+        "turned off"
+    );
+    for (layout, scene, right) in [("phone", column.scene, 402.0), ("printed", printed.scene, f64::MAX)] {
+        let signs: Vec<kurbo::Rect> = scene
+            .iter_with_transforms()
+            .filter(|(node, _)| node.metadata.contains_key("courtesy"))
+            .filter_map(|(node, world)| {
+                let own = notation_renderer::scene_ink_bounds(node, kurbo::Affine::IDENTITY)?;
+                Some((world * node.transform.inverse()).transform_rect_bbox(own))
+            })
+            .collect();
+        let [key, meter] = signs[..] else {
+            panic!("{layout}: the key and the meter, once: {signs:?}")
+        };
+        assert!(
+            scene
+                .iter_with_transforms()
+                .filter(|(node, _)| node.metadata.contains_key("courtesy"))
+                .all(|(node, _)| super::select::kind_of(node).is_none()),
+            "{layout}: the change is picked where it happens"
+        );
+        assert!(key.x1 <= meter.x0 && meter.x1 <= right, "{layout}: {signs:?}");
+    }
+}
+
+/// A tempo mark and `rit.` on a section's first bar stand clear of the
+/// section's badge and the note beside it, of each other and of the chord
+/// symbols, in a phone's column and on a printed page.
+#[test]
+fn a_tempo_mark_stands_clear_of_its_section_s_badge() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart(
+        "Tempo - Test\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n\n[Last Chorus (half time)] 4 #E\n->84bpm E\nB/D#\nC#m7\nA\n\n\
+         BR 4\nrit 1..+1\n->90bpm Gmaj7#11\nC\nD\nG\n",
+    )
+    .expect("it reads");
+    let phone = ChartLayoutConfig::phone_column(Some(820.0));
+    let column = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 402.0 }, &phone);
+    let printed = engine.layout_chart(&chart, &LayoutMode::default());
+    for (layout, scene) in [("phone", column.scene), ("printed", printed.scene)] {
+        let boxes = |is: &dyn Fn(&SceneNode) -> bool| -> Vec<kurbo::Rect> {
+            scene
+                .iter_with_transforms()
+                .filter(|(node, _)| is(node))
+                .filter_map(|(node, world)| {
+                    let own = notation_renderer::ink_box(node)?;
+                    Some((world * node.transform.inverse()).transform_rect_bbox(own))
+                })
+                .collect()
+        };
+        let marks = boxes(&|node| matches!(node.get_element_type(), Some("tempo_change" | "pace")));
+        assert_eq!(marks.len(), 3, "{layout}: two tempos and a rit.");
+        let badges = boxes(&|node| node.id.as_ref().is_some_and(|id| id.element_type == ElementType::RehearsalMark));
+        let symbols = boxes(&|node| node.get_element_type() == Some("chord"));
+        assert!(badges.len() >= 3 && !symbols.is_empty(), "{layout}: {} badges", badges.len());
+        for (n, mark) in marks.iter().enumerate() {
+            for (what, others) in [("badge", &badges), ("symbol", &symbols), ("mark", &marks[..n].to_vec())] {
+                for other in others {
+                    assert!(!mark.overlaps(*other), "{layout}: {mark:?} on a {what} {other:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A sign for two bars is drawn once, over the barline between them, and a
+/// line ends before it rather than inside it.
+#[test]
+fn a_sign_for_two_bars_is_never_cut_by_a_line_s_end() {
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.draw_similes = true;
+    let engine = ChartLayoutEngine::with_config(config, test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut chart = long_chart(1, 8, "G");
+    let bars = chart.sections[0].measures_mut();
+    for (index, bar) in bars[3..5].iter_mut().enumerate() {
+        bar.simile = true;
+        bar.simile_run = Some(crate::chart::RestRun { index, bars: 2 });
+    }
+    let bars = chart.sections[0].measures().to_vec();
+    let lines = engine.group_measures_into_systems(&bars, 500.0, &[]);
+    assert_eq!(lines[0], [0, 1, 2], "{lines:?}");
+    assert_eq!(lines[1][..2], [3, 4], "{lines:?}");
+    assert_eq!(lines.concat(), (0..8).collect::<Vec<_>>());
 }

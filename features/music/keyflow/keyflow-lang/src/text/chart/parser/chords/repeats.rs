@@ -6,7 +6,7 @@ use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
-use crate::text::time::{MusicalDuration, MusicalPositionExt, TimeSignature};
+use crate::text::time::{MusicalDuration, TimeSignature};
 
 impl<'a> ChartParser<'a> {
     /// Resolve a phrase's repeat count (explicit `xN` or auto `x^`) and expand
@@ -36,10 +36,12 @@ impl<'a> ChartParser<'a> {
                 }
 
                 // Calculate total beats in the phrase
+                // Its rests are part of it, and a bar with only a melody in it
+                // is a whole bar.
                 let phrase_beats: f64 = measures
                     .iter()
-                    .flat_map(|m| &m.chords)
-                    .map(|chord| chord.duration.to_beats(time_sig))
+                    .map(|measure| Self::measure_beats(measure, time_sig))
+                    .map(|beats| if beats > 0.0 { beats } else { beats_per_measure })
                     .sum();
 
                 // Get section length in measures. Inference fallbacks (in order):
@@ -139,6 +141,7 @@ impl<'a> ChartParser<'a> {
         // be the bar just before it on this line, not the last bar of the line
         // above: `| Ebm | % |` repeats Ebm.
         let carried_into_line = self.carried_measure.clone();
+        let carried_bars = self.carried_bars.clone();
         for (part_offset, part) in Self::split_top_level_measures_spanned(line) {
             let trim_left = part.len() - part.trim_start().len();
             let trimmed = part.trim();
@@ -147,6 +150,7 @@ impl<'a> ChartParser<'a> {
             }
             split_found_something = true;
             self.carried_measure = measures.last().cloned().or_else(|| carried_into_line.clone());
+            self.carried_bars = Self::last_bars(&carried_bars, &measures);
             let mut parsed = self.parse_chord_line_inner(
                 trimmed,
                 section_type,
@@ -159,6 +163,7 @@ impl<'a> ChartParser<'a> {
             measures.append(&mut parsed);
         }
         self.carried_measure = carried_into_line;
+        self.carried_bars = carried_bars;
 
         // Retry the whole line only when the split found nothing to try. A
         // split that found bars and parsed no measures out of them is an

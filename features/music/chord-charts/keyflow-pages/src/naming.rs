@@ -182,7 +182,12 @@ fn Asked(what: Naming) -> Element {
     let width = if new { 480 } else { 420 };
     // Taller than a short window, its fields scroll between the heading and
     // the buttons, which are always in view.
-    let scrolls = if new { "scroll" } else { "hidden" };
+    let scrolls = match new {
+        // A browser draws a scrollbar only when there is something to scroll; the desktop's page knows no `auto`.
+        true if cfg!(target_arch = "wasm32") => "auto",
+        true => "scroll",
+        false => "hidden",
+    };
     // Near the top: a phone's keyboard covers the lower half. A phone on
     // its side has no height to leave over it.
     let short = keyflow.viewport.read().is_some_and(|(_, height)| height < SHORT);
@@ -321,7 +326,7 @@ enum Field {
 
 /// One answer of a few, lit when it's the one.
 #[component]
-fn Choice(hook: String, words: String, on: bool, height: f64, onpress: EventHandler<()>) -> Element {
+pub(crate) fn Choice(hook: String, words: String, on: bool, height: f64, onpress: EventHandler<()>) -> Element {
     let (bg, ink, rim) = if on {
         (ACCENT, "#ffffff", ACCENT)
     } else {

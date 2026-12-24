@@ -618,3 +618,26 @@ fn repeats_and_endings_come_back_from_the_chart_item() {
         assert_eq!(layout(&back).expect("is laid").bars, laid.bars, "played the same:\n{back}");
     }
 }
+
+#[test]
+fn a_rit_is_a_ramp_in_the_song_s_tempo_map() {
+    use tempo_map::TempoShape;
+    use time::Seconds;
+    // 120 to 60 over two bars, then back: 2 s, 5.333 s at 90 on the way, 2 s.
+    let laid = layout("Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n").unwrap();
+    let ends = 2.0 + 8.0 * 60.0 / 90.0;
+    let points = laid.tempo.points();
+    assert_eq!(points.len(), 3, "{points:?}");
+    assert_eq!((points[0].at, points[0].bpm, points[0].shape), (2.0, 120.0, TempoShape::Linear));
+    assert!((points[1].at - ends).abs() < 1e-4 && points[1].bpm == 60.0, "{points:?}");
+    assert!((points[2].at - ends).abs() < 1e-6 && points[2].bpm == 120.0, "{points:?}");
+    assert!(
+        (laid.tempo.tempo_at(Seconds((2.0 + ends) / 2.0)) - 90.0).abs() < 0.01,
+        "halfway in time"
+    );
+    assert!(
+        (laid.tempo.beats_at(Seconds(ends)).0 - 12.0).abs() < 1e-3,
+        "the map's third barline is the chart's"
+    );
+    assert!((laid.song_end - (ends + 2.0)).abs() < 1e-6);
+}

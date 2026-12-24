@@ -1,14 +1,17 @@
 //! Keyflow in a browser, wired (`keyflow.fasttrackstudio.app`): the charts
 //! its Home lists, and each open chart's document ([`live`]).
 
+pub mod here;
 pub mod leaving;
 pub mod library;
 pub mod live;
 pub mod marks;
+pub mod memory;
 pub mod offline;
 pub mod paper;
 pub mod playback;
 pub mod site;
+pub mod stopped;
 pub mod unwritten;
 
 use keyflow_pages::state::Entry;
@@ -31,3 +34,5 @@ pub fn made_up() -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk;

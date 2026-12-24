@@ -1,0 +1,19 @@
+[package]
+name = "ignition-desk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The desk as Ignition's pages read it, and the edits their asks make of it: one place for the app (over the engine) and a page that lights its own stage (ignition-engine)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+launcher-model.workspace = true
+ignition-library.workspace = true
+playback.workspace = true
+palette.workspace = true
+patch.workspace = true
+light-patch.workspace = true
+serde_json.workspace = true

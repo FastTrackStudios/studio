@@ -1,4 +1,4 @@
-# Every action, version 1.7
+# Every action, version 1.12
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -34,6 +34,24 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `clear_selection` | Nothing selected: no time selection, items, tracks or marks (40020, 40289). | changes |  | 1.0 |
 | `delete_selected_items` | The selected items gone, as one step (40006, 40697). | destroys |  | 1.0 |
 | `split_at_cursor` | The selected items under the edit cursor split there (40757). | changes |  | 1.0 |
+| `copy_items` | Hold a copy of the selected items, or of what the razor areas cover (40698). | changes |  | 1.0 |
+| `cut_items` | The same, taken out (40699). | changes |  | 1.0 |
+| `paste_items` | What was copied or cut, at the edit cursor (42398). | changes |  | 1.0 |
+| `duplicate_items` | The selected items again, right after themselves (41295). | changes |  | 1.0 |
+| `nudge_items` | The selected items `by` steps later (earlier below zero; 40118, 40119). | changes | `by`, `step` | 1.0 |
+| `slip_items` | The sound in the selected items `by` steps on under their edges (40123, 40124). | changes | `by`, `step` | 1.0 |
+| `trim_start_to_cursor` | The selected items' starts at the edit cursor (41305). | changes |  | 1.0 |
+| `trim_end_to_cursor` | The selected items' ends at the edit cursor (41311). | changes |  | 1.0 |
+| `fade_in_to_cursor` | The selected items fade in up to the edit cursor (40509). | changes |  | 1.0 |
+| `fade_out_from_cursor` | The selected items fade out from the edit cursor (40510). | changes |  | 1.0 |
+| `crossfade_items` | A crossfade wherever two of the selected items meet (40916). | changes |  | 1.0 |
+| `join_items` | Selected pieces of one recording that still line up made one again (40548). | changes |  | 1.0 |
+| `close_item_gaps` | The selected items moved up to each other, track by track. | changes |  | 1.0 |
+| `ripple_delete` | What's selected taken out and what's later on its tracks moved up. | destroys |  | 1.0 |
+| `change_item_gain` | The selected items `db` louder (quieter below zero; 41925, 41924). | changes | `db` | 1.0 |
+| `reverse_items` | The selected items played backwards, or forwards again (41051). | changes |  | 1.0 |
+| `split_at_attacks` | The selected items split before each note or word. | changes |  | 1.0 |
+| `next_attack` | The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376). | changes | `back`? | 1.0 |
 | `swap_comp_area` | Quick-swap: on each selected track, the area of its comp under the edit cursor taken from the next lane down (or, `back`, up). | changes | `back`? | 1.0 |
 | `flatten_comp` | On each selected track, the comp that plays made into plain items on a lane of its own, which plays then; the comp and its takes stay. | changes |  | 1.0 |
 | `rate_take` | The selected takes, or the ones playing under the edit cursor on the selected tracks, rated 1 to 5 stars; 0 takes their rating away. | changes | `stars` | 1.0 |
@@ -62,6 +80,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
@@ -216,8 +235,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_record_arm` | Arm a track to record, or disarm it. | changes | `armed`, `id` | 1.0 |
 | `set_monitoring` | How an armed track hears its input: off, on, or auto (not while playing). | changes | `id`, `monitoring` | 1.0 |
 | `set_record` | Whether an armed track writes its input when the project records, or only plays through it. | changes | `id`, `record` | 1.0 |
-| `set_input` | What a track records from, or nothing. | changes | `id`, `input`? | 1.0 |
-| `set_midi_output` | Where a track's MIDI goes out, or nowhere. | changes | `id`, `output`? | 1.0 |
+| `set_input` | What a track records from, or nothing. | changes | `id`, `input`?, `port`? | 1.0 |
+| `set_midi_output` | Where a track's MIDI goes out, or nowhere. | changes | `id`, `output`?, `port`? | 1.0 |
 | `set_width` | Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is. | changes | `id`, `width` | 1.0 |
 | `set_trim` | Set a track's input trim, dB, −24 to 24: a gain on what the track plays and records, before its chain. | changes | `db`, `id` | 1.0 |
 | `set_pan_mode` | Give a strip its own pan mode, or (none) the project's. | changes | `id`, `mode`? | 1.0 |
@@ -517,6 +536,40 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `renew_ids` | Give every event its take's own id. | changes | `group` | 1.0 |
 | `bench` | Time the pipeline from a stage, `repeat` times; back to the mark after unless `keep`. | changes | `from`, `group`, `keep`?, `list`?, `repeat`? | 1.0 |
 
+## arrange
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `split_items` | Split at each of these times. | changes | `at`, `on` | 1.0 |
+| `trim_items` | Move the starts, the ends or both to these times; the sound stays where it is. | changes | `end`?, `on`, `start`? | 1.0 |
+| `nudge_items` | Move by `by` seconds (earlier below zero), all by the same. | changes | `by`, `on` | 1.0 |
+| `slip_items` | Slide the sound under the edges by `by` seconds: later sound when positive. | changes | `by`, `on` | 1.0 |
+| `duplicate_items` | Copies right after, `times` over. | changes | `on`, `times`? | 1.0 |
+| `copy_items` | Copies starting at `to`, the first track's going to `track` when it's given and the others' as far below it as they were. | changes | `on`, `to`, `track`? | 1.0 |
+| `paste_items` | The same, of items given whole: what was cut or copied before. | changes | `items`, `to`, `track`? | 1.0 |
+| `remove_items` | Take items out, or the stretch from `from` to `to` of them; with `close`, what's later on those tracks moves up. | destroys | `close`?, `on` | 1.0 |
+| `insert_time` | Room of `seconds` made at `at`: items there split, the later moved on. | changes | `at`, `seconds`, `tracks`? | 1.0 |
+| `crossfade_items` | Crossfades of `seconds` where one item meets the next; a gap no longer than that is closed by it. | changes | `on`, `seconds`?, `shape`? | 1.0 |
+| `fade_items` | Set fades: how long, what shape, how bent (−1 to 1). | changes | `curve`?, `fade_in`?, `fade_out`?, `on`, `shape`? | 1.0 |
+| `join_pieces` | Pieces of one recording that still line up made one item again; a gap of up to `across` seconds between them comes back too. | changes | `across`?, `on` | 1.0 |
+| `close_gaps` | On each track, each item moved up to the end of the one before it, `gap` seconds between. | changes | `gap`?, `on` | 1.0 |
+| `change_gain` | Turn items up or down by `by_db` from where they are. | changes | `by_db`, `on` | 1.0 |
+| `set_gain` | Set items' gain in dB (0 as recorded). | changes | `db`, `on` | 1.0 |
+| `reverse_items` | Turn items round, or back. | changes | `on` | 1.0 |
+| `restore_items` | Found sounds that were turned down, and what was cut between pieces that still line up, put back as recorded. | changes | `across`?, `on` | 1.0 |
+| `normalize_items` | Turned up or down until each (or, `together`, the loudest) is at `db`. | changes | `by`?, `db`, `on`, `together`? | 1.0 |
+| `split_at_attacks` | Split just before each note or word. | changes | `on`, `sensitivity`? | 1.0 |
+| `strip_silence` | The silence between phrases taken out. | changes | `after`?, `before`?, `fade`?, `least_silence`?, `on`, `threshold_db`? | 1.0 |
+| `clean_up` | Breaths, clicks and noise between phrases, turned down or taken out. | changes | `breaths`?, `clicks`?, `leave`?, `noise`?, `on`, `sensitivity`? | 1.0 |
+| `tighten` | A part's notes moved to the drums, a lead part or the grid. | changes | `leave`?, `method`?, `on`, `sensitivity`?, `strength`?, `to`, `window`? | 1.0 |
+
+## arrange_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `preview_edit` | What an edit would do, place by place. | reads | `request` | 1.0 |
+| `next_attack` | The next note or word after `at` on these tracks (`back`: the one before). | reads | `at`, `back`?, `tracks` | 1.0 |
+
 ## edit_read
 
 | action | does | effect | takes | since |
@@ -585,11 +638,17 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `carry_over` | The chord written on `beat` taken out: the chord before it in the bar carries on over its beats. | changes | `bar`, `beat` | 1.0 |
 | `set_push` | The chord written on `beat` sounds early (`pushed`) `by` an eighth (when it isn't said) or a sixteenth, or late by one, or on its beat. | changes | `bar`, `beat`, `by`?, `pushed` | 1.0 |
 | `add_bar` | A new bar after bar `after` in its section, empty (a rest) until a chord is typed on it; `after` 0 is before the first bar. | changes | `after` | 1.0 |
+| `insert_bars` | `bars` (as [`ChartAction::WriteBars`] writes them; blank: one empty bar) put in before bar `before`, in its section, the bars from there on moving along. | changes | `bars`, `before` | 1.10 |
 | `remove_bar` | Bar `bar` gone, the bars after it closing up. | destroys | `bar` | 1.0 |
+| `set_pickup` | The chart opened with a pickup `numerator`/`denominator` long (a quarter: 1, 4): a bar before bar 1 that isn't counted and plays only its own length. | changes | `denominator`, `numerator` | 1.12 |
+| `remove_bars` | Bars `from` to `to` gone, both of them too, the bars after them closing up; a section with no bar left goes with them. | destroys | `from`, `to` | 1.10 |
 | `name_section` | Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a chart has is written as that kind of section, any other as itself). | changes | `name`, `section` | 1.0 |
 | `move_section` | Section `section` moved to be section `to`, the others moving up or down. | changes | `section`, `to` | 1.0 |
-| `set_key` | The key from bar `bar` on (`A`, `Bb`, `F#m`). | changes | `bar`, `key` | 1.0 |
+| `set_key` | The key from bar `bar` on (`A`, `Bb`, `F#m`); blank, the change on that bar taken off (the chart's own key, on bar 1, stays). | changes | `bar`, `key` | 1.0 |
+| `transpose_chart` | The chords and written notes `semitones` higher (lower when negative): the whole chart's with its keys, or those of `bars` alone, the key as it is. | changes | `bars`?, `semitones` | 1.11 |
+| `transpose_chart_to` | The whole chart in the key on `key` (`A`, `Gb`; major or minor as it is now), its chords and written notes with it; or `bars` alone, the new key written at their start and the old one again after them. | changes | `bars`?, `key`, `way`? | 1.11 |
 | `set_lyric` | `words` sung from bar `bar` (blank: none). | changes | `bar`, `words` | 1.0 |
+| `set_syllables` | Syllables of verse `verse` (from 1), each written at its own place; the other words of their bars and the other verses stay as they are. | changes | `syllables`, `verse` | 1.9 |
 | `set_bar_mark` | A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat sign, an ending, a D.S.), or taken off it (`on` false). | changes | `bar`, `mark`, `on` | 1.0 |
 | `write_bars` | `bars` (Keyflow's syntax, bars between `\|`: `C \| Am \| F G`) written over the chart's bars from bar `bar` on, as a paste does; bars past the chart's end are added after it. | changes | `bar`, `bars` | 1.0 |
 | `set_chart_text` | The whole chart as `text`, in Keyflow (`.kf`): what the text mode sends when what was typed reads. | changes | `text` | 1.0 |
@@ -640,7 +699,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_diatonic` | The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓). | changes | `up` | 1.0 |
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
-| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
+| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); in Normal mode the length of the notes selected, a kick on a beat of slashes, or a chord by degree on an empty beat. | changes | `digit` | 1.0 |
 | `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected moved to it. | changes | `voice` | 1.0 |
 | `exchange_voices` | Voices 1 and 2 exchanged in the bars selected. | changes |  | 1.6 |
 | `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
@@ -656,8 +715,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
-| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one in place of the other). | changes | `mark` | 1.6 |
+| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, a fall, a drum's flam or drag (one in place of the other), or a cymbal left to ring. | changes | `mark` | 1.6 |
 | `add_grace_note` | A grace note a step below each note selected, or away. | changes |  | 1.6 |
+| `flip_stem` | The stems of the notes selected turned the other way, or back (X); notes under one beam turn together. | changes |  | 1.8 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
 | `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
@@ -670,7 +730,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `enter_space` | A space on chord symbols (`s4`): silent and not drawn, left to a melody written over the bar. | changes |  | 1.0 |
 | `toggle_tie` | The note tied to the next (T). | changes |  | 1.0 |
 | `chart_delete` | In note input the note before the cursor out; in Normal mode a rest on the beat, or the bar out (Delete). | destroys |  | 1.0 |
-| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"); of notes selected that are part of a bar, them, and the later ones moved up into their place. | destroys |  | 1.0 |
+| `chart_remove_bar` | The selected bars out (Ctrl+Delete; MuseScore's "remove selected measures"); of notes selected that are part of a bar, them, and the later ones moved up into their place. | destroys |  | 1.0 |
 | `chart_letter` | A note `letter` (A to G) in note input; on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `add_to_chord` | A note `letter` added to the chord (Shift+A to G); on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `switch_note_target` | Note input onto notes instead of chord symbols, or back (Y). | changes |  | 1.0 |
@@ -678,12 +738,15 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_key_change` | A key change typed from the selected bar (K). | changes |  | 1.0 |
 | `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
+| `type_frets` | How the selected chord is held typed, a fret for each string, the shape its diagram has there to start from. | changes |  | 1.12 |
+| `type_dynamic` | A dynamic typed on the selected beat, or where the notes selected start (Ctrl+D): `mf`. | changes |  | 1.12 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
-| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
+| `toggle_spelling` | The selected chord, or every chord of the bars selected, written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
 | `regroup_rhythms` | The bars of the notes selected with their values split, tied, where the meter groups its beats, sounding the same. | changes |  | 1.6 |
 | `extend_to_next_note` | Each note selected held through the rests after it, up to the next note of its voice (Alt+W). | changes |  | 1.6 |
 | `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
 | `insert_bar` | A bar added after the selected one (Insert). | changes |  | 1.0 |
+| `insert_bar_before` | A bar added before the selected one, in its section (Shift+Insert). | changes |  | 1.10 |
 | `rename_section` | The selected section's name typed (Enter). | changes |  | 1.0 |
 
 ## midi_item
@@ -1745,7 +1808,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
 | `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
-| `get_items` | The items sounding from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
+| `get_items` | The items heard from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `every_lane`?, `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
 | `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |

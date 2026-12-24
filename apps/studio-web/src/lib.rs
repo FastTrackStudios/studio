@@ -23,12 +23,14 @@
     allow(dead_code, reason = "natively only the tests run: the page is the browser's")
 )]
 
+mod address;
 mod app;
 mod browser;
 mod demo;
 mod device;
 mod engine;
 mod fixture;
+mod fixture_show;
 #[cfg(feature = "hub-pages")]
 mod hub;
 #[cfg(feature = "hub-pages")]
@@ -41,6 +43,8 @@ mod lights;
 mod opening;
 mod players;
 mod product;
+#[cfg(feature = "session-pages")]
+mod session_touched;
 mod session_view;
 #[cfg(feature = "chart-pages")]
 mod sheet;
@@ -48,6 +52,8 @@ mod show;
 #[cfg(feature = "signal-pages")]
 mod signal;
 mod split;
+#[cfg(feature = "lights-pages")]
+mod stage_link;
 
 pub use product::Product;
 

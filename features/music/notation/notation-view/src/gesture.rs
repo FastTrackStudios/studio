@@ -65,12 +65,20 @@ pub enum Entry {
     Key,
     /// The words sung from the selected bar.
     Words,
+    /// A syllable sung at a note or a beat ([`crate::syllables`]).
+    Syllable(crate::syllables::Spot),
     /// The selected section's name.
     SectionName,
     /// A cue over the selected bar.
     Cue,
+    /// How the selected chord is held: a fret for each string
+    /// ([`crate::frets`]).
+    Frets,
     /// In note input, the selected chord symbol typed again.
     Retype,
+    /// The mark selected, typed again: a dynamic's letters, a tempo's
+    /// number, a meter ([`crate::marked`]).
+    Mark,
 }
 
 impl Entry {
@@ -79,9 +87,12 @@ impl Entry {
             Entry::Chord => "chord",
             Entry::Key => "key",
             Entry::Words => "words",
+            Entry::Syllable(_) => "word",
             Entry::SectionName => "section name",
             Entry::Cue => "cue",
+            Entry::Frets => "frets",
             Entry::Retype => "chord",
+            Entry::Mark => "mark",
         }
     }
 }
@@ -103,6 +114,42 @@ impl Typing {
             selected: false,
         })
     }
+
+    /// The chord symbol of `at`, to type over: the first key replaces what is
+    /// there, and leaving it as it is changes nothing.
+    fn chord_at(page: &ChartPage, at: Selected) -> Option<Typing> {
+        let symbol = symbol_on(page, at).unwrap_or_default();
+        Some(Typing {
+            entry: Entry::Chord,
+            selected: !symbol.is_empty(),
+            text: symbol,
+        })
+    }
+}
+
+/// The chord symbol written on the beat selected.
+fn symbol_on(page: &ChartPage, at: Selected) -> Option<String> {
+    let Selected::Beat { bar, beat } = at else { return None };
+    let bar = page.bar(bar)?;
+    let at = (beat - 1) * bar.beat_ticks();
+    bar.slots.iter().find_map(|slot| match &slot.kind {
+        SlotKind::Chord { symbol, .. } if slot.at == at => Some(symbol.clone()),
+        _ => None,
+    })
+}
+
+/// A chord as typed, its root and bass in capitals: `ebm7/bb` is `Ebm7/Bb`.
+/// In a chart of numbers a `b` before the degree is a flat.
+fn capitals(chord: &str, in_numbers: bool) -> String {
+    let mut root = true;
+    chord
+        .chars()
+        .map(|c| {
+            let raise = root && matches!(c, 'a'..='g') && !(in_numbers && c == 'b');
+            root = c == '/' || (root && matches!(c, '>' | '.' | '\'' | '!'));
+            if raise { c.to_ascii_uppercase() } else { c }
+        })
+        .collect()
 }
 
 /// The page's view state.
@@ -118,11 +165,17 @@ pub struct Editing {
 pub struct Outcome {
     pub editing: Editing,
     pub action: Option<ChartAction>,
+    /// The edit after `action`, in its undo step.
+    pub then: Option<ChartAction>,
 }
 
 impl Outcome {
     fn view(editing: Editing) -> Outcome {
-        Outcome { editing, action: None }
+        Outcome {
+            editing,
+            action: None,
+            then: None,
+        }
     }
 }
 
@@ -141,18 +194,28 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("move by bar", "Ctrl → / ←"),
     ("extend the selection", "Shift → / ←"),
     ("type a chord", "a chord's letter with a beat picked, then Enter (or Ctrl+K)"),
-    ("chords along the beats", "Space while typing a chord: put it, the next beat"),
-    ("a chord on the next bar", "Tab while typing a chord: put it, the next bar"),
-    ("drop what's typed", "Escape while typing"),
+    (
+        "chords along the beats",
+        "Space while typing a chord: put it, the next beat (Shift+Space or : back)",
+    ),
+    (
+        "a chord on the next bar",
+        "Tab while typing a chord: put it, the next bar (past the last, one more)",
+    ),
+    ("done typing, what is typed kept", "Escape while typing"),
     ("a key change", "K with a bar picked, type, Enter"),
-    ("words", "Ctrl+L with a bar picked, type, Enter"),
+    (
+        "words",
+        "Ctrl+L with a note or beat picked, type, Space to the next; with a bar picked, its words, Enter",
+    ),
     ("select a section", "press its label"),
     ("rename a section", "press its label twice (or Enter), type, Enter"),
     ("move a section", "drop its label on another's"),
     ("a rest on a beat", "Delete with a beat picked"),
     ("remove a bar", "Ctrl+Delete"),
+    ("remove bars", "Ctrl+Delete with bars picked"),
     ("a push", "' with a beat picked"),
-    ("add a bar", "Insert"),
+    ("add a bar", "Insert, or Shift+Insert before the one picked"),
     ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
     ("select a note", "press its head, one of a chord's too, or a rest"),
     ("select notes to there", "Shift-press another, or Shift → / ←"),
@@ -169,6 +232,13 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("divide a note into a tuplet", "Ctrl+2 to 9 with it picked: that many in its time"),
     ("make notes rests", "Delete with notes picked"),
     // The note input modes.
+    (
+        "select a mark",
+        "press a dynamic, a hairpin, a cue, a tempo, an ending or an accent: it alone",
+    ),
+    ("take a mark off", "Delete with it picked"),
+    ("type a mark again", "press it twice (or Enter), type, Enter"),
+    ("a hairpin longer or shorter", "Shift → / ← with it picked"),
     ("enter notes by name", "N, a duration (1 to 7), a letter"),
     ("enter notes by duration", "Shift+N, ↑ ↓ to the pitch, a duration"),
     ("type Keyflow at the cursor", "Ctrl+T, type, Enter"),
@@ -179,7 +249,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a semitone up or down", "↑ / ↓ after a note"),
     ("an octave up or down", "Ctrl+↑ / Ctrl+↓ after a note"),
     ("a triplet", "Ctrl+3, then its three"),
-    ("notes instead of chord symbols", "Y in note input"),
+    ("notes instead of chord symbols", "Y in note input: chord symbols, and back"),
     ("add a note to the chord", "Shift+A to G after a note"),
     ("a second voice", "Ctrl+Alt+2, then notes"),
     ("respell a note", "J after a note"),
@@ -196,11 +266,15 @@ pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
         .iter()
         .find_map(|id| geometry.get(id))
         .map(|anchor| match anchor.kind.as_str() {
-            "chord" | "beat" | "note" | "rest" => Selected::Beat {
+            // The count-in's are in no bar: nothing to select.
+            "chord" | "beat" | "note" | "rest" if anchor.num("bar") > 0.0 => Selected::Beat {
                 bar: anchor.num("bar") as u32,
                 beat: (anchor.num("beat").floor() as u32).max(1),
             },
             "bar" => Selected::Bar(anchor.num("number") as u32),
+            // The row of words is a line's, not its first bar's: a word is
+            // pressed for itself ([`crate::syllables`]).
+            "lyrics" => Selected::Nothing,
             "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
             _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
             _ => Selected::Nothing,
@@ -363,16 +437,7 @@ pub fn press(geometry: &Geometry, editing: &Editing, under: &[&str], held: Held)
 /// a section's name; anything else stays selected.
 pub fn double(page: &ChartPage, editing: &Editing) -> Editing {
     let typing = match editing.selected {
-        Selected::Beat { bar, beat } => {
-            let symbol = page.bar(bar).and_then(|b| {
-                let at = (beat - 1) * b.beat_ticks();
-                b.slots.iter().find_map(|slot| match &slot.kind {
-                    SlotKind::Chord { symbol, .. } if slot.at == at => Some(symbol.as_str()),
-                    _ => None,
-                })
-            });
-            Typing::new(Entry::Chord, symbol.unwrap_or(""))
-        }
+        beat @ Selected::Beat { .. } => Typing::new(Entry::Chord, symbol_on(page, beat).unwrap_or_default()),
         Selected::Section(n) => Typing::new(
             Entry::SectionName,
             page.sections.get(n as usize - 1).map_or("", |s| s.name.as_str()),
@@ -413,6 +478,12 @@ pub(crate) fn bar_from(page: &ChartPage, bar: u32, by: i32) -> u32 {
         .get((at + by).clamp(0, numbers.len() as i32 - 1) as usize)
         .copied()
         .unwrap_or(bar)
+}
+
+/// The number of the first bar of section `n`, counted from 1.
+fn first_bar(page: &ChartPage, n: u32) -> Option<u32> {
+    let section = page.sections.get((n as usize).checked_sub(1)?)?;
+    section.bars.first().map(|bar| bar.number)
 }
 
 /// The beat `by` beats from `beat` of `bar`, across barlines.
@@ -470,8 +541,17 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
     let edit = |editing: Editing, action: ChartAction| Outcome {
         editing,
         action: Some(action),
+        then: None,
     };
     let kept = Editing { selected, typing: None };
+    // Where a chord typed goes: the beat selected, else the first beat of the
+    // bars or the section.
+    let on_beat = match selected {
+        Selected::Nothing => None,
+        Selected::Beat { .. } => Some(selected),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => Some(Selected::Beat { bar, beat: 1 }),
+        Selected::Section(n) => first_bar(page, n).map(|bar| Selected::Beat { bar, beat: 1 }),
+    };
     match (action, selected) {
         (A::LeaveChartInput, _) => moved(Selected::Nothing),
         // Nothing selected: → (or Ctrl+→) takes the first beat, ← the last
@@ -491,7 +571,14 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         (A::StepChart { by } | A::StepChartBar { by }, Selected::Bar(bar) | Selected::Bars { from: bar, .. }) => {
             moved(Selected::Bar(bar_from(page, bar, by.signum())))
         }
-        (A::StepChart { by } | A::StepChartBar { by } | A::ExtendChartSelection { by }, Selected::Section(n)) => {
+        // Off a section's name onto the beat beside it: its first, or the
+        // last before it.
+        (A::StepChart { by }, Selected::Section(n)) => moved(match first_bar(page, n) {
+            Some(bar) if by > 0 => Selected::Beat { bar, beat: 1 },
+            Some(bar) => beat_from(page, bar, 1, -1),
+            None => selected,
+        }),
+        (A::StepChartBar { by } | A::ExtendChartSelection { by }, Selected::Section(n)) => {
             let last = page.sections.len() as u32;
             moved(Selected::Section(if by > 0 {
                 (n + 1).min(last)
@@ -499,12 +586,16 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
                 n.saturating_sub(1).max(1)
             }))
         }
-        (A::TypeChord, Selected::Beat { .. }) => start(selected, Entry::Chord, ""),
-        (A::TypeChord, Selected::Bar(bar)) => start(Selected::Beat { bar, beat: 1 }, Entry::Chord, ""),
-        // Typed afresh, as a name is (where in the bar first: `:2.5 words`),
-        // on the beat selected when it isn't the first.
-        (A::TypeWords, Selected::Beat { bar, beat }) if beat > 1 => start(Selected::Bar(bar), Entry::Words, &format!(":{beat} ")),
-        (A::TypeWords, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Words, ""),
+        (A::TypeChord, _) if on_beat.is_some() => {
+            let at = on_beat.unwrap_or_default();
+            Outcome::view(Editing {
+                selected: at,
+                typing: Typing::chord_at(page, at),
+            })
+        }
+        // A bar's words, typed afresh (where in it first: `:2.5 words`). On
+        // a beat or a note it is a syllable ([`crate::syllables`]).
+        (A::TypeWords, Selected::Bar(bar)) => start(Selected::Bar(bar), Entry::Words, ""),
         (A::TypeKeyChange, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Key, ""),
         (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => {
             start(Selected::Bar(bar), Entry::Cue, "")
@@ -519,11 +610,14 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
         // A letter or a degree on a beat: a chord symbol begun with it.
         // In a chart written in numbers, `b` (a plain letter key, so
         // `B` here) begins a flat degree (`b7`).
-        (A::ChartLetter { letter: 'B' }, Selected::Beat { .. }) if page.in_numbers() => start(selected, Entry::Chord, "b"),
-        (A::ChartLetter { letter } | A::AddToChord { letter }, Selected::Beat { .. })
-            if ('A'..='G').contains(&letter.to_ascii_uppercase()) =>
+        (A::ChartLetter { letter: 'B' }, _) if on_beat.is_some() && page.in_numbers() => {
+            start(on_beat.unwrap_or_default(), Entry::Chord, "b")
+        }
+        (A::ChartLetter { letter } | A::AddToChord { letter }, _)
+            if on_beat.is_some() && ('A'..='G').contains(&letter.to_ascii_uppercase()) =>
         {
-            start(selected, Entry::Chord, letter.to_ascii_uppercase().encode_utf8(&mut [0; 4]))
+            let typed = letter.to_ascii_uppercase();
+            start(on_beat.unwrap_or_default(), Entry::Chord, typed.encode_utf8(&mut [0; 4]))
         }
         (A::ChartDigit { digit }, Selected::Beat { .. }) if (1..=7).contains(&digit) => start(selected, Entry::Chord, &digit.to_string()),
         (A::ChartRemoveBar, Selected::Beat { bar, .. } | Selected::Bar(bar)) => edit(
@@ -533,6 +627,17 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             },
             ChartAction::RemoveBar { bar },
         ),
+        (A::ChartRemoveBar | A::ChartDelete, Selected::Bars { from, to }) => {
+            let (from, to) = (from.min(to), from.max(to));
+            let left = (page.bars().count() as u32).saturating_sub(to - from + 1).max(1);
+            edit(
+                Editing {
+                    selected: Selected::Bar(from.min(left)),
+                    typing: None,
+                },
+                ChartAction::RemoveBars { from, to },
+            )
+        }
         // A chord after another in its bar is taken out, the one before
         // carrying on over it; else (a bar's first, or a beat with no chord
         // of its own: Delete again) a rest.
@@ -565,6 +670,16 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             },
             ChartAction::AddBar { after: bar },
         ),
+        (A::InsertBarBefore, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => edit(
+            Editing {
+                selected: Selected::Bar(bar),
+                typing: None,
+            },
+            ChartAction::InsertBars {
+                before: bar,
+                bars: String::new(),
+            },
+        ),
         _ => Outcome::view(editing.clone()),
     }
 }
@@ -586,14 +701,29 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
     // What Enter (or, for a chord, Space and Tab) puts.
     let put = || -> Option<ChartAction> {
         match (typed.entry, editing.selected) {
-            (Entry::Chord, Selected::Beat { bar, beat }) => (!text.is_empty()).then(|| ChartAction::SetChord {
+            // The chord that was there, not typed over, stays.
+            (Entry::Chord, _) if typed.selected => None,
+            // As it was: no edit. Emptied: the chord taken out.
+            (Entry::Chord, Selected::Beat { bar, beat }) => {
+                let had = symbol_on(page, editing.selected);
+                let chord = capitals(&text, page.in_numbers());
+                if chord.is_empty() {
+                    let out = ChartAction::CarryOver { bar, beat };
+                    had.map(|_| {
+                        if page.check(&out).is_ok() {
+                            out
+                        } else {
+                            ChartAction::SetRest { bar, beat }
+                        }
+                    })
+                } else {
+                    (had.as_ref() != Some(&chord)).then_some(ChartAction::SetChord { bar, beat, chord })
+                }
+            }
+            (Entry::Key, _) => bar.filter(|_| !text.is_empty()).map(|bar| ChartAction::SetKey {
                 bar,
-                beat,
-                chord: text.clone(),
+                key: capitals(&text, false),
             }),
-            (Entry::Key, _) => bar
-                .filter(|_| !text.is_empty())
-                .map(|bar| ChartAction::SetKey { bar, key: text.clone() }),
             // Nothing typed (or only the place it started with) keeps the
             // words; a lone `-` takes them away.
             (Entry::Words, _)
@@ -634,24 +764,62 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
                 typing: None,
             },
             action: put(),
+            then: None,
         },
-        (" ", Entry::Chord, Selected::Beat { bar, beat }) => Outcome {
-            editing: Editing {
-                selected: beat_from(page, bar, beat, 1),
-                typing: Typing::new(Entry::Chord, ""),
-            },
-            action: put(),
-        },
-        ("Tab", Entry::Chord, Selected::Beat { bar, .. }) => Outcome {
-            editing: Editing {
-                selected: Selected::Beat {
+        // Past the last bar: one more, to go on typing in. What's typed next
+        // must not write over the chord just put. (A chord taken out there
+        // adds none.)
+        ("Tab", Entry::Chord, Selected::Beat { bar, .. }) if bar_from(page, bar, 1) == bar && !(text.is_empty() && put().is_some()) => {
+            let more = Some(ChartAction::AddBar { after: bar });
+            let (action, then) = match put() {
+                Some(chord) => (Some(chord), more),
+                None => (more, None),
+            };
+            Outcome {
+                editing: Editing {
+                    selected: Selected::Beat { bar: bar + 1, beat: 1 },
+                    typing: Typing::new(Entry::Chord, ""),
+                },
+                action,
+                then,
+            }
+        }
+        // Put, and on: Space or `;` to the next beat, Shift+Space or `:` to
+        // the one before, Tab and Shift+Tab by the bar.
+        (" " | ";" | ":" | "Tab" | crate::keys::BACK | crate::keys::BACK_A_BAR, Entry::Chord, Selected::Beat { bar, beat }) => {
+            let to = match key {
+                " " | ";" => pulse_from(page, bar, beat, true),
+                ":" | crate::keys::BACK => pulse_from(page, bar, beat, false),
+                "Tab" => Selected::Beat {
                     bar: bar_from(page, bar, 1),
                     beat: 1,
                 },
-                typing: Typing::new(Entry::Chord, ""),
-            },
-            action: put(),
-        },
+                _ => Selected::Beat {
+                    bar: bar_from(page, bar, -1),
+                    beat: 1,
+                },
+            };
+            let action = put();
+            // At either end there is nowhere further: what was just put (or
+            // taken out) is what is there.
+            let typing = match &action {
+                Some(ChartAction::SetChord { chord, .. }) if to == editing.selected => Some(Typing {
+                    entry: Entry::Chord,
+                    text: chord.clone(),
+                    selected: true,
+                }),
+                Some(_) if to == editing.selected => Typing::new(Entry::Chord, ""),
+                _ => Typing::chord_at(page, to),
+            };
+            Outcome {
+                editing: Editing { selected: to, typing },
+                action,
+                then: None,
+            }
+        }
+        // Another field has no place before it: Shift+Space is a space.
+        (crate::keys::BACK, _, _) => keep(format!("{} ", if typed.selected { "" } else { &typed.text })),
+        (crate::keys::BACK_A_BAR, _, _) => Outcome::view(editing.clone()),
         (crate::keys::SELECT_ALL, _, _) => Outcome::view(Editing {
             selected: editing.selected,
             typing: Some(Typing {
@@ -671,13 +839,27 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
     }
 }
 
+/// The beat the band counts after (or before) `beat` of `bar`: a dotted
+/// quarter on in 6/8, 9/8 and 12/8, a beat of the meter in any other.
+fn pulse_from(page: &ChartPage, bar: u32, beat: u32, forward: bool) -> Selected {
+    let (beats, unit) = page.bar(bar).map_or((4, 4), |bar| bar.meter);
+    let pulse = if unit == 8 && beats > 3 && beats % 3 == 0 { 3 } else { 1 };
+    let into = (beat.max(1) - 1) % pulse;
+    let by = match (forward, into) {
+        (true, _) => pulse - into,
+        (false, 0) => pulse,
+        (false, _) => into,
+    };
+    beat_from(page, bar, beat, if forward { by as i32 } else { -(by as i32) })
+}
+
 /// The status line: where the selection is and what is being typed.
-pub fn status(editing: &Editing) -> String {
+pub fn status(page: &ChartPage, editing: &Editing) -> String {
     let place = match editing.selected {
         Selected::Nothing => "Nothing selected".to_owned(),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bars { from, to } => format!("Bars {from} to {to}"),
+        Selected::Bar(bar) => page.called(bar),
+        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        Selected::Bars { from, to } => page.called_from_to(from, to, " to "),
         Selected::Section(n) => format!("Section {n}"),
     };
     match &editing.typing {
@@ -691,6 +873,7 @@ pub fn status(editing: &Editing) -> String {
             let hint = match typed.entry {
                 Entry::Words => " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2",
                 Entry::Cue => " · `^` first puts it over the bar, `@drums ` makes it theirs, blank takes the bar's cues away",
+                Entry::Frets => " · from the lowest string, `x` silent, `0` open; blank finds one again",
                 _ => "",
             };
             format!("{place} · {}: {text}▏{hint}", typed.entry.name())

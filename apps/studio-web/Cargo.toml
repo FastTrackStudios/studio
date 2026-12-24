@@ -23,7 +23,7 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:view-shell", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
+session-pages = ["dep:view-shell", "dep:session-touch", "dep:timeline", "dep:timeline-view-model", "dep:transport"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
@@ -68,6 +68,10 @@ session-text.workspace = true
 track.workspace = true
 item.workspace = true
 audio-item.workspace = true
+# Their light show.
+lighting-item.workspace = true
+palette.workspace = true
+time.workspace = true
 mixer.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
@@ -85,6 +89,8 @@ signal-live-view = { workspace = true, optional = true }
 signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
 view-shell = { workspace = true, optional = true }
+# The same set's pages on a phone and a tablet.
+session-touch = { workspace = true, optional = true }
 timeline = { workspace = true, optional = true }
 timeline-view-model = { workspace = true, optional = true }
 transport = { workspace = true, optional = true }
@@ -113,7 +119,7 @@ dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3.104"
-web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
+web-sys = { version = "0.3.104", features = ["Window", "Location", "Response", "WebSocket", "MediaQueryList", "MessageEvent", "HtmlIFrameElement", "console", "Document", "Element", "Node", "HtmlElement", "Storage", "Navigator", "History", "Clipboard"] }
 
 [dev-dependencies]
 pollster.workspace = true

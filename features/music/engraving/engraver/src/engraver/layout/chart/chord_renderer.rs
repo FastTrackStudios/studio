@@ -700,6 +700,12 @@ pub fn render_text_cues(
 
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
         node.set_element_type("text_cue");
+        node.metadata.insert(super::select::mark_keys::WORDS.to_string(), cue.text.clone());
+        node.metadata.insert(
+            super::select::mark_keys::WHOSE.to_string(),
+            cue.beat
+                .map_or_else(|| cue.group.to_string(), |beat| format!("{}:{beat}", cue.group)),
+        );
         *id_counter += 1;
         nodes.push(node);
     }
@@ -1328,6 +1334,14 @@ pub fn render_chord_symbols(
         }
     }
 
+    for x in held_rests(ctx, measure) {
+        // Where the chords' names stand: a rest has none.
+        let y = ctx.chord_y + ctx.spatium * 0.4;
+        let over = Rect::new(x, y, x + ctx.spatium * 1.3, y);
+        nodes.push(create_fermata_marker(over, ctx.spatium, id_counter));
+        id_counter += 1;
+    }
+
     // A slash chord with too little room before the next symbol folds toward
     // a vertical fraction — as far as it has to and no further — before any
     // symbol is pushed off its beat.
@@ -1390,6 +1404,29 @@ pub fn render_chord_symbols(
         last_chord_symbol,
         next_id: id_counter,
     }
+}
+
+/// Where the rests of `measure` with a fermata are drawn.
+fn held_rests(ctx: &ChordRenderContext<'_>, measure: &Measure) -> Vec<f64> {
+    let time = TimeSignature::new(ctx.time_signature.0.into(), ctx.time_signature.1.into());
+    let per_beat = super::symbol_spacing::ticks_per_beat(ctx.time_signature);
+    let mut beats = 0.0;
+    let mut held = Vec::new();
+    for element in &measure.rhythm_elements {
+        let duration = match element {
+            RhythmElement::Chord(chord) => chord.duration,
+            RhythmElement::Rest(rest) => rest.duration,
+            RhythmElement::Space(space) => space.duration,
+        };
+        if matches!(element, RhythmElement::Rest(rest) if rest.fermata) {
+            let onset = (beats * per_beat).round() as i32;
+            let drawn = ctx.segment_ticks.iter().position(|tick| *tick == onset);
+            let x = drawn.and_then(|segment| ctx.segment_positions.get(segment));
+            held.push(x.map_or_else(|| chord_x_from_local_beat(ctx, beats), |x| ctx.measure_x + x));
+        }
+        beats += duration.to_beats(time);
+    }
+    held
 }
 
 /// How much room past a slash chord's inline width counts as comfortable.

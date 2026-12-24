@@ -8,10 +8,16 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, NoteMark, Push, Starts, Swell};
+use chart::{Articulation, BarMark, Barline, ChartViewAction, Feel, Gradual, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
+
+/// The clef at `place` in [`chart::CLEFS`].
+#[must_use]
+pub fn clef_word(place: u8) -> &'static str {
+    chart::CLEFS[usize::from(place).min(chart::CLEFS.len() - 1)]
+}
 
 /// How notes are entered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,8 +96,8 @@ pub enum Action {
     /// One beam over the notes selected, or a note by itself.
     Beam,
     Tenuto,
-    /// A drum note's X head, parentheses, tremolo, flam or drag; a
-    /// staccatissimo, a fall.
+    /// A drum note's X head, parentheses, tremolo, flam or drag, or left to
+    /// ring; a staccatissimo, a fall.
     NoteMark(NoteMark),
     /// A grace note a step below.
     GraceNote,
@@ -115,6 +121,8 @@ pub enum Action {
     /// A cue typed for the selected bar: words for the band, or an
     /// instrument's (`@drums Fill`).
     Cue,
+    /// A dynamic typed on the beat, the bar or the notes selected.
+    Dynamic,
     /// The selected beat's chord accented, or short, or not.
     Articulate(Articulation),
     /// A new section of this kind after the selected one (at the end with
@@ -123,12 +131,22 @@ pub enum Action {
     /// The whole chart a semitone up (1) or down (-1): its keys, chords and
     /// written notes together.
     Transpose(i8),
+    /// The whole chart, or the bars selected, to a key asked for.
+    TransposeTo,
     /// The selected bars kept to be pasted.
     CopyBars,
-    /// The notes selected kept, and rests in their place.
+    /// The selected bars' chords kept without their melodies: pasted, they
+    /// leave the melodies there alone.
+    CopyChords,
+    /// How the selected chord is held typed, for its fretboard diagram.
+    Frets,
+    /// The notes selected kept, and rests in their place; bars selected
+    /// kept and taken out.
     CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// The bars kept put in as new bars before the selection.
+    PasteAsNewBars,
     /// In note input the last note again; else the selected bars written
     /// again after themselves.
     Repeat,
@@ -137,8 +155,13 @@ pub enum Action {
     LongRest,
     /// A bar added after the selected one.
     AddBar,
-    /// The selected bar out.
+    /// A bar added before the selected one.
+    AddBarBefore,
+    /// The selected bars out.
     RemoveBar,
+    /// The chart opened with a pickup this long, a bar that isn't counted
+    /// (`Pickup(1, 4)` is a quarter); of 0, the one there out.
+    Pickup(u8, u8),
     /// The selected section's name typed.
     RenameSection,
     /// The selected section again, linked to it (a chorus again): the song
@@ -152,6 +175,8 @@ pub enum Action {
     SectionLater,
     /// The selected section made a copy of its own.
     UnlinkSection,
+    /// The selected section in the clef of this place in [`chart::CLEFS`].
+    Clef(u8),
     /// A mark put on the selected bar, or taken off it when it's there.
     Mark(Mark),
     /// The mix a step toward the piano (+1) or the reference (-1).
@@ -177,10 +202,19 @@ pub enum Action {
     /// The chart printed as this window shows it, or kept as a PDF by the
     /// print dialog ([`crate::handout`]).
     Print,
+    /// Printed as [`Action::Print`] does, a part for each instrument after
+    /// the chart as written.
+    PrintParts,
     /// The chart saved as a `.kf` file.
     SaveFile,
     /// The chart saved as a file for other programs.
     SaveAs(keyflow_export::Format),
+    /// The chart as this player reads it, in this window.
+    ShowFor(crate::shown::ShownFor),
+    /// The lyrics on this window's page, or left out.
+    ShowLyrics,
+    /// The cues on this window's page, or left out.
+    ShowCues,
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -207,6 +241,11 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// A bar or a section typed, and gone to.
+    GoTo,
+    /// Notes and chords heard as they are entered, changed or pressed, or not;
+    /// heard at first.
+    HearNotes,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -292,19 +331,49 @@ pub enum Mark {
     OneBar(u8, u8),
     /// The bar before it again, drawn as the sign for it.
     RepeatBar,
+    /// As many bars before it again, under one sign: 2 or 4.
+    RepeatBars(u8),
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
     Ending(u8),
     Sign(Navigation),
+    /// Swing, or even eighths, from the bar on.
+    Feel(Feel),
     /// The bar starts a line, or a page.
     Break(Starts),
+    /// The line a bar is closed with.
+    Barline(Barline),
     /// Louder or softer little by little over the selected bars.
     Hairpin(Swell),
+    /// Slower or faster little by little over the selected bars.
+    Gradual(Gradual),
+    /// Back to the tempo before it.
+    ATempo,
 }
 
-/// The meters the palette offers, as MuseScore's does.
-pub const METERS: [(u8, u8); 8] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (9, 8), (12, 8)];
+/// The meters the palette offers, MuseScore's and the odd ones bands play.
+pub const METERS: [(u8, u8); 16] = [
+    (2, 4),
+    (3, 4),
+    (4, 4),
+    (5, 4),
+    (6, 4),
+    (7, 4),
+    (2, 2),
+    (3, 2),
+    (3, 8),
+    (5, 8),
+    (6, 8),
+    (7, 8),
+    (9, 8),
+    (10, 8),
+    (11, 8),
+    (12, 8),
+];
+
+/// The most times a repeat is played ([`chart::check_mark`]).
+const MOST_TIMES: u8 = 9;
 
 impl Mark {
     /// Every mark, in the palette's order.
@@ -314,18 +383,16 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([
-            Mark::RepeatBar,
-            Mark::RepeatStart,
-            Mark::RepeatEnd(2),
-            Mark::RepeatEnd(3),
-            Mark::Ending(1),
-            Mark::Ending(2),
-            Mark::Ending(3),
-        ]);
+        all.extend([Mark::RepeatBar, Mark::RepeatBars(2), Mark::RepeatBars(4), Mark::RepeatStart]);
+        all.extend((2..=MOST_TIMES).map(Mark::RepeatEnd));
+        all.extend([1, 2, 3].map(Mark::Ending));
         all.extend(Navigation::ALL.map(Mark::Sign));
+        all.extend(Barline::ALL.map(Mark::Barline));
+        all.extend(Feel::ALL.map(Mark::Feel));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
+        all.extend(Gradual::ALL.map(Mark::Gradual));
+        all.push(Mark::ATempo);
         all
     }
 
@@ -342,15 +409,22 @@ impl Mark {
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
             Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
             Mark::RepeatBar => "repeat.bar".into(),
+            Mark::RepeatBars(bars) => format!("repeat.{bars}-bars"),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
             Mark::Ending(n) => format!("ending.{n}"),
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+            Mark::Barline(Barline::Double) => "barline.double".into(),
+            Mark::Barline(Barline::Final) => "barline.final".into(),
+            Mark::Barline(Barline::Dashed) => "barline.dashed".into(),
+            Mark::Feel(feel) => format!("feel.{}", feel.words().to_lowercase()),
             Mark::Break(Starts::Line) => "break.line".into(),
             Mark::Break(Starts::Page) => "break.page".into(),
             Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
             Mark::Hairpin(Swell::Diminuendo) => "hairpin.diminuendo".into(),
+            Mark::Gradual(change) => format!("tempo.{}", change.word()),
+            Mark::ATempo => "tempo.a-tempo".into(),
         }
     }
 
@@ -363,15 +437,24 @@ impl Mark {
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
             Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
             Mark::RepeatBar => "Repeat the bar before".into(),
+            Mark::RepeatBars(bars) => format!("Repeat the {bars} bars before, under one sign"),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
             Mark::Ending(n) => format!("Ending {n}"),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "Double barline after this bar".into(),
+            Mark::Barline(Barline::Final) => "Final barline after this bar".into(),
+            Mark::Barline(Barline::Dashed) => "Dashed barline after this bar".into(),
+            Mark::Feel(feel) => format!("{} from here", feel.words()),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
             Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
             Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over what is selected".into(),
+            Mark::Gradual(Gradual::Rit) => "Ritardando over what is selected".into(),
+            Mark::Gradual(Gradual::Rall) => "Rallentando over what is selected".into(),
+            Mark::Gradual(Gradual::Accel) => "Accelerando over what is selected".into(),
+            Mark::ATempo => "Back to the tempo before".into(),
         }
     }
 
@@ -383,15 +466,22 @@ impl Mark {
             Mark::Tempo => format!("♩ = {tempo}"),
             Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
             Mark::RepeatBar => "%".into(),
+            Mark::RepeatBars(bars) => format!("% {bars}"),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
             Mark::Ending(n) => format!("{n}."),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "‖".into(),
+            Mark::Barline(Barline::Final) => "𝄂".into(),
+            Mark::Barline(Barline::Dashed) => "┆".into(),
+            Mark::Feel(feel) => feel.words().into(),
             Mark::Break(Starts::Line) => "New line".into(),
             Mark::Break(Starts::Page) => "New page".into(),
             Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
             Mark::Hairpin(Swell::Diminuendo) => "dim.".into(),
+            Mark::Gradual(change) => format!("{}.", change.word()),
+            Mark::ATempo => "a tempo".into(),
         }
     }
 
@@ -416,10 +506,13 @@ impl Mark {
                 once: true,
             },
             Mark::RepeatBar => BarMark::RepeatBar,
+            Mark::RepeatBars(bars) => BarMark::RepeatBars { bars },
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
+            Mark::Barline(line) => BarMark::Barline { line },
+            Mark::Feel(feel) => BarMark::Feel { feel },
             Mark::Break(starts) => BarMark::Break { starts },
             Mark::Hairpin(swell) => BarMark::Hairpin {
                 swell,
@@ -427,6 +520,14 @@ impl Mark {
                 beat: 1,
                 until: 0,
             },
+            Mark::Gradual(change) => BarMark::Gradual {
+                change,
+                bars: 1,
+                beat: 1,
+                until: 0,
+                to: None,
+            },
+            Mark::ATempo => BarMark::ATempo { beat: 1 },
         }
     }
 
@@ -438,10 +539,15 @@ impl Mark {
             (Mark::Tempo, BarMark::Tempo { .. }) => true,
             (Mark::Dynamic(n), BarMark::Dynamic { level, .. }) => Mark::dynamic(n) == level,
             (Mark::Hairpin(swell), BarMark::Hairpin { swell: had, .. }) => swell == *had,
+            (Mark::Gradual(change), BarMark::Gradual { change: had, .. }) => change == *had,
+            (Mark::ATempo, BarMark::ATempo { .. }) => true,
             (mark, had) => mark.bar_mark(0) == *had,
         })
     }
 }
+
+/// The pickups a palette offers, and none.
+pub const PICKUPS: [(u8, u8); 6] = [(1, 8), (1, 4), (3, 8), (2, 4), (3, 4), (0, 4)];
 
 /// Keyflow's spaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -504,6 +610,7 @@ impl Action {
         all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
+        all.extend(PICKUPS.map(|(over, under)| Action::Pickup(over, under)));
         all.extend([
             Action::Push(Push::Eighth),
             Action::Push(Push::Sixteenth),
@@ -513,6 +620,8 @@ impl Action {
             Action::KeyChange,
             Action::Words,
             Action::Cue,
+            Action::Frets,
+            Action::Dynamic,
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
             Action::Articulate(Articulation::Marcato),
@@ -526,8 +635,10 @@ impl Action {
             Action::NoteMark(NoteMark::Fall),
             Action::NoteMark(NoteMark::Flam),
             Action::NoteMark(NoteMark::Drag),
+            Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
+            Action::AddBarBefore,
             Action::RemoveBar,
             Action::RenameSection,
             Action::SectionAgain,
@@ -537,12 +648,16 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
+        all.extend((0_u8..).take(chart::CLEFS.len()).map(Action::Clef));
         all.extend([
             Action::Transpose(1),
             Action::Transpose(-1),
+            Action::TransposeTo,
             Action::CopyBars,
+            Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
+            Action::PasteAsNewBars,
             Action::Repeat,
             Action::LongRest,
         ]);
@@ -557,11 +672,14 @@ impl Action {
             Action::Plays,
             Action::Annotate,
         ]);
+        all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
+        all.extend([Action::ShowLyrics, Action::ShowCues]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
             Action::Print,
+            Action::PrintParts,
             Action::SaveFile,
             Action::SaveAs(keyflow_export::Format::MusicXml),
             Action::SaveAs(keyflow_export::Format::Midi),
@@ -577,6 +695,8 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::GoTo,
+            Action::HearNotes,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -606,6 +726,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "note.fall".into(),
             Action::NoteMark(NoteMark::Flam) => "note.flam".into(),
             Action::NoteMark(NoteMark::Drag) => "note.drag".into(),
+            Action::NoteMark(NoteMark::LetRing) => "note.let-ring".into(),
             Action::GraceNote => "note.grace".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
@@ -622,6 +743,8 @@ impl Action {
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
             Action::Cue => "chart.cue".into(),
+            Action::Frets => "chord.frets".into(),
+            Action::Dynamic => "chart.dynamic".into(),
             Action::Articulate(Articulation::Accent) => "chord.accent".into(),
             Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
             Action::Articulate(Articulation::Marcato) => "chord.marcato".into(),
@@ -630,12 +753,18 @@ impl Action {
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
+            Action::TransposeTo => "chart.transpose-to".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::PasteAsNewBars => "bars.paste-new".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
+            Action::Pickup(0, _) => "pickup.none".into(),
+            Action::Pickup(over, under) => format!("pickup.{over}-{under}"),
             Action::AddBar => "chart.add-bar".into(),
+            Action::AddBarBefore => "chart.add-bar-before".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
             Action::SectionAgain => "section.again".into(),
@@ -643,6 +772,7 @@ impl Action {
             Action::SectionEarlier => "section.earlier".into(),
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
+            Action::Clef(clef) => format!("section.clef-{}", clef_word(clef)),
             Action::Mark(mark) => format!("mark.{}", mark.id()),
             Action::Mix(step) if step > 0 => "mix.piano".into(),
             Action::Mix(_) => "mix.reference".into(),
@@ -656,7 +786,11 @@ impl Action {
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
+            Action::PrintParts => "chart.print-parts".into(),
+            Action::ShowLyrics => "chart.show-lyrics".into(),
+            Action::ShowCues => "chart.show-cues".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::ShowFor(who) => format!("chart.show-{}", who.id()),
             Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
             Action::CopyChart => "chart.copy".into(),
             Action::CloseTab => "tab.close".into(),
@@ -670,6 +804,8 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::GoTo => "chart.go-to".into(),
+            Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -705,6 +841,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "Fall".into(),
             Action::NoteMark(NoteMark::Flam) => "Flam (one small note before)".into(),
             Action::NoteMark(NoteMark::Drag) => "Drag (two small notes before)".into(),
+            Action::NoteMark(NoteMark::LetRing) => "Let ring (laissez vibrer)".into(),
             Action::GraceNote => "Grace note a step below".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
@@ -719,6 +856,8 @@ impl Action {
             Action::KeyChange => "Key change".into(),
             Action::Words => "Words".into(),
             Action::Cue => "Cue".into(),
+            Action::Frets => "Fretboard shape".into(),
+            Action::Dynamic => "Dynamic".into(),
             Action::Articulate(Articulation::Accent) => "Accent".into(),
             Action::Articulate(Articulation::Staccato) => "Staccato".into(),
             Action::Articulate(Articulation::Marcato) => "Marcato".into(),
@@ -730,14 +869,20 @@ impl Action {
                 let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
                 format!("Add {article} {name}")
             }
-            Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
-            Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
+            Action::Transpose(by) if by > 0 => "Transpose up a semitone".into(),
+            Action::Transpose(_) => "Transpose down a semitone".into(),
+            Action::TransposeTo => "Transpose to a key".into(),
             Action::CopyBars => "Copy".into(),
-            Action::CutNotes => "Cut the notes".into(),
+            Action::CopyChords => "Copy the chords only".into(),
+            Action::CutNotes => "Cut".into(),
             Action::PasteBars => "Paste".into(),
+            Action::PasteAsNewBars => "Paste as new bars before".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
+            Action::Pickup(0, _) => "No pickup bar".into(),
+            Action::Pickup(over, under) => format!("Pickup bar, {over}/{under} long"),
             Action::AddBar => "Add a bar".into(),
+            Action::AddBarBefore => "Add a bar before".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
             Action::SectionAgain => "The section again (linked)".into(),
@@ -745,6 +890,7 @@ impl Action {
             Action::SectionEarlier => "Move the section earlier".into(),
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
+            Action::Clef(clef) => format!("The section in the {} clef", clef_word(clef)),
             Action::Mark(mark) => mark.label(),
             Action::Mix(step) if step > 0 => "More piano, less reference".into(),
             Action::Mix(_) => "More reference, less piano".into(),
@@ -758,7 +904,16 @@ impl Action {
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
+            Action::PrintParts => "Print every part".into(),
+            Action::ShowLyrics => "Show or hide the lyrics".into(),
+            Action::ShowCues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(crate::shown::ShownFor::Numbers) => "Show the chords in numbers".into(),
+            Action::ShowFor(crate::shown::ShownFor::Letters) => "Show the chords in letters".into(),
+            Action::ShowFor(who) => who.name().map_or_else(
+                || "Show the chart as written".into(),
+                |name| format!("Show the chart for {name}").into(),
+            ),
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
             Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
@@ -773,6 +928,8 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::GoTo => "Go to a bar or section".into(),
+            Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -797,14 +954,30 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam => "palette",
+            Action::SilentSpace
+            | Action::Beam
+            | Action::Clef(_)
+            | Action::ShowFor(_)
+            | Action::ShowLyrics
+            | Action::ShowCues
+            | Action::PrintParts => "palette",
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest => "palette",
+            Action::Mark(Mark::Break(Starts::Line)) => "Ctrl+Enter",
+            Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
+            Action::Mark(Mark::Hairpin(Swell::Crescendo)) => "<",
+            Action::Mark(Mark::Hairpin(Swell::Diminuendo)) => ">",
+            Action::Degree(_)
+            | Action::Mark(_)
+            | Action::InsertSnippet(_)
+            | Action::LongRest
+            | Action::Pickup(..)
+            | Action::CopyChords
+            | Action::Frets => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -821,6 +994,7 @@ impl Action {
             Action::KeyChange => "K",
             Action::Words => "Ctrl+L",
             Action::Cue => "Ctrl+E",
+            Action::Dynamic => "Ctrl+D",
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Marcato) => "Shift+O",
@@ -830,11 +1004,14 @@ impl Action {
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
+            Action::TransposeTo => "Ctrl+Shift+K",
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
+            Action::PasteAsNewBars => "Ctrl+Shift+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
+            Action::AddBarBefore => "Shift+Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
             Action::SectionAgain => "Ctrl+D",
@@ -859,6 +1036,8 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::GoTo => "Ctrl+F",
+            Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -964,7 +1143,10 @@ impl Action {
             Action::KeyChange => page(V::TypeKeyChange),
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
+            Action::Frets => page(V::TypeFrets),
+            Action::Dynamic => page(V::TypeDynamic),
             Action::AddBar => page(V::InsertBar),
+            Action::AddBarBefore => page(V::InsertBarBefore),
             Action::RemoveBar => page(V::ChartRemoveBar),
             Action::RenameSection => page(V::RenameSection),
             Action::Palette => Does::Slots(SlotAction::Toggle { slot: Slot::Left }),
@@ -980,6 +1162,8 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::GoTo
+            | Action::HearNotes
             | Action::Play
             | Action::Stop
             | Action::ChartOnly
@@ -990,13 +1174,18 @@ impl Action {
             | Action::SectionEarlier
             | Action::SectionLater
             | Action::UnlinkSection
+            | Action::Clef(_)
             | Action::Mark(_)
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
             | Action::Print
+            | Action::PrintParts
+            | Action::ShowLyrics
+            | Action::ShowCues
             | Action::SaveFile
             | Action::SaveAs(_)
+            | Action::ShowFor(_)
             | Action::CopyChart
             | Action::CloseTab
             | Action::NextTab
@@ -1005,11 +1194,15 @@ impl Action {
             | Action::Articulate(_)
             | Action::AddSection(_)
             | Action::Transpose(_)
+            | Action::TransposeTo
             | Action::CopyBars
+            | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
+            | Action::PasteAsNewBars
             | Action::Repeat
             | Action::LongRest
+            | Action::Pickup(..)
             | Action::Undo
             | Action::Redo
             | Action::Speed(_)
@@ -1042,6 +1235,7 @@ impl Action {
             ("c", true, false, false) => Some(Action::CopyBars),
             ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
+            ("v", true, false, true) => Some(Action::PasteAsNewBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),
@@ -1060,11 +1254,20 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("f", true, false, false) => Some(Action::GoTo),
+            ("enter", true, false, false) => Some(Action::Mark(Mark::Break(Starts::Line))),
+            ("enter", true, false, true) => Some(Action::Mark(Mark::Break(Starts::Page))),
+            ("e", true, true, _) => Some(Action::HearNotes),
+            // With a beat, a bar or notes selected, a dynamic's
+            // ([`crate::state::Keyflow::press`]).
             ("d", true, false, false) => Some(Action::SectionAgain),
+            ("<", false, false, _) => Some(Action::Mark(Mark::Hairpin(Swell::Crescendo))),
+            (">", false, false, _) => Some(Action::Mark(Mark::Hairpin(Swell::Diminuendo))),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),
             ("arrowup", true, false, true) => Some(Action::Transpose(1)),
             ("arrowdown", true, false, true) => Some(Action::Transpose(-1)),
+            ("k", true, false, true) => Some(Action::TransposeTo),
             ("arrowup", true, true, _) => Some(Action::SectionEarlier),
             ("arrowdown", true, true, _) => Some(Action::SectionLater),
             ("f", true, true, _) => Some(Action::ChartOnly),

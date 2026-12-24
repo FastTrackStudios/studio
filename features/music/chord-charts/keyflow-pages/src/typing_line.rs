@@ -1,0 +1,195 @@
+//! What a field open on the page (a chord, words, a name) is typed into by
+//! finger: a real text field, so the phone's keyboard comes up. The page's
+//! own field does the work, told key by key what changed here.
+
+use app_shell::ui::Icon;
+use chart::VERSES;
+use dioxus::prelude::*;
+use notation_view::gesture::{Entry, Typing};
+use notation_view::keys::Held;
+
+use crate::state::Keyflow;
+use crate::touch_bar::{BACK, DOWN, Key, ON, UP};
+
+/// A key beside a field: its mark, what it's called, the key it presses with
+/// Shift or without, and its picture when it isn't its name.
+type Beside = (&'static str, &'static str, (&'static str, bool), Option<Icon>);
+
+/// What a phone's keyboard lacks or hides for `entry`, in the order the
+/// thumb goes: back, what's written between, on.
+fn beside(entry: Entry) -> Vec<Beside> {
+    let back = ("typing-back", "The one before", (" ", true), Some(BACK));
+    let on = ("typing-on", "The next one", (" ", false), Some(ON));
+    let signs = [
+        ("typing-flat", "\u{266d}", ("b", false), None),
+        ("typing-sharp", "\u{266f}", ("#", false), None),
+        ("typing-slash", "/", ("/", false), None),
+    ];
+    match entry {
+        Entry::Syllable(spot) => {
+            let above = (spot.verse > 1).then_some(("typing-verse-above", "The verse above", ("ArrowUp", false), Some(UP)));
+            let below = (spot.verse < VERSES).then_some(("typing-verse-below", "The verse below", ("ArrowDown", false), Some(DOWN)));
+            let between = [
+                ("typing-hyphen", "Hyphen", ("-", false), None),
+                ("typing-hold", "Hold", ("_", false), None),
+            ];
+            std::iter::once(back).chain(between).chain(above).chain(below).chain([on]).collect()
+        }
+        Entry::Chord => std::iter::once(back).chain(signs).chain([on]).collect(),
+        Entry::Retype => signs.into(),
+        Entry::Frets => vec![
+            ("typing-silent", "x", ("x", false), None),
+            ("typing-dash", "\u{2013}", ("-", false), None),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// The keys that make `had` into `now`: back over what went, then what came,
+/// a phone's curly quotes straight.
+#[must_use]
+pub fn keys_between(had: &str, now: &str) -> Vec<String> {
+    let same = had.chars().zip(now.chars()).take_while(|(a, b)| a == b).count();
+    let gone = had.chars().count() - same;
+    let straight = |c: char| match c {
+        '\u{2018}' | '\u{2019}' => '\'',
+        '\u{201c}' | '\u{201d}' => '"',
+        '\u{a0}' => ' ',
+        c => c,
+    };
+    std::iter::repeat_n("Backspace".to_owned(), gone)
+        .chain(now.chars().skip(same).map(|c| straight(c).to_string()))
+        .collect()
+}
+
+/// `typing`'s field, and the keys that write it or leave it.
+#[component]
+pub fn TypingLine(typing: Typing) -> Element {
+    let keyflow: Keyflow = use_context();
+    let Typing { entry, text, selected } = typing;
+    let mut shown = use_signal(|| text.clone());
+    // On to another place: what's typed there, though it's the same word.
+    use_effect(use_reactive!(|entry, text| {
+        let _ = entry;
+        if *shown.peek() != text {
+            shown.set(text);
+        }
+    }));
+    let press = move |name: &str| {
+        let _ = keyflow.keys().type_key(name, Held::default());
+    };
+    let capitals = if matches!(entry, Entry::Chord | Entry::Retype | Entry::Key) {
+        "characters"
+    } else {
+        "none"
+    };
+    let keys = beside(entry);
+    let sideways = keyflow.sideways();
+    let room = if sideways {
+        format!("flex:0 0 {}px;", keys.len() * 64)
+    } else {
+        "flex:1 0 100%;".into()
+    };
+    let wraps = if sideways { "nowrap" } else { "wrap" };
+    rsx! {
+        div {
+            "data-touch-typing": "{entry.name()}",
+            style: "flex:none; z-index:3; display:flex; flex-wrap:{wraps}; align-items:center; gap:4px; padding:4px 8px calc(4px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#EDEDEF;",
+            if !keys.is_empty() {
+                div {
+                    style: "{room} display:flex;",
+                    // A key pressed leaves the field its focus, and the phone its keyboard.
+                    onmousedown: move |event: MouseEvent| event.prevent_default(),
+                    for (mark, says, (name, shift), icon) in keys {
+                        Key { key: "{mark}", mark, says, lit: false, icon,
+                            onpress: move |()| {
+                                let _ = keyflow.keys().type_key(name, Held { shift, ..Held::default() });
+                            },
+                        }
+                    }
+                }
+            }
+            input {
+                r#type: "text",
+                aria_label: "{entry.name()}",
+                placeholder: "{entry.name()}",
+                autocapitalize: capitals,
+                autocomplete: "off",
+                "autocorrect": "off",
+                spellcheck: "false",
+                enterkeyhint: "done",
+                inputmode: if entry == Entry::Frets { "numeric" } else { "text" },
+                value: "{shown}",
+                // 16 px: smaller, Safari zooms the page to it.
+                style: "flex:1 1 0; min-width:0; height:44px; box-sizing:border-box; padding:0 12px; border-radius:9px; border:none; outline:none; background:rgba(255,255,255,0.09); color:inherit; font:600 17px system-ui, sans-serif;",
+                onmounted: move |event: MountedEvent| async move {
+                    let _ = event.set_focus(true).await;
+                },
+                oninput: move |event: FormEvent| {
+                    let now = event.value();
+                    let had = shown.peek().clone();
+                    // All of it selected on the page: one key takes it away.
+                    let had = if selected {
+                        press("Backspace");
+                        String::new()
+                    } else {
+                        had
+                    };
+                    for name in keys_between(&had, &now) {
+                        press(&name);
+                    }
+                    // A space alone went on to the next beat or note: the field starts again.
+                    shown.set(if now.trim().is_empty() { String::new() } else { now });
+                },
+                // Its keys are its own; these are the page's field's.
+                onkeydown: move |event: KeyboardEvent| {
+                    event.stop_propagation();
+                    let name = event.key().to_string();
+                    if ["Enter", "Escape", "Tab"].contains(&name.as_str()) {
+                        event.prevent_default();
+                        press(&name);
+                    }
+                },
+            }
+            div { style: "flex:none; width:104px; display:flex;",
+                Key { mark: "typing-leave", says: "Leave it", lit: false, icon: crate::touch_bar::LEAVE, onpress: move |()| press("Escape") }
+                Key { mark: "typing-write", says: "Write it", lit: true, icon: crate::touch_bar::WRITE, onpress: move |()| press("Enter") }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notation_view::syllables::Spot;
+
+    #[test]
+    fn the_keys_beside_a_field_are_what_its_entry_needs() {
+        let marks = |entry| beside(entry).into_iter().map(|(mark, ..)| mark).collect::<Vec<_>>();
+        let verse = |verse| {
+            marks(Entry::Syllable(Spot {
+                bar: 1,
+                verse,
+                ..Spot::default()
+            }))
+        };
+        assert_eq!(
+            verse(1),
+            ["typing-back", "typing-hyphen", "typing-hold", "typing-verse-below", "typing-on"]
+        );
+        assert!(verse(2).contains(&"typing-verse-above"));
+        assert!(!verse(VERSES).contains(&"typing-verse-below"), "no verse after the last");
+        assert_eq!(marks(Entry::Frets), ["typing-silent", "typing-dash"]);
+        assert!(marks(Entry::Cue).is_empty());
+    }
+
+    #[test]
+    fn a_change_typed_by_touch_is_the_keys_that_make_it() {
+        assert_eq!(keys_between("Am", "Am7"), ["7"]);
+        assert_eq!(keys_between("Am7", "Am"), ["Backspace"]);
+        assert_eq!(keys_between("Amj", "Amaj7"), ["Backspace", "a", "j", "7"]);
+        assert_eq!(keys_between("don", "don\u{2019}t"), ["'", "t"]);
+        assert!(keys_between("G", "G").is_empty());
+    }
+}

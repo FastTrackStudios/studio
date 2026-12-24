@@ -4,12 +4,12 @@
 //! the selection, by the same action its key runs.
 
 use app_frame::look::{DIM, INK, PILL, RIM};
-use chart::{Articulation, ChartViewAction as V};
+use chart::{Articulation, ChartViewAction as V, Starts};
 use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
 
-use crate::actions::Action;
+use crate::actions::{Action, Mark};
 use crate::state::Keyflow;
 
 /// What a row runs.
@@ -63,7 +63,7 @@ impl Row {
 /// What there is to paste.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Copied {
-    /// Bars, by the window's Copy.
+    /// Bars or their chords, by the window's Copy.
     pub bars: bool,
     /// Notes, by the page's.
     pub notes: bool,
@@ -81,7 +81,7 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
     // A rest can't be tied, marked or respelled.
     let pitched = page.notes.is_some_and(|common| !common.rests);
     let groups = [
-        clipboard_rows(in_a_bar, alone, noted, copied),
+        clipboard_rows(page, alone, copied),
         vec![
             (one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete")),
             (
@@ -99,19 +99,39 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
                 Row::window("Staccato", Action::Articulate(Articulation::Staccato)),
             ),
             (pitched, Row::page("Respell", V::RespellNote, "notes.respell", "J")),
+            (pitched, Row::page("Flip the stem", V::FlipStem, "notes.flip-stem", "X")),
         ],
         rhythm_rows(page, pitched && alone, in_a_bar && !alone),
         vec![
             (one_bar, Row::window("Add chord", Action::TypeChord)),
             (one_bar, Row::window("Words", Action::Words)),
+            // A chord's symbol is its beat; on notes it is theirs.
+            (
+                matches!(page.selected, Selected::Beat { .. }) && !noted,
+                Row::window("Fretboard shape…", Action::Frets),
+            ),
         ],
         // On notes these are their bar's, and the key closes up what is left
         // of it.
         vec![
             (in_a_bar && !alone, Row::window("Add a bar after", Action::AddBar)),
             (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
+            (
+                one_bar && !alone && page.selected.bar() == Some(1),
+                Row::window("A quarter's pickup before it", Action::Pickup(1, 4)),
+            ),
+            (
+                one_bar && !alone,
+                Row::window("Start a line here", Action::Mark(Mark::Break(Starts::Line))),
+            ),
+            (
+                one_bar && !alone,
+                Row::window("Start a page here", Action::Mark(Mark::Break(Starts::Page))),
+            ),
         ],
         vec![
+            (true, Row::window("Go to a bar or section", Action::GoTo)),
+            (true, Row::window("Transpose to a key", Action::TransposeTo)),
             (
                 true,
                 Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
@@ -132,14 +152,22 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
     groups.into_iter().map(fitting).filter(|group| !group.is_empty()).collect()
 }
 
-/// Cut, Copy and the pastes of what was `copied`: notes only at half or
-/// double their length, or swapped.
-fn clipboard_rows(in_a_bar: bool, alone: bool, noted: bool, copied: Copied) -> Vec<(bool, Row)> {
+/// Cut, Copy and the pastes of what was `copied`, for what `page` has
+/// selected (`alone`: notes, not a bar): notes only at half or double their
+/// length, or swapped.
+fn clipboard_rows(page: &PageState, alone: bool, copied: Copied) -> Vec<(bool, Row)> {
+    let in_a_bar = page.selected.bar().is_some();
+    let bars = matches!(page.selected, Selected::Bar(_) | Selected::Bars { .. });
     let stretched = in_a_bar && copied.notes;
     vec![
-        (alone, Row::window("Cut", Action::CutNotes)),
+        (alone || bars, Row::window("Cut", Action::CutNotes)),
         (in_a_bar, Row::window("Copy", Action::CopyBars)),
+        (bars, Row::window("Copy the chords only", Action::CopyChords)),
         (in_a_bar && (copied.bars || copied.notes), Row::window("Paste", Action::PasteBars)),
+        (
+            in_a_bar && !alone && copied.bars,
+            Row::window("Paste as new bars before", Action::PasteAsNewBars),
+        ),
         (
             stretched,
             Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
@@ -149,7 +177,7 @@ fn clipboard_rows(in_a_bar: bool, alone: bool, noted: bool, copied: Copied) -> V
             Row::page("Paste at double length", V::ChartPasteDouble, "notes.paste-double", "Ctrl+Shift+W"),
         ),
         (
-            noted && copied.notes,
+            page.notes.is_some() && copied.notes,
             Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X"),
         ),
     ]
@@ -185,10 +213,53 @@ const ROW: f64 = 24.0;
 const LINE: f64 = 9.0;
 const EDGE: f64 = 5.0;
 
-/// How tall the menu of `groups` is, px.
-fn height(groups: &[Vec<Row>]) -> f64 {
+/// By finger: a row's height, and what stays clear under the menu (the
+/// chart's own keys, which opened it, and a docked window's status line).
+const TOUCH_ROW: f64 = 44.0;
+const FOOT: f64 = 172.0;
+
+/// `groups` without what the keys under the menu do, and with the palette,
+/// unless it is there beside the chart (`palette`).
+fn beyond_the_keys(groups: Vec<Vec<Row>>, palette: bool) -> Vec<Vec<Row>> {
+    let on_a_key = |row: &Row| {
+        matches!(
+            row.runs,
+            Runs::Window(Action::CutNotes | Action::CopyBars | Action::PasteBars | Action::Tie | Action::Slur | Action::Articulate(_))
+                | Runs::Page { view: V::ChartDelete, .. }
+        )
+    };
+    let all = (!palette).then(|| vec![Row::window("All marks and symbols", Action::Palette)]);
+    all.into_iter()
+        .chain(groups)
+        .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
+        .filter(|group| !group.is_empty())
+        .collect()
+}
+
+/// What stays clear in a window of `room`: a phone on its side has a row of
+/// keys less.
+fn foot(room: (f64, f64)) -> f64 {
+    if room.0 > room.1 && room.1 < 500.0 {
+        FOOT - TOUCH_ROW
+    } else {
+        FOOT
+    }
+}
+
+/// Where the menu `tall` high goes by finger, and how high it is there: over
+/// the keys at the foot, at the right, what doesn't fit scrolled to.
+fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
+    let shown = tall.min(room.1 - foot(room) - 16.0).max(TOUCH_ROW);
+    (
+        ((room.0 - WIDTH - 8.0).max(0.0), (room.1 - foot(room) - 8.0 - shown).max(0.0)),
+        shown,
+    )
+}
+
+/// How tall the menu of `groups` is with rows `row` high, px.
+fn height(groups: &[Vec<Row>], row: f64) -> f64 {
     let rows: usize = groups.iter().map(Vec::len).sum();
-    rows as f64 * ROW + groups.len().saturating_sub(1) as f64 * LINE + 2.0 * EDGE
+    rows as f64 * row + groups.len().saturating_sub(1) as f64 * LINE + 2.0 * EDGE
 }
 
 /// Where a menu `size` asked for at `at` goes to be whole in a window of
@@ -208,7 +279,10 @@ pub(crate) fn open(keyflow: Keyflow, at: (f64, f64)) {
 fn close(keyflow: Keyflow) {
     let mut menu = keyflow.menu;
     menu.set(None);
-    keyflow.page_takes_keys();
+    // A field opened by finger has the keyboard.
+    if keyflow.touch_pane().is_none() {
+        keyflow.page_takes_keys();
+    }
 }
 
 /// A key pressed in the window: an open menu closes. True when that was all
@@ -223,6 +297,8 @@ pub(crate) fn key_down(keyflow: Keyflow, name: &str) -> bool {
 
 /// A row pressed: what it runs run, as its key would.
 fn choose(keyflow: Keyflow, runs: Runs) {
+    // First: what it runs may open a field, which takes the keyboard.
+    close(keyflow);
     match runs {
         Runs::Window(action) => keyflow.run(action),
         Runs::Page { view, .. } => {
@@ -231,7 +307,6 @@ fn choose(keyflow: Keyflow, runs: Runs) {
             said.set(refused);
         }
     }
-    close(keyflow);
 }
 
 /// The menu, while it's open, over a layer that takes the press outside it.
@@ -246,7 +321,21 @@ pub fn ChartMenu() -> Element {
         notes: notation_view::picks::copied(),
     };
     let groups = rows(&keyflow.page.read(), copied);
-    let (left, top) = placed(at, (WIDTH, height(&groups)), (keyflow.viewport)());
+    let room = (keyflow.viewport)();
+    let by_finger = room.filter(|_| keyflow.touch_pane().is_some());
+    let groups = if by_finger.is_some() {
+        beyond_the_keys(groups, !keyflow.phone() && keyflow.shown_layout().left.shown)
+    } else {
+        groups
+    };
+    let ((left, top), tallest) = match by_finger {
+        Some(room) => {
+            let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
+            (at, format!("{shown}px"))
+        }
+        None => (placed(at, (WIDTH, height(&groups, ROW)), room), "100%".to_owned()),
+    };
+    let font = if by_finger.is_some() { 16 } else { 12 };
     rsx! {
         div {
             "data-chart-menu-outside": "",
@@ -260,8 +349,8 @@ pub fn ChartMenu() -> Element {
         div {
             "data-chart-menu": "",
             style: "position:absolute; left:{left}px; top:{top}px; z-index:49; width:{WIDTH}px; \
-                    max-height:100%; overflow-y:auto; box-sizing:border-box; \
-                    padding:{EDGE - 1.0}px; border:1px solid {RIM}; border-radius:8px; background:{PILL}; color:{INK}; font-size:12px; \
+                    max-height:{tallest}; overflow-y:auto; box-sizing:border-box; \
+                    padding:{EDGE - 1.0}px; border:1px solid {RIM}; border-radius:8px; background:{PILL}; color:{INK}; font-size:{font}px; \
                     box-shadow:0 10px 28px rgba(0,0,0,0.45); cursor:default;",
             oncontextmenu: move |event: MouseEvent| event.prevent_default(),
             for (n, group) in groups.into_iter().enumerate() {
@@ -270,7 +359,7 @@ pub fn ChartMenu() -> Element {
                         div { style: "height:1px; margin:4px 6px; background:{RIM};" }
                     }
                     for row in group {
-                        MenuRow { key: "{row.id()}", row }
+                        MenuRow { key: "{row.id()}", row, by_finger: by_finger.is_some() }
                     }
                 }
             }
@@ -278,20 +367,76 @@ pub fn ChartMenu() -> Element {
     }
 }
 
-/// A row: its label at the left, its key at the right.
+/// A row: its label at the left, its key at the right (a finger has none).
 #[component]
-fn MenuRow(row: Row) -> Element {
+fn MenuRow(row: Row, by_finger: bool) -> Element {
     let keyflow: Keyflow = use_context();
+    let tall = if by_finger { TOUCH_ROW } else { ROW };
     rsx! {
         div {
             "data-menu-row": "{row.id()}",
             role: "button",
             aria_label: "{row.label}",
-            style: "box-sizing:border-box; height:{ROW}px; padding:0 8px; border-radius:5px; display:flex; align-items:center; \
+            style: "box-sizing:border-box; height:{tall}px; padding:0 8px; border-radius:5px; display:flex; align-items:center; \
                     justify-content:space-between; gap:12px; white-space:nowrap;",
             onclick: move |_| choose(keyflow, row.runs),
             span { "{row.label}" }
-            span { style: "color:{DIM}; font-size:11px;", "{row.key()}" }
+            if !by_finger {
+                span { style: "color:{DIM}; font-size:11px;", "{row.key()}" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_by_touch_leaves_out_what_the_keys_do() {
+        let page = PageState {
+            selected: Selected::Bar(2),
+            ..PageState::default()
+        };
+        let every = rows(&page, Copied { bars: true, notes: true });
+        let labels = |palette: bool| -> Vec<&str> {
+            let left = beyond_the_keys(every.clone(), palette);
+            left.into_iter().flatten().map(|row| row.label).collect()
+        };
+        let left = labels(false);
+        assert!(!labels(true).contains(&"All marks and symbols"), "the palette is there already");
+        assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
+        assert!(
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after") && left.contains(&"All marks and symbols"),
+            "{left:?}"
+        );
+    }
+
+    #[test]
+    fn a_bars_menu_cuts_it_puts_bars_before_it_and_starts_a_line() {
+        let copied = Copied { bars: true, notes: false };
+        let labels = |selected: Selected| -> Vec<&str> {
+            let page = PageState {
+                selected,
+                ..PageState::default()
+            };
+            rows(&page, copied).into_iter().flatten().map(|row| row.label).collect()
+        };
+        let bar = labels(Selected::Bar(2));
+        for label in ["Cut", "Paste as new bars before", "Start a line here", "Go to a bar or section"] {
+            assert!(bar.contains(&label), "{label}: {bar:?}");
+        }
+        assert!(!labels(Selected::Nothing).contains(&"Paste as new bars before"));
+    }
+
+    #[test]
+    fn the_menu_by_touch_stands_over_the_keys_and_inside_the_window() {
+        for room in [(402.0, 874.0), (820.0, 1180.0), (844.0, 390.0)] {
+            for tall in [44.0, 300.0, 1200.0] {
+                let ((x, y), shown) = over_the_keys(tall, room);
+                assert!(x >= 0.0 && x + WIDTH <= room.0, "{room:?}");
+                assert!(y >= 0.0 && y + shown <= room.1 - foot(room), "{room:?} {tall}: {y} {shown}");
+            }
         }
     }
 }

@@ -35,6 +35,8 @@ pub struct Now<'a> {
     pub playhead: f64,
     /// The transport's loop, seconds from the start.
     pub loop_range: Option<(f64, f64)>,
+    /// What was copied or cut last, for a paste.
+    pub held: &'a [item::Item],
 }
 
 /// One thing a command asks for, in order.
@@ -64,6 +66,9 @@ impl From<Edit> for Asked {
 /// What `command` asks for now, in order; empty when there's nothing to do
 /// it to (no track to step to, nothing selected to delete).
 pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
+    if let Some(asked) = crate::by_hand::resolve(command, now) {
+        return asked;
+    }
     let presence = &now.timeline.presence;
     let cursor = presence.edit_cursor;
     let edit = |edit: Edit| vec![Asked::Edit(edit)];
@@ -149,7 +154,26 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             asked
         }
         Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
-        Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
+        // `by_hand`'s, above.
+        Command::SplitAtCursor
+        | Command::CopyItems
+        | Command::CutItems
+        | Command::PasteItems
+        | Command::DuplicateItems
+        | Command::NudgeItems { .. }
+        | Command::SlipItems { .. }
+        | Command::TrimStartToCursor
+        | Command::TrimEndToCursor
+        | Command::FadeInToCursor
+        | Command::FadeOutFromCursor
+        | Command::CrossfadeItems
+        | Command::JoinItems
+        | Command::CloseItemGaps
+        | Command::RippleDelete
+        | Command::ChangeItemGain { .. }
+        | Command::ReverseItems
+        | Command::SplitAtAttacks
+        | Command::NextAttack { .. } => Vec::new(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
         Command::FlattenComp => together(flatten_comps(now.project, &presence.tracks)),
         Command::RateTake { stars } => together(rate_takes(now.project, now.timeline, stars)),
@@ -193,6 +217,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleMediaBay
         | Command::ToggleFxBay
         | Command::ToggleTrackManager
+        | Command::ToggleCleanUp
         | Command::ToggleRoutingMatrix
         | Command::OpenSettings
         | Command::OpenAudioSettings
@@ -257,7 +282,10 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
-        let Some(comp) = comping.active_comp() else { continue };
+        // The one that plays, or the one behind the lane that does.
+        let Some(comp) = comping.active_comp().or_else(|| comping.comps().first()) else {
+            continue;
+        };
         let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
             continue;
         };
@@ -269,16 +297,15 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         if comping.apply(&action).is_err() {
             continue;
         }
+        let actions = crate::drag::heard(project, *track, comp.id, vec![action]);
         let follows = !group.is_some_and(|group| apart.contains(&group));
-        let spread = follows
-            .then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok())
-            .flatten();
+        let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
             together.extend(group);
             out.extend(spread.into_iter().map(ProjectAction::from));
         } else {
             apart.extend(group);
-            out.push(LaneAction { owner, action }.into());
+            out.extend(actions.into_iter().map(|action| LaneAction { owner, action }.into()));
         }
     }
     out
@@ -528,6 +555,7 @@ mod tests {
         resolve(
             command,
             &Now {
+                held: &[],
                 project,
                 timeline,
                 playing: false,
@@ -633,6 +661,7 @@ mod tests {
     fn play_stop_depends_on_whether_it_plays_and_repeat_loops_the_time_selection() {
         let (project, none) = (project(), Timeline::default());
         let now = |playing, looping| Now {
+            held: &[],
             project: &project,
             timeline: &none,
             playing,
@@ -662,6 +691,7 @@ mod tests {
             resolve(
                 Command::ToggleRepeat,
                 &Now {
+                    held: &[],
                     timeline: &selected,
                     ..now(false, false)
                 }
@@ -736,7 +766,11 @@ mod tests {
             asked(Command::DeleteSelectedItems, &project, &Timeline::default()).is_empty(),
             "nothing selected"
         );
-        assert_eq!(asked(Command::SplitAtCursor, &project, &both).len(), 2, "both are under the cursor");
+        assert_eq!(
+            asked(Command::SplitAtCursor, &project, &both).len(),
+            2,
+            "one step for both, and the new halves selected"
+        );
         let Some(Asked::Edit(Edit::Together(muted))) = asked(Command::MuteSelectedItems, &project, &both).pop() else {
             panic!("one step")
         };
@@ -1209,6 +1243,7 @@ mod tests {
     fn play_pause_stops_where_it_is_heard_and_plays_from_there() {
         let (project, none) = (project(), Timeline::default());
         let now = |playing| Now {
+            held: &[],
             project: &project,
             timeline: &none,
             playing,
@@ -1243,6 +1278,7 @@ mod tests {
             resolve(
                 Command::GoToLoopEnd,
                 &Now {
+                    held: &[],
                     loop_range: None,
                     ..now(false)
                 }

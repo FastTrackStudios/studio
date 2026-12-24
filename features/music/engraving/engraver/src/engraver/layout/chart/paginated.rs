@@ -2,6 +2,7 @@
 //! and every bar, symbol and annotation on each line.
 
 use super::bar_body::{BarFrame, BarRun, Line};
+use super::courtesy::Courtesy;
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::spanners::{Carried, LineSpan};
 use super::system_widths::SystemBars;
@@ -229,7 +230,7 @@ impl ChartLayoutEngine {
                     // Track the page X offset for this page
                     current_page_x = page_x;
                     self.add_page_background(&mut root, page_x, page_offset_y, page_width, page_height);
-                    self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, &chart.metadata);
+                    self.add_page_footer(&mut root, page_x, page_offset_y, page_width, page_height, chart, page_number);
 
                     // Add title header on first page only
                     // Include count-in snippet in header instead of on first system
@@ -246,12 +247,15 @@ impl ChartLayoutEngine {
                             page_width,
                             &engine_helpers::header_metadata(chart),
                             chart.opening_tempo().as_ref(),
+                            chart.settings.swings(),
                             count_in_measures,
                             time_signature,
                             has_pushed_first_chord,
                             count_in_labels,
                         );
                         page_y += header_height;
+                        let left = kurbo::Point::new(content_x, page_offset_y + page_y);
+                        page_y += self.add_fretboards(&mut root, chart, left, page_width - self.config.margins.right + page_x);
                         title_header_added = true;
 
                         beat_positions.extend(count_in_beat_positions(
@@ -283,6 +287,7 @@ impl ChartLayoutEngine {
                     self.config.spatium,
                 );
                 let (clef_width, prefix_width) = (prefix.clef_width, prefix.prefix_width);
+                let courtesy = Courtesy::after(chart, section_idx, measure_indices, self.config.fold_sections, self.config.spatium);
 
                 // Calculate measure width using spring-based distribution
                 let widths = self.paginated_system_widths(&SystemBars {
@@ -293,7 +298,7 @@ impl ChartLayoutEngine {
                     chart_measurements: &chart_measurements,
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
-                    measures_area_width: content_width - prefix_width,
+                    measures_area_width: content_width - prefix_width - courtesy.width,
                 });
                 let scaled_harmony_style;
                 let harmony_style: &HarmonyStyle = if widths.symbol_scale < 1.0 {
@@ -303,7 +308,7 @@ impl ChartLayoutEngine {
                 } else {
                     &harmony_style
                 };
-                let actual_system_width = widths.actual_system_width(prefix_width, content_width);
+                let actual_system_width = widths.actual_system_width(prefix_width + courtesy.width, content_width);
                 let base_measure_width = widths.base_measure_width;
                 let distributed_widths = widths.distributed_widths;
 
@@ -486,6 +491,20 @@ impl ChartLayoutEngine {
                         cumulative_ticks += measure_duration_ticks as i64;
                         global_measure_index += 1;
                         measure_x += this_measure_width;
+                    }
+                }
+                if courtesy.width > 0.0 {
+                    let clef = self.section_clef_for(chart, chart_section);
+                    for sign in courtesy.draw(
+                        measure_x,
+                        staff_y,
+                        self.config.spatium,
+                        clef,
+                        Some(page_number),
+                        &mut id_counter,
+                        &ctx,
+                    ) {
+                        root.add_child(sign);
                     }
                 }
                 let span = LineSpan {

@@ -10,7 +10,7 @@ use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
-use chord_chart::chart::{Dynamic, Hairpin, StaffText};
+use chord_chart::chart::{Dynamic, Hairpin, Pace, StaffText};
 
 impl<'a> ChartParser<'a> {
     /// Parse section content lines into measures
@@ -25,6 +25,7 @@ impl<'a> ChartParser<'a> {
         let mut pending_dynamics: Vec<DynamicMarking> = Vec::new();
         let mut pending_classical_dynamics: Vec<Dynamic> = Vec::new();
         let mut pending_hairpins: Vec<Hairpin> = Vec::new();
+        let mut pending_pace: Vec<Pace> = Vec::new();
         let mut pending_staff_text: Vec<StaffText> = Vec::new();
 
         // Seed each section from the chart-wide `\Duration` default (if any).
@@ -87,8 +88,10 @@ impl<'a> ChartParser<'a> {
                                 if !pending_hairpins.is_empty() && !melody_measures.is_empty() {
                                     melody_measures[0].hairpins.append(&mut pending_hairpins);
                                 }
+                                if let Some(first) = melody_measures.first_mut() {
+                                    first.pace.append(&mut pending_pace);
+                                }
 
-                                self.tag_melody_line(line, &mut melody_measures);
                                 self.tag_melody_line(line, &mut melody_measures);
                                 measures.extend(melody_measures);
                             }
@@ -124,6 +127,11 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            if let Some(pace) = Pace::of_line(trimmed) {
+                pending_pace.push(pace);
+                continue;
+            }
+
             // Check for melody variable definition (e.g., "mainRiff = m{ C_8 D_8 E_4 }")
             if trimmed.contains("= m{") || trimmed.contains("= m {") || trimmed.starts_with("m{") || trimmed.starts_with("m {") {
                 match Melody::parse_block_with_defaults(trimmed, section_melody_duration.as_deref(), section_melody_octave) {
@@ -155,7 +163,11 @@ impl<'a> ChartParser<'a> {
                             if !pending_hairpins.is_empty() && !melody_measures.is_empty() {
                                 melody_measures[0].hairpins.append(&mut pending_hairpins);
                             }
+                            if let Some(first) = melody_measures.first_mut() {
+                                first.pace.append(&mut pending_pace);
+                            }
 
+                            self.tag_melody_line(line, &mut melody_measures);
                             measures.extend(melody_measures);
                         }
                     }
@@ -167,7 +179,8 @@ impl<'a> ChartParser<'a> {
             }
 
             // Check if this is a text cue line
-            if trimmed.starts_with('@') {
+            // (one with chords after its words is read with them).
+            if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
                 // Parse text cue - always keep it pending for the next chord line
                 match TextCue::parse(line) {
                     Ok(cue) => {
@@ -202,14 +215,16 @@ impl<'a> ChartParser<'a> {
                 // Pass section measure_count for x^ calculation
                 //
                 // Positions computed inside the line parse (key changes) are
-                // line-relative; publish the beats already consumed by earlier
+                // line-relative; publish the bars already written by earlier
                 // lines of this section so they come out section-relative.
-                self.section_beats_offset = measures.iter().map(|m| f64::from(m.time_signature.0)).sum();
+                self.section_bars_before = i32::try_from(measures.len()).unwrap_or(i32::MAX);
                 self.carried_measure = measures.last().cloned();
+                self.carried_bars = Self::last_bars(&[], &measures);
                 // A `->140bpm` inside the line records the bar it falls in
                 // counted from the line's start; shifted below to the
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
+                self.skipped.clear();
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -218,6 +233,14 @@ impl<'a> ChartParser<'a> {
                     section_melody_duration.clone(),
                     section_melody_octave,
                 )?;
+
+                if !self.skipped.is_empty() {
+                    let words = std::mem::take(&mut self.skipped);
+                    self.unread.push(super::super::super::Unread {
+                        line: line.to_owned(),
+                        words,
+                    });
+                }
 
                 // If we have pending cues, attach them to the first new measure
                 if !pending_cues.is_empty() && !line_measures.is_empty() {
@@ -237,6 +260,9 @@ impl<'a> ChartParser<'a> {
                 if !pending_hairpins.is_empty() && !line_measures.is_empty() {
                     line_measures[0].hairpins.append(&mut pending_hairpins);
                 }
+                if let Some(first) = line_measures.first_mut() {
+                    first.pace.append(&mut pending_pace);
+                }
 
                 self.tag_line_spans(line, &mut line_measures);
 
@@ -249,9 +275,16 @@ impl<'a> ChartParser<'a> {
         }
 
         self.melody_octave_memory = section_melody_octave;
-        self.section_beats_offset = 0.0;
+        self.section_bars_before = 0;
         self.carried_measure = None;
+        self.carried_bars.clear();
         Ok(measures)
+    }
+
+    /// How many bars a token stands for by itself: a long rest's, or a
+    /// sign's that repeats several.
+    fn bars_of_token(token: &str) -> Option<usize> {
+        crate::text::rests::parse_rest_run(token).or_else(|| Self::parse_bars_repeat(token).map(|(bars, times)| bars * times))
     }
 
     /// The bars read from `line` marked with it: each bar's provisional,
@@ -265,7 +298,7 @@ impl<'a> ChartParser<'a> {
             let mut cells = Vec::new();
             for (start, len) in crate::text::chart::parser::bar_cells(line) {
                 let cell = &line[start..start + len];
-                let bars = match cell.split_whitespace().next_back().and_then(crate::text::rests::parse_rest_run) {
+                let bars = match cell.split_whitespace().next_back().and_then(Self::bars_of_token) {
                     Some(_) if cell.split_whitespace().count() > 1 + crate::edit::commit::lead(cell).split_whitespace().count() => return,
                     Some(bars) => bars,
                     None => 1,

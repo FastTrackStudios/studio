@@ -1,27 +1,28 @@
 //! The desk as Ignition's pages read it ([`launcher_model::desk::PhoneDesk`]),
-//! from the desk, its palettes and what's live on it: apps/studio's
-//! `launcher::desk_of`, moved as it was, taking the desk instead of a project.
+//! from the desk, its palettes and what's live on it.
+
+/// `#rrggbb`.
+pub(crate) fn css(colour: &palette::Colour) -> String {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(colour.red), byte(colour.green), byte(colour.blue))
+}
 
 /// `desk` with `live` what's live on it, its entries' swatches from `palettes`.
 #[must_use]
 pub fn desk_of(desk: &playback::Desk, palettes: &palette::Palettes, live: &playback::Live) -> launcher_model::desk::PhoneDesk {
     use launcher_model::desk::{DeskColumn, DeskEntry, Family, PhoneDesk, Whose};
-    let css = |colour: palette::Colour| {
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        format!("#{:02x}{:02x}{:02x}", byte(colour.red), byte(colour.green), byte(colour.blue))
-    };
     // A colour by its name, or by the first word of a hit's ("Blue Full").
     let swatch_of = |name: &str| -> Vec<String> {
         if let Some(palette) = palettes.get(palette::PaletteKind::Colour, name) {
             return match palette.swatch(palettes) {
-                palette::Swatch::Colours(colours) => colours.into_iter().map(css).collect(),
+                palette::Swatch::Colours(colours) => colours.iter().map(css).collect(),
                 _ => Vec::new(),
             };
         }
         palettes
             .colour(name)
             .or_else(|| name.split_whitespace().next().and_then(|word| palettes.colour(word)))
-            .map(css)
+            .map(|colour| css(&colour))
             .into_iter()
             .collect()
     };

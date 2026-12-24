@@ -768,8 +768,84 @@ fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step(
     assert_eq!(written.value_at(0.1), Some(0.5), "the fader's own value before the hand");
     assert_eq!(written.value_at(0.3), Some(0.25), "the hand's");
     assert_eq!(written.value_at(1.0), Some(0.5), "and back after it");
+    assert_eq!(
+        engine.project.state().mixer.strip(TrackId(1)).gain,
+        1.0,
+        "played times the strip: its level is the envelope's now"
+    );
     super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
     assert_eq!(engine.project.state().automation, before, "one undo takes both back");
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5, "and the strip's level");
+}
+
+/// A fader at a half, ridden to a quarter: before, under and after the hand
+/// the track is heard at what the fader showed, never at the two multiplied;
+/// and a second ride, over the envelope of a strip not at unity, is held at
+/// what the pass plays back.
+#[test]
+fn a_ride_is_heard_as_the_fader_showed_it_and_plays_back_the_same() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let volume = parameters::Address::new(
+        parameters::Holder::Track(1),
+        parameters::ParameterId::from(parameters::strip::VOLUME),
+    );
+    let run = |engine: &Engine, action: WritingAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .expect("writes")
+    };
+    let level = |samples: &[f32]| (f64::from(*samples.last().expect("samples") / LEVEL) * 1_000.0).round() / 1_000.0;
+    // An envelope on another control: the volume has none.
+    let elsewhere = Envelope::new(EnvelopeId(9), Target::Width(TrackId(1)));
+    let engine = steady(dir.path(), 256, elsewhere, Mode::Touch);
+    let strip = |gain: f64| {
+        super_run(
+            &engine,
+            ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(TrackId(1)),
+                gain,
+            }),
+        )
+    };
+    strip(0.5);
+    assert_eq!(level(&left_of(&engine, 9_600)), 0.5, "0.2 s: the fader's own");
+    let ride = |value: f64| {
+        let touch: automation_writing::Touch = serde_json::from_value(
+            run(
+                &engine,
+                WritingAction::BeginTouch {
+                    address: volume.clone(),
+                    at: None,
+                },
+            )
+            .expect("a touch"),
+        )
+        .expect("a touch");
+        run(&engine, WritingAction::TouchValue { touch, value, at: None });
+        let held = level(&left_of(&engine, 9_600));
+        run(&engine, WritingAction::EndTouch { touch, at: None });
+        held
+    };
+    assert_eq!(ride(0.25), 0.25, "under the hand");
+    assert_eq!(
+        level(&left_of(&engine, 24_000)),
+        0.5,
+        "let go: back where the fader was, not half of it"
+    );
+    // The strip trimmed under its envelope: a hand on it is heard as written.
+    strip(0.5);
+    let at = engine.playhead();
+    let held = ride(0.8);
+    assert_eq!(held, 0.4, "0.8 of the envelope through a strip at a half");
+    engine
+        .transport
+        .execute(TransportAction::Seek { seconds: at + 0.05 })
+        .expect("back");
+    assert_eq!(level(&left_of(&engine, 2_400)), held, "played back as it was heard");
 }
 
 /// A window that collects its passes is handed its hand's ride to write
@@ -1320,4 +1396,60 @@ fn several_vca_leads_mute_envelopes_mute_wherever_one_does() {
         let value = curve::value_at(&both.points, at).expect("a value");
         assert_eq!(value > 0.5, muted, "at {at}");
     }
+}
+
+/// A person taking a track out of latch while it's written ends the pass
+/// there: found by the tick, which reads the project only when it changed.
+#[test]
+fn a_mode_changed_while_a_ride_is_written_ends_it() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let volume = parameters::Address::new(
+        parameters::Holder::Track(1),
+        parameters::ParameterId::from(parameters::strip::VOLUME),
+    );
+    let engine = steady(
+        dir.path(),
+        256,
+        Envelope::new(EnvelopeId(9), Target::Width(TrackId(1))),
+        Mode::Latch,
+    );
+    let run = |action: WritingAction| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .expect("writes")
+    };
+    left_of(&engine, 4_800);
+    let touch: automation_writing::Touch = serde_json::from_value(
+        run(WritingAction::BeginTouch {
+            address: volume.clone(),
+            at: None,
+        })
+        .expect("a touch"),
+    )
+    .expect("a touch");
+    run(WritingAction::TouchValue {
+        touch,
+        value: 0.25,
+        at: None,
+    });
+    left_of(&engine, 4_800);
+    run(WritingAction::EndTouch { touch, at: None });
+    engine.writing_tick();
+    left_of(&engine, 4_800);
+    engine.writing_tick();
+    let written = |engine: &Engine| engine.project.state().automation.on(&volume).is_some();
+    assert!(!written(&engine), "latched: written on");
+    super_run(
+        &engine,
+        ProjectAction::Automation(AutomationAction::SetTrackMode {
+            owner: automation::ModeOwner::Track(TrackId(1)),
+            mode: Mode::Read,
+        }),
+    );
+    engine.writing_tick();
+    assert!(written(&engine), "the pass ended and is in the song");
 }

@@ -251,3 +251,36 @@ fn parenthesised_subtitles_still_work() {
     assert_eq!(chart.metadata.subtitle.as_deref(), Some("Live"));
     assert_eq!(chart.metadata.artist.as_deref(), Some("Billy Joel"));
 }
+
+#[test]
+fn words_between_a_subtitle_and_the_tempo_line_dont_lose_the_songs_key() {
+    for head in ["Harbor Lights (Band Version) - The Band", "Harbor Lights\nBand Version"] {
+        let chart = parse(&format!("{head}\nStudio copy\n#D 92bpm 3/4\n\nVS 2\nD G\n")).unwrap();
+        assert_eq!(chart.metadata.subtitle.as_deref(), Some("Band Version"), "{head}");
+        assert_eq!(chart.metadata.part_name.as_deref(), Some("Studio copy"), "{head}");
+        assert_eq!(chart.tempo.map(|tempo| tempo.bpm), Some(92.0), "{head}");
+        assert!(chart.initial_key.is_some(), "{head}");
+        assert_eq!(chart.sections.len(), 1, "{head}");
+    }
+}
+
+#[test]
+fn a_repeat_ending_on_a_chord_named_like_a_section_stays_in_its_section() {
+    let chart = parse("Song\n\nVS 4\n|: F\nBb\nF\nC :|\n\nCH 1: G\n").unwrap();
+    let bars: Vec<usize> = chart.sections.iter().map(|section| section.measures().len()).collect();
+    assert_eq!(bars, [4, 1], "`C :|` is a bar, `CH 1: G` a section with its bar");
+}
+
+#[test]
+fn a_repeat_sign_gives_a_chord_alone_no_length() {
+    let written = |bars: &str| {
+        let chart = parse(&format!("Song\n\nVS 2\n{bars}\n")).unwrap();
+        let rhythms = chart.sections[0].measures().iter().flat_map(|bar| &bar.chords);
+        rhythms.map(|chord| format!("{:?}", chord.rhythm)).collect::<Vec<_>>()
+    };
+    let plain = written("F\nC");
+    for repeated in ["|: F\nC :|", "|: F\nC :|x3"] {
+        assert_eq!(written(repeated), plain, "{repeated}");
+    }
+    assert_ne!(written("F | C"), plain, "between barlines they are holds");
+}

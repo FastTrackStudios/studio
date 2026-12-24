@@ -92,6 +92,38 @@ pub struct Pos {
     pub tick: u32,
 }
 
+/// `key`'s signature: each letter's alteration, C to B.
+fn signature(key: &chord_chart::Key) -> [i8; 7] {
+    let mut signature = [0; 7];
+    for note in key.notes() {
+        if let Some(i) = "CDEFGAB".find(note.letter) {
+            signature[i] = note
+                .accidental
+                .as_ref()
+                .map_or(0, chord_chart::primitives::Accidental::semitone_offset);
+        }
+    }
+    signature
+}
+
+/// `chart`'s key changes, each with the first of [`bars`] in it, in order.
+fn later_keys(chart: &Chart) -> Vec<(usize, [i8; 7])> {
+    let mut first = 0;
+    let mut out = Vec::new();
+    for (index, section) in chart.sections.iter().enumerate() {
+        let of_section = chart.key_changes.iter().filter(|change| change.section_index == index);
+        out.extend(of_section.map(|change| {
+            let bar = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
+            (first + bar, signature(&change.to_key))
+        }));
+        if engraved(&section.section.section_type) {
+            first += section.measures().len();
+        }
+    }
+    out.sort_by_key(|(bar, _)| *bar);
+    out
+}
+
 /// The chart's bars as note input edits them, and its key signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Score {
@@ -110,8 +142,10 @@ pub struct Score {
     /// The bar a bar plays again, when its section replays an earlier one
     /// note for note: an edit there is the edit of that bar.
     pub replays: Vec<Option<usize>>,
-    /// The key signature's alteration of each letter, C to B.
+    /// The opening key signature's alteration of each letter, C to B.
     pub key: [i8; 7],
+    /// The key signatures after it, each with the first bar in it.
+    pub later_keys: Vec<(usize, [i8; 7])>,
     /// The middle line of the staff in the chart's clef: what a first note
     /// is entered near.
     pub middle: Pitch,
@@ -128,17 +162,7 @@ impl Score {
         let mut others: Vec<Vec<Bar>> = (0..4u8).map(|v| all.iter().map(|m| Bar::from_voice(m, v)).collect()).collect();
         let bars = std::mem::take(&mut others[0]);
         let chords: Vec<ChordBar> = all.iter().map(|m| ChordBar::from_measure(m)).collect();
-        let mut key = [0i8; 7];
-        if let Some(k) = chart.initial_key.as_ref().or(chart.current_key.as_ref()) {
-            for note in k.notes() {
-                if let Some(i) = "CDEFGAB".find(note.letter) {
-                    key[i] = note
-                        .accidental
-                        .as_ref()
-                        .map_or(0, chord_chart::primitives::Accidental::semitone_offset);
-                }
-            }
-        }
+        let key = chart.initial_key.as_ref().or(chart.current_key.as_ref()).map_or([0; 7], signature);
         let read_only = all
             .iter()
             .map(|m| {
@@ -177,6 +201,7 @@ impl Score {
             read_only,
             replays,
             key,
+            later_keys: later_keys(chart),
             // The clef the page draws.
             middle: match chart.clef() {
                 ChartClef::Treble | ChartClef::Percussion => Pitch::new('B', 0, 4),
@@ -238,10 +263,17 @@ impl Score {
         score
     }
 
-    /// The key signature's alteration of `letter`.
+    /// The key signature bar `bar` is in: each letter's alteration, C to B.
     #[must_use]
-    pub fn key_alter(&self, letter: char) -> i8 {
-        "CDEFGAB".find(letter).map_or(0, |i| self.key[i])
+    pub fn key_at(&self, bar: usize) -> [i8; 7] {
+        let last = self.later_keys.iter().rev().find(|(from, _)| *from <= bar);
+        last.map_or(self.key, |(_, key)| *key)
+    }
+
+    /// The key signature's alteration of `letter` in bar `bar`.
+    #[must_use]
+    pub fn key_alter(&self, bar: usize, letter: char) -> i8 {
+        "CDEFGAB".find(letter).map_or(0, |i| self.key_at(bar)[i])
     }
 
     /// The last note before `pos`, the one a new note's octave is chosen
@@ -266,8 +298,8 @@ impl Score {
     }
 }
 
-/// What a letter enters: a chord symbol (these charts are chord charts
-/// first) or a note of the melody. Shown on the toolbar and the status line.
+/// What a letter enters: a note of the melody, which note input starts with,
+/// or a chord symbol (Y). Shown on the toolbar and the status line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Target {
     /// A–G a chord symbol's root at the duration, the cursor moving on.
@@ -574,41 +606,6 @@ fn stack(event: &mut Event, mut notes: Vec<Pitch>) {
     event.set_notes(&notes);
 }
 
-/// `event` written into the voice's line from `at` on ([`notes::lay`]).
-/// Longer than what is left of the tuplet `at` is in, it fills that and goes
-/// on after it in plain values, tied, as MuseScore writes it.
-fn lay_from(score: &mut Score, at: Pos, event: Event) -> Result<notes::Laid, String> {
-    let voice = score.voice;
-    let tuplet = score.bars[at.bar].tuplet_at(at.tick);
-    let Some((_, to, ratio)) = tuplet.filter(|(_, to, _)| at.tick + event.duration.ticks() > *to) else {
-        return notes::lay(score, voice, at, &[event]);
-    };
-    let mut values = Duration::split_tuplet(to - at.tick, ratio);
-    if values.iter().map(|value| value.ticks()).sum::<u32>() != to - at.tick {
-        return Err("That is longer than what is left of the tuplet".to_owned());
-    }
-    let inside = values.len();
-    let filled: u32 = values.iter().map(|value| value.written()).sum();
-    values.extend(Duration::split(event.duration.written().saturating_sub(filled)));
-    let last = values.len() - 1;
-    let parts: Vec<Event> = values
-        .into_iter()
-        .enumerate()
-        .map(|(i, duration)| Event {
-            duration,
-            tie: event.pitch().is_some() && (i < last || event.tie),
-            ..event
-        })
-        .collect();
-    let mut laid = notes::lay(score, voice, at, &parts[..inside])?;
-    let after = notes::lay(score, voice, laid.end, &parts[inside..])?;
-    laid.changed.extend(after.changed);
-    Ok(notes::Laid {
-        changed: laid.changed,
-        ..after
-    })
-}
-
 /// The notes the one at `(bar, i)` is tied with, over barlines and itself
 /// too: each one's bar and place in it.
 fn tied_with(score: &Score, bar: usize, i: usize) -> Vec<(usize, usize)> {
@@ -690,6 +687,7 @@ impl InputState {
                 if let Some(why) = score.read_only.get(at.bar).cloned().flatten().or_else(|| bar.locked.clone()) {
                     return Outcome::refuse(format!("Bar {} cannot be edited here: {why}", at.bar + 1));
                 }
+                let was = score.clone();
                 let event = &mut score.bars[at.bar].events[i];
                 match pitches.iter().position(|p| p.step() == step) {
                     // One note of a chord: the others stay.
@@ -701,7 +699,7 @@ impl InputState {
                 }
                 self.cursor = Pos { bar: at.bar, tick: start };
                 self.selected = Some(self.cursor);
-                Outcome::bars(vec![at.bar])
+                Outcome::bars(notes::mended(&was, score, [at.bar]))
             }
             (Put::Add, Some((_, start, duration, pitches)))
                 if !self.rest && start == at.tick && duration == self.duration && !pitches.is_empty() =>
@@ -787,11 +785,10 @@ impl InputState {
                 if mode == Mode::Duration || score.pitch_before(self.cursor).is_none() {
                     self.pitch = score.pitch_before(self.cursor).unwrap_or(score.middle);
                 }
-                // On chord symbols, what a chart is made of, unless notes
-                // are selected or the bar has a melody; Y for the other.
+                // Notes, as MuseScore's: the bar's chords stay over them. Y
+                // for chord symbols in durations.
                 if self.mode == Mode::Normal && matches!(mode, Mode::NoteName | Mode::Duration) {
-                    let notes = !self.picks.is_empty() || score.bars[self.cursor.bar].written;
-                    self.target = if notes { Target::Notes } else { Target::Chords };
+                    self.target = Target::Notes;
                 }
                 self.mode = mode;
                 Outcome::default()
@@ -950,7 +947,7 @@ impl InputState {
                     return self.apply_op(score, Op::Semitone(up));
                 }
                 let by = if up { 1 } else { -1 };
-                let key: Vec<i8> = (0..7).map(|step| score.key_alter(Pitch::from_step(step).letter)).collect();
+                let key = score.key_at(self.selected_chord(score).map_or(self.cursor.bar, |(bar, _)| bar));
                 let stepped = move |p: Pitch| {
                     let to = Pitch::from_step(p.step() + by);
                     Pitch::new(to.letter, key[to.step().rem_euclid(7) as usize], to.octave)
@@ -1142,7 +1139,7 @@ impl InputState {
     fn carried(&self, score: &Score, at: Pos, letter: char, octave: i8) -> i8 {
         // At the end of the chart, the note is the next bar's.
         if score.bars.get(at.bar).is_none_or(|bar| at.tick >= bar.length) {
-            return score.key_alter(letter);
+            return score.key_alter(at.bar, letter);
         }
         let mut last: Option<(u32, i8)> = None;
         for voice in 0..4 {
@@ -1169,7 +1166,7 @@ impl InputState {
                 }
             }
         }
-        last.map_or_else(|| score.key_alter(letter), |(_, alter)| alter)
+        last.map_or_else(|| score.key_alter(at.bar, letter), |(_, alter)| alter)
     }
 
     /// The bar `bar`'s events in the target's line: `(start, length)`.
@@ -1430,7 +1427,7 @@ impl InputState {
         if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
             return Outcome::default();
         }
-        let pitch = Pitch::spelled(note, &score.key);
+        let pitch = Pitch::spelled(note, &score.key_at(self.cursor.bar));
         if pitch.octave < 0 {
             return Outcome::refuse("That key is lower than a chart writes");
         }
@@ -1757,17 +1754,14 @@ impl InputState {
             ..event
         };
         let was = score.clone();
-        let laid = match lay_from(score, at, event) {
+        let laid = match notes::lay_from(score, score.voice, at, event) {
             Ok(laid) => laid,
             Err(why) => {
                 *score = was;
                 return Outcome::refuse(why);
             }
         };
-        let mut changed = laid.changed.into_iter().collect();
-        notes::untie(score, &mut changed);
-        let mut changed = changed.into_iter().collect();
-        notes::mend_slurs(&was, score, &mut changed);
+        let changed = notes::mended(&was, score, laid.changed);
         // The end of the last bar has no bar after it to start.
         let last = score.bars.len() - 1;
         let end = if laid.end.bar > last {
@@ -1802,7 +1796,7 @@ impl InputState {
     /// before, with the accidental armed or the one it has in the bar.
     fn pitch_of(&self, score: &Score, letter: char) -> Pitch {
         let near = score.pitch_before(self.cursor).unwrap_or(self.pitch);
-        let octave = Pitch::nearest(letter, score.key_alter(letter), near).octave;
+        let octave = Pitch::nearest(letter, score.key_alter(self.cursor.bar, letter), near).octave;
         let alter = self.accidental.unwrap_or_else(|| self.carried(score, self.cursor, letter, octave));
         Pitch::nearest(letter, alter, near)
     }
@@ -1930,7 +1924,7 @@ impl InputState {
 
     /// Ctrl+2–9: `notes` in the time of the chosen duration made at the
     /// cursor (three eighths in a quarter's), and the duration made theirs,
-    /// so the next ones entered fill it.
+    /// so the next ones entered fill it. A note there stays, its first.
     fn tuplet(&mut self, score: &mut Score, notes: u8) -> Outcome {
         if !self.mode.is_input() && self.target == Target::Notes {
             return self.touch(score, Change::Tuplet(notes));
@@ -1993,13 +1987,20 @@ impl InputState {
         if at.tick + total.ticks() > bar.length {
             return Outcome::refuse("The tuplet would run over the barline");
         }
-        match notes::lay(score, score.voice, at, &vec![Event::rest(unit); usize::from(notes)]) {
+        // The note at the cursor is its first, as in MuseScore.
+        let there = bar.starts().iter().position(|start| *start == at.tick).map(|i| bar.events[i]);
+        let group = notes::tuplet_of(there.unwrap_or(Event::rest(unit)), unit, notes);
+        let was = score.clone();
+        match notes::lay(score, score.voice, at, &group) {
             Ok(laid) => {
                 self.duration = unit;
                 self.selected = Some(at);
-                Outcome::bars(laid.changed)
+                Outcome::bars(notes::mended(&was, score, laid.changed))
             }
-            Err(why) => Outcome::refuse(why),
+            Err(why) => {
+                *score = was;
+                Outcome::refuse(why)
+            }
         }
     }
 
@@ -2009,7 +2010,7 @@ impl InputState {
         let Some((bar, i)) = self.selected_event(score) else {
             return Outcome::refuse("Nothing selected to change");
         };
-        let key = score.key;
+        let key = score.key_at(bar);
         let Some(old) = score.bars[bar].events[i].pitch() else {
             return Outcome::refuse("A rest has no pitch");
         };
@@ -2317,6 +2318,7 @@ mod tests {
             read_only: vec![None; bars],
             replays: vec![None; bars],
             key: [0; 7],
+            later_keys: Vec::new(),
             middle: Pitch::new('B', 0, 4),
             numbers: None,
         }
@@ -2467,13 +2469,13 @@ mod tests {
     }
 
     #[test]
-    fn note_input_starts_on_chord_symbols() {
+    fn note_input_starts_on_notes() {
         let mut s = score(1);
         let mut i = input(Mode::NoteName);
-        i.apply(&mut s, Op::Target(Target::Notes));
+        i.apply(&mut s, Op::Target(Target::Chords));
         i.apply(&mut s, Op::Escape);
         i.apply(&mut s, Op::Mode(Mode::NoteName));
-        assert_eq!(i.target, Target::Chords);
+        assert_eq!(i.target, Target::Notes);
     }
 
     #[test]
@@ -2700,6 +2702,43 @@ mod tests {
             Outcome::default(),
             "a rest has nothing to take"
         );
+    }
+
+    #[test]
+    fn a_right_click_leaves_no_half_of_a_tie_or_a_slur() {
+        let quarter = |letter| Event::note(Pitch::new(letter, 0, 4), Duration::new(Quarter));
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let (mut first, mut last) = (quarter('C'), quarter('D'));
+        (first.tie, first.slur_start, last.slur_stop) = (true, true, true);
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        let at = |beats: u32| Pos {
+            bar: 0,
+            tick: beats * Quarter.ticks(),
+        };
+        i.put(&mut s, at(1), step('C', 4), Put::Remove);
+        assert_eq!(melody(&s.bars[0]), "C:44( r4 D:44) r4");
+        i.put(&mut s, at(2), step('D', 4), Put::Remove);
+        assert_eq!(melody(&s.bars[0]), "C:44 r4 r4 r4");
+    }
+
+    #[test]
+    fn a_tuplet_made_on_a_note_keeps_it_as_its_first() {
+        let quarter = |letter| Event::note(Pitch::new(letter, 0, 4), Duration::new(Quarter));
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let (mut first, mut last) = (quarter('C'), quarter('E'));
+        (first.tie, first.slur_start, last.slur_stop) = (true, true, true);
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        i.apply(&mut s, Op::MoveTo(Pos::default()));
+        i.apply(&mut s, Op::Duration(Quarter));
+        assert_eq!(i.apply(&mut s, Op::Tuplet(3)).refused, None);
+        assert_eq!(melody(&s.bars[0]), "C:48t( r8t r8t C:44 E:44) r4");
+        // Longer than the note there: over the next ones, their slur mended.
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        i.duration = Duration::new(Whole);
+        assert_eq!(i.apply(&mut s, Op::Tuplet(3)).refused, None);
+        assert_eq!(melody(&s.bars[0]), "C:42t r2t r2t");
     }
 
     #[test]
@@ -3036,7 +3075,7 @@ mod tests {
         let from = s.bars[0].events[0].pitch().unwrap();
         i.apply(&mut s, Op::Diatonic(true));
         let up = s.bars[0].events[0].pitch().unwrap();
-        assert_eq!((up.step(), up.alter), (from.step() + 1, s.key_alter('F')));
+        assert_eq!((up.step(), up.alter), (from.step() + 1, s.key_alter(0, 'F')));
         i.apply(&mut s, Op::Diatonic(false));
         assert_eq!(s.bars[0].events[0].pitch().unwrap(), from);
     }

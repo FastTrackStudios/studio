@@ -10,6 +10,17 @@ use crate::theory::{Key, shown};
 
 const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
 
+/// The window once `selector` is drawn. The page is engraved on a thread of
+/// its own, which a busy machine keeps waiting past any count of settles.
+fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
+    let began = std::time::Instant::now();
+    while window.find(selector).is_none() {
+        assert!(began.elapsed().as_secs() < 10, "{selector} is drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        window.settle(now_ms);
+    }
+}
+
 fn names(key: &str) -> Vec<String> {
     Key::read(key).expect("a key").chords().into_iter().map(|(name, _)| name).collect()
 }
@@ -241,9 +252,11 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     };
     const PASTES: [&str; 3] = ["Paste", "Paste at half length", "Paste at double length"];
     const TAKE_OUT: [&str; 2] = ["Delete", "Delete and close up"];
-    const ON_A_NOTE: [&str; 5] = [
+    const ON_A_NOTE: [&str; 7] = [
         "Add chord",
         "Words",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
         "Select similar",
         "Select similar in these bars",
@@ -254,7 +267,7 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         &PASTES,
         &["Swap with copied"],
         &TAKE_OUT,
-        &["Tie", "Slur", "Accent", "Staccato", "Respell"],
+        &["Tie", "Slur", "Accent", "Staccato", "Respell", "Flip the stem"],
         &["Regroup rhythm", "Hold to the next note", "Move to voice 2"],
         &ON_A_NOTE,
     ]
@@ -269,23 +282,46 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         [&["Cut", "Copy"][..], &TAKE_OUT, &ON_A_NOTE].concat(),
         "a rest has no tie, and nothing copied no paste"
     );
+    const CHORDS: &str = "Copy the chords only";
     let bar = [
+        "Cut",
         "Copy",
+        CHORDS,
         "Delete",
         "Add chord",
         "Words",
         "Add a bar after",
         "Remove the bar",
+        "Start a line here",
+        "Start a page here",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
     ];
-    assert_eq!(labels(beat, None, false), bar, "a beat with no note picked");
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
+    let mut on_a_beat: Vec<&str> = bar.into_iter().filter(|label| !["Cut", CHORDS].contains(label)).collect();
+    let words = on_a_beat.iter().position(|label| *label == "Words").expect("words");
+    on_a_beat.insert(words + 1, "Fretboard shape…");
+    assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
-        [&["Copy"][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
+        [
+            &["Cut", "Copy", CHORDS][..],
+            &PASTES,
+            &[
+                "Add a bar after",
+                "Go to a bar or section",
+                "Transpose to a key",
+                "Select whole chart"
+            ]
+        ]
+        .concat(),
         "several bars have no one beat"
     );
-    assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
+    assert_eq!(
+        labels(Selected::Nothing, None, true),
+        ["Go to a bar or section", "Transpose to a key", "Select whole chart"]
+    );
 }
 
 #[test]
@@ -321,6 +357,8 @@ mod window {
     use dioxus::prelude::*;
     use headless_window::Headless;
 
+    use chart::ChartViewAction;
+
     use crate::state::Entry;
     use crate::window::KeyflowWindow;
 
@@ -351,11 +389,14 @@ mod window {
     }
 
     fn window() -> Headless {
-        Headless::new(VirtualDom::new(Root), SIZE, 0.0)
+        let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
+        super::drawn(&mut window, "[data-kind=beat]", 0.0);
+        window
     }
 
     fn click(window: &mut Headless, selector: &str, at: &mut f64) {
-        let spot = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        super::drawn(window, selector, *at);
+        let spot = window.middle(selector).expect("it is drawn");
         *at += 50.0;
         window.down(spot, *at);
         *at += 30.0;
@@ -382,6 +423,41 @@ mod window {
             says(&window, "[data-keyflow-window]", "data-keyflow-window").as_deref(),
             Some("home")
         );
+    }
+
+    #[test]
+    fn the_text_keeps_the_keyboard_while_its_bars_change() {
+        let mut window = window();
+        let mut at = 0.0;
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let settle = |window: &mut Headless, at: &mut f64| {
+            for _ in 0..4 {
+                *at += 50.0;
+                window.settle(*at);
+            }
+        };
+        click(&mut window, "[data-kind=beat][data-bar=3]", &mut at);
+        settle(&mut window, &mut at);
+        let picked = window.in_runtime(|| keyflow.page.peek().selected);
+        assert_ne!(picked, notation_view::gesture::Selected::Nothing);
+        // In the text now, and typed in: another bar comes to be selected on the page, unpressed.
+        window.in_runtime(|| {
+            let mut text = keyflow.text_focused;
+            text.set(true);
+            keyflow.change(|chart| chart.type_text(super::CHART.replace("G C", "G Am")));
+        });
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(keyflow.press("ArrowLeft", false, false, false)));
+        settle(&mut window, &mut at);
+        window.in_runtime(|| {
+            assert_ne!(keyflow.page.peek().selected, picked, "the page selected something else");
+            assert!(*keyflow.text_focused.peek(), "the keyboard is the text's");
+            assert!(!keyflow.key_down("End", true, false, false), "Ctrl+End is the text's");
+        });
+        // The page pressed: its own again.
+        click(&mut window, "[data-kind=beat][data-bar=1]", &mut at);
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(!*keyflow.text_focused.peek(), "the page's again"));
     }
 
     #[test]
@@ -413,6 +489,46 @@ mod window {
     }
 
     #[test]
+    fn words_are_typed_along_the_beats_and_one_pressed_on_the_page_goes_alone() {
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("l", true, false, false)));
+        quiet(&mut window, &mut at);
+        for key in ["H", "o", "-", "l", "y", "Enter"] {
+            window.in_runtime(|| assert!(keyflow.press(key, false, false, false)));
+            at += 20.0;
+            window.settle(at);
+        }
+        assert!(
+            text(&mut window).contains("[lyrics lrc]\n@2 Ho- @2:2 ly\n"),
+            "{}",
+            text(&mut window)
+        );
+        quiet(&mut window, &mut at);
+        // The row's box is its words': the second ends it.
+        let row = window.find("[data-kind=lyrics]").expect("the words are drawn");
+        let second = (row.0 + row.2 - 4.0, row.1 + row.3 / 2.0);
+        window.down(second, at + 10.0);
+        window.up(second, at + 40.0);
+        quiet(&mut window, &mut at);
+        assert!(
+            window.find("[data-mark=selected-word]").is_some(),
+            "the word is selected: {row:?} {second:?}"
+        );
+        window.in_runtime(|| assert!(keyflow.press("Delete", false, false, false)));
+        quiet(&mut window, &mut at);
+        assert!(text(&mut window).contains("[lyrics lrc]\n@2 Ho-\n"), "{}", text(&mut window));
+    }
+
+    #[test]
     fn note_input_shows_the_note_under_the_pointer_and_a_click_enters_it() {
         const SHADOW: &str = "[data-overlay=notation-shadow]";
         let quiet = |window: &mut Headless, at: &mut f64| {
@@ -428,9 +544,10 @@ mod window {
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
+        window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
-        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        assert!(window.find(SHADOW).is_none(), "chord symbols (Y) come from the keys");
         at += 20.0;
         window.key("y", at);
         window.settle(at + 10.0);
@@ -483,6 +600,45 @@ mod window {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
         assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");
+    }
+
+    #[test]
+    fn chords_copied_alone_are_pasted_as_chords_in_one_step() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        window.settle(50.0);
+        let keyflow = state();
+        let was = window.in_runtime(|| keyflow.chart.peek().revision);
+        window.in_runtime(|| {
+            keyflow.select(Selected::Bar(2));
+            keyflow.run(Action::CopyChords);
+            keyflow.select(Selected::Bar(1));
+            keyflow.run(Action::PasteBars);
+        });
+        window.settle(100.0);
+        let pasted = text_of(&mut window);
+        assert!(
+            !pasted.contains("G C") && pasted.contains("Em"),
+            "bar 2's C over bar 1's G:\n{pasted}"
+        );
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
+    }
+
+    #[test]
+    fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
+        use crate::actions::Action;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let plain = text(&mut window);
+        for (id, written) in [("pickup.1-4", "!T1/4 pickup"), ("pickup.2-4", "!T2/4 pickup")] {
+            window.in_runtime(|| keyflow.run(Action::named(id).expect("an action")));
+            let now = text(&mut window);
+            assert!(now.contains(written), "{now}");
+        }
+        window.in_runtime(|| keyflow.run(Action::Pickup(0, 4)));
+        assert_eq!(text(&mut window), plain);
     }
 
     #[test]
@@ -775,6 +931,108 @@ mod window {
         n_is_the_pages(&mut window, &mut at);
     }
 
+    /// What was struck on a piano that is only told.
+    #[derive(Default)]
+    struct Told {
+        struck: std::cell::RefCell<Vec<Vec<u8>>>,
+        playing: std::cell::Cell<bool>,
+        moved: std::cell::Cell<u32>,
+    }
+
+    impl crate::playback::Playback for Told {
+        fn follow(&self, _: &crate::playback::Heard) {}
+        fn play(&self, _: f64) {
+            self.playing.set(true);
+            self.moved.set(self.moved.get() + 1);
+        }
+        fn stop(&self) {
+            self.playing.set(false);
+        }
+        fn position(&self) -> Option<f64> {
+            self.playing.get().then_some(1.0)
+        }
+        fn silent(&self) -> Option<String> {
+            None
+        }
+        fn mix(&self, _: f32) {}
+        fn strike(&self, pitches: &[u8]) {
+            self.struck.borrow_mut().push(pitches.to_vec());
+        }
+    }
+
+    #[test]
+    fn what_is_pressed_and_written_is_heard_unless_it_plays_or_is_off() {
+        let mut window = window();
+        let told = std::rc::Rc::new(Told::default());
+        let player = crate::playback::Player(told.clone());
+        let entry = Entry {
+            text: "Heard - Keyflow\n#C 92bpm 4/4\n\nVS 2\n<< C ; m{ C:44 D:44 E:44 F:44 } >>\nF // G/B //\n".into(),
+            ..other_chart()
+        };
+        window.in_runtime(|| {
+            let mut slot = state().player;
+            slot.set(Some(player));
+            state().open(&entry);
+        });
+        let mut at = 0.0;
+        // The page is engraved on a thread of its own.
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        quiet(&mut window, &mut at);
+        let struck = || std::mem::take(&mut *told.struck.borrow_mut());
+        assert!(struck().is_empty(), "a chart opened is silent");
+
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[60]], "the notehead pressed");
+        at += 50.0;
+        window.key("ArrowUp", at);
+        quiet(&mut window, &mut at);
+        assert_eq!(struck(), [[61]], "moved: {}", text_of(&mut window));
+
+        // As playback voices it: what the chart's item has at that bar.
+        let voiced = {
+            let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
+            let item = crate::playback::heard(&chart).expect("heard").item;
+            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let bar = 4 * midi_item::TICKS_PER_QUARTER;
+            let at_bar_two = notes
+                .values()
+                .filter(|note| note.start == bar && note.channel < chart_midi::MELODY_CHANNEL);
+            at_bar_two.map(|note| note.pitch).collect::<Vec<u8>>()
+        };
+        click(&mut window, "[data-kind=chord][data-bar=2][data-beat=1]", &mut at);
+        assert_eq!(struck(), [voiced], "the chord symbol pressed");
+
+        window.in_runtime(|| {
+            state()
+                .keys()
+                .run(ChartViewAction::StepQuality { up: true })
+                .expect("a chart is shown")
+        });
+        quiet(&mut window, &mut at);
+        let stepped = struck();
+        assert!(matches!(&stepped[..], [chord] if chord[0] % 12 == 5), "F stepped: {stepped:?}");
+
+        window.in_runtime(|| state().run(crate::actions::Action::Degree(5)));
+        quiet(&mut window, &mut at);
+        let written = struck();
+        assert!(matches!(&written[..], [chord] if chord[0] % 12 == 7), "G written: {written:?}");
+        assert_eq!(told.moved.get(), 0, "the playhead was never moved");
+
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "off");
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        window.in_runtime(|| state().run(crate::actions::Action::Play));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "nor while it plays");
+        window.in_runtime(|| state().run(crate::actions::Action::Stop));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[61]], "stopped: heard again");
+    }
+
     /// The menu opened by its state: `Headless` has no right button to press.
     #[test]
     fn the_right_click_menu_stays_in_the_window_and_gives_the_page_the_keyboard() {
@@ -787,6 +1045,13 @@ mod window {
         let corner = (f64::from(SIZE.0) - 4.0, f64::from(SIZE.1) - 4.0);
         window.in_runtime(|| crate::menu::open(state(), corner));
         settled(&mut window, &mut at);
+        // Opened from outside the window's own events: drawn once it's polled.
+        for _ in 0..50 {
+            if window.find(MENU).is_some() {
+                break;
+            }
+            settled(&mut window, &mut at);
+        }
         let (x, y, w, h) = window.find(MENU).expect("the menu is open");
         assert!(
             x + w <= SIZE.0 as f32 && y + h <= SIZE.1 as f32,
@@ -806,6 +1071,45 @@ mod window {
         assert!(window.find(MENU).is_none(), "a row pressed closes it");
         assert_eq!(bars(&mut window), before + 1, "{}", text_of(&mut window));
         n_is_the_pages(&mut window, &mut at);
+    }
+
+    #[test]
+    fn the_page_picking_another_bar_never_moves_the_caret_of_who_types() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let before = buffer_of(&mut window);
+        window.in_runtime(|| {
+            let mut page = state().page;
+            page.write().selected = notation_view::gesture::Selected::Bar(2);
+        });
+        settled(&mut window, &mut at);
+        at += 50.0;
+        window.key("y", at);
+        settled(&mut window, &mut at);
+        assert_eq!(buffer_of(&mut window), format!("{before}y"), "typed on where it was, over nothing");
+    }
+
+    #[test]
+    fn a_key_that_moves_the_texts_caret_is_never_the_pages() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let typed = buffer_of(&mut window);
+        for name in ["Home", "End", "ArrowLeft", "ArrowUp", "Backspace", "Delete"] {
+            for (ctrl, alt, shift) in [(true, false, false), (true, false, true), (false, true, false)] {
+                let took = window.in_runtime(|| state().key_down(name, ctrl, alt, shift));
+                assert!(!took, "{name} is the text's");
+            }
+        }
+        assert_eq!(buffer_of(&mut window), typed);
+        // The page's again once it has the keyboard.
+        window.in_runtime(|| state().page_takes_keys());
+        settled(&mut window, &mut at);
+        assert!(window.in_runtime(|| state().key_down("End", true, false, false)));
     }
 
     #[test]
@@ -1412,6 +1716,88 @@ mod import {
         assert!(why.contains("folder"), "{why}");
     }
 
+    /// What a browser tab keeps: the page is loaded again over it.
+    #[derive(Default)]
+    struct OneTab(std::cell::RefCell<Option<String>>);
+
+    impl crate::supply::Remembers for OneTab {
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set(&self, _: &str, _: &str) {}
+        fn get_here(&self, _: &str) -> Option<String> {
+            self.0.borrow().clone()
+        }
+        fn set_here(&self, _: &str, value: &str) {
+            *self.0.borrow_mut() = Some(value.to_owned());
+        }
+    }
+
+    #[test]
+    fn a_page_loaded_again_shows_the_chart_it_showed() {
+        thread_local! {
+            static TAB: std::rc::Rc<OneTab> = std::rc::Rc::default();
+            static HOME_FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+        }
+        #[component]
+        fn Loaded() -> Element {
+            let library: Vec<Entry> = ["Steady", "Lantern"]
+                .map(|title| Entry {
+                    title: title.into(),
+                    from: format!("{title}.kf"),
+                    text: super::CHART.into(),
+                    song: None,
+                    snippet: false,
+                    unread: false,
+                })
+                .into();
+            let supply = Supply {
+                home_first: HOME_FIRST.with(std::cell::Cell::get),
+                memory: Some(crate::supply::Memory(TAB.with(Clone::clone))),
+                ..Supply::default()
+            };
+            rsx! { KeyflowWindow { title: "Keyflow", library, open: None, supply: Some(supply), size: Some((402.0, 874.0)), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        let load = || {
+            let mut window = Headless::new(VirtualDom::new(Loaded), (402, 874), 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            (window, OPENED.with(std::cell::Cell::get).expect("its state"))
+        };
+        let shown = |window: &mut Headless, keyflow: Keyflow| window.in_runtime(|| (keyflow.space(), keyflow.chart.peek().from.clone()));
+        // A window of its own starts on Home.
+        let (mut window, keyflow) = load();
+        assert_eq!(shown(&mut window, keyflow).0, crate::actions::SpaceId::Home);
+        window.in_runtime(|| {
+            let lantern = keyflow.library.peek()[1].clone();
+            keyflow.open(&lantern);
+        });
+        window.settle(30.0);
+        // Loaded again: the chart, on a phone too.
+        let (mut window, mut keyflow) = load();
+        assert_eq!(
+            shown(&mut window, keyflow),
+            (crate::actions::SpaceId::Chart, "Lantern.kf".to_owned())
+        );
+        // Left for Home, it's Home that comes back.
+        window.in_runtime(|| keyflow.go(crate::actions::SpaceId::Home));
+        window.settle(30.0);
+        let (mut window, keyflow) = load();
+        assert_eq!(shown(&mut window, keyflow).0, crate::actions::SpaceId::Home);
+        // Where the library's first chart is up from the start: the other, still.
+        window.in_runtime(|| {
+            let lantern = keyflow.library.peek()[1].clone();
+            keyflow.open(&lantern);
+        });
+        window.settle(30.0);
+        HOME_FIRST.with(|first| first.set(false));
+        let (mut window, keyflow) = load();
+        assert_eq!(
+            shown(&mut window, keyflow),
+            (crate::actions::SpaceId::Chart, "Lantern.kf".to_owned())
+        );
+    }
+
     #[test]
     fn a_long_library_is_searched_and_a_short_one_is_not() {
         #[component]
@@ -1586,6 +1972,39 @@ mod import {
     }
 
     #[test]
+    fn a_pasted_sheet_is_kept_and_opened_as_a_file_is() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| assert!(keyflow.key_down("v", true, false, false), "Ctrl+V on Home is Paste"));
+        window.settle(20.0);
+        assert!(drawn(&window, "[data-paste-input]"), "a field to paste in");
+        let cancel = window.middle("[data-paste-cancel]").expect("Cancel");
+        window.down(cancel, 50.0);
+        window.up(cancel, 80.0);
+        window.settle(100.0);
+        assert!(!drawn(&window, "[data-paste]"), "and it closes");
+        window.in_runtime(|| keyflow.paste("Paper Harbor\n\n[Verse]\nG     C\nPaper boats\n"));
+        window.settle(120.0);
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().title.clone()), "Paper Harbor");
+        window.in_runtime(|| assert_eq!(keyflow.imports.peek().came.len(), 1));
+        // What isn't a chart is said, and changes nothing.
+        window.in_runtime(|| keyflow.paste("only words"));
+        window.in_runtime(|| {
+            assert_eq!(keyflow.imports.peek().failed.len(), 1);
+            assert_eq!(keyflow.library.peek().len(), 2);
+        });
+    }
+
+    #[test]
+    fn where_nothing_can_be_kept_a_paste_says_why() {
+        let (mut window, keyflow) = window(Some("Sign in to import charts"));
+        window.in_runtime(|| {
+            keyflow.pasted("G  C\nla la");
+            assert_eq!(keyflow.imports.peek().said.as_deref(), Some("Sign in to import charts"));
+            assert_eq!(keyflow.library.peek().len(), 1);
+        });
+    }
+
+    #[test]
     fn home_says_how_many_came_in_which_failed_and_what_each_left_out() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| {
@@ -1673,7 +2092,7 @@ mod import {
 }
 
 /// A song charted as Session charts one: its sections the song's regions.
-fn song() -> project::ProjectState {
+pub(crate) fn song() -> project::ProjectState {
     let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";
     let mut next = 100;
     let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {
@@ -1886,13 +2305,15 @@ mod palette {
             for cell in &section.cells {
                 let crate::palette::Face::Text(words) = &cell.face else { continue };
                 let (size, wraps) = crate::palette::lettering(words);
+                // Half an em a letter and a little, as the face is set; a thin
+                // letter is a good deal less.
+                let ems = |word: &str| -> f64 { word.chars().map(|c| if "fijlrt".contains(c) { 0.4 } else { 0.62 }).sum() };
                 let longest = if wraps {
-                    words.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0)
+                    words.split_whitespace().map(ems).fold(0.0, f64::max)
                 } else {
-                    words.chars().count()
+                    ems(words)
                 };
-                // Half an em a letter and a little, as the face is set.
-                assert!(longest as f64 * f64::from(size) * 0.62 <= 38.0, "{words} in {}", section.id);
+                assert!(longest * f64::from(size) <= 38.0, "{words} in {}", section.id);
             }
         }
     }
@@ -2268,6 +2689,31 @@ mod tempo_and_meter {
     }
 
     #[test]
+    fn a_typed_line_that_doesnt_read_yet_is_never_put_aside_for_the_songs_text() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let had = chart.text.clone();
+        let half = format!("{had}\nCH 2 {{\n");
+        chart.type_text(half.clone());
+        assert!(chart.page().is_err(), "a line half typed: {half}");
+        assert_eq!(chart.untaken.as_deref(), Some(had.as_str()));
+
+        assert!(chart.set_tempo(Some(140.0), None).is_err(), "the page's edits wait");
+        assert!(chart.apply(&chart::ChartAction::AddBar { after: 1 }).is_err());
+        assert_eq!(chart.text, half);
+
+        // Someone else sets the tempo: both are there.
+        let mut theirs = OpenChart::of_song("Steady", song());
+        theirs.set_tempo(Some(140.0), None).expect("sets");
+        chart.follow(theirs.song.as_deref().expect("a song"));
+        assert!(chart.text.contains("140bpm") && chart.text.ends_with("CH 2 {\n"), "{}", chart.text);
+
+        // Mended, it's the song's, and the page's edits go on.
+        chart.type_text(theirs.text.clone());
+        assert_eq!(chart.untaken, None);
+        chart.set_tempo(Some(120.0), None).expect("sets");
+    }
+
+    #[test]
     fn it_is_one_set_of_the_songs_own_tempo_actions() {
         use project::ProjectAction;
         use tempo_map::TempoAction;
@@ -2529,6 +2975,7 @@ mod annotating {
     fn window() -> (Headless, Keyflow) {
         let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
         window.settle(10.0);
+        super::drawn(&mut window, "[data-kind=beat]", 10.0);
         (window, OPENED.with(std::cell::Cell::get).expect("the window told its state"))
     }
 
@@ -2584,5 +3031,185 @@ mod annotating {
         drop(window);
         let (window, _) = super::annotating::window();
         assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
+    }
+}
+
+#[test]
+fn a_rit_is_played_slower_and_slower_until_a_tempo() {
+    use time::Seconds;
+    let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
+    let heard = crate::playback::heard(&chart).expect("it plays");
+    let ends = 2.0 + 8.0 * 60.0 / 90.0;
+    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
+    assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
+    // Each bar's chord is struck where the chart draws its barline.
+    let page = chart.page().expect("a page");
+    for (n, bar) in page.bars().enumerate() {
+        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
+    }
+}
+
+/// Bars and sections taken out, put in and moved from the window, in a
+/// chart that is no song's.
+mod bars_and_sections {
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+    use notation_view::gesture::Selected;
+
+    use crate::actions::Action;
+    use crate::state::{Entry, Keyflow};
+    use crate::window::KeyflowWindow;
+
+    const TEXT: &str = "Steady\n#G 100bpm 4/4\n\nVS 4\nG\nC\nEm\nD\n\nCH 2\nAm\nD\n";
+
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let entry = Entry {
+            title: "Steady".into(),
+            from: "steady.kf".into(),
+            text: TEXT.into(),
+            song: None,
+            snippet: false,
+            unread: false,
+        };
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+    }
+
+    fn body(text: &str) -> &str {
+        text.split_once("\n\n").expect("a body").1
+    }
+
+    /// `selected`, then each of `actions` run in turn: the chart's body
+    /// after each.
+    fn after(selected: Selected, actions: &[Action]) -> Vec<String> {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        let mut at = 30.0;
+        actions
+            .iter()
+            .map(|action| {
+                window.in_runtime(|| keyflow.run(*action));
+                window.settle(at);
+                at += 20.0;
+                window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bars_cut_go_in_again_as_new_bars() {
+        let had = body(TEXT).to_owned();
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::CutNotes, Action::PasteAsNewBars]);
+        assert_eq!(made[0], "VS 2\nG\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], had, "before the bar after them, so where they were");
+        let bare = Selected::Beat { bar: 2, beat: 3 };
+        assert_eq!(
+            after(bare, &[Action::CutNotes])[0],
+            "VS 3\nG\nEm\nD\n\nCH 2\nAm\nD\n",
+            "a beat with nothing on it is its bar"
+        );
+    }
+
+    /// `selected`, then `keys` pressed, Ctrl held for those written `^d`:
+    /// the chart's body after them.
+    fn typed(selected: Selected, keys: &[&str]) -> String {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        for (n, key) in keys.iter().enumerate() {
+            let (ctrl, key) = key.strip_prefix('^').map_or((false, *key), |key| (true, key));
+            window.in_runtime(|| assert!(keyflow.press(key, ctrl, false, false), "{key} does something"));
+            window.settle(30.0 + 20.0 * n as f64);
+        }
+        window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+    }
+
+    #[test]
+    fn dynamics_and_hairpins_have_keys() {
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let made = typed(beat, &["^d", "m", "f", "Enter"]);
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
+        // On a section's name it is the section again, as it was.
+        let made = typed(Selected::Section(2), &["^d"]);
+        assert_eq!(made.matches("CH 2\nAm\nD").count(), 2, "{made}");
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = typed(bars, &["<"]);
+        assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
+        assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_repeat_is_played_as_many_times_as_the_palette_offers() {
+        use crate::actions::Mark;
+        let bars = Selected::Bars { from: 1, to: 4 };
+        for times in [2, 4, 9] {
+            let made = after(bars, &[Action::Mark(Mark::RepeatEnd(times))]);
+            let end = if times == 2 { ":|".to_owned() } else { format!(":|x{times}") };
+            assert!(made[0].contains("|: G") && made[0].contains(&end), "{}", made[0]);
+        }
+        for mark in Mark::all() {
+            assert_eq!(chart::check_mark(&mark.bar_mark(100)), Ok(()), "{}", mark.label());
+        }
+    }
+
+    #[test]
+    fn a_section_is_copied_again_moved_and_taken_out() {
+        let section = Selected::Section(2);
+        let made = after(section, &[Action::CopyBars, Action::PasteAsNewBars]);
+        assert_eq!(made[1], "VS 4\nG\nC\nEm\nD\n\nCH 4\nAm\nD\nAm\nD\n");
+        let made = after(section, &[Action::SectionAgain, Action::SectionEarlier]);
+        assert_eq!(made[0].matches("CH 2\nAm\nD").count(), 2, "{}", made[0]);
+        assert_eq!(made[1].matches("CH 2\nAm\nD").count(), 2, "{}", made[1]);
+        let made = after(section, &[Action::SectionEarlier]);
+        assert!(made[0].starts_with("CH 2\nAm\nD\n\nVS 4\n"), "{}", made[0]);
+        let made = after(section, &[Action::RemoveSection]);
+        assert_eq!(made[0].trim_end(), "VS 4\nG\nC\nEm\nD");
+    }
+    #[test]
+    fn bars_selected_are_transposed_alone_and_none_selected_is_all_of_it() {
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::Transpose(1), Action::Transpose(-1)]);
+        assert_eq!(made[0], "VS 4\nG\nDb\nFm\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], body(TEXT));
+        let all = after(Selected::Nothing, &[Action::Transpose(2)]);
+        assert_eq!(all[0], "VS 4\nA\nD\nF#m\nE\n\nCH 2\nBm\nE\n");
+    }
+
+    #[test]
+    fn a_section_goes_to_the_key_pressed_and_the_sheet_closes() {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(Selected::Section(2)));
+        window.settle(20.0);
+        window.in_runtime(|| keyflow.run(Action::TransposeTo));
+        window.settle(40.0);
+        let mut at = 100.0;
+        let mut press = |window: &mut Headless, what: &str| {
+            let spot = window.middle(what).unwrap_or_else(|| panic!("{what} is drawn"));
+            window.down(spot, at);
+            window.up(spot, at + 30.0);
+            window.settle(at + 60.0);
+            at += 700.0;
+        };
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-refused]").is_some(), "the key it's in already is said");
+        press(&mut window, "[data-new-choice=flats]");
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-to]").is_none(), "done, it closes");
+        let text = window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned());
+        assert_eq!(text, "VS 4\nG\nC\nEm\nD\n\nCH 2 bGb\nAbm\nDb\n");
     }
 }

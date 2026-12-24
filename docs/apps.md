@@ -643,6 +643,18 @@ opening (a launch argument, a link, a move) ends, so a place or tab of another
 app's is Home or the set's first tab on every platform; `Where` keeps its app
 across every move. `tests_apps.rs` in launcher-model checks each app's set.
 
+**Session under a thumb (2026-12-24).** On a phone and a tablet the Session
+set is four pages of its own, not the desktop's: **Play** (the section now,
+bars left, the sections to jump to, the transport, the section looped),
+**Mixer** (a row a strip, the whole row the fader; groups first, their tracks
+behind; or how much of each goes to a monitor), **Arrange** (scrolled and
+zoomed, not edited) and **Record** (arm, takes, undo; *Takes* in a browser,
+which doesn't record). They are `session-touch`
+(`features/session/session/session-touch`), filled by its host:
+`apps/studio-web/src/session_touched.rs` on the web (up to 900 px wide, or
+1400 where a finger points) and `apps/studio/src/touch_session.rs` in the phone
+app. The desktop's pages are as they were.
+
 **Phone navigation in the split apps (owner, 2026-12-10; the Overview
 landing superseded 2026-12-15 by "No launchers": each app opens into its
 view).** No pill

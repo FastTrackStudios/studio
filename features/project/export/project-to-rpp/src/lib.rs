@@ -576,8 +576,8 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     if item.muted {
         text.push_str("      MUTE 1 0\n");
     }
-    if audio.gain != 1.0 {
-        let _ = writeln!(text, "      VOLPAN {} 0 1 -1", audio.gain);
+    if audio.gain != 1.0 || audio.pan != 0.0 {
+        let _ = writeln!(text, "      VOLPAN {} {} 1 -1", audio.gain, audio.pan);
     }
     let _ = writeln!(text, "      NAME {}", quoted(name));
     if item.offset != 0.0 {

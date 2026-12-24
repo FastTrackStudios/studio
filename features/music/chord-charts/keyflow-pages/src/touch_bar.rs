@@ -3,7 +3,7 @@
 //! when it's on. It takes its room from the chart, never lies over it.
 
 use app_shell::ui::{Icon, IconView};
-use chart::{Articulation, ChartViewAction as V, Swell};
+use chart::{Articulation, BarMark, ChartViewAction as V, Feel, NoteMark, Swell};
 use dioxus::prelude::*;
 use keyflow_lang::edit::Target;
 
@@ -33,10 +33,17 @@ const PASTE: Icon = Icon(&[
     "M9 14l3 3 3-3",
 ]);
 const ERASE: Icon = Icon(&["M20 5H9l-7 7 7 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "m16 9-5 6", "m11 9 5 6"]);
-const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
-const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
-const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
-const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
+pub(crate) const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
+pub(crate) const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
+const MORE: Icon = Icon(&[
+    "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+    "M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+    "M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+]);
+pub(crate) const LEAVE: Icon = Icon(&["M18 6 6 18", "m6 6 12 12"]);
+pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
+pub(crate) const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
+pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
 pub(crate) const EDIT: Icon = Icon(&[
@@ -69,6 +76,8 @@ pub(crate) fn Key(
     };
     let font = if strong { 18 } else { 15 };
     let grows = if wide == 0.0 { 1.0 } else { wide };
+    let keyflow: Keyflow = use_context();
+    let least = if keyflow.sideways() { SIDE * grows } else { 0.0 };
     rsx! {
         div {
             "data-touch-key": "{mark}",
@@ -77,7 +86,7 @@ pub(crate) fn Key(
             role: "button",
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
-            style: "flex:{grows} 1 0; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
+            style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
             onclick: move |_| onpress.call(()),
             // The target is the whole cell; the face leaves a gap.
             div { style: "width:calc(100% - 4px); height:{SIDE - 4.0}px; display:flex; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; font-weight:600; white-space:nowrap;",
@@ -96,6 +105,11 @@ pub(crate) fn Key(
 /// A row of keys.
 #[component]
 pub(crate) fn Line(children: Element) -> Element {
+    let keyflow: Keyflow = use_context();
+    // On its side a phone has the width: the keys follow on, as many a row as fit.
+    if keyflow.sideways() {
+        return rsx! { {children} };
+    }
     rsx! {
         div { style: "display:flex; width:100%; height:{SIDE}px;", {children} }
     }
@@ -106,10 +120,17 @@ pub(crate) fn Line(children: Element) -> Element {
 pub fn OverBar(children: Element) -> Element {
     let keyflow: Keyflow = use_context();
     let pane = use_memo(move || keyflow.touch_pane());
+    let typing = use_memo(move || {
+        let page = keyflow.page.read();
+        page.typing.clone().filter(|_| keyflow.phone() || page.touched)
+    });
     rsx! {
         div { style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0;",
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
-            if let Some(pane) = pane() {
+            // A phone's keyboard takes half the window: the keys give way to it.
+            if let Some(typing) = typing() {
+                crate::typing_line::TypingLine { typing }
+            } else if let Some(pane) = pane() {
                 TouchBar { pane }
             }
         }
@@ -134,6 +155,8 @@ fn TouchBar(pane: Pane) -> Element {
             }
         }
     });
+    let sideways = keyflow.sideways();
+    let panes = if sideways { 4.1 * SIDE } else { 0.0 };
     let now = touch();
     let step = move |by: i32| {
         move |()| {
@@ -149,15 +172,16 @@ fn TouchBar(pane: Pane) -> Element {
             if phone {
                 crate::phone::Said {}
             }
-            div { style: "width:100%; max-width:760px; margin:0 auto; padding:4px 0; box-sizing:border-box;",
+            div { style: if sideways { "display:flex; flex-wrap:wrap; padding:4px 0; box-sizing:border-box;" } else { "width:100%; max-width:760px; margin:0 auto; padding:4px 0; box-sizing:border-box;" },
                 Line {
-                    div { style: "flex:4.1 1 0; display:flex; height:{SIDE}px;",
+                    div { style: "flex:4.1 1 {panes}px; display:flex; height:{SIDE}px;",
                         for each in Pane::ALL {
                             Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, onpress: move |()| keyflow.choose_pane(each) }
                         }
                     }
+                    // On a phone Redo is at the top, and three fingers.
+                    Key { mark: "undo", says: "Undo", lit: false, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
                     if !phone {
-                        Key { mark: "undo", says: "Undo", lit: false, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
                         Key { mark: "redo", says: "Redo", lit: false, icon: navigation::REDO, onpress: move |()| keyflow.run(Action::Redo) }
                     }
                     Key { mark: "back", says: "Back", lit: false, icon: BACK, onpress: step(-1) }
@@ -173,7 +197,7 @@ fn TouchBar(pane: Pane) -> Element {
                             Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
                         },
                     }
-                    Key { mark: "done", says: "Done", lit: false, wide: 1.4, onpress: move |()| keyflow.touch_done() }
+                    Key { mark: "done", says: "Done", lit: false, icon: WRITE, onpress: move |()| keyflow.touch_done() }
                 }
                 match pane {
                     Pane::Notes => rsx! { NoteKeys {} },
@@ -195,11 +219,15 @@ fn Does(
     #[props(into)] says: String,
     #[props(default)] glyph: Option<Glyph>,
     #[props(default)] icon: Option<Icon>,
+    /// The marks of what's selected, for a key that puts one.
+    #[props(default)]
+    marks: Vec<BarMark>,
+    #[props(default)] wide: f64,
 ) -> Element {
     let keyflow: Keyflow = use_context();
-    let lit = crate::palette::lit(action, &keyflow.page.read(), &[]);
+    let lit = crate::palette::lit(action, &keyflow.page.read(), &marks);
     rsx! {
-        Key { mark: action.id(), says, lit, glyph, icon, onpress: move |()| keyflow.run(action) }
+        Key { mark: action.id(), says, lit, glyph, icon, wide, onpress: move |()| keyflow.run(action) }
     }
 }
 
@@ -213,11 +241,26 @@ fn Opens(choices: Choices, #[props(into)] says: String, lit: bool) -> Element {
     }
 }
 
+/// What a bar is marked with by finger, what each key says, and its width.
+const BAR_MARKS: [(Mark, &str, f64); 7] = [
+    (Mark::Feel(Feel::Swing), "Swing", 1.3),
+    (Mark::Feel(Feel::Straight), "Straight", 1.6),
+    (Mark::RepeatStart, "|:", 1.0),
+    (Mark::RepeatEnd(2), ":|", 1.0),
+    (Mark::Ending(1), "1.", 1.0),
+    (Mark::Ending(2), "2.", 1.0),
+    (Mark::RepeatBar, "%", 1.0),
+];
+
 /// The choices opened, and the way back.
 #[component]
 fn ChoiceRow(choices: Choices) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
+    let marks = match choices {
+        Choices::Dynamics | Choices::Bar => crate::palette::marks_selected(&keyflow.chart.read().text, &keyflow.page.read()),
+        Choices::Tuplets | Choices::Articulations | Choices::Ornaments => Vec::new(),
+    };
     let dynamics = ["pp", "p", "mp", "mf", "f", "ff"].into_iter().filter_map(|level| {
         chart::DYNAMICS
             .iter()
@@ -240,13 +283,28 @@ fn ChoiceRow(choices: Choices) -> Element {
                     Does { action: Action::Articulate(Articulation::Marcato), says: "^" }
                     Does { action: Action::Articulate(Articulation::Fermata), says: "Fermata", glyph: Glyph::Fermata }
                     Does { action: Action::Articulate(Articulation::Stop), says: "Stop" }
+                    Does { action: Action::NoteMark(NoteMark::Staccatissimo), says: "▾" }
+                },
+                Choices::Ornaments => rsx! {
+                    Does { action: Action::GraceNote, says: "Grace" }
+                    Does { action: Action::NoteMark(NoteMark::Flam), says: "Flam" }
+                    Does { action: Action::NoteMark(NoteMark::Drag), says: "Drag" }
+                    Does { action: Action::NoteMark(NoteMark::Cross), says: "×" }
+                    Does { action: Action::NoteMark(NoteMark::Ghost), says: "( )" }
+                    Does { action: Action::NoteMark(NoteMark::Tremolo), says: "///" }
+                    Does { action: Action::NoteMark(NoteMark::Fall), says: "Fall" }
                 },
                 Choices::Dynamics => rsx! {
                     for (level, mark) in dynamics {
-                        Does { key: "{level}", action: Action::Mark(mark), says: level }
+                        Does { key: "{level}", action: Action::Mark(mark), says: level, marks: marks.clone() }
                     }
-                    Does { action: Action::Mark(Mark::Hairpin(Swell::Crescendo)), says: "Crescendo", glyph: Glyph::Hairpin(Swell::Crescendo) }
-                    Does { action: Action::Mark(Mark::Hairpin(Swell::Diminuendo)), says: "Diminuendo", glyph: Glyph::Hairpin(Swell::Diminuendo) }
+                    Does { action: Action::Mark(Mark::Hairpin(Swell::Crescendo)), says: "Crescendo", glyph: Glyph::Hairpin(Swell::Crescendo), marks: marks.clone() }
+                    Does { action: Action::Mark(Mark::Hairpin(Swell::Diminuendo)), says: "Diminuendo", glyph: Glyph::Hairpin(Swell::Diminuendo), marks: marks.clone() }
+                },
+                Choices::Bar => rsx! {
+                    for (mark, says, wide) in BAR_MARKS {
+                        Does { key: "{says}", action: Action::Mark(mark), says, wide, marks: marks.clone() }
+                    }
                 },
             }
         }
@@ -298,6 +356,12 @@ fn SelectionKeys() -> Element {
     let keyflow: Keyflow = use_context();
     let now = (keyflow.touch)();
     let marks = keyflow.page.read().notes.is_some_and(|notes| notes.marks != 0);
+    let marked = keyflow
+        .page
+        .read()
+        .marked
+        .clone()
+        .filter(|marked| marked.retypes() || marked.stretches());
     rsx! {
         Line {
             Does { action: Action::CopyBars, says: "Copy", icon: COPY }
@@ -307,14 +371,27 @@ fn SelectionKeys() -> Element {
             Does { action: Action::Transpose(1), says: "Up", icon: UP }
             Does { action: Action::Transpose(-1), says: "Down", icon: DOWN }
             Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
+            Opens { choices: Choices::Bar, says: "Bar", lit: now.choices == Some(Choices::Bar) }
+            Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
         }
         if let Some(choices) = now.choices {
             ChoiceRow { choices }
+        } else if let Some(marked) = marked {
+            Line {
+                if marked.retypes() {
+                    Key { mark: "mark-change", says: "Change", lit: false, onpress: move |()| keyflow.touch_does(V::RenameSection) }
+                }
+                if marked.stretches() {
+                    Key { mark: "mark-shorter", says: "Shorter", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: -1 }) }
+                    Key { mark: "mark-longer", says: "Longer", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: 1 }) }
+                }
+            }
         } else {
             Line {
                 Does { action: Action::Slur, says: "Slur", glyph: Glyph::Slur }
                 Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie }
                 Opens { choices: Choices::Articulations, says: "> •", lit: marks }
+                Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
                 Opens { choices: Choices::Dynamics, says: "mf", lit: false }
                 Does { action: Action::Accidental(-1), says: "♭" }
                 Does { action: Action::Accidental(0), says: "♮" }

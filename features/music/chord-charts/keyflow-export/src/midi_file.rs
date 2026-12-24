@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use chart_midi::PlacedBar;
 use chart_midi::loudness::{Loudness, chord_louder, louder};
 use chord_chart::Chart;
-use chord_chart::chart::Command;
 use chord_chart::chart::types::RhythmElement;
+use chord_chart::chart::{Command, TempoStretch, bar_tempos};
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
 use midi_conventions::chart as convention;
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
@@ -117,7 +117,8 @@ struct Played<'s, 'c> {
     bars: Vec<PlayedBar>,
     loudness: Loudness,
     /// How far into a beat its second half starts, of the beat's length.
-    swing: Option<f64>,
+    /// By section and bar; none: even.
+    swung: Vec<Vec<Option<f64>>>,
     ends: i64,
 }
 
@@ -145,12 +146,11 @@ impl<'s, 'c> Played<'s, 'c> {
                 here
             })
             .collect();
-        let swing = score.chart.settings.swing.filter(|swing| *swing > 0.5 && *swing < 1.0);
         Played {
             score,
             bars,
             loudness: Loudness::of(score.chart),
-            swing,
+            swung: score.chart.swung(),
             ends: file_ticks(at),
         }
     }
@@ -161,7 +161,8 @@ impl<'s, 'c> Played<'s, 'c> {
 
     /// Where `at` in a bar is heard: a beat's second half is late in swing.
     fn felt(&self, at: Ticks, bar: &Bar) -> Ticks {
-        match self.swing {
+        let swing = self.swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+        match swing {
             Some(swing) if beat(bar.meter) == QUARTER && at.rem_euclid(QUARTER) == QUARTER / 2 => {
                 at.div_euclid(QUARTER) * QUARTER + (swing * QUARTER as f64).round() as Ticks
             }
@@ -212,23 +213,30 @@ impl<'s, 'c> Played<'s, 'c> {
     }
 
     /// Each written bar's tempos in quarters a minute: the one it starts
-    /// with, whichever bar it's reached from, and its changes.
+    /// with, whichever bar it's reached from, and its changes; a gradual one
+    /// in steps of an eighth, each as long as the change makes it.
     fn tempos(&self) -> Vec<Vec<(Ticks, f64)>> {
-        let in_quarters = |tempo: f64, bar: &Bar| tempo * beat(bar.meter) as f64 / QUARTER as f64;
-        let mut now = self.score.tempo.map_or(DEFAULT_BPM, |tempo| {
-            self.score.bars.first().map_or(tempo, |bar| in_quarters(tempo, bar))
-        });
+        const STEP: f64 = 0.5;
+        let tempos = bar_tempos(self.score.chart, self.score.tempo.unwrap_or(DEFAULT_BPM));
+        let steps = |stretch: &TempoStretch| -> Vec<(Ticks, f64)> {
+            if stretch.from == stretch.to {
+                return vec![(exact(stretch.at), stretch.from)];
+            }
+            let count = ((stretch.until - stretch.at) / STEP).ceil().max(1.0) as usize;
+            (0..count)
+                .map(|n| {
+                    let at = stretch.at + n as f64 * STEP;
+                    let part = stretch.part(at, (at + STEP).min(stretch.until));
+                    (exact(at), (part.from + part.to) / 2.0)
+                })
+                .collect()
+        };
         self.score
             .bars
             .iter()
             .map(|bar| {
-                let mut here = vec![(0, now)];
-                here.extend(bar.tempos.iter().map(|&(at, tempo)| (at, in_quarters(tempo, bar))));
-                if here.get(1).is_some_and(|(at, _)| *at == 0) {
-                    here.remove(0);
-                }
-                now = here.last().map_or(now, |(_, tempo)| *tempo);
-                here
+                let stretches = tempos.get(bar.section).and_then(|bars| bars.get(bar.index));
+                stretches.into_iter().flatten().flat_map(steps).collect()
             })
             .collect()
     }
@@ -332,8 +340,8 @@ impl<'s, 'c> Played<'s, 'c> {
                         let Some(pitch) = pitch(name, octave) else { continue };
                         let (from, velocity) = match held.remove(&pitch) {
                             Some((from, velocity, until)) if tone.tied_from && until == start => (from, velocity),
-                            Some((from, velocity, until)) => {
-                                track.note(channel, pitch, velocity, from, until);
+                            Some((from, was, until)) => {
+                                track.note(channel, pitch, was, from, until);
                                 (start, velocity)
                             }
                             None => (start, velocity),

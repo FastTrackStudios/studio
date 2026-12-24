@@ -6,12 +6,14 @@ pub mod commands;
 pub mod cues;
 pub mod display;
 pub mod dynamics;
+pub mod feel;
 pub mod fold;
 pub mod index;
 pub mod measure;
 pub mod melody;
 pub mod memory;
 pub mod notations;
+pub mod pace;
 pub mod position;
 pub mod rhythm;
 pub mod road_signs;
@@ -32,6 +34,7 @@ pub use chart::{Chart, ChartClef};
 pub use commands::Command;
 pub use cues::{InstrumentGroup, TextCue};
 pub use dynamics::DynamicMarking;
+pub use feel::Feel;
 pub use fold::{expand_repeats, fold_sections, fold_similes, unfold_sections, unfold_similes};
 pub use index::{ChartIndex, ElementId};
 pub use measure::{KeyChange, Measure, RhythmSlash, TempoChange, TimeSignatureChange};
@@ -41,6 +44,7 @@ pub use notations::{
     BarlineStyle, Dynamic, DynamicLevel, FiguredBass, FiguredBassRow, Hairpin, HairpinKind, Placement, RepeatMark, StaffText,
     SuspensionFigure, Volta,
 };
+pub use pace::{GradualKind, GradualTempo, Pace, TempoStretch, bar_tempos};
 pub use position::ChartPosition;
 pub use rhythm::{BeatStructure, ResolvedRhythm, SectionRhythms, Spillback};
 pub use road_signs::{RoadSign, Until};

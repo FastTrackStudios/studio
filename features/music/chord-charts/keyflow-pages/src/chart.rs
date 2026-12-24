@@ -32,7 +32,22 @@ pub struct OpenChart {
     /// [`OpenChart::take_actions`] made, for the shared document (each
     /// edit is done here too, so the chart reads at once).
     pub actions: Vec<project::ProjectAction>,
+    /// A song's chart whose typed text doesn't read, so the song hasn't
+    /// taken it: the text as the song has it. The typed text is nowhere
+    /// but here until it reads.
+    pub untaken: Option<String>,
 }
+
+/// `song`'s typed chart as text; none: empty.
+fn text_of_song(song: &project::ProjectState) -> String {
+    session_chart::open(song)
+        .map(|document| session_chart::text_of(song, &document))
+        .unwrap_or_default()
+}
+
+/// Why the page's edits wait: they're made on the song, and would put the
+/// song's text over what was typed.
+const MEND_FIRST: &str = "A line in the text doesn't read: mend it first";
 
 /// Something in the text that doesn't read, or should be looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,15 +70,14 @@ impl OpenChart {
             from: String::new(),
             snippet: false,
             actions: Vec::new(),
+            untaken: None,
         }
     }
 
     /// The chart of `song` (a session), as its typed chart writes it.
     #[must_use]
     pub fn of_song(title: impl Into<String>, song: project::ProjectState) -> OpenChart {
-        let text = session_chart::open(&song)
-            .map(|document| session_chart::text_of(&song, &document))
-            .unwrap_or_default();
+        let text = text_of_song(&song);
         OpenChart {
             title: title.into(),
             text,
@@ -72,15 +86,20 @@ impl OpenChart {
             from: String::new(),
             snippet: false,
             actions: Vec::new(),
+            untaken: None,
         }
     }
 
-    /// The tempo map its bars are timed on: the chart's own opening tempo
-    /// and meter (a chart alone; joined, the song's).
+    /// The tempo map its bars are timed on: the one the chart is laid out
+    /// on as a song, every tempo and meter change in it (a chart alone;
+    /// joined, the song's).
     #[must_use]
     pub fn tempo(&self) -> TempoMap {
         if let Some(song) = &self.song {
             return song.tempo.clone();
+        }
+        if let Ok(layout) = chart_apply::layout(&self.text) {
+            return layout.tempo;
         }
         let (bpm, (numerator, denominator)) = chart_editing::opening_of(&self.text).unwrap_or((None, (4, 4)));
         let bpm = bpm.unwrap_or(120.0);
@@ -108,10 +127,15 @@ impl OpenChart {
     ///
     /// The rule refused it (no such bar, not a chord…); nothing changed.
     pub fn apply(&mut self, action: &ChartAction) -> Result<(), ChartRefusal> {
+        if self.untaken.is_some() {
+            return Err(ChartRefusal::does_not_read(MEND_FIRST));
+        }
         // A bar added or taken out of a song's chart changes its structure:
         // the song moves with it (items whole, never spliced).
-        if let (Some(_), Some(edit)) = (&self.song, self.as_structure(action)) {
-            return self.structure(&edit).map(drop).map_err(ChartRefusal::does_not_read);
+        if self.song.is_some()
+            && let Some(edits) = self.as_structure(action)?
+        {
+            return self.bars_changed(action, &edits);
         }
         if let Some(song) = &self.song {
             let actions = session_chart::edit(song, action)?;
@@ -119,9 +143,7 @@ impl OpenChart {
             let after = song
                 .apply_all(&actions)
                 .map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
-            let text = session_chart::open(&after)
-                .map(|document| session_chart::text_of(&after, &document))
-                .unwrap_or_default();
+            let text = text_of_song(&after);
             self.song = Some(Box::new(after));
             self.text = text;
             self.revision += 1;
@@ -162,24 +184,83 @@ impl OpenChart {
             .map(|s| s.region)
     }
 
-    /// `action` as a change to the song's structure, when it is one.
-    fn as_structure(&self, action: &ChartAction) -> Option<session_chart::structure::SongEdit> {
+    /// `action`, which adds or takes out bars, done to the song: its
+    /// structure changed by `edits` (its audio moves with it), then the
+    /// chart's text as the edit writes it, or neither.
+    fn bars_changed(&mut self, action: &ChartAction, edits: &[session_chart::structure::SongEdit]) -> Result<(), ChartRefusal> {
+        let linked = edits
+            .iter()
+            .any(|edit| matches!(edit, session_chart::structure::SongEdit::Resize { region, .. } if self.is_linked(*region)));
+        // A linked section's bars are written once for all of them: the
+        // structure's own edit changes them there.
+        let text = if linked {
+            None
+        } else {
+            Some(chart_editing::edit_text(&self.text, action)?)
+        };
+        let mut next = self.clone();
+        for edit in edits {
+            next.structure(edit)
+                .map_err(|why| ChartRefusal::CannotEdit { bar: bar_of(action), why })?;
+        }
+        match (text, action) {
+            (Some(text), _) => next.apply(&ChartAction::SetChartText { text })?,
+            (None, ChartAction::InsertBars { before, bars }) if !bars.trim().is_empty() => {
+                next.apply(&ChartAction::WriteBars {
+                    bar: *before,
+                    bars: bars.clone(),
+                })?;
+            }
+            _ => {}
+        }
+        next.revision = self.revision + 1;
+        *self = next;
+        Ok(())
+    }
+
+    fn is_linked(&self, region: marker::MarkId) -> bool {
+        let chart = self.song.as_ref().and_then(|song| session_chart::open(song));
+        chart.is_some_and(|chart| {
+            chart
+                .sections
+                .iter()
+                .any(|section| section.region == region && section.link.is_some())
+        })
+    }
+
+    /// `action` as changes to the song's structure, one after another, when
+    /// it is one.
+    fn as_structure(&self, action: &ChartAction) -> Result<Option<Vec<session_chart::structure::SongEdit>>, ChartRefusal> {
         use session_chart::structure::SongEdit;
-        match action {
-            ChartAction::AddBar { after } => self.place_of(*after).map(|(region, at)| SongEdit::Resize {
-                region,
-                at: at + 1,
-                bars: 1,
-            }),
-            ChartAction::RemoveBar { bar } => self.place_of(*bar).map(|(region, at)| SongEdit::Resize { region, at, bars: -1 }),
+        let resize = |bar: u32, past: u32, bars: i32| {
+            self.place_of(bar).map(|(region, at)| {
+                vec![SongEdit::Resize {
+                    region,
+                    at: at + past,
+                    bars,
+                }]
+            })
+        };
+        Ok(match action {
+            ChartAction::AddBar { after: 0 } => resize(1, 0, 1),
+            ChartAction::AddBar { after } => resize(*after, 1, 1),
+            ChartAction::InsertBars { before, bars } => {
+                resize(*before, 0, i32::try_from(chart_editing::bars_put(bars)).unwrap_or(i32::MAX))
+            }
+            ChartAction::RemoveBar { bar } => resize(*bar, 0, -1),
+            ChartAction::RemoveBars { from, to } => self.sections_without((*from).min(*to), (*from).max(*to))?,
             ChartAction::SetChord { .. }
+            | ChartAction::SetPickup { .. }
             | ChartAction::SetRest { .. }
             | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. }
             | ChartAction::SetKey { .. }
+            | ChartAction::TransposeChart { .. }
+            | ChartAction::TransposeChartTo { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
             | ChartAction::SetCue { .. }
             | ChartAction::SetArticulation { .. }
@@ -187,7 +268,44 @@ impl OpenChart {
             | ChartAction::SetHeader { .. }
             | ChartAction::WriteBars { .. }
             | ChartAction::SetChartText { .. } => None,
+        })
+    }
+
+    /// The song's sections without bars `from` to `to`, from the last: one
+    /// with none left goes.
+    fn sections_without(&self, from: u32, to: u32) -> Result<Option<Vec<session_chart::structure::SongEdit>>, ChartRefusal> {
+        use session_chart::structure::SongEdit;
+        let Some(chart) = self.song.as_ref().and_then(|song| session_chart::open(song)) else {
+            return Ok(None);
+        };
+        let mut edits = Vec::new();
+        let (mut first, mut shrunk) = (1, false);
+        for section in &chart.sections {
+            let count = u32::try_from(chart.bars_of(section).len()).unwrap_or(u32::MAX);
+            let (start, end) = (from.max(first), to.min(first + count - 1));
+            if start <= end {
+                let bars = end - start + 1;
+                if bars == count {
+                    edits.push(SongEdit::Remove { region: section.region });
+                } else {
+                    shrunk |= section.link.is_some();
+                    edits.push(SongEdit::Resize {
+                        region: section.region,
+                        at: start - first,
+                        bars: -i32::try_from(bars).unwrap_or(i32::MAX),
+                    });
+                }
+            }
+            first += count;
         }
+        if shrunk && edits.len() > 1 {
+            return Err(ChartRefusal::CannotEdit {
+                bar: from,
+                why: "one of the sections is linked to another: take its bars out on their own".to_owned(),
+            });
+        }
+        edits.reverse();
+        Ok(Some(edits))
     }
 
     /// `edit` done to the song: its structure, its items and its typed
@@ -199,12 +317,13 @@ impl OpenChart {
     /// A chart alone (no song), or the edit's refusal, in words.
     pub fn structure(&mut self, edit: &session_chart::structure::SongEdit) -> Result<Vec<String>, String> {
         let song = self.song.as_ref().ok_or("a chart alone has no song to change: open its session")?;
+        if self.untaken.is_some() {
+            return Err(MEND_FIRST.to_owned());
+        }
         let done = session_chart::structure::edit(song, edit).map_err(|why| why.to_string())?;
         self.actions.extend(done.actions);
         let after = done.song;
-        self.text = session_chart::open(&after)
-            .map(|document| session_chart::text_of(&after, &document))
-            .unwrap_or_default();
+        self.text = text_of_song(&after);
         self.song = Some(Box::new(after));
         self.revision += 1;
         Ok(short_note(done.needs_a_look.into_iter().map(|look| look.why)))
@@ -223,13 +342,14 @@ impl OpenChart {
             self.type_text(text);
             return Ok(());
         };
+        if self.untaken.is_some() {
+            return Err(MEND_FIRST.to_owned());
+        }
         let Some(retimed) = crate::retime::retime(song, &self.text, tempo, meter)? else {
             return Ok(());
         };
         self.actions.extend(retimed.actions);
-        self.text = session_chart::open(&retimed.song)
-            .map(|document| session_chart::text_of(&retimed.song, &document))
-            .unwrap_or_default();
+        self.text = text_of_song(&retimed.song);
         self.song = Some(Box::new(retimed.song));
         self.revision += 1;
         Ok(())
@@ -245,9 +365,7 @@ impl OpenChart {
     /// typed chart's text, a chart alone its text.
     pub fn follow(&mut self, state: &project::ProjectState) {
         let text = if self.song.is_some() {
-            session_chart::open(state)
-                .map(|document| session_chart::text_of(state, &document))
-                .unwrap_or_default()
+            text_of_song(state)
         } else {
             state.chart.text.clone().unwrap_or_default()
         };
@@ -255,6 +373,15 @@ impl OpenChart {
             self.song = Some(Box::new(state.clone()));
             self.revision += 1;
         }
+        // What's typed and doesn't read yet stays, over what the song has now.
+        let text = match self.untaken.take() {
+            Some(had) => {
+                let kept = crate::live::rebase(&had, &self.text, &text);
+                self.untaken = (kept != text).then_some(text);
+                kept
+            }
+            None => text,
+        };
         if text != self.text {
             self.text = text;
             self.revision += 1;
@@ -264,6 +391,7 @@ impl OpenChart {
     /// The Text panel's typing: kept as typed, read or not.
     pub fn type_text(&mut self, text: String) {
         if text != self.text {
+            let mut taken = self.song.is_none();
             // A song's chart takes the text when it reads (its typed chart
             // read again, its ids kept); what's typed stays as typed.
             if let Some(song) = &self.song
@@ -279,8 +407,14 @@ impl OpenChart {
                     actions.extend(edit);
                     self.actions.extend(actions);
                     self.song = Some(Box::new(after));
+                    taken = true;
                 }
             }
+            self.untaken = if taken {
+                None
+            } else {
+                self.untaken.take().or_else(|| self.song.as_deref().map(text_of_song))
+            };
             self.text = text;
             self.revision += 1;
         }
@@ -488,4 +622,15 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
         out.push('\n');
     }
     Some(out)
+}
+
+/// The bar an edit that adds or takes out bars names.
+fn bar_of(action: &ChartAction) -> u32 {
+    match action {
+        ChartAction::RemoveBar { bar }
+        | ChartAction::RemoveBars { from: bar, .. }
+        | ChartAction::InsertBars { before: bar, .. }
+        | ChartAction::AddBar { after: bar } => *bar,
+        _ => 1,
+    }
 }

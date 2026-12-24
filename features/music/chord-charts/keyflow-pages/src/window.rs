@@ -81,6 +81,22 @@ pub fn KeyflowWindow(
             });
         }
     });
+    // With no page to have the keyboard (Home), the window has it: what had
+    // it is gone with the page, or with the field just closed.
+    let mut frame = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        let _asked = keyflow.keys_asked.read();
+        let field = keyflow.naming.read().is_some() || *keyflow.transposing.read();
+        if keyflow.space() == SpaceId::Home
+            && !field
+            && let Some(frame) = frame.read().clone()
+        {
+            spawn(async move {
+                // One that can't take it leaves the keys where they are.
+                let _ = frame.set_focus(true).await;
+            });
+        }
+    });
     // Where we are (the page's selection, the text's caret), said to
     // everyone else on the chart as it changes.
     use_effect(move || {
@@ -91,6 +107,11 @@ pub fn KeyflowWindow(
     // The person's own marks on it, read as it's shown.
     let shown = use_memo(move || keyflow.chart.read().from.clone());
     use_effect(move || keyflow.show_marks(&shown.read()));
+    // And what was typed in it before that its song couldn't take.
+    use_effect(move || {
+        let _shown = shown.read();
+        keyflow.take_up_unread();
+    });
     // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
         let _changed = keyflow.chart.read();
@@ -173,6 +194,7 @@ pub fn KeyflowWindow(
             }
         }
     });
+    crate::tabs::use_chart_after_reload(keyflow);
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
@@ -201,13 +223,15 @@ pub fn KeyflowWindow(
             "data-arrangement": if phone { "phone" } else { "docked" },
             "data-chart-only": "{only}",
             style: "position:absolute; inset:0; {sides} display:flex; outline:none; background:{Grounds::KEYFLOW.seam}; color:{INK}; font-family:system-ui, sans-serif; font-size:13px;",
-            tabindex: "-1",
+            // A press on anything that takes no keys of its own leaves them here.
+            tabindex: "0",
             onresize: move |event: ResizeEvent| {
                 if let Ok(size) = event.get_content_box_size() {
                     keyflow.measured(size.width, size.height);
                 }
             },
             onmounted: move |event: MountedEvent| {
+                frame.set(Some(event.data()));
                 // Measured as it's laid out, and kept so: a resize isn't
                 // always told (headless, or as a window manager places it).
                 spawn(async move {
@@ -226,11 +250,11 @@ pub fn KeyflowWindow(
                     event.stop_propagation();
                 }
             },
-            style { dangerous_inner_html: UNDER_POINTER }
+            style { dangerous_inner_html: CONTROLS }
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only { rsx! {} } else { rsx! { PhoneTop {} } }),
+                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -262,6 +286,10 @@ pub fn KeyflowWindow(
             }
             // Over the frame, not in it: a phone's frame draws nothing over itself.
             crate::naming::NameChart {}
+            crate::goto::GoTo {}
+            crate::transposing::TransposeTo {}
+            crate::paste::Paste {}
+            crate::paste::Listens {}
             crate::menu::ChartMenu {}
         }
     }
@@ -398,10 +426,13 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     }
 }
 
+/// Buttons and fields in the window's font (a browser gives them its own).
+///
 /// What can be pressed, a little lighter under the pointer and darker while
 /// it's held: a wash over its own ground, so one lit stays lit. Only where
 /// there is a pointer: on a phone a touch would leave it on.
-const UNDER_POINTER: &str = "
+const CONTROLS: &str = "
+[data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
 [data-menu-row]:hover { background: #6D28D9; }
@@ -416,7 +447,15 @@ const UNDER_POINTER: &str = "
 #[component]
 fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
-    let page = keyflow.last_page.read().clone();
+    // While it plays, here or in the session it's joined to, what's in force there.
+    let now = use_memo(move || {
+        let page = keyflow.last_page.read();
+        match (keyflow.playhead)() {
+            at if at >= 0.0 => crate::now::Now::at(&keyflow.chart.read(), &page, at),
+            _ => crate::now::Now::opening(&page),
+        }
+    });
+    let page = now();
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
     // A chart with nothing written yet reads as a new chart would: 4/4.
     let meter = if page.meter.0 == 0 || page.meter.1 == 0 {
@@ -453,7 +492,7 @@ fn ControlBar() -> Element {
         .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
-            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start;",
                 Pill {
                     {pill_button("palette", titled(Action::Palette), palette.then_some(ACCENT), palette_glyph, run(Action::Palette))}
                 }
@@ -479,7 +518,7 @@ fn ControlBar() -> Element {
             Pill {
                 {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
             }
-            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px;",
                 People {}
                 Pill {
                     {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
@@ -530,10 +569,17 @@ fn ChartCentre() -> Element {
     // the chart's; one that can't be moved shows as written, and says why.
     let moved = use_memo(move || (keyflow.shown_for)().of(&keyflow.chart.read()));
     let shown_for = (keyflow.shown_for)();
-    let (text, page) = match &*moved.read() {
-        Some(Ok((text, page))) => (text.clone(), page.clone()),
-        Some(Err(_)) | None => (chart.text.clone(), page),
+    let (text, page, written) = match &*moved.read() {
+        Some(Ok((text, page))) => (text.clone(), page.clone(), Some(chart.text.clone())),
+        Some(Err(_)) | None => (chart.text.clone(), page, None),
     };
+    let drawn = use_memo(move || {
+        let left = (keyflow.left_out)();
+        match &*moved.read() {
+            Some(Ok((text, _))) => left.of(text),
+            Some(Err(_)) | None => left.of(&keyflow.chart.read().text),
+        }
+    });
     let execute_all = use_callback(move |actions: Vec<ChartAction>| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
@@ -547,6 +593,8 @@ fn ChartCentre() -> Element {
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
+    // The chart as it was when the page was last pressed.
+    let mut pressed = use_signal(|| None::<u64>);
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
     let playhead = match (keyflow.playhead)() {
@@ -560,12 +608,22 @@ fn ChartCentre() -> Element {
         let hinted = crate::link::selected_at(&places, &page, at);
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
+    // What a finger opened is typed in a field of its own ([`crate::typing_line`]).
+    let typed_below = {
+        let page = keyflow.page.read();
+        page.typing.is_some() && (keyflow.phone() || page.touched)
+    };
     rsx! {
-        div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+        div {
+            "data-slot-centre": "chart",
+            style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+            onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
                 page,
+                written,
+                drawn: drawn(),
                 execute,
                 execute_all,
                 revision: chart.revision,
@@ -582,12 +640,14 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
-                keyboard: (keyflow.naming)().is_none(),
+                // A field over the page has the keyboard; the page takes it back when that closes.
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
+                onstrike: move |struck: notation_view::heard::Struck| keyflow.strike(&struck),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
@@ -621,9 +681,12 @@ fn ChartCentre() -> Element {
                             selecting.set(None);
                         }
                     }
-                    // Something selected on the page: the keyboard is the
+                    // Something pressed on the page: the keyboard is the
                     // page's again (the text lets go as it loses focus too).
-                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) {
+                    // The page also selects another bar as typing changes the
+                    // bars under it, and the keyboard is the text's then.
+                    let by_press = *pressed.peek() == Some(keyflow.chart.peek().revision);
+                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) && by_press {
                         let mut typing = keyflow.text_focused;
                         if *typing.peek() {
                             typing.set(false);
@@ -652,6 +715,14 @@ fn MixPill() -> Element {
     let keyflow: Keyflow = use_context();
     let mix = f64::from((keyflow.mix)());
     let has = (keyflow.has_reference)();
+    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its words.
+    let narrow = keyflow
+        .viewport
+        .read()
+        .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
+    if narrow && !has {
+        return rsx! {};
+    }
     let knob = (1.0 - mix) * TRACK;
     let title = if has {
         format!(
@@ -665,7 +736,7 @@ fn MixPill() -> Element {
     let opacity = if has { "1" } else { "0.45" };
     rsx! {
         div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
-            span { "PIANO" }
+            if !narrow { span { "PIANO" } }
             div {
                 style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
                 onclick: move |event: MouseEvent| {
@@ -676,7 +747,7 @@ fn MixPill() -> Element {
                 div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
                 div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
             }
-            span { "REF" }
+            if !narrow { span { "REF" } }
         }
     }
 }
@@ -707,6 +778,7 @@ fn Home() -> Element {
                     div { style: "display:flex; align-items:center; margin-bottom:8px;",
                         div { style: "flex:1; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT};", "Library" }
                         crate::import::ImportButton {}
+                        crate::paste::PasteButton {}
                         button {
                             "data-action": "chart.new",
                             style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; cursor:pointer;",
@@ -756,7 +828,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -772,6 +844,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
     ("/", "Notes to slashes and back"),
     ("T", "Tie"),
     ("S", "Slur over the notes selected"),
+    ("X", "Flip the stem"),
     ("Shift+R", "Repeat the note"),
     ("- / = / +", "Flat, natural, sharp"),
     ("J", "Respell: F♯ or G♭"),

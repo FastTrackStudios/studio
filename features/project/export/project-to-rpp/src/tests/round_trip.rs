@@ -739,7 +739,7 @@ fn a_vst3_is_written_by_its_class_id_with_its_state_in_reapers_chunk() {
 /// A project REAPER saved with a CLAP (Pro-Q 4), an Audio Unit (Apple's
 /// AULowpass) and a VST2 (ReaEQ), one per track: each is written as REAPER
 /// finds it (a CLAP by its id with its stream, an AU by its name with its
-/// lines, a VST2 by its file with its chunk), and reads back as the same
+/// lines, REAPER's own effect as it was), and reads back as the same
 /// effects, their state byte for byte.
 #[test]
 fn a_clap_an_au_and_a_vst2_are_written_as_reaper_finds_them() {
@@ -749,7 +749,8 @@ fn a_clap_an_au_and_a_vst2_are_written_as_reaper_finds_them() {
     for header in [
         "      <CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\n        <STATE\n",
         "      <AU \"AU: AULowpass (Apple)\" \"Apple: AULowpass\" \"\" 0 0 0\n",
-        "      <VST \"VST: ReaEQ (Cockos)\" \"reaeq.vst.dylib\" 0 \"\"\n",
+        // As REAPER wrote it: Studio's EQ plays it, untouched.
+        "      <VST \"VST: ReaEQ (Cockos)\" reaeq.vst.dylib 0 \"\" 1919247729<",
     ] {
         assert!(written.text.contains(header), "{header} in:\n{}", written.text);
     }
@@ -858,10 +859,10 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
     let track = first.tracks.all()[0].id;
     let slots = |owner: Owner| -> Vec<String> {
         let chain = first.effects.chain(owner).unwrap_or_else(|| panic!("{owner:?}'s chain"));
-        effect_chains::slots::slots_of(chain)
-            .expect("a plain list")
+        chain.lanes[0]
+            .blocks
             .iter()
-            .map(|slot| slot.effect.0.clone())
+            .map(|block| block.kind.processor().to_string())
             .collect()
     };
     assert_eq!(slots(Owner::Master).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Master));
@@ -1144,4 +1145,59 @@ fn a_tracks_fixed_lanes_and_its_comp_are_written() {
     };
     assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+#[test]
+fn an_items_pan_is_written() {
+    let first = read(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Overheads\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      VOLPAN 1 -0.3 1 -1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n    >\n  >\n>\n",
+    );
+    let pan = |project: &ProjectState| audio_item::AudioItem::from_data(&project.items.all()[0].data).map(|audio| audio.pan);
+    assert_eq!(pan(&first), Some(-0.3));
+    let written = write(&first);
+    assert!(written.not_written.is_empty(), "{:?}", written.not_written);
+    assert_eq!(pan(&read(&written.text)), Some(-0.3));
+}
+
+/// REAPER's own effects play as Studio's, and are written as REAPER wrote
+/// them while nothing is changed: every line of ReaEQ's block, bypassed
+/// and offline as it was. One changed is Studio's own, which the text can't
+/// hold, and is said.
+#[test]
+fn reapers_own_effects_are_written_back_as_reaper_wrote_them_until_changed() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-formats.RPP");
+    let saved = std::fs::read_to_string(&path).expect("the fixture");
+    let block = |text: &str| -> Vec<String> {
+        let from = text.find("<VST \"VST: ReaEQ").expect("ReaEQ");
+        text[from..]
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .take_while(|line| line != ">")
+            .collect()
+    };
+    let mut project = read(&saved);
+    assert_eq!(block(&write(&project).text), block(&saved), "line for line");
+
+    let mut owned = project
+        .effects
+        .chains()
+        .iter()
+        .find(|owned| owned.chain.lanes[0].blocks[0].kind.processor().to_string() == "fts:eq")
+        .expect("ReaEQ as Studio's EQ")
+        .clone();
+    owned.chain.lanes[0].blocks[0].params.insert("gain_2".into(), 4.5);
+    let chains = project
+        .effects
+        .chains()
+        .iter()
+        .map(|other| if other.owner == owned.owner { owned.clone() } else { other.clone() })
+        .collect::<Vec<_>>();
+    project.effects = effect_chains::EffectChains::from_parts(chains, |_| true);
+    let written = write(&project);
+    assert!(!written.text.contains("ReaEQ"), "not REAPER's as it was");
+    assert!(
+        written.not_written.iter().any(|entry| matches!(entry.what, What::Effects { .. })),
+        "{:?}",
+        written.not_written
+    );
 }

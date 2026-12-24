@@ -103,11 +103,14 @@ pub enum ChartViewAction {
     ToggleTenuto,
     /// A note's own `mark` on the notes selected, or away: an X for a head,
     /// a ghost note's parentheses, a tremolo (one stroke, two, three, then
-    /// none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one
-    /// in place of the other).
+    /// none), a staccatissimo's wedge, a fall, a drum's flam or drag (one
+    /// in place of the other), or a cymbal left to ring.
     ToggleNoteMark { mark: crate::NoteMark },
     /// A grace note a step below each note selected, or away.
     AddGraceNote,
+    /// The stems of the notes selected turned the other way, or back (X);
+    /// notes under one beam turn together.
+    FlipStem,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
@@ -136,7 +139,7 @@ pub enum ChartViewAction {
     /// In note input the note before the cursor out; in Normal mode a rest
     /// on the beat, or the bar out (Delete).
     ChartDelete,
-    /// The selected bar out (Ctrl+Delete; MuseScore's "remove selected
+    /// The selected bars out (Ctrl+Delete; MuseScore's "remove selected
     /// measures"); of notes selected that are part of a bar, them, and the
     /// later ones moved up into their place.
     ChartRemoveBar,
@@ -168,6 +171,12 @@ pub enum ChartViewAction {
     /// A cue typed for the selected bar (Ctrl+E): words for the band, or
     /// `@drums Fill` an instrument's.
     TypeCue,
+    /// How the selected chord is held typed, a fret for each string, the
+    /// shape its diagram has there to start from.
+    TypeFrets,
+    /// A dynamic typed on the selected beat, or where the notes selected
+    /// start (Ctrl+D): `mf`.
+    TypeDynamic,
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },
@@ -189,6 +198,8 @@ pub enum ChartViewAction {
     },
     /// A bar added after the selected one (Insert).
     InsertBar,
+    /// A bar added before the selected one, in its section (Shift+Insert).
+    InsertBarBefore,
     /// The selected section's name typed (Enter).
     RenameSection,
 }

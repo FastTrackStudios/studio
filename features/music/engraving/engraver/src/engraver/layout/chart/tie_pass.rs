@@ -20,6 +20,7 @@ use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
 
 /// How wide Leland's fermata is, in spaces.
 const FERMATA_WIDTH_SP: f64 = 2.488;
+const FERMATA_ABOVE: char = '\u{E4C0}';
 /// How wide a notehead is, in spaces.
 const HEAD_WIDTH_SP: f64 = 1.18;
 
@@ -252,6 +253,21 @@ impl ChartLayoutEngine {
             // Segment positions and the measure width are in points.
             let note_x = seg.x;
 
+            if !segment.tie_to_next && segment.articulations.iter().any(|mark| mark == "let-ring") {
+                // Left to ring: a short tie into nothing, short of the next note.
+                let from = note_x + 1.1 * spatium;
+                let room = chord_segments.get(i + 1).map_or(f64::INFINITY, |next| next.x - 0.1 * spatium);
+                let to = (from + 2.2 * spatium).min(room).max(from + 0.8 * spatium);
+                let [start, end] = [from, to].map(|x| SlurEndpoint {
+                    x,
+                    y: tie_y,
+                    stem_up: false,
+                });
+                let tie_layout = layout_tie(&start, &end, direction, 1500 + i as u64, spatium, &tie_config);
+                let mut node = SceneNode::anonymous_leaf(tie_layout.commands);
+                node.set_element_type("let_ring");
+                measure_result.scene.add_child(node);
+            }
             if segment.tie_to_next {
                 let next_in_bar = melody_data
                     .segments
@@ -289,7 +305,9 @@ impl ChartLayoutEngine {
     /// note in the bar; one crossing a barline is left for the line to draw.
     /// It goes on the notehead side —
     /// below when every stem under it goes up, above otherwise (stems down,
-    /// or mixed: Gould) — and arches over the notes inside it.
+    /// or mixed: Gould) — and arches over the notes inside it. One slur may
+    /// hold others: an end closes the slur begun last, and the outer arches
+    /// over the inner.
     pub(super) fn add_melody_slurs(
         &self,
         measure_result: &mut MeasureScene,
@@ -325,25 +343,23 @@ impl ChartLayoutEngine {
 
         // (first, last, opens_before_bar, runs_past_bar) for each slur here.
         let mut spans: Vec<(usize, usize, bool, bool)> = Vec::new();
-        let mut open: Option<usize> = None;
+        let mut open: Vec<usize> = Vec::new();
         for (i, seg) in segs.iter().enumerate() {
             if seg.is_rest {
                 continue;
             }
             if seg.slur_stop {
-                match open.take() {
+                match open.pop() {
                     Some(start) => spans.push((start, i, false, false)),
                     None => spans.push((0, i, true, false)),
                 }
             }
             if seg.slur_start {
-                open = Some(i);
+                open.push(i);
             }
         }
-        if let Some(start) = open {
-            let last = segs.iter().rposition(|s| !s.is_rest).unwrap_or(start);
-            spans.push((start, last, false, true));
-        }
+        let last = segs.iter().rposition(|s| !s.is_rest);
+        spans.extend(open.into_iter().map(|start| (start, last.unwrap_or(start), false, true)));
 
         let stems = measure_result.entry_stem_up.clone();
         let stem_of = |i: usize| stems.get(i).copied().flatten();
@@ -367,6 +383,8 @@ impl ChartLayoutEngine {
             };
             Some(kurbo::Rect::new(x - 0.6 * spatium, y0, x + 0.6 * spatium, y1))
         };
+        // The slurs drawn, inner before outer: their notes, side and ink.
+        let mut drawn: Vec<(usize, usize, bool, kurbo::Rect)> = Vec::new();
         for (k, (a, b, from_start, to_end)) in spans.into_iter().enumerate() {
             let stems: Vec<bool> = (a..=b).filter_map(stem_of).collect();
             // Over a barline each half sees only its own bar's stems, and the
@@ -412,16 +430,20 @@ impl ChartLayoutEngine {
             if crosses {
                 // To the bar's end, or from its start: the line joins them.
                 let end = |x, y, notes: std::ops::Range<usize>| {
-                    Some(SlurEnd {
+                    let inner = drawn
+                        .iter()
+                        .filter(|(from, to, below, _)| !below && notes.start <= from + 1 && *to <= notes.end);
+                    let inner: Vec<_> = inner.map(|(.., ink)| *ink).collect();
+                    SlurEnd {
                         x,
                         y,
-                        under: notes.filter_map(|i| note_ink(i, false)).collect(),
-                    })
+                        under: notes.filter_map(|i| note_ink(i, false)).chain(inner).collect(),
+                    }
                 };
                 if from_start {
-                    measure_result.open_arcs.slur_in = end(xb, yb, 0..b);
+                    measure_result.open_arcs.slurs_in.push(end(xb, yb, 0..b));
                 } else {
-                    measure_result.open_arcs.slur_out = end(xa, ya, a + 1..segs.len());
+                    measure_result.open_arcs.slurs_out.push(end(xa, ya, a + 1..segs.len()));
                 }
                 continue;
             }
@@ -435,9 +457,16 @@ impl ChartLayoutEngine {
                 y: yb,
                 stem_up: !below,
             };
-            let obstacles: Vec<SlurObstacle> = (a + 1..b).filter_map(|i| note_ink(i, below)).map(SlurObstacle::note).collect();
+            let inner = drawn.iter().filter(|(from, to, side, _)| *side == below && a <= *from && *to <= b);
+            let inner: Vec<_> = inner.map(|(.., ink)| *ink).collect();
+            let obstacles: Vec<SlurObstacle> = (a + 1..b)
+                .filter_map(|i| note_ink(i, below))
+                .chain(inner)
+                .map(SlurObstacle::note)
+                .collect();
             let direction = if below { SlurDirection::Down } else { SlurDirection::Up };
             let layout = layout_slur_with_obstacles(&start, &end, direction, &obstacles, 3000 + k as u64, spatium, &config);
+            drawn.push((a, b, below, layout.bbox));
             measure_result.scene.add_child(SceneNode::anonymous_leaf(layout.commands));
         }
         measure_result.open_arcs.notes = (0..segs.len()).filter_map(|i| note_ink(i, false)).collect();
@@ -461,12 +490,20 @@ impl ChartLayoutEngine {
             .filter(|seg| seg.seg_type.contains(SegmentType::CHORD_REST))
             .collect();
         for (i, seg) in melody_data.segments.iter().enumerate() {
-            if seg.is_rest || seg.articulations.is_empty() {
+            if seg.articulations.is_empty() {
                 continue;
             }
-            let (Some(cs), Some(oct)) = (chord_segments.get(i), seg.octave) else {
+            let Some(cs) = chord_segments.get(i) else { continue };
+            // Of all of them a rest is only ever held.
+            if seg.is_rest {
+                if seg.articulations.iter().any(|mark| mark == "fermata") {
+                    let at = kurbo::Point::new(cs.x + (0.65 - FERMATA_WIDTH_SP / 2.0) * spatium, -2.8 * spatium);
+                    let fermata = PaintCommand::glyph(FERMATA_ABOVE, at, spatium * config.scale, peniko::Color::BLACK);
+                    measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![fermata]));
+                }
                 continue;
-            };
+            }
+            let Some(oct) = seg.octave else { continue };
             let y_of = |pitch: &str, octave: u8| {
                 let (line, _) = melody_pitch_to_line_for_clef(pitch, octave, clef);
                 -(line as f64) * spatium / 2.0
@@ -504,7 +541,7 @@ impl ChartLayoutEngine {
                         // fermataAbove, over the stem tip when the stem is up.
                         let reach = if stem_up { top - 3.5 * spatium } else { top };
                         (
-                            '\u{E4C0}',
+                            FERMATA_ABOVE,
                             kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium),
                         )
                     };

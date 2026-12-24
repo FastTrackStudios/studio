@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Charts brought in from files: .kf, ChordPro and MusicXML (.musicxml, .mxl) read as Keyflow text, with what couldn't come over said in plain words"
+description = "Charts brought in from files: .kf, ChordPro, MusicXML (.musicxml, .mxl), iReal Pro, chord sheets and MIDI read as Keyflow text, with what couldn't come over said in plain words"
 
 [package.metadata.style]
 kind = "library"
@@ -18,6 +18,8 @@ chord-chart.workspace = true
 spelling.workspace = true
 # The MusicXML reader.
 roxmltree = "0.20"
+# The MIDI reader, as keyflow-export has it.
+midly = { version = "0.5", default-features = false, features = ["alloc"] }
 thiserror.workspace = true
 
 [dev-dependencies]

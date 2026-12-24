@@ -10,7 +10,7 @@
 use super::annotations::{BarNotations, PendingNotation, volta_at};
 use super::bar_chords::BarChordFrame;
 use super::section_plan::{MeterRun, SectionPlan, change_highlight_color, key_change_indicator_node};
-use super::spanners::{Carried, LaidBar, LineSpan, line_arcs, line_hairpins};
+use super::spanners::{Carried, LaidBar, LineSpan, line_arcs, line_hairpins, line_paces};
 use super::vertical_spacing::record_system_ink_bottom;
 use super::{ChartLayoutEngine, MeasureLayoutParams, chord_layout, chord_renderer, constants, lyric_lane, measure_pass, notation_renderer};
 use crate::Chart;
@@ -22,7 +22,8 @@ use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
-use kurbo::Affine;
+use chord_chart::chart::types::{ChartSection, Measure};
+use kurbo::{Affine, Rect, Vec2};
 
 /// Where a bar is drawn and what it's drawn from.
 pub(super) struct BarFrame<'a, 'c> {
@@ -59,6 +60,13 @@ pub(super) struct BarFrame<'a, 'c> {
     pub(super) ctx: &'a LayoutContext<'a>,
 }
 
+/// How many pickups `chart` has before bar `at` of `section`.
+fn pickups_before(chart: &Chart, section: &ChartSection, at: usize) -> usize {
+    let pickups = |measures: &[Measure]| measures.len() - Measure::counted(measures);
+    let earlier = chart.sections.iter().take_while(|other| !std::ptr::eq(*other, section));
+    earlier.map(|other| pickups(other.measures())).sum::<usize>() + pickups(&section.measures()[..at.min(section.measures().len())])
+}
+
 /// What runs on from bar to bar along a line.
 pub(super) struct BarRun<'r> {
     pub(super) meter_run: &'r mut MeterRun,
@@ -79,6 +87,9 @@ pub(super) struct Line {
     /// Endings' brackets and repeat counts, then the bars' own notations.
     over: Vec<(SceneNode, &'static str)>,
     pending: Vec<PendingNotation>,
+    /// The row of its section's name over it (its badge, then its note):
+    /// what the tempo's marks stand clear of.
+    pub(super) heading: Option<Rect>,
     /// The lowest ink on it, and what put it there.
     pub(super) ink_bottom: f64,
     pub(super) contributors: Vec<String>,
@@ -94,6 +105,7 @@ impl Line {
             chords: Vec::new(),
             over: Vec::new(),
             pending: Vec::new(),
+            heading: None,
             ink_bottom: staff_bottom,
             contributors: Vec::new(),
         }
@@ -107,6 +119,32 @@ impl Line {
         }
         root.add_child(node);
     }
+}
+
+/// A tempo mark placed over its line's ink, the mark moved `dx` to the right
+/// being `mark(dx)`: as low as the chord symbols let it, or, where that is
+/// on the section's badge or the note beside it, in their row after them.
+fn over_line(
+    skyline: &mut notation_renderer::MeasureSkyline,
+    heading: &mut Option<Rect>,
+    gap: f64,
+    spatium: f64,
+    mark: impl Fn(f64) -> SceneNode,
+) -> Option<SceneNode> {
+    let bounds = notation_renderer::ink_box;
+    let mut node = mark(0.0);
+    let lift = notation_renderer::lift_over(skyline, &[&node], gap);
+    if let Some(row) = heading
+        && let Some(ink) = bounds(&node).map(|ink| ink - Vec2::new(0.0, lift))
+    {
+        let near = row.inflate(0.6 * spatium, 0.3 * spatium);
+        if near.overlaps(ink) {
+            node = mark(row.x1 + spatium - ink.x0);
+            notation_renderer::shift_node_xy(&mut node, 0.0, row.center().y - (ink.center().y + lift));
+            row.x1 = bounds(&node).map_or(row.x1, |ink| row.x1.max(ink.x1));
+        }
+    }
+    notation_renderer::autoplace_node(skyline, node, true, gap)
 }
 
 /// Whether `node` is the accent, marcato or staccato over a chord's slash.
@@ -163,7 +201,9 @@ impl ChartLayoutEngine {
         let spillbacks = plan.push_spillback_map.get(&measure_idx).map(|v| v.as_slice());
 
         let measure_ts = measure.time_signature;
-        let meter = meter_run.enter(measure_ts);
+        // A pickup shows the meter it leads into.
+        let drawn_ts = measure.drawn_meter();
+        let meter = meter_run.enter(drawn_ts);
         let mut measure_result = self.layout_measure(MeasureLayoutParams {
             harmony_style,
             measure,
@@ -172,7 +212,7 @@ impl ChartLayoutEngine {
             measure_width: this_measure_width,
             include_clef: false,
             include_time_sig: meter.changed,
-            time_signature: measure_ts,
+            time_signature: if meter.changed { drawn_ts } else { measure_ts },
             time_sig_color: meter.highlight.then(change_highlight_color),
             clef: self.section_proto_clef(chart, chart_section),
             ctx,
@@ -210,8 +250,13 @@ impl ChartLayoutEngine {
         // Prefer the import-time source number (e.g. MusicXML
         // `<measure number="…">`) so count-in numbering carries
         // through — LotF's first musical bar is xml measure 3.
-        if self.config.show_measure_numbers && local_measure_idx == 0 {
-            let number = measure.source_measure_number.map_or(global_measure_index as i32 + 1, |n| n as i32);
+        // A pickup isn't counted: it has none, and the bars after it count on
+        // without it.
+        if self.config.show_measure_numbers && local_measure_idx == 0 && measure.pickup.is_none() {
+            let number = measure.source_measure_number.map_or_else(
+                || (global_measure_index - pickups_before(chart, chart_section, measure_idx).min(global_measure_index)) as i32 + 1,
+                |n| n as i32,
+            );
             let node = self.create_measure_number(number, content_x, staff_y, *id_counter);
             *id_counter += 1;
             // Ink a cue, volta or tempo over the bar must stay clear of.
@@ -448,13 +493,36 @@ impl ChartLayoutEngine {
         }
         let hairpins = line_hairpins(section.measures(), &line.bars, span, id_counter);
         let hairpins = hairpins.into_iter().map(|(node, above)| (node, above, false));
-        for (node, above, shrinks) in hairpins.chain(std::mem::take(&mut line.pending)) {
+        // The tempo's marks go on last, each where the badge leaves room.
+        let (tempos, pending): (Vec<_>, Vec<_>) = std::mem::take(&mut line.pending)
+            .into_iter()
+            .partition(|(node, ..)| node.get_element_type() == Some("tempo_change"));
+        let gap = clearance(true);
+        for (node, above, shrinks) in hairpins.chain(pending) {
             let placed = if shrinks {
                 notation_renderer::autoplace_text_node(&mut line.skyline, node, above, clearance(above), spatium * 4.0)
             } else {
                 notation_renderer::autoplace_node(&mut line.skyline, node, above, clearance(above))
             };
             if let Some(node) = placed {
+                line.draw(root, node, "notation");
+            }
+        }
+        for (node, ..) in tempos {
+            let node = over_line(&mut line.skyline, &mut line.heading, gap, spatium, |dx| {
+                let mut node = node.clone();
+                notation_renderer::shift_node_xy(&mut node, dx, 0.0);
+                node
+            });
+            if let Some(node) = node {
+                line.draw(root, node, "notation");
+            }
+        }
+        for words in line_paces(section.measures(), &line.bars, span) {
+            let id = *id_counter;
+            *id_counter += 1;
+            let node = over_line(&mut line.skyline, &mut line.heading, gap, spatium, |dx| words.node(dx, span, id));
+            if let Some(node) = node {
                 line.draw(root, node, "notation");
             }
         }

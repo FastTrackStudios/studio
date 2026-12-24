@@ -8,7 +8,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
 use launcher_model::device_mode::DeviceMode;
-use launcher_model::navigation::{Tab, Where};
+use launcher_model::navigation::{More, Tab, Where};
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
 use studio_web_assembly::AnyDrive;
@@ -270,6 +270,17 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
         .map(|card| card.id.clone())
 }
 
+/// Whether the Session set's pages are a thumb's at `width`.
+fn session_touched(width: f64) -> bool {
+    #[cfg(feature = "session-pages")]
+    return crate::session_touched::is_touched(width);
+    #[cfg(not(feature = "session-pages"))]
+    {
+        let _ = width;
+        false
+    }
+}
+
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
@@ -372,6 +383,53 @@ pub fn Studio(ready: Ready) -> Element {
         let mut go = go.clone();
         move || go(start.clone())
     });
+    // The address bar follows the page, and the browser's Back goes back one.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use crate::address::{Trail, bar};
+        let trail = use_hook(|| Rc::new(std::cell::RefCell::new(Trail::new(bar::step(), at.peek().clone()))));
+        // A share link and the demo are how the page is reached: their address stays.
+        let kept = use_hook(|| {
+            let opening = Opening::from_page();
+            opening.share.is_some() || opening.demo
+        });
+        use_effect({
+            let trail = trail.clone();
+            move || {
+                let now = at();
+                let step = trail.borrow_mut().moved(&now);
+                if let Some(step) = step {
+                    bar::show(step, &now, kept);
+                }
+            }
+        });
+        let gone = use_callback({
+            let (mut go, store) = (go.clone(), store.clone());
+            move |n: usize| {
+                let been = trail.borrow_mut().gone_to(n);
+                let to = been.unwrap_or_else(|| {
+                    // From before a reload.
+                    let opening = Opening::from_page();
+                    let setlist = opening.setlist.as_ref().and_then(|name| library::setlist_named(&store, name));
+                    let to = opening.in_app(at.peek().app, setlist);
+                    trail.borrow_mut().found(to.clone());
+                    to
+                });
+                go(Where {
+                    sheet: false,
+                    drawer: false,
+                    ..to
+                });
+            }
+        });
+        let runtime = dioxus::core::Runtime::current();
+        use_hook(move || {
+            bar::on_gone(move |n| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                gone.call(n);
+            });
+        });
+    }
     // What another device changes on Drive, read again and shown.
     // Drive's changes and saves land in drive-client's callbacks, outside
     // Dioxus: each enters the page's runtime before it touches a signal.
@@ -496,7 +554,11 @@ pub fn Studio(ready: Ready) -> Element {
             let Some(playing) = position.read().song.clone() else { return };
             let here = at.peek().clone();
             let shows = library::setlist_of(&here.stack).is_some_and(|id| id.0 == playing.setlist);
-            if shows && matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != playing.song {
+            if shows
+                && (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics))
+                    || (session_touched(*width.peek()) && here.set() == Some(launcher_model::navigation::TabSet::Session)))
+                && here.song != playing.song
+            {
                 go.clone()(Where {
                     song: playing.song,
                     ..here
@@ -551,6 +613,27 @@ pub fn Studio(ready: Ready) -> Element {
             });
         })
     };
+    // Another song of the set, from a thumb's pages: playing on if it was.
+    #[cfg(feature = "session-pages")]
+    let open_song = {
+        let (go, act, player) = (go.clone(), act.clone(), player.clone());
+        EventHandler::new(move |n: usize| {
+            let here = at.peek().clone();
+            let Some(id) = library::setlist_of(&here.stack) else { return };
+            if player.position().playing {
+                act.clone()(ShowAction::PlayFrom {
+                    song: SongOf { setlist: id.0, song: n },
+                    seconds: 0.0,
+                });
+            }
+            go.clone()(Where { song: n, ..here });
+        })
+    };
+    #[cfg(feature = "session-pages")]
+    let levels: crate::session_view::Levels = use_hook(|| {
+        let players = players.clone();
+        Rc::new(move || players.engine().map(|engine| engine.levels()).unwrap_or_default())
+    });
     let on_does = {
         let (mut go, act, listen) = (go.clone(), act.clone(), listen.clone());
         move |does: Does| {
@@ -563,6 +646,19 @@ pub fn Studio(ready: Ready) -> Element {
                     let n = index(from).unwrap_or(then.song);
                     go(then);
                     listen.clone()(&setlist, n);
+                }
+                // A page asked for from More: shown, nothing played.
+                Does::PlaySetlist { on: Some(more), .. } => {
+                    // Read out first: `go` writes it.
+                    let here = at.peek().clone();
+                    match more {
+                        More::Session => go(here.show_tab(Tab::Session)),
+                        More::Mixer => go(here.show_tab(Tab::Mixer)),
+                        _ => {
+                            go(Where { sheet: false, ..here });
+                            said.set(Some("The lights are in Ignition".to_owned()));
+                        }
+                    }
                 }
                 Does::PlaySetlist { setlist, from, .. } => listen.clone()(&setlist, index(from).unwrap_or(0)),
                 Does::Guide => {
@@ -626,27 +722,39 @@ pub fn Studio(ready: Ready) -> Element {
                 });
                 let keep = file.filter(|_| writes).map(keep_session.clone());
                 let song = SongOf { setlist: id.0, song: n };
+                let touched = crate::session_touched::is_touched(width());
                 let played = crate::session_view::Played {
                     player: player.clone(),
                     forward: forward.clone(),
                     keep,
+                    levels: Some(levels.clone()),
                 };
+                let set_mode = {
+                    let players = players.clone();
+                    EventHandler::new(move |picked: DeviceMode| {
+                        players.set_mode(picked);
+                        mode.set(picked);
+                    })
+                };
+                let touch = touched.then(|| crate::session_touched::Touched {
+                    width: width(),
+                    songs: order.read().as_ref().map(crate::session_touched::set_songs).unwrap_or_default(),
+                    on_open: open_song,
+                    mode: mode(),
+                    on_mode: set_mode,
+                });
                 let props = crate::session_view::SessionViewsProps {
                     tab,
                     project: read.project.clone(),
                     song,
                     played,
+                    touch,
                 };
-                let players = players.clone();
                 rsx! {
                     div { style: "position:absolute; inset:0;",
                         crate::split::Split { chunk: crate::split::Chunk::Session(props) }
-                        launcher_view::ModeSwitch {
-                            mode: mode(),
-                            on_mode: move |picked: DeviceMode| {
-                                players.set_mode(picked);
-                                mode.set(picked);
-                            },
+                        if !touched {
+                            launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode }
                         }
                     }
                 }
@@ -701,6 +809,8 @@ pub fn Studio(ready: Ready) -> Element {
                     rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true } },
                 ),
                 folder,
+                project: project.into(),
+                on_seek: seek,
                 arranged,
                 on_open: Some(on_open),
             };
@@ -719,7 +829,7 @@ pub fn Studio(ready: Ready) -> Element {
         progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true }
     });
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, foot } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }) } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.
@@ -731,10 +841,12 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(not(all(feature = "lights-pages", not(feature = "split"))))]
     let body = launcher(true);
-    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
-        60
+    // Under an Ignition phone's strip, whose right has the live state: a
+    // thin line, clear of the page's first row.
+    let note_at = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
+        "top:53px; padding:0 8px; font:10px/15px system-ui, sans-serif;"
     } else {
-        8
+        "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
     rsx! {
         div {
@@ -750,8 +862,7 @@ pub fn Studio(ready: Ready) -> Element {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                // Under a phone's strip, which has the live state at its right.
-                div { "data-note": "", style: "position:absolute; right:12px; top:{note_top}px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+                div { "data-note": "", style: "position:absolute; right:12px; {note_at} border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); pointer-events:none;", "{note}" }
             }
         }
     }

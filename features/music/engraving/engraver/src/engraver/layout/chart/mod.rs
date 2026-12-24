@@ -16,9 +16,11 @@ pub mod config_presets;
 pub mod constants;
 mod continuous;
 pub mod count_in_renderer;
+mod courtesy;
 mod cue_notes;
 pub mod cursor;
 pub mod engine_helpers;
+mod fretboards;
 mod grace;
 pub mod layout_state;
 pub mod lyric_lane;
@@ -45,6 +47,7 @@ mod system_widths;
 pub mod tempo_mark;
 mod tie_pass;
 mod timeline;
+mod two_voices;
 pub mod types;
 mod vertical_spacing;
 pub mod width_dist;
@@ -390,7 +393,11 @@ impl ChartLayoutEngine {
         };
 
         // Apply chart settings to a temporary config
-        let config_with_settings = self.config.clone().with_chart_settings(&chart.settings);
+        let mut config_with_settings = self.config.clone().with_chart_settings(&chart.settings);
+        let mode = &mode.on_paper(chart.settings.paper().as_deref());
+        if matches!(mode, LayoutMode::Paginated { .. }) {
+            config_with_settings = config_with_settings.with_printed_page(&chart.settings);
+        }
         let temp_engine = ChartLayoutEngine {
             config: config_with_settings,
             style: Arc::clone(&self.style),

@@ -46,6 +46,11 @@ pub(super) const CASES: &[Case] = &[
     ),
     same("swing", "Loose - Nobody\n#C 120bpm 4/4 treble\n\\swing 0.6667\n\nVS\nC F G C\n"),
     same(
+        "feels",
+        "Both - Nobody\n#C 120bpm 4/4 treble\n\\swing 0.6667\n\nVS\nC F\n^\"Straight\" G C\n\nCH\nF G\n^\"Swing\" C F\n",
+    ),
+    same("a-later-swing", "Late - Nobody\n#C 120bpm 4/4 treble\n\nVS\nC F\n^\"Swing\" G C\n"),
+    same(
         "symbols",
         "Symbols - Nobody\n#C 100bpm 4/4 treble\n\nVS\nC Cm C7 Cmaj7\nCm7 Cm9 Cm7b5 Cdim\nCdim7 Caug Caug7 Csus4\nCsus2 C7sus4 C9sus4 C13sus4\n\
          Cadd9 Cmadd9 C6 Cm6\nC9 C11 C13 Cmaj9\nCmaj13 Cm11 CmMaj7 C7b5\nC7#5 C7b9 C7#9 C7#11\nC7b13 C7b9b13 Cmaj7#11 C5\nC9#11 C13b9 C/E Cm7/Bb\n\
@@ -98,6 +103,10 @@ pub(super) const CASES: &[Case] = &[
     same(
         "breaks",
         "Lines - Nobody\n#G 100bpm 4/4 treble\n\nVS\nG C\n\\break D G\n\\pageBreak C D\n",
+    ),
+    same(
+        "barlines",
+        "Lines - Nobody\n#G 100bpm 4/4 treble\n\nVS\nG\n\\doubleBar C\n\\dashedBar R1*2\n\\finalBar D\nG\n",
     ),
     same(
         "changes",

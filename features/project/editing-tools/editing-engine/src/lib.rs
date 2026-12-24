@@ -31,6 +31,7 @@
 //! What it can't work out yet is [`WAITING`], each with what it waits on,
 //! and answers [`RequestError::NotYet`].
 
+mod arrange;
 pub mod audio;
 pub mod comps;
 pub mod cut;
@@ -41,7 +42,10 @@ pub mod pattern;
 pub mod quantize;
 pub mod written;
 
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
 
 use editing::{
     ClassLabel, EditAnswer, EditGroup, EditOutcome, EditQuery, EditRequest, EditingAction, Editor, EventId, Method, RequestError, Song,
@@ -149,7 +153,7 @@ fn set_up_kit(song: &Song, id: editing::EditGroupId, folder: Option<track::Track
     if made.tracks.is_empty() {
         return Err(RequestError::EmptyFolder { folder });
     }
-    let mut outcome = cut::set_up_lanes(song, &made, false, &mut Ids::of(song));
+    let mut outcome = comps::set_up_lanes(song, &song.takes, &made, false, &mut Ids::of(song))?;
     outcome.editing.insert(0, EditingAction::AddEditGroup { group: made });
     Ok(outcome)
 }
@@ -202,13 +206,25 @@ impl EditingEngine {
         };
         if let Some(plan) = asked.lines.planned.as_ref().filter(|_| settings.target == Target::Planned) {
             let planned = written::decisions(plan);
-            edit.remove = planned.remove;
-            edit.delete = planned.delete;
+            // The plan is the whole song's: only what was asked for, and
+            // nothing a hand has placed (unless it starts again without).
+            let reach = quantize::reach(song, asked)?;
+            let hand_kept = base == Base::Now || asked.keep_manual;
+            let asked_for: BTreeSet<&str> = group
+                .events
+                .iter()
+                .filter(|e| reach.as_ref().is_none_or(|spans| spans.iter().any(|s| s.contains(e.at))))
+                .filter(|e| !(hand_kept && e.placed.is_some()))
+                .map(|e| e.id.0.as_str())
+                .collect();
+            let ours = |id: &String| asked_for.contains(id.as_str());
+            edit.remove = planned.remove.into_iter().filter(ours).collect();
+            edit.delete = planned.delete.into_iter().filter(ours).collect();
             // Only what rides an event this moves.
             edit.rides = planned
                 .rides
                 .into_iter()
-                .filter(|(_, lead)| edit.targets.contains_key(lead))
+                .filter(|(rider, lead)| ours(rider) && edit.targets.contains_key(lead))
                 .collect();
         }
         let (edit, kept) = cut::settled(song, group, &settings, edit, base);
@@ -262,7 +278,7 @@ impl EditingEngine {
         let started = Instant::now();
         let mut outcome = match request {
             EditRequest::SetUpKit { .. } => unreachable!("answered above: its group isn't there yet"),
-            EditRequest::SetUpLanes { reset, .. } => cut::set_up_lanes(song, &group, *reset, &mut ids),
+            EditRequest::SetUpLanes { reset, .. } => comps::set_up_lanes(song, &song.takes, &group, *reset, &mut ids)?,
             EditRequest::MarkKinds { .. } => editing_only(editing::service::kinds_marked(song, &group)),
             EditRequest::Detect { all_takes: true, .. } => {
                 return Err(RequestError::NotYet {
@@ -420,7 +436,7 @@ impl EditingEngine {
                 cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
             }
             EditRequest::FillGaps { place, .. } => {
-                let (items, filled) = cut::fill_gaps(song, &group, &song.spans(place)?, &mut ids);
+                let (items, filled) = judge::fill_gaps(song, &group, &song.spans(place)?, &mut ids)?;
                 let mut outcome = EditOutcome {
                     items,
                     ..EditOutcome::default()
@@ -428,10 +444,13 @@ impl EditingEngine {
                 outcome.report.notes.push(format!("{filled} gaps filled"));
                 outcome
             }
-            EditRequest::RemoveSpan { span, tracks, .. } => EditOutcome {
-                items: cut::remove_span(song, &group, *span, tracks, &mut ids),
-                ..EditOutcome::default()
-            },
+            EditRequest::RemoveSpan { span, tracks, .. } => {
+                cut::forwards(song, &group)?;
+                EditOutcome {
+                    items: cut::remove_span(song, &group, *span, tracks, &mut ids),
+                    ..EditOutcome::default()
+                }
+            }
             EditRequest::Level {
                 place,
                 classes,

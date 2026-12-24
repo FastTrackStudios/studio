@@ -461,6 +461,49 @@ mod structure {
     }
 
     #[test]
+    fn words_pasted_into_a_linked_chorus_are_its_own_and_it_stays_linked() {
+        let (song, [_, chorus]) = song();
+        let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
+        let sing = |song: &project::ProjectState, words: &[(u32, u32, &str)]| {
+            let syllables = words.iter().map(|(bar, beat, word)| chart::Syllable {
+                bar: *bar,
+                at: (beat - 1) * chart::TICKS_PER_WHOLE / 4,
+                word: (*word).to_owned(),
+                starts_line: false,
+            });
+            let action = chart::ChartAction::SetSyllables {
+                verse: 1,
+                syllables: syllables.collect(),
+            };
+            song.apply_all(&crate::edit(song, &action).expect("they can be written"))
+                .expect("one batch")
+        };
+        let written = sing(&twice, &[(5, 1, "All"), (5, 2, "to-"), (6, 1, "ge-"), (6, 3, "ther")]);
+        let chart = open(&written).expect("typed");
+        assert!(
+            chart.sections[2].link.is_some(),
+            "still linked: {}",
+            crate::text_of(&written, &chart)
+        );
+        let sung = |song: &project::ProjectState| -> Vec<Vec<String>> {
+            let page = chart_editing::page(song, "Song");
+            page.bars()
+                .map(|bar| bar.sung.iter().map(|sung| sung.word.clone()).collect())
+                .collect()
+        };
+        let had = sung(&twice);
+        let has = sung(&written);
+        assert_eq!(has[..4], had[..4], "the first chorus keeps its own");
+        assert_eq!(has[4..], [vec!["All".to_owned(), "to-".into()], vec!["ge-".into(), "ther".into()]]);
+        // One changed leaves the rest.
+        let changed = sing(&written, &[(6, 3, "ver")]);
+        assert_eq!(
+            sung(&changed)[4..],
+            [vec!["All".to_owned(), "to-".into()], vec!["ge-".into(), "ver".into()]]
+        );
+    }
+
+    #[test]
     fn a_chord_written_in_the_first_chorus_is_every_linked_chorus_and_they_stay_linked() {
         let (song, [_, chorus]) = song();
         let (twice, _) = done(&song, &SongEdit::Duplicate { region: chorus });
@@ -541,6 +584,12 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
         ),
         (2, BarMark::Break { starts: Starts::Line }),
         (5, BarMark::Break { starts: Starts::Page }),
+        (
+            4,
+            BarMark::Barline {
+                line: chart::Barline::Double,
+            },
+        ),
     ];
     for (bar, mark) in &marks {
         let actions = edit(

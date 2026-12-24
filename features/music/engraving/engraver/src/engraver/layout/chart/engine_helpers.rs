@@ -421,7 +421,7 @@ impl ChartLayoutEngine {
     }
 
     /// A section's melodies, expanded across measure boundaries and
-    /// stamped with the chart-level clef.
+    /// stamped with the chart-level clef and the key each bar is in.
     ///
     /// The clef stamp matters: `pitch → staff line` mapping reads it to
     /// pick the middle-line pitch, so a melody expanded without it maps
@@ -431,14 +431,16 @@ impl ChartLayoutEngine {
     pub(super) fn expanded_melody_data(
         &self,
         chart: &Chart,
+        section_idx: usize,
         section: &crate::chart::types::ChartSection,
         beats_per_measure: f64,
     ) -> std::collections::HashMap<usize, super::types::MeasureMelodyData> {
         let key_signature = super::key_signature_fifths(chart);
         let mut melody_data_map = super::expand_melodies_across_measures(section.measures(), beats_per_measure, key_signature);
         let chart_proto_clef = self.section_proto_clef(chart, section);
-        for md in melody_data_map.values_mut() {
+        for (bar, md) in &mut melody_data_map {
             md.clef = chart_proto_clef;
+            md.key_signature = super::prevailing_fifths_at(chart, section_idx, *bar);
         }
         melody_data_map
     }
@@ -504,12 +506,21 @@ impl ChartLayoutEngine {
         page_y: f64,
         page_width: f64,
         page_height: f64,
-        metadata: &crate::SongMetadata,
+        chart: &Chart,
+        page_number: u32,
     ) {
-        if self.config.snippet_mode || metadata.title.is_none() {
+        let metadata = &chart.metadata;
+        let Some(title) = metadata.title.as_deref().filter(|_| !self.config.snippet_mode) else {
             return;
+        };
+        // A second sheet says whose it is, and which: a phone's column needs neither.
+        if page_number > 1 && !self.config.section_labels_over_staff {
+            page_rendering::add_running_head(root, page_x, page_y, page_width, &self.config.margins, title, page_number);
         }
-        page_rendering::add_page_footer(root, page_x, page_y, page_width, page_height);
+        match chart.settings.footer() {
+            Some(words) => page_rendering::add_own_footer(root, page_x, page_y, page_width, page_height, &words),
+            None => page_rendering::add_page_footer(root, page_x, page_y, page_width, page_height),
+        }
         if let Some(name) = metadata.transcriber.as_deref().filter(|n| !n.is_empty()) {
             page_rendering::add_transcriber_credit(root, page_x, page_y, page_width, page_height, name);
         }
@@ -525,6 +536,7 @@ impl ChartLayoutEngine {
         page_width: f64,
         metadata: &crate::SongMetadata,
         tempo: Option<&crate::time::Tempo>,
+        swings: bool,
         count_in_measures: usize,
         time_signature: (u8, u8),
         has_pushed_first_chord: bool,
@@ -552,6 +564,7 @@ impl ChartLayoutEngine {
             metadata,
             tempo,
             time_signature,
+            swings,
             count_in: count_in_config.as_ref(),
             compact: self.config.section_labels_over_staff,
         })

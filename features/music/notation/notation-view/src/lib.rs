@@ -30,9 +30,12 @@
 
 mod before;
 pub mod engraving;
+mod frets;
 pub mod gesture;
+pub mod heard;
 pub mod ink;
 pub mod keys;
+pub mod marked;
 mod menu;
 pub mod modes;
 pub mod picks;
@@ -42,6 +45,7 @@ mod regroup;
 mod rhythm;
 pub mod shadow;
 pub mod similar;
+pub mod syllables;
 pub mod symbols;
 pub mod tools;
 pub mod touch;
@@ -239,6 +243,10 @@ pub struct PageState {
     pub selected: gesture::Selected,
     /// What the notes and rests selected have in common, when some are.
     pub notes: Option<keyflow_lang::edit::notes::Common>,
+    /// The mark selected alone, when one is.
+    pub marked: Option<marked::Marked>,
+    /// The field open on the page, and what's in it.
+    pub typing: Option<gesture::Typing>,
     /// What the status line says.
     pub status: String,
     /// What the pointer is over on the chart.
@@ -286,6 +294,14 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// The chart's text as written, where `text` is it at another pitch, bar
+    /// for bar (a transposing instrument's part): notes copied are its.
+    #[props(default)]
+    written: Option<String>,
+    /// What is drawn for `text`, bar for bar it, where the reader leaves
+    /// some of it out: what is edited is `text`.
+    #[props(default)]
+    drawn: Option<String>,
     /// Several edits done as one, undone as one. None: one at a time.
     #[props(default)]
     execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
@@ -387,6 +403,10 @@ pub fn EngravedPage(
     /// by then, unless it was. None: a right press is any other press.
     #[props(default)]
     onmenu: Option<EventHandler<(f64, f64)>>,
+    /// Told what is to be heard by itself for a moment: the notehead or chord
+    /// symbol pressed, the note or chord an edit here made ([`heard`]).
+    #[props(default)]
+    onstrike: Option<EventHandler<heard::Struck>>,
     /// The reader's own marks over the chart, drawn on their bars.
     #[props(default)]
     annotations: annotations::Annotations,
@@ -499,15 +519,28 @@ pub fn EngravedPage(
     let whole_pages = whole_pages && column && paged.is_some();
     let snaps = if whole_pages { "y mandatory" } else { "none" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
-        asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
+        asking
+            .borrow_mut()
+            .ask(&drawer, &song, drawn.as_ref().unwrap_or(&text), revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
+    let as_written = use_memo(use_reactive((&written,), move |(written,)| {
+        Model::read(&written?).ok().map(Rc::new)
+    }));
     // What the tool works over, kept current.
     {
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        context.written = as_written.read().clone();
         before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
+    }
+    // What the last edit made, heard now that the chart has it.
+    let mut ear = use_hook(|| CopyValue::new(heard::Ear::default()));
+    let struck = ear.write().hear(&tools.context.borrow());
+    if let (Some(struck), Some(onstrike)) = (struck, onstrike) {
+        // After this drawing: it isn't kept waiting for the sound.
+        spawn(async move { onstrike.call(struck) });
     }
     // Another song's pages never stay up, nor what was drawn for it.
     if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {
@@ -533,6 +566,7 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
+    tools.context.borrow_mut().words = shown.as_ref().map(|shown| shown.engraved.words.clone()).unwrap_or_default();
     // A drawing asked for and not back yet: what's shown is of the text
     // before (a harness waits on it, never on a clock).
     let drawing = {
@@ -545,6 +579,9 @@ pub fn EngravedPage(
     let size = geometry.size;
     // Last pressed by a finger or a pencil, not a mouse.
     let mut touched = use_signal(|| false);
+    // The finger has come up since: what's around the page may move for it
+    // now, not from under it.
+    let mut lifted = use_signal(|| false);
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -592,9 +629,11 @@ pub fn EngravedPage(
         input: tools.context.borrow().input.state.clone(),
         selected,
         notes: tools.context.borrow().in_common(),
+        marked: tools.context.borrow().marked().cloned(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
-        touched: touched(),
+        touched: touched() && lifted(),
+        typing: tools.context.borrow().editing.typing.clone(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -602,7 +641,7 @@ pub fn EngravedPage(
         }
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
-    let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let editing = input.is_input() || selected != gesture::Selected::Nothing || tools.context.borrow().word.is_some();
     let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => {
@@ -615,12 +654,13 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
-        let writes = !commit.is_empty();
+        let last = commit.last().cloned();
         let done = match execute_all {
             Some(all) if commit.len() > 1 => all.call(commit),
             _ => commit.into_iter().try_for_each(|action| execute.call(action)),
         };
-        if writes && done.is_ok() {
+        if let (Some(last), Ok(())) = (&last, &done) {
+            ear.write().wrote(last);
             *edits.write() += 1;
         }
         refused.set(done.err());
@@ -728,6 +768,7 @@ pub fn EngravedPage(
             Some(picks::Drag::Notes { by, step }) => f64::from(by) * step,
             _ => 0.0,
         };
+        let marked: Vec<String> = context.marked_at(&geometry).into_iter().map(|(id, _)| id).collect();
         let noted = !whole_pages && (context.has_notes() || up != 0.0);
         let picked = context.model.as_ref().filter(|_| noted).map(|model| {
             picks::drawn(&geometry, &model.score, &context.input.state.picks)
@@ -735,6 +776,8 @@ pub fn EngravedPage(
                 .map(|anchor| anchor.id.to_string())
                 .collect::<Vec<_>>()
         });
+        // A mark selected is drawn itself, not its bar.
+        let picked = picked.or_else(|| (!whole_pages && !marked.is_empty()).then_some(marked));
         (picked, up)
     };
     #[cfg(target_arch = "wasm32")]
@@ -780,7 +823,10 @@ pub fn EngravedPage(
     // Ours is drawn as itself: the tool's box for it isn't.
     // Pages being read show no selection.
     let marks = if whole_pages || marked.iter().any(Option::is_some) {
-        marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect()
+        marks
+            .into_iter()
+            .filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK)
+            .collect()
     } else {
         marks
     };
@@ -938,7 +984,7 @@ pub fn EngravedPage(
                         carried: Some((to, _)), ..
                     } => {
                         let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
-                        format!("Bar {}, beat {}", to.bar + 1, to.tick / beats + 1)
+                        format!("{}, beat {}", context.page.called(to.bar as u32 + 1), to.tick / beats + 1)
                     }
                     _ => under.as_ref().map(|note| touch::said_note(&context, note)).unwrap_or_default(),
                 };
@@ -1272,6 +1318,7 @@ pub fn EngravedPage(
                             let by_mouse = event.pointer_type() == "mouse";
                             if *touched.peek() == by_mouse {
                                 touched.set(!by_mouse);
+                                lifted.set(false);
                             }
                             let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), pinched.peek().unwrap_or(unpinched));
                             finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
@@ -1329,10 +1376,16 @@ pub fn EngravedPage(
                                 focus();
                             }
                             finger_up.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         ontouchcancel: move |_| {
                             let said = finger_gone.fingers.borrow_mut().cancelled();
                             finger_gone.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         // A right click takes a note away in note input: no
                         // menu over it. Elsewhere the window's, on what's there.
@@ -1374,6 +1427,10 @@ pub fn EngravedPage(
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            let struck = heard::pressed(&pressing.0.context.borrow(), &pressing.1, at);
+                            if let (Some(struck), Some(onstrike), tool::Button::Left) = (struck, onstrike, button_of(&event)) {
+                                onstrike.call(struck);
+                            }
                             let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: button_of(&event), clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();

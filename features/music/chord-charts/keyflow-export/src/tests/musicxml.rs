@@ -127,6 +127,21 @@ fn ties_slurs_tuplets_and_hairpins_all_close() {
     }
 }
 
+/// Slurs open together have a number each, so a reader pairs the right ends.
+#[test]
+fn a_slur_inside_another_has_its_own_number() {
+    let out = xml(&format!(
+        "{HEAD}VS\n<< Eb ; m{{ (Eb:44 (F:44 G:44) }} >>\n<< Ab ; m{{ Ab:44 G:44) (F:44) }} >>\n"
+    ));
+    let score = opened(&out);
+    let slurs: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("slur"))
+        .filter_map(|slur| Some((slur.attribute("type")?, slur.attribute("number")?)))
+        .collect();
+    assert_eq!(slurs[..4], [("start", "1"), ("start", "2"), ("stop", "2"), ("stop", "1")]);
+}
+
 const HEAD: &str = "Made Up (The Small Print) - Nobody Real\nTranscribed By A Bot\n#Eb 96bpm 3/4 bass\n\n";
 
 #[test]
@@ -168,12 +183,14 @@ fn short_notes_are_beamed_by_the_beat_and_plain_beats_never() {
         "begin continue end begin end",
         "beams written by hand"
     );
+    assert_eq!(beams("5/8", "G_8 C_8 D_8 G_8 C_8"), "begin continue end begin end");
+    assert_eq!(beams("3/8", "G_8 C_8 D_8"), "begin continue end");
     assert_eq!(beams("7/8", "G"), "", "slashes for beats have no stems to beam");
 }
 
 #[test]
 fn six_eight_counts_dotted_quarters() {
-    let text = "Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n";
+    let text = "Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n";
     assert_eq!(texts(text, "beat-unit"), ["quarter"]);
     assert_eq!(count(text, "beat-unit-dot"), 1);
     // Heard: quarters a minute.
@@ -346,4 +363,92 @@ fn an_empty_chart_is_still_a_score() {
         }
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
+}
+
+#[test]
+fn a_pickup_is_bar_nought_in_the_songs_meter_and_reads_back() {
+    let text = "Song - Nobody\n#C 100bpm 3/4\n\nVS\n<< !T1/4 pickup C ; m{ G:44 } >>\n<< C ; m{ C:52. } >>\nF\n";
+    let out = xml(text);
+    let score = opened(&out);
+    let bars: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("measure"))
+        .map(|bar| (bar.attribute("number").unwrap_or_default(), bar.attribute("implicit")))
+        .collect();
+    assert_eq!(bars, [("0", Some("yes")), ("1", None), ("2", None)]);
+    assert_eq!(texts(text, "beats"), ["3"], "one meter, the song's");
+    let back = keyflow_import::import("song.musicxml", out.as_bytes()).expect("read back").text;
+    assert!(back.contains("!T1/4 pickup"), "{back}");
+    let read = keyflow_lang::text::chart::parse_chart(&back).expect("it reads");
+    let meters: Vec<_> = read
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .map(|bar| (bar.time_signature, bar.pickup))
+        .collect();
+    assert_eq!(meters, [((1, 4), Some((3, 4))), ((3, 4), None), ((3, 4), None)], "{back}");
+}
+
+#[test]
+fn a_rit_is_its_word_and_dashes_to_where_it_ends() {
+    let text = format!("{HEAD}VS\nEb\nrit 1..+1 ->72bpm\nAb\nBb\na tempo\nEb\n");
+    let words = texts(&text, "words");
+    assert!(
+        words.iter().any(|word| word == "rit.") && words.iter().any(|word| word == "a tempo"),
+        "{words:?}"
+    );
+    let out = xml(&text);
+    let score = opened(&out);
+    let dashes: Vec<&str> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("dashes"))
+        .filter_map(|node| node.attribute("type"))
+        .collect();
+    assert_eq!(dashes, ["start", "stop"]);
+    let tempos: Vec<&str> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("sound"))
+        .filter_map(|node| node.attribute("tempo"))
+        .collect();
+    assert_eq!(tempos, ["96", "72", "96"], "what it gets to, and back");
+}
+
+/// Each note's step, and the ties it stops and starts.
+#[test]
+fn a_tie_between_chords_is_on_the_notes_they_share() {
+    let out = xml("T - N\n#C 120bpm 4/4\n\nVS\n<< C ; m{ <C:4 E:4>2~ <C:4 G:4>2 } >>\n");
+    let document = opened(&out);
+    let notes: Vec<(String, Vec<&str>)> = document
+        .descendants()
+        .filter(|node| node.has_tag_name("note"))
+        .filter_map(|note| {
+            let step = child(child(note, "pitch")?, "step")?.text()?.to_owned();
+            Some((
+                step,
+                note.children()
+                    .filter(|node| node.has_tag_name("tie"))
+                    .filter_map(|tie| tie.attribute("type"))
+                    .collect(),
+            ))
+        })
+        .collect();
+    assert_eq!(
+        notes[..4],
+        [
+            ("C".into(), vec!["start"]),
+            ("E".into(), vec![]),
+            ("C".into(), vec!["stop"]),
+            ("G".into(), vec![])
+        ]
+    );
+}
+
+#[test]
+fn a_tuplet_is_written_in_the_ratio_the_chart_gives() {
+    let text = "T - N\n#C 120bpm 6/8\n\nVS\n<< C ; m{ C:48t5:3 D:48t5:3 E:48t5:3 F:48t5:3 G:48t5:3 A:44. } >>\n";
+    assert_eq!(texts(text, "actual-notes"), ["5"; 5]);
+    assert_eq!(texts(text, "normal-notes"), ["3"; 5]);
+    let out = xml(text);
+    let ties = opened(&out).descendants().filter(|node| node.has_tag_name("tie")).count();
+    assert_eq!(ties, 0, "no note is cut in two");
 }
