@@ -14,8 +14,8 @@
 use chord_chart::Chart;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
-use chord_chart::chart::{ChartClef, Command, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
 use chord_chart::chart::types::Measure;
+use chord_chart::chart::{ChartClef, Command, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
 use keyflow_lang::text::bar_times::DEFAULT_BPM;
 use spelling::Spelling;
 
