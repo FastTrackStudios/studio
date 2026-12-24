@@ -163,6 +163,13 @@ class FmtFile:
     base_clean: bool | None  # None: the file is new
 
 
+def rustfmt_clean(source: str, rustfmt: str, edition: str, cwd: Path) -> bool:
+    """Whether rustfmt would leave `source` as it is. Judged by what it prints: given a file on stdin,
+    `rustfmt --check` prints the difference and still exits 0 (1.99.1), so its exit code says nothing."""
+    done = subprocess.run([rustfmt, "--check", "--edition", edition], cwd=cwd, input=source, capture_output=True, text=True)
+    return done.returncode == 0 and not done.stdout.strip()
+
+
 def judge_fmt(files: list[FmtFile]) -> tuple[str, str, str]:
     """(state, description, detail): a changed file that was clean must stay clean; a new file must be clean."""
     newly = [f for f in files if not f.head_clean and f.base_clean is not False]
@@ -583,11 +590,7 @@ class Checks:
         base = git("merge-base", f"origin/{BASE_BRANCH}", self.run.sha, cwd=self.work).strip()
 
         def clean(source: str) -> bool:
-            done = subprocess.run(
-                [rustfmt, "--check", "--edition", edition.group(1) if edition else "2024"],
-                cwd=self.work, input=source, capture_output=True, text=True,
-            )
-            return done.returncode == 0
+            return rustfmt_clean(source, rustfmt, edition.group(1) if edition else "2024", self.work)
 
         files = []
         for path in (p for p in self.changed if p.endswith(".rs") and (self.work / p).is_file()):
