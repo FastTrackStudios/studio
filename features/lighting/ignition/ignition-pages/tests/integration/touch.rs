@@ -70,6 +70,30 @@ fn home_opens_the_settings() {
     assert_eq!(*asked.borrow(), ["Settings"]);
 }
 
+/// A tap on BLACK OUT blacks nothing out: it opens the two keys, and a tap
+/// on either does nothing. Held, panic gives everything back.
+#[test]
+fn black_out_and_panic_are_never_a_tap_away() {
+    let (mut window, asked) = open("");
+    let at = window.middle("[data-strip-press=black]").expect("BLACK OUT on the strip");
+    press(&mut window, at, 1000.0);
+    for key in ["[data-safety-press=black]", "[data-safety-press=panic]"] {
+        let at = window.middle(key).unwrap_or_else(|| panic!("no {key}"));
+        press(&mut window, at, 2000.0);
+        assert!(asked.borrow().is_empty(), "{key} tapped: {:?}", asked.borrow());
+    }
+    let at = window.middle("[data-safety-press=panic]").expect("panic");
+    window.down(at, 3000.0);
+    window.settle(3010.0);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    window.settle(3600.0);
+    window.up(at, 3700.0);
+    window.settle(3800.0);
+    let said = asked.borrow().join("\n");
+    assert!(said.starts_with("ReleaseAll") && said.contains("Manual(false)"), "{said}");
+    assert!(window.middle("[data-safety]").is_none(), "it closes");
+}
+
 /// A phone upright and on its side (a small one too), an iPad both ways.
 const SIZES: [(u32, u32); 5] = [SCREEN, (844, 390), (667, 375), (834, 1194), (1194, 834)];
 
