@@ -30,10 +30,6 @@
                     div [data-anchor=bar:26 data-kind=bar data-bar=26 data-beat= data-section=5 data-name=] @317,949 140x26
                     div [data-anchor=bar:27 data-kind=bar data-bar=27 data-beat= data-section=5 data-name=] @457,949 140x26
                     div [data-anchor=bar:28 data-kind=bar data-bar=28 data-beat= data-section=5 data-name=] @597,949 140x26
-                    div [data-anchor=bar:29 data-kind=bar data-bar=29 data-beat= data-section=6 data-name=] @176,1213 141x26
-                    div [data-anchor=bar:30 data-kind=bar data-bar=30 data-beat= data-section=6 data-name=] @317,1213 140x26
-                    div [data-anchor=bar:31 data-kind=bar data-bar=31 data-beat= data-section=6 data-name=] @457,1213 140x26
-                    div [data-anchor=bar:32 data-kind=bar data-bar=32 data-beat= data-section=6 data-name=] @597,1213 140x26
                     div [data-anchor=beat:1.0 data-kind=beat data-bar=1 data-beat=1 data-section= data-name=] @193,290 31x26
                     div [data-anchor=beat:1.480 data-kind=beat data-bar=1 data-beat=2 data-section= data-name=] @224,290 30x26
                     div [data-anchor=beat:1.960 data-kind=beat data-bar=1 data-beat=3 data-section= data-name=] @254,290 31x26
@@ -149,22 +145,6 @@
                     div [data-anchor=beat:28.480 data-kind=beat data-bar=28 data-beat=2 data-section= data-name=] @638,949 31x26
                     div [data-anchor=beat:28.960 data-kind=beat data-bar=28 data-beat=3 data-section= data-name=] @669,949 31x26
                     div [data-anchor=beat:28.1440 data-kind=beat data-bar=28 data-beat=4 data-section= data-name=] @700,949 31x26
-                    div [data-anchor=beat:29.0 data-kind=beat data-bar=29 data-beat=1 data-section= data-name=] @186,1213 31x26
-                    div [data-anchor=beat:29.480 data-kind=beat data-bar=29 data-beat=2 data-section= data-name=] @217,1213 31x26
-                    div [data-anchor=beat:29.960 data-kind=beat data-bar=29 data-beat=3 data-section= data-name=] @248,1213 31x26
-                    div [data-anchor=beat:29.1440 data-kind=beat data-bar=29 data-beat=4 data-section= data-name=] @279,1213 47x26
-                    div [data-anchor=beat:30.0 data-kind=beat data-bar=30 data-beat=1 data-section= data-name=] @326,1213 31x26
-                    div [data-anchor=beat:30.480 data-kind=beat data-bar=30 data-beat=2 data-section= data-name=] @357,1213 31x26
-                    div [data-anchor=beat:30.960 data-kind=beat data-bar=30 data-beat=3 data-section= data-name=] @388,1213 31x26
-                    div [data-anchor=beat:30.1440 data-kind=beat data-bar=30 data-beat=4 data-section= data-name=] @419,1213 48x26
-                    div [data-anchor=beat:31.0 data-kind=beat data-bar=31 data-beat=1 data-section= data-name=] @467,1213 31x26
-                    div [data-anchor=beat:31.480 data-kind=beat data-bar=31 data-beat=2 data-section= data-name=] @498,1213 31x26
-                    div [data-anchor=beat:31.960 data-kind=beat data-bar=31 data-beat=3 data-section= data-name=] @529,1213 31x26
-                    div [data-anchor=beat:31.1440 data-kind=beat data-bar=31 data-beat=4 data-section= data-name=] @560,1213 47x26
-                    div [data-anchor=beat:32.0 data-kind=beat data-bar=32 data-beat=1 data-section= data-name=] @607,1213 31x26
-                    div [data-anchor=beat:32.480 data-kind=beat data-bar=32 data-beat=2 data-section= data-name=] @638,1213 31x26
-                    div [data-anchor=beat:32.960 data-kind=beat data-bar=32 data-beat=3 data-section= data-name=] @669,1213 31x26
-                    div [data-anchor=beat:32.1440 data-kind=beat data-bar=32 data-beat=4 data-section= data-name=] @700,1213 31x26
                     div [data-anchor=chord:1.0 data-kind=chord data-bar=1 data-beat=1 data-section= data-name=] @193,270 12x14
                     div [data-anchor=chord:2.0 data-kind=chord data-bar=2 data-beat=1 data-section= data-name=] @331,270 40x14
                     div [data-anchor=chord:3.0 data-kind=chord data-bar=3 data-beat=1 data-section= data-name=] @470,268 29x16
@@ -201,10 +181,6 @@
                     div [data-anchor=chord:26.720 data-kind=chord data-bar=26 data-beat=4 data-section= data-name=] @395,930 11x13
                     div [data-anchor=chord:27.0 data-kind=chord data-bar=27 data-beat=1 data-section= data-name=] @490,930 9x13
                     div [data-anchor=chord:28.0 data-kind=chord data-bar=28 data-beat=1 data-section= data-name=] @607,930 11x13
-                    div [data-anchor=chord:29.0 data-kind=chord data-bar=29 data-beat=1 data-section= data-name=] @186,1193 12x14
-                    div [data-anchor=chord:30.0 data-kind=chord data-bar=30 data-beat=1 data-section= data-name=] @326,1193 39x14
-                    div [data-anchor=chord:31.0 data-kind=chord data-bar=31 data-beat=1 data-section= data-name=] @467,1193 11x14
-                    div [data-anchor=chord:32.0 data-kind=chord data-bar=32 data-beat=1 data-section= data-name=] @607,1193 12x14
                     div [data-anchor=note:1 data-kind=note data-bar= data-beat= data-section= data-name=] @220,201 9x8
                     div [data-anchor=note:2 data-kind=note data-bar= data-beat= data-section= data-name=] @231,201 8x8
                     div [data-anchor=note:3 data-kind=note data-bar= data-beat= data-section= data-name=] @241,201 8x8
@@ -323,6 +299,47 @@
                     div [data-anchor=note:28.0.480.0 data-kind=note data-bar=28 data-beat=2 data-section= data-name=] @638,959 10x7
                     div [data-anchor=note:28.0.960.0 data-kind=note data-bar=28 data-beat=3 data-section= data-name=] @669,959 10x7
                     div [data-anchor=note:28.0.1440.0 data-kind=note data-bar=28 data-beat=4 data-section= data-name=] @700,959 10x7
+                    div [data-anchor=rest:16.0.960 data-kind=rest data-bar=16 data-beat=3 data-section= data-name=] @668,624 8x4
+                    div [data-anchor=section:1 data-kind=section data-bar=1 data-beat= data-section=1 data-name=Intro] @47,289 84x27
+                    div [data-anchor=section:2 data-kind=section data-bar=5 data-beat= data-section=2 data-name=Verse] @47,380 84x27
+                    div [data-anchor=section:3 data-kind=section data-bar=13 data-beat= data-section=3 data-name=Pre-Chorus] @47,614 84x27
+                    div [data-anchor=section:4 data-kind=section data-bar=17 data-beat= data-section=4 data-name=Chorus] @47,715 84x27
+                    div [data-anchor=section:5 data-kind=section data-bar=25 data-beat= data-section=5 data-name=Bridge] @47,949 84x27
+                    div [data-anchor=lyrics:1 data-kind=lyrics data-bar=6 data-beat= data-section= data-name=] @175,429 446x10
+                    div [data-anchor=lyrics:2 data-kind=lyrics data-bar=10 data-beat= data-section= data-name=] @175,540 453x10
+                    div [data-anchor=lyrics:3 data-kind=lyrics data-bar=18 data-beat= data-section= data-name=] @186,752 451x10
+                    div [data-anchor=lyrics:4 data-kind=lyrics data-bar=22 data-beat= data-section= data-name=] @186,875 452x10
+                    div [data-anchor=measure-number:1 data-kind=measure-number data-bar=1 data-beat= data-section= data-name=] @135,270 6x8
+                    div [data-anchor=measure-number:2 data-kind=measure-number data-bar=5 data-beat= data-section= data-name=] @135,361 6x8
+                    div [data-anchor=measure-number:3 data-kind=measure-number data-bar=9 data-beat= data-section= data-name=] @135,484 6x8
+                    div [data-anchor=measure-number:4 data-kind=measure-number data-bar=13 data-beat= data-section= data-name=] @135,595 12x8
+                    div [data-anchor=measure-number:5 data-kind=measure-number data-bar=17 data-beat= data-section= data-name=] @135,696 12x8
+                    div [data-anchor=measure-number:6 data-kind=measure-number data-bar=21 data-beat= data-section= data-name=] @135,807 12x8
+                    div [data-anchor=measure-number:7 data-kind=measure-number data-bar=25 data-beat= data-section= data-name=] @135,930 12x7
+                    div [data-anchor=bar:29 data-kind=bar data-bar=29 data-beat= data-section=6 data-name=] @176,1213 141x26
+                    div [data-anchor=bar:30 data-kind=bar data-bar=30 data-beat= data-section=6 data-name=] @317,1213 140x26
+                    div [data-anchor=bar:31 data-kind=bar data-bar=31 data-beat= data-section=6 data-name=] @457,1213 140x26
+                    div [data-anchor=bar:32 data-kind=bar data-bar=32 data-beat= data-section=6 data-name=] @597,1213 140x26
+                    div [data-anchor=beat:29.0 data-kind=beat data-bar=29 data-beat=1 data-section= data-name=] @186,1213 31x26
+                    div [data-anchor=beat:29.480 data-kind=beat data-bar=29 data-beat=2 data-section= data-name=] @217,1213 31x26
+                    div [data-anchor=beat:29.960 data-kind=beat data-bar=29 data-beat=3 data-section= data-name=] @248,1213 31x26
+                    div [data-anchor=beat:29.1440 data-kind=beat data-bar=29 data-beat=4 data-section= data-name=] @279,1213 47x26
+                    div [data-anchor=beat:30.0 data-kind=beat data-bar=30 data-beat=1 data-section= data-name=] @326,1213 31x26
+                    div [data-anchor=beat:30.480 data-kind=beat data-bar=30 data-beat=2 data-section= data-name=] @357,1213 31x26
+                    div [data-anchor=beat:30.960 data-kind=beat data-bar=30 data-beat=3 data-section= data-name=] @388,1213 31x26
+                    div [data-anchor=beat:30.1440 data-kind=beat data-bar=30 data-beat=4 data-section= data-name=] @419,1213 48x26
+                    div [data-anchor=beat:31.0 data-kind=beat data-bar=31 data-beat=1 data-section= data-name=] @467,1213 31x26
+                    div [data-anchor=beat:31.480 data-kind=beat data-bar=31 data-beat=2 data-section= data-name=] @498,1213 31x26
+                    div [data-anchor=beat:31.960 data-kind=beat data-bar=31 data-beat=3 data-section= data-name=] @529,1213 31x26
+                    div [data-anchor=beat:31.1440 data-kind=beat data-bar=31 data-beat=4 data-section= data-name=] @560,1213 47x26
+                    div [data-anchor=beat:32.0 data-kind=beat data-bar=32 data-beat=1 data-section= data-name=] @607,1213 31x26
+                    div [data-anchor=beat:32.480 data-kind=beat data-bar=32 data-beat=2 data-section= data-name=] @638,1213 31x26
+                    div [data-anchor=beat:32.960 data-kind=beat data-bar=32 data-beat=3 data-section= data-name=] @669,1213 31x26
+                    div [data-anchor=beat:32.1440 data-kind=beat data-bar=32 data-beat=4 data-section= data-name=] @700,1213 31x26
+                    div [data-anchor=chord:29.0 data-kind=chord data-bar=29 data-beat=1 data-section= data-name=] @186,1193 12x14
+                    div [data-anchor=chord:30.0 data-kind=chord data-bar=30 data-beat=1 data-section= data-name=] @326,1193 39x14
+                    div [data-anchor=chord:31.0 data-kind=chord data-bar=31 data-beat=1 data-section= data-name=] @467,1193 11x14
+                    div [data-anchor=chord:32.0 data-kind=chord data-bar=32 data-beat=1 data-section= data-name=] @607,1193 12x14
                     div [data-anchor=note:29.0.0.0 data-kind=note data-bar=29 data-beat=1 data-section= data-name=] @186,1223 10x6
                     div [data-anchor=note:29.0.480.0 data-kind=note data-bar=29 data-beat=2 data-section= data-name=] @217,1223 10x6
                     div [data-anchor=note:29.0.960.0 data-kind=note data-bar=29 data-beat=3 data-section= data-name=] @248,1223 10x6
@@ -339,24 +356,7 @@
                     div [data-anchor=note:32.0.480.0 data-kind=note data-bar=32 data-beat=2 data-section= data-name=] @638,1223 10x6
                     div [data-anchor=note:32.0.960.0 data-kind=note data-bar=32 data-beat=3 data-section= data-name=] @669,1223 10x6
                     div [data-anchor=note:32.0.1440.0 data-kind=note data-bar=32 data-beat=4 data-section= data-name=] @700,1223 10x6
-                    div [data-anchor=rest:16.0.960 data-kind=rest data-bar=16 data-beat=3 data-section= data-name=] @668,624 8x4
-                    div [data-anchor=section:1 data-kind=section data-bar=1 data-beat= data-section=1 data-name=Intro] @47,289 84x27
-                    div [data-anchor=section:2 data-kind=section data-bar=5 data-beat= data-section=2 data-name=Verse] @47,380 84x27
-                    div [data-anchor=section:3 data-kind=section data-bar=13 data-beat= data-section=3 data-name=Pre-Chorus] @47,614 84x27
-                    div [data-anchor=section:4 data-kind=section data-bar=17 data-beat= data-section=4 data-name=Chorus] @47,715 84x27
-                    div [data-anchor=section:5 data-kind=section data-bar=25 data-beat= data-section=5 data-name=Bridge] @47,949 84x27
                     div [data-anchor=section:6 data-kind=section data-bar=29 data-beat= data-section=6 data-name=Outro] @47,1212 84x28
-                    div [data-anchor=lyrics:1 data-kind=lyrics data-bar=6 data-beat= data-section= data-name=] @175,429 446x10
-                    div [data-anchor=lyrics:2 data-kind=lyrics data-bar=10 data-beat= data-section= data-name=] @175,540 453x10
-                    div [data-anchor=lyrics:3 data-kind=lyrics data-bar=18 data-beat= data-section= data-name=] @186,752 451x10
-                    div [data-anchor=lyrics:4 data-kind=lyrics data-bar=22 data-beat= data-section= data-name=] @186,875 452x10
-                    div [data-anchor=measure-number:1 data-kind=measure-number data-bar=1 data-beat= data-section= data-name=] @135,270 6x8
-                    div [data-anchor=measure-number:2 data-kind=measure-number data-bar=5 data-beat= data-section= data-name=] @135,361 6x8
-                    div [data-anchor=measure-number:3 data-kind=measure-number data-bar=9 data-beat= data-section= data-name=] @135,484 6x8
-                    div [data-anchor=measure-number:4 data-kind=measure-number data-bar=13 data-beat= data-section= data-name=] @135,595 12x8
-                    div [data-anchor=measure-number:5 data-kind=measure-number data-bar=17 data-beat= data-section= data-name=] @135,696 12x8
-                    div [data-anchor=measure-number:6 data-kind=measure-number data-bar=21 data-beat= data-section= data-name=] @135,807 12x8
-                    div [data-anchor=measure-number:7 data-kind=measure-number data-bar=25 data-beat= data-section= data-name=] @135,930 12x7
                     div [data-anchor=measure-number:8 data-kind=measure-number data-bar=29 data-beat= data-section= data-name=] @135,1193 12x8
                     div [data-engraved-press=] @32,40 770x2203
                     svg [data-overlay=ink data-marks=0] @32,40 770x2203

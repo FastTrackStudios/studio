@@ -12,6 +12,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use chord_chart::chart::melody::tuplets;
+use chord_chart::core::TupletRatio;
+
 use super::input::{Outcome, Pos, Score};
 use super::music::{Bar, CHORD, Duration, Event, EventKind, MARKS, Pitch, Value};
 
@@ -73,6 +76,9 @@ pub enum Change {
     Delete,
     /// Given an articulation ([`MARKS`]), or rid of it when all have it.
     Mark(u8),
+    /// Each made this many notes in its time, the first it and the others
+    /// rests (Ctrl+2–9).
+    Tuplet(u8),
     /// A slur from the first to the last (a note alone, to the next), or
     /// the one there taken off (S).
     Slur,
@@ -354,6 +360,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Tie => tie(score, picks),
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
+        Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
     }
 }
@@ -403,7 +410,8 @@ pub struct Common {
     pub value: Option<Value>,
     /// All dotted.
     pub dotted: bool,
-    pub triplet: bool,
+    /// The tuplet they are all in the ratio of.
+    pub tuplet: Option<TupletRatio>,
     /// All rests.
     pub rests: bool,
     /// All tied into the next note.
@@ -414,6 +422,9 @@ pub struct Common {
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
     pub marks: u8,
+    /// The bar and beat the first of them starts in, and the last ends in,
+    /// from 1.
+    pub over: [(u32, u8); 2],
 }
 
 impl Common {
@@ -432,17 +443,24 @@ pub fn common(score: &Score, picks: &[Pick]) -> Option<Common> {
     let all = |has: fn(&Event) -> bool| events.iter().all(has);
     let sounding = || events.iter().filter(|event| event.kind != EventKind::Rest);
     let against = |pitch: &Pitch| (pitch.alter != score.key_alter(pitch.letter)).then_some(pitch.alter);
+    let place = |voice: u8, at: Pos| {
+        let beat = score.voice_bars(voice).get(at.bar).map_or(0, |bar| at.tick / bar.beat.max(1)) + 1;
+        (at.bar as u32 + 1, u8::try_from(beat).unwrap_or(u8::MAX))
+    };
+    let starts = picks.iter().map(|pick| place(pick.voice, pick.pos())).min()?;
+    let ends = picks.iter().zip(&events).map(|(pick, event)| place(pick.voice, Pos { tick: pick.tick + event.duration.ticks() - 1, ..pick.pos() })).max()?;
     let pitches = picked_notes(score, picks);
     let accidental = pitches.first().and_then(against);
     Some(Common {
         value: Some(first.duration.value).filter(|value| events.iter().all(|event| event.duration.value == *value)),
         dotted: all(|event| event.duration.dots > 0),
-        triplet: all(|event| event.duration.triplet),
+        tuplet: first.duration.tuplet.filter(|_| events.iter().all(|event| event.duration.tuplet == first.duration.tuplet)),
         rests: all(|event| event.kind == EventKind::Rest),
         tied: sounding().next().is_some() && sounding().all(|event| event.tie),
         slurred: sounding().next().is_some_and(|event| event.slur_start) && sounding().last().is_some_and(|event| event.slur_stop),
         accidental: accidental.filter(|_| pitches.iter().all(|pitch| against(pitch) == accidental)),
         marks: sounding().map(|event| event.marks).reduce(|a, b| a & b).unwrap_or(0),
+        over: [starts, ends],
     })
 }
 
@@ -535,35 +553,13 @@ fn repitch(score: &mut Score, picks: &mut [Pick], to: impl Fn(Pitch) -> Pitch) -
     Ok(Outcome::bars(changed.into_iter().collect()))
 }
 
-/// The end of the triplet group `tick` is in, when it is in one: triplet
-/// values one after another until they add up to a plain one.
-fn triplet_end(bar: &Bar, tick: u32) -> Option<u32> {
-    let mut from = None;
-    for (event, start) in bar.events.iter().zip(bar.starts()) {
-        if !event.duration.triplet {
-            from = None;
-            continue;
-        }
-        let group = *from.get_or_insert(start);
-        let end = start + event.duration.ticks();
-        if Value::ALL.iter().any(|v| v.ticks() == end - group) {
-            if tick < end {
-                return Some(end);
-            }
-            from = None;
-        } else if tick < start {
-            return None;
-        }
-    }
-    None
-}
-
 /// The events picked made as long as `to` says, first to last: longer, what
 /// follows is written over (and is no longer picked); shorter, rest is left.
 fn relength(score: &mut Score, picks: &mut Vec<Pick>, to: impl Fn(Duration) -> Option<Duration>) -> Result<Outcome, String> {
     let mut changed = BTreeSet::new();
     let mut kept = Vec::new();
     // How far each voice has been written.
+    let mut cut = false;
     let mut written: [Pos; 4] = [Pos::default(); 4];
     for pick in picks.iter() {
         if pick.pos() < written[usize::from(pick.voice & 3)] {
@@ -579,17 +575,22 @@ fn relength(score: &mut Score, picks: &mut Vec<Pick>, to: impl Fn(Duration) -> O
             return Err("It is as long, or as short, as it can be".to_owned());
         };
         let bar = &score.voice_bars(pick.voice)[pick.bar];
-        if event.duration.triplet && triplet_end(bar, pick.tick).is_some_and(|end| pick.tick + duration.ticks() > end) {
-            return Err("That is longer than what is left of the triplet".to_owned());
+        if bar.tuplet_at(pick.tick).is_some_and(|(_, end, _)| pick.tick + duration.ticks() > end) {
+            return Err("That is longer than what is left of the tuplet".to_owned());
         }
         kept.push(*pick);
         let laid = lay(score, pick.voice, pick.pos(), &[Event { duration, ..event }])?;
         written[usize::from(pick.voice & 3)] = laid.end;
+        cut |= laid.cut;
         changed.extend(laid.changed);
     }
     *picks = kept;
     untie(score, &mut changed);
-    Ok(Outcome::bars(changed.into_iter().collect()))
+    Ok(Outcome {
+        refused: cut.then(|| "Cut at the end of the chart".to_owned()),
+        short: cut,
+        ..Outcome::bars(changed.into_iter().collect())
+    })
 }
 
 /// What [`lay`] did.
@@ -607,7 +608,7 @@ pub(super) struct Laid {
 /// what is left of one written over becomes rest.
 ///
 /// # Errors
-/// A bar it reaches that takes no edit, or a triplet over a barline.
+/// A bar it reaches that takes no edit, or a tuplet over a barline.
 pub(super) fn lay(score: &mut Score, voice: u8, from: Pos, events: &[Event]) -> Result<Laid, String> {
     let mut changed = Vec::new();
     let mut at = from;
@@ -662,10 +663,10 @@ fn parts(event: &Event, ticks: u32, first: bool, last: bool) -> Result<Vec<Event
     if event.duration.ticks() == ticks {
         return Ok(vec![*event]);
     }
-    if event.duration.triplet {
-        return Err("A triplet does not run over the barline".to_owned());
+    if event.duration.tuplet.is_some() {
+        return Err("A tuplet does not run over the barline".to_owned());
     }
-    let values = Duration::split_any(ticks);
+    let values = Duration::split(ticks);
     let n = values.len();
     Ok(values
         .into_iter()
@@ -731,7 +732,7 @@ impl Phrase {
 /// across barlines and voices.
 ///
 /// # Errors
-/// Nothing selected, or part of a triplet: it has no length of its own.
+/// Nothing selected, or part of a tuplet: it has no length of its own.
 pub fn copy(score: &Score, picks: &[Pick]) -> Result<Phrase, String> {
     let mut picks = picks.to_vec();
     settle(score, &mut picks);
@@ -759,8 +760,8 @@ pub fn copy(score: &Score, picks: &[Pick]) -> Result<Phrase, String> {
             }
             line.push(kept);
         }
-        if !whole_triplets(&line) {
-            return Err("Part of a triplet cannot be copied: select all of it".to_owned());
+        if !whole_tuplets(&line) {
+            return Err("Part of a tuplet cannot be copied: select all of it".to_owned());
         }
         phrase.voices.push((voice, line));
     }
@@ -822,24 +823,23 @@ fn reach(score: &Score, pick: Pick) -> Pos {
     }
 }
 
-/// Rests from `from` to `to`.
+/// Silence from `from` to `to`, as long as what is there, note for note:
+/// a tuplet's stays in it.
 fn silence(score: &Score, voice: u8, from: Pos, to: Pos) -> Vec<Event> {
     let bars = score.voice_bars(voice);
     let mut out = Vec::new();
-    for bar in from.bar..=to.bar.min(bars.len().saturating_sub(1)) {
-        let start = if bar == from.bar { from.tick } else { 0 };
-        let end = if bar == to.bar { to.tick } else { bars[bar].length };
-        out.extend(Duration::split_any(end.saturating_sub(start)).into_iter().map(Event::rest));
+    for (bar, line) in bars.iter().enumerate().take(to.bar + 1).skip(from.bar) {
+        let places = line.events.iter().zip(line.starts()).map(|(event, tick)| (event, Pos { bar, tick }));
+        out.extend(places.filter(|(_, at)| from <= *at && *at < to).map(|(event, _)| Event::rest(event.duration)));
     }
     out
 }
 
-/// Whether every run of triplets in `line` adds up to plain values.
-fn whole_triplets(line: &[Event]) -> bool {
-    line.chunk_by(|a, b| a.duration.triplet == b.duration.triplet)
-        .filter(|run| run[0].duration.triplet)
-        .map(|run| run.iter().map(|event| event.duration.ticks()).sum::<u32>())
-        .all(|ticks| Duration::split(ticks).iter().map(|d| d.ticks()).sum::<u32>() == ticks)
+/// Whether every tuplet `line` has notes of is all there.
+fn whole_tuplets(line: &[Event]) -> bool {
+    let written: Vec<_> = line.iter().map(|event| (event.duration.tuplet, event.duration.written())).collect();
+    let whole: usize = tuplets(&written).iter().map(|(from, to, _)| to - from).sum();
+    whole == line.iter().filter(|event| event.duration.tuplet.is_some()).count()
 }
 
 /// The last of the notes `pick`'s is tied through, itself when it isn't.
@@ -991,7 +991,7 @@ fn tie(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
 
 /// The events picked made rests, a note of a chord taken out of it.
 fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
-    let mut changed = BTreeSet::new();
+    let mut changed = silence_tuplets(score, picks);
     for address in addresses(score, picks) {
         let (voice, bar, i) = address;
         let event = *at(score, address);
@@ -1031,6 +1031,43 @@ fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
         pick.tick = bar.index_at(pick.tick).map_or(0, |i| bar.starts()[i]);
         pick.head = None;
     }
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// The tuplets `picks` have all of, or a rest of when there is nothing else
+/// in them, made plain rest. The bars that changed.
+fn silence_tuplets(score: &mut Score, picks: &[Pick]) -> BTreeSet<usize> {
+    let mut changed = BTreeSet::new();
+    for pick in picks {
+        let bar = &score.voice_bars(pick.voice)[pick.bar];
+        let Some((from, to, _)) = bar.tuplet_at(pick.tick) else { continue };
+        let picked = |tick: u32| picks.iter().any(|p| (p.voice, p.bar, p.tick, p.head) == (pick.voice, pick.bar, tick, None));
+        let mut inside = bar.starts().into_iter().zip(&bar.events).filter(|(tick, _)| (from..to).contains(tick));
+        let empty = inside.clone().all(|(_, event)| event.kind == EventKind::Rest);
+        if empty || inside.all(|(tick, _)| picked(tick)) {
+            score.line_mut(pick.voice)[pick.bar].silence_tuplet(from, to);
+            changed.insert(pick.bar);
+        }
+    }
+    changed
+}
+
+/// Each note or rest picked made the first of `notes` in its time, the
+/// others rests to fill.
+fn divide(score: &mut Score, picks: &[Pick], notes: u8) -> Result<Outcome, String> {
+    let mut changed = BTreeSet::new();
+    for (voice, bar, tick) in picks.iter().map(|p| (p.voice, p.bar, p.tick)).collect::<BTreeSet<_>>() {
+        let Some(i) = index_of(score, Pick { voice, bar, tick, head: None }) else { continue };
+        let event = *at(score, (voice, bar, i));
+        let duration = event.duration.divided(notes)?;
+        let mut group = vec![Event::rest(duration); usize::from(notes)];
+        group[0] = Event { duration, tie: false, ..event };
+        let line = &mut score.line_mut(voice)[bar];
+        line.events.splice(i..=i, group);
+        line.written = true;
+        changed.insert(bar);
+    }
+    untie(score, &mut changed);
     Ok(Outcome::bars(changed.into_iter().collect()))
 }
 

@@ -40,6 +40,24 @@ impl TupletRatio {
     /// Septuplet ratio (7:8) - 7 notes in the space of 8 (MuseScore convention).
     pub const SEPTUPLET: Self = Self::new(7, 8);
 
+    /// The ratio meant by so many notes with no more said: 3 in the time of
+    /// 2; 5, 6 and 7 of 4; 9 of 8; and in a dotted beat 2 and 4 of 3, and 8
+    /// of 6. None under 2 or over 9.
+    #[must_use]
+    pub const fn usual(notes: u8) -> Option<Self> {
+        match notes {
+            2 => Some(Self::new(2, 3)),
+            3 => Some(Self::TRIPLET),
+            4 => Some(Self::new(4, 3)),
+            5 => Some(Self::QUINTUPLET),
+            6 => Some(Self::SEXTUPLET),
+            7 => Some(Self::new(7, 4)),
+            8 => Some(Self::new(8, 6)),
+            9 => Some(Self::new(9, 8)),
+            _ => None,
+        }
+    }
+
     /// Create a triplet (3:2).
     #[must_use]
     pub const fn triplet() -> Self {

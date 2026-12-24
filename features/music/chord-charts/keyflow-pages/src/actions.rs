@@ -91,7 +91,8 @@ pub enum Action {
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
     SilentSpace,
-    Triplet,
+    /// This many notes in the time of one.
+    Tuplet(u8),
     /// The next note flat (-1), natural (0) or sharp (1).
     Accidental(i8),
     /// The key's chord on degree 1 to 7, written on the selected beat.
@@ -352,8 +353,8 @@ impl Mark {
             Mark::Sign(sign) => sign.words().into(),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
-            Mark::Hairpin(Swell::Crescendo) => "Crescendo over the selected bars".into(),
-            Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over the selected bars".into(),
+            Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
+            Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over what is selected".into(),
         }
     }
 
@@ -392,7 +393,7 @@ impl Mark {
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
             Mark::Break(starts) => BarMark::Break { starts },
-            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1 },
+            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1, beat: 1, until: 0 },
         }
     }
 
@@ -437,6 +438,11 @@ pub enum Does {
     Own,
 }
 
+/// What a tuplet of `notes` (2 to 9) is called.
+fn tuplet_name(notes: u8) -> &'static str {
+    ["Duplet", "Triplet", "Quadruplet", "Quintuplet", "Sextuplet", "Septuplet", "Octuplet", "Nonuplet"][usize::from(notes.clamp(2, 9)) - 2]
+}
+
 impl Action {
     /// Every action, in the `?` sheet's order.
     #[must_use]
@@ -445,7 +451,8 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Rest, Action::SilentSpace, Action::Triplet]);
+        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Rest, Action::SilentSpace]);
+        all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
         all.extend([
@@ -519,7 +526,7 @@ impl Action {
             Action::Tenuto => "note.tenuto".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
-            Action::Triplet => "note.triplet".into(),
+            Action::Tuplet(notes) => format!("note.{}", tuplet_name(notes).to_lowercase()),
             Action::Accidental(-1) => "note.flat".into(),
             Action::Accidental(0) => "note.natural".into(),
             Action::Accidental(_) => "note.sharp".into(),
@@ -608,7 +615,7 @@ impl Action {
             Action::Tenuto => "Tenuto".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
-            Action::Triplet => "Triplet".into(),
+            Action::Tuplet(notes) => tuplet_name(notes).into(),
             Action::Accidental(-1) => "Flat".into(),
             Action::Accidental(0) => "Natural".into(),
             Action::Accidental(_) => "Sharp".into(),
@@ -697,7 +704,7 @@ impl Action {
             Action::Slur => "S",
             Action::Rest => "0",
             Action::SilentSpace => "palette",
-            Action::Triplet => "Ctrl+3",
+            Action::Tuplet(notes) => ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2],
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
@@ -776,7 +783,7 @@ impl Action {
             Action::PreviousTab => Some("Alt+Shift+Z"),
             Action::Space(SpaceId::Home) => Some("Alt+Shift+1"),
             Action::Space(SpaceId::Chart) => Some("Alt+Shift+2"),
-            Action::Triplet => Some("Alt+Shift+3"),
+            Action::Tuplet(3) => Some("Alt+Shift+3"),
             _ => None,
         }
     }
@@ -830,7 +837,7 @@ impl Action {
             Action::Tenuto => page(V::ToggleTenuto),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),
-            Action::Triplet => page(V::ToggleTriplet),
+            Action::Tuplet(notes) => page(V::MakeTuplet { notes }),
             Action::Accidental(by) => page(V::SetAccidental { by }),
             Action::Push(by) => page(V::TogglePush { by }),
             Action::TypeChord => page(V::TypeChord),
