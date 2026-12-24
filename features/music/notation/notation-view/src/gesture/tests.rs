@@ -359,12 +359,6 @@ fn ctrl_a_selects_what_is_typed_and_the_next_key_replaces_it() {
 }
 
 #[test]
-fn words_typed_on_a_later_beat_start_there() {
-    let started = key(&page(), &beat(2, 3), "l", CTRL).editing;
-    assert_eq!(started.typing.map(|t| t.text), Some(":3 ".to_owned()));
-}
-
-#[test]
 fn enter_on_a_bar_renames_its_section() {
     let started = key(&page(), &beat(3, 1), "Enter", plain()).editing;
     assert_eq!(

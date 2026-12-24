@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::edit::commit::write_bars;
-use crate::edit::notes::{beside, between, change, common, copy, describe, in_bars, paste, repeat, settle, toggle, within};
+use crate::edit::notes::{
+    beside, between, change, common, copy, describe, in_bars, mend_after_bars, paste, repeat, settle, toggle, within,
+};
 use crate::edit::{Bar, Change, Pick, Pos, Score, TICKS_PER_WHOLE, Value};
 use crate::text::chart::parse_chart;
 
@@ -197,6 +199,41 @@ fn after_in(key: &str, bar: &str, picks: &[Pick], what: Change) -> String {
 }
 
 #[test]
+fn x_turns_a_stem_from_how_it_is_drawn_and_back() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    for (from, to) in [("C:44 C:54", "C:44-down C:54-up"), ("C:44-down C:54-up", "C:44 C:54")] {
+        assert_eq!(
+            after_in("C", &bar(from), &[pick(0, 0), pick(0, 96)], Change::FlipStem),
+            format!("{to} r2")
+        );
+    }
+    assert!(
+        done(&chart("C", &[&bar("C:44 r4")]), &[pick(0, 96)], Change::FlipStem).is_err(),
+        "a rest has none"
+    );
+}
+
+#[test]
+fn x_turns_the_stems_under_one_beam_together() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    let flipped = |notes: &str, picks: &[Pick]| after_in("C", &bar(notes), picks, Change::FlipStem);
+    let all: Vec<Pick> = (0..4).map(|n| pick(0, 48 * n)).collect();
+    assert_eq!(
+        flipped("C:48 D:48 E:48 F:48", &all),
+        "C:48-down D:48 E:48 F:48 r2",
+        "one mark for the beam"
+    );
+    assert_eq!(flipped("C:48-down D:48 E:48 F:48", &all[2..3]), "C:48 D:48 E:48 F:48 r2");
+    // A C alone goes up, but the beam it is under goes down.
+    assert_eq!(flipped("C:48 A:58 A:58 A:58", &all[..1]), "C:48-up A:58 A:58 A:58 r2");
+    assert_eq!(
+        flipped("C:48[ D:48] C:58[ D:58]", &all),
+        "C:48-down[ D:48] C:58-up[ D:58] r2",
+        "beams written by hand"
+    );
+}
+
+#[test]
 fn a_tremolo_takes_a_stroke_more_each_time_then_none() {
     let bar = |mark: &str| format!("<< C ; m{{ C:44-x{mark} D:44 r2 }} >>");
     for (from, to) in [("", "-trem1"), ("-trem1", "-trem2"), ("-trem2", "-trem3"), ("-trem3", "")] {
@@ -288,7 +325,11 @@ fn a_triplet_keeps_to_its_group() {
     let bar = "<< C ; m{ C:48t D:48t E:48t r4 r2 } >>";
     assert_eq!(after(&[bar], &[pick(0, 32)], Change::Steps(1)), ["C:48t E:48t E:48t r4 r2"]);
     assert_eq!(after(&[bar], &[pick(0, 0)], Change::Length(Value::Quarter)), ["C:44t E:48t r4 r2"]);
-    assert!(done(&chart("C", &[bar]), &[pick(0, 64)], Change::Length(Value::Quarter)).is_err());
+    assert_eq!(
+        after(&[bar], &[pick(0, 64)], Change::Length(Value::Quarter)),
+        ["C:48t D:48t E:48t~ E:48 r8 r2"],
+        "past its end, tied on in plain values"
+    );
 }
 
 #[test]
@@ -491,6 +532,85 @@ fn a_slur_goes_on_and_off_and_never_keeps_one_end() {
 }
 
 #[test]
+fn a_slur_goes_inside_another_and_neither_takes_the_other_s_ends() {
+    let slurred = "<< C ; m{ C:44( D:44 E:44 F:44) } >>";
+    let nested = "C:44( D:44( E:44) F:44)";
+    assert_eq!(after(&[slurred], &[pick(0, 96), pick(0, 192)], Change::Slur), [nested]);
+    let nested = format!("<< C ; m{{ {nested} }} >>");
+    assert_eq!(
+        after(&[&nested], &[pick(0, 96), pick(0, 192)], Change::Slur),
+        ["C:44( D:44 E:44 F:44)"]
+    );
+    assert_eq!(
+        after(&[&nested], &[pick(0, 0), pick(0, 288)], Change::Slur),
+        ["C:44 D:44( E:44) F:44"]
+    );
+    assert_eq!(after(&[&nested], &[pick(0, 192)], Change::Delete), ["C:44( D:44 r4 F:44)"]);
+    assert_eq!(after(&[&nested], &[pick(0, 96)], Change::Delete), ["C:44( r4 E:44 F:44)"]);
+    assert_eq!(after(&[&nested], &[pick(0, 288)], Change::Delete), ["C:44 D:44( E:44) r4"]);
+}
+
+#[test]
+fn slurs_the_text_cannot_write_are_refused() {
+    let refused = |bar: &str, from: u32, to: u32| done(&chart("C", &[bar]), &[pick(0, from), pick(0, to)], Change::Slur).unwrap_err();
+    let slurred = "<< C ; m{ C:44( D:44 E:44) F:44 } >>";
+    assert!(refused(slurred, 96, 288).contains("cross"));
+    assert!(refused(slurred, 0, 96).contains("start on one note"));
+    assert!(refused(slurred, 96, 192).contains("end on one note"));
+    // One may start where another ends.
+    assert_eq!(
+        after(&[slurred], &[pick(0, 192), pick(0, 288)], Change::Slur),
+        ["C:44( D:44 E:44)( F:44)"]
+    );
+}
+
+#[test]
+fn a_phrase_pasted_under_a_slur_leaves_it_whole() {
+    let slur = "<< C ; m{ C:44( D:44 E:44 F:44) } >>";
+    let phrase = "<< C ; m{ G:44( A:44) r2 } >>";
+    let (bars, _) = pasted(&[slur, phrase], &[pick(1, 0), pick(1, 96)], pick(0, 96).pos());
+    assert_eq!(bars[0], "C:44( G:44( A:44) F:44)");
+    // One end of a slur is not copied without the other.
+    let (bars, _) = pasted(&[slur, phrase], &[pick(1, 96)], pick(0, 96).pos());
+    assert_eq!(bars[0], "C:44( A:44 E:44 F:44)");
+}
+
+#[test]
+fn the_first_half_of_a_tie_is_copied_without_it() {
+    let tied = "<< C ; m{ C:44~ C:44 r2 } >>";
+    let (bars, _) = pasted(&[tied, "<< C ; m{ r4 C:44 r2 } >>"], &[pick(0, 0)], pick(1, 0).pos());
+    assert_eq!(bars, ["C:44~ C:44 r2", "C:44 C:44 r2"]);
+}
+
+#[test]
+fn one_tied_note_is_slurred_to_the_note_after_its_tie() {
+    let tied = "<< C ; m{ C:44~ C:44~ C:44 D:44 } >>";
+    assert_eq!(after(&[tied], &[pick(0, 0)], Change::Slur), ["C:44~( C:44~ C:44 D:44)"]);
+}
+
+#[test]
+fn bars_moved_leave_no_loose_tie_or_slur() {
+    let mended = |bars: &[&str]| -> Vec<String> {
+        let text = mend_after_bars(&chart("C", bars)).unwrap();
+        score(&text).bars.iter().map(shown).collect()
+    };
+    let bars = mended(&[
+        "<< C ; m{ C:42 D:42~( } >>",
+        "<< C ; m{ E:44( F:44) G:44) A:44( } >>",
+        "<< C ; m{ B:41) } >>",
+    ]);
+    assert_eq!(bars, ["C:42 D:42(", "E:44( F:44) G:44) A:44(", "B:41)"]);
+    let bars = mended(&["<< C ; m{ C:42 D:42( } >>", "<< C ; m{ E:44 F:42.~ } >>", "G"]);
+    assert_eq!(bars[..2], ["C:42 D:42", "E:44 F:42."]);
+    // Voice 2's too.
+    let two = chart("C", &["<< C ; m{ C:41 } ; m{ C:32 D:32~ } >>", "G"]);
+    let text = mend_after_bars(&two).unwrap();
+    assert_eq!(shown(&score(&text).voice_bars(1)[0]), "C:32 D:32");
+    let whole = chart("C", &["<< C ; m{ (C:42 D:42~ } >>", "<< C ; m{ D:41) } >>"]);
+    assert_eq!(mend_after_bars(&whole).unwrap(), whole, "nothing loose: the text as it was");
+}
+
+#[test]
 fn a_beam_by_hand_goes_on_and_off_and_moves_with_its_notes() {
     let eighths = "<< C ; m{ C:48 D:48 E:48 F:48 G:42 } >>";
     let four = [pick(0, 0), pick(0, 48), pick(0, 96), pick(0, 144)];
@@ -556,8 +676,9 @@ fn a_tuplet_keeps_its_time_and_is_deleted_as_one() {
         after(&[five], &[at(1)], Change::Length(Value::Eighth)),
         ["C:416t5 D:48t5 F:416t5 G:416t5 r4 r2"]
     );
-    assert!(
-        done(&chart("C", &[five]), &[at(4)], Change::Length(Value::Eighth)).is_err(),
+    assert_eq!(
+        after(&[five], &[at(4)], Change::Length(Value::Eighth)),
+        ["C:416t5 D:416t5 E:416t5 F:416t5 G:416t5~ G:416 r16 r8 r2"],
         "past its end"
     );
     // All of it, or a rest of one with nothing left in it: plain rest.

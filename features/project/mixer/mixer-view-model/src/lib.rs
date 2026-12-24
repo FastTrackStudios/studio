@@ -43,6 +43,7 @@ pub mod groups;
 pub mod hit;
 pub mod input;
 pub mod inserts;
+mod keying;
 pub mod list;
 pub mod loudness;
 pub mod meters;

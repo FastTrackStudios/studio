@@ -62,6 +62,15 @@ impl Entry {
     }
 }
 
+/// What the window's Copy kept.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Clip {
+    /// Whole bars, in Keyflow's syntax (`C | Am | F G`).
+    Bars(String),
+    /// Bars' chords, without their melodies.
+    Chords(chart_editing::Chords),
+}
+
 /// What the window holds, for its parts.
 #[derive(Clone, Copy)]
 pub struct Keyflow {
@@ -107,6 +116,8 @@ pub struct Keyflow {
     /// Where playing starts again, seconds: where it last stopped, or a
     /// bar pressed while stopped.
     pub resume: Signal<f64>,
+    /// Whether a note entered, changed or pressed is heard ([`crate::strike`]).
+    pub hear_notes: Signal<bool>,
     /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
     pub mix: Signal<f32>,
     /// The chart's own marks of the person here ([`crate::annotate`]).
@@ -127,8 +138,8 @@ pub struct Keyflow {
     pub tempo_mark: Signal<u32>,
     /// How many bars a section the palette adds has.
     pub section_bars: Signal<u32>,
-    /// Bars copied (Keyflow's syntax, `C | Am | F G`), to paste.
-    pub clipboard: Signal<Option<String>>,
+    /// Bars copied, to paste.
+    pub clipboard: Signal<Option<Clip>>,
     /// A selection made here (a section just added) that the page hasn't
     /// said yet: what it says before it catches up is a frame old.
     pub selecting: Signal<Option<notation_view::gesture::Selected>>,
@@ -305,6 +316,7 @@ impl Keyflow {
             playhead: Signal::new(-1.0),
             follows: Signal::default(),
             resume: Signal::new(0.0),
+            hear_notes: Signal::new(true),
             mix: Signal::new(0.5),
             marking: Signal::default(),
             pen: Signal::default(),
@@ -453,7 +465,7 @@ impl Keyflow {
                 Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::ChartPaste).err(),
                 Action::Transpose(by) if self.on_notes() => self.keys().run(chart::ChartViewAction::StepPitch { up: by > 0 }).err(),
                 Action::CutNotes => None,
-                Action::CopyBars => match self.copy_bars() {
+                Action::CopyBars | Action::CopyChords => match self.copy_bars(action == Action::CopyChords) {
                     Ok(kept) => {
                         self.note.set(Some(kept));
                         None
@@ -492,6 +504,17 @@ impl Keyflow {
                     // The editor redrawn: its decorations read the switches.
                     let mut editor = self.editor;
                     editor.write();
+                    None
+                }
+                Action::HearNotes => {
+                    let on = !*self.hear_notes.peek();
+                    self.hear_notes.set(on);
+                    let told = if on {
+                        "Notes are heard as you enter them"
+                    } else {
+                        "Notes are silent as you enter them"
+                    };
+                    self.note.set(Some(told.to_owned()));
                     None
                 }
                 Action::Mix(step) => {
@@ -644,7 +667,13 @@ impl Keyflow {
         };
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChord { bar, beat, chord }).err());
-        refused.map_or(Ok(()), |why| Err(why.to_string()))
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        if let Some(struck) = notation_view::heard::Struck::chord_on(&self.last_page.peek(), bar, beat) {
+            self.strike(&struck);
+        }
+        Ok(())
     }
 
     /// The selected beat's chord given `articulation`, or (it has it) its
@@ -708,18 +737,25 @@ impl Keyflow {
         Ok(())
     }
 
-    /// The selected bars kept, to paste: what's kept, said back.
-    fn copy_bars(self) -> Result<String, String> {
+    /// The selected bars kept, or their `chords_only`, to paste: what's kept,
+    /// said back.
+    fn copy_bars(self, chords_only: bool) -> Result<String, String> {
         let (from, to) = self.selected_bars().ok_or("Select the bars to copy")?;
         let text = self.chart.peek().text.clone();
-        let snippet = chart_editing::snippet_of(&text, from, to, "Copied").map_err(|why| why.to_string())?;
-        let bars = chart_editing::bars_text(&snippet).map_err(|why| why.to_string())?;
-        let mut clipboard = self.clipboard;
-        clipboard.set(Some(bars));
-        Ok(if from == to {
-            format!("Copied bar {from}")
+        let copied = if chords_only {
+            chart_editing::chords_in(&text, from, to).map(Clip::Chords)
         } else {
-            format!("Copied bars {from}–{to}")
+            chart_editing::snippet_of(&text, from, to, "Copied")
+                .and_then(|snippet| chart_editing::bars_text(&snippet))
+                .map(Clip::Bars)
+        };
+        let mut clipboard = self.clipboard;
+        clipboard.set(Some(copied.map_err(|why| why.to_string())?));
+        let what = if chords_only { "Copied the chords of" } else { "Copied" };
+        Ok(if from == to {
+            format!("{what} bar {from}")
+        } else {
+            format!("{what} bars {from}–{to}")
         })
     }
 
@@ -733,12 +769,19 @@ impl Keyflow {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
-    /// The bars kept written over the bars from the selected one.
+    /// The bars kept written over the bars from the selected one; chords
+    /// kept, over their chords only.
     fn paste_bars(self) -> Result<(), String> {
-        let bars = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
+        let copied = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
         let (bar, _) = self.selected_bars().ok_or("Select the bar to paste at")?;
+        let write = match copied {
+            Clip::Bars(bars) => chart::ChartAction::WriteBars { bar, bars },
+            Clip::Chords(chords) => chart::ChartAction::SetChartText {
+                text: chart_editing::chords_over(&self.chart.peek().text, bar, &chords).map_err(|why| why.to_string())?,
+            },
+        };
         let mut refused = None;
-        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
+        self.change(|chart| refused = chart.apply(&write).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
@@ -1244,6 +1287,25 @@ impl Keyflow {
     pub fn press(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         // A field open on the page (a chord, a name, words): the key is its.
         if self.space() == SpaceId::Chart && self.keys.peek().type_key(name, notation_view::keys::Held { shift, ctrl, alt }) {
+            return true;
+        }
+        // Pasted into that field, what the system's clipboard holds: words
+        // copied anywhere. The field takes no notice of the question.
+        if self.space() == SpaceId::Chart
+            && ctrl
+            && !alt
+            && !shift
+            && name.eq_ignore_ascii_case("v")
+            && self.keys.peek().type_key("Paste", notation_view::keys::Held::default())
+        {
+            let keys = self.keys;
+            crate::clipboard::read(move |text| {
+                // The field may have closed since: then it goes nowhere.
+                let _ = keys.peek().type_key(
+                    &format!("{}{text}", notation_view::keys::PASTED),
+                    notation_view::keys::Held::default(),
+                );
+            });
             return true;
         }
         // Escape closes the sheet over the chart (a phone's panel) first.

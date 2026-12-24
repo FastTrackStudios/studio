@@ -127,6 +127,21 @@ fn ties_slurs_tuplets_and_hairpins_all_close() {
     }
 }
 
+/// Slurs open together have a number each, so a reader pairs the right ends.
+#[test]
+fn a_slur_inside_another_has_its_own_number() {
+    let out = xml(&format!(
+        "{HEAD}VS\n<< Eb ; m{{ (Eb:44 (F:44 G:44) }} >>\n<< Ab ; m{{ Ab:44 G:44) (F:44) }} >>\n"
+    ));
+    let score = opened(&out);
+    let slurs: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("slur"))
+        .filter_map(|slur| Some((slur.attribute("type")?, slur.attribute("number")?)))
+        .collect();
+    assert_eq!(slurs[..4], [("start", "1"), ("start", "2"), ("stop", "2"), ("stop", "1")]);
+}
+
 const HEAD: &str = "Made Up (The Small Print) - Nobody Real\nTranscribed By A Bot\n#Eb 96bpm 3/4 bass\n\n";
 
 #[test]

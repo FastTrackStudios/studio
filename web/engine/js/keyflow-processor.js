@@ -11,6 +11,7 @@
 //   in   {type: 'media-begin', id, channels, frames}   id as UTF-8 bytes
 //   in   {type: 'media-write', channel, at, samples}   a Float32Array piece
 //   in   {type: 'media-end', id}
+//   in   {type: 'strike', pitches}               a Uint8Array: heard for a moment
 //   in   {type: 'play', ref, seconds} {type: 'stop'} {type: 'mix', piano}
 //   out  {type: 'ready'}                         the engine started
 //   out  {type: 'piano', ok, why}                why: UTF-8 bytes
@@ -101,6 +102,10 @@ class KeyflowProcessor extends AudioWorkletProcessor {
       case 'stop':
         this.wasm.stop();
         this.playing = { ref: m.ref ?? this.playing.ref, at: this.blocks };
+        break;
+      case 'strike':
+        this.write(m.pitches);
+        this.wasm.strike();
         break;
       case 'mix':
         this.wasm.mix(m.piano);

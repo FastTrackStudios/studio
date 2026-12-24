@@ -67,6 +67,10 @@ track.workspace = true
 futures-timer.workspace = true
 tracing.workspace = true
 
+# Words copied elsewhere, pasted under the notes.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+arboard.workspace = true
+
 [dev-dependencies]
 # The Text panel as the window draws it (without this the editor waits for a
 # browser to draw its lines, and no test sees or types in the text).

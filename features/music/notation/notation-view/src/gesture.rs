@@ -65,6 +65,8 @@ pub enum Entry {
     Key,
     /// The words sung from the selected bar.
     Words,
+    /// A syllable sung at a note or a beat ([`crate::syllables`]).
+    Syllable(crate::syllables::Spot),
     /// The selected section's name.
     SectionName,
     /// A cue over the selected bar.
@@ -82,6 +84,7 @@ impl Entry {
             Entry::Chord => "chord",
             Entry::Key => "key",
             Entry::Words => "words",
+            Entry::Syllable(_) => "word",
             Entry::SectionName => "section name",
             Entry::Cue => "cue",
             Entry::Retype => "chord",
@@ -152,7 +155,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a chord on the next bar", "Tab while typing a chord: put it, the next bar"),
     ("drop what's typed", "Escape while typing"),
     ("a key change", "K with a bar picked, type, Enter"),
-    ("words", "Ctrl+L with a bar picked, type, Enter"),
+    (
+        "words",
+        "Ctrl+L with a note or beat picked, type, Space to the next; with a bar picked, its words, Enter",
+    ),
     ("select a section", "press its label"),
     ("rename a section", "press its label twice (or Enter), type, Enter"),
     ("move a section", "drop its label on another's"),
@@ -215,6 +221,9 @@ pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
                 beat: (anchor.num("beat").floor() as u32).max(1),
             },
             "bar" => Selected::Bar(anchor.num("number") as u32),
+            // The row of words is a line's, not its first bar's: a word is
+            // pressed for itself ([`crate::syllables`]).
+            "lyrics" => Selected::Nothing,
             "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
             _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
             _ => Selected::Nothing,
@@ -524,10 +533,9 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
                 typing: chord_there(page, selected),
             })
         }
-        // Typed afresh, as a name is (where in the bar first: `:2.5 words`),
-        // on the beat selected when it isn't the first.
-        (A::TypeWords, Selected::Beat { bar, beat }) if beat > 1 => start(Selected::Bar(bar), Entry::Words, &format!(":{beat} ")),
-        (A::TypeWords, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Words, ""),
+        // A bar's words, typed afresh (where in it first: `:2.5 words`). On
+        // a beat or a note it is a syllable ([`crate::syllables`]).
+        (A::TypeWords, Selected::Bar(bar)) => start(Selected::Bar(bar), Entry::Words, ""),
         (A::TypeKeyChange, Selected::Bar(bar) | Selected::Beat { bar, .. }) => start(Selected::Bar(bar), Entry::Key, ""),
         (A::TypeCue, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => {
             start(Selected::Bar(bar), Entry::Cue, "")

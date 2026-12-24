@@ -195,6 +195,29 @@ fn a_chart_with_no_recording_plays_the_piano_alone() {
 }
 
 #[test]
+fn a_note_struck_sounds_for_a_moment_and_the_playhead_stays() {
+    let Some(pack) = piano_pack() else { return };
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    engine.strike(&[60]);
+    let early = engine.render_interleaved(u64::from(RATE), QUANTUM);
+    assert!(early.iter().all(|s| *s == 0.0), "before the piano is in: silence");
+    engine.install_piano(pack).expect("the pack loads");
+    engine.follow(follow_of(
+        &heard(&OpenChart::new("Struck", "Struck - Test\n#C 120bpm 4/4\n\nVS 1\nC\n")).expect("heard"),
+    ));
+    let still = engine.render_interleaved(u64::from(RATE) / 2, QUANTUM);
+    assert!(rms(&still, 0.0, 0.5) < 1e-6, "nothing asked: silence");
+    let before = engine.report().seconds;
+
+    engine.strike(&[48, 60, 64, 67]);
+    let out = engine.render_interleaved(u64::from(RATE) * 5, QUANTUM);
+    assert!(rms(&out, 0.0, 0.4) > 0.005, "it sounds: {}", rms(&out, 0.0, 0.4));
+    assert!(rms(&out, 4.0, 5.0) < 1e-4, "and is over: {}", rms(&out, 4.0, 5.0));
+    let report = engine.report();
+    assert!(!report.playing && report.seconds == before, "the playhead stays: {report:?}");
+}
+
+#[test]
 fn the_count_in_clicks_its_beats_and_stops_for_bar_one() {
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
     let counted = OpenChart::new("Counted", "Counted - Test\n#C 120bpm 4/4\n\nCount 1\n\nVS 2\nC\nF\n");
