@@ -1,4 +1,4 @@
-# Every action, version 1.2
+# Every action, version 1.3
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -642,7 +642,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
 | `chart_cut` | The notes selected kept to paste, and made rests (Ctrl+X). | changes |  | 1.0 |
 | `chart_paste` | The notes kept written from the note or beat selected (Ctrl+V). | changes |  | 1.0 |
+| `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
+| `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
+| `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
+| `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
