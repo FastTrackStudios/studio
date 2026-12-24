@@ -2097,13 +2097,15 @@ mod palette {
             for cell in &section.cells {
                 let crate::palette::Face::Text(words) = &cell.face else { continue };
                 let (size, wraps) = crate::palette::lettering(words);
+                // Half an em a letter and a little, as the face is set; a thin
+                // letter is a good deal less.
+                let ems = |word: &str| -> f64 { word.chars().map(|c| if "fijlrt".contains(c) { 0.4 } else { 0.62 }).sum() };
                 let longest = if wraps {
-                    words.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0)
+                    words.split_whitespace().map(ems).fold(0.0, f64::max)
                 } else {
-                    words.chars().count()
+                    ems(words)
                 };
-                // Half an em a letter and a little, as the face is set.
-                assert!(longest as f64 * f64::from(size) * 0.62 <= 38.0, "{words} in {}", section.id);
+                assert!(longest * f64::from(size) <= 38.0, "{words} in {}", section.id);
             }
         }
     }

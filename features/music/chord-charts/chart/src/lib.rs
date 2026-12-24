@@ -526,6 +526,9 @@ pub enum BarMark {
     /// The bar plays the one before it again, and is drawn as the sign that
     /// says so (`%`). Off: its chords are written out.
     RepeatBar,
+    /// The next `bars` bars from this one (2 or 4) play as many before them
+    /// again, under one sign. Off: they're written out.
+    RepeatBars { bars: u8 },
 }
 
 fn first_beat() -> u8 {
@@ -1016,6 +1019,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Gradual { .. }
         | BarMark::ATempo { .. }
         | BarMark::RepeatBar => Ok(()),
+        BarMark::RepeatBars { bars } if !matches!(bars, 2 | 4) => refuse("one sign repeats 2 or 4 bars"),
+        BarMark::RepeatBars { .. } => Ok(()),
     }
 }
 

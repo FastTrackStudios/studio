@@ -327,7 +327,7 @@ pub fn resolve(source: &str, chart: &Chart, picks: &[Pick]) -> (Vec<ChordRef>, V
             let Some(m) = measures.get(at) else { break };
             match m.plays_back {
                 Some(n) if n > 0 && n <= at => at -= n,
-                _ if m.simile && at > 0 => at -= 1,
+                _ if m.simile && at >= m.simile_run.map_or(1, |run| run.bars) => at -= m.simile_run.map_or(1, |run| run.bars),
                 _ => break,
             }
         }

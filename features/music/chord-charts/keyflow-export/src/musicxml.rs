@@ -14,6 +14,7 @@
 use chord_chart::Chart;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
+use chord_chart::chart::types::Measure;
 use chord_chart::chart::{ChartClef, Command, Feel, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
 use keyflow_lang::text::bar_times::DEFAULT_BPM;
 use spelling::Spelling;
@@ -348,7 +349,7 @@ impl Writer<'_, '_> {
         let new_meter = before.is_none_or(|before| before.meter != bar.meter);
         let new_clef = before.is_none_or(|before| before.clef != bar.clef);
         let long_rest = bar.measure.rest_run.filter(|run| run.is_first() && run.bars > 1);
-        let similes = (before.is_some_and(|before| before.measure.simile), bar.measure.simile);
+        let similes = (before.map_or(0, |before| repeated(before.measure)), repeated(bar.measure));
         if !(new_key || new_meter || new_clef || long_rest.is_some() || similes.0 != similes.1) {
             return;
         }
@@ -398,8 +399,8 @@ impl Writer<'_, '_> {
         }
         if similes.0 != similes.1 {
             xml.open("measure-style", &[]);
-            if similes.1 {
-                xml.text("measure-repeat", &[("type", "start")], "1");
+            if similes.1 > 0 {
+                xml.text("measure-repeat", &[("type", "start")], &similes.1.to_string());
             } else {
                 xml.empty("measure-repeat", &[("type", "stop")]);
             }
@@ -1381,5 +1382,14 @@ impl Signs {
             }
         }
         Signs { forward, endings }
+    }
+}
+
+/// How many bars the repeat sign over `measure` stands for: none, one, or
+/// several.
+fn repeated(measure: &Measure) -> usize {
+    match measure.simile_run {
+        Some(run) => run.bars,
+        None => usize::from(measure.simile),
     }
 }

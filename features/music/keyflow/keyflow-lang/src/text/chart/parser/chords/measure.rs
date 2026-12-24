@@ -165,6 +165,24 @@ impl<'a> ChartParser<'a> {
             .filter(|n| (1..=crate::text::rests::MOST_BARS).contains(n))
     }
 
+    /// `%%` → 2 bars once, `%%%%` → 4, `%%3` → 2 bars three times: one sign
+    /// for the last two or four bars. Anything else is none.
+    pub(in crate::text::chart::parser) fn parse_bars_repeat(token: &str) -> Option<(usize, usize)> {
+        let count = token.trim_start_matches('%');
+        let bars = token.len() - count.len();
+        let times = if count.is_empty() { Some(1) } else { count.parse().ok() };
+        times
+            .filter(|times| matches!(bars, 2 | 4) && (1..=64).contains(times))
+            .map(|times| (bars, times))
+    }
+
+    /// The last bars of `line`, or of those `carried` into it: as many as a
+    /// sign can stand for.
+    pub(super) fn last_bars(carried: &[Measure], line: &[Measure]) -> Vec<Measure> {
+        let all = carried.len() + line.len();
+        carried.iter().chain(line).skip(all.saturating_sub(4)).cloned().collect()
+    }
+
     /// `.` → 1, `.3` → 3, `._4` → 1.
     ///
     /// `._N` is not a count: the auto-duration pass appends `_N` to bare
