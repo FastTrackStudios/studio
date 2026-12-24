@@ -31,7 +31,10 @@
 //! it (`drum_map_set.rs` `over`), and a class the two leave without a
 //! pitch on its preset's note, where no class has that pitch.
 
-use crate::cut::Base;
+use crate::{
+    cut::Base,
+    pattern::{Learned, Performance},
+};
 use std::collections::BTreeMap;
 
 use edit_plan_dsp::note_map::{self, WrittenNote};
@@ -263,7 +266,7 @@ pub fn counted(song: &Song, t: f64) -> String {
 }
 
 /// A sixteenth at `t`, s.
-fn sixteenth(song: &Song, t: f64) -> f64 {
+pub(crate) fn sixteenth(song: &Song, t: f64) -> f64 {
     15.0 / song.tempo.tempo_at(Seconds(t)).max(1.0)
 }
 
@@ -316,7 +319,7 @@ fn whole(song: &Song, group: &EditGroup) -> (f64, f64) {
 
 /// Whether a zone that holds is over recorded time `at` (any kind, or
 /// only `kind`).
-fn in_zone(group: &EditGroup, at: f64, kind: Option<ZoneKind>) -> bool {
+pub(crate) fn in_zone(group: &EditGroup, at: f64, kind: Option<ZoneKind>) -> bool {
     group
         .zones
         .iter()
@@ -527,62 +530,18 @@ fn gaps(song: &Song, group: &EditGroup, (lo, hi): (f64, f64)) -> Vec<SliceGap> {
 ///
 /// A section the song hasn't; too few bars to learn from.
 pub fn groove(song: &Song, group: &EditGroup, place: &Where, triplets: bool) -> Result<EditAnswer, RequestError> {
-    let playing = playing(song, group);
-    let classes: Vec<&ClassLabel> = playing.keys().collect();
-    let written = find_track(song, group).map(|track| notes(song, track));
-    let map = written.as_ref().map(|notes| Map::of(group, notes, &playing));
+    let performance = Performance::of(song, group, Base::Now);
+    let classes = &performance.classes;
     let whole = whole(song, group);
-    let bar_start = |bar: i32| {
-        song.tempo
-            .beats_at_bar(BarPosition {
-                bar,
-                beat: 1,
-                fraction: 0.0,
-            })
-            .0
-    };
-    let in_bar = |t: f64| {
-        let bar = song.tempo.bar_at(Seconds(t)).bar;
-        (bar, song.tempo.beats_at(Seconds(t)).0 - bar_start(bar))
-    };
     let mut out = Vec::new();
     for (name, from, to) in named_spans(song, place)? {
         let (from, to) = (from.max(0.0), to.min(whole.1));
-        let too_few = || RequestError::TooFewBars { name: name.clone() };
-        if to <= from {
-            return Err(too_few());
-        }
-        let first_bar = song.tempo.bar_at(Seconds(from + 1e-6)).bar;
-        let last_bar = song.tempo.bar_at(Seconds(to - 1e-6)).bar;
-        let beats = (bar_start(first_bar + 1) - bar_start(first_bar)).max(1.0);
-        let hits: Vec<quantize_dsp::groove::Hit> = classes
-            .iter()
-            .enumerate()
-            .flat_map(|(class, label)| playing[*label].iter().map(move |(t, e)| (class, *t, e.at)))
-            .filter(|(_, t, at)| *t >= from && *t < to && !in_zone(group, *at, None))
-            .map(|(class, t, _)| {
-                let (bar, beat) = in_bar(t);
-                quantize_dsp::groove::Hit { class, bar, beat }
-            })
-            .collect();
-        let bars = u32::try_from(last_bar - first_bar + 1).map_err(|_| too_few())?;
-        let mut g = quantize_dsp::groove::Groove::learn_on(&hits, beats, (first_bar, bars), triplets).ok_or_else(too_few)?;
-        if let (Some(notes), Some(map)) = (&written, &map) {
-            let written: Vec<quantize_dsp::groove::Hit> = notes
-                .iter()
-                .filter(|n| n.time >= from - 1.0 && n.time < to + 1.0)
-                .filter_map(|n| {
-                    let label = map.0.get(&n.pitch)?;
-                    let class = classes.iter().position(|c| *c == label)?;
-                    let (bar, beat) = in_bar(n.time);
-                    Some(quantize_dsp::groove::Hit { class, bar, beat })
-                })
-                .collect();
-            g.settle_lines(&hits, &written, VOTE_WINDOW_BEATS);
-        }
+        let Some(Learned { groove: g, hits, .. }) = performance.learn(song, (from, to), (from, to), triplets) else {
+            return Err(RequestError::TooFewBars { name });
+        };
         let beat_len = 60.0 / song.tempo.tempo_at(Seconds(from)).max(1.0);
         let ms = |b: f64| round1(b * beat_len * 1000.0);
-        let label = |class: usize| classes.get(class).map_or_else(|| ClassLabel::new(""), |c| (*c).clone());
+        let label = |class: usize| classes.get(class).cloned().unwrap_or_else(|| ClassLabel::new(""));
         let per_class = (0..classes.len())
             .filter_map(|class| {
                 let mut slots: Vec<&quantize_dsp::groove::Slot> = g.slots.iter().filter(|s| s.class == class).collect();

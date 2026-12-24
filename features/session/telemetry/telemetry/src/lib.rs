@@ -10,8 +10,9 @@
 //! ```
 //!
 //! [`setup`] (the `setup` feature, apps only) is the one function that
-//! decides where spans, events and metrics go.
-#![cfg_attr(not(feature = "setup"), no_std)]
+//! decides where spans, events and metrics go. [`privacy`] (the `choice`
+//! feature, which `setup` turns on) is the person's choice about it.
+#![cfg_attr(not(feature = "choice"), no_std)]
 
 /// Held by a test that spawns a process, and by a test that needs a port nobody
 /// listens on: a child holds a copy of every open socket between `fork` and
@@ -25,7 +26,7 @@ pub(crate) static SPAWN_AND_SOCKETS: std::sync::Mutex<()> = std::sync::Mutex::ne
 pub mod crash;
 #[cfg(feature = "setup")]
 pub mod hitch;
-#[cfg(feature = "setup")]
+#[cfg(feature = "choice")]
 pub mod privacy;
 #[cfg(feature = "setup")]
 pub mod setup;

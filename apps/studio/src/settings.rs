@@ -34,17 +34,20 @@ pub enum Section {
     /// How the arrangement zooms and what follows the pointer (REAPER's
     /// Zoom/Scroll/Offset, Logic's), and how often the meters move.
     Editing,
+    /// Whether the app sends usage and crash reports (docs/telemetry.md).
+    Privacy,
 }
 
 impl Section {
     /// Every section, in the order the list shows them.
-    pub const ALL: [Section; 3] = [Section::Audio, Section::Midi, Section::Editing];
+    pub const ALL: [Section; 4] = [Section::Audio, Section::Midi, Section::Editing, Section::Privacy];
 
     fn name(self) -> &'static str {
         match self {
             Section::Audio => "Audio",
             Section::Midi => "MIDI",
             Section::Editing => "Editing",
+            Section::Privacy => "Privacy",
         }
     }
 }
@@ -252,6 +255,7 @@ pub fn Settings(read: Callback<(), Reading>, on_audio: EventHandler<AudioChange>
                             Section::Audio => rsx! { AudioPage { reading: now(), on_change: change } },
                             Section::Midi => rsx! { MidiPage { reading: now(), on_change: change } },
                             Section::Editing => rsx! { EditingPage { view: view.clone() } },
+                            Section::Privacy => rsx! { PrivacyPage {} },
                         }
                     }
                 }
@@ -281,6 +285,9 @@ fn SectionIcon(section: Section, on: bool) -> Element {
                     Section::Editing => rsx! {
                         circle { cx: "7", cy: "7", r: "4.2", fill: "none", stroke: ink, stroke_width: "1.5" }
                         path { d: "M10.2 10.2 13.5 13.5M5.2 7h3.6M7 5.2v3.6", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linecap: "round" }
+                    },
+                    Section::Privacy => rsx! {
+                        path { d: "M8 1.8 13 3.7v3.8c0 3.2-2.1 5.5-5 6.7-2.9-1.2-5-3.5-5-6.7V3.7z", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linejoin: "round" }
                     },
                 }
             }
@@ -412,6 +419,16 @@ fn EditingPage(view: View) -> Element {
             Note { "How many times a second the meters in the track headers and the mixer move; never faster than the window draws." }
         }
     }
+}
+
+// ── Privacy ─────────────────────────────────────────────────────────────
+
+/// Privacy: the telemetry switch, the family's. It reads and keeps this
+/// install's choice itself, so it needs nothing of the main window's.
+#[component]
+fn PrivacyPage() -> Element {
+    let telemetry = telemetry_view::use_telemetry();
+    rsx! { telemetry_view::TelemetrySettings { telemetry } }
 }
 
 // ── Audio ───────────────────────────────────────────────────────────────

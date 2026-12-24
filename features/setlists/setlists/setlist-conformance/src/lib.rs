@@ -104,6 +104,153 @@ pub fn it_keeps_what_the_rule_decides<S: SetlistStore>(new: impl Fn() -> S) {
     }
 }
 
+/// What a date plans for a song, and a song named before the library has
+/// it: kept as the rule decides, step by step.
+pub fn it_keeps_a_songs_plan<S: SetlistStore>(new: impl Fn() -> S) {
+    use setlist::{Hears, PresetRef, ShowChoice, Tracks, Words};
+    let store = sunday(&new);
+    let (setlist, entry) = (|| id("sunday"), EntryId(2));
+    let guitar = || people::SeatId::new("guitar");
+    let lead = PresetRef {
+        library: "user".into(),
+        path: song::RelativePath::new("Chains/Lead").expect("a path"),
+    };
+    let hears = Hears {
+        click: true,
+        guide: false,
+        tracks: Tracks::Only {
+            groups: vec!["Keys".into(), "BGVs".into()],
+        },
+    };
+    let reference = SetlistAction::AddReferenceSong {
+        setlist: setlist(),
+        title: "Paper Boats".into(),
+        artist: None,
+        reference: "https://example.com/listen?v=1&t=2".into(),
+        at: Some(1),
+    };
+    let steps = [
+        SetlistAction::SetEntryTempo {
+            setlist: setlist(),
+            entry,
+            tempo: Some(71.5),
+        },
+        SetlistAction::SetEntryHears {
+            setlist: setlist(),
+            entry,
+            hears,
+        },
+        SetlistAction::SetEntryRig {
+            setlist: setlist(),
+            entry,
+            seat: guitar(),
+            preset: Some(lead),
+        },
+        SetlistAction::SetEntryShow {
+            setlist: setlist(),
+            entry,
+            show: ShowChoice::Generated,
+        },
+        SetlistAction::SetEntryWords {
+            setlist: setlist(),
+            entry,
+            words: Words::None,
+        },
+        SetlistAction::SetEntryCapo {
+            setlist: setlist(),
+            entry,
+            capo: 3,
+        },
+        SetlistAction::SetEntryCountIn {
+            setlist: setlist(),
+            entry,
+            bars: Some(0),
+        },
+        reference,
+        SetlistAction::PublishSetlist {
+            setlist: setlist(),
+            note: String::new(),
+            by: None,
+            date: None,
+        },
+        SetlistAction::SetEntryRig {
+            setlist: setlist(),
+            entry,
+            seat: guitar(),
+            preset: None,
+        },
+    ];
+    for step in steps {
+        let expected: Setlists = store.setlists().apply(&step, &store.library()).expect("each step is allowed");
+        store.execute(step.clone()).expect("each step is allowed");
+        assert_eq!(store.setlists(), expected, "after {step:?}");
+    }
+    let resolved = store.resolve(setlist()).expect("it resolves");
+    assert_eq!(resolved.setlist.entries[1].piece.title(), "Paper Boats");
+    assert_eq!(resolved.availability[1], Availability::NotHere(NotHere::NotInLibrary));
+}
+
+/// A song named before the library has it is the song of that title once
+/// there is one, never another whose title makes the same id.
+pub fn it_finds_a_reference_by_its_title<S: SetlistStore>(new: impl Fn() -> S) {
+    let store = sunday(&new);
+    store
+        .execute(SetlistAction::AddReferenceSong {
+            setlist: id("sunday"),
+            title: "愛 Love".into(),
+            artist: None,
+            reference: String::new(),
+            at: Some(0),
+        })
+        .expect("it's added");
+    let found = || store.resolve(id("sunday")).expect("it resolves").availability[0].clone();
+    put(
+        &store,
+        Song {
+            session: None,
+            ..Song::titled("Love")
+        },
+    );
+    // An id someone chose, as near the entry's as one can be.
+    put(
+        &store,
+        Song {
+            id: SongId("reference_love".into()),
+            session: None,
+            ..Song::titled("Another")
+        },
+    );
+    assert_eq!(
+        found(),
+        Availability::NotHere(NotHere::NotInLibrary),
+        "Love and Another are other songs"
+    );
+    let entrys = store
+        .setlists()
+        .get(&id("sunday"))
+        .and_then(|set| set.entries[0].song().cloned())
+        .expect("a song");
+    let taken = LibraryAction::PutSong {
+        song: Song {
+            id: entrys,
+            ..Song::titled("Another")
+        },
+        folder: None,
+    };
+    assert!(store.change_library(taken).is_err(), "no song takes a reference's id");
+    let own = Song {
+        id: SongId("ai-love".into()),
+        session: None,
+        ..Song::titled("愛 Love")
+    };
+    put(&store, own);
+    assert_eq!(
+        found(),
+        Availability::NotHere(NotHere::NoSession),
+        "this is it, with no session yet"
+    );
+}
+
 /// Events, lineups, people and teams: kept as the rule decides, across
 /// every step (a store keeps a seat changing hands, numbered guitars, one
 /// person on several positions, a show order with an open set, a
@@ -399,6 +546,16 @@ macro_rules! suite {
             #[test]
             fn it_refuses_what_the_rule_refuses() {
                 $crate::it_refuses_what_the_rule_refuses($new);
+            }
+
+            #[test]
+            fn it_finds_a_reference_by_its_title() {
+                $crate::it_finds_a_reference_by_its_title($new);
+            }
+
+            #[test]
+            fn it_keeps_a_songs_plan() {
+                $crate::it_keeps_a_songs_plan($new);
             }
 
             #[test]

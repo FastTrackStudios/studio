@@ -60,10 +60,19 @@ impl Row {
     }
 }
 
-/// The menu's rows for what `page` has selected, in groups with a line
-/// between: only those that do something to it.
+/// What there is to paste.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Copied {
+    /// Bars, by the window's Copy.
+    pub bars: bool,
+    /// Notes, by the page's.
+    pub notes: bool,
+}
+
+/// The menu's rows for what `page` has selected and what was `copied`, in
+/// groups with a line between: only those that do something to it.
 #[must_use]
-pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
+pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
     let in_a_bar = page.selected.bar().is_some();
     let one_bar = matches!(page.selected, Selected::Bar(_) | Selected::Beat { .. });
     // Notes picked themselves, not a bar with its notes.
@@ -72,21 +81,14 @@ pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
     // A rest can't be tied, marked or respelled.
     let pitched = page.notes.is_some_and(|common| !common.rests);
     let groups = [
+        clipboard_rows(in_a_bar, alone, noted, copied),
         vec![
-            (alone, Row::window("Cut", Action::CutNotes)),
-            (in_a_bar, Row::window("Copy", Action::CopyBars)),
-            (in_a_bar, Row::window("Paste", Action::PasteBars)),
+            (one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete")),
             (
-                in_a_bar,
-                Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
+                alone,
+                Row::page("Delete and close up", V::ChartRemoveBar, "notes.close-up", "Ctrl+Delete"),
             ),
-            (
-                in_a_bar,
-                Row::page("Paste at double length", V::ChartPasteDouble, "notes.paste-double", "Ctrl+Shift+W"),
-            ),
-            (noted, Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X")),
         ],
-        vec![(one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete"))],
         vec![
             (pitched, Row::window("Tie", Action::Tie)),
             (pitched, Row::window("Slur", Action::Slur)),
@@ -96,23 +98,84 @@ pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
                 pitched && alone,
                 Row::window("Staccato", Action::Articulate(Articulation::Staccato)),
             ),
+            (pitched, Row::page("Respell", V::RespellNote, "notes.respell", "J")),
         ],
-        vec![(pitched, Row::page("Respell", V::RespellNote, "notes.respell", "J"))],
+        rhythm_rows(page, pitched && alone, in_a_bar && !alone),
         vec![
             (one_bar, Row::window("Add chord", Action::TypeChord)),
             (one_bar, Row::window("Words", Action::Words)),
         ],
+        // On notes these are their bar's, and the key closes up what is left
+        // of it.
         vec![
-            (in_a_bar, Row::window("Add a bar after", Action::AddBar)),
-            (one_bar, Row::window("Remove the bar", Action::RemoveBar)),
+            (in_a_bar && !alone, Row::window("Add a bar after", Action::AddBar)),
+            (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
         ],
-        vec![(
-            true,
-            Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
-        )],
+        vec![
+            (
+                true,
+                Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
+            ),
+            (alone, Row::page("Select similar", V::SelectSimilar, "notes.select-similar", "")),
+            (
+                alone,
+                Row::page(
+                    "Select similar in these bars",
+                    V::SelectSimilarInRange,
+                    "notes.select-similar-in-range",
+                    "",
+                ),
+            ),
+        ],
     ];
     let fitting = |group: Vec<(bool, Row)>| group.into_iter().filter_map(|(fits, row)| fits.then_some(row)).collect::<Vec<_>>();
     groups.into_iter().map(fitting).filter(|group| !group.is_empty()).collect()
+}
+
+/// Cut, Copy and the pastes of what was `copied`: notes only at half or
+/// double their length, or swapped.
+fn clipboard_rows(in_a_bar: bool, alone: bool, noted: bool, copied: Copied) -> Vec<(bool, Row)> {
+    let stretched = in_a_bar && copied.notes;
+    vec![
+        (alone, Row::window("Cut", Action::CutNotes)),
+        (in_a_bar, Row::window("Copy", Action::CopyBars)),
+        (in_a_bar && (copied.bars || copied.notes), Row::window("Paste", Action::PasteBars)),
+        (
+            stretched,
+            Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
+        ),
+        (
+            stretched,
+            Row::page("Paste at double length", V::ChartPasteDouble, "notes.paste-double", "Ctrl+Shift+W"),
+        ),
+        (
+            noted && copied.notes,
+            Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X"),
+        ),
+    ]
+}
+
+/// The rhythm and the voice of `notes` picked, or the voices of `bars`
+/// where the second has something.
+fn rhythm_rows(page: &PageState, notes: bool, bars: bool) -> Vec<(bool, Row)> {
+    let picks = &page.input.picks;
+    let to_voice = if picks.first().is_some_and(|pick| pick.voice > 0) {
+        Row::page("Move to voice 1", V::SetVoice { voice: 1 }, "notes.voice-1", "Ctrl+Alt+1")
+    } else {
+        Row::page("Move to voice 2", V::SetVoice { voice: 2 }, "notes.voice-2", "Ctrl+Alt+2")
+    };
+    vec![
+        (notes, Row::page("Regroup rhythm", V::RegroupRhythms, "notes.regroup", "")),
+        (
+            notes,
+            Row::page("Hold to the next note", V::ExtendToNextNote, "notes.hold", "Alt+W"),
+        ),
+        (notes, to_voice),
+        (
+            bars && picks.iter().any(|pick| pick.voice == 1),
+            Row::page("Exchange voices 1 and 2", V::ExchangeVoices, "bars.exchange-voices", ""),
+        ),
+    ]
 }
 
 /// The menu's width, a row's height, a line's with its margins, and the
@@ -178,7 +241,11 @@ pub fn ChartMenu() -> Element {
     let Some(at) = (keyflow.menu)() else {
         return rsx! {};
     };
-    let groups = rows(&keyflow.page.read());
+    let copied = Copied {
+        bars: keyflow.clipboard.read().is_some(),
+        notes: notation_view::picks::copied(),
+    };
+    let groups = rows(&keyflow.page.read(), copied);
     let (left, top) = placed(at, (WIDTH, height(&groups)), (keyflow.viewport)());
     rsx! {
         div {
