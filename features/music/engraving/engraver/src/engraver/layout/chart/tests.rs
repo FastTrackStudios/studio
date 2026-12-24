@@ -3206,6 +3206,13 @@ fn a_line_ends_with_the_signs_of_the_next_ones_change() {
         let [key, meter] = signs[..] else {
             panic!("{layout}: the key and the meter, once: {signs:?}")
         };
+        assert!(
+            scene
+                .iter_with_transforms()
+                .filter(|(node, _)| node.metadata.contains_key("courtesy"))
+                .all(|(node, _)| super::select::kind_of(node).is_none()),
+            "{layout}: the change is picked where it happens"
+        );
         assert!(key.x1 <= meter.x0 && meter.x1 <= right, "{layout}: {signs:?}");
     }
 }

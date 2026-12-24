@@ -123,6 +123,10 @@ const MARKED: &[(&str, Kind)] = &[
 /// The kind of element `node` is, if it is one.
 #[must_use]
 pub fn kind_of(node: &SceneNode) -> Option<Kind> {
+    // A courtesy sign is the next line's own, printed early: that one is picked.
+    if node.has_metadata(super::courtesy::COURTESY) {
+        return None;
+    }
     match node.get_element_type() {
         Some("chord") => return Some(Kind::Chord),
         Some("chord_tie" | "push_tie") => return Some(Kind::Tie),

@@ -13,6 +13,9 @@ use crate::sections::SectionType;
 /// Between the line's last barline and its first courtesy sign, in staff spaces.
 const LEAD: f64 = 0.8;
 
+/// Marks a sign as a courtesy, not the change itself.
+pub(super) const COURTESY: &str = "courtesy";
+
 /// What changes after a line, and the room its signs take.
 #[derive(Debug, Default)]
 pub(super) struct Courtesy {
@@ -104,7 +107,7 @@ impl Courtesy {
             .nodes
             .into_iter()
             .map(|mut node| {
-                node.metadata.insert("courtesy".to_owned(), "true".to_owned());
+                node.metadata.insert(COURTESY.to_owned(), "true".to_owned());
                 node
             })
             .collect()
