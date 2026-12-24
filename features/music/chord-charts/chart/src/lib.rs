@@ -94,6 +94,9 @@ pub struct PageBar {
     /// Why its chord line can't be edited, when it can't.
     #[serde(default)]
     pub locked: Option<String>,
+    /// Whether it's a pickup: not counted, and named so.
+    #[serde(default)]
+    pub pickup: bool,
 }
 
 impl PageBar {
@@ -165,6 +168,11 @@ pub enum ChartAction {
     /// Bar `bar` gone, the bars after it closing up. A section's only bar
     /// stays.
     RemoveBar { bar: u32 },
+    /// The chart opened with a pickup `numerator`/`denominator` long (a
+    /// quarter: 1, 4): a bar before bar 1 that isn't counted and plays only
+    /// its own length. The one there made that long; `numerator` 0 takes it
+    /// out.
+    SetPickup { numerator: u8, denominator: u8 },
     /// Bars `from` to `to` gone, both of them too, the bars after them
     /// closing up; a section with no bar left goes with them. A key, meter
     /// or tempo that began in them begins on the bar after instead. The
@@ -703,6 +711,8 @@ pub enum ChartRefusal {
     NothingToWrite,
     #[error("a section needs a name")]
     NoName,
+    #[error("the chart has no pickup bar")]
+    NoPickup,
     #[error("bar {bar} is its section's only bar")]
     OnlyBar { bar: u32 },
     #[error("bar {bar} can't be edited here: {why}")]
@@ -761,6 +771,27 @@ impl ChartPage {
             }
         }
         degrees > letters
+    }
+
+    /// What bar `number` is called: `Bar 3`, counted without the pickups, or
+    /// `Pickup`.
+    #[must_use]
+    pub fn called(&self, number: u32) -> String {
+        let pickups = self.bars().filter(|bar| bar.pickup && bar.number < number).count();
+        if self.bar(number).is_some_and(|bar| bar.pickup) {
+            return "Pickup".into();
+        }
+        alloc::format!("Bar {}", number.saturating_sub(u32::try_from(pickups).unwrap_or(0)))
+    }
+
+    /// What bars `from` to `to` are called: `Bars 3–5`, `between` them.
+    #[must_use]
+    pub fn called_from_to(&self, from: u32, to: u32, between: &str) -> String {
+        let last = self.called(to);
+        match self.called(from).strip_prefix("Bar ") {
+            Some(first) => alloc::format!("Bars {first}{between}{}", last.trim_start_matches("Bar ")),
+            None => alloc::format!("Pickup to {}", last.to_lowercase()),
+        }
     }
 
     /// Bar `number`, if there is one.
@@ -858,6 +889,18 @@ impl ChartPage {
                     bar(*after)?;
                 }
                 Ok(())
+            }
+            ChartAction::SetPickup { numerator, denominator } => {
+                let first = self.bars().next().ok_or(ChartRefusal::NoChart)?;
+                match (*numerator, denominator.is_power_of_two() && *denominator <= 32) {
+                    (0, _) if first.pickup => Ok(()),
+                    (0, _) => Err(ChartRefusal::NoPickup),
+                    (_, true) => Ok(()),
+                    (_, false) => Err(ChartRefusal::CannotEdit {
+                        bar: first.number,
+                        why: alloc::format!("no note is 1/{denominator} of a bar"),
+                    }),
+                }
             }
             ChartAction::RemoveBar { bar: number } => {
                 bar(*number)?;

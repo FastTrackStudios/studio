@@ -47,7 +47,12 @@ pub struct Bar<'c> {
     /// Where it starts, from the chart's first bar.
     pub at: Ticks,
     pub length: Ticks,
+    /// Its own: a pickup's is as short as it is.
     pub meter: (u8, u8),
+    /// The one written at it: a pickup's is of the bars it leads into.
+    pub shown: (u8, u8),
+    /// Not one of the bars counted.
+    pub pickup: bool,
     /// The section that opens with it.
     pub opens: Option<&'c ChartSection>,
     pub key: Option<&'c Key>,
@@ -504,6 +509,11 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 measure.time_signature
             };
             let length = bar_length(meter);
+            let pickup = measure.pickup.is_some();
+            if pickup {
+                // It has the number of the bar before it: 0 before bar 1.
+                number -= 1;
+            }
             out.push(Bar {
                 section,
                 index,
@@ -513,6 +523,8 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 at,
                 length,
                 meter,
+                shown: measure.pickup.unwrap_or(meter),
+                pickup,
                 opens: (index == 0).then_some(written),
                 key: None,
                 clef: written.clef.unwrap_or(plain),

@@ -55,13 +55,15 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
             } else {
                 measure.time_signature
             };
+            // A pickup's bar is short, its meter the next one's.
+            let shown = measure.pickup.unwrap_or(meter);
             let line = ChordBar::from_measure(measure);
             out.bars.push(PageBar {
                 number,
                 meter,
                 slots: slots(&line, measure),
                 key: key_change(&chart, s, i),
-                meter_change: meter_before.is_some_and(|before| before != meter),
+                meter_change: meter_before.is_some_and(|before| before != shown),
                 tempo: tempo_change(&chart, s, i),
                 lyric: words.get(&i).cloned(),
                 verses: verses.iter().filter_map(|(n, words)| Some((*n, words.get(&i)?.clone()))).collect(),
@@ -72,8 +74,9 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
                     .map(|(_, at)| *at)
                     .collect(),
                 locked: line.locked.clone().or_else(|| measure.read_only.clone()),
+                pickup: measure.pickup.is_some(),
             });
-            meter_before = Some(meter);
+            meter_before = Some(shown);
         }
         page.sections.push(out);
     }

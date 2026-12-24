@@ -129,7 +129,7 @@ pub(super) fn chart(part: &Part, sections: &[Section], heading: &Heading, care: 
     if let Some(bar) = first {
         now = Now {
             key: bar.key,
-            meter: meter_of(bar),
+            meter: if is_pickup(bar) { bar.meter } else { meter_of(bar) },
             clef: bar.clef,
             symbol: None,
         };
@@ -300,13 +300,19 @@ fn beams_by_hand(voice: &[Note], (beats, value): (u8, u8)) -> Vec<(usize, usize)
 }
 
 /// The meter a bar is written in: its own, or one as long as what's in it.
+/// Whether `bar` is a pickup: not counted, by the score's own saying, and
+/// shorter than its meter.
+fn is_pickup(bar: &Bar) -> bool {
+    bar.implicit && bar.length < bar_length(bar.meter)
+}
+
 fn meter_of(bar: &Bar) -> (u8, u8) {
     let rests = bar
         .voices
         .iter()
         .flatten()
         .all(|note| matches!(note.head, Head::Rest | Head::Space));
-    if bar.length == bar_length(bar.meter) || (rests && bar.harmonies.is_empty()) {
+    if bar.length == bar_length(bar.meter) || (rests && bar.harmonies.is_empty() && !is_pickup(bar)) {
         return bar.meter;
     }
     [bar.meter.1, 4, 8, 16, 32]
@@ -687,6 +693,15 @@ impl Writer<'_, '_> {
             } else {
                 self.bar(bar, at, words)
             };
+            let (text, alone) = if is_pickup(bar) {
+                let meter = meter_of(bar);
+                let opens = format!("!T{}/{} pickup ", meter.0, meter.1);
+                // In a bar of notes it goes with the chords, inside the `<<`.
+                let at = text.find("<< ").map_or(0, |at| at + 3);
+                (format!("{}{opens}{}", &text[..at], &text[at..]), true)
+            } else {
+                (text, alone)
+            };
             // After a chord a stop is that chord's.
             let stops = text.starts_with("!STOP");
             if !line.is_empty() && (!before.is_empty() || alone || stops || line.len() == 4) {
@@ -719,7 +734,8 @@ impl Writer<'_, '_> {
             self.now.clef = bar.clef;
         }
         let meter = meter_of(bar);
-        if meter != self.now.meter {
+        // A pickup's meter is its own bar's: what follows is in the score's.
+        if meter != self.now.meter && !is_pickup(bar) {
             out.push(format!("T{}/{}", meter.0, meter.1));
             self.now.meter = meter;
         }

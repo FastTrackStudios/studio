@@ -575,6 +575,22 @@ mod window {
     }
 
     #[test]
+    fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
+        use crate::actions::Action;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let plain = text(&mut window);
+        for (id, written) in [("pickup.1-4", "!T1/4 pickup"), ("pickup.2-4", "!T2/4 pickup")] {
+            window.in_runtime(|| keyflow.run(Action::named(id).expect("an action")));
+            let now = text(&mut window);
+            assert!(now.contains(written), "{now}");
+        }
+        window.in_runtime(|| keyflow.run(Action::Pickup(0, 4)));
+        assert_eq!(text(&mut window), plain);
+    }
+
+    #[test]
     fn a_bar_made_shorter_than_the_beat_selected_has_its_last_beat_selected() {
         use crate::actions::{Action, Mark};
         let mut window = window();
