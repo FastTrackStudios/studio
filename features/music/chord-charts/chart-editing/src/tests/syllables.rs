@@ -104,3 +104,22 @@ fn syllables_come_back_from_the_song_as_written() {
     let back = chart_midi::read(&chart_midi::write(&chart, &layout.bars)).unwrap();
     assert_eq!((sung(&back, 1), sung(&back, 2)), (sung(&text, 1), sung(&text, 2)));
 }
+
+/// Bars that share their text (`x2`) or play another's don't stop a word
+/// anywhere: every bar of a whole chart takes one, and only it changes.
+#[test]
+fn every_bar_of_a_chart_takes_a_word() {
+    let text = include_str!("../../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf");
+    let before = page(text);
+    assert!(before.bars().count() > 40);
+    for bar in before.bars() {
+        let edited = sing(text, 1, &[at(bar.number, 2.0, "word")]);
+        let after = page(&edited);
+        for (had, has) in before.bars().zip(after.bars()) {
+            let words: Vec<_> = has.sung.iter().map(|sung| sung.word.as_str()).collect();
+            assert_eq!(words, if had.number == bar.number { vec!["word"] } else { vec![] }, "bar {} of {}", had.number, bar.number);
+            assert_eq!((&had.slots, had.meter), (&has.slots, has.meter), "bar {}", had.number);
+        }
+        assert_eq!(sing(&edited, 1, &[at(bar.number, 2.0, "")]), text);
+    }
+}

@@ -215,3 +215,28 @@ fn what_is_typed_is_written_before_anything_else_is_done() {
     sheet.done(left);
     assert_eq!(sheet.words(), "[lyrics lrc]\n@2 kept @2:2 too");
 }
+
+#[test]
+fn a_bar_s_words_are_opened_and_the_rest_of_them_kept() {
+    let words = "[lyrics lrc]\n@2 Fold the @2:3 pa- @2:4 per";
+    let mut sheet = Sheet::new(&SONG.replace("F\n\n", &format!("F\n{words}\n\n")));
+    sheet.at(2, 2).keys("a new line").key("Enter");
+    assert!(sheet.words().starts_with("[lyrics lrc]\n@2 Fold the @2:2 a @2:3 new @2:4 line"), "{}", sheet.words());
+    // A bar selected: its first word, never an empty field over them all.
+    let mut sheet = Sheet::new(&SONG.replace("F\n\n", &format!("F\n{words}\n\n")));
+    sheet.context.editing = Editing { selected: Selected::Bar(2), typing: None };
+    sheet.run(ChartViewAction::TypeWords);
+    assert_eq!(sheet.field(), Some((2, 0, 1, "Fold the")));
+    sheet.key("Enter");
+    assert_eq!((sheet.words(), sheet.edits), (words, 0));
+}
+
+#[test]
+fn in_six_eight_the_words_go_by_the_dotted_beat() {
+    let mut sheet = Sheet::new("Song\n#C 80bpm 6/8\n\nVS 2\nC\nF\n");
+    sheet.at(1, 1).keys("one two three;four ").key("Escape");
+    assert_eq!(sheet.words(), "[lyrics lrc]\n@1 one @1:4 two @2 three @2:2 four\n".trim_end());
+    // The caret of the second eighth stands on the second dotted beat.
+    sheet.at(1, 2);
+    assert_eq!(sheet.field(), Some((1, BEAT * 3 / 2, 1, "two")));
+}

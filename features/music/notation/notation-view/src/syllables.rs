@@ -113,7 +113,7 @@ fn verses(page: &ChartPage, bar: u32) -> u32 {
 fn places(page: &ChartPage, score: Option<&Score>, bar: u32, verse: u32) -> Vec<u32> {
     let Some(written) = page.bar(bar) else { return Vec::new() };
     let notes = score.and_then(|score| (0..4).find_map(|voice| notes(score, voice, bar as usize - 1)));
-    let mut places = notes.unwrap_or_else(|| (0..written.beats()).map(|beat| beat * written.beat_ticks()).collect());
+    let mut places = notes.unwrap_or_else(|| (0..written.beats() * written.beat_ticks()).step_by(felt_beat(written) as usize).collect());
     for sung in written.sung.iter().filter(|sung| sung.verse == verse) {
         if places.iter().all(|at| at.abs_diff(sung.at) >= SAME) {
             places.push(sung.at);
@@ -121,6 +121,13 @@ fn places(page: &ChartPage, score: Option<&Score>, bar: u32, verse: u32) -> Vec<
     }
     places.sort_unstable();
     places
+}
+
+/// The beat `bar` is counted in, ticks: in 6/8, 9/8 and 12/8 a dotted
+/// quarter, where the page's slashes and its caret stand.
+fn felt_beat(bar: &chart::PageBar) -> u32 {
+    let compound = bar.meter.1 >= 8 && bar.meter.0 > 3 && bar.meter.0 % 3 == 0;
+    (bar.beat_ticks() * if compound { 3 } else { 1 }).max(1)
 }
 
 /// Where the notes of `voice` in bar `bar` (from 0) start, one tied from
@@ -165,10 +172,10 @@ fn beside(context: &Context, spot: Spot, forward: bool) -> Option<Spot> {
     }
 }
 
-/// Half a beat after `spot`, in the next bar when this one ends there.
+/// Half a beat after `spot` (an eighth in 6/8), in the next bar when this one ends there.
 fn half_beat(page: &ChartPage, spot: Spot) -> Option<Spot> {
     let bar = page.bar(spot.bar)?;
-    let at = spot.at + bar.beat_ticks() / 2;
+    let at = spot.at + if felt_beat(bar) == bar.beat_ticks() { bar.beat_ticks() / 2 } else { bar.beat_ticks() };
     if at + SAME < bar.beats() * bar.beat_ticks() {
         return Some(Spot::new(spot.bar, at, spot.verse));
     }
@@ -444,8 +451,8 @@ pub fn leave(context: &mut Context) -> Option<ChartAction> {
     action(spot.verse, vec![syllable])
 }
 
-/// `action` when it is the words': the field opened (Ctrl+L on a note or a
-/// beat, Enter on a word), the word selected taken away or another selected.
+/// `action` when it is the words': the field opened (Ctrl+L on a note, a
+/// beat or a bar, Enter on a word), the word selected taken away or another selected.
 /// None when it isn't.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
     use ChartViewAction as A;
@@ -497,7 +504,22 @@ fn selected_place(context: &Context) -> Option<(u32, u32)> {
         return state.picks.first().map(|pick| (pick.bar as u32 + 1, pick.tick));
     }
     match context.editing.selected {
-        Selected::Beat { bar, beat } => Some((bar, (beat.max(1) - 1) * context.page.bar(bar)?.beat_ticks())),
+        Selected::Beat { bar, beat } => {
+            let written = context.page.bar(bar)?;
+            let at = (beat.max(1) - 1) * written.beat_ticks();
+            if felt_beat(written) == written.beat_ticks() {
+                return Some((bar, at));
+            }
+            // An eighth inside a dotted beat: where the caret stands, the next.
+            let places = places(&context.page, context.model.as_deref().map(|model| &model.score), bar, 1);
+            Some((bar, places.iter().find(|place| **place + SAME > at).or(places.last()).copied().unwrap_or(at)))
+        }
+        // A bar: its first word, else its first note or beat. Nothing there
+        // is typed over.
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => {
+            let sung = context.page.bar(bar)?.sung.iter().find(|sung| sung.verse == 1 && !is_hold(&sung.word)).map(|sung| sung.at);
+            Some((bar, sung.or_else(|| places(&context.page, context.model.as_deref().map(|model| &model.score), bar, 1).first().copied()).unwrap_or(0)))
+        }
         _ => None,
     }
 }
