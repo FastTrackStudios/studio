@@ -63,6 +63,7 @@ amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
 amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
+annotations = { path = "features/music/notation/annotations" }
 app-frame = { path = "features/ui/app-shell/app-frame" }
 arrangement-canvas = { path = "features/project/timeline/arrangement-canvas" }
 arrangement-table = { path = "features/session/transport-link/arrangement-table" }

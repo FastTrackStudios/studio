@@ -295,6 +295,10 @@ impl Playback for Piano {
             self.rate,
         ));
         chain::count_in(&self.metronome, &heard.tempo, heard.count_in);
+        if heard.click {
+            self.metronome.only_between(None);
+        }
+        chain::go_round(&self.transport, heard.looped);
         let mut followed = self.followed.lock().unwrap_or_else(PoisonError::into_inner);
         if *followed != heard.references {
             *followed = heard.references.clone();

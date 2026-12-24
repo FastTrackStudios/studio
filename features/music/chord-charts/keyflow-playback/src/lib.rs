@@ -36,6 +36,12 @@ pub struct Follow {
     /// the song starts with none.
     #[serde(default)]
     pub count_in: Option<(f64, f64)>,
+    /// A click on every beat, not only the count-in's.
+    #[serde(default)]
+    pub click: bool,
+    /// What is played round and round: from and to, seconds.
+    #[serde(default)]
+    pub looped: Option<(f64, f64)>,
 }
 
 impl Follow {
