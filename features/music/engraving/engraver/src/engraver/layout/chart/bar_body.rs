@@ -342,7 +342,7 @@ impl ChartLayoutEngine {
         // bracket already says which pass it is, so there it is left off.
         let passes = measure.repeat_count.max(2);
         let counted = volta_at(chart_section.measures(), measure_idx, true)
-            .is_some_and(|span| span.volta.numbers.iter().max().is_some_and(|&last| usize::from(passes) <= usize::from(last) + 1));
+            .is_some_and(|span| span.volta.numbers.iter().max().is_some_and(|&last| passes <= usize::from(last) + 1));
         if matches!(measure.end_repeat, crate::chart::notations::RepeatMark::Backward) && !counted {
             let label = self.create_repeat_count_label(passes, bar_end, staff_y, *id_counter);
             *id_counter += 1;
