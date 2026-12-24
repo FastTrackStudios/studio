@@ -745,6 +745,16 @@ impl Keyflow {
         Ok(())
     }
 
+    /// The selected section written in `clef`, the others as they were.
+    fn section_clef(self, clef: &str) -> Result<(), String> {
+        self.flush_typed();
+        let section = self.selected_section().ok_or("Select a bar of the section first")?;
+        let text = chart_editing::section_clef(&self.chart.peek().text, section, clef).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
     /// The selected bars kept, or their `chords_only`, to paste: what's kept,
     /// said back.
     fn copy_bars(self, chords_only: bool) -> Result<String, String> {
