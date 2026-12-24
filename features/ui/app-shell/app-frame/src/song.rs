@@ -240,6 +240,9 @@ pub fn TypedFace(
     /// What a double press asks when the mouse map says reset.
     #[props(default)]
     onreset: Option<EventHandler<()>>,
+    /// Told when Enter or Escape has let go of the keyboard.
+    #[props(default)]
+    onleft: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
     let mut typed = use_signal(|| None::<String>);
@@ -307,6 +310,9 @@ pub fn TypedFace(
                         spawn(async move {
                             // Losing the focus only ends the typing, already ended.
                             let _ = field.set_focus(false).await;
+                            if let Some(left) = onleft {
+                                left.call(());
+                            }
                         });
                     }
                 },
@@ -338,6 +344,9 @@ pub struct Asks {
     pub tempo: EventHandler<f64>,
     pub meter: EventHandler<(u16, u16)>,
     pub key: EventHandler<String>,
+    /// A cell's typing has ended by a key: the keyboard is free. None: it's
+    /// left with nothing.
+    pub typed: Option<EventHandler<()>>,
 }
 
 /// The tempo as its metronome mark, the meter stacked, the key in a chip:
@@ -391,6 +400,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                     }
                 },
                 onreset: EventHandler::new(move |()| asks.tempo.call(home_bpm)),
+                onleft: asks.typed,
                 span { style: "font-size:17px; line-height:20px; font-weight:600; font-variant-numeric:tabular-nums; color:{INK};", "{shown_bpm(bpm, note):.0}" }
             }
             Divider {}
@@ -399,6 +409,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                 title: "Time signature: type it (7/8), Enter",
                 shown: format!("{numerator}/{denominator}"),
                 width: 26,
+                onleft: asks.typed,
                 ontake: move |text: String| {
                     if let Some(meter) = typed_meter(&text) {
                         asks.meter.call(meter);
@@ -414,6 +425,7 @@ pub fn SongDisplay(song: Song, asks: Asks) -> Element {
                 title: "Key: type it (F#m), Enter",
                 shown: key.clone(),
                 width: 50,
+                onleft: asks.typed,
                 ontake: move |text: String| asks.key.call(text),
                 {key_face(&key)}
             }

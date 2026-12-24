@@ -61,6 +61,28 @@ fn entry_of(title: &str, from: &DocPath, song: project::ProjectState) -> Entry {
     }
 }
 
+/// The charts filed before they were named, listed by the title they have
+/// been given since: the folder a song is in keeps its first name. Each is
+/// read to know; one that can't be stays listed as it's filed.
+pub async fn name_the_unnamed<D: DriveAccess>(account: Account<D>, keyflow: Keyflow) {
+    let mut library = keyflow.library;
+    let unnamed: Vec<String> = library
+        .peek()
+        .iter()
+        .filter(|entry| entry.unread && keyflow_pages::naming::is_unnamed(&entry.title))
+        .map(|entry| entry.from.clone())
+        .collect();
+    for from in unnamed {
+        let Some(path) = DocPath::new(&from) else { continue };
+        let Some(title) = account.title(&path).await else { continue };
+        // Named here meanwhile: that is newer.
+        let listed = |entry: &&mut Entry| entry.from == from && keyflow_pages::naming::is_unnamed(&entry.title);
+        if let Some(entry) = library.write().iter_mut().find(listed) {
+            entry.title = title;
+        }
+    }
+}
+
 /// What the window is given of the account: how a listed song is read, where a
 /// new chart goes, and what Home says above the library.
 pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &Unsaved, banner: Banner) -> Supply {
@@ -89,10 +111,8 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
     let making = account.clone();
     let place = Placer(Rc::new(move |library: &[Entry], name: &str| {
         let taken = |path: &DocPath| library.iter().any(|entry| entry.from == path.as_str());
-        // Filed by a name a folder can have; the chart's own title is as it was typed.
-        let filed = keyflow_pages::naming::filed(name);
-        let titled = |title: &str| new_chart_text(&title.replacen(&filed, name, 1));
-        let created = making.create(&filed, titled, taken).map_err(|why| why.to_string())?;
+        // Filed under the next free name; the chart itself has no title until it's given one.
+        let created = making.create(name, |_| new_chart_text(), taken).map_err(|why| why.to_string())?;
         Ok(entry_of(&created.title, &created.held.path, created.held.state))
     }));
     let taking = account.clone();

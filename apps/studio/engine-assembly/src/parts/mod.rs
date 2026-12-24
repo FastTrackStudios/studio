@@ -3,6 +3,7 @@
 //! README says what goes where).
 
 pub(crate) mod bounce;
+pub(crate) mod chart_piano;
 pub(crate) mod devices;
 pub(crate) mod footswitch;
 pub(crate) mod gain_staging;

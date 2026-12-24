@@ -21,8 +21,10 @@ use keyflow_web_assembly::site::{Ready, Start};
 /// The page's `main`.
 pub fn main() {
     keyflow_web_assembly::stopped::start_again();
+    keyflow_web_assembly::place::name_editor();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&format!("keyflow panicked: {info}").into());
+        keyflow_web_assembly::stopped::panicked();
     }));
     dioxus::launch(Page);
 }
@@ -38,10 +40,10 @@ const VISUAL_VIEWPORT: &str = "
     tell();
 ";
 
-/// The app is the site's `/`: a sign-in comes back to the callback the deploy names.
+/// The app is on a domain of its own, at `/editor` (`/` is the landing page): a sign-in comes back to the callback the deploy names.
 const SITE_BASE: &str = "";
 /// Where a sign-in goes back to when its own address can't be read.
-const HOME: &str = "/";
+const HOME: &str = keyflow_web_assembly::place::EDITOR;
 
 #[component]
 fn Page() -> Element {
@@ -63,6 +65,9 @@ fn Page() -> Element {
         document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }
         document::Meta { name: "mobile-web-app-capable", content: "yes" }
         document::Meta { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }
+        // Installed, or on a Home Screen, it opens on the app, with its own icon.
+        document::Link { rel: "manifest", href: "/manifest.webmanifest" }
+        document::Link { rel: "apple-touch-icon", href: "/icon-192.png" }
         if let Some(ready) = ready {
             Window { ready }
         }
@@ -97,6 +102,7 @@ fn Window(ready: Ready) -> Element {
     let supply = use_hook(|| Supply {
         hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
         memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
+        new_first: keyflow_web_assembly::place::takes_new(),
         ..ready.supply.clone()
     });
     // The window's state, once it has told it: what keeping a chart needs.

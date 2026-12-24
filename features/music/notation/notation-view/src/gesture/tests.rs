@@ -237,6 +237,19 @@ fn a_chord_is_typed_on_a_beat_and_put_with_enter() {
     assert_eq!(put.editing, beat(2, 3));
 }
 
+/// Every bar taken out under a chord being typed (undone, or by someone else).
+#[test]
+fn keys_in_a_chart_of_no_bars_do_not_stop_it() {
+    let none = ChartPage::default();
+    let typed = key(&page(), &beat(1, 1), "f", plain()).editing;
+    for name in ["Tab", " ", "Enter", "Escape", "ArrowRight", "a"] {
+        key(&none, &typed, name, plain());
+        key(&none, &beat(1, 1), name, plain());
+    }
+    let on = key(&none, &typed, "Tab", plain());
+    assert_eq!(on.then, Some(ChartAction::AddBar { after: 1 }), "a bar to go on in");
+}
+
 #[test]
 fn a_root_letter_on_a_beat_starts_typing_with_it() {
     let started = key(&page(), &beat(1, 1), "f", plain());
