@@ -17,10 +17,11 @@ use setlist::{
     Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore,
     Setlists,
 };
+use text_files::{Files, InMemory, MemoryFiles};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
-    files::{Disk, Files},
+    files::Disk,
     old,
     text::{self, TextError},
 };
@@ -713,6 +714,12 @@ fn write_changed<K: Ord, V: PartialEq>(
         write_file(files_at, &path, &to_text(value))?;
     }
     Ok(())
+}
+
+impl InMemory for FolderStore<MemoryFiles> {
+    fn in_memory(&self) -> &MemoryFiles {
+        &self.files
+    }
 }
 
 impl<F: Files> SetlistStore for FolderStore<F> {

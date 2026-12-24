@@ -1,0 +1,12 @@
+[package]
+name = "text-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The reads and writes a store of text files makes, and files held in memory (a browser's copy of folders)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

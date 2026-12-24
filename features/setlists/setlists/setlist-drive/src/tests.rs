@@ -1,0 +1,103 @@
+//! Two pages over one Drive (the fake), their store the files themselves.
+
+use std::cell::Cell;
+
+use drive_access_fake::{FakeDrive, Network};
+
+use super::*;
+
+fn org() -> OrgId {
+    OrgId("band".to_owned())
+}
+
+fn at(path: &str) -> DocPath {
+    DocPath::new(path).unwrap()
+}
+
+/// A set, its song and that song's session, and a file no page of setlists reads.
+fn drive() -> FakeDrive {
+    let drive = FakeDrive::new();
+    drive.add_org(org());
+    for (path, text) in [
+        ("Studio/Setlists/Evening.setlist", "evening"),
+        ("Studio/Songs/Harbor/Harbor.song", "harbor"),
+        ("Studio/Songs/Harbor/Harbor.session", "a session"),
+        ("Studio/Songs/Harbor/Media/take.txt", "a take"),
+    ] {
+        drive.put(&org(), &at(path), text.as_bytes().to_vec());
+    }
+    drive
+}
+
+fn now(work: Pin<Box<dyn Future<Output = ()>>>) {
+    pollster::block_on(work);
+}
+
+fn opened(drive: &FakeDrive) -> Library<FakeDrive, MemoryFiles> {
+    pollster::block_on(open(drive.clone(), org(), Rc::new(|_| {}), now, |_, files| files)).unwrap()
+}
+
+fn evening() -> PathBuf {
+    folders().setlists.join("Evening.setlist")
+}
+
+#[test]
+fn the_setlists_and_songs_are_read_and_a_session_only_listed() {
+    let library = opened(&drive());
+    assert_eq!(library.store.read(&evening()).unwrap(), "evening");
+    let harbor = folders().songs.join("Harbor");
+    assert_eq!(library.store.read(&harbor.join("Harbor.song")).unwrap(), "harbor");
+    let session = harbor.join("Harbor.session");
+    assert!(library.store.is_file(&session) && library.store.read(&session).is_err());
+    assert!(!library.store.exists(&harbor.join("Media/take.txt")), "a song's media isn't walked");
+    pollster::block_on(fetch_files(&library, vec![session.clone()]));
+    assert_eq!(library.store.read(&session).unwrap(), "a session");
+}
+
+#[test]
+fn only_what_changed_is_written_and_over_the_version_read() {
+    let drive = drive();
+    let (here, there) = (opened(&drive), opened(&drive));
+    assert_eq!(pollster::block_on(save(&here)), Ok(Saved::default()));
+    here.store.write(&evening(), "from here").unwrap();
+    assert_eq!(pollster::block_on(save(&here)).unwrap().written, 1);
+    // Changed elsewhere first: refused, and read again.
+    there.store.write(&evening(), "from there").unwrap();
+    let saved = pollster::block_on(save(&there)).unwrap();
+    assert_eq!((saved.written, saved.conflicts), (0, vec![at("Studio/Setlists/Evening.setlist")]));
+    assert_eq!(there.store.read(&evening()).unwrap(), "from here");
+    // Over the version it read again.
+    there.store.write(&evening(), "from there").unwrap();
+    assert_eq!(pollster::block_on(save(&there)).unwrap().written, 1);
+    assert_eq!(opened(&drive).store.read(&evening()).unwrap(), "from there");
+}
+
+#[test]
+fn what_couldnt_reach_drive_is_kept_and_written_by_the_next_save() {
+    let drive = drive();
+    let here = opened(&drive);
+    here.store.write(&evening(), "from here").unwrap();
+    drive.network(Network::Down);
+    assert!(matches!(pollster::block_on(save(&here)), Err(DriveError::Unreachable { .. })));
+    assert_eq!(here.store.read(&evening()).unwrap(), "from here");
+    drive.network(Network::Up);
+    assert_eq!(pollster::block_on(save(&here)).unwrap().written, 1);
+}
+
+#[test]
+fn another_devices_change_is_read_and_told_and_ones_own_is_not() {
+    let drive = drive();
+    let (here, there) = (opened(&drive), opened(&drive));
+    let told = Rc::new(Cell::new(0));
+    let _heard = watch(&there, || false, {
+        let told = told.clone();
+        move || told.set(told.get() + 1)
+    });
+    there.store.write(&evening(), "from there").unwrap();
+    pollster::block_on(save(&there)).unwrap();
+    assert_eq!(told.get(), 0);
+    here.store.write(&folders().setlists.join("Morning.setlist"), "morning").unwrap();
+    pollster::block_on(save(&here)).unwrap();
+    assert_eq!(told.get(), 1);
+    assert_eq!(there.store.read(&folders().setlists.join("Morning.setlist")).unwrap(), "morning");
+}

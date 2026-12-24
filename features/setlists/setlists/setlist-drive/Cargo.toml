@@ -1,0 +1,22 @@
+[package]
+name = "setlist-drive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An org's songs and setlists on Drive as a page has them: read into memory, what changes written back over the version read, other devices' changes heard"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+drive-access.workspace = true
+# Listing the org's songs and setlists a level at a time.
+drive-walk.workspace = true
+# The folders as the store has them, in memory.
+text-files.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+drive-access-fake.workspace = true
+pollster.workspace = true

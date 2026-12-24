@@ -55,8 +55,8 @@ chord-chart = { workspace = true, optional = true }
 tempo-map = { workspace = true, optional = true }
 # Drive, and where the set is playing.
 drive-access.workspace = true
-# Listing the org's songs and setlists a level at a time.
-drive-walk.workspace = true
+# The org's songs and setlists on Drive: read, written back, others' changes heard.
+setlist-drive.workspace = true
 # The deploy's config.json, the address bar and a timer: what each web app asks of its page.
 web-page.workspace = true
 show-position.workspace = true

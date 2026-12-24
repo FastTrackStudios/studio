@@ -40,11 +40,13 @@ pub struct Ready {
     /// Where a recording beside a song is streamed from: its account's Drive.
     /// None with no account: the examples have no recordings.
     pub media: Option<Resolver>,
+    /// The account's setlists, read when they're first looked at; none with nobody signed in.
+    pub sets: Option<crate::sets::Reads>,
 }
 
 impl PartialEq for Ready {
     fn eq(&self, other: &Ready) -> bool {
-        self.keeps == other.keeps && self.supply == other.supply && self.library == other.library && self.media == other.media
+        self.keeps == other.keeps && self.supply == other.supply && self.library == other.library && self.media == other.media && self.sets == other.sets
     }
 }
 
@@ -208,6 +210,7 @@ fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
         },
         keeps,
         media: None,
+        sets: None,
     })
 }
 
@@ -239,6 +242,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     who: Option<String>,
 ) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
+    let sets = crate::sets::reads(drive.clone(), org.clone());
     let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
@@ -304,5 +308,6 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         supply,
         keeps,
         media: Some(media),
+        sets: Some(sets),
     }
 }
