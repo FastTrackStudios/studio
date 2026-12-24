@@ -40,15 +40,39 @@ const run = async ([name, width, height]) => {
     await touch("touchEnd", []); await wait(350); await drawn(); return seen;
   };
   const told = () => ev(`document.querySelector("[data-touch-told]")?.innerText.replace("\\n", " | ") ?? ""`);
+  // The shell never moves: dragged and flung from `points`, only what is inside it scrolls. A drag
+  // nothing can scroll is stopped before the browser has it (Safari slides the page by it), and
+  // one on a list or the chart isn't.
+  const still = async (where, points) => {
+    await ev(`(() => { const boxes = () => { const v = visualViewport, d = document.scrollingElement; return [d.scrollLeft, d.scrollTop, scrollX, scrollY, v.offsetLeft, v.offsetTop, v.scale, ...[...document.querySelectorAll("[data-keyflow-window], .as-topbar, .as-foot, [data-touch-bar], [data-phone='transport-row']")].flatMap((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })]; };
+      const s = window.__still = { first: boxes(), most: 0, frames: 0, on: true }; const tick = () => { if (!s.on) return; const now = boxes(); s.frames++; s.most = now.length === s.first.length ? Math.max(s.most, ...now.map((n, i) => Math.abs(n - s.first[i]))) : 9999; requestAnimationFrame(tick); }; tick();
+      window.__stopped ??= (addEventListener("touchmove", (e) => { window.__was = e.defaultPrevented; }, { passive: true }), 1); })()`);
+    const stops = [];
+    for (const [x, y, dx, dy] of points) {
+      await touch("touchStart", [[x, y]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[x + (dx * i) / 8, y + (dy * i) / 8]]); await wait(12); }
+      await touch("touchEnd", []); await wait(400); stops.push(await ev("window.__was"));
+    }
+    const s = await ev("(() => { __still.on = false; return __still; })()"); check(`${where}: the shell doesn't move by a pixel`, s.frames > 10 && s.most === 0, JSON.stringify(s)); return stops;
+  };
   const step = async (what, f) => { try { await f(); } catch (e) { check(what, false, String(e).slice(0, 200)); } };
   try {
     await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
     await page("Page.navigate", { url: `${origin}/?fixture` });
     await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 30000);
+    if (phone) {
+      const mid = height / 2, top = await still("Home", [[width / 2, mid, 0, -mid * 0.8], [width / 2, mid, 0, mid * 0.8], [width / 2, 20, 0, mid], [width / 2, height - 20, 0, -mid]]);
+      check("a drag on the header or the foot goes nowhere", top[2] && top[3], String(top));
+      await on('[data-action="chart.paste"]'); await until('document.querySelector("[data-paste]")'); await still("a dialog", [[width / 2, 12, 0, mid], [width / 2, height - 8, 0, -mid]]); await on("[data-paste-cancel]"); await wait(200);
+    }
     if (phone) await on('[data-library-chart="Paper Boats"], [data-library-kind="chart"]');
     await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
     const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
+    if (phone) {
+      const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.6, 0, -height * 0.4], [width / 2, height - 12, 0, -height * 0.4]]);
+      check("the chart scrolls inside it", !went[0] && (await scroll())[1] > at[1], `${went} ${at} ${await scroll()}`); check("a drag on the transport goes nowhere", went[1]);
+      await touch("touchStart", [[width / 2, height * 0.4]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(900);
+    }
     if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
     check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
     if (!phone && width < height) {

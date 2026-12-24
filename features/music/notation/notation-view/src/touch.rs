@@ -401,7 +401,10 @@ impl Held {
                 });
             }
         }
-        if let Some(chord) = geometry.of_kind("chord").find(|chord| away(&chord.rect, at) <= 0.0) {
+        if let Some(chord) = geometry
+            .of_kind("chord")
+            .find(|chord| chord.num("bar") > 0.0 && away(&chord.rect, at) <= 0.0)
+        {
             let from = (chord.num("bar") as u32, (chord.num("beat").floor() as u32).max(1));
             context.editing = Editing {
                 selected: Selected::Beat { bar: from.0, beat: from.1 },
