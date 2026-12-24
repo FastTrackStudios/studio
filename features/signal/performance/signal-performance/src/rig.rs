@@ -366,10 +366,10 @@ pub trait ProfileDocument {
     ///
     /// The session refused it (the track or its fx is gone).
     fn edit(&self, profile: &Profile) -> Result<(), RigError>;
-    /// Whether it has edits the library's profile hasn't, where the
-    /// document knows.
-    fn unsaved(&self) -> bool {
-        false
+    /// Whether it has edits the library's profile hasn't; none where the
+    /// document doesn't know.
+    fn unsaved(&self) -> Option<bool> {
+        None
     }
     /// The profile saved over the library's. False: this document leaves
     /// that to [`RigFiles::save_profile`].
@@ -389,7 +389,7 @@ impl<T: ProfileDocument + ?Sized> ProfileDocument for alloc::rc::Rc<T> {
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
         (**self).edit(profile)
     }
-    fn unsaved(&self) -> bool {
+    fn unsaved(&self) -> Option<bool> {
         (**self).unsaved()
     }
     fn save(&self) -> Result<bool, RigError> {

@@ -20904,6 +20904,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21259,6 +21261,7 @@ name = "signal-pages"
 version = "26.12.3"
 dependencies = [
  "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",

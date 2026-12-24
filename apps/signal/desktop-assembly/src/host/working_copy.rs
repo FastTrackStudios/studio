@@ -84,6 +84,11 @@ impl WorkingCopy {
         read(&self.now.borrow())
     }
 
+    /// Whether it has changes the library hasn't.
+    pub fn has_changes(&self) -> bool {
+        self.unsaved.get()
+    }
+
     /// Whether it's the library's, not one a song brought.
     pub fn is_librarys(&self) -> bool {
         self.kept.is_some()
@@ -101,6 +106,20 @@ impl WorkingCopy {
         self.saved.replace(profile.clone());
         self.unsaved.set(false);
         self.edited.set(Some(Instant::now()));
+    }
+
+    /// The changes kept at `kept`, the rig called `name`.
+    pub fn named(kept: &Path, name: &str) -> std::io::Result<impl Serialize + use<>> {
+        let mut kept: Kept = serde_json::from_slice(&std::fs::read(kept)?)?;
+        name.clone_into(&mut kept.profile.name);
+        Ok(kept)
+    }
+
+    /// Write what was edited now.
+    pub fn flush(&self) {
+        if self.edited.get().is_some() {
+            self.write();
+        }
     }
 
     /// Write what was edited, once it has settled.
@@ -122,9 +141,7 @@ impl WorkingCopy {
 
 impl Drop for WorkingCopy {
     fn drop(&mut self) {
-        if self.edited.get().is_some() {
-            self.write();
-        }
+        self.flush();
     }
 }
 
@@ -142,8 +159,8 @@ impl ProfileDocument for WorkingCopy {
         Ok(())
     }
 
-    fn unsaved(&self) -> bool {
-        self.unsaved.get()
+    fn unsaved(&self) -> Option<bool> {
+        Some(self.unsaved.get())
     }
 
     fn save(&self) -> Result<bool, RigError> {
@@ -214,15 +231,15 @@ mod tests {
     fn an_edit_leaves_the_library_and_comes_back() {
         let home = home();
         let copy = WorkingCopy::open(home.path(), "Worship Guitar");
-        assert!(!copy.unsaved());
+        assert!(!copy.has_changes());
         let edited = slower(&copy);
         copy.edit(&edited).expect("edited");
-        assert!(copy.unsaved());
+        assert!(copy.has_changes());
         drop(copy);
         assert_ne!(library(home.path()).tempo_bpm, 61.0, "the library's is as it was");
         let again = WorkingCopy::open(home.path(), "Worship Guitar");
         assert_eq!(again.now(), edited);
-        assert!(again.unsaved());
+        assert!(again.has_changes());
     }
 
     #[test]
@@ -231,10 +248,10 @@ mod tests {
         let copy = WorkingCopy::open(home.path(), "Worship Guitar");
         copy.edit(&slower(&copy)).expect("edited");
         assert!(copy.save().expect("saved"));
-        assert!(!copy.unsaved());
+        assert!(!copy.has_changes());
         assert_eq!(library(home.path()).tempo_bpm, 61.0);
         drop(copy);
-        assert!(!WorkingCopy::open(home.path(), "Worship Guitar").unsaved());
+        assert!(!WorkingCopy::open(home.path(), "Worship Guitar").has_changes());
     }
 
     #[test]
@@ -244,7 +261,7 @@ mod tests {
         let before = copy.now();
         copy.edit(&slower(&copy)).expect("edited");
         copy.edit(&before).expect("undone");
-        assert!(!copy.unsaved());
+        assert!(!copy.has_changes());
     }
 
     #[test]
@@ -256,7 +273,7 @@ mod tests {
         stack.playing_patch = 1;
         profile.playing = signal_performance::Playing { stack: stack.id.clone(), patch: stack.patches[1].id.clone() };
         copy.edit(&profile).expect("edited");
-        assert!(!copy.unsaved(), "playing is no edit");
+        assert!(!copy.has_changes(), "playing is no edit");
         drop(copy);
         // The library's changed under it: its sounds, on the patch played.
         let mut newer = library(home.path());

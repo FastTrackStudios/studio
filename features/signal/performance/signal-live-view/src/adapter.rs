@@ -861,6 +861,14 @@ impl Rig {
         history += 1;
     }
 
+    /// Whether a Save button has something to do: there are changes to save,
+    /// or there's no telling.
+    #[must_use]
+    pub fn can_save(&self) -> bool {
+        let _ = (self.profile.read(), self.history.read());
+        !self.live.autosaves && self.live.document.unsaved().unwrap_or(true)
+    }
+
     /// Whether there's something to undo, and to redo.
     #[must_use]
     pub fn can_undo_redo(&self) -> (bool, bool) {
@@ -995,7 +1003,10 @@ impl Rig {
     /// Save the profile to the library (over the one it was loaded from).
     pub fn save_to_library(&self) {
         match self.live.document.save() {
-            Ok(true) => self.say("Saved"),
+            Ok(true) => {
+                self.history_changed();
+                self.say("Saved");
+            }
             Ok(false) => {
                 self.live.files.save_profile(&self.profile.peek());
                 self.say("Saved to the library");

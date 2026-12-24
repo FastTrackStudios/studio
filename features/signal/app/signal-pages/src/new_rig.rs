@@ -29,12 +29,12 @@ pub fn named(typed: &str, template: Template, taken: &[String]) -> String {
     name
 }
 
-/// The window, over the page while it's asked. `onmake` makes the rig, or
+/// The window, over the page while it's asked, on template `from`. `onmake` makes the rig, or
 /// says why it can't be.
 #[component]
-pub fn NewRigWindow(taken: Vec<String>, onmake: Callback<NewRig, Result<(), String>>, onclose: EventHandler<()>) -> Element {
+pub fn NewRigWindow(#[props(default)] from: Template, taken: Vec<String>, onmake: Callback<NewRig, Result<(), String>>, onclose: EventHandler<()>) -> Element {
     let mut typed = use_signal(String::new);
-    let mut template = use_signal(Template::default);
+    let mut template = use_signal(|| from);
     let mut refused = use_signal(|| None::<String>);
     let suggested = named("", template(), &taken);
     let make = use_callback(move |()| {

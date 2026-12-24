@@ -34,7 +34,8 @@ pub fn use_strip(owner: &str, render: impl Fn() -> Element + 'static) {
 ///
 /// - `inside`: mounted first inside the shell, where its context is (what
 ///   fills the strip through [`use_strip`], the window's title).
-/// - `control_bar`: the bar under the strip (the transport, the clock).
+/// - `control_bar`: the bar under the strip (the transport, the clock);
+///   none: the centre has its own.
 /// - `layout` and `registry`: the toolbar row, the sidebars and the status
 ///   line. [`Layout::CENTRE_ONLY`] draws the centre alone.
 /// - `children`: the centre.
@@ -98,12 +99,8 @@ pub fn Frame(
                 {inside}
             }
             div { style: "position:relative; flex:1; width:100%; height:100%; display:flex; flex-direction:column;",
-                if !phone {
-                    div { "data-control-bar": "", style: "flex:none; height:{CONTROL_BAR_H}px; display:flex; background:{grounds.bar}; border-bottom:2px solid {grounds.seam};",
-                        if let Some(bar) = control_bar {
-                            {bar}
-                        }
-                    }
+                if let Some(bar) = control_bar.filter(|_| !phone) {
+                    div { "data-control-bar": "", style: "flex:none; height:{CONTROL_BAR_H}px; display:flex; background:{grounds.bar}; border-bottom:2px solid {grounds.seam};", {bar} }
                 }
                 if let Some(part) = toolbar {
                     div { "data-slot": "toolbar", "data-part": part.id, style: "flex:none; height:{TOOLBAR_H}px; display:flex; align-items:center; gap:6px; padding:0 8px; overflow-x:auto; overflow-y:hidden; background:{grounds.bar}; border-bottom:1px solid {grounds.seam};",

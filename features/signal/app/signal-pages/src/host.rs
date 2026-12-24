@@ -164,6 +164,16 @@ pub struct SongSection {
     pub patch: String,
 }
 
+/// A rig as Home lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RigCard {
+    pub name: String,
+    /// Its stacks, and how many patches each has.
+    pub stacks: Vec<(String, usize)>,
+    /// When it was last opened, seconds since 1970.
+    pub opened: Option<u64>,
+}
+
 /// The machine under Signal's pages. Used on the screen's thread only.
 pub trait SignalHost {
     /// The mode it runs in.
@@ -192,10 +202,57 @@ pub trait SignalHost {
     fn rigs(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The rigs as Home lists them, those opened last first.
+    fn library(&self) -> Vec<RigCard> {
+        self.rigs().into_iter().map(|name| RigCard { name, stacks: Vec::new(), opened: None }).collect()
+    }
+    /// A copy of rig `name` in the library: its name.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be read or written (why, in words).
+    fn duplicate_rig(&self, name: &str) -> Result<String, String> {
+        let _ = name;
+        Err("not here".to_owned())
+    }
+    /// Rig `name` called `to` from now on, everywhere it's named.
+    ///
+    /// # Errors
+    ///
+    /// The name is taken or is none, or it couldn't be written.
+    fn rename_rig(&self, name: &str, to: &str) -> Result<(), String> {
+        let _ = (name, to);
+        Err("not here".to_owned())
+    }
+    /// Rig `name` to the trash, its tab closed: what
+    /// [`undelete_rig`](Self::undelete_rig) takes.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be moved.
+    fn delete_rig(&self, name: &str) -> Result<String, String> {
+        let _ = name;
+        Err("not here".to_owned())
+    }
+    /// The rig `deleted` ([`delete_rig`](Self::delete_rig)'s) back where it
+    /// was.
+    ///
+    /// # Errors
+    ///
+    /// There's another of its name now, or it couldn't be moved.
+    fn undelete_rig(&self, deleted: &str) -> Result<(), String> {
+        let _ = deleted;
+        Err("not here".to_owned())
+    }
     /// The rig `name` chosen: loaded (in place of the one playing) and
     /// remembered for the next start.
     fn load_rig(&self, name: &str) {
         let _ = name;
+    }
+    /// Whether rigs open here, each in a tab, from Home. False: it has the
+    /// one rig (a device's, over its link).
+    fn opens_rigs(&self) -> bool {
+        false
     }
     /// The rigs open, in their tabs, and the one the player is on.
     fn open_rigs(&self) -> OpenRigs {
@@ -222,7 +279,7 @@ pub trait SignalHost {
         let _ = id;
         Err("not here".to_owned())
     }
-    /// A new rig, in the library and open in a tab.
+    /// A new rig written in the library (not opened).
     ///
     /// # Errors
     ///

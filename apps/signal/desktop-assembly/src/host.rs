@@ -19,7 +19,7 @@ use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_arrangement_view::SongOnDisk;
 use signal_pages::new_rig::NewRig;
 use signal_pages::open_rigs::{OpenRigs, TabId};
-use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
+use signal_pages::{Link, Mode, RigCard, RigNow, SignalHost, SongSection, Tick};
 use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
@@ -32,6 +32,7 @@ use song_base::SongBase;
 use open::Tabs;
 use working_copy::WorkingCopy;
 
+mod library;
 mod live;
 mod open;
 mod overrides;
@@ -271,15 +272,22 @@ impl Desktop {
             Links::Controller { .. } => Pedal::new(None),
             Links::None | Links::Device { .. } => Pedal::new(Some(sheet.pedal.as_str()).filter(|port| !port.is_empty())),
         };
-        let load = plan.load;
         let can_follow = match (&plan.mode, &plan.session_pass) {
             (Mode::Device { session: Some(address) }, Some(pass)) => Some((address.clone(), pass.clone())),
             _ => None,
         };
         let (agents, asked) = Agents::new();
         let mut tabs = Tabs::new(&plan.home);
-        if !matches!(plan.mode, Mode::Controller { .. }) && plan.into_rig {
-            tabs.reopen();
+        let mut load = plan.load;
+        if !matches!(plan.mode, Mode::Controller { .. }) {
+            let left_empty = tabs.reopen(plan.load);
+            if left_empty && (plan.load || plan.into_rig) && remembered_rig(&plan.home).as_deref() == Some(plan.profile.as_str()) {
+                // Every tab was closed at the last quit: Home.
+                load = false;
+            } else {
+                let id = tabs.library(&plan.profile, false);
+                tabs.show(id);
+            }
         }
         let desktop = Desktop {
             can_follow,
@@ -568,6 +576,9 @@ impl Desktop {
         if let Some(open) = state.tabs.active() {
             *self.profile.borrow_mut() = open.name();
             if let Some(playing) = &open.playing {
+                if remembered_rig(&self.home).as_deref() != Some(open.name().as_str()) {
+                    library::opened(&self.home, &open.name());
+                }
                 remember_rig(&self.home, &open.name());
                 state.auto.rig_made(&playing.rig.playing());
             }
@@ -763,6 +774,12 @@ pub const VIEW_PREFS: &str = "view.json";
 pub const OWN_KEYS: &str = "keys.json";
 
 /// `name` remembered as the last rig chosen (Signal's own file).
+/// The rig played last ([`LAST_RIG`]).
+fn remembered_rig(home: &Path) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(home.join(LAST_RIG)).ok()?).ok()?;
+    Some(value.get("profile")?.as_str()?.to_owned())
+}
+
 fn remember_rig(home: &Path, name: &str) {
     let path = home.join(LAST_RIG);
     let text = serde_json::json!({ "profile": name }).to_string();
@@ -913,6 +930,7 @@ impl SignalHost for Desktop {
         // A tab gone back to is as it was left.
         let made = open.playing.as_ref();
         if let Some((on_rig, live)) = &open.live
+            && !open.stale
             && *on_rig == made.is_some()
             && made.is_none_or(|playing| Arc::ptr_eq(&playing.rig, &live.rig))
         {
@@ -933,6 +951,7 @@ impl SignalHost for Desktop {
         }
         let live = Rc::new(live);
         open.live = Some((made.is_some(), live.clone()));
+        open.stale = false;
         self.cue(&mut state);
         live
     }
@@ -943,22 +962,27 @@ impl SignalHost for Desktop {
     }
 
     fn rigs(&self) -> Vec<String> {
-        // The profiles saved in Signal's home, then the starters it can make.
-        let mut rigs: Vec<String> = std::fs::read_dir(self.home.join("profiles"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
-            .collect();
-        rigs.sort();
-        for starter in ["Worship Guitar", "Worship Bass"] {
-            if !rigs.iter().any(|rig| rig == starter) {
-                rigs.push(starter.to_owned());
-            }
-        }
-        rigs
+        library::names(&self.home)
+    }
+
+    fn library(&self) -> Vec<RigCard> {
+        library::cards(&self.home)
+    }
+
+    fn duplicate_rig(&self, name: &str) -> Result<String, String> {
+        self.copy_rig(name)
+    }
+
+    fn rename_rig(&self, name: &str, to: &str) -> Result<(), String> {
+        self.move_rig(name, to)
+    }
+
+    fn delete_rig(&self, name: &str) -> Result<String, String> {
+        self.trash(name)
+    }
+
+    fn undelete_rig(&self, deleted: &str) -> Result<(), String> {
+        self.untrash(deleted)
     }
 
     fn load_rig(&self, name: &str) {
@@ -976,6 +1000,10 @@ impl SignalHost for Desktop {
             self.play_tab(&mut state, id);
             self.cue(&mut state);
         }
+    }
+
+    fn opens_rigs(&self) -> bool {
+        !matches!(self.mode, Mode::Controller { .. })
     }
 
     fn open_rigs(&self) -> OpenRigs {
@@ -1008,15 +1036,11 @@ impl SignalHost for Desktop {
     }
 
     fn new_rig(&self, new: &NewRig) -> Result<(), String> {
-        let path = signal_performance_store::profile_path_in(&self.home, &new.name);
-        if path.exists() {
-            return Err(format!("There's a rig named {} already", new.name));
-        }
+        let name = library::new_name(&self.home, &new.name)?;
+        let path = signal_performance_store::profile_path_in(&self.home, &name);
         let captures = self.home.join("captures");
-        let profile = new.template.rig(&new.name, &captures.to_string_lossy());
-        signal_performance_store::save_profile(&path, &profile).map_err(|why| format!("Not saved: {why}"))?;
-        self.load_rig(&new.name);
-        Ok(())
+        let profile = new.template.rig(&name, &captures.to_string_lossy());
+        signal_performance_store::save_profile(&path, &profile).map_err(|why| format!("Not saved: {why}"))
     }
 
     fn step(&self, forward: bool) {

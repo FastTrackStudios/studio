@@ -27,7 +27,10 @@ a set Overview in front of it.** Each opens straight into its main UI:
 
 - **Ignition:** the stage visualizer, the Console/busk, the transport and
   the arrangement.
-- **Signal:** the rig screen (Perform) with its profile loaded.
+- **Signal:** the rig screen (Perform) with the rigs last open loaded, each in
+  its tab. Home, the first tab, is where another is opened, made, copied,
+  renamed or deleted (owner, 2026-12-24: tabs, as Session and Keyflow have
+  them); the window opens on it only when every rig was closed.
 - **Session:** the DAW (arrangement, tracks, transport). With nothing to
   open, it starts a new session.
 

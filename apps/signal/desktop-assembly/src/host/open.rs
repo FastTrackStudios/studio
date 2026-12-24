@@ -9,11 +9,14 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use serde::{Deserialize, Serialize};
 use signal_live_view::Live;
 use signal_pages::open_rigs::{OpenRigs, TabId};
-use signal_performance::{LiveRig, Profile, ProfileDocument as _, RigError};
+use signal_performance::{LiveRig, Profile, RigError};
 
 use super::overrides::Laid;
 use super::working_copy::{WorkingCopy, same_rig, write_whole};
 use crate::card::{Made, MakeRig};
+
+/// The rigs there are with no file of theirs yet.
+pub(super) const STARTERS: [&str; 2] = ["Worship Guitar", "Worship Bass"];
 
 /// The rigs open, in Signal's home: opened again at the next start.
 const OPEN_RIGS: &str = "open-rigs.json";
@@ -47,6 +50,8 @@ pub(super) struct Open {
     pub playing: Option<Playing>,
     /// Its pages' rig, and whether it's on the rig made.
     pub live: Option<(bool, Rc<Live>)>,
+    /// Its pages' rig is of its copy before: made again, its undo kept.
+    pub stale: bool,
     pub failed: Option<String>,
     /// The song's overrides last laid on it.
     pub laid: Laid,
@@ -67,6 +72,7 @@ impl Open {
             copy: Rc::new(copy),
             playing: None,
             live: None,
+            stale: false,
             failed: None,
             laid: Laid::default(),
             tempo_applied: None,
@@ -118,36 +124,40 @@ impl Tabs {
         Self { home: home.to_owned(), rigs: OpenRigs::default(), open: Vec::new(), loading: None, heard: None, outgoing: None, remembered: Remembered::default() }
     }
 
-    /// The rigs open at the last quit opened again, to be made; those whose
-    /// file is gone aren't.
-    pub fn reopen(&mut self) {
+    /// The rigs open at the last quit opened again (`load`: to be made too);
+    /// those whose file is gone aren't. True: it was left with none open.
+    pub fn reopen(&mut self, load: bool) -> bool {
         let path = self.home.join(OPEN_RIGS);
-        let Ok(text) = std::fs::read(&path) else { return };
+        let Ok(text) = std::fs::read(&path) else { return false };
         let was: Remembered = match serde_json::from_slice(&text) {
             Ok(was) => was,
             Err(why) => {
                 tracing::warn!(path = %path.display(), %why, "signal: the rigs open last don't read");
-                return;
+                return false;
             }
         };
         for rig in &was.rigs {
-            if signal_performance_store::profile_path_in(&self.home, &rig.name).is_file() {
+            if STARTERS.contains(&rig.name.as_str()) || signal_performance_store::profile_path_in(&self.home, &rig.name).is_file() {
                 let id = self.library(&rig.name, false);
                 self.rigs.pin(id, rig.pinned);
-                self.want(id);
+                if load {
+                    self.want(id);
+                }
             }
         }
         if let Some(id) = was.active.as_deref().and_then(|name| self.rigs.named(name)) {
             self.rigs.show(id);
         }
+        let empty = was.rigs.is_empty();
         self.remembered = was;
+        empty
     }
 
     /// The tabs, as the window shows them.
     pub fn rigs(&self) -> OpenRigs {
         let mut rigs = self.rigs.clone();
         for open in &self.open {
-            rigs.set_unsaved(open.id, open.copy.unsaved());
+            rigs.set_unsaved(open.id, open.copy.has_changes());
         }
         rigs
     }
@@ -210,7 +220,7 @@ impl Tabs {
         let free = self
             .open
             .iter()
-            .position(|open| open.by_song && !open.copy.unsaved() && !self.rigs.get(open.id).is_some_and(|rig| rig.pinned));
+            .position(|open| open.by_song && !open.copy.has_changes() && !self.rigs.get(open.id).is_some_and(|rig| rig.pinned));
         let Some(at) = free else { return self.put(copy, true) };
         let id = self.open[at].id;
         self.rigs.rename(id, &copy.with(|profile| profile.name.clone()));
@@ -274,7 +284,7 @@ impl Tabs {
         self.rigs.rename(id, name);
         if let Some(open) = self.get_mut(id) {
             open.copy = copy;
-            open.live = None;
+            open.stale = true;
         }
     }
 

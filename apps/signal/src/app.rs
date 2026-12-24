@@ -38,7 +38,7 @@ const SIZE: (u32, u32) = (1280, 820);
 /// The room a Mac's close / minimise / zoom buttons take at the top left,
 /// in points.
 #[cfg(target_os = "macos")]
-const MAC_BUTTONS: u32 = 76;
+const MAC_BUTTONS: f32 = 76.0;
 /// The profile Load plays when none is named.
 const PROFILE: &str = "Worship Guitar";
 
@@ -467,19 +467,23 @@ fn Window(host: HostRef, width: f64) -> Element {
         if size > 0 { f64::from(size) } else { width }
     });
     let mut scale = use_signal(|| window.scale_factor().max(1.0));
-    // The title bar is drawn through on a Mac: the top bars leave the
-    // window's buttons their room, and a press on their empty stretch moves
+    // The title bar is drawn through on a Mac: the strip of tabs leaves the
+    // window's buttons their room, and a press on its empty stretch moves
     // the window.
     #[cfg(target_os = "macos")]
     {
-        use_context_provider(|| signal_live_view::WindowButtons(MAC_BUTTONS));
-        let dragged = window.clone();
-        use_context_provider(move || {
-            signal_live_view::WindowDrag(EventHandler::new(move |()| {
+        let (dragged, zoomed) = (window.clone(), window.clone());
+        use_context_provider(move || app_shell::ui::WindowControls {
+            minimize: None,
+            toggle_maximize: Some(Callback::new(move |()| zoomed.set_maximized(!zoomed.is_maximized()))),
+            close: None,
+            drag: Some(Callback::new(move |()| {
                 if let Err(why) = dragged.drag_window() {
                     tracing::debug!(%why, "signal: the window didn't move");
                 }
-            }))
+            })),
+            focused: None,
+            system_lights: Some(MAC_BUTTONS),
         });
     }
     // iOS: winit's window handed to the app's scene, or it is never shown.

@@ -537,6 +537,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         keys::Command::Undo => {
                             rig.undo();
                         }
+                        keys::Command::Save => rig.save_to_library(),
                         keys::Command::Redo => {
                             rig.redo();
                         }

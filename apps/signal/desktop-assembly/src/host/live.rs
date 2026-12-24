@@ -596,7 +596,7 @@ impl Desktop {
         match &open {
             // Open, with changes the player hasn't saved: theirs to save,
             // this one with them.
-            Some((_, copy)) if copy.unsaved() && !renamed => copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?,
+            Some((_, copy)) if copy.has_changes() && !renamed => copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?,
             _ => self.write_profile(&changed, renamed.then_some(was))?,
         }
         tracing::info!(profile = %name, "signal: a profile edited by an agent");
@@ -604,7 +604,7 @@ impl Desktop {
             let mut state = self.state.borrow_mut();
             if renamed {
                 state.tabs.renamed(id, &name);
-            } else if !copy.unsaved() {
+            } else if !copy.has_changes() {
                 copy.saved_as(&changed);
             }
             state.tabs.make_again(id);
