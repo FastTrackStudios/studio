@@ -1030,6 +1030,22 @@ impl SignalHost for Desktop {
         state.tabs.hear();
     }
 
+    fn panic_others(&self) {
+        let mut state = self.state.borrow_mut();
+        let on = state.tabs.active().map(|open| open.id);
+        for open in state.tabs.heard_mut() {
+            // Their patches are as the profile has them: the tempo is set
+            // on their delays again at the next tick.
+            open.tempo_applied = None;
+            let Some(playing) = open.playing.as_ref().filter(|_| Some(open.id) != on) else { continue };
+            let patch = playing.rig.playing();
+            let patches: Vec<_> = open.copy.with(Profile::rig_patches).patches.into_iter().filter(|(id, _)| *id == patch).collect();
+            if let Err(why) = playing.rig.panic(&patches) {
+                tracing::warn!(%why, rig = open.name(), "signal: panic");
+            }
+        }
+    }
+
     fn save_rig(&self, id: TabId) -> Result<(), String> {
         let state = self.state.borrow();
         let Some(open) = state.tabs.get(id) else { return Ok(()) };

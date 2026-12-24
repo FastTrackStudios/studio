@@ -250,6 +250,9 @@ impl LiveRig for CardRig {
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
         self.control.replace_patch(id, chain).map_err(RigError::from)
     }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
+        self.control.panic(patches).map_err(RigError::from)
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         crate::effects::parameters_of(block)
     }

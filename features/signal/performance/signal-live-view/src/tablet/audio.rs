@@ -127,10 +127,10 @@ impl Verdict {
     #[must_use]
     pub fn words(self) -> &'static str {
         match self {
-            Verdict::Unmeasured => "Not measured: patch an output back to this input and press Measure.",
-            Verdict::Live => "Playable live.",
-            Verdict::Tight => "Playable, a little late: fine to practise, tight on stage.",
-            Verdict::Practice => "Too late to play live: practice only. For the stage, use Live (the rig on a computer running Signal).",
+            Verdict::Unmeasured => "Not measured",
+            Verdict::Live => "Live",
+            Verdict::Tight => "Tight",
+            Verdict::Practice => "Practice only",
         }
     }
 
@@ -286,11 +286,8 @@ fn LiveRow(panel: AudioPanel) -> Element {
         LinkState::Failed(why) => (format!("Couldn't connect: {why}"), VOID),
     };
     let up = matches!(live.state, LinkState::Up { .. } | LinkState::Connecting);
-    let placeholder = if live.has_pass { "Pass (remembered)" } else { "The rig's pass (on the Signal computer)" };
+    let placeholder = if live.has_pass { "Pass (remembered)" } else { "Pass" };
     rsx! {
-        span { style: "font-size: 12px; line-height: 1.35; color: {INK_3};",
-            "The sound is made by Signal on a computer with the interface (as a Remote device), at its own latency; this page is its controls."
-        }
         input {
             "data-signal-live-address": "",
             style: select_style(),
@@ -332,7 +329,7 @@ mod tests {
         assert_eq!(verdict(Some(14.2)), Verdict::Tight);
         assert_eq!(verdict(Some(20.0)), Verdict::Tight);
         assert_eq!(verdict(Some(64.0)), Verdict::Practice);
-        assert!(Verdict::Practice.words().contains("practice only"));
+        assert!(Verdict::Practice.words().contains("Practice only"));
     }
 
     #[test]

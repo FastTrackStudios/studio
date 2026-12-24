@@ -38,6 +38,8 @@ mod onboarding;
 mod plugin_editor;
 #[path = "integration/recital_plan.rs"]
 mod recital_plan;
+#[path = "integration/sizes.rs"]
+mod sizes;
 #[path = "integration/tabs.rs"]
 mod tabs;
 #[cfg(feature = "agent")]

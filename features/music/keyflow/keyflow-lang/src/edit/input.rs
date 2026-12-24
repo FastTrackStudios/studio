@@ -172,12 +172,12 @@ impl Score {
             read_only,
             replays,
             key,
-            // Bass is what the page draws when the chart says nothing.
-            middle: match chart.initial_clef {
-                Some(ChartClef::Treble | ChartClef::Percussion) => Pitch::new('B', 0, 4),
-                Some(ChartClef::Alto) => Pitch::new('C', 0, 4),
-                Some(ChartClef::Tenor) => Pitch::new('A', 0, 3),
-                Some(ChartClef::Bass) | None => Pitch::new('D', 0, 3),
+            // The clef the page draws.
+            middle: match chart.clef() {
+                ChartClef::Treble | ChartClef::Percussion => Pitch::new('B', 0, 4),
+                ChartClef::Alto => Pitch::new('C', 0, 4),
+                ChartClef::Tenor => Pitch::new('A', 0, 3),
+                ChartClef::Bass => Pitch::new('D', 0, 3),
             },
             numbers,
         }
@@ -995,7 +995,7 @@ impl InputState {
                 self.duration = chord.duration;
                 self.enter_chord(score, &chord.slot)
             }
-            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, ..note }),
+            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..note }),
             _ => Outcome::refuse("Nothing there to repeat"),
         };
         self.duration = chosen;
@@ -1766,7 +1766,7 @@ impl InputState {
         let saved = self.accidental.take();
         let mut out = self.enter_event(
             score,
-            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, ..event },
+            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..event },
         );
         self.accidental = saved;
         if out.changed.is_empty() {
