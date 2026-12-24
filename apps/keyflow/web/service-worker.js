@@ -3,17 +3,23 @@
 // when the network doesn't answer; what is named by its hash (/assets) is kept
 // for good. Drive's API and the sign-in are never touched: the songs are kept
 // by the page (kept-drive-access).
+//
+// Two pages are kept, each by its own address: the app at /editor (/home is the
+// same app), and the landing page at / with its files under /_site/. What is
+// kept for / is never the app.
 
 const CACHE = "keyflow-page";
 // How long the network has to answer before what's kept is given, ms.
 const PATIENCE = 4000;
+const EDITOR = "/editor";
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (event) => event.waitUntil(moved().then(() => self.clients.claim())));
 
 const hashed = (url) => url.pathname.startsWith("/assets/");
-// The app's own page: `/`, not where a sign-in comes back to, nor a file.
-const isPage = (request, url) => request.mode === "navigate" && url.pathname === "/";
+// The app's own page, not where a sign-in comes back to, nor a file.
+const isApp = (request, url) => request.mode === "navigate" && [EDITOR, "/home"].includes(url.pathname);
+const isLanding = (request, url) => (request.mode === "navigate" && url.pathname === "/") || url.pathname.startsWith("/_site/");
 const asked = (url) => url.pathname === "/config.json" || url.pathname.startsWith("/engine/");
 
 self.addEventListener("fetch", (event) => {
@@ -21,9 +27,25 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || request.headers.has("range")) return;
   if (hashed(url)) event.respondWith(kept(request));
-  else if (isPage(request, url)) event.respondWith(newest(event, request, "/"));
+  else if (isApp(request, url)) event.respondWith(newest(event, request, EDITOR));
+  else if (isLanding(request, url)) event.respondWith(newest(event, request, url.pathname));
   else if (asked(url)) event.respondWith(newest(event, request, url.pathname));
 });
+
+// The app's page says so itself (index.html): kept as /editor also where a server gives it for `/`.
+async function itsKey(key, answer) {
+  return key === "/" && (await answer.clone().text()).includes('id="arriving"') ? EDITOR : key;
+}
+
+// The app was at `/` before the landing page was: what an older version of this kept there
+// moves, so that opening with no network goes on working.
+async function moved() {
+  const cache = await caches.open(CACHE);
+  const page = await cache.match("/");
+  if (!page || (await itsKey("/", page)) === "/") return;
+  if (!(await cache.match(EDITOR))) await cache.put(EDITOR, page.clone());
+  await cache.delete("/");
+}
 
 // By its hash: what's kept, else the network's, kept from then on.
 async function kept(request) {
@@ -39,7 +61,7 @@ async function kept(request) {
 async function newest(event, request, key) {
   const cache = await caches.open(CACHE);
   const network = fetch(request).then(async (answer) => {
-    if (answer.status === 200) await cache.put(key, answer.clone()).catch(() => {});
+    if (answer.status === 200) await cache.put(await itsKey(key, answer), answer.clone()).catch(() => {});
     return answer;
   });
   // Kept even when it answers after what was kept has been given.
@@ -59,7 +81,7 @@ self.addEventListener("message", (event) => {
 async function keepParts(parts) {
   const cache = await caches.open(CACHE);
   const mine = new Set(parts.map((part) => new URL(part)).filter((url) => url.origin === self.location.origin && hashed(url)).map((url) => url.href));
-  for (const file of ["/", "/config.json"]) {
+  for (const file of [EDITOR, "/config.json"]) {
     if (!(await cache.match(file))) await cache.add(file).catch(() => {});
   }
   await Promise.all([...mine].map(async (href) => (await cache.match(href)) || cache.add(href).catch(() => {})));

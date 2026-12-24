@@ -43,7 +43,7 @@ const run = async ([name, width, height]) => {
   try {
     await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 30000);
     if (phone) await on('[data-library-chart="Paper Boats"], [data-library-kind="chart"]');
     await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
