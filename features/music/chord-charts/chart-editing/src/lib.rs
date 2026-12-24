@@ -22,6 +22,7 @@ mod marks;
 mod page;
 mod part;
 mod snippet;
+mod spelled;
 mod text;
 mod transpose;
 
@@ -30,6 +31,7 @@ pub use marks::bar_marks;
 pub use page::{opening_of, page_of};
 pub use part::{Part, part_of};
 pub use snippet::{bars_text, snippet_of};
+pub use spelled::{Spelled, spelled};
 pub use text::{articulations_at, edit_text, long_rest_at, reads, rests_over};
 pub use transpose::transpose;
 

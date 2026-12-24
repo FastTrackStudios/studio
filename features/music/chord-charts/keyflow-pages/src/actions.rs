@@ -763,6 +763,8 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(crate::shown::ShownFor::Numbers) => "Show the chords in numbers".into(),
+            Action::ShowFor(crate::shown::ShownFor::Letters) => "Show the chords in letters".into(),
             Action::ShowFor(who) => who.name().map_or_else(
                 || "Show the chart as written".into(),
                 |name| format!("Show the chart for {name}").into(),
