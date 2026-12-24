@@ -26,11 +26,19 @@ const LISTEN: &str = r##"(() => {
         document.body.append(said);
         again.focus();
     };
-    const fault = (why) => { if (why instanceof WebAssembly.RuntimeError) stop(); };
+    // A trap; or the stack or the memory run out, which Safari and Chrome say as a RangeError.
+    const fault = (why) => { if (why instanceof WebAssembly.RuntimeError || (why instanceof RangeError && /call stack|memory/i.test(why.message))) stop(); };
+    addEventListener("keyflow-panicked", () => setTimeout(stop));
     addEventListener("error", (event) => fault(event.error));
     addEventListener("unhandledrejection", (event) => fault(event.reason));
     setTimeout(() => { if (!stopped) kept((s) => s.removeItem(AGAIN)); }, 30000);
 })()"##;
+
+/// A panic, told by its hook: said on the page whatever caught its trap.
+pub fn panicked() {
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::eval(r#"dispatchEvent(new Event("keyflow-panicked"))"#);
+}
 
 /// Called first in the page's `main`. Nowhere but a browser: nothing.
 pub fn start_again() {

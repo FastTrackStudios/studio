@@ -1,6 +1,6 @@
 // Keyflow's web build in headless Chrome (docs/apps.md, "Web"): the bundle
 // served at the root of its own origin, as keyflow.fasttrackstudio.app is
-// (`/` is the app), opened on the made-up charts at a phone's size (portrait
+// (the app at `/editor`; `/`, its landing page, is tests/web/landing-check.mjs's), opened on the made-up charts at a phone's size (portrait
 // and turned), a tablet's and a desktop's. What it holds it to:
 //
 //  - the console stays free of errors, and nothing is wider than the page;
@@ -282,7 +282,7 @@ async function walk(origin, size) {
   try {
     if (size.mobile) await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     const phone = isPhone(size.width, size.height);
     const iw = await evaluate("innerWidth"), ih = await evaluate("innerHeight");
@@ -528,6 +528,9 @@ async function walk(origin, size) {
       const opened = (await windowState()) === "chart" || (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) > charts || (await present("[data-name-refused]"));
       check(at("New chart, the round button, runs the action"), opened, `${await windowState()} ${await said()}`);
       if (await present("[data-name-cancel]")) await tapOn("[data-name-cancel]");
+      // It opens ready for its chords: done with them, then the foot back.
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
       await tapOn(tab("Home"));
 
       // Safe areas: a notch and a home indicator are cleared by the foot and the top bar.
@@ -649,7 +652,7 @@ async function stops(origin) {
   // A module whose one function is `unreachable`, called where nothing catches it.
   const fault = `window.__before = true; WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,97,0,0,10,5,1,3,0,0,11])).then(({ instance }) => setTimeout(() => instance.exports.a())); 1`;
   try {
-    await page("Page.navigate", { url: origin });
+    await page("Page.navigate", { url: `${origin}/editor` });
     check(at("the window opens"), await until(opened));
     await evaluate(fault);
     check(at("in its first seconds the page starts again by itself"), await until(opened));
@@ -658,6 +661,13 @@ async function stops(origin) {
     check(at("the next one is said, with a button"), await until(said, 5000));
     await evaluate(`${said}?.click()`);
     check(at("and the button starts it again"), await until(opened));
+    // The stack run out, as Safari and Chrome report it; and a panic, told by its own hook.
+    for (const [what, how] of [["the stack run out", `const deep = () => deep() + 1; deep()`], ["a panic", `dispatchEvent(new Event("keyflow-panicked"))`]]) {
+      await evaluate(`window.__before = true; sessionStorage.setItem("keyflow-started-again", "1"); setTimeout(() => { ${how} }); 1`);
+      check(at(`${what} is said too`), await until(said, 5000));
+      await evaluate(`${said}?.click()`);
+      check(at(`${what}: the button starts it again`), await until(opened));
+    }
   } finally {
     await close();
   }
@@ -694,7 +704,7 @@ async function plays(origin, size) {
   const phone = isPhone(size.width, size.height);
   try {
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     if (phone) {
       await until(`document.querySelector("[data-library-chart]")`);
@@ -715,7 +725,7 @@ async function plays(origin, size) {
       await wait(500);
       check(at("a chord pressed before the first Play fetches nothing of the sound"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null);
       // As it opened: a bar selected is where Play would start.
-      await page("Page.navigate", { url: `${origin}/?fixture` });
+      await page("Page.navigate", { url: `${origin}/editor?fixture` });
       check(at("the chart is engraved again"), await until(`document.querySelector("[data-anchor]")`, 40000));
     }
     check(at("Play is pressed"), await press(playButton));
@@ -785,7 +795,7 @@ const SPACE = "fixture";
 const SONG = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 const nowait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// The site as keyflow.fasttrackstudio.app serves it: `/` is the app, its
+// The site as keyflow.fasttrackstudio.app serves it: `/editor` is the app, its
 // config.json names Drive at /api, and /api (and its /sync socket) go to the node.
 // `reads` collects the files the page asked the node for.
 async function accountSite(root, node, { signedOut = false } = {}) {
@@ -908,7 +918,7 @@ async function person(origin, size, tag) {
       await page("Page.navigate", { url: "about:blank" });
       await until(`location.href === "about:blank"`);
     }
-    await page("Page.navigate", { url: `${origin}/${tag === "written" ? "?fixture" : ""}` });
+    await page("Page.navigate", { url: `${origin}/editor${tag === "written" ? "?fixture" : ""}` });
     return until(`document.querySelector("[data-keyflow-window]")`, 40000);
   };
   const engraved = `[...document.querySelectorAll('[data-slot-centre="chart"] svg, [data-slot-centre="chart"] canvas')].some((e) => e.getBoundingClientRect().height > 100)`;
@@ -1654,7 +1664,7 @@ async function signedOut(root, node) {
     check(at("opened again"), (await ben.open()) && (await ben.until(`document.querySelector('[data-library-chart="Paper Boats"]')`)));
     await ben.click('[data-library-chart="Paper Boats"]');
     check(at("the change is still there"), (await ben.until(ben.engraved, 30000)) && mine !== was && (await ben.firstChord()) === mine, `${was} -> ${mine} -> ${await ben.firstChord()}`);
-    await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
+    await ben.page("Page.navigate", { url: `${site.origin}/editor?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
     // Nothing of an account here, and no network: said so, in a line.
@@ -1684,7 +1694,7 @@ async function marks(origin, size) {
   const drawn = (n) => until(`document.querySelector("[data-overlay=ink]")?.dataset.marks === "${n}"`, 4000);
   const shot = async (name) => writeFile(join(shots, `${size.name}-${name}.png`), Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   const open = async () => {
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     if (!(await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 40000))) return false;
     if (isPhone(size.width, size.height)) await press('[data-library-kind="chart"]');
     return until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 20000);
@@ -1900,12 +1910,87 @@ async function reloads(origin, size) {
   }
 }
 
+// A chord selected on a phone and another typed over it with the phone's keyboard: the field there has
+// the old one selected as the page does, so the new one is in its place; two run together aren't a chord.
+async function typedOver(origin) {
+  const at = (what) => `phone, a chord typed over another: ${what}`;
+  const ann = await person(origin, sized("phone"), "over");
+  const field = `document.querySelector("[data-touch-typing] input")`;
+  const held = () => ann.evaluate(`(() => { const f = ${field}; return f && { text: f.value, over: f.value.slice(f.selectionStart, f.selectionEnd), capitals: f.autocapitalize }; })()`);
+  const first = `document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") ?? ""`;
+  const type = async (letters) => {
+    for (const letter of letters) {
+      await ann.page("Input.insertText", { text: letter });
+      await nowait(120);
+    }
+  };
+  const opens = async () => {
+    await ann.click('[data-anchor][data-kind="beat"][data-bar="1"][data-beat="1"]');
+    await nowait(400);
+    await ann.click('[data-touch-key="more"]');
+    await ann.until(`document.querySelector('[data-menu-row="chord.type"]')`, 3000);
+    await ann.click('[data-menu-row="chord.type"]');
+    return (await ann.until(`document.activeElement === ${field}`, 5000)) && (await ann.until(`${field}.selectionEnd > ${field}.selectionStart`, 2000));
+  };
+  try {
+    await ann.open();
+    await ann.until(`document.querySelector('[data-library-kind="chart"]')`);
+    await ann.click('[data-library-kind="chart"]');
+    check(at("a chart opens"), await ann.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')`));
+    await nowait(500);
+    await ann.click('[data-phone="edit"]');
+    await ann.until(`document.querySelector('[data-touch-key="more"]')`, 5000);
+    for (const chord of ["C", "Dm", "F#m7"]) {
+      const opened = await opens(), was = await held();
+      check(at(`the chord there is selected in the field, before ${chord}`), opened && was?.text !== "" && was?.over === was?.text, JSON.stringify(was));
+      await type(chord);
+      const typed = await held();
+      check(at(`${chord} is what the field holds`), typed?.text === chord, JSON.stringify(typed));
+      await ann.key("Enter");
+      check(at(`${chord} is on the chart`), await ann.until(`(${first}).startsWith("Chord ${chord},")`, 5000), await ann.evaluate(first));
+    }
+    await opens();
+    check(at("the keyboard's capitals end with the root"), ["words", "none"].includes((await held())?.capitals), JSON.stringify(await held()));
+    await type("CDm");
+    await ann.key("Enter");
+    await nowait(500);
+    check(at("two chords run together stay in the field"), (await held())?.text === "CDm" && (await ann.evaluate(first)).startsWith("Chord F#m7,"), `${JSON.stringify(await held())} ${await ann.evaluate(first)}`);
+    check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
+    await ann.shot("refused");
+    // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
+    await ann.open();
+    await ann.until(`document.querySelector('.as-round[aria-label="New chart"]')`);
+    await ann.click('.as-round[aria-label="New chart"]');
+    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+    await ann.page("Input.insertText", { text: "Resting" });
+    await ann.click("[data-name-make]");
+    const rest = '[data-anchor][data-kind="rest"][data-bar="1"]';
+    await ann.until(`document.querySelector('${rest}')`);
+    await ann.click('[data-phone="edit"]');
+    await ann.until(`document.querySelector('[data-touch-key="pane-Chords"]')`, 5000);
+    await nowait(400);
+    await ann.click(rest);
+    check(at("a rest is selected"), await ann.until(`document.querySelector("[data-notation-status]")?.dataset.notationStatus.includes("Rest")`, 3000));
+    await ann.click('[data-touch-key="pane-Chords"]');
+    await ann.until(`document.querySelector('[data-touch-key="root-C"]')`, 3000);
+    await ann.click('[data-touch-key="root-C"]');
+    check(at("a chord key puts a chord on it"), await ann.until(`(${first}).startsWith("Chord C,")`, 5000), await ann.evaluate(first));
+    await ann.click('[data-touch-key="root-D"]');
+    await ann.click('[data-touch-key="quality-m"]');
+    check(at("and another in its place"), await ann.until(`(${first}).startsWith("Chord Dm,")`, 5000), await ann.evaluate(first));
+    check(at("and the app goes on"), !(await ann.evaluate(`!!document.querySelector("#keyflow-stopped")`)));
+    check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+  } finally {
+    await ann.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,written,new-text,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,written,new-text,typed-over,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1916,6 +2001,7 @@ await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only 
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 if (part("written")) await written(origin).catch((why) => check("written: it went through", false, String(why?.stack ?? why)));
 if (part("new-text")) await newChartsText(origin).catch((why) => check("new chart's text: it went through", false, String(why?.stack ?? why)));
+if (part("typed-over")) await typedOver(origin).catch((why) => check("a chord typed over another: it went through", false, String(why?.stack ?? why)));
 for (const name of ["phone", "desktop"]) if (part("reload")) await reloads(origin, sized(name)).catch((why) => check(`${name}, a reload: it went through`, false, String(why?.stack ?? why)));
 if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
