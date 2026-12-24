@@ -141,6 +141,33 @@ impl Engine {
         }
     }
 
+    /// Whether `action` sets a parameter its effect has, to a value within
+    /// its range: a name it hasn't, or a value outside, would change
+    /// nothing or something else, and say it was done. An effect that isn't
+    /// one of ours, or that this copy hasn't been told of yet, isn't judged.
+    ///
+    /// # Errors
+    /// What the effect has instead.
+    pub fn fits_its_effect(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
+        let actions::Action::Effects(effect_chains::EffectsAction { owner, action: set }) = action else { return Ok(()) };
+        let signal::ChainAction::SetBlockParameter { block, parameter, value, .. } = set else { return Ok(()) };
+        let state = self.project.state();
+        let known = block.parse().ok().and_then(|id| state.effects.block(id));
+        let Some((_, _, block)) = known.filter(|(of, _, _)| of == owner) else { return Ok(()) };
+        let Some(listed) = effects::parameters_of(block, &self.built_ins()) else { return Ok(()) };
+        // By its name, or its number: its place in the list.
+        let numbered = parameter.parse::<usize>().ok().and_then(|number| listed.get(number));
+        let why = match listed.iter().find(|has| has.id == parameters::ParameterId::name(parameter)).or(numbered) {
+            Some(has) if *value >= has.min.min(has.max) && *value <= has.min.max(has.max) => return Ok(()),
+            Some(has) => format!("{parameter} of {} goes from {} to {}, not {value}", block.name, has.min, has.max),
+            None => {
+                let names: Vec<&str> = listed.iter().filter_map(|has| if let parameters::ParameterId::Name(name) = &has.id { Some(name.as_str()) } else { None }).collect();
+                format!("{} has no parameter {parameter:?}; it has {}", block.name, names.join(", "))
+            }
+        };
+        Err(actions::ActionError::BadArguments { name: action.name().to_string(), why }.into())
+    }
+
     /// Register the app's built-in effects (`fts:reverb`, `fts:sampler`, …)
     /// and its way to host plug-ins: what the app's assembly gives
     /// (`built-in-effects`). Until it's called the engine has none: a slot

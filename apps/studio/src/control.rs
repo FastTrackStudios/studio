@@ -130,9 +130,12 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// Take in and answer this window's requests: from its frame loop.
-    pub fn serve(&self, screen: &Screen, platform: &Platform) {
-        for job in self.inbox.take(self.window) {
+    /// Take in and answer this window's requests: from its frame loop. How
+    /// many there were.
+    pub fn serve(&self, screen: &Screen, platform: &Platform) -> usize {
+        let jobs = self.inbox.take(self.window);
+        let served = jobs.len();
+        for job in jobs {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
@@ -151,6 +154,7 @@ impl Slot {
             // The asker may have stopped waiting: nothing to do then.
             let _ = job.reply.send(answer);
         }
+        served
     }
 }
 
@@ -507,6 +511,7 @@ fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
 
 impl agent_socket::Host for Host {
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        self.engine.fits_its_effect(&request.action)?;
         if self.windows == 0 {
             return self.engine.run(request);
         }
@@ -519,8 +524,10 @@ impl agent_socket::Host for Host {
         };
         // An edit the engine works out is the window's to make (its undo
         // takes it back), on this thread rather than between its frames; a
-        // read is of the same copy, so it sees the edit before it.
-        if let actions::Action::Edit(_) | actions::Action::EditRead(_) = &request.action {
+        // read is of the same copy, so it sees the edit before it. What
+        // listens to the song takes as long as the song may: the window
+        // goes on drawing, and answering, meanwhile.
+        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Listen(_) = &request.action {
             let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else { return unanswered() };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {
