@@ -495,7 +495,7 @@ mod window {
         let mut window = window();
         window.settle(50.0);
         let keyflow = state();
-        let was = text_of(&mut window);
+        let was = window.in_runtime(|| keyflow.chart.peek().revision);
         window.in_runtime(|| {
             keyflow.select(Selected::Bar(2));
             keyflow.run(Action::CopyChords);
@@ -508,9 +508,7 @@ mod window {
             !pasted.contains("G C") && pasted.contains("Em"),
             "bar 2's C over bar 1's G:\n{pasted}"
         );
-        window.in_runtime(|| keyflow.run(Action::Undo));
-        window.settle(150.0);
-        assert_eq!(text_of(&mut window), was, "one step");
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
     #[test]

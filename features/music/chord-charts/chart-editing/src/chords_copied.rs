@@ -83,7 +83,8 @@ pub fn chords_over(text: &str, bar: u32, Chords(chords): &Chords) -> Result<Stri
     let (written, chart) = if changed.is_empty() {
         (text.to_owned(), chart)
     } else {
-        written_bars(text, &chart, &score, &changed).map_err(cannot)?
+        let (written, chart) = written_bars(text, &chart, &score, &changed).map_err(cannot)?;
+        (written, std::sync::Arc::new(chart))
     };
     if past.is_empty() {
         return Ok(written);
