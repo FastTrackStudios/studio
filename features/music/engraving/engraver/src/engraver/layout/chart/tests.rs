@@ -3160,6 +3160,51 @@ fn a_break_starts_its_line_and_a_page_break_its_page() {
     }
 }
 
+/// The line before a new key or meter ends with it, inside the line's own
+/// width, on a page and in a phone's column; a line before no change
+/// doesn't.
+#[test]
+fn a_line_ends_with_the_signs_of_the_next_ones_change() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart(
+        "Courtesy - Test\n#D 100bpm 4/4\n\nVS 8\nD\nG\nA\nD\nG\nD\nA\nD\n\nCH 4 #Bb\nT3/4 Bb\nEb\nF\nBb\n",
+    )
+    .expect("it reads");
+    let phone = ChartLayoutConfig::phone_column(Some(820.0));
+    let column = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 402.0 }, &phone);
+    let printed = engine.layout_chart(&chart, &LayoutMode::default());
+    let off = {
+        let mut chart = chart.clone();
+        chart.settings.parse_setting_line("\\courtesy_signs = false").expect("a setting");
+        engine.layout_chart(&chart, &LayoutMode::default()).scene
+    };
+    assert!(
+        off.iter_with_transforms().all(|(node, _)| !node.metadata.contains_key("courtesy")),
+        "turned off"
+    );
+    for (layout, scene, right) in [("phone", column.scene, 402.0), ("printed", printed.scene, f64::MAX)] {
+        let signs: Vec<kurbo::Rect> = scene
+            .iter_with_transforms()
+            .filter(|(node, _)| node.metadata.contains_key("courtesy"))
+            .filter_map(|(node, world)| {
+                let own = notation_renderer::scene_ink_bounds(node, kurbo::Affine::IDENTITY)?;
+                Some((world * node.transform.inverse()).transform_rect_bbox(own))
+            })
+            .collect();
+        let [key, meter] = signs[..] else {
+            panic!("{layout}: the key and the meter, once: {signs:?}")
+        };
+        assert!(
+            scene
+                .iter_with_transforms()
+                .filter(|(node, _)| node.metadata.contains_key("courtesy"))
+                .all(|(node, _)| super::select::kind_of(node).is_none()),
+            "{layout}: the change is picked where it happens"
+        );
+        assert!(key.x1 <= meter.x0 && meter.x1 <= right, "{layout}: {signs:?}");
+    }
+}
+
 /// A tempo mark and `rit.` on a section's first bar stand clear of the
 /// section's badge and the note beside it, of each other and of the chord
 /// symbols, in a phone's column and on a printed page.
