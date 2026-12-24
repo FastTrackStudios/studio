@@ -29,7 +29,9 @@ use ignition_link::{DeskLink, Status};
 use launcher_model::busk::{BuskPress, Hold};
 
 fn now_ms() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
 /// Studio Link on localhost until `stop`: hellos answered, and once told
@@ -43,7 +45,13 @@ fn fake_live(socket: &UdpSocket, beats: &AtomicU64, stop: &AtomicBool) {
             if let Some(hello) = osc::parse_hello(&packet[..size]) {
                 told = Some(hello);
             }
-            let pong = osc::Pong { name: "voyager".into(), version: "Live 12.1.5".into(), sends_to: told.clone(), commands: None, quiet: None };
+            let pong = osc::Pong {
+                name: "voyager".into(),
+                version: "Live 12.1.5".into(),
+                sends_to: told.clone(),
+                commands: None,
+                quiet: None,
+            };
             // A lost pong is asked again.
             let _ = socket.send_to(&osc::encode_pong(&pong), from);
         }
@@ -51,7 +59,13 @@ fn fake_live(socket: &UdpSocket, beats: &AtomicU64, stop: &AtomicBool) {
             // Playing at 120 bpm: 0.02 beats a 10 ms turn.
             let at = f64::from_bits(beats.load(Ordering::Acquire)) + 0.02;
             beats.store(at.to_bits(), Ordering::Release);
-            let transport = osc::Transport { stamp_ms: at * 500.0, beats: at, playing: true, bpm: 120.0, signature: (4, 4) };
+            let transport = osc::Transport {
+                stamp_ms: at * 500.0,
+                beats: at,
+                playing: true,
+                bpm: 120.0,
+                signature: (4, 4),
+            };
             // A lost transport is sent again 10 ms later.
             let _ = socket.send_to(&osc::encode(&transport), (host.as_str(), *port));
         }
@@ -59,7 +73,11 @@ fn fake_live(socket: &UdpSocket, beats: &AtomicU64, stop: &AtomicBool) {
 }
 
 fn free_tcp() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound").port()
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .expect("a port")
+        .local_addr()
+        .expect("bound")
+        .port()
 }
 
 /// The newest universe-1 sACN frame heard within `wait`: its 512 levels.
@@ -221,7 +239,12 @@ fn follow_light_and_busk(recital: &Path) {
         if lit(&levels) > lit(&dark) {
             break levels;
         }
-        assert!(Instant::now() < end, "the stage never lit at beat 200 ({} up):\n{}", lit(&levels), said());
+        assert!(
+            Instant::now() < end,
+            "the stage never lit at beat 200 ({} up):\n{}",
+            lit(&levels),
+            said()
+        );
     };
     eprintln!("at beat ~200: {} of 512 channels up; first 24: {:?}", lit(&shown), &shown[..24]);
 
@@ -234,7 +257,8 @@ fn follow_light_and_busk(recital: &Path) {
         std::thread::sleep(Duration::from_millis(100));
     }
     let pass = lan_carrier::Pass::load_or_mint(&pass_file).expect("the pass");
-    let carrier = lan_carrier::join(SocketAddr::from(([127, 0, 0, 1], lights_port)), carrier::PeerId(42), &pass).expect("the controller joins");
+    let carrier =
+        lan_carrier::join(SocketAddr::from(([127, 0, 0, 1], lights_port)), carrier::PeerId(42), &pass).expect("the controller joins");
     let mut link = DeskLink::new(Arc::new(carrier));
     let end = Instant::now() + Duration::from_secs(20);
     while !(link.busk().is_some() && matches!(link.status(now_ms()), Status::Up { .. })) {
@@ -246,7 +270,12 @@ fn follow_light_and_busk(recital: &Path) {
     let steady = Instant::now() + Duration::from_secs(3);
     while Instant::now() < steady {
         link.poll(now_ms());
-        assert!(matches!(link.status(now_ms()), Status::Up { .. }), "the link dropped ({:?}):\n{}", link.status(now_ms()), said());
+        assert!(
+            matches!(link.status(now_ms()), Status::Up { .. }),
+            "the link dropped ({:?}):\n{}",
+            link.status(now_ms()),
+            said()
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     // A press rebuilds the song's lighting once (a hold is a press a desk
@@ -261,11 +290,26 @@ fn follow_light_and_busk(recital: &Path) {
         // Polled as a controller does, every 50 ms (the sACN socket's wait).
         let levels = universe_one(&sacn, Duration::from_millis(50)).unwrap_or_default();
         if held && !levels.is_empty() && lit(&levels) < lit(&shown) {
-            eprintln!("black out pressed over the link: {} of 512 channels up after {:?}", lit(&levels), pressed.elapsed());
-            assert!(pressed.elapsed() < Duration::from_secs(2), "a press took {:?} to land", pressed.elapsed());
+            eprintln!(
+                "black out pressed over the link: {} of 512 channels up after {:?}",
+                lit(&levels),
+                pressed.elapsed()
+            );
+            assert!(
+                pressed.elapsed() < Duration::from_secs(2),
+                "a press took {:?} to land",
+                pressed.elapsed()
+            );
             break;
         }
-        assert!(Instant::now() < end, "black out never darkened the stage (held: {held}, {} up, busk {:?}, status {:?}):\n{}", lit(&levels), link.busk(), link.status(now_ms()), said());
+        assert!(
+            Instant::now() < end,
+            "black out never darkened the stage (held: {held}, {} up, busk {:?}, status {:?}):\n{}",
+            lit(&levels),
+            link.busk(),
+            link.status(now_ms()),
+            said()
+        );
     }
 
     drop(link);

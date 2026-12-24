@@ -343,7 +343,12 @@ impl History {
         let Some(open) = self.open.take() else { return };
         let called = format!("{}{UNFINISHED}", open.name);
         // Its own: a step ended earlier may have had the name.
-        for step in self.steps.iter_mut().rev().take_while(|step| step.named.as_deref() == Some(&open.name)) {
+        for step in self
+            .steps
+            .iter_mut()
+            .rev()
+            .take_while(|step| step.named.as_deref() == Some(&open.name))
+        {
             step.named = Some(called.clone());
         }
     }
@@ -536,7 +541,11 @@ impl History {
 }
 
 fn check_name(name: &str) -> Result<(), HistoryError> {
-    if name.trim().is_empty() { Err(HistoryError::NoName) } else { Ok(()) }
+    if name.trim().is_empty() {
+        Err(HistoryError::NoName)
+    } else {
+        Ok(())
+    }
 }
 
 /// Whether `name` is a mark set before a rewrite (`Before <ACTION_ID>
@@ -557,7 +566,9 @@ pub fn is_automatic(name: &str) -> bool {
         let mut parts = d.split('-');
         (0..3).all(|_| parts.next().is_some_and(digits)) && parts.next().is_none()
     });
-    let time = words.next().is_some_and(|t| t.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m)));
+    let time = words
+        .next()
+        .is_some_and(|t| t.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m)));
     let tail = words.next().is_none_or(digits) && words.next().is_none();
     id && date && time && tail
 }

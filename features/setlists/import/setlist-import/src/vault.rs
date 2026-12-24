@@ -93,17 +93,26 @@ pub fn read(text: &str) -> Result<Note, NotASetlist> {
             } else if let Some(heading) = trimmed.strip_prefix("## ") {
                 set_name = heading.trim().into();
             } else if !trimmed.is_empty() {
-                let song = song_line(trimmed).ok_or_else(|| NotASetlist::Line { line: n + 1, text: trimmed.into() })?;
+                let song = song_line(trimmed).ok_or_else(|| NotASetlist::Line {
+                    line: n + 1,
+                    text: trimmed.into(),
+                })?;
                 match note.sets.last_mut() {
                     Some(set) if set.name == set_name => set.songs.push(song),
-                    _ => note.sets.push(Set { name: set_name.clone(), songs: vec![song] }),
+                    _ => note.sets.push(Set {
+                        name: set_name.clone(),
+                        songs: vec![song],
+                    }),
                 }
             }
             continue;
         }
         if let Some(heading) = trimmed.strip_prefix("## ") {
             set_name = heading.trim().into();
-        } else if trimmed.strip_prefix("```").is_some_and(|info| info.trim_start().starts_with("studio-setlist")) {
+        } else if trimmed
+            .strip_prefix("```")
+            .is_some_and(|info| info.trim_start().starts_with("studio-setlist"))
+        {
             in_block = true;
         }
     }
@@ -134,7 +143,10 @@ fn song_line(text: &str) -> Option<Line> {
         return None;
     }
     let folder = note.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned();
-    let facts: Vec<&str> = fields.get(3).map(|facts| facts.split('·').map(str::trim).collect()).unwrap_or_default();
+    let facts: Vec<&str> = fields
+        .get(3)
+        .map(|facts| facts.split('·').map(str::trim).collect())
+        .unwrap_or_default();
     let nonempty = |field: Option<&&str>| field.map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_owned);
     Some(Line {
         number,

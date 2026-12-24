@@ -273,11 +273,7 @@ mod tests {
         for _ in 0..12 {
             env.tick(0.01, &config);
         }
-        assert!(
-            (env.level() - 0.5).abs() < 0.1,
-            "after decay: {}",
-            env.level()
-        );
+        assert!((env.level() - 0.5).abs() < 0.1, "after decay: {}", env.level());
         assert_eq!(env.stage(), EnvelopeStage::Sustain);
 
         // Sustain holds
@@ -347,10 +343,7 @@ mod tests {
             prev_level = level;
         }
 
-        assert!(
-            peak_count >= 2,
-            "loop mode should produce multiple peaks, got {peak_count}"
-        );
+        assert!(peak_count >= 2, "loop mode should produce multiple peaks, got {peak_count}");
     }
 
     #[test]

@@ -21,9 +21,9 @@
 //! is in the arrangement's units (seconds, a track), not a named space's
 //! coordinates (`chart` with `key`, `u`, `v`).
 
+use crate::frame::{Frame, Said};
 use serde_json::json;
 use session::{Author, DeviceId, PersonId, Presence, SessionAction};
-use crate::frame::{Frame, Said};
 
 fn ann() -> Author {
     Author {

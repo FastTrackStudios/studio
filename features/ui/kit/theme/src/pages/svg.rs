@@ -33,7 +33,14 @@ pub(super) struct Svg<'a> {
 
 impl<'a> Svg<'a> {
     pub(super) fn new(key: &'a str, size: (f64, f64)) -> Self {
-        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new() }
+        Self {
+            key,
+            size,
+            out: String::with_capacity(1024),
+            defs: String::new(),
+            next_id: 0,
+            open: Vec::new(),
+        }
     }
 
     /// The finished `<svg>`, `width × height`.
@@ -43,7 +50,11 @@ impl<'a> Svg<'a> {
                 self.out.push_str("</g>");
             }
         }
-        let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", self.defs) };
+        let defs = if self.defs.is_empty() {
+            String::new()
+        } else {
+            format!("<defs>{}</defs>", self.defs)
+        };
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block\">{defs}{}</svg>",
             self.out,
@@ -66,9 +77,17 @@ impl<'a> Svg<'a> {
                 let stops: String = gradient
                     .stops
                     .iter()
-                    .map(|stop| format!("<stop offset=\"{}\" stop-color=\"{}\"/>", num(f64::from(stop.offset)), css(stop.color.to_alpha_color())))
+                    .map(|stop| {
+                        format!(
+                            "<stop offset=\"{}\" stop-color=\"{}\"/>",
+                            num(f64::from(stop.offset)),
+                            css(stop.color.to_alpha_color())
+                        )
+                    })
                     .collect();
-                let at = brush_transform.map(|t| format!(" gradientTransform=\"{}\"", matrix(t))).unwrap_or_default();
+                let at = brush_transform
+                    .map(|t| format!(" gradientTransform=\"{}\"", matrix(t)))
+                    .unwrap_or_default();
                 match gradient.kind {
                     peniko::GradientKind::Linear(line) => {
                         let _ = write!(
@@ -93,7 +112,10 @@ impl<'a> Svg<'a> {
                     }
                     // SVG has no sweep: its first colour.
                     peniko::GradientKind::Sweep(_) => {
-                        return gradient.stops.first().map_or_else(|| "none".to_owned(), |stop| css(stop.color.to_alpha_color()));
+                        return gradient
+                            .stops
+                            .first()
+                            .map_or_else(|| "none".to_owned(), |stop| css(stop.color.to_alpha_color()));
                     }
                 }
                 format!("url(#{id})")
@@ -107,13 +129,23 @@ impl<'a> Svg<'a> {
 impl Canvas for Svg<'_> {
     fn fill(&mut self, transform: Affine, rule: Fill, brush: &Brush, brush_transform: Option<Affine>, shape: &BezPath) {
         let paint = self.paint(brush, brush_transform);
-        let rule = if matches!(rule, Fill::EvenOdd) { " fill-rule=\"evenodd\"" } else { "" };
+        let rule = if matches!(rule, Fill::EvenOdd) {
+            " fill-rule=\"evenodd\""
+        } else {
+            ""
+        };
         let _ = write!(self.out, "<path d=\"{}\" fill=\"{paint}\"{rule}{}/>", path(shape), at(transform));
     }
 
     fn stroke(&mut self, transform: Affine, style: &Stroke, brush: &Brush, shape: &BezPath) {
         let paint = self.paint(brush, None);
-        let _ = write!(self.out, "<path d=\"{}\" fill=\"none\" stroke=\"{paint}\"{}{}/>", path(shape), stroke_attrs(style), at(transform));
+        let _ = write!(
+            self.out,
+            "<path d=\"{}\" fill=\"none\" stroke=\"{paint}\"{}{}/>",
+            path(shape),
+            stroke_attrs(style),
+            at(transform)
+        );
     }
 
     fn fill_rounded(&mut self, transform: Affine, brush: &Brush, brush_transform: Option<Affine>, rect: &RoundedRect) {
@@ -123,7 +155,13 @@ impl Canvas for Svg<'_> {
 
     fn stroke_rounded(&mut self, transform: Affine, style: &Stroke, brush: &Brush, rect: &RoundedRect) {
         let paint = self.paint(brush, None);
-        let _ = write!(self.out, "{} fill=\"none\" stroke=\"{paint}\"{}{}/>", open_rect(rect), stroke_attrs(style), at(transform));
+        let _ = write!(
+            self.out,
+            "{} fill=\"none\" stroke=\"{paint}\"{}{}/>",
+            open_rect(rect),
+            stroke_attrs(style),
+            at(transform)
+        );
     }
 
     fn push_clip_rounded(&mut self, transform: Affine, rect: &RoundedRect) {
@@ -142,14 +180,24 @@ impl Canvas for Svg<'_> {
 
     fn push_clip(&mut self, transform: Affine, shape: &BezPath) {
         let bounds = transform.transform_rect_bbox(shape.bounding_box());
-        if bounds.x0 <= 0.5 && bounds.y0 <= 0.5 && bounds.x1 >= self.size.0 - 0.5 && bounds.y1 >= self.size.1 - 0.5 && shape.elements().len() <= 10 {
+        if bounds.x0 <= 0.5
+            && bounds.y0 <= 0.5
+            && bounds.x1 >= self.size.0 - 0.5
+            && bounds.y1 >= self.size.1 - 0.5
+            && shape.elements().len() <= 10
+        {
             // The whole box: nothing to clip (a rounded corner is a few
             // more segments, and is still written).
             self.open.push(0);
             return;
         }
         let id = self.id("c");
-        let _ = write!(self.defs, "<clipPath id=\"{id}\"><path d=\"{}\"{}/></clipPath>", path(shape), at(transform));
+        let _ = write!(
+            self.defs,
+            "<clipPath id=\"{id}\"><path d=\"{}\"{}/></clipPath>",
+            path(shape),
+            at(transform)
+        );
         let _ = write!(self.out, "<g clip-path=\"url(#{id})\">");
         self.open.push(1);
     }
@@ -182,7 +230,11 @@ impl Canvas for Svg<'_> {
         let y = run.top + run.size * 0.8;
         let weight = run.weight.map(|w| format!(" font-weight=\"{}\"", num(w))).unwrap_or_default();
         let family = run.family.as_deref().unwrap_or("Inter");
-        let spacing = if run.letter_spacing == 0.0 { String::new() } else { format!(" letter-spacing=\"{}\"", num(run.letter_spacing)) };
+        let spacing = if run.letter_spacing == 0.0 {
+            String::new()
+        } else {
+            format!(" letter-spacing=\"{}\"", num(run.letter_spacing))
+        };
         let _ = write!(
             self.out,
             "<text x=\"{}\" y=\"{}\" font-size=\"{}\" font-family=\"{}, Fira Sans, DejaVu Sans, sans-serif\" fill=\"{}\" text-anchor=\"{anchor}\"{weight}{spacing}{}>{}</text>",
@@ -204,8 +256,18 @@ fn open_rect(rect: &RoundedRect) -> String {
     let r = rect.rect();
     match rect.radii().as_single_radius() {
         Some(radius) => {
-            let rx = if radius > 0.0 { format!(" rx=\"{}\"", num(radius)) } else { String::new() };
-            format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{rx}", num(r.x0), num(r.y0), num(r.width()), num(r.height()))
+            let rx = if radius > 0.0 {
+                format!(" rx=\"{}\"", num(radius))
+            } else {
+                String::new()
+            };
+            format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{rx}",
+                num(r.x0),
+                num(r.y0),
+                num(r.width()),
+                num(r.height())
+            )
         }
         None => format!("<path d=\"{}\"", path(&rect.to_path(0.1))),
     }
@@ -226,7 +288,10 @@ fn stroke_attrs(style: &Stroke) -> String {
     let dash = if style.dash_pattern.is_empty() {
         String::new()
     } else {
-        format!(" stroke-dasharray=\"{}\"", style.dash_pattern.iter().map(|d| num(*d)).collect::<Vec<_>>().join(" "))
+        format!(
+            " stroke-dasharray=\"{}\"",
+            style.dash_pattern.iter().map(|d| num(*d)).collect::<Vec<_>>().join(" ")
+        )
     };
     format!(" stroke-width=\"{}\"{cap}{join}{dash}", num(style.width))
 }
@@ -272,7 +337,11 @@ fn path(shape: &BezPath) -> String {
 
 /// `transform` as an attribute, nothing for the identity.
 fn at(transform: Affine) -> String {
-    if transform == Affine::IDENTITY { String::new() } else { format!(" transform=\"{}\"", matrix(transform)) }
+    if transform == Affine::IDENTITY {
+        String::new()
+    } else {
+        format!(" transform=\"{}\"", matrix(transform))
+    }
 }
 
 fn matrix(t: Affine) -> String {
@@ -283,7 +352,11 @@ fn matrix(t: Affine) -> String {
 /// A colour as SVG paint: `rgb(…)`, or `rgba(…)` when it isn't opaque.
 pub(super) fn css(color: Color) -> String {
     let [r, g, b, a] = color.to_rgba8().to_u8_array();
-    if a == 255 { format!("rgb({r},{g},{b})") } else { format!("rgba({r},{g},{b},{})", num(f64::from(a) / 255.0)) }
+    if a == 255 {
+        format!("rgb({r},{g},{b})")
+    } else {
+        format!("rgba({r},{g},{b},{})", num(f64::from(a) / 255.0))
+    }
 }
 
 /// A number short: three places, no trailing zeros.
@@ -333,7 +406,13 @@ mod tests {
     fn a_clip_around_the_whole_box_is_not_written() {
         let mut svg = Svg::new("k", (10.0, 4.0));
         svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 10.0, 4.0).to_path(0.1));
-        svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
+        svg.fill(
+            Affine::IDENTITY,
+            Fill::NonZero,
+            &Brush::Solid(Color::from_rgb8(1, 2, 3)),
+            None,
+            &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1),
+        );
         svg.pop();
         let out = svg.finish(10.0, 4.0);
         assert!(!out.contains("clip"), "{out}");
@@ -343,10 +422,23 @@ mod tests {
     #[test]
     fn a_rectangle_is_a_rect_with_its_radius() {
         let mut svg = Svg::new("k", (100.0, 100.0));
-        svg.fill_rounded(Affine::IDENTITY, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &RoundedRect::new(2.0, 3.0, 12.0, 8.0, 3.0));
-        svg.stroke_rounded(Affine::IDENTITY, &Stroke::new(1.0), &Brush::Solid(Color::from_rgb8(4, 5, 6)), &RoundedRect::new(0.0, 0.0, 5.0, 5.0, 0.0));
+        svg.fill_rounded(
+            Affine::IDENTITY,
+            &Brush::Solid(Color::from_rgb8(1, 2, 3)),
+            None,
+            &RoundedRect::new(2.0, 3.0, 12.0, 8.0, 3.0),
+        );
+        svg.stroke_rounded(
+            Affine::IDENTITY,
+            &Stroke::new(1.0),
+            &Brush::Solid(Color::from_rgb8(4, 5, 6)),
+            &RoundedRect::new(0.0, 0.0, 5.0, 5.0, 0.0),
+        );
         let out = svg.finish(100.0, 100.0);
-        assert!(out.contains("<rect x=\"2\" y=\"3\" width=\"10\" height=\"5\" rx=\"2.5\" fill=\"rgb(1,2,3)\"/>"), "the radius as kurbo keeps it, at most half the short side: {out}");
+        assert!(
+            out.contains("<rect x=\"2\" y=\"3\" width=\"10\" height=\"5\" rx=\"2.5\" fill=\"rgb(1,2,3)\"/>"),
+            "the radius as kurbo keeps it, at most half the short side: {out}"
+        );
         assert!(out.contains("<rect x=\"0\" y=\"0\" width=\"5\" height=\"5\" fill=\"none\" stroke=\"rgb(4,5,6)\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"), "a square one has no rx: {out}");
     }
 

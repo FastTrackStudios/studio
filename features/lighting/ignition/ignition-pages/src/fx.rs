@@ -32,7 +32,11 @@ fn rate_at(rate: f32) -> f32 {
 fn rate_of(at: f32) -> f32 {
     let doublings = at * 2.0 * DOUBLINGS - DOUBLINGS;
     let whole = doublings.round();
-    let held = if (doublings - whole).abs() < NEAR * 2.0 * DOUBLINGS { whole } else { doublings };
+    let held = if (doublings - whole).abs() < NEAR * 2.0 * DOUBLINGS {
+        whole
+    } else {
+        doublings
+    };
     held.exp2()
 }
 
@@ -49,11 +53,18 @@ fn rate_reads(rate: f32) -> String {
 /// The spread at a place on the fader, held to the named ones.
 fn spread_of(at: f32) -> f32 {
     let degrees = at * 360.0;
-    SPREADS.iter().map(|(each, _)| *each).find(|each| (each - degrees).abs() < NEAR * 360.0).unwrap_or(degrees)
+    SPREADS
+        .iter()
+        .map(|(each, _)| *each)
+        .find(|each| (each - degrees).abs() < NEAR * 360.0)
+        .unwrap_or(degrees)
 }
 
 fn spread_reads(degrees: f32) -> String {
-    SPREADS.iter().find(|(each, _)| (each - degrees).abs() < 0.5).map_or_else(|| format!("{degrees:.0}°"), |(_, word)| (*word).to_owned())
+    SPREADS
+        .iter()
+        .find(|(each, _)| (each - degrees).abs() < 0.5)
+        .map_or_else(|| format!("{degrees:.0}°"), |(_, word)| (*word).to_owned())
 }
 
 /// What the page shows.
@@ -78,7 +89,14 @@ pub fn FxPage(hands: Hands, on_light: Callback<LightAsk>) -> Element {
         (Part::Effects, "Effects".to_owned()),
         (Part::Library, "Library".to_owned()),
         (Part::Hits, "Hits".to_owned()),
-        (Part::Running, if running == 0 { "Running".to_owned() } else { format!("Running {running}") }),
+        (
+            Part::Running,
+            if running == 0 {
+                "Running".to_owned()
+            } else {
+                format!("Running {running}")
+            },
+        ),
     ];
     let names = picked_words(&desk, &hands.picked.read());
     rsx! {
@@ -122,7 +140,11 @@ pub fn FxPage(hands: Hands, on_light: Callback<LightAsk>) -> Element {
 
 /// The groups picked, by name: a few named, more counted.
 fn picked_words(desk: &PhoneDesk, picked: &[usize]) -> String {
-    let names: Vec<&str> = picked.iter().filter_map(|n| desk.groups.get(*n)).map(|group| group.name.as_str()).collect();
+    let names: Vec<&str> = picked
+        .iter()
+        .filter_map(|n| desk.groups.get(*n))
+        .map(|group| group.name.as_str())
+        .collect();
     match names.as_slice() {
         [] => "Pick groups".to_owned(),
         [one] => (*one).to_owned(),
@@ -138,7 +160,8 @@ fn Shape(hands: Hands) -> Element {
     let columns = desk.columns(&hands.picked.read(), Family::Fx);
     let Some(first) = columns.first().copied() else { return rsx! {} };
     let (rate, size, phase, level) = (first.rate, first.size, first.phase, first.level);
-    let put = move |param: DeskParam, read: fn(&DeskColumn) -> f32, value: f32, grain: f32| hands.param(Family::Fx, param, read, value, grain);
+    let put =
+        move |param: DeskParam, read: fn(&DeskColumn) -> f32, value: f32, grain: f32| hands.param(Family::Fx, param, read, value, grain);
     rsx! {
         div { class: "gn-shape",
             Fader { name: "Rate", value: rate_at(rate), reads: rate_reads(rate), rest: rate_at(1.0), marks: RATES.iter().map(|(rate, word)| (rate_at(*rate), (*word).to_owned())).collect::<Vec<_>>(), set: move |at| put(DeskParam::Rate, |column| column.rate, rate_of(at), 0.005) }
@@ -171,7 +194,12 @@ fn found<'a>(library: &'a [(String, Vec<String>)], tag: Option<&str>, words: &st
     let words = words.to_lowercase();
     library
         .iter()
-        .filter(|(name, tags)| tag.is_none_or(|tag| tags.iter().any(|each| each == tag)) && words.split_whitespace().all(|word| name.to_lowercase().contains(word) || tags.iter().any(|each| each.contains(word))))
+        .filter(|(name, tags)| {
+            tag.is_none_or(|tag| tags.iter().any(|each| each == tag))
+                && words
+                    .split_whitespace()
+                    .all(|word| name.to_lowercase().contains(word) || tags.iter().any(|each| each.contains(word)))
+        })
         .collect()
 }
 
@@ -185,13 +213,29 @@ fn Library(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     let mut tagging = use_signal(|| None::<(String, String)>);
     let commit = use_callback(move |()| {
         if let Some((effect, words)) = tagging.take() {
-            on_light.call(LightAsk::Tags { item: FxItem::Effect(effect), tags: tags_typed(&words) });
+            on_light.call(LightAsk::Tags {
+                item: FxItem::Effect(effect),
+                tags: tags_typed(&words),
+            });
         }
     });
     let desk = hands.desk.read();
     let none = hands.picked.read().is_empty();
-    let running: Vec<String> = desk.columns(&hands.picked.read(), Family::Fx).iter().flat_map(|column| column.entries.iter().filter(|entry| entry.live).filter_map(|entry| entry.effect.clone())).collect();
-    let shown: Vec<(String, Vec<String>)> = found(&desk.library, tag.read().as_deref(), &words.read()).into_iter().cloned().collect();
+    let running: Vec<String> = desk
+        .columns(&hands.picked.read(), Family::Fx)
+        .iter()
+        .flat_map(|column| {
+            column
+                .entries
+                .iter()
+                .filter(|entry| entry.live)
+                .filter_map(|entry| entry.effect.clone())
+        })
+        .collect();
+    let shown: Vec<(String, Vec<String>)> = found(&desk.library, tag.read().as_deref(), &words.read())
+        .into_iter()
+        .cloned()
+        .collect();
     let count = shown.len();
     rsx! {
         div { class: "gn-chips", "data-fx-tags-shown": "{count}",
@@ -308,7 +352,10 @@ mod tests {
         for rate in [0.125, 0.25, 0.5, 2.0, 4.0, 8.0] {
             assert!((rate_of(rate_at(rate)) - rate).abs() < 1e-3);
         }
-        assert_eq!((rate_reads(0.5), rate_reads(2.0), rate_reads(1.37)), ("½".to_owned(), "2×".to_owned(), "1.37×".to_owned()));
+        assert_eq!(
+            (rate_reads(0.5), rate_reads(2.0), rate_reads(1.37)),
+            ("½".to_owned(), "2×".to_owned(), "1.37×".to_owned())
+        );
     }
 
     #[test]
@@ -324,7 +371,12 @@ mod tests {
             .iter()
             .map(|(name, tags)| ((*name).to_owned(), tags.split(' ').map(str::to_owned).collect()))
             .collect();
-        let names = |tag, words| found(&library, tag, words).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>();
+        let names = |tag, words| {
+            found(&library, tag, words)
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(common_tags(&library).first().map(String::as_str), Some("hit"));
         assert_eq!(names(Some("hit"), ""), ["blast", "beat-pulse"]);
         assert_eq!(names(None, "Back"), ["back-breathe"]);

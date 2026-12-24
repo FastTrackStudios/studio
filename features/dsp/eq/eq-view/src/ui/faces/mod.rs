@@ -20,8 +20,7 @@ use fts_audio_ui::shell::ShellItem;
 // The model table, its ids and badges are the param tree's (the plugin's
 // stack reads them with no editor): re-exported at their old address.
 pub(crate) use crate::ui::params::{
-    CATEGORIES, EqCategory, category_of, model_badge, model_for_id, model_id, model_name,
-    resolved_model, store_model_id,
+    CATEGORIES, EqCategory, category_of, model_badge, model_for_id, model_id, model_name, resolved_model, store_model_id,
 };
 
 /// The panel for a `model` value, if it has one — re-exported so the editor
@@ -54,9 +53,7 @@ pub fn rail_items(model: i32) -> Vec<ShellItem> {
         .enumerate()
         .map(|(index, category)| {
             let badge = match active {
-                Some((ci, vi)) if ci == index => {
-                    category.badges.get(vi).copied().unwrap_or(category.badge)
-                }
+                Some((ci, vi)) if ci == index => category.badges.get(vi).copied().unwrap_or(category.badge),
                 _ => category.badge,
             };
             ShellItem::new(category.id, category.label).with_badge(badge)
@@ -72,9 +69,7 @@ pub fn rail_click_target(model: i32, clicked_category: usize) -> i32 {
         return model;
     };
     match category_of(model) {
-        Some((current, variant)) if current == clicked_category => {
-            category.models[(variant + 1) % category.models.len()]
-        }
+        Some((current, variant)) if current == clicked_category => category.models[(variant + 1) % category.models.len()],
         _ => category.models[0],
     }
 }
@@ -86,13 +81,7 @@ pub fn rail_click_target(model: i32, clicked_category: usize) -> i32 {
 #[must_use]
 pub fn preferred_editor_size(model: i32) -> (u32, u32) {
     match units::design_for(model) {
-        Some(design) => (
-            (design.w + fts_audio_ui::shell::RAIL_W + 52.0) as u32,
-            (design.h + 48.0) as u32,
-        ),
-        None => (
-            crate::ui::control_view::EDITOR_W,
-            crate::ui::control_view::EDITOR_H,
-        ),
+        Some(design) => ((design.w + fts_audio_ui::shell::RAIL_W + 52.0) as u32, (design.h + 48.0) as u32),
+        None => (crate::ui::control_view::EDITOR_W, crate::ui::control_view::EDITOR_H),
     }
 }

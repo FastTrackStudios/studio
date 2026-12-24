@@ -47,7 +47,6 @@ pub struct Hosting {
     pub late_answers: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
 }
 
-
 /// How the engine renders: to a device, against its clock, or offline (an
 /// export, a test), as fast as it can. A plug-in in a sandbox is waited for
 /// only so long live; offline every block waits for it.
@@ -84,7 +83,14 @@ impl Unmade {
     /// Unmade only because its plug-in isn't found yet: the scan may still
     /// find it.
     pub fn is_scanning(&self) -> bool {
-        matches!(self, Unmade::Host { error: PluginError::Scanning { .. } } | Unmade::NotAnEffectId { error: PluginError::Scanning { .. } })
+        matches!(
+            self,
+            Unmade::Host {
+                error: PluginError::Scanning { .. }
+            } | Unmade::NotAnEffectId {
+                error: PluginError::Scanning { .. }
+            }
+        )
     }
 }
 
@@ -257,7 +263,10 @@ pub trait LivePatches: Send + Sync {
     /// # Errors
     /// As [`replace_patch`](Self::replace_patch), the first; the rest are built all the same.
     fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), signal::PatchesError> {
-        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+        patches
+            .iter()
+            .map(|(id, chain)| self.replace_patch(id, chain))
+            .fold(Ok(()), Result::and)
     }
 }
 
@@ -308,7 +317,11 @@ impl BuiltIns for NoBuiltIns {
         Err(NO_SIGNAL.into())
     }
     fn patches(&self, _: &signal::Patches, _: Making, _: MakeBlock) -> Result<MadePatches, signal::PatchesError> {
-        Err(signal::PatchesError::Unbuilt { patch: String::new(), block: String::new(), why: NO_SIGNAL.into() })
+        Err(signal::PatchesError::Unbuilt {
+            patch: String::new(),
+            block: String::new(),
+            why: NO_SIGNAL.into(),
+        })
     }
 }
 

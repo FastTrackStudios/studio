@@ -85,7 +85,10 @@ pub extern "C" fn start(rate: u32) -> u32 {
 pub extern "C" fn piano() -> u32 {
     // Taken, not copied: the pack is 14 MB.
     let pack = INBOX.take();
-    answer(with(|engine| engine.install_piano(pack).map(|()| Vec::new()).map_err(|why| why.to_string())).unwrap_or_else(|| Err("not started".to_owned())))
+    answer(
+        with(|engine| engine.install_piano(pack).map(|()| Vec::new()).map_err(|why| why.to_string()))
+            .unwrap_or_else(|| Err("not started".to_owned())),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -110,12 +113,23 @@ pub extern "C" fn media_write(channel: u32, at: u32, count: u32) -> u32 {
             .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
             .collect()
     });
-    answer(with(|engine| engine.media_write(channel as usize, at as usize, &samples).map(|()| Vec::new()).map_err(|why| why.to_string())).unwrap_or_else(|| Err("not started".to_owned())))
+    answer(
+        with(|engine| {
+            engine
+                .media_write(channel as usize, at as usize, &samples)
+                .map(|()| Vec::new())
+                .map_err(|why| why.to_string())
+        })
+        .unwrap_or_else(|| Err("not started".to_owned())),
+    )
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn media_end() -> u32 {
-    answer(with(|engine| engine.media_end().map(|()| Vec::new()).map_err(|why| why.to_string())).unwrap_or_else(|| Err("not started".to_owned())))
+    answer(
+        with(|engine| engine.media_end().map(|()| Vec::new()).map_err(|why| why.to_string()))
+            .unwrap_or_else(|| Err("not started".to_owned())),
+    )
 }
 
 #[unsafe(no_mangle)]

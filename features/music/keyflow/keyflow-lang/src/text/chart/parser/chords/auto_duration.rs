@@ -13,7 +13,8 @@ use crate::text::rests;
 /// (`->120_2`) it stopped reading as what it was and was lost.
 fn takes_no_beats(token: &str) -> bool {
     let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T').is_some_and(|rest| {
-        rest.split_once('/').is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
+        rest.split_once('/')
+            .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
     });
     let ending = token.starts_with('[') && token.ends_with(']');
     let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
@@ -74,7 +75,11 @@ impl<'a> ChartParser<'a> {
     ///   "| G C |" → "| G_2 C_2 |" (2 chords = half notes each)
     ///   "G C | D" → "G_2 C_2 | D_1" (2 chords before | = half notes, 1 after = whole)
     ///   "G C E D | A" → "G_4 C_4 E_4 D_4 | A_1" (4 chords before | = quarter notes, 1 after = whole)
-    pub(in crate::text::chart::parser) fn apply_auto_durations_between_separators(line: &str, beats_per_measure: f64, beat_unit: u32) -> String {
+    pub(in crate::text::chart::parser) fn apply_auto_durations_between_separators(
+        line: &str,
+        beats_per_measure: f64,
+        beat_unit: u32,
+    ) -> String {
         use chord_chart::chart::commands::Command;
 
         // Check if line has any separators - if not, return as-is
@@ -254,8 +259,15 @@ impl<'a> ChartParser<'a> {
 
             let suffix = share_suffix(duration_per_chord, beats_per_measure, beat_unit);
             // Each chord's own, where the bar doesn't divide evenly.
-            let uneven = if chords_needing_duration == chord_count { uneven_shares(chord_count, beats_per_measure, beat_unit) } else { None };
-            let mut uneven = uneven.unwrap_or_default().iter().map(|beats| share_suffix(f64::from(*beats), beats_per_measure, beat_unit));
+            let uneven = if chords_needing_duration == chord_count {
+                uneven_shares(chord_count, beats_per_measure, beat_unit)
+            } else {
+                None
+            };
+            let mut uneven = uneven
+                .unwrap_or_default()
+                .iter()
+                .map(|beats| share_suffix(f64::from(*beats), beats_per_measure, beat_unit));
 
             // Rebuild segment with durations
             let mut segment_result = String::new();

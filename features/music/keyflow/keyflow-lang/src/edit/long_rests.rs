@@ -22,7 +22,11 @@ pub fn written_out(text: &str, chart: &Chart, bar: usize) -> Result<Option<(Stri
     let own = &text[span.start..span.start + span.len];
     let rest = bar_rest(measure.time_signature);
     let marks = lead(own);
-    let first = if marks.is_empty() { rest.clone() } else { format!("{marks} {rest}") };
+    let first = if marks.is_empty() {
+        rest.clone()
+    } else {
+        format!("{marks} {rest}")
+    };
     let mut lines = vec![first];
     lines.resize(run.bars, rest);
     let out = format!("{}{}{}", &text[..span.start], lines.join("\n"), &text[span.start + span.len..]);
@@ -73,7 +77,11 @@ pub fn joined(text: &str, among: std::ops::Range<usize>) -> Result<String, Strin
     for (first, count, start, end) in found.into_iter().rev().filter(|rest| rest.1 > 1) {
         out.replace_range(start..end, &rest_run(count, bars[first].time_signature));
     }
-    if measures(&parse_chart(&out)?).len() == bars.len() { Ok(out) } else { Ok(text.to_owned()) }
+    if measures(&parse_chart(&out)?).len() == bars.len() {
+        Ok(out)
+    } else {
+        Ok(text.to_owned())
+    }
 }
 
 /// `cells` (bars as typed) with each `R1*4` written out in `meter`, and
@@ -90,7 +98,11 @@ pub(super) fn cells_written_out(cells: &[&str], meter: (u8, u8)) -> (Vec<String>
         };
         let rest = bar_rest(meter);
         runs.push(out.len()..out.len() + bars);
-        out.push(if marks.is_empty() { rest.clone() } else { format!("{marks} {rest}") });
+        out.push(if marks.is_empty() {
+            rest.clone()
+        } else {
+            format!("{marks} {rest}")
+        });
         out.resize(out.len() + bars - 1, rest);
     }
     (out, runs)
@@ -142,7 +154,10 @@ mod tests {
             let text = format!("{HEAD}{was}");
             let chart = parse_chart(&text).expect("reads");
             let first = usize::from(was.starts_with("VS\nC"));
-            assert_eq!(written_out(&text, &chart, first + 2).map(|out| out.is_some()), Ok(!was.contains("[1]")));
+            assert_eq!(
+                written_out(&text, &chart, first + 2).map(|out| out.is_some()),
+                Ok(!was.contains("[1]"))
+            );
             let (out, bars) = written_out(&text, &chart, first + 1).expect("can be").expect("in the rest");
             assert_eq!(bars.start, first);
             assert!(!out.contains("R1*"), "{out}");
@@ -162,7 +177,11 @@ mod tests {
             let text = format!("{HEAD}{was}");
             let chart = parse_chart(&text).expect("reads");
             let (out, _) = splice_syntax(&text, &chart, at, typed).unwrap_or_else(|why| panic!("{typed} in {was}: {why}"));
-            assert_eq!(body(&out).replace(" |\n", "\n").replace("\n| ", "\n"), want.replace(" |\n", "\n").replace("\n| ", "\n"), "{typed} in {was}");
+            assert_eq!(
+                body(&out).replace(" |\n", "\n").replace("\n| ", "\n"),
+                want.replace(" |\n", "\n").replace("\n| ", "\n"),
+                "{typed} in {was}"
+            );
         }
     }
 

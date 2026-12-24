@@ -70,14 +70,7 @@ impl LufsPainter {
 }
 
 impl SceneOverlay for LufsPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 4.0 || h < 4.0 {
@@ -92,13 +85,7 @@ impl SceneOverlay for LufsPainter {
         let tp = tp_l.max(tp_r);
 
         // Background
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            COLOR_BG,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, COLOR_BG, None, &Rect::new(0.0, 0.0, w, h));
 
         let show_tp = self.config.show_true_peak;
         let num_bars = if show_tp { 4 } else { 3 };
@@ -107,12 +94,7 @@ impl SceneOverlay for LufsPainter {
         let bar_w = (w - total_gap) / num_bars as f64;
 
         let bars: &[(f64, &str)] = if show_tp {
-            &[
-                (momentary, "M"),
-                (short_term, "S"),
-                (integrated, "I"),
-                (tp, "TP"),
-            ]
+            &[(momentary, "M"), (short_term, "S"), (integrated, "I"), (tp, "TP")]
         } else {
             &[(momentary, "M"), (short_term, "S"), (integrated, "I")]
         };
@@ -125,14 +107,7 @@ impl SceneOverlay for LufsPainter {
 }
 
 /// Paint a single LUFS/TP bar with color zones.
-fn paint_lufs_bar(
-    scene: &mut Scene,
-    transform: Affine,
-    x: f64,
-    bar_w: f64,
-    total_h: f64,
-    value_lufs: f64,
-) {
+fn paint_lufs_bar(scene: &mut Scene, transform: Affine, x: f64, bar_w: f64, total_h: f64, value_lufs: f64) {
     let scale_range = SCALE_MAX - SCALE_MIN; // 60 dB
 
     // Map LUFS value to y pixel (0 = top = SCALE_MAX).

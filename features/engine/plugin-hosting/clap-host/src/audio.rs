@@ -79,7 +79,13 @@ fn transport_of(run: &Run, rate: f64) -> TransportEvent {
             flags |= TransportFlags::HAS_TIME_SIGNATURE;
             (meter.signature, bar)
         }
-        _ => (plugin_host::TimeSignature { numerator: 0, denominator: 0 }, plugin_host::Bar { number: 0, start: 0.0 }),
+        _ => (
+            plugin_host::TimeSignature {
+                numerator: 0,
+                denominator: 0,
+            },
+            plugin_host::Bar { number: 0, start: 0.0 },
+        ),
     };
     TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
@@ -112,7 +118,10 @@ struct Buffers {
 impl Buffers {
     fn new(ports: &[plugin_host::AudioPort], frames: usize) -> Buffers {
         Buffers {
-            ports: ports.iter().map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))]).collect(),
+            ports: ports
+                .iter()
+                .map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))])
+                .collect(),
             main: ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0)),
             key: None,
         }
@@ -328,8 +337,19 @@ impl HostedProcessor {
         // track's first on a shared frame); a live note is marked so.
         let last_frame = block.frames.saturating_sub(1);
         let in_call = |note: &&midi::MidiEvent| (from..from + frames).contains(&note.offset.min(last_frame));
-        let track = self.inputs.1.and_then(|port| inputs.get::<Midi>(port)).into_iter().flat_map(|notes| notes.iter()).filter(in_call);
-        let played = self.live.and_then(|port| inputs.get::<Midi>(port)).into_iter().flat_map(|notes| notes.iter()).filter(in_call);
+        let track = self
+            .inputs
+            .1
+            .and_then(|port| inputs.get::<Midi>(port))
+            .into_iter()
+            .flat_map(|notes| notes.iter())
+            .filter(in_call);
+        let played = self
+            .live
+            .and_then(|port| inputs.get::<Midi>(port))
+            .into_iter()
+            .flat_map(|notes| notes.iter())
+            .filter(in_call);
         let mut track = track.map(|note| (note, live)).peekable();
         let mut played = played.map(|note| (note, true)).peekable();
         let mut notes = std::iter::from_fn(move || match (track.peek(), played.peek()) {
@@ -341,7 +361,9 @@ impl HostedProcessor {
         let last = frames.saturating_sub(1);
         let mut taken = 0;
         loop {
-            let value_at = self.waiting[..due].get(taken).map(|value| (value.at.saturating_sub(start) as u32).min(last));
+            let value_at = self.waiting[..due]
+                .get(taken)
+                .map(|value| (value.at.saturating_sub(start) as u32).min(last));
             let note_at = notes.peek().map(|(note, _)| (note.offset.min(last_frame) - from).min(last));
             let value_first = match (value_at, note_at) {
                 (None, None) => break,
@@ -356,8 +378,13 @@ impl HostedProcessor {
             match (value_at, note_at) {
                 (Some(at), _) if value_first => {
                     let value = self.waiting[taken];
-                    self.events_in
-                        .push(&ParamValueEvent::new(at, ClapId::new(value.id), Pckn::match_all(), value.value, Cookie::empty()));
+                    self.events_in.push(&ParamValueEvent::new(
+                        at,
+                        ClapId::new(value.id),
+                        Pckn::match_all(),
+                        value.value,
+                        Cookie::empty(),
+                    ));
                     taken += 1;
                 }
                 (_, Some(at)) => {
@@ -396,7 +423,11 @@ impl HostedProcessor {
                 // A main wider than a pair: its channels past the first two
                 // from its pairs' own ports.
                 if main && channel >= 2 {
-                    let pair = self.main_pairs_in.get(channel / 2 - 1).and_then(|port| inputs.get::<Audio>(*port)).filter(|pair| channel % 2 < pair.channels());
+                    let pair = self
+                        .main_pairs_in
+                        .get(channel / 2 - 1)
+                        .and_then(|port| inputs.get::<Audio>(*port))
+                        .filter(|pair| channel % 2 < pair.channels());
                     match pair {
                         Some(pair) => buffer[..frames].copy_from_slice(&pair.channel(channel % 2)[span.clone()]),
                         None => buffer[..frames].fill(0.0),
@@ -548,7 +579,8 @@ impl Processor for HostedProcessor {
         self.take_swaps();
         let frames = (block.frames as usize).min(self.max_frames);
         let Some(audio) = self.audio.as_mut() else { return };
-        let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
+        let wanted =
+            self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
         if !wanted {
             if audio.is_started() {
                 audio.ensure_processing_stopped();
@@ -654,8 +686,14 @@ mod transport_tests {
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
-            meter: transport::Meter { numerator: 3, denominator: 4 },
-            looping: playing.then_some(transport::LoopRange { start: time::Samples(0), end: time::Samples(192_000) }),
+            meter: transport::Meter {
+                numerator: 3,
+                denominator: 4,
+            },
+            looping: playing.then_some(transport::LoopRange {
+                start: time::Samples(0),
+                end: time::Samples(192_000),
+            }),
         };
         let mut timeline = processor::Events::with_capacity(1);
         timeline.push(event);
@@ -679,7 +717,11 @@ mod transport_tests {
                 | TransportFlags::HAS_BEATS_TIMELINE
                 | TransportFlags::HAS_SECONDS_TIMELINE
         ));
-        assert!(playing.flags.contains(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE));
+        assert!(
+            playing
+                .flags
+                .contains(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE)
+        );
         // 3/4 at 90 bpm: beat 3 starts bar 1; the loop is 4 s, 6 quarters.
         assert_eq!((playing.time_signature_numerator, playing.time_signature_denominator), (3, 4));
         assert_eq!((playing.bar_number, playing.bar_start.to_float()), (1, 3.0));
@@ -687,7 +729,10 @@ mod transport_tests {
         assert_eq!(playing.loop_end_seconds.to_float(), 4.0);
         let stopped = transport_of(&run(0, false, 120.0), 48_000.0);
         assert!(!stopped.flags.contains(TransportFlags::IS_PLAYING));
-        assert!(!stopped.flags.contains(TransportFlags::IS_LOOP_ACTIVE), "the transport loops only while playing");
+        assert!(
+            !stopped.flags.contains(TransportFlags::IS_LOOP_ACTIVE),
+            "the transport loops only while playing"
+        );
         assert_eq!(stopped.song_pos_beats.to_float(), 0.0);
     }
 }

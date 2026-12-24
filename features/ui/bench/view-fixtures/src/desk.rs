@@ -111,7 +111,10 @@ impl Desk {
         let next = self.project.apply_all(&actions)?;
         self.step(next);
         for action in actions {
-            self.sent.push(Sent { edit: Edit::Project(action), refused: None });
+            self.sent.push(Sent {
+                edit: Edit::Project(action),
+                refused: None,
+            });
         }
         Ok(())
     }

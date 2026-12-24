@@ -44,7 +44,10 @@ pub trait Part: Send + Sync {
 /// Why `action` didn't run: it's `part`'s, and this app doesn't have it.
 #[must_use]
 pub fn not_in_this_app(action: &Action, part: PartName) -> Refusal {
-    Refusal::Action(ActionError::NotInThisApp { name: action.name().to_string(), part: part.to_owned() })
+    Refusal::Action(ActionError::NotInThisApp {
+        name: action.name().to_string(),
+        part: part.to_owned(),
+    })
 }
 
 #[cfg(test)]

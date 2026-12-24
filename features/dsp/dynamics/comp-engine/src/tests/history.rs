@@ -79,8 +79,14 @@ fn a_click_keeps_its_pace_at_any_block_size_and_rate_and_allocates_nothing() {
                 (peak as f64 - wanted).abs() <= slack,
                 "{frames} at {hz}, {set:?}: {peak} points back, not {wanted}"
             );
-            assert!(peak.abs_diff(mean) <= 1, "{frames} at {hz}, {set:?}: the mean at {mean}, the peak at {peak}");
-            assert!(peak.abs_diff(output) <= 1, "{frames} at {hz}, {set:?}: out at {output}, in at {peak}");
+            assert!(
+                peak.abs_diff(mean) <= 1,
+                "{frames} at {hz}, {set:?}: the mean at {mean}, the peak at {peak}"
+            );
+            assert!(
+                peak.abs_diff(output) <= 1,
+                "{frames} at {hz}, {set:?}: out at {output}, in at {peak}"
+            );
         }
     }
 }

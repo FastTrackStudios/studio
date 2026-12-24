@@ -95,7 +95,14 @@ pub fn in_d_minor(root: u8) -> Chord {
 }
 
 fn nearest_in_d_minor(pc: u8) -> u8 {
-    *D_MINOR.iter().min_by_key(|scale| (i16::from(**scale) - i16::from(pc)).rem_euclid(12).min((i16::from(pc) - i16::from(**scale)).rem_euclid(12))).unwrap_or(&2)
+    *D_MINOR
+        .iter()
+        .min_by_key(|scale| {
+            (i16::from(**scale) - i16::from(pc))
+                .rem_euclid(12)
+                .min((i16::from(pc) - i16::from(**scale)).rem_euclid(12))
+        })
+        .unwrap_or(&2)
 }
 
 /// Each bar's chord, read from the bass's playing audio under `song`
@@ -105,12 +112,26 @@ fn nearest_in_d_minor(pc: u8) -> u8 {
 /// # Errors
 /// A bass file doesn't read.
 pub fn read(project: &ProjectState, song: &Path) -> Result<Vec<Chord>, String> {
-    let bass = project.tracks.all().iter().find(|track| track.name == "Bass" && track.parent.is_none()).map(|track| track.id).ok_or("no Bass folder")?;
-    let parts: Vec<_> = project.tracks.all().iter().filter(|track| track.parent == Some(bass)).map(|track| track.id).collect();
+    let bass = project
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == "Bass" && track.parent.is_none())
+        .map(|track| track.id)
+        .ok_or("no Bass folder")?;
+    let parts: Vec<_> = project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| track.parent == Some(bass))
+        .map(|track| track.id)
+        .collect();
     let mut weights: Vec<[f64; 12]> = vec![[0.0; 12]; bars()];
     let mut loaded: BTreeMap<String, (Vec<f32>, u32)> = BTreeMap::new();
     for item in project.items.all().iter().filter(|item| parts.contains(&item.track) && !item.muted) {
-        let Some(audio) = AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND) else { continue };
+        let Some(audio) = AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND) else {
+            continue;
+        };
         // Only where the track's comp plays this item's lane.
         let windows: Vec<(f64, f64)> = match (item.lane, project.compings.get(Owner::Track(item.track))) {
             (Some(lane), Some(comping)) => comping
@@ -127,12 +148,21 @@ pub fn read(project: &ProjectState, song: &Path) -> Result<Vec<Chord>, String> {
         }
         if !loaded.contains_key(&audio.source.0) {
             let file = song.join(&audio.source.0);
-            let samples = audio_files::load_mono_f32(&file, None, audio_files::ResampleQuality::default()).map_err(|why| format!("{}: {why}", file.display()))?;
+            let samples = audio_files::load_mono_f32(&file, None, audio_files::ResampleQuality::default())
+                .map_err(|why| format!("{}: {why}", file.display()))?;
             loaded.insert(audio.source.0.clone(), samples);
         }
         let (samples, rate) = &loaded[&audio.source.0];
         let rate_hz = f64::from(*rate);
-        let mut yin = YinDetector::new(rate_hz, YinConfig { window: 4096, threshold: 0.15, min_hz: 30.0, max_hz: 400.0 });
+        let mut yin = YinDetector::new(
+            rate_hz,
+            YinConfig {
+                window: 4096,
+                threshold: 0.15,
+                min_hz: 30.0,
+                max_hz: 400.0,
+            },
+        );
         let window = yin.window();
         let hop = window / 2;
         for (start, end) in windows {
@@ -159,7 +189,9 @@ pub fn read(project: &ProjectState, song: &Path) -> Result<Vec<Chord>, String> {
     let mut last = in_d_minor(2);
     for bar in weights {
         let total: f64 = bar.iter().sum();
-        let strongest = (0..12u8).max_by(|a, b| bar[usize::from(*a)].total_cmp(&bar[usize::from(*b)])).unwrap_or(2);
+        let strongest = (0..12u8)
+            .max_by(|a, b| bar[usize::from(*a)].total_cmp(&bar[usize::from(*b)]))
+            .unwrap_or(2);
         if total > 0.0 {
             last = in_d_minor(strongest);
         }
@@ -188,6 +220,11 @@ pub fn to_text(chords: &[Chord]) -> String {
 pub fn from_text(text: &str) -> Result<Vec<Chord>, String> {
     text.lines()
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-        .map(|line| line.split_whitespace().nth(2).and_then(Chord::parse).ok_or_else(|| format!("a harmony line that isn't one: {line}")))
+        .map(|line| {
+            line.split_whitespace()
+                .nth(2)
+                .and_then(Chord::parse)
+                .ok_or_else(|| format!("a harmony line that isn't one: {line}"))
+        })
         .collect()
 }

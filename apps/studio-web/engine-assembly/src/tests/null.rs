@@ -8,17 +8,21 @@ use super::session;
 
 use std::path::Path;
 
+use crate::{Command, WebEngine, media::CHUNK};
 use media::MediaId;
+use project::Project as _;
 use project::ProjectState;
 use studio_engine::{Config, Output};
-use crate::{Command, WebEngine, media::CHUNK};
-use project::Project as _;
 use transport::{Transport as _, TransportAction};
 
 /// The desktop engine's render of the session in `folder`, and its project.
 pub fn desktop(folder: &Path) -> (ProjectState, Vec<f32>) {
     let actions = session::make(folder);
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
     engine.new_session(folder).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.project.execute_all(actions).unwrap();
@@ -35,7 +39,11 @@ fn files(folder: &Path) -> Vec<(MediaId, u16, Vec<f32>)> {
         .map(|name| {
             let mut reader = hound::WavReader::open(folder.join(name)).unwrap();
             let channels = reader.spec().channels;
-            (MediaId::from(*name), channels, reader.samples::<f32>().map(Result::unwrap).collect())
+            (
+                MediaId::from(*name),
+                channels,
+                reader.samples::<f32>().map(Result::unwrap).collect(),
+            )
         })
         .collect()
 }
@@ -52,7 +60,9 @@ fn web(folder: &Path, project: &ProjectState, delay: usize) -> (Vec<f32>, u64) {
     let media = files(folder);
     let mut engine = WebEngine::new(session::RATE).unwrap();
     for (id, channels, samples) in &media {
-        engine.media.describe(id.clone(), *channels, samples.len() as u64 / u64::from(*channels), session::RATE);
+        engine
+            .media
+            .describe(id.clone(), *channels, samples.len() as u64 / u64::from(*channels), session::RATE);
     }
     let mut asked: Vec<(usize, MediaId, u64)> = Vec::new();
     let mut serve = |engine: &mut WebEngine, block: usize| {
@@ -86,7 +96,10 @@ fn web(folder: &Path, project: &ProjectState, delay: usize) -> (Vec<f32>, u64) {
 }
 
 fn furthest(a: &[f32], b: &[f32]) -> (f32, usize) {
-    a.iter().zip(b).enumerate().fold((0.0, 0), |(most, at), (k, (x, y))| if (x - y).abs() > most { ((x - y).abs(), k) } else { (most, at) })
+    a.iter().zip(b).enumerate().fold(
+        (0.0, 0),
+        |(most, at), (k, (x, y))| if (x - y).abs() > most { ((x - y).abs(), k) } else { (most, at) },
+    )
 }
 
 #[test]
@@ -120,7 +133,9 @@ fn a_mixer_edit_sounds_on_the_next_block() {
     let (project, _) = desktop(folder.path());
     let mut engine = WebEngine::new(session::RATE).unwrap();
     for (id, channels, samples) in files(folder.path()) {
-        engine.media.describe(id.clone(), channels, samples.len() as u64 / u64::from(channels), session::RATE);
+        engine
+            .media
+            .describe(id.clone(), channels, samples.len() as u64 / u64::from(channels), session::RATE);
         for n in 0..(samples.len() as u64 / u64::from(channels)).div_ceil(CHUNK) {
             engine.media.land(&id, n, chunk(&samples, channels, n));
         }
@@ -129,7 +144,9 @@ fn a_mixer_edit_sounds_on_the_next_block() {
     engine.command(Command::Transport(TransportAction::Play)).unwrap();
     let loud = |samples: &[f32]| samples.iter().fold(0.0f32, |most, s| most.max(s.abs()));
     assert!(loud(&engine.render_interleaved(4800, 128)) > 0.1);
-    engine.command_json(r#"{"project": {"action": "mute_all", "muted": true}}"#).unwrap();
+    engine
+        .command_json(r#"{"project": {"action": "mute_all", "muted": true}}"#)
+        .unwrap();
     let after = engine.render_interleaved(4800, 128);
     // The faders ramp to silence; after that, nothing.
     assert!(loud(&after[2400..]) < 1e-6, "muted: {}", loud(&after[2400..]));

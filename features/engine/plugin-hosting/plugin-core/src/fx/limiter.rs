@@ -74,26 +74,12 @@ pub struct LimiterParams {
 impl Default for LimiterParams {
     fn default() -> Self {
         Self {
-            input_gain: FloatParam::new(
-                "Input",
-                0.0,
-                FloatRange::Linear {
-                    min: -12.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            ceiling: FloatParam::new(
-                "Ceiling",
-                -0.3,
-                FloatRange::Linear {
-                    min: -20.0,
-                    max: 0.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            input_gain: FloatParam::new("Input", 0.0, FloatRange::Linear { min: -12.0, max: 24.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            ceiling: FloatParam::new("Ceiling", -0.3, FloatRange::Linear { min: -20.0, max: 0.0 })
+                .with_unit(" dB")
+                .with_value_to_string(formatters::v2s_f32_rounded(1)),
             release_ms: FloatParam::new(
                 "Release",
                 100.0,

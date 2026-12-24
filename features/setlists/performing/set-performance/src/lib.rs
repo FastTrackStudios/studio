@@ -31,15 +31,15 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+use item::Items;
 use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectState};
 use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
 use setlist::{
-    Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore, SetlistStoreRef, Stage,
-    Transition,
+    Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,
+    SetlistStoreRef, Stage, Transition,
 };
 use song_key::{Key, KeyChange, SongKeyAction};
-use item::Items;
 use track::TrackId;
 
 /// The engine, as playing a setlist needs it. Every method is the
@@ -108,9 +108,26 @@ pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<Pr
 /// spoken cues a band plays to (`Guide`, `Click`, `Count-in`, `Cues`, any
 /// case), or tagged `+G:GUIDE` or `+G:CLICK`.
 fn names_a_guide(name: &str) -> bool {
-    let plain: String = name.trim().to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let plain: String = name
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
     let upper = name.to_ascii_uppercase();
-    ["guide", "guides", "guidetrack", "click", "clicks", "clicktrack", "countin", "count", "cue", "cues"].contains(&plain.as_str())
+    [
+        "guide",
+        "guides",
+        "guidetrack",
+        "click",
+        "clicks",
+        "clicktrack",
+        "countin",
+        "count",
+        "cue",
+        "cues",
+    ]
+    .contains(&plain.as_str())
         || upper.contains("+G:GUIDE")
         || upper.contains("+G:CLICK")
 }
@@ -158,7 +175,10 @@ pub fn heard_by_reference(project: &ProjectState, sounds: impl Fn(&str) -> bool,
     }
     for id in unmute {
         if heard.mixer.strip(id).muted {
-            let action = ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted: false });
+            let action = ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(id),
+                muted: false,
+            });
             // A track that's there can always be unmuted.
             if let Ok(unmuted) = heard.apply(&action) {
                 heard = unmuted;
@@ -289,7 +309,10 @@ impl<E: Engine> Performer<E> {
     /// Nothing that holds it panics halfway through a change. Let go, the
     /// performance it leaves is published ([`Held`]).
     fn lock(&self) -> Held<'_> {
-        Held { inner: self.inner.lock().unwrap_or_else(PoisonError::into_inner), published: &self.published }
+        Held {
+            inner: self.inner.lock().unwrap_or_else(PoisonError::into_inner),
+            published: &self.published,
+        }
     }
 
     /// Load `entry`'s song as the project (unless its session is the one
@@ -322,8 +345,14 @@ impl<E: Engine> Performer<E> {
             self.engine.change(actions).map_err(stage_error(folder))?;
         }
         Ok(match part {
-            Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.song_end(true) },
+            Some(part) => Span {
+                start: part.start,
+                end: part.end,
+            },
+            None => Span {
+                start: 0.0,
+                end: self.song_end(true),
+            },
         })
     }
 
@@ -344,13 +373,23 @@ impl<E: Engine> Performer<E> {
 
     /// Where the song now loaded starts and ends, without loading it.
     fn span_of(&self, inner: &Inner, entry: EntryId) -> Span {
-        let part = inner.resolved.as_ref().and_then(|resolved| resolved.find(entry)).and_then(|(entry, _)| match &entry.piece {
-            Piece::Song { part, .. } => *part,
-            _ => None,
-        });
+        let part = inner
+            .resolved
+            .as_ref()
+            .and_then(|resolved| resolved.find(entry))
+            .and_then(|(entry, _)| match &entry.piece {
+                Piece::Song { part, .. } => *part,
+                _ => None,
+            });
         match part {
-            Some(part) => Span { start: part.start, end: part.end },
-            None => Span { start: 0.0, end: self.song_end(false) },
+            Some(part) => Span {
+                start: part.start,
+                end: part.end,
+            },
+            None => Span {
+                start: 0.0,
+                end: self.song_end(false),
+            },
         }
     }
 
@@ -379,7 +418,14 @@ impl<E: Engine> Performer<E> {
         }
         inner.set = inner
             .set
-            .apply(&SetAction::QueueSong { song: PlayingId(next.0), at: end }, inner.now, rate)
+            .apply(
+                &SetAction::QueueSong {
+                    song: PlayingId(next.0),
+                    at: end,
+                },
+                inner.now,
+                rate,
+            )
             .map_err(set_refused)?;
         Ok(())
     }
@@ -392,7 +438,14 @@ impl<E: Engine> Performer<E> {
         }
         inner.set = inner
             .set
-            .apply(&SetAction::PlaySong { song: PlayingId(performance.current.0), from: span.start }, inner.now, rate)
+            .apply(
+                &SetAction::PlaySong {
+                    song: PlayingId(performance.current.0),
+                    from: span.start,
+                },
+                inner.now,
+                rate,
+            )
             .map_err(set_refused)?;
         self.engine.locate(span.start, true).map_err(stage_error(""))?;
         self.queue_after(inner, performance, span.end)
@@ -474,7 +527,13 @@ impl<E: Engine> Performer<E> {
         let performance = inner.stage.performance.as_ref()?;
         let resolved = inner.resolved.as_ref()?;
         let (entry, availability) = resolved.find(performance.current)?;
-        let (Piece::Song { song, title, key, .. }, Availability::Here { folder, chart, key: own, .. }) = (&entry.piece, availability) else {
+        let (
+            Piece::Song { song, title, key, .. },
+            Availability::Here {
+                folder, chart, key: own, ..
+            },
+        ) = (&entry.piece, availability)
+        else {
             return None;
         };
         Some(Followed {
@@ -511,17 +570,21 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 .as_ref()
                 .map(|performance| self.store.resolve(performance.setlist.clone()))
                 .transpose()?,
-            PerformAction::CloseSetlist | PerformAction::PlaySetlist | PerformAction::StopSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => {
-                None
-            }
+            PerformAction::CloseSetlist
+            | PerformAction::PlaySetlist
+            | PerformAction::StopSetlist
+            | PerformAction::SetLive { .. }
+            | PerformAction::Hear { .. } => None,
         };
         // A changed setlist (or songs come and gone) keeps its place.
         let stage = match (&resolved, &inner.stage.performance, &action) {
-            (Some(resolved), Some(performance), PerformAction::GoToSong { .. } | PerformAction::NextSong | PerformAction::PreviousSong) => Stage {
-                performance: Some(performance.follow(resolved).ok_or_else(|| PerformError::NothingToPlay {
-                    setlist: performance.setlist.clone(),
-                })?),
-            },
+            (Some(resolved), Some(performance), PerformAction::GoToSong { .. } | PerformAction::NextSong | PerformAction::PreviousSong) => {
+                Stage {
+                    performance: Some(performance.follow(resolved).ok_or_else(|| PerformError::NothingToPlay {
+                        setlist: performance.setlist.clone(),
+                    })?),
+                }
+            }
             _ => inner.stage.clone(),
         };
         let mut next = stage.apply(&action, resolved.as_ref())?;
@@ -590,10 +653,23 @@ impl<E: Engine> SetPerformer for Performer<E> {
                 // Saved with the setlist, so it opens this way. A setlist
                 // that can't be written (a read-only folder) still hears
                 // it now; the store says why among its problems.
-                let saved = inner.resolved.as_ref().map(|resolved| &resolved.setlist).filter(|setlist| setlist.details.hear != *by);
+                let saved = inner
+                    .resolved
+                    .as_ref()
+                    .map(|resolved| &resolved.setlist)
+                    .filter(|setlist| setlist.details.hear != *by);
                 if let Some(setlist) = saved {
-                    let details = setlist::Details { hear: *by, ..setlist.details.clone() };
-                    if self.store.execute(setlist::SetlistAction::SetDetails { setlist: performance.setlist.clone(), details: details.clone() }).is_ok()
+                    let details = setlist::Details {
+                        hear: *by,
+                        ..setlist.details.clone()
+                    };
+                    if self
+                        .store
+                        .execute(setlist::SetlistAction::SetDetails {
+                            setlist: performance.setlist.clone(),
+                            details: details.clone(),
+                        })
+                        .is_ok()
                         && let Some(resolved) = inner.resolved.as_mut()
                     {
                         resolved.setlist.details = details;
@@ -633,7 +709,9 @@ impl<E: Engine> SetPlayback for Performer<E> {
                         current: EntryId(song.0),
                         ..performance
                     };
-                    let span = self.enter(&mut inner, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    let span = self
+                        .enter(&mut inner, performance.current)
+                        .map_err(|_| SetError::NotHere { song })?;
                     at = at.max(span.start);
                     inner.stage.performance = Some(performance);
                 }

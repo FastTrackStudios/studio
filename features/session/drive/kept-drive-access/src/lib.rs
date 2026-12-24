@@ -23,8 +23,8 @@ use std::pin::pin;
 use std::rc::Rc;
 
 use drive_access::{
-    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink, ShareRequest, Shared, SignedUrl,
-    Subscription,
+    ByteRange, Comment, DocPath, DriveAccess, DriveError, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
+    ShareRequest, Shared, SignedUrl, Subscription,
 };
 use futures_util::future::{Either, select};
 
@@ -70,7 +70,11 @@ fn version_key(org: &OrgId, path: &DocPath) -> String {
 
 impl<D: DriveAccess, S: Device> Kept<D, S> {
     pub fn new(drive: D, device: S) -> Kept<D, S> {
-        Kept { drive, device, away: Rc::default() }
+        Kept {
+            drive,
+            device,
+            away: Rc::default(),
+        }
     }
 
     /// Whether the last answer was one kept here, Drive not having been reached.
@@ -172,7 +176,9 @@ enum Instead {
 
 /// What's kept read as `T`.
 fn read_back<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, DriveError> {
-    serde_json::from_slice(bytes).map_err(|why| DriveError::Unreachable { why: format!("and what this device kept doesn't read: {why}") })
+    serde_json::from_slice(bytes).map_err(|why| DriveError::Unreachable {
+        why: format!("and what this device kept doesn't read: {why}"),
+    })
 }
 
 impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
@@ -203,7 +209,11 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
             Ok(listing) => {
                 // What's gone from the folder is gone from here.
                 let before: Listing = self.kept(&key).await.unwrap_or_default();
-                for gone in before.entries.iter().filter(|old| !old.dir && !listing.entries.iter().any(|entry| entry.path == old.path)) {
+                for gone in before
+                    .entries
+                    .iter()
+                    .filter(|old| !old.dir && !listing.entries.iter().any(|entry| entry.path == old.path))
+                {
                     self.forget_file(org, &gone.path).await;
                 }
                 if before != listing {
@@ -243,7 +253,9 @@ impl<D: DriveAccess, S: Device> DriveAccess for Kept<D, S> {
                 Ok(bytes)
             }
             Err(Instead::Kept(_)) => {
-                let missing = || DriveError::Unreachable { why: "and this device hasn't kept it".to_owned() };
+                let missing = || DriveError::Unreachable {
+                    why: "and this device hasn't kept it".to_owned(),
+                };
                 self.device.get(&file_key(org, path)).await.ok_or_else(missing)
             }
             Err(Instead::Refused(why)) => {

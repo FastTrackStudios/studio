@@ -245,5 +245,9 @@ pub fn edit(project: &ProjectState, edit: &SongEdit) -> Result<Done, SongEditErr
     let set = ProjectAction::SongChart(SongChartAction::SetDocument { document: typed });
     let song = song.apply(&set).map_err(|why| SongEditError::Structure(why.to_string()))?;
     actions.push(set);
-    Ok(Done { actions, needs_a_look, song })
+    Ok(Done {
+        actions,
+        needs_a_look,
+        song,
+    })
 }

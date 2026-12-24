@@ -20,7 +20,7 @@ mod files;
 use std::collections::BTreeMap;
 
 pub use files::FILES;
-pub use format::{ActionDefault, ActionTiming, NamedBand, Band, Cue, Cues, Look, Manifest, Plan, Preset, Role, Roles, Target, Venue};
+pub use format::{ActionDefault, ActionTiming, Band, Cue, Cues, Look, Manifest, NamedBand, Plan, Preset, Role, Roles, Target, Venue};
 
 /// The library, read: each kind by id (the file stem).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -72,7 +72,10 @@ impl Library {
     /// The look of this name (its `name`, not its id), and its id.
     #[must_use]
     pub fn look_named(&self, name: &str) -> Option<(&str, &Look)> {
-        self.looks.iter().find(|(_, look)| look.name == name).map(|(id, look)| (id.as_str(), look))
+        self.looks
+            .iter()
+            .find(|(_, look)| look.name == name)
+            .map(|(id, look)| (id.as_str(), look))
     }
 
     /// The factory library's version.
@@ -93,7 +96,10 @@ impl Library {
         let mut errors = Vec::new();
         for (path, text) in files {
             if let Err(message) = library.add(path, text) {
-                errors.push(FileError { path: path.to_owned(), message });
+                errors.push(FileError {
+                    path: path.to_owned(),
+                    message,
+                });
             }
         }
         if errors.is_empty() { Ok(library) } else { Err(errors) }
@@ -207,7 +213,10 @@ pub fn resolve(library: &Library, venue: &Venue, role: &str) -> Resolved {
             continue;
         }
         if let Some(groups) = venue.roles.get(&next) {
-            return Resolved::Fallback { via: next, groups: groups.clone() };
+            return Resolved::Fallback {
+                via: next,
+                groups: groups.clone(),
+            };
         }
         queue.extend(library.role(&next).map(|r| r.fallback.clone()).unwrap_or_default());
         seen.push(next);

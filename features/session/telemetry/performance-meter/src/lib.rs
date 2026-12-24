@@ -255,15 +255,30 @@ mod tests {
     #[test]
     fn a_dropout_is_a_gap_or_an_xrun() {
         assert!(!AudioHealth::default().dropped_out());
-        assert!(AudioHealth { gap_ms: 3.0, ..AudioHealth::default() }.dropped_out());
-        assert!(AudioHealth { xruns: 1, ..AudioHealth::default() }.dropped_out());
+        assert!(
+            AudioHealth {
+                gap_ms: 3.0,
+                ..AudioHealth::default()
+            }
+            .dropped_out()
+        );
+        assert!(
+            AudioHealth {
+                xruns: 1,
+                ..AudioHealth::default()
+            }
+            .dropped_out()
+        );
     }
 
     #[test]
     fn the_readings_read_as_json() {
         let sort: TrackSort = serde_json::from_str(r#""media""#).unwrap();
         assert_eq!(sort, TrackSort::Media);
-        let health = AudioHealth { worst: Some(WorstBlock::default()), ..AudioHealth::default() };
+        let health = AudioHealth {
+            worst: Some(WorstBlock::default()),
+            ..AudioHealth::default()
+        };
         let back: AudioHealth = serde_json::from_str(&serde_json::to_string(&health).unwrap()).unwrap();
         assert_eq!(back, health);
         assert!(meter_schema().as_object().is_some() && health_schema().as_object().is_some());

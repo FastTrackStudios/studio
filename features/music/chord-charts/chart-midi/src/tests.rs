@@ -2,13 +2,16 @@ use midi_item::MidiItemAction;
 
 use super::*;
 
-const CHART: &str = "Song - Band\nTranscribed By Someone\n#Db 90bpm 4/4\n\nCount 2\n\nVS 4\nDb // Bbm7 //\nGb_2 'Ab_2\nr4 >Db_4 C#m7/G# //\nF7(b9)\n";
+const CHART: &str =
+    "Song - Band\nTranscribed By Someone\n#Db 90bpm 4/4\n\nCount 2\n\nVS 4\nDb // Bbm7 //\nGb_2 'Ab_2\nr4 >Db_4 C#m7/G# //\nF7(b9)\n";
 
 /// Every feature the owner's charts use, in one made-up chart.
 const EVERYTHING: &str = "Made Up - Nobody\nTranscribed By Someone\n#A 120bpm 4/4\n\\repeat_chord_symbols = clusters\n\nCount 2\n\nIN 2\n\"Keys only\" A\n%\n\nVS 4 (soft)\ndyn mp\n@drums \"Brushes\"\nA // 'E //\nF#m_2 ~ F#m_4 r4\nhairpin < 1..4\nD // E \\fermata //\n->110 A\n[lyrics lrc]\n@1 Ama- @1:3 zing @2 grace\n\nCH 6 #Bb\nBb Gm x2\n!T3/4 Eb_2.\nF_2 r4\n\n[Tag] 1\n<< Bb ; m{ D:58 F:58 Bb:44 } >>\n";
 
 fn parse(text: &str) -> Chart {
-    keyflow_lang::text::chart::parse_document(text).unwrap_or_else(|e| panic!("{e}\n{text}")).0
+    keyflow_lang::text::chart::parse_document(text)
+        .unwrap_or_else(|e| panic!("{e}\n{text}"))
+        .0
 }
 
 fn round_trip(text: &str) -> (Chart, Chart, String) {
@@ -29,7 +32,22 @@ fn every_feature_the_owners_charts_use_comes_back() {
     let (chart, back, text) = round_trip(EVERYTHING);
     assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
     let used = shape::shape(&chart).features();
-    for feature in [Feature::Cue, Feature::StaffText, Feature::Dynamic, Feature::Hairpin, Feature::KeyChange, Feature::TempoChange, Feature::Lyrics, Feature::Melody, Feature::Push, Feature::Articulation, Feature::Rest, Feature::Repeat, Feature::Simile, Feature::Meter] {
+    for feature in [
+        Feature::Cue,
+        Feature::StaffText,
+        Feature::Dynamic,
+        Feature::Hairpin,
+        Feature::KeyChange,
+        Feature::TempoChange,
+        Feature::Lyrics,
+        Feature::Melody,
+        Feature::Push,
+        Feature::Articulation,
+        Feature::Rest,
+        Feature::Repeat,
+        Feature::Simile,
+        Feature::Meter,
+    ] {
         assert!(used.contains(&feature), "the sample uses {feature:?}");
     }
 }
@@ -57,12 +75,24 @@ fn a_chord_whose_notes_moved_is_renamed_on_its_new_root() {
     let midi = write(&chart, &written_bars(&chart));
     let chord: Vec<NoteId> = midi.notes.iter().filter(|(_, n)| n.start == 0).map(|(id, _)| *id).collect();
     // Up a minor second, as the MIDI editor transposes: C#m7 becomes Dm7.
-    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: chord.clone().into(), semitones: 1 }).unwrap();
+    let moved = midi
+        .apply(&MidiItemAction::TransposeNotes {
+            id: item::ItemId(1),
+            notes: chord.clone().into(),
+            semitones: 1,
+        })
+        .unwrap();
     let text = read(&moved).unwrap();
     assert!(text.contains("Dm7_2 G_2"), "{text}");
     // Spelt by its root note when that says: a person chose Ebb.
     let root = *chord.iter().min_by_key(|id| midi.notes[id].pitch).unwrap();
-    let chosen = moved.apply(&MidiItemAction::SetNoteSpelling { id: item::ItemId(1), note: root, spelling: Spelling::parse("Ebb").unwrap() }).unwrap();
+    let chosen = moved
+        .apply(&MidiItemAction::SetNoteSpelling {
+            id: item::ItemId(1),
+            note: root,
+            spelling: Spelling::parse("Ebb").unwrap(),
+        })
+        .unwrap();
     assert!(read(&chosen).unwrap().contains("Ebbm7_2"), "an explicit spelling wins");
 }
 
@@ -83,11 +113,31 @@ fn a_chord_whose_notes_were_shortened_is_written_with_the_length_they_have() {
 fn a_melody_is_spelt_notes_on_its_own_channel() {
     let chart = parse("Song - Band\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C#:48 Db:48 E:42 } >>\n");
     let midi = write(&chart, &written_bars(&chart));
-    let melody: Vec<(u8, String)> = midi.notes.values().filter(|n| n.channel == MELODY_CHANNEL).map(|n| (n.pitch, n.spelling.unwrap().to_string())).collect();
-    assert_eq!(melody, [(61, "C#".to_string()), (61, "Db".to_string()), (64, "E".to_string())], "one pitch, two spellings, kept");
+    let melody: Vec<(u8, String)> = midi
+        .notes
+        .values()
+        .filter(|n| n.channel == MELODY_CHANNEL)
+        .map(|n| (n.pitch, n.spelling.unwrap().to_string()))
+        .collect();
+    assert_eq!(
+        melody,
+        [(61, "C#".to_string()), (61, "Db".to_string()), (64, "E".to_string())],
+        "one pitch, two spellings, kept"
+    );
     // A melody note moved in the MIDI is written where it is now.
-    let id = *midi.notes.iter().find(|(_, n)| n.channel == MELODY_CHANNEL && n.pitch == 64).unwrap().0;
-    let moved = midi.apply(&MidiItemAction::TransposeNotes { id: item::ItemId(1), notes: vec![id].into(), semitones: 1 }).unwrap();
+    let id = *midi
+        .notes
+        .iter()
+        .find(|(_, n)| n.channel == MELODY_CHANNEL && n.pitch == 64)
+        .unwrap()
+        .0;
+    let moved = midi
+        .apply(&MidiItemAction::TransposeNotes {
+            id: item::ItemId(1),
+            notes: vec![id].into(),
+            semitones: 1,
+        })
+        .unwrap();
     assert!(read(&moved).unwrap().contains("F:42"), "{}", read(&moved).unwrap());
 }
 
@@ -98,7 +148,14 @@ fn an_item_without_bars_isnt_a_chart() {
 
 #[test]
 fn written_symbols_drop_marks_pushes_and_lengths() {
-    for (token, symbol) in [(">'Cb6add9_4", "Cb6add9"), ("'_4G", "G"), ("''tC#m", "C#m"), ("G'", "G"), (">.C/E_8.", "C/E"), ("':5Ab7", "Ab7")] {
+    for (token, symbol) in [
+        (">'Cb6add9_4", "Cb6add9"),
+        ("'_4G", "G"),
+        ("''tC#m", "C#m"),
+        ("G'", "G"),
+        (">.C/E_8.", "C/E"),
+        ("':5Ab7", "Ab7"),
+    ] {
         assert_eq!(written_symbol(token).as_deref(), Some(symbol), "{token}");
     }
     assert_eq!(push_beats("'"), 0.5);
@@ -121,14 +178,20 @@ fn a_chart_is_voiced_for_the_piano_bass_low_and_the_voices_close() {
     for note in heard.notes.values() {
         chords.entry(note.start).or_default().push(note.pitch);
     }
-    let chords: Vec<Vec<u8>> = chords.into_values().map(|mut pitches| {
-        pitches.sort_unstable();
-        pitches
-    }).collect();
+    let chords: Vec<Vec<u8>> = chords
+        .into_values()
+        .map(|mut pitches| {
+            pitches.sort_unstable();
+            pitches
+        })
+        .collect();
     assert_eq!(chords.len(), 3, "{chords:?}");
     for chord in &chords {
         assert!((38..=49).contains(&chord[0]), "the bass low: {chords:?}");
-        assert!(chord[1..].iter().all(|pitch| (52..=76).contains(pitch)), "the voicing in the middle: {chords:?}");
+        assert!(
+            chord[1..].iter().all(|pitch| (52..=76).contains(pitch)),
+            "the voicing in the middle: {chords:?}"
+        );
         assert!(chord[1] - chord[0] >= 5, "the bass apart from the voicing: {chords:?}");
     }
     assert_eq!(chords[0][0] % 12, 0, "C's bass is C");
@@ -141,17 +204,40 @@ fn a_chart_is_voiced_for_the_piano_bass_low_and_the_voices_close() {
     assert_eq!(classes(&chords[0]), [0, 4, 7], "C's tones");
     assert_eq!(classes(&chords[1]), [0, 5, 9], "F's tones");
     // C to F: the common tone stays, the others move a step or two.
-    let moved: u32 = chords[0][1..].iter().zip(&chords[1][1..]).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+    let moved: u32 = chords[0][1..]
+        .iter()
+        .zip(&chords[1][1..])
+        .map(|(a, b)| u32::from(a.abs_diff(*b)))
+        .sum();
     assert!(moved <= 4, "the voices lead: {:?} to {:?}", &chords[0][1..], &chords[1][1..]);
 }
 
 #[test]
 fn a_long_rest_comes_back_as_one() {
     for meter in ["4/4", "3/4", "6/8", "5/4"] {
-        for line in ["R1*4\nC", "C\n\"Drums\" R1*3\nG", "|: R1*2 | C :|", "C\nG\n\\break R1*2\n\\pageBreak G", "^\"D.S. al Coda\" R1*8", "R1*2\nr1\nC", "->90 R1*2\nT2/4 R1*3\nC"] {
-            let text = format!("Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n", if meter == "4/4" { line.to_owned() } else { line.replace("\nr1", "") });
+        for line in [
+            "R1*4\nC",
+            "C\n\"Drums\" R1*3\nG",
+            "|: R1*2 | C :|",
+            "C\nG\n\\break R1*2\n\\pageBreak G",
+            "^\"D.S. al Coda\" R1*8",
+            "R1*2\nr1\nC",
+            "->90 R1*2\nT2/4 R1*3\nC",
+        ] {
+            let text = format!(
+                "Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n",
+                if meter == "4/4" {
+                    line.to_owned()
+                } else {
+                    line.replace("\nr1", "")
+                }
+            );
             let (chart, back, written) = round_trip(&text);
-            assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}\ncame back\n{written}");
+            assert_eq!(
+                shape::shape(&chart).differences(&shape::shape(&back)),
+                [],
+                "{text}\ncame back\n{written}"
+            );
             assert!(shape::shape(&back).features().contains(&Feature::LongRest), "{written}");
         }
     }
@@ -160,9 +246,20 @@ fn a_long_rest_comes_back_as_one() {
 #[test]
 fn a_downbeat_pushed_over_the_barline_comes_back() {
     for push in ["'", "''", ">'"] {
-        for bars in ["PG // D // | C | C // r2 | Em", "G // D // | PC | C // r2 | Em", "G | C | C // r2 | PEm"] {
-            let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\n{}\n\nCH 1\n{push}C\n", bars.replace('P', push)));
-            assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{push} {bars}\ncame back\n{text}");
+        for bars in [
+            "PG // D // | C | C // r2 | Em",
+            "G // D // | PC | C // r2 | Em",
+            "G | C | C // r2 | PEm",
+        ] {
+            let (chart, back, text) = round_trip(&format!(
+                "Song - Band\n#G 100bpm 4/4\n\nVS 4\n{}\n\nCH 1\n{push}C\n",
+                bars.replace('P', push)
+            ));
+            assert_eq!(
+                shape::shape(&chart).differences(&shape::shape(&back)),
+                [],
+                "{push} {bars}\ncame back\n{text}"
+            );
         }
     }
 }
@@ -197,7 +294,11 @@ fn a_pulled_chord_sounds_its_note_value_late_and_comes_back() {
         ("C_2 D_2' | F' // 'G //", [0.0, 2.5, 4.5, 5.5]),
     ] {
         let (chart, back, text) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nVS 2\n{line}\n"));
-        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{line}\ncame back\n{text}");
+        assert_eq!(
+            shape::shape(&chart).differences(&shape::shape(&back)),
+            [],
+            "{line}\ncame back\n{text}"
+        );
         let midi = write(&chart, &written_bars(&chart));
         let mut starts: Vec<f64> = midi.notes.values().map(|note| note.start as f64 / 960.0).collect();
         starts.sort_by(f64::total_cmp);
@@ -209,7 +310,9 @@ fn a_pulled_chord_sounds_its_note_value_late_and_comes_back() {
 #[test]
 fn a_second_verse_comes_back_as_its_own_lane() {
     let lanes = "[lyrics 1]\n@1 First I went @2 down the @3 ri- ver\n@4 bank\n[lyrics 2]\n@1 Then I came @2:3 back with the @3 rain\n";
-    let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n{lanes}\nCH 1\nC\n[lyrics lrc]\n@1 Hold on\n"));
+    let (chart, back, text) = round_trip(&format!(
+        "Song - Band\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n{lanes}\nCH 1\nC\n[lyrics lrc]\n@1 Hold on\n"
+    ));
     assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
     assert!(text.contains("[lyrics 2]\n@1 Then I came"), "{text}");
 }
@@ -221,7 +324,12 @@ fn played_bars(chart: &Chart) -> Vec<PlacedBar> {
     bar_times(chart, BarClock::at(0.0))
         .into_iter()
         .map(|bar| {
-            let placed = PlacedBar { section: bar.section, index: bar.index, pass: bar.pass, at };
+            let placed = PlacedBar {
+                section: bar.section,
+                index: bar.index,
+                pass: bar.pass,
+                at,
+            };
             at += quarters(chart.sections[bar.section].measures()[bar.index].time_signature);
             placed
         })
@@ -241,7 +349,10 @@ fn strokes(text: &str) -> Vec<(f64, f64, u8)> {
             *bass = note;
         }
     }
-    strokes.values().map(|note| (note.start as f64 / 960.0, note.length as f64 / 960.0, note.velocity)).collect()
+    strokes
+        .values()
+        .map(|note| (note.start as f64 / 960.0, note.length as f64 / 960.0, note.velocity))
+        .collect()
 }
 
 fn hard(text: &str) -> Vec<u8> {
@@ -267,7 +378,10 @@ fn a_hairpin_grows_over_its_beats() {
 fn a_sforzando_is_one_stroke() {
     let struck = hard("\nVS 2\ndyn sfz\nC_4 F_4 G_4 C_4\nF\n");
     let plain = hard("\nVS 1\nC\n")[0];
-    assert!(struck[0] > plain && struck[1..].iter().all(|velocity| *velocity == plain), "{struck:?}");
+    assert!(
+        struck[0] > plain && struck[1..].iter().all(|velocity| *velocity == plain),
+        "{struck:?}"
+    );
 }
 
 #[test]
@@ -279,12 +393,23 @@ fn an_accent_is_louder_and_a_staccato_short() {
 
 #[test]
 fn a_tied_chord_is_struck_once() {
-    assert_eq!(strokes("\nVS 2\nC_2 G_2 ~\nG_2 F_2\n").iter().map(|stroke| (stroke.0, stroke.1)).collect::<Vec<_>>(), [(0.0, 2.0), (2.0, 4.0), (6.0, 2.0)]);
+    assert_eq!(
+        strokes("\nVS 2\nC_2 G_2 ~\nG_2 F_2\n")
+            .iter()
+            .map(|stroke| (stroke.0, stroke.1))
+            .collect::<Vec<_>>(),
+        [(0.0, 2.0), (2.0, 4.0), (6.0, 2.0)]
+    );
 }
 
 #[test]
 fn a_swung_chart_plays_its_off_beats_late() {
-    let starts = |setting: &str| strokes(&format!("{setting}\nVS 1\nC_8 F_8 G_4 C_2\n")).iter().map(|stroke| stroke.0).collect::<Vec<_>>();
+    let starts = |setting: &str| {
+        strokes(&format!("{setting}\nVS 1\nC_8 F_8 G_4 C_2\n"))
+            .iter()
+            .map(|stroke| stroke.0)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(starts(""), [0.0, 0.5, 1.0, 2.0]);
     let swung = starts("\\swing = 0.66\n");
     assert!((swung[1] - 0.66).abs() < 0.01 && swung[2] == 1.0, "{swung:?}");
@@ -299,9 +424,20 @@ fn a_repeat_is_played_as_it_is_written() {
     let bars = played_bars(&chart);
     let item = write(&chart, &bars);
     let heard = piano::piano(&item);
-    let tune = |from: i64| -> Vec<(i64, i64, u8, u8)> { heard.notes.values().filter(|note| note.channel >= MELODY_CHANNEL && (from..from + 7680).contains(&note.start)).map(|note| (note.start - from, note.length, note.pitch, note.velocity)).collect() };
+    let tune = |from: i64| -> Vec<(i64, i64, u8, u8)> {
+        heard
+            .notes
+            .values()
+            .filter(|note| note.channel >= MELODY_CHANNEL && (from..from + 7680).contains(&note.start))
+            .map(|note| (note.start - from, note.length, note.pitch, note.velocity))
+            .collect()
+    };
     let first = tune(0);
-    assert_eq!(first.iter().map(|note| (note.0, note.1)).collect::<Vec<_>>(), [(0, 960), (960, 1920), (2880, 480)], "a tie is one note, a staccato short");
+    assert_eq!(
+        first.iter().map(|note| (note.0, note.1)).collect::<Vec<_>>(),
+        [(0, 960), (960, 1920), (2880, 480)],
+        "a tie is one note, a staccato short"
+    );
     assert!(first[0].3 > first[1].3, "the accent: {first:?}");
     assert_eq!(first, tune(7680), "the second time the same");
     assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());

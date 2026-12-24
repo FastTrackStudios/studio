@@ -57,20 +57,13 @@ pub fn add_stage(
 
 /// Remove stage `idx` from the stack; focus moves to the first remaining
 /// stage. The last stage cannot be removed (`fx.stack.strip`).
-pub fn remove_stage(
-    params: &std::sync::Arc<CompParams>,
-    ctx: &ParamContext,
-    mut focus: Signal<FocusedStage>,
-    idx: usize,
-) {
+pub fn remove_stage(params: &std::sync::Arc<CompParams>, ctx: &ParamContext, mut focus: Signal<FocusedStage>, idx: usize) {
     if params.stages_in_use().len() <= 1 {
         return;
     }
     set_bool(ctx, &params.stage(idx).in_use, false);
     if focus.peek().0 == idx {
-        let next = (0..MAX_STAGES)
-            .find(|&i| i != idx && params.stage(i).in_use.value())
-            .unwrap_or(0);
+        let next = (0..MAX_STAGES).find(|&i| i != idx && params.stage(i).in_use.value()).unwrap_or(0);
         params.store_focused_stage(next);
         focus.set(FocusedStage(next));
     }

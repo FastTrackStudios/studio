@@ -34,10 +34,7 @@ fn the_trace_covers_the_same_time_at_every_block_size_and_rate() {
             let (seconds, block_s) = (seen_for(rate, frames), frames as f64 / rate);
             // A point and a block: where in its point the peak fell.
             let slack = SECONDS / POINTS as f64 + 2.0 * block_s;
-            assert!(
-                (seconds - SECONDS).abs() <= slack,
-                "{frames} frames at {rate} Hz: {seconds} s"
-            );
+            assert!((seconds - SECONDS).abs() <= slack, "{frames} frames at {rate} Hz: {seconds} s");
         }
     }
 }

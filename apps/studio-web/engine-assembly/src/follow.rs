@@ -74,13 +74,20 @@ pub(crate) struct Follow {
 
 impl Default for Follow {
     fn default() -> Follow {
-        Follow { clock: ClockEstimator::default(), leader: None, follower: Follower::new(DriftController::new(DriftConfig::following())), behind: None, rate: 1.0 }
+        Follow {
+            clock: ClockEstimator::default(),
+            leader: None,
+            follower: Follower::new(DriftController::new(DriftConfig::following())),
+            behind: None,
+            rate: 1.0,
+        }
     }
 }
 
 impl Follow {
     pub fn exchange(&mut self, exchange: Exchange) {
-        self.clock.record(exchange.sent, exchange.there, exchange.answered, exchange.received);
+        self.clock
+            .record(exchange.sent, exchange.there, exchange.answered, exchange.received);
     }
 
     /// Follow `leader` from now on, or nothing. Whether following ended.
@@ -89,7 +96,12 @@ impl Follow {
         if self.leader.is_none() {
             self.follower.reset();
         }
-        self.leader = leader.map(|leader| Position { host_micros: leader.at_micros, playhead_seconds: leader.seconds, playrate: leader.rate, is_playing: leader.playing });
+        self.leader = leader.map(|leader| Position {
+            host_micros: leader.at_micros,
+            playhead_seconds: leader.seconds,
+            playrate: leader.rate,
+            is_playing: leader.playing,
+        });
         if ended {
             (self.behind, self.rate) = (None, 1.0);
         }
@@ -98,8 +110,14 @@ impl Follow {
 
     /// One step, before a block that starts at `now` (this engine's clock).
     pub fn step(&mut self, transport: &TransportController, now: f64) {
-        let (Some(leader), Some(offset)) = (self.leader, self.clock.offset_micros()) else { return };
-        let side = Side { transport, state: transport.state(), now };
+        let (Some(leader), Some(offset)) = (self.leader, self.clock.offset_micros()) else {
+            return;
+        };
+        let side = Side {
+            transport,
+            state: transport.state(),
+            now,
+        };
         let ours = side.seconds();
         self.follower.tick(&side, &leader, offset, now);
         self.behind = Some(leader.at(now + offset) - ours);
@@ -108,7 +126,11 @@ impl Follow {
 
     pub fn report(&self) -> Option<Following> {
         self.leader?;
-        Some(Following { behind: self.behind, round_trip_ms: self.clock.round_trip_micros().map(|micros| micros / 1000.0), rate: self.rate })
+        Some(Following {
+            behind: self.behind,
+            round_trip_ms: self.clock.round_trip_micros().map(|micros| micros / 1000.0),
+            rate: self.rate,
+        })
     }
 }
 
@@ -151,14 +173,18 @@ impl TransportBackend for Side<'_> {
     }
 
     fn set_rate(&self, rate: f64) {
-        self.execute(TransportAction::SetPlayRate { rate: rate.clamp(transport::MIN_PLAY_RATE, transport::MAX_PLAY_RATE) });
+        self.execute(TransportAction::SetPlayRate {
+            rate: rate.clamp(transport::MIN_PLAY_RATE, transport::MAX_PLAY_RATE),
+        });
     }
 
     /// Lands on the next block (a worklet can't schedule further ahead):
     /// at `position` moved on by however late that is.
     fn locate_at(&self, at_micros: f64, position: f64, playing: bool, rate: f64) {
         let late = if playing { (self.now - at_micros) * 1e-6 * rate } else { 0.0 };
-        self.execute(TransportAction::SeekNow { seconds: (position + late).max(0.0) });
+        self.execute(TransportAction::SeekNow {
+            seconds: (position + late).max(0.0),
+        });
         self.set_rate(rate);
         if playing && !self.state.playing {
             self.execute(TransportAction::Play);
@@ -171,6 +197,8 @@ impl TransportBackend for Side<'_> {
         if self.state.playing {
             self.execute(TransportAction::Stop);
         }
-        self.execute(TransportAction::SeekNow { seconds: position.max(0.0) });
+        self.execute(TransportAction::SeekNow {
+            seconds: position.max(0.0),
+        });
     }
 }

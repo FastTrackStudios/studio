@@ -60,11 +60,7 @@ impl Enhanced {
 
     /// One frame through it.
     pub fn tick(&mut self, frame: [f32; 2]) -> [f32; 2] {
-        let drive = if self.link {
-            [(frame[0] + frame[1]) * 0.5; 2]
-        } else {
-            frame
-        };
+        let drive = if self.link { [(frame[0] + frame[1]) * 0.5; 2] } else { frame };
         let mut out = frame;
         for (((x, d), [a, b]), h) in out.iter_mut().zip(drive).zip(&mut self.poles).zip(&mut self.peak) {
             let over = d.abs() - self.threshold;

@@ -70,7 +70,10 @@ fn a_kf_with_no_title_is_named_for_its_file() {
 fn a_kf_that_does_not_read_is_refused_with_why() {
     // A header that says 2 bars over 3, text that is no chart, and a repeat that would make millions of bars.
     for (text, said) in [
-        ("Long\n#C 120bpm 4/4\n\nVS 2\nC G Am\n", "Verse is 3 bars as written, but its heading says 2"),
+        (
+            "Long\n#C 120bpm 4/4\n\nVS 2\nC G Am\n",
+            "Verse is 3 bars as written, but its heading says 2",
+        ),
         ("hello world, this is not a chart\n", "no bars"),
         ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x2000000\n", "more than 256"),
         ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x300\n", "more than 256"),
@@ -202,7 +205,11 @@ fn musicxml_comes_in_as_keyflow_text() {
     assert_eq!(bars_of(&done.text), [4]);
     assert!(done.text.contains("Bm7") && done.text.contains("A7"), "{}", done.text);
     assert!(done.text.contains("m{ F#:41 }"), "its tune is a melody lane:\n{}", done.text);
-    assert!(done.text.contains("[lyrics lrc]\n@1 Glow"), "its words are on the lyric lane:\n{}", done.text);
+    assert!(
+        done.text.contains("[lyrics lrc]\n@1 Glow"),
+        "its words are on the lyric lane:\n{}",
+        done.text
+    );
     assert!(done.losses.is_empty(), "{:?}", done.losses);
 }
 
@@ -222,7 +229,14 @@ fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
     let said = done.losses.join("\n");
     assert!(said.contains("The part “Bass” not read"), "{said}");
     // What a made-up score holds that the chart can't: each is said, once.
-    for expected in ["Grace notes (1", "Ornaments", "Fingerings", "Transposing-instrument", "The lyricist, “L. Yricist”", "The copyright, “Made up”"] {
+    for expected in [
+        "Grace notes (1",
+        "Ornaments",
+        "Fingerings",
+        "Transposing-instrument",
+        "The lyricist, “L. Yricist”",
+        "The copyright, “Made up”",
+    ] {
         assert_eq!(said.matches(expected).count(), 1, "{expected:?} is said:\n{said}");
     }
     assert_eq!(done.losses.len(), 7, "and nothing else is:\n{said}");
@@ -272,9 +286,15 @@ fn musicxml_that_is_not_a_partwise_score_is_refused() {
 
 /// A score of one part whose bars are `bars`, in 4/4 with four divisions.
 fn score(bars: &[&str]) -> Vec<u8> {
-    let mut out = String::from("<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Lead</part-name></score-part></part-list><part id=\"P1\">");
+    let mut out = String::from(
+        "<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Lead</part-name></score-part></part-list><part id=\"P1\">",
+    );
     for (nth, bar) in bars.iter().enumerate() {
-        let opening = if nth == 0 { "<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>" } else { "" };
+        let opening = if nth == 0 {
+            "<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+        } else {
+            ""
+        };
         out.push_str(&format!("<measure number=\"{}\">{opening}{bar}</measure>", nth + 1));
     }
     out.push_str("</part></score-partwise>");
@@ -287,9 +307,20 @@ const C: &str = "<harmony><root><root-step>C</root-step></root><kind>major</kind
 #[test]
 fn jumps_in_a_score_s_words_and_signs_come_in_as_cues() {
     let words = |text: &str| format!("<direction placement=\"above\"><direction-type><words>{text}</words></direction-type></direction>");
-    let done = imported("jumps.musicxml", &score(&[&format!("{C}{REST}"), &format!("{}{REST}", words("Fine")), &format!("{}{REST}", words("D.C. al Fine"))]));
+    let done = imported(
+        "jumps.musicxml",
+        &score(&[
+            &format!("{C}{REST}"),
+            &format!("{}{REST}", words("Fine")),
+            &format!("{}{REST}", words("D.C. al Fine")),
+        ]),
+    );
     assert_eq!(bars_of(&done.text), [3], "{}", done.text);
-    assert!(done.text.contains("^\"Fine\"") && done.text.contains("^\"D.C. al Fine\""), "{}", done.text);
+    assert!(
+        done.text.contains("^\"Fine\"") && done.text.contains("^\"D.C. al Fine\""),
+        "{}",
+        done.text
+    );
 }
 
 #[test]
@@ -301,7 +332,11 @@ fn verses_come_in_as_lanes_with_their_hyphens() {
             first.0, first.1, second.0, second.1
         )
     };
-    let bar = format!("{C}{}{}", sung("C", ("begin", "Pa"), ("single", "Tin")), sung("D", ("end", "per"), ("single", "boat")));
+    let bar = format!(
+        "{C}{}{}",
+        sung("C", ("begin", "Pa"), ("single", "Tin")),
+        sung("D", ("end", "per"), ("single", "boat"))
+    );
     let done = imported("verses.musicxml", &score(&[&bar]));
     assert!(done.text.contains("Pa- @1:3 per"), "{}", done.text);
     assert!(done.text.contains("Tin @1:3 boat"), "{}", done.text);
@@ -542,7 +577,10 @@ fn a_score_s_long_rest_is_one_rest_up_to_what_is_written_in_it() {
     let words = "<direction><direction-type><words>Bass in</words></direction-type></direction>";
     let long = format!("<attributes><measure-style><multiple-rest>5</multiple-rest></measure-style></attributes>{rest}");
     let bars = [
-        bar(1, "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><harmony><root><root-step>C</root-step></root><kind>major</kind></harmony><note><rest/><duration>4</duration></note>"),
+        bar(
+            1,
+            "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><harmony><root><root-step>C</root-step></root><kind>major</kind></harmony><note><rest/><duration>4</duration></note>",
+        ),
         bar(2, &long),
         bar(3, rest),
         bar(4, rest),
@@ -554,6 +592,10 @@ fn a_score_s_long_rest_is_one_rest_up_to_what_is_written_in_it() {
         bars.concat()
     );
     let done = imported("rests.musicxml", score.as_bytes());
-    assert!(done.text.contains("R1*3") && done.text.contains("\"Bass in\" R1*2"), "{}", done.text);
+    assert!(
+        done.text.contains("R1*3") && done.text.contains("\"Bass in\" R1*2"),
+        "{}",
+        done.text
+    );
     assert_eq!(bars_of(&done.text), [6], "{}", done.text);
 }

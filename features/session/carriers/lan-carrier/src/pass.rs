@@ -46,7 +46,9 @@ impl Pass {
     pub fn mint() -> io::Result<Pass> {
         let mut random = [0_u8; LENGTH];
         getrandom::fill(&mut random).map_err(|why| io::Error::other(why.to_string()))?;
-        Ok(Pass { code: random.map(|byte| ALPHABET[usize::from(byte & 31)]) })
+        Ok(Pass {
+            code: random.map(|byte| ALPHABET[usize::from(byte & 31)]),
+        })
     }
 
     /// The pass a person typed: any case, dashes and spaces anywhere, O
@@ -62,7 +64,10 @@ impl Pass {
                 'I' | 'L' => '1',
                 other => other,
             };
-            let byte = u8::try_from(upper).ok().filter(|b| ALPHABET.contains(b)).ok_or(PassError::Character { found })?;
+            let byte = u8::try_from(upper)
+                .ok()
+                .filter(|b| ALPHABET.contains(b))
+                .ok_or(PassError::Character { found })?;
             code.push(byte);
         }
         let code: [u8; LENGTH] = code.as_slice().try_into().map_err(|_| PassError::Length { found: code.len() })?;

@@ -28,7 +28,12 @@ pub struct Placed {
 }
 
 impl Placed {
-    pub const OFF: Placed = Placed { on: false, share: 0.5, level: 1.0, pan: 0.0 };
+    pub const OFF: Placed = Placed {
+        on: false,
+        share: 0.5,
+        level: 1.0,
+        pan: 0.0,
+    };
 }
 
 /// What each side gets of each side: `[left of left, left of right, right
@@ -79,14 +84,27 @@ impl Default for Taps {
 impl Taps {
     #[must_use]
     pub fn new() -> Taps {
-        let tap = |_| Tap { share: ParamSmoother::new(0.5), wanted: [0.0; 4], now: [0.0; 4] };
+        let tap = |_| Tap {
+            share: ParamSmoother::new(0.5),
+            wanted: [0.0; 4],
+            now: [0.0; 4],
+        };
         Taps {
             on: false,
-            main: Placed { on: true, share: 1.0, level: 1.0, pan: 0.0 },
+            main: Placed {
+                on: true,
+                share: 1.0,
+                level: 1.0,
+                pan: 0.0,
+            },
             placed: [Placed::OFF; PLACED],
             lines: [0, 1].map(|_| DelayLine::new(16)),
             taps: core::array::from_fn(tap),
-            own: Tap { share: ParamSmoother::new(1.0), wanted: matrix(1.0, 0.0), now: matrix(1.0, 0.0) },
+            own: Tap {
+                share: ParamSmoother::new(1.0),
+                wanted: matrix(1.0, 0.0),
+                now: matrix(1.0, 0.0),
+            },
             times: [0, 1].map(|_| ParamSmoother::new(0.0)),
             written: CLEAR,
             first: true,
@@ -120,13 +138,21 @@ impl Taps {
             self.first = true;
         }
         for (tap, placed) in self.taps.iter_mut().zip(&self.placed) {
-            tap.wanted = if self.on && placed.on { matrix(placed.level, placed.pan) } else { [0.0; 4] };
+            tap.wanted = if self.on && placed.on {
+                matrix(placed.level, placed.pan)
+            } else {
+                [0.0; 4]
+            };
             tap.share.set_target(placed.share.clamp(0.0, 1.0));
             if tap.now == [0.0; 4] {
                 tap.share.set_immediate(placed.share.clamp(0.0, 1.0));
             }
         }
-        self.own.wanted = if self.on { matrix(self.main.level, self.main.pan) } else { matrix(1.0, 0.0) };
+        self.own.wanted = if self.on {
+            matrix(self.main.level, self.main.pan)
+        } else {
+            matrix(1.0, 0.0)
+        };
     }
 
     /// Whether [`tick`](Self::tick) does anything.
@@ -157,7 +183,12 @@ impl Taps {
             self.jump(1, time_ms[1]);
         }
         let mut times = [0.0; 2];
-        for ((line, x), ((smoother, time), ms)) in self.lines.iter_mut().zip(laid).zip(self.times.iter_mut().zip(&mut times).zip(time_ms)) {
+        for ((line, x), ((smoother, time), ms)) in self
+            .lines
+            .iter_mut()
+            .zip(laid)
+            .zip(self.times.iter_mut().zip(&mut times).zip(time_ms))
+        {
             line.write(x);
             smoother.set_target(ms * 0.001 * self.rate);
             *time = smoother.tick();

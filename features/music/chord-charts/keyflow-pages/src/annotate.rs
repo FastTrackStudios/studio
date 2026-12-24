@@ -62,9 +62,15 @@ impl Marking {
 
     /// The last step taken back (`true`), or done again.
     pub fn step(&mut self, back: bool) -> bool {
-        let Some(actions) = (if back { &mut self.undo } else { &mut self.redo }).pop() else { return false };
+        let Some(actions) = (if back { &mut self.undo } else { &mut self.redo }).pop() else {
+            return false;
+        };
         let Some(again) = self.done(&actions) else { return false };
-        if back { self.redo.push(again) } else { self.undo.push(again) }
+        if back {
+            self.redo.push(again)
+        } else {
+            self.undo.push(again)
+        }
         true
     }
 }
@@ -115,14 +121,20 @@ impl Keyflow {
         if marking.peek().of == from {
             return;
         }
-        marking.set(Marking { of: from.to_owned(), ..Marking::default() });
+        marking.set(Marking {
+            of: from.to_owned(),
+            ..Marking::default()
+        });
         self.keep_marks();
     }
 
     /// The marks shown brought together with those kept, and both kept.
     fn keep_marks(self) {
         let keeper = self.supply.peek().as_ref().and_then(|supply| supply.marks.clone());
-        let (of, marks) = { let now = self.marking.peek(); (now.of.clone(), now.marks.clone()) };
+        let (of, marks) = {
+            let now = self.marking.peek();
+            (now.of.clone(), now.marks.clone())
+        };
         let Some(keeper) = keeper.filter(|_| !of.is_empty()) else { return };
         let keeping = (keeper.0)(&of, marks);
         dioxus::core::spawn_forever(async move {
@@ -154,7 +166,11 @@ impl Keyflow {
 /// `stacked` with what else is there.
 #[component]
 pub fn PenTools(#[props(default)] stacked: bool) -> Element {
-    let place = if stacked { "" } else { "position:absolute; left:0; right:0; bottom:12px; z-index:4;" };
+    let place = if stacked {
+        ""
+    } else {
+        "position:absolute; left:0; right:0; bottom:12px; z-index:4;"
+    };
     let keyflow: Keyflow = use_context();
     let Some(pen) = keyflow.annotating() else { return rsx! {} };
     // Every mark gone is a press twice.
@@ -176,7 +192,12 @@ pub fn PenTools(#[props(default)] stacked: bool) -> Element {
             }
         }
     };
-    let nib = |to: Nib| EventHandler::new(move |()| { sure.set(false); set.set(Some(Pen { nib: to, ..pen })) });
+    let nib = |to: Nib| {
+        EventHandler::new(move |()| {
+            sure.set(false);
+            set.set(Some(Pen { nib: to, ..pen }))
+        })
+    };
     let line = rsx! { div { style: "flex:none; width:1px; height:20px; margin:0 4px; background:{RIM};" } };
     rsx! {
         div {
@@ -241,7 +262,17 @@ mod tests {
 
     fn draw(id: u64) -> AnnotationAction {
         let points = vec![Point { across: 0.0, down: 0.0 }];
-        AnnotationAction::Draw { mark: Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind: Kind::Ink { points } } }
+        AnnotationAction::Draw {
+            mark: Mark {
+                id,
+                on: Anchor {
+                    section: "Verse".into(),
+                    bar: 1,
+                },
+                colour: Colour::Red,
+                kind: Kind::Ink { points },
+            },
+        }
     }
 
     #[test]
@@ -255,7 +286,11 @@ mod tests {
         assert_eq!(marking.marks.marks().len(), 2, "both back");
         assert!(marking.step(false) && marking.marks.marks().is_empty());
         assert!(marking.step(true) && marking.step(true));
-        assert_eq!(marking.marks.marks().len(), 1, "the second's own step, though it came back as another");
+        assert_eq!(
+            marking.marks.marks().len(),
+            1,
+            "the second's own step, though it came back as another"
+        );
         assert!(marking.step(true) && marking.marks.marks().is_empty() && !marking.step(true));
         for left in [1, 2, 0] {
             assert!(marking.step(false));

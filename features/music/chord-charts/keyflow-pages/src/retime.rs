@@ -112,7 +112,10 @@ fn keeps_its_place(song: &ProjectState) -> Result<(), String> {
     // that has it is one Session works on.
     let bare = ProjectState::default();
     let placed = [
-        ("automation", song.automation != bare.automation || song.automation_items != bare.automation_items),
+        (
+            "automation",
+            song.automation != bare.automation || song.automation_items != bare.automation_items,
+        ),
         ("a lighting show", song.show != bare.show),
         ("markers or regions on its tracks", song.track_marks != bare.track_marks),
         ("places to come back to", song.points_of_interest != bare.points_of_interest),

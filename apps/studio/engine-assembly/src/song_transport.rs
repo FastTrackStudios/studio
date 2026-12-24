@@ -35,7 +35,10 @@ pub(crate) struct SongTransport {
 
 impl SongTransport {
     pub(crate) fn new(transport: TransportController) -> SongTransport {
-        SongTransport { transport, asked: Mutex::new(Asked::default()) }
+        SongTransport {
+            transport,
+            asked: Mutex::new(Asked::default()),
+        }
     }
 
     /// The project changed: its tempo and its click, told to the transport

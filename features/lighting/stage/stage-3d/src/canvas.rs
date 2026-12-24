@@ -137,14 +137,8 @@ pub fn canvas_aspects(screens: &[GeometryRecord]) -> HashMap<String, f32> {
                 .iter()
                 .map(|m| m.size.x.mul_add(0.5, m.position.x))
                 .fold(f32::NEG_INFINITY, f32::max);
-            let z0 = members
-                .iter()
-                .map(|m| m.position.z)
-                .fold(f32::INFINITY, f32::min);
-            let z1 = members
-                .iter()
-                .map(|m| m.position.z + m.size.y)
-                .fold(f32::NEG_INFINITY, f32::max);
+            let z0 = members.iter().map(|m| m.position.z).fold(f32::INFINITY, f32::min);
+            let z1 = members.iter().map(|m| m.position.z + m.size.y).fold(f32::NEG_INFINITY, f32::max);
             let aspect = (x1 - x0).max(f32::EPSILON) / (z1 - z0).max(f32::EPSILON);
             (canvas.to_string(), aspect)
         })
@@ -220,4 +214,3 @@ pub fn sliced_quad(slice: Slice) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, slice.uvs().to_vec());
     mesh
 }
-

@@ -32,9 +32,9 @@ mod fixture;
 #[cfg(feature = "hub-pages")]
 mod hub;
 #[cfg(feature = "hub-pages")]
-mod hub_send;
-#[cfg(feature = "hub-pages")]
 mod hub_mine;
+#[cfg(feature = "hub-pages")]
+mod hub_send;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;

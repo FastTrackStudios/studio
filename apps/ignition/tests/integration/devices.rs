@@ -24,7 +24,11 @@ fn library(root: &Path) -> PathBuf {
     std::fs::create_dir_all(library.join("Setlists")).expect("made");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../features/lighting/shows/show-import/fixtures/out-of-the-black.session");
     std::fs::copy(fixture, song.join(format!("{TITLE}.session"))).expect("the fixture");
-    std::fs::write(song.join(format!("{TITLE}.song")), format!("version 1\nid out-of-the-black\ntitle \"{TITLE}\"\nartist \"Royal Blood\"\nsession \".\"\n")).expect("the song");
+    std::fs::write(
+        song.join(format!("{TITLE}.song")),
+        format!("version 1\nid out-of-the-black\ntitle \"{TITLE}\"\nartist \"Royal Blood\"\nsession \".\"\n"),
+    )
+    .expect("the song");
     std::fs::write(
         library.join("Setlists/test.setlist"),
         format!("version 1\nid test\nname \"Test\"\nkind show\nentries (\n    {{id 1, song out-of-the-black, title \"{TITLE}\"}}\n)\n"),
@@ -88,30 +92,43 @@ fn an_agent_reaches_a_desktop_ignition_on_another_machine_through_the_relay() {
     let relay = relay::spawn("127.0.0.1:0", Config::new(Arc::new(Tokens::new([("owner", token)])))).expect("the relay");
     let url = format!("ws://{}", relay.addr);
 
-    let mut link = Stopped(Some(command(root.path(), &there)
-        .args(["link", "--relay", &url, "--relay-token-file"])
-        .arg(&token_file)
-        .args(["--access", "control", "--name", "Ignition on the stage Mac", "--library"])
-        .arg(&library)
-        .args(["--setlist", "test"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("ignition link starts")));
+    let mut link = Stopped(Some(
+        command(root.path(), &there)
+            .args(["link", "--relay", &url, "--relay-token-file"])
+            .arg(&token_file)
+            .args(["--access", "control", "--name", "Ignition on the stage Mac", "--library"])
+            .arg(&library)
+            .args(["--setlist", "test"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("ignition link starts"),
+    ));
 
     let mut agent = command(root.path(), &here);
     agent.args(["mcp", "--relay", &url, "--relay-token-file"]).arg(&token_file);
     let mut mcp = Mcp::start(agent);
     let names = mcp.tools();
-    assert!(names.contains(&"studio_devices".to_owned()) && names.contains(&"studio_use_device".to_owned()), "{names:?}");
-    assert!(mcp.call("transport_play", json!({})).unwrap_err().contains("studio.use_device"), "no app here and none chosen: it says to choose");
+    assert!(
+        names.contains(&"studio_devices".to_owned()) && names.contains(&"studio_use_device".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        mcp.call("transport_play", json!({})).unwrap_err().contains("studio.use_device"),
+        "no app here and none chosen: it says to choose"
+    );
 
     // The headless Ignition starts, then links.
     let until = Instant::now() + Duration::from_secs(180);
     let device = loop {
         let listed = mcp.must("studio_devices", json!({}));
-        if let Some(device) = listed["devices"].as_array().into_iter().flatten().find(|device| device["platform"] == "desktop" && device["online"] == true) {
+        if let Some(device) = listed["devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|device| device["platform"] == "desktop" && device["online"] == true)
+        {
             break device.clone();
         }
         assert!(Instant::now() < until, "the linked Ignition never showed: {listed}");
@@ -124,7 +141,13 @@ fn an_agent_reaches_a_desktop_ignition_on_another_machine_through_the_relay() {
     mcp.must("studio_use_device", json!({ "device": "stage" }));
     let set = mcp.must("lighting_setlist", json!({ "setlist": "test" }));
     assert_eq!(set["songs"][0]["title"], TITLE, "read from the linked machine's library: {set}");
-    assert!(set["songs"][0]["folder"].as_str().unwrap_or_default().starts_with(library.to_str().expect("a path")), "{set}");
+    assert!(
+        set["songs"][0]["folder"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with(library.to_str().expect("a path")),
+        "{set}"
+    );
     mcp.must("studio_use_song", json!({ "song": TITLE }));
     let shows = mcp.must("lighting_shows", json!({}));
     assert!(!shows.to_string().is_empty());
@@ -136,7 +159,12 @@ fn an_agent_reaches_a_desktop_ignition_on_another_machine_through_the_relay() {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
         let listed = mcp.must("studio_devices", json!({}));
-        let gone = listed["devices"].as_array().into_iter().flatten().find(|listed| listed["device"] == device["device"]).cloned();
+        let gone = listed["devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|listed| listed["device"] == device["device"])
+            .cloned();
         if gone.as_ref().is_some_and(|gone| gone["online"] == false) {
             break;
         }
@@ -148,7 +176,12 @@ fn an_agent_reaches_a_desktop_ignition_on_another_machine_through_the_relay() {
     // The headless app the link started went with it.
     let until = Instant::now() + Duration::from_secs(15);
     while std::fs::read_dir(&there).map_or(0, |entries| entries.filter_map(Result::ok).count()) > 0 {
-        let left: Vec<_> = std::fs::read_dir(&there).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.file_name()).collect();
+        let left: Vec<_> = std::fs::read_dir(&there)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .collect();
         let cards: Vec<_> = left.iter().filter(|name| name.to_string_lossy().starts_with("control-")).collect();
         if cards.is_empty() {
             break;

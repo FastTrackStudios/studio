@@ -97,7 +97,9 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
     let taking = account.clone();
     let take = Taker(Rc::new(move |library: &[Entry], brought: &Brought| {
         let taken = |path: &DocPath| library.iter().any(|entry| entry.from == path.as_str());
-        let created = taking.create(&brought.title, |_| brought.text.clone(), taken).map_err(|why| why.to_string())?;
+        let created = taking
+            .create(&brought.title, |_| brought.text.clone(), taken)
+            .map_err(|why| why.to_string())?;
         // The song is checked against the file: what the typed document doesn't hold is said.
         let changes = keyflow_drive::what_changed(&brought.text, &created.held.state, &created.title);
         Ok(Taken {
@@ -274,8 +276,13 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
                 Err(NotKept::Ever(read_only()))
             }
             // Put away on the device meanwhile (`unwritten`).
-            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed("no connection. Kept on this device until there is one".to_owned()))),
-            Err(why) => Err(NotKept::Yet(Saving::Failed(format!("{}: {why}. Trying again shortly", chart.title)))),
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed(
+                "no connection. Kept on this device until there is one".to_owned(),
+            ))),
+            Err(why) => Err(NotKept::Yet(Saving::Failed(format!(
+                "{}: {why}. Trying again shortly",
+                chart.title
+            )))),
         }
     }
 }

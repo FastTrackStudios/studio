@@ -71,7 +71,13 @@ fn file_stem(name: &str) -> String {
     let stem: String = name
         .trim()
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     if stem.is_empty() { "Untitled".into() } else { stem }
 }
@@ -90,7 +96,10 @@ fn text_of(level: &str, id: &PresetId, name: &str, body: &[(&str, String)]) -> S
 }
 
 /// A preset of any level, as one value.
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 enum One {
     Block(BlockPreset),
     Module(ModulePreset),
@@ -102,10 +111,15 @@ impl One {
     fn text(&self) -> String {
         match self {
             One::Block(p) => text_of("block", &p.id, &p.name, &[("block", session_text::value_text(&p.block))]),
-            One::Module(p) => text_of("module", &p.id, &p.name, &[
-                ("module", session_text::value_text(&p.module)),
-                ("blocks", session_text::value_text(&p.blocks)),
-            ]),
+            One::Module(p) => text_of(
+                "module",
+                &p.id,
+                &p.name,
+                &[
+                    ("module", session_text::value_text(&p.module)),
+                    ("blocks", session_text::value_text(&p.blocks)),
+                ],
+            ),
             One::Layer(p) => text_of("layer", &p.id, &p.name, &[("layer", session_text::value_text(&p.layer))]),
             One::Chain(p) => text_of("chain", &p.id, &p.name, &[("chain", session_text::value_text(&p.chain))]),
         }
@@ -277,7 +291,8 @@ impl PresetFiles {
     pub fn open(user: Option<&Path>, factory: Option<&Path>) -> PresetFiles {
         let mut unread = Vec::new();
         let (factory, _) = factory.map_or_else(|| (Presets::default(), BTreeMap::new()), |folder| read_folder(folder, &mut unread));
-        let (mut user_presets, mut files) = user.map_or_else(|| (Presets::default(), BTreeMap::new()), |folder| read_folder(folder, &mut unread));
+        let (mut user_presets, mut files) =
+            user.map_or_else(|| (Presets::default(), BTreeMap::new()), |folder| read_folder(folder, &mut unread));
         // A user's preset with a factory preset's id is the factory's.
         user_presets = user_presets.without(&factory);
         files.retain(|id, _| factory.level(id).is_none());
@@ -314,7 +329,13 @@ impl PresetFiles {
         let folder = user.join(FOLDERS.iter().find(|(l, _)| *l == level).map_or("Presets", |(_, f)| *f));
         let stem = file_stem(name);
         (1..)
-            .map(|n| folder.join(if n == 1 { format!("{stem}.styx") } else { format!("{stem} {n}.styx") }))
+            .map(|n| {
+                folder.join(if n == 1 {
+                    format!("{stem}.styx")
+                } else {
+                    format!("{stem} {n}.styx")
+                })
+            })
             .find(|path| !path.exists() && !taken.values().any(|p| p == path))
             .expect("a free name")
     }

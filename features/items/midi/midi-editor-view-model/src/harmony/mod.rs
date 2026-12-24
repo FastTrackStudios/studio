@@ -95,11 +95,7 @@ impl ChordGun {
         };
         let root = (self.octave + 1) * 12 + self.tonic_pc.rem_euclid(12) + scale_step as i32;
 
-        let mut pitches: Vec<i32> = chord
-            .intervals()
-            .iter()
-            .map(|i| root + i.semitones() as i32)
-            .collect();
+        let mut pitches: Vec<i32> = chord.intervals().iter().map(|i| root + i.semitones() as i32).collect();
         pitches.sort_unstable();
         pitches.dedup();
 
@@ -136,30 +132,16 @@ impl ChordGun {
     pub fn scale_name(&self) -> String {
         let pc = self.tonic_pc.rem_euclid(12) as u8;
         let prefer_sharp = !matches!(pc, 1 | 3 | 6 | 8 | 10);
-        format!(
-            "{} {}",
-            MusicalNote::from_semitone(pc, prefer_sharp).name(),
-            self.mode.name(),
-        )
+        format!("{} {}", MusicalNote::from_semitone(pc, prefer_sharp).name(), self.mode.name(),)
     }
 
     /// Step the depth: triads → sevenths → ninths → … and round again.
     pub fn cycle_depth(&mut self, forward: bool) {
         use HarmonizationDepth as D;
-        const ALL: [D; 5] = [
-            D::Triads,
-            D::Sevenths,
-            D::Ninths,
-            D::Elevenths,
-            D::Thirteenths,
-        ];
+        const ALL: [D; 5] = [D::Triads, D::Sevenths, D::Ninths, D::Elevenths, D::Thirteenths];
         let i = ALL.iter().position(|d| *d == self.depth).unwrap_or(0);
         let n = ALL.len();
-        self.depth = ALL[if forward {
-            (i + 1) % n
-        } else {
-            (i + n - 1) % n
-        }];
+        self.depth = ALL[if forward { (i + 1) % n } else { (i + n - 1) % n }];
     }
 
     /// Step through the modes of the current family.
@@ -172,11 +154,7 @@ impl ChordGun {
         let modes = family_modes(self.mode);
         let i = modes.iter().position(|m| *m == self.mode).unwrap_or(0);
         let n = modes.len();
-        self.mode = modes[if forward {
-            (i + 1) % n
-        } else {
-            (i + n - 1) % n
-        }];
+        self.mode = modes[if forward { (i + 1) % n } else { (i + n - 1) % n }];
     }
 
     /// Move the tonic by a semitone.

@@ -1,10 +1,14 @@
-mod common;
+mod agent_asks;
+mod agent_do;
 mod app;
+mod audio_editor;
 mod bays;
 mod chart_keys;
-mod your_tools;
-mod agent_do;
+mod common;
 mod dock_actions;
+mod drawn_copy;
+mod drum_edit;
+mod effects_not_running;
 mod gestures;
 #[cfg(feature = "showcase")]
 mod harness;
@@ -16,12 +20,9 @@ mod library;
 mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
-mod audio_editor;
-mod tuning_editor;
 mod midi_editor;
-mod effects_not_running;
-mod missing_media;
 mod midi_point;
+mod missing_media;
 mod mixer_point;
 mod old_live_doc;
 mod old_session_sync;
@@ -29,28 +30,27 @@ mod old_session_sync;
 mod phone;
 mod progress;
 mod recording_together;
+mod render_window;
 mod rerenders;
 mod seeing;
 mod setlist_show;
-mod stage_keys;
-mod staging;
-mod strip_lists;
+mod settings_page;
 #[cfg(feature = "showcase")]
 mod showcase;
 #[cfg(feature = "showcase")]
 mod signal;
 mod socket_session;
+mod stage_keys;
+mod staging;
+mod strip_lists;
 #[cfg(feature = "showcase")]
 mod threads;
 mod together;
-mod settings_page;
 mod toolbars;
+mod tuning_editor;
 mod two_studios;
-mod render_window;
-mod drawn_copy;
-mod drum_edit;
-mod agent_asks;
 mod window_point;
+mod your_tools;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
 #[allow(dead_code, reason = "some of the tests that use it are behind features")]

@@ -1,7 +1,7 @@
 //! The fake keeps the contract's promises.
 
-use carrier::PeerId;
 use crate::{FakeCarrier, FakeNetwork};
+use carrier::PeerId;
 
 #[derive(Default)]
 struct Fake(FakeNetwork);

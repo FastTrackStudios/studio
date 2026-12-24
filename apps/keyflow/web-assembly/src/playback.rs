@@ -136,7 +136,10 @@ mod bridge {
     }
 
     fn call(object: &JsValue, name: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let method: Function = Reflect::get(object, &name.into()).map_err(words)?.dyn_into().map_err(|_| format!("no {name}"))?;
+        let method: Function = Reflect::get(object, &name.into())
+            .map_err(words)?
+            .dyn_into()
+            .map_err(|_| format!("no {name}"))?;
         method.apply(object, &args.iter().collect::<js_sys::Array>()).map_err(words)
     }
 
@@ -182,9 +185,13 @@ mod bridge {
         let origin = web_sys::window().ok_or("no window")?.location().origin().map_err(words)?;
         let dist = format!("{origin}{ENGINE}");
         let importer = Function::new_with_args("url", "return import(url)");
-        let module = JsFuture::from(Promise::from(importer.call1(&JsValue::NULL, &format!("{dist}keyflow-engine.js").into()).map_err(words)?))
-            .await
-            .map_err(|why| format!("the engine isn't served here ({})", words(why)))?;
+        let module = JsFuture::from(Promise::from(
+            importer
+                .call1(&JsValue::NULL, &format!("{dist}keyflow-engine.js").into())
+                .map_err(words)?,
+        ))
+        .await
+        .map_err(|why| format!("the engine isn't served here ({})", words(why)))?;
         let options = Object::new();
         set(&options, "context", context);
         set(&options, "dist", &dist.into());
@@ -192,7 +199,10 @@ mod bridge {
             let resolving = Closure::<dyn Fn(JsValue) -> Promise>::new(move |id: JsValue| {
                 let resolve = resolve.clone();
                 wasm_bindgen_futures::future_to_promise(async move {
-                    (resolve.0)(id.as_string().unwrap_or_default()).await.map(JsValue::from).map_err(JsValue::from)
+                    (resolve.0)(id.as_string().unwrap_or_default())
+                        .await
+                        .map(JsValue::from)
+                        .map_err(JsValue::from)
                 })
             });
             set(&options, "resolve", resolving.as_ref());

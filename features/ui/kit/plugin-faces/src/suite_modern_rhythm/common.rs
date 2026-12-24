@@ -16,17 +16,8 @@ pub const LED_PURPLE: &str = "#c69bff";
 
 /// A legend cut as lettering, centred on panel (`cx`, `cy`), set as the
 /// control's `Label` (so the control is named by the word it prints).
-pub fn legend(
-    b: &mut Builder<'_>,
-    control: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    l: Letter<'_>,
-) -> NodeId {
-    let (tx, ty) = b
-        .scene
-        .node(control)
-        .map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
+pub fn legend(b: &mut Builder<'_>, control: NodeId, s: &str, (cx, cy): (f64, f64), l: Letter<'_>) -> NodeId {
+    let (tx, ty) = b.scene.node(control).map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
     let id = rk::letter(b, control, s, (cx - tx, cy - ty), l);
     if let Some(c) = b.controls.get_mut(&control) {
         c.slots.retain(|s| s.role != SlotRole::Label);
@@ -101,16 +92,7 @@ pub fn vdc(b: &mut Builder<'_>, p: NodeId, (w, h): (f64, f64), (cx, cy): (f64, f
 
 /// The bottom band: the purple pin-point LED over the stomp switch.
 pub fn band(b: &mut Builder<'_>, p: NodeId, w: f64, addr: &str) -> NodeId {
-    stomp(
-        b,
-        p,
-        "Bypass",
-        addr,
-        (w / 2.0, 244.0),
-        38.0,
-        (0.0, -39.0),
-        false,
-    )
+    stomp(b, p, "Bypass", addr, (w / 2.0, 244.0), 38.0, (0.0, -39.0), false)
 }
 
 /// The flat-capped stomp switch (`switch.stomp_flat`), its nut centred on
@@ -142,22 +124,17 @@ pub fn stomp(
             .bind(rk::bind(addr))
             .touch(frame::surface::kit::TOUCH_MIN)
     };
-    let root = frame::surface::kit::place(b, p, "switch.stomp_flat", &place)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let root = frame::surface::kit::place(b, p, "switch.stomp_flat", &place).unwrap_or_else(|e| panic!("{e}"));
     // The nut is centred in the box's switch square: find it by the shadow.
     let at = b.scene.node(root).and_then(|n| {
         n.children.iter().find_map(|c| {
-            b.scene.node(*c).filter(|k| k.name == "shadow").map(|k| {
-                (
-                    k.transform.tx + k.size.width / 2.0,
-                    k.transform.ty + k.size.height / 2.0,
-                )
-            })
+            b.scene
+                .node(*c)
+                .filter(|k| k.name == "shadow")
+                .map(|k| (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0))
         })
     });
-    let (ax, ay) = at.map_or((0.0, 0.0), |(x, y)| {
-        (x - 0.8 * d / 40.0, y - 6.0 * d / 40.0)
-    });
+    let (ax, ay) = at.map_or((0.0, 0.0), |(x, y)| (x - 0.8 * d / 40.0, y - 6.0 * d / 40.0));
     parts::move_to(b, root, cx - ax, cy - ay);
     root
 }
@@ -178,21 +155,12 @@ pub fn brushing(b: &mut Builder<'_>, p: NodeId, (x, y, w, h): (f64, f64, f64, f6
         while xx < w {
             let t = 0.25 + rnd() * 0.3;
             let (y0, y1) = (rnd() * h * 0.3, h - rnd() * h * 0.3);
-            d.push_str(&format!(
-                "M {:.2} {:.2} h {t:.2} V {:.2} h {:.2} Z ",
-                x + xx,
-                y + y0,
-                y + y1,
-                -t
-            ));
+            d.push_str(&format!("M {:.2} {:.2} h {t:.2} V {:.2} h {:.2} Z ", x + xx, y + y0, y + y1, -t));
             xx += 0.9 + rnd() * 1.6;
         }
         b.add(
             p,
-            draw::with_opacity(
-                draw::path("brushing", 0.0, 0.0, x + w, y + h, d, draw::solid(c)),
-                a,
-            ),
+            draw::with_opacity(draw::path("brushing", 0.0, 0.0, x + w, y + h, d, draw::solid(c)), a),
         );
     }
 }

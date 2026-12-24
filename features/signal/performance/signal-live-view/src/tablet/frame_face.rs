@@ -51,7 +51,10 @@ fn open(name: &str) -> Result<LiveSurface, String> {
 /// floats calls a NaN different from every NaN, which would apply the list
 /// every render and ask for the next).
 fn same_values(a: &[(String, f64)], b: &[(String, f64)]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|((na, va), (nb, vb))| na == nb && (va == vb || (va.is_nan() && vb.is_nan())))
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((na, va), (nb, vb))| na == nb && (va == vb || (va.is_nan() && vb.is_nan())))
 }
 
 /// The face `name` (its file under `rig-faces`, without extension), in
@@ -60,7 +63,13 @@ fn same_values(a: &[(String, f64)], b: &[(String, f64)]) -> bool {
 /// (`dly/time`), in the face's units; `on_edit` hears each change the hand
 /// makes to one, the same way.
 #[component]
-pub fn FrameFace(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, #[props(default)] texts: Vec<(String, String)>, on_edit: EventHandler<(String, f64)>) -> Element {
+pub fn FrameFace(
+    name: String,
+    tiers: Vec<Tier>,
+    values: Vec<(String, f64)>,
+    #[props(default)] texts: Vec<(String, String)>,
+    on_edit: EventHandler<(String, f64)>,
+) -> Element {
     // Keyed by the face: another face is a new surface, not the old one kept.
     rsx! {
         for key in [name.clone()] {
@@ -70,7 +79,13 @@ pub fn FrameFace(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, #[p
 }
 
 #[component]
-fn Mounted(name: String, tiers: Vec<Tier>, values: Vec<(String, f64)>, texts: Vec<(String, String)>, on_edit: EventHandler<(String, f64)>) -> Element {
+fn Mounted(
+    name: String,
+    tiers: Vec<Tier>,
+    values: Vec<(String, f64)>,
+    texts: Vec<(String, String)>,
+    on_edit: EventHandler<(String, f64)>,
+) -> Element {
     let live: Shared = use_hook(|| Rc::new(RefCell::new(open(&name))));
     let drawn: Rc<RefCell<String>> = use_hook(|| Rc::new(RefCell::new(name.clone())));
     let given: Rc<RefCell<Vec<(String, f64)>>> = use_hook(|| Rc::new(RefCell::new(Vec::new())));
@@ -145,7 +160,11 @@ struct Widgeted {
 
 /// Shift = fine, Ctrl/Cmd = alternate (reset on click), as frame's player.
 fn mods(m: Modifiers) -> frame::live::Modifiers {
-    frame::live::Modifiers { fine: m.shift(), alt: m.ctrl() || m.meta(), option: m.alt() }
+    frame::live::Modifiers {
+        fine: m.shift(),
+        alt: m.ctrl() || m.meta(),
+        option: m.alt(),
+    }
 }
 
 fn finger(id: &BlitzPointerId) -> u64 {
@@ -228,7 +247,9 @@ impl Widget for Widgeted {
     /// Something new to draw, or still moving: Blitz draws a frame for it
     /// and keeps drawing (paced) while it moves.
     fn needs_redraw(&self) -> bool {
-        self.live.try_borrow().is_ok_and(|face| face.as_ref().is_ok_and(LiveSurface::is_moving))
+        self.live
+            .try_borrow()
+            .is_ok_and(|face| face.as_ref().is_ok_and(LiveSurface::is_moving))
     }
 
     fn paint(&mut self, _render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {

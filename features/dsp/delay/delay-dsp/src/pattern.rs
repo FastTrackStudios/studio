@@ -60,11 +60,19 @@ fn machine(style: DelayStyle) -> Machine {
             let taps = TapPreset::Quarters.taps();
             let on = || taps.iter().filter(|t| t.enabled);
             let plays = on().map(|t| (t.position, t.level)).collect();
-            (plays, on().filter(|t| t.repeats > 0.0).map(|t| (t.position, t.repeats)).collect(), None)
+            (
+                plays,
+                on().filter(|t| t.repeats > 0.0).map(|t| (t.position, t.repeats)).collect(),
+                None,
+            )
         }
         DelayStyle::OilCan => {
             let alpha = OilCanDelay::WRITE_ALPHA;
-            (vec![(1.0, 1.0)], vec![(1.0, alpha - 0.02)], Some((OilCanDelay::ROTATION_RATIO, 1.0 - alpha)))
+            (
+                vec![(1.0, 1.0)],
+                vec![(1.0, alpha - 0.02)],
+                Some((OilCanDelay::ROTATION_RATIO, 1.0 - alpha)),
+            )
         }
         _ => (vec![(1.0, 1.0)], vec![(1.0, 1.0)], None),
     };
@@ -94,7 +102,13 @@ pub fn repeats(setup: &Setup, until_ms: f64, most: usize) -> Vec<Repeat> {
     // The diffuse machine has no way back to cross.
     let tank = setup.style == DelayStyle::Reverb;
     let bounces = setup.ping_pong.filter(|_| !tank);
-    let cross = if tank { 0.0 } else if bounces.is_some() { 1.0 } else { setup.cross };
+    let cross = if tank {
+        0.0
+    } else if bounces.is_some() {
+        1.0
+    } else {
+        setup.cross
+    };
     let mut waiting = vec![Laid {
         at: 0.0,
         level: match bounces {
@@ -105,22 +119,44 @@ pub fn repeats(setup: &Setup, until_ms: f64, most: usize) -> Vec<Repeat> {
         trip: 0,
     }];
     let mut found: Vec<Repeat> = Vec::new();
-    let (main, placed) = setup.taps.unwrap_or((Placed { on: true, share: 1.0, level: 1.0, pan: 0.0 }, [Placed::OFF; PLACED]));
+    let (main, placed) = setup.taps.unwrap_or((
+        Placed {
+            on: true,
+            share: 1.0,
+            level: 1.0,
+            pan: 0.0,
+        },
+        [Placed::OFF; PLACED],
+    ));
     let mut looked = 0;
     while let Some(first) = waiting.iter().enumerate().min_by(|a, b| a.1.at.total_cmp(&b.1.at)).map(|(k, _)| k) {
         let laid = waiting.swap_remove(first);
         looked += 1;
-        if laid.at > until_ms || looked > TRIPS || (found.len() >= most && found.iter().filter(|r| r.time_ms[0] <= laid.at).count() >= most) {
+        if laid.at > until_ms || looked > TRIPS || (found.len() >= most && found.iter().filter(|r| r.time_ms[0] <= laid.at).count() >= most)
+        {
             break;
         }
         // Its own heads and taps, then the placed ones, each side at its time.
-        let own = machine.plays.iter().map(|(share, level)| (*share, main.level * level, main.pan, 0, setup.late_ms));
-        let extra = placed.iter().zip(1..).filter(|(p, _)| p.on).map(|(p, at)| (p.share, p.level, p.pan, at, 0.0));
+        let own = machine
+            .plays
+            .iter()
+            .map(|(share, level)| (*share, main.level * level, main.pan, 0, setup.late_ms));
+        let extra = placed
+            .iter()
+            .zip(1..)
+            .filter(|(p, _)| p.on)
+            .map(|(p, at)| (p.share, p.level, p.pan, at, 0.0));
         for (share, level, pan, tap, late) in own.chain(extra) {
             for (ch, time) in setup.time_ms.iter().enumerate() {
                 let [ll, lr, rl, rr] = matrix(level, pan);
                 let from = if ch == 0 { [ll, rl] } else { [lr, rr] };
-                add(&mut found, laid.at + time * share + late, from.map(|g| g * laid.level[ch]), laid.trip + 1, tap);
+                add(
+                    &mut found,
+                    laid.at + time * share + late,
+                    from.map(|g| g * laid.level[ch]),
+                    laid.trip + 1,
+                    tap,
+                );
             }
         }
         if tank {
@@ -148,7 +184,11 @@ pub fn repeats(setup: &Setup, until_ms: f64, most: usize) -> Vec<Repeat> {
                         w.level = [w.level[0] + to[0], w.level[1] + to[1]];
                         w.trip = w.trip.min(laid.trip + 1);
                     }
-                    None => waiting.push(Laid { at, level: to, trip: laid.trip + 1 }),
+                    None => waiting.push(Laid {
+                        at,
+                        level: to,
+                        trip: laid.trip + 1,
+                    }),
                 }
             }
         }
@@ -175,12 +215,25 @@ fn at_the_output(setup: &Setup, found: &[Repeat]) -> Vec<Repeat> {
     for repeat in found {
         let [left, right] = repeat.level;
         if late == 0.0 {
-            out.push(Repeat { level: output(setup, [left, right]), ..*repeat });
+            out.push(Repeat {
+                level: output(setup, [left, right]),
+                ..*repeat
+            });
         } else if as_is {
-            out.push(Repeat { time_ms: [repeat.time_ms[0], repeat.time_ms[1] + late], ..*repeat });
+            out.push(Repeat {
+                time_ms: [repeat.time_ms[0], repeat.time_ms[1] + late],
+                ..*repeat
+            });
         } else {
-            out.push(Repeat { level: output(setup, [left, 0.0]), ..*repeat });
-            out.push(Repeat { time_ms: repeat.time_ms.map(|t| t + late), level: output(setup, [0.0, right]), ..*repeat });
+            out.push(Repeat {
+                level: output(setup, [left, 0.0]),
+                ..*repeat
+            });
+            out.push(Repeat {
+                time_ms: repeat.time_ms.map(|t| t + late),
+                level: output(setup, [0.0, right]),
+                ..*repeat
+            });
         }
     }
     out
@@ -209,6 +262,12 @@ fn add(found: &mut Vec<Repeat>, time_ms: f64, level: [f64; 2], trip: u32, tap: u
             r.level = [r.level[0] + level[0], r.level[1] + level[1]];
             r.trip = r.trip.min(trip);
         }
-        None => found.push(Repeat { time_ms: [time_ms; 2], level, inverted: [false; 2], trip, tap }),
+        None => found.push(Repeat {
+            time_ms: [time_ms; 2],
+            level,
+            inverted: [false; 2],
+            trip,
+            tap,
+        }),
     }
 }

@@ -48,9 +48,27 @@ struct Stated {
 }
 
 const STATED: [Stated; 3] = [
-    Stated { name: "time_sync", number: "3", top: 1.0, before: 0.0, now: 1.0 },
-    Stated { name: "div_l", number: "4", top: 20.0, before: 10.0, now: 9.0 },
-    Stated { name: "div_r", number: "5", top: 20.0, before: 10.0, now: 9.0 },
+    Stated {
+        name: "time_sync",
+        number: "3",
+        top: 1.0,
+        before: 0.0,
+        now: 1.0,
+    },
+    Stated {
+        name: "div_l",
+        number: "4",
+        top: 20.0,
+        before: 10.0,
+        now: 9.0,
+    },
+    Stated {
+        name: "div_r",
+        number: "5",
+        top: 20.0,
+        before: 10.0,
+        now: 9.0,
+    },
 ];
 
 impl Block {
@@ -78,14 +96,21 @@ impl Block {
                 Since::Before => value.before,
                 Since::Now => value.now,
             };
-            let (key, held) = if numbered { (value.number, plain / value.top) } else { (value.name, plain) };
+            let (key, held) = if numbered {
+                (value.number, plain / value.top)
+            } else {
+                (value.name, plain)
+            };
             self.params.insert(String::from(key), held);
         }
     }
 
     /// Whether it is the built-in delay and doesn't say all three.
     pub(crate) fn leaves_delay_times_out(&self) -> bool {
-        self.keeps_delay_times() && STATED.iter().any(|v| !self.params.contains_key(v.name) && !self.params.contains_key(v.number))
+        self.keeps_delay_times()
+            && STATED
+                .iter()
+                .any(|v| !self.params.contains_key(v.name) && !self.params.contains_key(v.number))
     }
 
     /// Whether it is a block with these values: the built-in delay. The

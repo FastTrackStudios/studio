@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use editing::{
-    ClassLabel, EditGroup, EditOutcome, Event, Flag, Judged, Moved, Origin, Patch, Playing, Previewed, RequestError, Settings, Song, Span, Spot,
-    SpotKind, Timing, Where, ZoneKind,
+    ClassLabel, EditGroup, EditOutcome, Event, Flag, Judged, Moved, Origin, Patch, Playing, Previewed, RequestError, Settings, Song, Span,
+    Spot, SpotKind, Timing, Where, ZoneKind,
 };
 use media::MediaStoreRef;
 
@@ -49,7 +49,14 @@ pub struct Against<'a> {
 
 impl Against<'_> {
     fn spans(&self, song: &Song) -> Result<Vec<Span>, RequestError> {
-        if self.place.is_everywhere() { Ok(vec![Span { from: f64::NEG_INFINITY, to: f64::INFINITY }]) } else { song.spans(self.place) }
+        if self.place.is_everywhere() {
+            Ok(vec![Span {
+                from: f64::NEG_INFINITY,
+                to: f64::INFINITY,
+            }])
+        } else {
+            song.spans(self.place)
+        }
     }
 }
 
@@ -59,7 +66,12 @@ impl Against<'_> {
 /// # Errors
 ///
 /// A section the song hasn't.
-pub fn measured<'g>(song: &Song, group: &'g EditGroup, playing: &Playing, against: &Against<'_>) -> Result<Vec<Measured<'g>>, RequestError> {
+pub fn measured<'g>(
+    song: &Song,
+    group: &'g EditGroup,
+    playing: &Playing,
+    against: &Against<'_>,
+) -> Result<Vec<Measured<'g>>, RequestError> {
     let spans = against.spans(song)?;
     Ok(group
         .events
@@ -71,7 +83,10 @@ pub fn measured<'g>(song: &Song, group: &'g EditGroup, playing: &Playing, agains
                 return None;
             }
             let plays = playing.plays(event)?;
-            let grid = zone.filter(|z| z.kind == ZoneKind::Grid).and_then(|z| z.grid).unwrap_or(against.settings.grid);
+            let grid = zone
+                .filter(|z| z.kind == ZoneKind::Grid)
+                .and_then(|z| z.grid)
+                .unwrap_or(against.settings.grid);
             // Which line is the recording's to say; how far, the edit's.
             let line = against.lines.of(song, against.settings, grid, event)?;
             Some(Measured { event, plays, line })
@@ -89,7 +104,13 @@ fn between(x: f64, (from, to): (f64, f64)) -> f64 {
 }
 
 /// The places worth a listen, the worst first.
-fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured<'_>], against: &Against<'_>) -> Result<Vec<Spot>, RequestError> {
+fn spots(
+    song: &Song,
+    group: &EditGroup,
+    playing: &Playing,
+    measured: &[Measured<'_>],
+    against: &Against<'_>,
+) -> Result<Vec<Spot>, RequestError> {
     let (spans, grid) = (against.spans(song)?, against.settings.grid);
     let inside = |t: f64| spans.iter().any(|s| s.contains(t));
     let spot = |kind: SpotKind, at: f64, amount: f64, weight: f64| Spot {
@@ -119,7 +140,15 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
         let moved = (m.plays - m.event.at) * 1000.0;
         let step = 60_000.0 / song.tempo.tempo_at(time::Seconds(m.event.at)).max(1.0) * crate::lines::step(grid);
         if moved.abs() > step * FAR_MOVE {
-            out.push(of(m.event, spot(SpotKind::FarMove, m.plays, moved, 0.4 + 0.4 * between(moved.abs(), (step * FAR_MOVE, step)))));
+            out.push(of(
+                m.event,
+                spot(
+                    SpotKind::FarMove,
+                    m.plays,
+                    moved,
+                    0.4 + 0.4 * between(moved.abs(), (step * FAR_MOVE, step)),
+                ),
+            ));
         }
     }
     for event in group.events.iter().filter(|e| inside(e.at) && !judged(e)) {
@@ -134,30 +163,54 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
         match places.as_slice() {
             [] => out.push(of(event, spot(SpotKind::Lost, event.at, 0.0, 0.95))),
             [_] => {}
-            [first, second, ..] if second - first < 0.25 => out.push(of(event, spot(SpotKind::Doubled, *second, (second - first) * 1000.0, 0.9))),
+            [first, second, ..] if second - first < 0.25 => {
+                out.push(of(event, spot(SpotKind::Doubled, *second, (second - first) * 1000.0, 0.9)))
+            }
             // The take laid out twice in the recording itself.
             [_, _, ..] => {}
         }
         if event.has(Flag::Unsure) {
             let doubt = 1.0 - event.confidence;
-            out.push(of(event, spot(SpotKind::Unsure, plays.first().copied().unwrap_or(event.at), event.confidence, 0.2 + 0.4 * doubt)));
+            out.push(of(
+                event,
+                spot(
+                    SpotKind::Unsure,
+                    plays.first().copied().unwrap_or(event.at),
+                    event.confidence,
+                    0.2 + 0.4 * doubt,
+                ),
+            ));
         }
     }
     for doubt in against.lines.planned.iter().flat_map(|plan| &plan.doubts) {
         let id = editing::EventId(doubt.id.clone());
-        let Some(event) = group.event(&id).filter(|e| inside(e.at) && !judged(e)) else { continue };
+        let Some(event) = group.event(&id).filter(|e| inside(e.at) && !judged(e)) else {
+            continue;
+        };
         let apart = (doubt.candidates[1] - doubt.candidates[0]) * 1000.0;
         let at = playing.plays(event).unwrap_or(event.at);
         out.push(Spot {
             other: Some(doubt.candidates[1]),
             why: doubt.why.clone(),
-            ..of(event, spot(SpotKind::Choice, at, apart, 0.35 + 0.35 * between(apart.abs(), (0.0, 100.0))))
+            ..of(
+                event,
+                spot(SpotKind::Choice, at, apart, 0.35 + 0.35 * between(apart.abs(), (0.0, 100.0))),
+            )
         });
     }
     // Every track is cut alike, so the slices of one stand for all; a gap
     // is one track's, listed once for where it is.
-    if let Some(reference) = group.tracks.iter().find(|t| t.reference && t.lanes.is_some()).or(group.tracks.iter().find(|t| t.lanes.is_some())) {
-        for item in song.edit_items(reference).iter().filter(|i| inside(i.position) && (i.rate - 1.0).abs() > STRETCHED) {
+    if let Some(reference) = group
+        .tracks
+        .iter()
+        .find(|t| t.reference && t.lanes.is_some())
+        .or(group.tracks.iter().find(|t| t.lanes.is_some()))
+    {
+        for item in song
+            .edit_items(reference)
+            .iter()
+            .filter(|i| inside(i.position) && (i.rate - 1.0).abs() > STRETCHED)
+        {
             let weight = 0.25 + 0.6 * between((1.0 - item.rate).abs(), (STRETCHED, 0.6));
             out.push(spot(SpotKind::Stretched, item.position, item.rate, weight));
         }
@@ -171,7 +224,10 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
             let own = holes(&source).iter().any(|(c, d)| c - GAP < a && b < d + GAP);
             if recorded && !own && inside(a) && silent.insert((a * 1000.0) as i64) {
                 let ms = (b - a) * 1000.0;
-                out.push(Spot { track: Some(track.track), ..spot(SpotKind::Gap, a, ms, 0.6 + 0.4 * between(ms, (3.0, 50.0))) });
+                out.push(Spot {
+                    track: Some(track.track),
+                    ..spot(SpotKind::Gap, a, ms, 0.6 + 0.4 * between(ms, (3.0, 50.0)))
+                });
             }
         }
     }
@@ -212,7 +268,13 @@ fn most(limit: Option<u32>) -> usize {
 /// # Errors
 ///
 /// A section the song hasn't.
-pub fn judge(song: &Song, group: &EditGroup, against: &Against<'_>, kinds: &[SpotKind], limit: Option<u32>) -> Result<Judged, RequestError> {
+pub fn judge(
+    song: &Song,
+    group: &EditGroup,
+    against: &Against<'_>,
+    kinds: &[SpotKind],
+    limit: Option<u32>,
+) -> Result<Judged, RequestError> {
     let playing = song.playing(group);
     let measured = measured(song, group, &playing, against)?;
     let mut by_class: BTreeMap<ClassLabel, Vec<f64>> = BTreeMap::new();
@@ -236,7 +298,14 @@ pub fn judge(song: &Song, group: &EditGroup, against: &Against<'_>, kinds: &[Spo
 /// # Errors
 ///
 /// An action the document refuses; a section the song hasn't.
-pub fn preview(song: &Song, group: &EditGroup, outcome: EditOutcome, against: &Against<'_>, items: bool, limit: Option<u32>) -> Result<Previewed, RequestError> {
+pub fn preview(
+    song: &Song,
+    group: &EditGroup,
+    outcome: EditOutcome,
+    against: &Against<'_>,
+    items: bool,
+    limit: Option<u32>,
+) -> Result<Previewed, RequestError> {
     let after = song.after(&outcome)?;
     let changed = after.group(group.id)?;
     let (was, is) = (song.playing(group), after.playing(changed));
