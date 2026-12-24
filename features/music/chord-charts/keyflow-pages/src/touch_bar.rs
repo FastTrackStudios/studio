@@ -203,6 +203,10 @@ pub fn OverBar(children: Element) -> Element {
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
             // A phone's keyboard takes half the window: the keys give way to it.
             if let Some(typing) = typing() {
+                // Why what was typed isn't taken: the keys' own line says it otherwise.
+                if keyflow.phone() && pane().is_some() {
+                    crate::phone::Said {}
+                }
                 crate::typing_line::TypingLine { typing }
             } else if let Some(pane) = pane() {
                 TouchBar { pane }
