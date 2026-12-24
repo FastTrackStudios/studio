@@ -48,6 +48,7 @@ pub struct FxChain {
 
 /// A node in the FX chain — either a plugin or a container of child nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[expect(clippy::large_enum_variant, reason = "a chain is read once and holds a few nodes; boxing a plug-in would change every caller")]
 pub enum FxChainNode {
     Plugin(FxPlugin),
     Container(FxContainer),
@@ -94,6 +95,9 @@ pub struct FxPlugin {
     /// `<JS_SER` block REAPER writes after its `<JS` block, as written.
     #[serde(default)]
     pub js_serialized: Vec<String>,
+    /// Its parameters' modulation (`<PROGRAMENV>` blocks after it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modulations: Vec<FxParamModulation>,
     /// The header fields surrounding the custom-name slot (VST/VST3/AU only),
     /// captured verbatim so that a header re-emitted without a `raw_block`
     /// keeps its flags, vendor id and plugin state token. `None` for headers
@@ -128,6 +132,57 @@ pub struct FxParamRef {
     pub index: u32,
     /// Parameter name (if provided by the RPP file)
     pub name: Option<String>,
+}
+
+/// A parameter's modulation (a `<PROGRAMENV>` block after its effect):
+/// REAPER's LFO, audio control (the parameter following a signal's
+/// level) or link to another parameter, driving it over its value. Kept as
+/// REAPER wrote it (a file REAPER saved: `tests/fixtures/envelopes`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FxParamModulation {
+    /// The parameter it drives.
+    pub param: FxParamRef,
+    /// An LFO drives it (`LFO 1`).
+    pub lfo: bool,
+    /// A signal's level drives it (`AUDIOCTL 1`).
+    pub audio_control: bool,
+    /// Another parameter drives it (a `PLINK` or `MIDIPLINK` line).
+    pub link: bool,
+    /// The block's lines, trimmed: its header first, `>` last.
+    pub lines: Vec<String>,
+}
+
+impl FxParamModulation {
+    /// The block `lines` (`<PROGRAMENV param …` to `>`) as a modulation.
+    pub fn parse(lines: &[&str]) -> Self {
+        let header = lines.first().map_or("", |line| line.trim());
+        let param = header.strip_prefix("<PROGRAMENV").unwrap_or("").split_whitespace().next().unwrap_or("0");
+        let on = |key: &str| lines.iter().any(|line| line.trim().strip_prefix(key).and_then(|rest| rest.split_whitespace().next()) == Some("1"));
+        Self {
+            param: parse_param_ref(param),
+            lfo: on("LFO "),
+            audio_control: on("AUDIOCTL "),
+            link: lines.iter().any(|line| {
+                let line = line.trim();
+                line.starts_with("PLINK ") || line.starts_with("MIDIPLINK ")
+            }),
+            lines: lines.iter().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect(),
+        }
+    }
+
+    /// What drives it, in words (`an LFO`, `audio control and a parameter
+    /// link`); none when its block turns nothing on.
+    pub fn kind(&self) -> Option<String> {
+        let kinds: Vec<&str> = [(self.lfo, "an LFO"), (self.audio_control, "audio control"), (self.link, "a parameter link")]
+            .into_iter()
+            .filter_map(|(on, kind)| on.then_some(kind))
+            .collect();
+        match kinds.as_slice() {
+            [] => None,
+            [one] => Some((*one).to_string()),
+            [first @ .., last] => Some(format!("{} and {last}", first.join(", "))),
+        }
+    }
 }
 
 /// An FX parameter automation envelope (from `<PARMENV>` blocks).
@@ -409,6 +464,12 @@ fn parse_inner_lines(lines: &[&str], raw_content: String, preserve_raw_blocks: b
                     let (env_block, env_end) = extract_block(lines, j);
                     plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
                     j = env_end + 1;
+                } else if meta.starts_with("<PROGRAMENV ") {
+                    // A parameter's modulation: before it was known, the
+                    // effect's lines after it (`WAK`, `<PARMENV>`) were lost.
+                    let (block, end) = extract_block(lines, j);
+                    plugin.modulations.push(FxParamModulation::parse(&block));
+                    j = end + 1;
                 } else if let Some(stripped) = meta.strip_prefix("PARM_TCP ") {
                     plugin.params_on_tcp.push(parse_param_ref(stripped));
                     j += 1;
@@ -497,6 +558,7 @@ fn parse_plugin_block(block_lines: &[&str], bypassed: bool, offline: bool, prese
         param_envelopes: Vec::new(),
         params_on_tcp: Vec::new(),
         js_serialized: Vec::new(),
+        modulations: Vec::new(),
     }
 }
 
@@ -811,6 +873,10 @@ fn parse_container_block(block_lines: &[&str], bypassed: bool, offline: bool, pr
                     let (env_block, env_end) = extract_block(&inner_lines, j);
                     plugin.param_envelopes.push(parse_param_envelope(&env_block, preserve_raw_blocks));
                     j = env_end + 1;
+                } else if meta.starts_with("<PROGRAMENV ") {
+                    let (block, end) = extract_block(&inner_lines, j);
+                    plugin.modulations.push(FxParamModulation::parse(&block));
+                    j = end + 1;
                 } else if let Some(stripped) = meta.strip_prefix("PARM_TCP ") {
                     plugin.params_on_tcp.push(parse_param_ref(stripped));
                     j += 1;
@@ -1399,6 +1465,13 @@ impl RppSerialize for FxPlugin {
         }
         if let Some(fxid) = &self.fxid {
             out.push_str(&format!("{}FXID {}\n", indent, fxid));
+        }
+        // Its parameters' modulation, as REAPER wrote it: before `WAK`.
+        for modulation in &self.modulations {
+            for line in &modulation.lines {
+                let inner = if line.starts_with('<') || line == ">" { "" } else { "  " };
+                out.push_str(&format!("{indent}{inner}{line}\n"));
+            }
         }
         if let Some(wak) = &self.wak {
             out.push_str(&format!("{}WAK {} {}\n", indent, wak[0], wak[1]));

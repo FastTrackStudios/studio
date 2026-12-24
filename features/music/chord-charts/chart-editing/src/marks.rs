@@ -25,10 +25,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
     let bars = drawn_bars(chart);
     let (start, end) = span(text, chart, bar)?;
     let above = |old: &dyn Fn(&str) -> bool, new: Option<String>| {
-        line_above(text, start, old, new).ok_or_else(|| ChartRefusal::CannotEdit {
-            bar,
-            why: "its line is played again (`x2`): put the bar on a line of its own first".to_owned(),
-        })
+        line_above(text, start, old, new).ok_or_else(|| on_a_line_of_its_own(bar))
     };
     let edited = match mark {
         BarMark::Dynamic { level, beat } => {
@@ -64,6 +61,14 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         });
     }
     Ok(edited)
+}
+
+/// What a mark written on a line above bar `bar` needs first.
+pub(crate) fn on_a_line_of_its_own(bar: u32) -> ChartRefusal {
+    ChartRefusal::CannotEdit {
+        bar,
+        why: "its line is played again (`x2`): put the bar on a line of its own first".to_owned(),
+    }
 }
 
 /// The marks bar `bar` of `text` has, in the order a palette offers them.
@@ -106,7 +111,7 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
 
 /// Bar `bar`'s own text (byte range): its chords and what's written before
 /// them, not the repeat signs around it.
-fn span(text: &str, chart: &Chart, bar: u32) -> Result<(usize, usize), ChartRefusal> {
+pub(crate) fn span(text: &str, chart: &Chart, bar: u32) -> Result<(usize, usize), ChartRefusal> {
     let bars = drawn_bars(chart);
     let measure = bars.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
     let span = measure.source_span.as_ref().ok_or_else(|| ChartRefusal::CannotEdit {
@@ -174,15 +179,19 @@ fn bars_left(chart: &Chart, bar: u32) -> usize {
 }
 
 /// The `old` line above the bar at `start` made `new`, or taken off. None when the bar would have to leave a line played again (`x2`).
-fn line_above(text: &str, start: usize, old: impl Fn(&str) -> bool, new: Option<String>) -> Option<String> {
+pub(crate) fn line_above(text: &str, start: usize, old: impl Fn(&str) -> bool, new: Option<String>) -> Option<String> {
     let line = line_start(text, start);
     if first_on_line(text, start) {
         let mut out = text.to_owned();
-        // It goes in where the bar's line starts, the old ones out.
+        let mut olds: Vec<(usize, usize)> = lines_above(text, line).into_iter().filter(|(_, words)| old(words)).map(|(range, _)| range).collect();
         if let Some(new) = new {
-            out.insert_str(line, &format!("{new}\n"));
+            // It goes in where the bar's line starts, the old ones out. A cue
+            // takes the old one's place: they are drawn as rows, in order.
+            let place = if new.starts_with('@') { olds.pop() } else { None };
+            let (a, b) = place.unwrap_or((line, line));
+            out.replace_range(a..b, &format!("{new}\n"));
         }
-        for ((a, b), _) in lines_above(text, line).into_iter().filter(|(_, words)| old(words)).rev() {
+        for (a, b) in olds.into_iter().rev() {
             out.replace_range(a..b, "");
         }
         return Some(out);
@@ -312,6 +321,33 @@ fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
         at = from + len;
     }
     out
+}
+
+/// The bar at `start..end` of `text` with the words `cue` (and whether they
+/// go over it) in the place of those it opens with there, or, with none,
+/// without any. A road sign is written like words over the bar, and stays.
+pub(crate) fn words_cue_replaced(text: &str, start: usize, end: usize, cue: Option<(&str, bool)>) -> String {
+    let bar = &text[start..end];
+    let opens = leading(bar);
+    let old = opens.iter().filter(|(_, token)| {
+        let over = token.starts_with("^\"");
+        (over || token.starts_with('"')) && read_prefix(token).is_none() && cue.is_none_or(|(_, wanted)| wanted == over)
+    });
+    let mut out = bar.to_owned();
+    if let Some((words, over)) = cue
+        && !words.is_empty()
+    {
+        let at = opens.last().map_or(0, |((_, to), _)| *to);
+        let gap = if at == 0 { "" } else { " " };
+        let token = format!("{gap}{}\"{words}\"{}", if over { "^" } else { "" }, if at == 0 { " " } else { "" });
+        out.insert_str(at, &token);
+    }
+    // What was there out, with the space after it: from the last back, all of them before what went in.
+    for ((from, to), _) in old.rev() {
+        let gap = out[*to..].len() - out[*to..].trim_start_matches([' ', '\t']).len();
+        out.replace_range(*from..to + gap, "");
+    }
+    format!("{}{out}{}", &text[..start], &text[end..])
 }
 
 /// A key token (`#A`, `bBb`).

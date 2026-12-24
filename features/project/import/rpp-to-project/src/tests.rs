@@ -1155,3 +1155,28 @@ fn a_wide_tracks_chain_keeps_its_width_and_each_plug_ins_pins() {
 
 mod not_carried;
 mod open_one;
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ with
+/// one gain driven by an LFO, one linked to another parameter, one by audio
+/// control. Modulation isn't carried yet, so each is noted, by its
+/// parameter and what drives it, never left out in silence; the effect
+/// itself is carried.
+#[test]
+fn a_parameters_modulation_is_noted_by_what_drives_it() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rpp/tests/fixtures/envelopes/reaper-saved-parameter-modulation.RPP");
+    let (state, notes) = opened(&std::fs::read_to_string(path).expect("the fixture"));
+    let modulated: Vec<(&str, &str)> = whats(&notes)
+        .into_iter()
+        .filter_map(|what| match what {
+            What::ParameterModulation { parameter, kind, .. } => Some((parameter.as_str(), kind.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        modulated,
+        [("Gain Low Shelf", "an LFO"), ("Gain Band 2", "a parameter link"), ("Gain Band 3", "audio control")],
+        "{notes:#?}"
+    );
+    let track = state.tracks.all()[0].id;
+    assert!(state.effects.chain(Chain::Track(track)).is_some(), "ReaEQ is carried");
+}

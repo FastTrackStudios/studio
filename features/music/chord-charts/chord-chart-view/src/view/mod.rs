@@ -31,6 +31,7 @@ mod control;
 mod editor;
 mod pages;
 mod palette;
+mod pointer;
 mod style;
 
 pub use control::{EditorState, focus, set_cursor, set_cursor_at, set_text, state};

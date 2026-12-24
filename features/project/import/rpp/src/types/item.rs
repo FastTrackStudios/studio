@@ -1195,8 +1195,9 @@ impl Item {
         while i < lines.len() {
             let line = lines[i].trim();
 
-            // Skip empty lines and comments
-            if line.is_empty() || line.starts_with("//") {
+            // Skip empty lines. REAPER writes no comments: a line of base64
+            // may start with `//`.
+            if line.is_empty() {
                 i += 1;
                 continue;
             }

@@ -43,8 +43,11 @@ fn typed(text: &str, path: &Path) -> ReaperProject {
 fn every_fixture_is_found() {
     // 6 sessions + 3 setlist songs + 4 tempo/key fixtures + REAPER's
     // serialized JS + 5 resources + the envelopes, the VST3, the CLAP, AU
-    // and VST2, and their parameters' envelopes, REAPER saved.
-    assert_eq!(fixtures().len(), 23, "{:#?}", fixtures());
+    // and VST2, their parameters' envelopes and two JS effects' sliders'
+    // envelopes, a hardware output's envelopes, the master's and an input
+    // chain's effects, an automation item on an effect's envelope, and a
+    // parameter's modulation, REAPER saved.
+    assert_eq!(fixtures().len(), 32, "{:#?}", fixtures());
 }
 
 #[test]
@@ -119,4 +122,19 @@ fn every_fixture_keeps_its_notation_events_through_the_typed_writer() {
         seen += before.len();
     }
     assert!(seen >= 4, "key-signatures.RPP holds four: {seen}");
+}
+
+/// A parameter's modulation REAPER saved (`<PROGRAMENV>`: an LFO, a
+/// parameter link, audio control) is read with its effect, and what
+/// follows it in the effect (`WAK`) is still the effect's.
+#[test]
+fn a_parameters_modulation_is_read_with_its_effect() {
+    use crate::types::FxChainNode;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/envelopes/reaper-saved-parameter-modulation.RPP");
+    let project = typed(&read(&path), &path);
+    let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
+    let [FxChainNode::Plugin(eq)] = chain.nodes.as_slice() else { panic!("one effect: {:?}", chain.nodes) };
+    let read: Vec<(u32, bool, bool, bool)> = eq.modulations.iter().map(|m| (m.param.index, m.lfo, m.link, m.audio_control)).collect();
+    assert_eq!(read, [(1, true, false, false), (4, false, true, false), (7, false, false, true)]);
+    assert_eq!(eq.wak, Some([0, 0]), "the effect's WAK, after its modulation");
 }

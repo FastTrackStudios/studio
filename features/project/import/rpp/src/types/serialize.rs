@@ -4,6 +4,7 @@
 //! back to valid RPP chunk text.
 
 use super::envelope::Envelope;
+use super::fx_chain::FxChain;
 use super::item::{ChannelMode, FadeCurveType, Item, PitchMode, SoloState, SourceBlock, SourceType, Take};
 use super::marker_region::{MarkerRegion, MarkerRegionCollection};
 use super::project::ReaperProject;
@@ -924,19 +925,7 @@ impl RppSerialize for Track {
 
         // Input FX chain
         if let Some(ifx) = &self.input_fx {
-            // Write as FXCHAIN_REC instead of FXCHAIN
-            out.push_str(&format!("{}<FXCHAIN_REC\n", inner));
-            let ifx_inner = format!("{}  ", inner);
-            if let Some(rect) = &ifx.window_rect {
-                out.push_str(&format!("{}WNDRECT {} {} {} {}\n", ifx_inner, rect[0], rect[1], rect[2], rect[3]));
-            }
-            out.push_str(&format!("{}SHOW {}\n", ifx_inner, ifx.show));
-            out.push_str(&format!("{}LASTSEL {}\n", ifx_inner, ifx.last_sel));
-            out.push_str(&format!("{}DOCKED {}\n", ifx_inner, b(ifx.docked)));
-            for node in &ifx.nodes {
-                node.write_rpp(out, &ifx_inner);
-            }
-            out.push_str(&format!("{}>\n", inner));
+            write_chain_block(out, &inner, "FXCHAIN_REC", ifx);
         }
 
         // FX chain
@@ -1023,7 +1012,7 @@ impl RppSerialize for TempoTimeEnvelope {
         for pt in &self.points {
             out.push_str(&format!("{}PT {:.12} {:.10} {}", inner, pt.position, pt.tempo, pt.shape));
             if let Some(ts) = pt.time_signature_encoded {
-                out.push_str(&format!(" {}", ts));
+                out.push_str(&format!(" {}", ts.cast_unsigned()));
                 // When time signature is present, emit the full PT line
                 out.push_str(&format!(
                     " {} {} {} \"{}\" {} {} {}",
@@ -1035,6 +1024,9 @@ impl RppSerialize for TempoTimeEnvelope {
                     pt.unknown3,
                     pt.unknown4,
                 ));
+            } else if pt.bezier_tension != 0.0 {
+                // As REAPER saves a curve with no meter: `PT 4.095 300 5 0 0 0 1`.
+                out.push_str(&format!(" 0 {} {} {}", b(pt.selected), pt.unknown1, pt.bezier_tension));
             }
             out.push('\n');
         }
@@ -1115,7 +1107,7 @@ fn write_tempo_point(out: &mut String, indent: &str, pt: &super::time_tempo::Tem
     if more {
         out.push_str(&format!(
             " {} {} {} {} \"{}\" {} {} {}",
-            pt.time_signature_encoded.unwrap_or(0),
+            pt.time_signature_encoded.unwrap_or(0).cast_unsigned(),
             b(pt.selected),
             pt.unknown1,
             pt.bezier_tension,
@@ -1230,6 +1222,23 @@ fn write_properties(p: &super::project::ProjectProperties, out: &mut String, inn
 // ReaperProject
 // ---------------------------------------------------------------------------
 
+/// A chain as block `name` (`FXCHAIN_REC`, `MASTERFXLIST`): its window and
+/// header lines, then its effects.
+fn write_chain_block(out: &mut String, indent: &str, name: &str, chain: &FxChain) {
+    out.push_str(&format!("{}<{}\n", indent, name));
+    let inner = format!("{}  ", indent);
+    if let Some(rect) = &chain.window_rect {
+        out.push_str(&format!("{}WNDRECT {} {} {} {}\n", inner, rect[0], rect[1], rect[2], rect[3]));
+    }
+    out.push_str(&format!("{}SHOW {}\n", inner, chain.show));
+    out.push_str(&format!("{}LASTSEL {}\n", inner, chain.last_sel));
+    out.push_str(&format!("{}DOCKED {}\n", inner, b(chain.docked)));
+    for node in &chain.nodes {
+        node.write_rpp(out, &inner);
+    }
+    out.push_str(&format!("{}>\n", indent));
+}
+
 impl RppSerialize for ReaperProject {
     fn write_rpp(&self, out: &mut String, indent: &str) {
         let inner = format!("{}  ", indent);
@@ -1259,6 +1268,18 @@ impl RppSerialize for ReaperProject {
         // which REAPER saves beside the tempo map.
         for envelope in &self.envelopes {
             envelope.write_rpp(out, &inner);
+        }
+
+        // The automation item pools (`<POOLEDENV>`), whose items the
+        // envelopes' `POOLEDENVINST` lines place.
+        for pool in &self.pooled_envelopes {
+            out.push_str(&pool.to_string());
+        }
+
+        // The master's effects (`<MASTERFXLIST>`; `MASTER_FX`, its switch,
+        // is a property).
+        for chain in &self.fx_chains {
+            write_chain_block(out, &inner, "MASTERFXLIST", chain);
         }
 
         // Ruler lanes (v7.62+) — parsed on read (see the RULERLANE/RULERHEIGHT
@@ -1370,6 +1391,7 @@ mod tests {
                 param_envelopes: vec![],
                 params_on_tcp: vec![],
                 js_serialized: Vec::new(),
+                modulations: Vec::new(),
                 header_extra: None,
             })],
             raw_content: String::new(),

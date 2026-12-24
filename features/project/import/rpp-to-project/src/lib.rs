@@ -116,6 +116,10 @@ pub enum What {
     NoHostFormat { name: String, effect: String },
     /// Automation items on an envelope: its own points are kept (`project/automation`).
     AutomationItems { count: usize },
+    /// A parameter REAPER modulates (`<PROGRAMENV>`: an LFO, audio control
+    /// or a link to another parameter): it plays at its own value, with its
+    /// envelope; modulation routes are #1124's (`project/automation`).
+    ParameterModulation { effect: String, parameter: String, kind: String },
     /// A master envelope of a kind the project has no target for (`project/automation`).
     Envelopes { count: usize },
     /// Receives from something that isn't a track in the file (`project/routing`).
@@ -193,11 +197,14 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             .unwrap_or_default(),
         ..Parts::default()
     };
+    // Automation items, as their envelopes are met (an effect's too).
+    let mut items = Vec::new();
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
         file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
         carry::Inputs { channels: 2, key_source: None },
         &mut numbers,
+        &mut items,
         &Place::Master,
         &mut notes,
     );
@@ -208,11 +215,10 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.envelopes.extend(master_envelopes);
     // The sends first (their ids don't depend on anything after), so a
     // receive's envelopes can land on the send it became.
-    let (sends, receives) = carry::sends(file, &mut notes);
-    let mut items = Vec::new();
+    let (sends, made_of) = carry::sends(file, &mut notes);
     parts
         .envelopes
-        .extend(carry::envelopes(None, &file.envelopes, &[], &mut numbers, &Place::Master, &mut notes, &mut items));
+        .extend(carry::envelopes(None, &file.envelopes, &carry::TrackSends::default(), &mut numbers, &Place::Master, &mut notes, &mut items));
     for (n, from) in file.tracks.iter().enumerate() {
         let id = track_id(n);
         let place = Place::Track {
@@ -239,6 +245,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 &chain.nodes,
                 carry::Inputs::for_track(id, from.channel_count, &sends),
                 &mut numbers,
+                &mut items,
                 &place,
                 &mut notes,
             );
@@ -247,10 +254,28 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
+        // FXCHAIN_REC: what the track records through. REAPER gives an
+        // input effect no envelopes, so any read are kept as they come.
+        if let Some(chain) = &from.input_fx {
+            let (owned, envelopes) = carry::chain(
+                Chain::Input(id),
+                &chain.nodes,
+                carry::Inputs {
+                    channels: from.channel_count,
+                    key_source: None,
+                },
+                &mut numbers,
+                &mut items,
+                &place,
+                &mut notes,
+            );
+            parts.effects.push(owned);
+            parts.envelopes.extend(envelopes);
+        }
         parts.envelopes.extend(carry::envelopes(
             Some(id),
             &from.envelopes,
-            receives.get(n).map_or(&[][..], Vec::as_slice),
+            made_of.get(n).unwrap_or(&carry::TrackSends::default()),
             &mut numbers,
             &place,
             &mut notes,

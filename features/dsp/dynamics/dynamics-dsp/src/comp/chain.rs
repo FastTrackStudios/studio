@@ -8,12 +8,11 @@
 
 use ::comp::{MAX_LOOKAHEAD_MS, SC_EQ_BANDS};
 use dsp_core::audio::AudioConfig;
-use dsp_core::audio::biquad::{Biquad as EqBiquad, FilterType as EqFilterType};
 use dsp_core::num;
 
-use crate::comp::biquad::{design_highpass_biquad, design_lowpass_biquad};
 use crate::comp::model::{
     CompressorConfig, CompressorProcessor, MeterSnapshot, Model, PreparedCompressor, ProCControls, ProcessSpec, SidechainBand,
+    KeyPath, SidechainFilterBank,
 };
 
 pub const SC_EQ_BANDS_COUNT: usize = SC_EQ_BANDS;
@@ -77,13 +76,7 @@ pub struct CompChain {
     // (when running `Model::ProC`, `pro_c` owns lookahead, sidechain EQ, and oversampling).
     pub lookahead_samples: usize,
     override_lookahead: OverrideLookahead,
-    override_hp: EqBiquad,
-    override_lp: EqBiquad,
-    override_hp_on: bool,
-    override_lp_on: bool,
-    override_sc_eq: [EqBiquad; SC_EQ_BANDS],
-    override_sc_on: [bool; SC_EQ_BANDS],
-    override_sc_any: bool,
+    override_key: KeyPath,
 }
 
 impl CompChain {
@@ -110,13 +103,7 @@ impl CompChain {
             override_mix: 0.0,
             lookahead_samples: 0,
             override_lookahead,
-            override_hp: EqBiquad::new(),
-            override_lp: EqBiquad::new(),
-            override_hp_on: false,
-            override_lp_on: false,
-            override_sc_eq: core::array::from_fn(|_| EqBiquad::new()),
-            override_sc_on: [false; SC_EQ_BANDS],
-            override_sc_any: false,
+            override_key: KeyPath::new(SidechainFilterBank::bypassed(), 0.0),
         }
     }
 
@@ -162,6 +149,9 @@ impl CompChain {
     /// switching to/from `ProC` crossfades over 5 ms. Allocates nothing for
     /// `Generic` and `La2aGray`.
     pub fn set_model(&mut self, prepared: &PreparedCompressor) {
+        if !self.override_enabled {
+            self.override_key.settle();
+        }
         if let Some(model) = &mut self.override_model {
             if model.apply(prepared).is_err() {
                 self.override_model = Some(prepared.processor());
@@ -173,7 +163,10 @@ impl CompChain {
     }
 
     /// Return to the unified `ProC` component processor with a 5 ms crossfade.
-    pub const fn clear_model(&mut self) {
+    pub fn clear_model(&mut self) {
+        if self.override_enabled {
+            self.pro_c.come_back();
+        }
         self.override_enabled = false;
     }
 
@@ -308,11 +301,7 @@ impl CompChain {
         }
         self.override_mix = if self.override_enabled { 1.0 } else { 0.0 };
         self.override_lookahead.clear();
-        self.override_hp.reset();
-        self.override_lp.reset();
-        for f in &mut self.override_sc_eq {
-            f.reset();
-        }
+        self.override_key.reset();
     }
 
     /// Process a single stereo sample using internal sidechain.
@@ -346,7 +335,10 @@ impl CompChain {
         };
 
         let delayed = self.override_lookahead.exchange(in_frame);
-        let filtered_key = self.filter_override_key(key_frame);
+        let filtered_key = self.override_key.tick(key_frame);
+        if self.override_mix >= 1.0 {
+            self.pro_c.hear_key(filtered_key);
+        }
         if let Some(model) = &mut self.override_model {
             let [ml, mr] = model.process_frame_with_sidechain(delayed, filtered_key);
             if self.override_mix >= 1.0 {
@@ -378,78 +370,54 @@ impl CompChain {
             Model::ProC(c) => c.ducking || c.sc_source == crate::comp::SidechainSource::External,
             Model::Generic(_) | Model::La2aGray(_) => false,
         };
-        for i in 0..left.len().min(right.len()) {
+        let frames = left.len().min(right.len());
+        let mut heard = MeterSnapshot::default();
+        for i in 0..frames {
             let (kl, kr) = if use_external {
                 key.map_or((0.0, 0.0), |(kl, kr)| (kl[i], kr[i]))
             } else {
                 (left[i], right[i])
             };
             self.process_sample_with_sidechain(&mut left[i], &mut right[i], kl, kr);
+            heard.raise(&self.meter());
+        }
+        if frames > 0 {
+            match &mut self.override_model {
+                Some(model) if self.override_enabled => model.set_meter(heard),
+                _ => self.pro_c.set_meter(heard),
+            }
         }
     }
 
     fn sync_override_filters(&mut self, c: &ProCControls) {
-        let sr = self.spec.sample_rate();
-        self.override_hp_on = c.sidechain_hp_hz > 20.0;
-        if self.override_hp_on {
-            let norm = (c.sidechain_hp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
-            let d = design_highpass_biquad(norm);
-            self.override_hp.b0 = d.b0;
-            self.override_hp.b1 = d.b1;
-            self.override_hp.b2 = d.b2;
-            self.override_hp.a1 = d.a1;
-            self.override_hp.a2 = d.a2;
-        }
-        self.override_lp_on = c.sidechain_lp_hz > 20.0 && c.sidechain_lp_hz < 19_950.0;
-        if self.override_lp_on {
-            let norm = (c.sidechain_lp_hz / (sr * 0.5)).clamp(1e-6, 0.999);
-            let d = design_lowpass_biquad(norm);
-            self.override_lp.b0 = d.b0;
-            self.override_lp.b1 = d.b1;
-            self.override_lp.b2 = d.b2;
-            self.override_lp.a1 = d.a1;
-            self.override_lp.a2 = d.a2;
-        }
-        self.override_sc_any = false;
-        for (i, band) in c.sc_eq.iter().enumerate() {
-            let active = band.is_active();
-            self.override_sc_on[i] = active;
-            if active {
-                self.override_sc_any = true;
-                let f = band.freq_hz.clamp(20.0, sr * 0.45);
-                let q = band.q.clamp(0.1, 18.0);
-                let gain_db = band.gain_db.clamp(-24.0, 24.0);
-                let ftype = match band.shape {
-                    1 => EqFilterType::LowShelf { gain_db },
-                    2 => EqFilterType::HighShelf { gain_db },
-                    3 => EqFilterType::Highpass,
-                    4 => EqFilterType::Lowpass,
-                    _ => EqFilterType::Peak { gain_db },
-                };
-                self.override_sc_eq[i].set(ftype, f, q, sr);
-            }
-        }
+        self.override_key.configure(c, self.spec.sample_rate());
     }
 
-    #[inline]
-    fn filter_override_key(&mut self, mut key: [f64; 2]) -> [f64; 2] {
-        if self.override_sc_any {
-            for (on, f) in self.override_sc_on.iter().zip(&mut self.override_sc_eq) {
-                if *on {
-                    key[0] = f.tick(key[0], 0);
-                    key[1] = f.tick(key[1], 1);
-                }
-            }
+    /// Keep the detector's key from now on, or stop
+    /// ([`CompressorProcessor::listen_to_key`]).
+    pub fn listen_to_key(&mut self, on: bool) {
+        self.pro_c.listen_to_key(on);
+    }
+
+    /// The key kept since ([`CompressorProcessor::key_heard`]).
+    #[must_use]
+    pub fn key_heard(&self) -> &[f32] {
+        self.pro_c.key_heard()
+    }
+
+    /// The threshold in force ([`CompressorProcessor::threshold_db`]).
+    /// A mounted model has none: as set.
+    #[must_use]
+    pub fn threshold_db(&self) -> f64 {
+        if self.override_enabled {
+            return self.controls().threshold_db;
         }
-        if self.override_hp_on {
-            key[0] = self.override_hp.tick(key[0], 0);
-            key[1] = self.override_hp.tick(key[1], 1);
-        }
-        if self.override_lp_on {
-            key[0] = self.override_lp.tick(key[0], 0);
-            key[1] = self.override_lp.tick(key[1], 1);
-        }
-        key
+        self.pro_c.threshold_db()
+    }
+
+    /// See [`CompressorProcessor::come_back`].
+    pub fn come_back(&mut self) {
+        self.pro_c.come_back();
     }
 }
 

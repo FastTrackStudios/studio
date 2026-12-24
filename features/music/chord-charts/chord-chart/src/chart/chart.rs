@@ -30,6 +30,19 @@ pub enum ChartClef {
     Percussion,
 }
 
+impl ChartClef {
+    /// The word a chart's header line names it with.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Treble => "treble",
+            Self::Bass => "bass",
+            Self::Alto => "alto",
+            Self::Tenor => "tenor",
+            Self::Percussion => "percussion",
+        }
+    }
+}
+
 /// The complete parsed chart structure
 #[derive(Clone, PartialEq, Facet)]
 pub struct Chart {

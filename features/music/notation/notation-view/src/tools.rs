@@ -17,11 +17,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chart::{ChartAction, ChartPage, ChartViewAction};
-use tool::{Geometry, Input, Mark, Out, Rect, Tool, Value};
+use keyflow_lang::edit::{Mode, Put, Target};
+use tool::{Button, Geometry, Input, Mark, Out, Point, Rect, Tool, Value};
 
 use crate::gesture::{self, Editing, Selected};
 use crate::keys::{self, Held};
 use crate::modes::{self, Input as NoteInput, Model};
+use crate::shadow::{self, Shadow};
 
 /// The tool's id.
 pub const ID: &str = "keyflow.chart";
@@ -45,6 +47,26 @@ pub struct Context {
     pub said: Option<String>,
     /// What the pointer is over.
     pub hovered: Selected,
+    /// Where the pointer is over the page, none away from it (the view's).
+    pub pointer: Option<Point>,
+}
+
+impl Context {
+    /// The note a click at `at` enters, in note input: what the page shows
+    /// under the pointer, and what a press puts. None where a press does
+    /// something else: on a chord symbol while chords are entered, while
+    /// something is typed, and while re-pitching (from the keys alone).
+    #[must_use]
+    pub fn shadow(&self, geometry: &Geometry, at: Point) -> Option<Shadow> {
+        let state = &self.input.state;
+        if !matches!(state.mode, Mode::NoteName | Mode::Duration) || state.repitch || self.editing.typing.is_some() {
+            return None;
+        }
+        if state.target == Target::Chords && geometry.at(at).iter().any(|anchor| anchor.kind == "chord") {
+            return None;
+        }
+        shadow::under(geometry, self.model.as_ref()?, &self.input, at)
+    }
 }
 
 /// The context's handle.
@@ -208,12 +230,30 @@ impl Tool for ChartTool {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
         match input {
-            Input::Press { anchors, held, clicks, .. } => {
+            Input::Press { at, anchors, held, button, clicks, .. } => {
                 let held = held_of(*held);
                 let under: Vec<&str> = anchors.iter().map(String::as_str).filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))).collect();
                 let mut context = self.context.borrow_mut();
+                if let Some((shadow, model)) = context.shadow(geometry, *at).zip(context.model.clone()) {
+                    // On the staff in note input: MuseScore's clicks.
+                    let how = match button {
+                        Button::Right => Put::Remove,
+                        Button::Left if held.ctrl => {
+                            context.said = Some("A click can't insert a note yet: a click enters it, Shift+click writes over what is there".into());
+                            return Out::Nothing;
+                        }
+                        Button::Left if held.shift => Put::Replace,
+                        Button::Left => Put::Add,
+                        _ => return Out::Nothing,
+                    };
+                    let step = modes::put(&model, &context.input, shadow.at, shadow.step, how);
+                    context.input = step.input;
+                    context.said = step.said;
+                    drop(context);
+                    return self.after(step.action);
+                }
                 if context.input.mode().is_input() {
-                    // In note input a press moves the cursor to the place pressed.
+                    // Elsewhere in note input a press moves the cursor to the place pressed.
                     let place = under.iter().find_map(|id| geometry.get(id)).filter(|a| a.num("bar") > 0.0 || a.kind == "bar");
                     let model = context.model.clone();
                     if let (Some(model), Some(anchor)) = (model, place) {
@@ -263,7 +303,15 @@ impl Tool for ChartTool {
                 self.label = None;
                 Out::Cancel
             }
-            Input::Hover { anchors, .. } => {
+            Input::Hover { at, anchors, .. } => {
+                {
+                    // In note input the note to enter is what is hovered.
+                    let mut context = self.context.borrow_mut();
+                    if context.shadow(geometry, *at).is_some() {
+                        context.hovered = Selected::Nothing;
+                        return Out::Cursor("default".into());
+                    }
+                }
                 let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
                 self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
                 if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {

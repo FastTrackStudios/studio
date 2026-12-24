@@ -404,9 +404,9 @@ impl EngineMixdown {
         // the copy makes instances of its own (the live ones play on,
         // untouched) and loads that state into them (old Studio's render
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
-        let (hosting, built_ins, video, states) = {
+        let (hosting, built_ins, states) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (mix.hosting.clone(), mix.built_ins.clone(), mix.video_making.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
+            (mix.hosting.clone(), mix.built_ins.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
         };
         // Playing from `from` on its first block, the metronome off: a
         // render starts there, nothing faded in (a `Play` would fade in
@@ -438,9 +438,8 @@ impl EngineMixdown {
             lined_up: false,
             slept: Arc::clone(&self.slept),
         };
-        if let Some(video) = video {
-            copy.engine.register_video(video).map_err(|why| why.to_string())?;
-        }
+        // No video part: only the copy's sound is kept, and a render would
+        // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
         let heard = hearing(&state, hears)?;
