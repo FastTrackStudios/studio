@@ -554,12 +554,18 @@ pub fn EngravedPage(
     let mut lasso = use_signal(|| None::<Rect>);
     // The page by finger (`touch`): how near it is, what a finger holds, and
     // where the page's corner was in the window when it came down.
-    let mut zoom = use_signal(|| 1.0_f64);
-    let mut went_near = use_signal(|| false);
+    let pinched = use_signal(|| None::<f64>);
     let scroll_to = use_signal(|| None::<(f64, f64)>);
     let loupe = use_signal(|| None::<touch::drawn::Loupe>);
     let hand = use_hook(|| Rc::new(Hand::default()));
-    let near = zoom();
+    // As near as it was pinched, else near enough to put notes by finger
+    // where a phone's page is too small to aim at, and back after.
+    let entering = input.is_input() && input != Mode::Syntax && touched();
+    let unpinched = Some(1.0)
+        .filter(|_| !entering)
+        .or_else(|| touch::near_enough(&geometry))
+        .unwrap_or(1.0);
+    let near = pinched().unwrap_or(unpinched);
     let showing = {
         let context = tools.context.borrow();
         context.pointer.and_then(|at| context.shadow(&geometry, at))
@@ -864,30 +870,10 @@ pub fn EngravedPage(
                 .await;
         });
     }));
-    // Nearer to put notes by finger where a phone's page is too small to aim
-    // at, and back after.
-    let entering = input.is_input() && input != Mode::Syntax && touched();
-    let nearer = touch::near_enough(&geometry);
-    use_effect(use_reactive!(|(entering, nearer)| {
-        let went = *went_near.peek();
-        match (entering, went) {
-            (true, false) if *zoom.peek() == 1.0 => {
-                if let Some(nearer) = nearer {
-                    went_near.set(true);
-                    zoom.set(nearer);
-                }
-            }
-            (false, true) => {
-                went_near.set(false);
-                zoom.set(1.0);
-            }
-            _ => {}
-        }
-    }));
     // Once the page is drawn as near as it's to be: what was between the
     // fingers still is.
     use_effect(move || {
-        let _ = zoom();
+        let _ = pinched();
         let (Some((x, y)), Some(data)) = (scroll_to(), scroller.peek().clone()) else {
             return;
         };
@@ -906,9 +892,9 @@ pub fn EngravedPage(
         let (tools, geometry, page, hand, held_down) = (tools.clone(), geometry.clone(), page.clone(), hand.clone(), held_down.clone());
         Rc::new(move |said| {
             use touch::Said;
-            let (mut apply, mut loupe, mut zoom, mut scroll_to, mut refused, mut moved, mut shadow, mut went_near) =
-                (apply, loupe, zoom, scroll_to, refused, moved, shadow, went_near);
-            let near = *zoom.peek();
+            let (mut apply, mut loupe, mut pinched, mut scroll_to, mut refused, mut moved, mut shadow) =
+                (apply, loupe, pinched, scroll_to, refused, moved, shadow);
+            let near = pinched.peek().unwrap_or(unpinched);
             let on_page = |at: Point| {
                 let from = hand.corner.get();
                 Point {
@@ -1073,8 +1059,7 @@ pub fn EngravedPage(
                     let on = ((from.x - corner.0) / was, (from.y - corner.1) / was);
                     let to_corner = (to.x - on.0 * now, to.y - on.1 * now);
                     hand.corner.set(to_corner);
-                    went_near.set(false);
-                    zoom.set(now);
+                    pinched.set(Some(now));
                     scroll_to.set(Some((
                         (corner.0 + scrolled.0 - to_corner.0).max(0.0),
                         (corner.1 + scrolled.1 - to_corner.1).max(0.0),
@@ -1084,7 +1069,7 @@ pub fn EngravedPage(
                     hand.pinch.set(None);
                     scroll_to.set(None);
                     if near < 1.06 {
-                        zoom.set(1.0);
+                        pinched.set(Some(1.0).filter(|_| unpinched > 1.0));
                     }
                 }
             }
@@ -1093,8 +1078,9 @@ pub fn EngravedPage(
     *hand.act.borrow_mut() = Some(act);
     let sideways = if near > 1.0 { "auto" } else { sideways };
     let snaps = if near > 1.0 { "none" } else { snaps };
+    // Said at 1 too: a transform left out of the style stays on the element.
     let scaled = if near == 1.0 {
-        String::new()
+        " transform:none;".to_owned()
     } else {
         format!(" transform-origin:0 0; transform:scale({near:.4});")
     };
@@ -1266,7 +1252,7 @@ pub fn EngravedPage(
                             if *touched.peek() == by_mouse {
                                 touched.set(!by_mouse);
                             }
-                            let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), *zoom.peek());
+                            let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), pinched.peek().unwrap_or(unpinched));
                             finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
                         },
                         ontouchstart: move |event: TouchEvent| {
@@ -1282,7 +1268,7 @@ pub fn EngravedPage(
                                     }
                                 });
                             }
-                            let near = *zoom.peek();
+                            let near = pinched.peek().unwrap_or(unpinched);
                             let corner = finger_down.corner.get();
                             let handle = down.first().and_then(|at| touch::handle_at(handles, Point { x: (at.x - corner.0) / near, y: (at.y - corner.1) / near }, near));
                             let said = finger_down.fingers.borrow_mut().down(&down, finger_down.now(), handle);

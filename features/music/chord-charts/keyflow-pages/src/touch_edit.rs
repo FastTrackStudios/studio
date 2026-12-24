@@ -58,6 +58,9 @@ pub struct Touch {
     pub extends: bool,
     /// The next root is the bass.
     pub bass: bool,
+    /// The palette gives its room to the chart on a tablet: from the first
+    /// finger on the page until it's asked for.
+    pub clears: bool,
 }
 
 impl Touch {
@@ -231,6 +234,13 @@ impl Keyflow {
         (self.touch)().shown(self.phone(), &self.page.read())
     }
 
+    /// The page touched by a finger where it was by mouse, or the other way.
+    pub(crate) fn touch_began(mut self, before: bool, now: bool) {
+        if before != now {
+            self.touch.with_mut(|touch| touch.clears = now);
+        }
+    }
+
     /// `pane` chosen: in or out of note input with it.
     pub fn choose_pane(mut self, pane: Pane) {
         let mode = self.page.peek().input.mode;
@@ -256,8 +266,12 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
-        let piano = self.touch.peek().piano;
-        self.touch.set(Touch { piano, ..Touch::default() });
+        let Touch { piano, clears, .. } = *self.touch.peek();
+        self.touch.set(Touch {
+            piano,
+            clears,
+            ..Touch::default()
+        });
         self.select(Selected::Nothing);
         self.bare.set(true);
     }

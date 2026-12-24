@@ -757,9 +757,12 @@ pub fn handle_at(handles: Option<[Rect; 2]>, at: Point, zoom: f64) -> Option<End
     let [first, last] = handles?;
     let knob = |x: f64, y: f64| (x - at.x).hypot(y - at.y);
     let over = KNOB / zoom;
-    let (first, last) = (knob(first.x, first.y + first.h + over), knob(last.x, last.y + last.h + over));
+    let (first_foot, last_foot) = (first.y + first.h, last.y + last.h);
+    let (first, last) = (knob(first.x, first_foot + over), knob(last.x, last_foot + over));
     let (near, end) = if first < last { (first, End::First) } else { (last, End::Last) };
-    (near <= REACH / zoom).then_some(end)
+    // On the staff a finger is on its notes, not on the knob under it.
+    let under = at.y >= if end == End::First { first_foot } else { last_foot };
+    (under && near <= REACH / zoom).then_some(end)
 }
 
 /// How far a handle's knob stands off its staff, on screen.

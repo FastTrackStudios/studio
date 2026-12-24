@@ -237,6 +237,7 @@ fn a_handle_draws_the_selection_along_and_the_other_end_stays() {
     let ends = handles(&context, &geometry);
     assert_eq!(handle_at(ends, at(302.0, 126.0), 1.0), Some(End::Last));
     assert_eq!(handle_at(ends, at(250.0, 108.0), 1.0), None);
+    assert_eq!(handle_at(ends, at(302.0, 112.0), 1.0), None, "a note on the staff over it");
     let mut held = Held::grab(&context, End::First, at(100.0, 90.0)).expect("grabs");
     held.moved(&mut context, &geometry, at(-60.0, 10.0), 1.0);
     assert_eq!(context.editing.selected, Selected::Bars { from: 1, to: 3 });

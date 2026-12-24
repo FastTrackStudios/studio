@@ -100,8 +100,15 @@ impl Keyflow {
         let layout = self.spaces.read().current().layout;
         Some(match Arrangement::of(Some((width, height))) {
             Arrangement::Phone => width as f32,
-            Arrangement::Docked => arrangement::chart_width(&arrangement::docked(layout, width), width) as f32,
+            Arrangement::Docked => arrangement::chart_width(&self.fitted(layout, width), width) as f32,
         })
+    }
+
+    /// `layout` as a docked window `width` px wide shows it.
+    fn fitted(&self, layout: app_frame::slots::Layout, width: f64) -> app_frame::slots::Layout {
+        let by_finger = (self.touch)().clears && self.space() == SpaceId::Chart;
+        let docked = arrangement::docked(layout, width);
+        if by_finger { arrangement::by_finger(docked, width) } else { docked }
     }
 
     /// The layout as shown: a phone's is the centre alone (its panels are
@@ -110,7 +117,7 @@ impl Keyflow {
     pub fn shown_layout(&self) -> app_frame::slots::Layout {
         let layout = self.spaces.read().current().layout;
         match (*self.viewport.read(), self.arrangement()) {
-            (Some((width, height)), Arrangement::Docked) => arrangement::for_height(arrangement::docked(layout, width), height),
+            (Some((width, height)), Arrangement::Docked) => arrangement::for_height(self.fitted(layout, width), height),
             (_, Arrangement::Phone) => app_frame::slots::Layout::CENTRE_ONLY,
             (None, Arrangement::Docked) => layout,
         }
@@ -128,6 +135,13 @@ impl Keyflow {
             self.sheet.set(arrangement::sheet_after(open, action));
             self.bare.set(false);
             return None;
+        }
+        // The palette a finger put away, asked for: back, as it was.
+        if action == Action::Palette && !self.shown_layout().left.shown && self.touch.peek().clears {
+            self.touch.with_mut(|touch| touch.clears = false);
+            if self.shown_layout().left.shown {
+                return None;
+            }
         }
         let registry = parts::registry();
         let width = (*self.viewport.peek()).map(|(width, _)| width);

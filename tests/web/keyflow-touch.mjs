@@ -48,6 +48,12 @@ const run = async ([name, width, height]) => {
     const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
     if (name === "phone") { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
     check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
+    if (name === "tablet") {
+      const wide = async () => (await rect("[data-touch-bar]")).w > width * 0.95;
+      check("the palette gives its room to the chart", await wide()); await on('[data-title-button="palette"]'); await wait(400);
+      check("its button brings it back", !(await wide())); await on('[data-title-button="palette"]'); await wait(400);
+      check("and puts it away", await wide()); await drawn();
+    }
     const keys = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, Math.round(r.width * 10) / 10, r.height, r.right]; })`);
     const small = keys.filter((k) => k[1] < 43.9 || k[2] < 44); check("select: every key is 44 px", !small.length, JSON.stringify(small));
     check("nothing wider than the page", keys.every((k) => k[3] <= width + 0.5));
@@ -55,7 +61,7 @@ const run = async ([name, width, height]) => {
       const b = await bar(2); await tap(b.x + b.w * 0.55, b.cy); await wait(200);
       check("a tap selects, with handles", (await status()) !== "" && !!(await rect('[data-touch="handle-last"]')), await status());
       const h = await rect('[data-touch="handle-last"]'), to = await bar(3);
-      await touch("touchStart", [[h.cx, h.y + h.h]]); await wait(40);
+      await touch("touchStart", [[h.cx, h.y + h.h - 3]]); await wait(40);
       for (let i = 1; i <= 8; i++) { await touch("touchMove", [[h.cx + ((to.x + to.w * 0.8 - h.cx) * i) / 8, h.y + h.h]]); await wait(16); }
       await touch("touchEnd", []); await wait(300); await shot("2-handles");
       check("a handle draws the selection to bar 3", /3/.test(await status()), await status());
@@ -107,7 +113,8 @@ const run = async ([name, width, height]) => {
     });
     await step("notes carried", async () => {
       await key("pane-Select"); await until(`document.querySelector('[data-touch-bar="Select"]')`); await wait(500); await drawn();
-      const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => e.getAttribute("aria-label") + e.dataset.bar + "." + e.dataset.tick))`);
+      check("the page goes back after note input", !(await ev(`/scale/.test(document.querySelector("[data-engraved-press]").parentElement.style.transform)`)));
+      const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => [e.dataset.anchor, e.dataset.bar, e.dataset.beat]))`);
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'), was = await places(), b = await bar(3); await tap(note.cx, note.cy);
       const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="carried"]')?.innerText ?? ""`); });
       check("a note carried says where it goes", /Bar \d+, beat \d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));

@@ -597,6 +597,7 @@ fn ChartCentre() -> Element {
                     })
                     .collect::<Vec<_>>(),
                 onstate: move |mut state: PageState| {
+                    keyflow.touch_began(keyflow.page.peek().touched, state.touched);
                     // A selection made here the page hasn't caught up with:
                     // its older word doesn't undo it.
                     let mut selecting = keyflow.selecting;
