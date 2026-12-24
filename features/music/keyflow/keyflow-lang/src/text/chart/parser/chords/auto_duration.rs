@@ -12,13 +12,22 @@ use crate::text::rests;
 /// a share of the bar it stole beats from the chords, and with a length
 /// (`->120_2`) it stopped reading as what it was and was lost.
 fn takes_no_beats(token: &str) -> bool {
-    let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T').is_some_and(|rest| {
-        rest.split_once('/')
-            .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
-    });
+    let meter = written_meter(token).is_some();
     let ending = token.starts_with('[') && token.ends_with(']');
     let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
     token == "~" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
+}
+
+/// The meter a token changes to (`T3/4`, or `!T3/4` for one bar): its beats
+/// and their unit.
+fn written_meter(token: &str) -> Option<(f64, u32)> {
+    let (beats, unit) = token.strip_prefix('!').unwrap_or(token).strip_prefix('T')?.split_once('/')?;
+    let number = |s: &str| {
+        (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .then(|| s.parse::<u8>().ok())
+            .flatten()
+    };
+    Some((f64::from(number(beats)?), u32::from(number(unit)?)))
 }
 
 /// What a chord that takes `beats` of a bar of `bar` beats (each a
@@ -90,6 +99,10 @@ impl<'a> ChartParser<'a> {
         // Split by | to get segments
         let segments: Vec<&str> = line.split('|').collect();
         let mut result = String::new();
+        // The meter in force from bar to bar, and the one the next bar is in:
+        // a bar's chords share the beats of its own meter, not the line's.
+        let mut prevailing = (beats_per_measure, beat_unit);
+        let mut next_bar = prevailing;
 
         for (i, segment) in segments.iter().enumerate() {
             let segment = segment.trim();
@@ -179,6 +192,28 @@ impl<'a> ChartParser<'a> {
                 }
                 mask
             };
+
+            // A meter written before the bar's chords is this bar's; one after
+            // them is the next bar's.
+            let mut this_bar = next_bar;
+            next_bar = prevailing;
+            let mut chords_begun = false;
+            for (t, token) in tokens.iter().enumerate() {
+                let Some(meter) = written_meter(token).filter(|_| !melody_mask[t] && !annotation_mask[t]) else {
+                    chords_begun |= !takes_no_beats(token) && !annotation_mask[t] && !token.starts_with(['"', '^', '@', '\\']);
+                    continue;
+                };
+                if !token.starts_with('!') {
+                    prevailing = meter;
+                    next_bar = meter;
+                }
+                if chords_begun {
+                    next_bar = meter;
+                } else {
+                    this_bar = meter;
+                }
+            }
+            let (beats_per_measure, beat_unit) = this_bar;
 
             // Check if segment has standalone slashes (e.g., "/", "//", "///", "////")
             // If so, don't apply auto-duration - the slashes provide duration info
