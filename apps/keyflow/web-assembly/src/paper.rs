@@ -7,7 +7,8 @@ use keyflow_pages::handout::HandOut;
 /// The browser's print dialog and its downloads.
 pub struct Browser;
 
-/// The pages, shown only on paper, where nothing else of the page is. They
+/// The pages, shown only on paper (whatever paper the printer has: a page is
+/// fitted to it), where nothing else of the page is. They
 /// stay until the page is next used (a phone prints after `print()` is
 /// back), and the page has the chart's name meanwhile: the PDF's.
 const PRINT: &str = r#"
@@ -18,7 +19,7 @@ const PRINT: &str = r#"
     paper.innerHTML = `<style>
         @media screen { #keyflow-paper { display: none } }
         @media print {
-            @page { size: A4; margin: 0 }
+            @page { size: portrait; margin: 0 }
             html, body { position: static !important; height: auto !important; margin: 0 !important; overflow: visible !important; background: #fff !important }
             body > *:not(#keyflow-paper) { display: none !important }
             #keyflow-paper svg { display: block; width: 100%; height: auto; max-height: 100vh; break-inside: avoid; break-after: page }

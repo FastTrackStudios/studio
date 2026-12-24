@@ -584,7 +584,10 @@ pub fn AudioEditor(
                         }
                         scene.sliced(kit_row(&scene), &at)
                     };
-                    return if actions.is_empty() { () } else { send.call(Edit::Items(actions)) };
+                    if !actions.is_empty() {
+                        send.call(Edit::Items(actions));
+                    }
+                    return;
                 }
                 AudioKey::FillGaps => {
                     let span = {
@@ -597,7 +600,10 @@ pub fn AudioEditor(
                         let (from, to) = span.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
                         scene.filled(kit_row(&scene), (from - 0.001, to + 0.001))
                     };
-                    return if actions.is_empty() { () } else { send.call(Edit::Items(actions)) };
+                    if !actions.is_empty() {
+                        send.call(Edit::Items(actions));
+                    }
+                    return;
                 }
                 _ => {}
             }
