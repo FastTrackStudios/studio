@@ -1,4 +1,4 @@
-# Every action, version 1.0
+# Every action, version 1.3
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -36,6 +36,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `split_at_cursor` | The selected items under the edit cursor split there (40757). | changes |  | 1.0 |
 | `swap_comp_area` | Quick-swap: on each selected track, the area of its comp under the edit cursor taken from the next lane down (or, `back`, up). | changes | `back`? | 1.0 |
 | `flatten_comp` | On each selected track, the comp that plays made into plain items on a lane of its own, which plays then; the comp and its takes stay. | changes |  | 1.0 |
+| `rate_take` | The selected takes, or the ones playing under the edit cursor on the selected tracks, rated 1 to 5 stars; 0 takes their rating away. | changes | `stars` | 1.0 |
 | `mute_selected_items` | The selected items muted, or unmuted when all are (40719). | changes |  | 1.0 |
 | `solo_selected_tracks` | The selected tracks soloed, or unsoloed when all are (40280). | changes |  | 1.0 |
 | `mute_selected_tracks` | The selected tracks muted, or unmuted when all are (40281). | changes |  | 1.0 |
@@ -601,6 +602,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `reset_loudness` | The master's loudness (integrated, true peak, its history) measured afresh from now on. | changes |  | 1.0 |
 
 ## stage_camera
 
@@ -622,6 +624,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
 | `step_chart_bar` | By bar (Ctrl+→, Ctrl+←). | changes | `by` | 1.0 |
 | `extend_chart_selection` | The selection reaching `by` bars further (Shift+→, Shift+←); in note input, as [`ChartViewAction::StepChart`]. | changes | `by` | 1.0 |
+| `extend_chart_selection_bar` | The notes selected reaching to the end of the bar, then of the one after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars selected, by one more; in note input, as [`ChartViewAction::StepChartBar`]. | changes | `by` | 1.2 |
+| `extend_chart_to_first` | The selection reaching back to the chart's start (Ctrl+Shift+Home). | changes |  | 1.2 |
+| `extend_chart_to_last` | The selection reaching on to the chart's end (Ctrl+Shift+End). | changes |  | 1.2 |
+| `select_whole_chart` | Every bar of the chart selected (Ctrl+A). | changes |  | 1.2 |
 | `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
 | `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
@@ -636,6 +642,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
 | `chart_cut` | The notes selected kept to paste, and made rests (Ctrl+X). | changes |  | 1.0 |
 | `chart_paste` | The notes kept written from the note or beat selected (Ctrl+V). | changes |  | 1.0 |
+| `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
+| `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
+| `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
@@ -772,6 +781,41 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_item_gain` | Set an audio item's own gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
 | `set_channel_mode` | Choose which channels an audio item plays: normal, mono, left or right. | changes | `channels`, `id` | 1.0 |
 | `relink` | Find media again: every audio item playing `from` (missing, moved, renamed) plays `to` instead. | changes | `from`, `to` | 1.0 |
+
+## tuning
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_tuned_notes` | Write down the notes heard in a take (what analysing it answers), in place of any it had. | changes | `id`, `notes` | 1.1 |
+| `move_tuned_notes` | Move notes' pitch by so many semitones from where they are now (0.25 is 25 cents up). | changes | `id`, `notes`?, `semitones` | 1.1 |
+| `set_tuned_pitch` | Put one note at a pitch: a MIDI note number with a fraction, 57.5 being A3 and 50 cents. | changes | `id`, `note`, `pitch` | 1.1 |
+| `snap_tuned_notes` | Snap notes to a scale, by a strength. | changes | `doubtful`?, `id`, `notes`?, `snap`? | 1.1 |
+| `set_tuned_drift` | Keep so much of notes' slow drift: 1 as sung, 0 none. | changes | `amount`, `id`, `notes`? | 1.1 |
+| `set_tuned_vibrato` | Keep so much of notes' vibrato: 1 as sung, 0 none, up to 2. | changes | `amount`, `id`, `notes`? | 1.1 |
+| `set_tuned_formant` | Move notes' formants (the size of the voice), in semitones. | changes | `id`, `notes`?, `semitones` | 1.1 |
+| `set_tuned_gain` | Set notes' level, in decibels. | changes | `gain`, `id`, `notes`? | 1.1 |
+| `set_tuned_time` | Make a note start and end elsewhere, in seconds of the recording. | changes | `end`, `id`, `note`, `start` | 1.1 |
+| `split_tuned_note` | Cut a note in two at a second of the recording. | changes | `at`, `id`, `note`, `sung`? | 1.1 |
+| `join_tuned_notes` | Join notes that follow one another into one, which keeps what was asked of the first. | changes | `id`, `notes` | 1.1 |
+| `reset_tuned_notes` | Play notes as sung again. | changes | `id`, `notes`? | 1.1 |
+| `bypass_tuning` | Play the take as recorded and keep its edits (before), or play them again (after). | changes | `bypass`, `id` | 1.1 |
+| `clear_tuning` | Forget the take's notes and everything asked of them. | destroys | `id` | 1.1 |
+
+## tuner
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `analyse_takes` | Hear audio items' takes (one voice at a time) and write down their notes: pitch, start, end, and how sure it is. | changes | `again`?, `items` | 1.1 |
+| `render_tuned_take` | Write a take as it's tuned to a WAV file (32-bit float, at the recording's own rate and length): a full path to a file that isn't there yet. | changes | `file`, `id` | 1.1 |
+
+## tuning_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_tuned_notes` | A take's notes: where each is, its pitch, how many cents it's off the nearest note, how sure that is, what's asked of it; and the scale they fit best. | reads | `id` | 1.1 |
+| `propose_tuning` | What a snap to a scale would do, note by note, and the notes a person should look at first. | reads | `id`, `snap`? | 1.1 |
+| `measure_tuning` | Render the take as it's tuned, hear it again, and say how far each note landed from where it was asked to be, and how much the colour of the voice changed. | reads | `id` | 1.1 |
+| `get_sung_curve` | The pitch and loudness sung, every 5 ms: what an editor draws. | reads | `id` | 1.1 |
 
 ## midi_selection
 
@@ -1509,6 +1553,22 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `end_touch` | The hand lets go. | changes | `at`?, `touch` | 1.0 |
 | `punch_preview` | Latch-preview: write what's previewed on a parameter, from `at`. | changes | `address`, `at`? | 1.0 |
 | `set_mode_override` | This person's override of every track's mode (REAPER's global override), or none: not saved with the song. | changes | `mode`? | 1.0 |
+
+## reference
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `hear_reference` | Hear the reference (`true`) or the mix, from where the song is. | changes | `reference` | 1.0 |
+| `swap` | Hear the other one. | changes |  | 1.0 |
+| `set_level` | Move the reference by `db`, by hand. | changes | `db` | 1.0 |
+| `choose` | Compare with `track`; left out, with the song's own reference tracks. | changes | `track`? | 1.0 |
+| `match` | Bring the reference to the mix's loudness: both measured from `from` to `to` seconds (left out, the whole song). | changes | `from`?, `mix_lufs`?, `to`? | 1.0 |
+
+## gain_staging
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `match_loudness` | Measure `tracks` over `span` and bring each to `target` on `control`, as one undo step; `dry_run` answers the moves and makes none. | changes |  | 1.0 |
 
 ## hand
 
