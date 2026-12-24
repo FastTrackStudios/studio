@@ -93,7 +93,7 @@ pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), jo
                     placed.markers = Some(markers);
                 }
             }
-            out.extend(items::copies(source, lanes.edit_lane, &placed, new_id));
+            out.extend(items::copies(source, lanes.edit_lane, &placed, &lanes.guide, new_id));
         }
     }
     out

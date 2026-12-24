@@ -27,7 +27,10 @@ a set Overview in front of it.** Each opens straight into its main UI:
 
 - **Ignition:** the stage visualizer, the Console/busk, the transport and
   the arrangement.
-- **Signal:** the rig screen (Perform) with its profile loaded.
+- **Signal:** the rig screen (Perform) with the rigs last open loaded, each in
+  its tab. Home, the first tab, is where another is opened, made, copied,
+  renamed or deleted (owner, 2026-12-24: tabs, as Session and Keyflow have
+  them); the window opens on it only when every rig was closed.
 - **Session:** the DAW (arrangement, tracks, transport). With nothing to
   open, it starts a new session.
 
@@ -368,9 +371,8 @@ app, has no palette and keeps the shell as it was.
 | Ignition, warm amber | `#FF8A2B` | `#FFA456` · `#E67400` | `#0A0807` · `#161311` · `#302D2B` | `#5FD37F` · `#EFD956` · `#FE626C` |
 | Signal, modern greens | `#2FD673` | `#61EB8F` · `#00BF5D` | `#050A06` · `#0E1610` · `#283029` | `#43D5DC` · `#FAC053` · `#FD7273` |
 
-- Surfaces are tinted toward the app's hue (Ignition's barely, so the shell
-  and the Console read as one: `console.css` keeps its own amber on
-  `#08080A` and is not touched); text is tinted the same way. The accents
+- Surfaces are tinted toward the app's hue (Ignition's barely); text is
+  tinted the same way. The accents
   are the landing pages' (`docs/web/landing.md`, "Look"); the comps use the
   same hues and numbers.
 - Roles: the accent is links, the current tab (accent over a soft accent

@@ -1,5 +1,7 @@
 //! What a key does in the editor, by the name a keymap calls it.
 
+use crate::EditTool;
+
 /// One thing a key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AudioKey {
@@ -11,7 +13,7 @@ pub enum AudioKey {
     WavesShorter,
     FitAll,
     FitSelection,
-    /// The edit on show, or the recording under it.
+    /// The edit heard and shown, or the recording under it.
     SwitchSides,
     /// The hits of every drum, found.
     FindHits,
@@ -28,6 +30,26 @@ pub enum AudioKey {
     NudgeLater,
     NudgeFarEarlier,
     NudgeFarLater,
+    /// The tool in hand.
+    Tool(EditTool),
+    /// Every mic cut at the picked hits, else at the playhead.
+    SliceHere,
+    /// The gaps between slices filled.
+    FillGaps,
+    /// The quantise bar, opened or put away.
+    QuantiseBar,
+    /// What it says, done.
+    Quantise,
+    /// The list of places worth a listen, opened or put away.
+    Judge,
+    /// The next of them, heard; and the one before.
+    NextPlace,
+    PreviousPlace,
+    /// The one heard kept as it is, put back as recorded, or its hit sent
+    /// to the other line it could belong on.
+    AcceptPlace,
+    PutBackPlace,
+    OtherLine,
 }
 
 /// How far a nudge moves a hit, ms.
@@ -37,7 +59,7 @@ pub const FAR: f64 = 10.0;
 
 impl AudioKey {
     /// Each, as a keymap calls it.
-    pub const NAMES: [(AudioKey, &'static str); 20] = [
+    pub const NAMES: [(AudioKey, &'static str); 35] = [
         (AudioKey::ZoomIn, "audio_editor.zoom_in"),
         (AudioKey::ZoomOut, "audio_editor.zoom_out"),
         (AudioKey::LanesTaller, "audio_editor.lanes_taller"),
@@ -58,6 +80,21 @@ impl AudioKey {
         (AudioKey::NudgeLater, "audio_editor.nudge_later"),
         (AudioKey::NudgeFarEarlier, "audio_editor.nudge_far_earlier"),
         (AudioKey::NudgeFarLater, "audio_editor.nudge_far_later"),
+        (AudioKey::Tool(EditTool::Pointer), "audio_editor.tool_pointer"),
+        (AudioKey::Tool(EditTool::Slice), "audio_editor.tool_slice"),
+        (AudioKey::Tool(EditTool::Slip), "audio_editor.tool_slip"),
+        (AudioKey::Tool(EditTool::Trim), "audio_editor.tool_trim"),
+        (AudioKey::Tool(EditTool::Fade), "audio_editor.tool_fade"),
+        (AudioKey::SliceHere, "audio_editor.slice_here"),
+        (AudioKey::FillGaps, "audio_editor.fill_gaps"),
+        (AudioKey::QuantiseBar, "audio_editor.quantise_bar"),
+        (AudioKey::Quantise, "audio_editor.quantise"),
+        (AudioKey::Judge, "audio_editor.judge"),
+        (AudioKey::NextPlace, "audio_editor.next_place"),
+        (AudioKey::PreviousPlace, "audio_editor.previous_place"),
+        (AudioKey::AcceptPlace, "audio_editor.accept_place"),
+        (AudioKey::PutBackPlace, "audio_editor.put_back_place"),
+        (AudioKey::OtherLine, "audio_editor.other_line"),
     ];
 
     /// The key a keymap's call names, if it's one of these.

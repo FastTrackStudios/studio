@@ -165,12 +165,19 @@ fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_ou
         Output::Blind => "Held",
         Output::Off => "Nothing goes out",
         Output::Fault(_) => "Fault",
+        Output::Linked => "The lights machine sends",
+        Output::Linking => "Linking",
+        Output::Lost(_) => "No link",
     };
+    // Another machine's output is held there.
+    let here = !matches!(output, Output::Linked | Output::Linking | Output::Lost(_));
     rsx! {
         div { class: "gn-wire {output.class()}", "data-rig-output": output.class(),
             span { class: "gn-lamp on" }
             b { "{head}" }
-            button { class: "gn-key", "aria-pressed": "{held}", "data-rig-press": "hold-output", onclick: move |_| on_output.call(()), if held { "Go live" } else { "Hold" } }
+            if here {
+                button { class: "gn-key", "aria-pressed": "{held}", "data-rig-press": "hold-output", onclick: move |_| on_output.call(()), if held { "Go live" } else { "Hold" } }
+            }
         }
         div { class: "gn-lines", "data-rig-universes": "{status.universes.len()}",
             for why in status.errors.iter() {
@@ -218,6 +225,9 @@ fn Addresses(patch: PhonePatch, press: Callback<AddressPress>) -> Element {
             if off > 0 {
                 button { class: "gn-chip", "aria-pressed": "{now.is_none()}", "data-address-universe": "off", onclick: move |_| { showing.set(None); picked.set(None); }, "No address  ·  {off}" }
             }
+        }
+        if patch.fixtures.is_empty() {
+            div { class: "gn-empty", b { "No fixtures" } }
         }
         if let Some(universe) = now {
             Channels { patch: patch.clone(), universe, picked }

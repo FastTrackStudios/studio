@@ -116,6 +116,7 @@ The skill was written against old Studio's MCP; each name is a Session tool now
 | `signal_block_set`, `fx_set` | `effects_set_block_parameter`, `effects_bypass_block` |
 | `signal_run` | `effects_add_block`, `effects_replace_chain` |
 | `block_measure` | `effects_read_get_block_analysis` |
+| (none: files found by hand) | `media_finding_find_missing {folder?, dry_run?}`: a song's files that aren't where it says, looked for by name beside it, and played from where they are |
 | `MIX_VARIANTS_*` | `mix_variants_*` |
 | `SESSION_HISTORY_RESTORE` | `project_history_restore_history` |
 | `listen_ab` | not carried (`listen_render_mix` twice and `mix_read_compare_mixes`) |

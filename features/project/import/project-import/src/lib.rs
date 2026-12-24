@@ -11,7 +11,10 @@
 //! REAPER and old-song arms of `parts/session.rs`) as it was; what wasn't
 //! carried is kept as its JSON and its words, so the answers are the same.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use project::{ProjectAction, ProjectState};
 use serde::Serialize;
@@ -54,6 +57,9 @@ impl std::fmt::Display for NotCarried {
 pub struct Imported {
     pub actions: Vec<ProjectAction>,
     pub not_carried: Vec<NotCarried>,
+    /// The media that wasn't where the file says and was found: the path
+    /// the file has, and the one the actions play.
+    pub moved: BTreeMap<String, String>,
 }
 
 /// A song old Studio saved, found: its format's name and its files.

@@ -198,6 +198,15 @@ pub mod icon {
     pub const LOUD: &str = "M2 8h1.5L5.5 2.5l3 11 2.5-8L12.5 8H14";
     pub const SELECTION: &str = "M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3M5 8h6";
     pub const ALL: &str = "M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3";
+    pub const LINKED: &str = "M7 9a3 3 0 0 0 4.2 0l2-2A3 3 0 0 0 9 2.8l-1 1M9 7a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7 13.2l1-1";
+    pub const APART: &str = "M6.5 11.5 5.6 12.4A2.6 2.6 0 0 1 2 8.8L4 6.8M9.5 4.5l.9-.9A2.6 2.6 0 0 1 14 7.2L12 9.2M3 3l10 10";
+    pub const POINTER: &str = "M4 2l8.5 6.5-4 .6L11 13.5l-1.8.9-2.3-4.5L4 12.5z";
+    pub const SLICE: &str = "M8 1.5v13M2 5h3.5v6H2M14 5h-3.5v6H14";
+    pub const SLIP: &str = "M2 3v10M14 3v10M4.5 8h7M6.5 6l-2 2 2 2M9.5 6l2 2-2 2";
+    pub const TRIM: &str = "M9 2.5v11M9 2.5h3.5M9 13.5h3.5M2 8h4.5M4.5 6l2 2-2 2";
+    pub const FADE: &str = "M2 13C7 13 9 3 14 3M2 3c5 0 7 10 12 10";
+    pub const FILL: &str = "M2 4h3.5v8H2M14 4h-3.5v8H14M7 8h2";
+    pub const LOOP: &str = "M11 2.5 13.5 5 11 7.5M13 5H5a2.5 2.5 0 0 0-2.5 2.5V8M5 13.5 2.5 11 5 8.5M3 11h8a2.5 2.5 0 0 0 2.5-2.5V8";
     pub const FOLLOW: &str = "M4 2v12M7 5l4 3-4 3M13 2v12";
 }
 

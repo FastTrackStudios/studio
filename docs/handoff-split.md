@@ -37,7 +37,7 @@ After Ignition, Session gets the same treatment. Then Signal: on desktop first, 
   - the Instant/Beat setting;
   - a Console-style redesign of the show page;
   - the Home screen design.
-- **Live busking keeps the Console look:** `console.css`, the amber colour, and the transport and bar.
+- **Live busking keeps the Console look:** the amber colour, and the transport and bar.
 
 ## Done
 

@@ -462,6 +462,7 @@ ignition-pages-gallery:
         --sizes "Desktop:1440x900,Desktop:1920x1080,iPad:1194x834,iPad:1366x1024,iPhone:844x390,iPhone:390x844" \
         --out docs/ignition/pages
     mv docs/ignition/pages/studio.log target/ignition-gallery/
+    rm -f docs/ignition/pages/last-setlist.json
     du -sh docs/ignition/pages
 
 # One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
@@ -680,9 +681,9 @@ stage-into out base:
 # target/dx/<package>/release/web/public. Session: the web audio engine
 # beside it (engine/), for Synced · Follow · Full.
 web-app-session:
-    rm -rf target/dx/session-app/release/web/public
-    cd apps/session && dx bundle --platform web -p session-app --release
-    just engine-into target/dx/session-app/release/web/public/engine
+    rm -rf target/dx/session/release/web/public
+    cd apps/session && dx bundle --platform web -p session-app --bin session --release
+    just engine-into target/dx/session/release/web/public/engine
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.

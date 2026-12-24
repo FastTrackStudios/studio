@@ -1,0 +1,580 @@
+# GO
+Drives([Look { look: "Cinematic Hang", energy: 0.8, focus: 1.0, fade: 0.0 }])
+  - energy: 0.5,
+  - focus: 0.5,
+  + energy: 0.8,
+  + focus: 1.0,
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+  - energy: Some(
+  - 0.8,
+  - ),
+  - focus: Some(
+  - 1.0,
+  - ),
+  + energy: None,
+  + focus: None,
+
+# GO, nothing queued
+
+# Back
+
+# GO, then Back
+Drives([Look { look: "Cinematic Hang", energy: 0.8, focus: 1.0, fade: 0.0 }])
+  - energy: 0.5,
+  - focus: 0.5,
+  + energy: 0.8,
+  + focus: 1.0,
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+  - energy: Some(
+  - 0.8,
+  - ),
+  - focus: Some(
+  - 1.0,
+  - ),
+  + energy: None,
+  + focus: None,
+  - back: false,
+  + back: true,
+
+# Auto
+  - auto: false,
+  + auto: true,
+
+# GO on Auto
+AutoGo
+
+# Hit
+Drives([Hit { item: Entry("Strobe"), down: true }])
+Drives([Hit { item: Entry("Strobe"), down: false }])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Strobe",
+  + ),
+  + Strobe,
+  + ),
+  + ],
+
+# Hit, held
+Drives([Hit { item: Entry("Strobe"), down: true }])
+Drives([Hit { item: Entry("Strobe"), down: false }])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Strobe",
+  + ),
+  + Strobe,
+  + ),
+  + ],
+
+# Build
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([Build { item: Entry("Random strobe"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Random strobe") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Fill
+Drives([Fill { item: Entry("Random strobe"), down: true }])
+Drives([Fill { item: Entry("Random strobe"), down: false }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+Drives([Look { look: "Cinematic Hang", energy: 0.85, focus: 0.5, fade: 0.0 }])
+  - energy: 0.5,
+  + energy: 0.85,
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+
+# Stop
+Drives([Hit { item: Entry("Random strobe"), down: true }])
+Drives([Hit { item: Entry("Random strobe"), down: false }, Freeze(None)])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Random strobe",
+  + ),
+  + Strobe,
+  + ),
+  + ],
+
+# Stop groove
+Drives([Freeze(Some(1.0))])
+Drives([Freeze(None)])
+
+# Ending
+Drives([Build { item: Effect("white out"), strength: 0.5 }])
+Drives([Build { item: Effect("white out"), strength: 0.7 }])
+Drives([BuildEnd { item: Effect("white out") }, Hit { item: Entry("Random strobe"), down: true }])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Random strobe",
+  + ),
+  + Strobe,
+  + ),
+  + ],
+  - due: [],
+  + due: [
+  + (
+  + _,
+  + Hit {
+  + item: Entry(
+  + "Random strobe",
+  + ),
+  + down: false,
+  + },
+  + ),
+  + (
+  + _,
+  + Hold {
+  + hold: BlackOut,
+  + fade: 0.0,
+  + },
+  + ),
+  + (
+  + _,
+  + Hold {
+  + hold: WalkIn,
+  + fade: 2.0,
+  + },
+  + ),
+  + ],
+
+# Build, slid up a little
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([Build { item: Entry("Random strobe"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Random strobe") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Tap
+  - bpm: 128.0,
+  - beat: None,
+  + bpm: 240.0,
+  + beat: Some(
+  + _,
+  + ),
+  - taps: [],
+  + taps: [
+  + _,
+  + _,
+  + ],
+
+# Half
+Drives([Speed(0.5)])
+  - time: Normal,
+  + time: Half,
+
+# Double
+Drives([Speed(2.0)])
+  - time: Normal,
+  + time: Double,
+
+# Downbeat
+  - beat: None,
+  + beat: Some(
+  + _,
+  + ),
+
+# Meter
+  - beats_a_bar: 4.0,
+  + beats_a_bar: 3.0,
+
+# Talking
+Drives([Talking(true)])
+  - talking: false,
+  + talking: true,
+
+# Walk-in
+Drives([Hold { hold: WalkIn, fade: 0.0 }])
+  - hold: None,
+  + hold: Some(
+  + WalkIn,
+  + ),
+
+# Blue Out
+Drives([Hold { hold: BlueOut, fade: 0.0 }])
+  - hold: None,
+  + hold: Some(
+  + BlueOut,
+  + ),
+
+# The view's badge, tapped
+
+# The view's badge, held
+Drives([View(Queued)])
+  - view: Live,
+  + view: Queued,
+  - go: Immediate,
+  + go: Queued,
+
+# The view's badge, held twice
+Drives([View(Queued)])
+Drives([View(Blind)])
+  - view: Live,
+  + view: Blind,
+  - go: Immediate,
+  + go: Queued,
+
+# Next look
+Open(Looks)
+
+# Next colour
+Open(LightColours)
+
+# Build's controls: latch
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([Build { item: Entry("Random strobe"), strength: 0.8 }])
+  - build: None,
+  + build: Some(
+  + Build {
+  + item: Entry(
+  + "Random strobe",
+  + ),
+  + strength: 0.8,
+  + length: None,
+  + started: _,
+  + },
+  + ),
+
+# Build's controls: latched off
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([Build { item: Entry("Random strobe"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Random strobe") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Build's controls: the next effect
+Drives([Build { item: Entry("Knight rider"), strength: 0.0 }])
+Drives([Build { item: Entry("Knight rider"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Knight rider") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Build's controls: the effect before
+Drives([Build { item: Entry("Ripple"), strength: 0.0 }])
+Drives([Build { item: Entry("Ripple"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Ripple") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Build's controls: back to random
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([Build { item: Entry("Random strobe"), strength: 0.8 }])
+Drives([BuildEnd { item: Entry("Random strobe") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+
+# Build's controls: 4 bars
+Drives([Build { item: Entry("Random strobe"), strength: 0.0 }])
+Drives([BuildEnd { item: Entry("Random strobe") }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+  - build_length: None,
+  + build_length: Some(
+  + 4.0,
+  + ),
+
+# Fill's controls: the next effect
+Drives([Fill { item: Entry("Knight rider"), down: true }])
+Drives([Fill { item: Entry("Knight rider"), down: false }, Look { look: "Cinematic Hang", energy: 0.5, focus: 0.5, fade: 0.0 }])
+Drives([Look { look: "Cinematic Hang", energy: 0.85, focus: 0.5, fade: 0.0 }])
+  - energy: 0.5,
+  + energy: 0.85,
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+
+# Stop's controls: the next effect
+Drives([Hit { item: Entry("Knight rider"), down: true }])
+Drives([Hit { item: Entry("Knight rider"), down: false }, Freeze(None)])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Knight rider",
+  + ),
+  + Other,
+  + ),
+  + ],
+
+# Ending's controls: the next effect
+Drives([Build { item: Effect("white out"), strength: 0.5 }])
+Drives([Build { item: Effect("white out"), strength: 0.7 }])
+Drives([BuildEnd { item: Effect("white out") }, Hit { item: Entry("Random strobe"), down: true }])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Random strobe",
+  + ),
+  + Strobe,
+  + ),
+  + ],
+  - due: [],
+  + due: [
+  + (
+  + _,
+  + Hit {
+  + item: Entry(
+  + "Random strobe",
+  + ),
+  + down: false,
+  + },
+  + ),
+  + (
+  + _,
+  + Hold {
+  + hold: BlackOut,
+  + fade: 0.0,
+  + },
+  + ),
+  + (
+  + _,
+  + Hold {
+  + hold: WalkIn,
+  + fade: 2.0,
+  + },
+  + ),
+  + ],
+
+# Ending's controls: no crash
+Drives([Build { item: Effect("white out"), strength: 0.5 }])
+Drives([Build { item: Effect("white out"), strength: 0.7 }])
+Drives([BuildEnd { item: Effect("white out") }])
+  - due: [],
+  + due: [
+  + (
+  + _,
+  + Hold {
+  + hold: BlackOut,
+  + fade: 0.0,
+  + },
+  + ),
+  + (
+  + _,
+  + Hold {
+  + hold: WalkIn,
+  + fade: 2.0,
+  + },
+  + ),
+  + ],
+
+# Hit's controls: a hit picked
+Drives([Hit { item: Entry("Chase"), down: true }])
+Drives([Hit { item: Entry("Chase"), down: false }])
+  - recent: [],
+  + recent: [
+  + (
+  + _,
+  + Entry(
+  + "Chase",
+  + ),
+  + Other,
+  + ),
+  + ],
+
+# More: song cues
+Drives([SongCues(Hits)])
+  - cues: All,
+  + cues: Hits,
+
+# More: back to song
+Drives([Release, SongCues(All)])
+  - look: Some(
+  - "Cinematic Hang",
+  - ),
+  + look: None,
+
+# More: masters reset
+Drives([Masters(Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 })])
+Drives([Masters(Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 })])
+Drives([Masters(Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 })])
+Drives([SongCues(All)])
+
+# A cue tapped
+Cue(73.8)
+
+# Take over
+Manual(true)
+
+# Another show
+Load("Acoustic")
+
+# No show
+Manual(true)
+
+# Cue list: GO
+Cue(0.0)
+
+# Cue list: GO, GO, Back
+Cue(0.0)
+Cue(14.8)
+Cue(0.0)
+
+# A look
+Drives([Look { look: "Driving Chorus", energy: 0.5, focus: 0.5, fade: 0.0 }])
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+  - "Cinematic Hang",
+  + "Driving Chorus",
+
+# A look, queued
+  - look: None,
+  + look: Some(
+  + Some(
+  + "Driving Chorus",
+  + ),
+  + ),
+
+# A new look
+Look(New("Look 1"))
+
+# A colour
+Drives([Colour { preset: 2, colour: 0 }])
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+  - preset: 1,
+  + preset: 2,
+
+# A group's level
+Drives([Desk([Select { column: 4000, entry: 2 }])])
+
+# Two groups' colour
+Drives([Desk([Select { column: 4001, entry: 2 }, Select { column: 5001, entry: 2 }])])
+
+# A group's level, queued
+  - desk: [],
+  + desk: [
+  + Select {
+  + column: 4000,
+  + entry: 2,
+  + },
+  + ],
+
+# An effect
+Drives([Desk([Select { column: 4004, entry: 2 }])])
+
+# An effect stopped
+Release { column: 1004 }
+
+# An effect of the library
+Fx([Press(Select { column: 4004, entry: 2 })])
+
+# The view, from the looks
+Drives([View(Queued)])
+  - view: Live,
+  + view: Queued,
+  - go: Immediate,
+  + go: Queued,
+
+# What waits, sent from the looks
+Drives([Look { look: "Driving Chorus", energy: 0.8, focus: 1.0, fade: 0.0 }])
+  - energy: 0.5,
+  - focus: 0.5,
+  + energy: 0.8,
+  + focus: 1.0,
+  - history: [],
+  + history: [
+  + Committed {
+  + look: Some(
+  + "Cinematic Hang",
+  + ),
+  + energy: 0.5,
+  + focus: 0.5,
+  + preset: 1,
+  + colour: 0,
+  + leads: [],
+  + },
+  + ],
+  - "Cinematic Hang",
+  + "Driving Chorus",
+  - energy: Some(
+  - 0.8,
+  - ),
+  - focus: Some(
+  - 1.0,
+  - ),
+  + energy: None,
+  + focus: None,
+
+# What waits, dropped from the effects
+  - energy: Some(
+  - 0.8,
+  - ),
+  - focus: Some(
+  - 1.0,
+  - ),
+  + energy: None,
+  + focus: None,
+
+# Everything given back
+ReleaseAll
+
+# The rig read again
+RefreshDesk
+
+# A fixture moved
+Set { chan: 302, universe: 2, start: 6 }
+

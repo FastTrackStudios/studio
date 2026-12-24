@@ -267,6 +267,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -11432,12 +11433,15 @@ version = "26.12.3"
 dependencies = [
  "app-frame",
  "app-shell",
+ "carrier",
+ "carrier-fake",
  "dioxus",
  "dmx-out",
  "fixture-test",
  "futures-timer",
  "headless-window",
  "ignition-library",
+ "ignition-link",
  "launcher-model",
  "launcher-view",
  "playback",
@@ -12480,17 +12484,12 @@ name = "launcher-dev"
 version = "26.12.3"
 dependencies = [
  "base64 0.22.1",
- "carrier",
- "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
- "ignition-library",
- "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",
- "serde_json",
  "setlist",
  "setlist-files",
  "song",
@@ -12539,7 +12538,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",
@@ -13998,12 +13996,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -21026,6 +21034,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21380,6 +21390,8 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",
@@ -21749,6 +21761,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",
@@ -22650,6 +22663,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22991,6 +23005,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",

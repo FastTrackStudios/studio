@@ -6,85 +6,31 @@ Sizes: Desktop 1440×900 · Desktop 1920×1080 · iPad 1194×834 · iPad 1366×1
 
 ## The live page
 
-### The live page · first run, no set
+### Busk
 
 **Desktop 1440×900**
 
-![The live page · first run, no set, Desktop 1440×900](1440x900/01-the-live-page-first-run-no-set.png)
+![Busk, Desktop 1440×900](1440x900/01-busk.png)
 
 **Desktop 1920×1080**
 
-![The live page · first run, no set, Desktop 1920×1080](1920x1080/01-the-live-page-first-run-no-set.png)
+![Busk, Desktop 1920×1080](1920x1080/01-busk.png)
 
 **iPad 1194×834**
 
-![The live page · first run, no set, iPad 1194×834](1194x834/01-the-live-page-first-run-no-set.png)
+![Busk, iPad 1194×834](1194x834/01-busk.png)
 
 **iPad 1366×1024**
 
-![The live page · first run, no set, iPad 1366×1024](1366x1024/01-the-live-page-first-run-no-set.png)
+![Busk, iPad 1366×1024](1366x1024/01-busk.png)
 
 **iPhone 844×390**
 
-![The live page · first run, no set, iPhone 844×390](844x390/01-the-live-page-first-run-no-set.png)
+![Busk, iPhone 844×390](844x390/01-busk.png)
 
 **iPhone 390×844**
 
-![The live page · first run, no set, iPhone 390×844](390x844/01-the-live-page-first-run-no-set.png)
-
-
-### Load a setlist
-
-**Desktop 1440×900**
-
-![Load a setlist, Desktop 1440×900](1440x900/02-load-a-setlist.png)
-
-**Desktop 1920×1080**
-
-![Load a setlist, Desktop 1920×1080](1920x1080/02-load-a-setlist.png)
-
-**iPad 1194×834**
-
-![Load a setlist, iPad 1194×834](1194x834/02-load-a-setlist.png)
-
-**iPad 1366×1024**
-
-![Load a setlist, iPad 1366×1024](1366x1024/02-load-a-setlist.png)
-
-**iPhone 844×390**
-
-![Load a setlist, iPhone 844×390](844x390/02-load-a-setlist.png)
-
-**iPhone 390×844**
-
-![Load a setlist, iPhone 390×844](390x844/02-load-a-setlist.png)
-
-
-### The live page · a set loaded
-
-**Desktop 1440×900**
-
-![The live page · a set loaded, Desktop 1440×900](1440x900/03-the-live-page-a-set-loaded.png)
-
-**Desktop 1920×1080**
-
-![The live page · a set loaded, Desktop 1920×1080](1920x1080/03-the-live-page-a-set-loaded.png)
-
-**iPad 1194×834**
-
-![The live page · a set loaded, iPad 1194×834](1194x834/03-the-live-page-a-set-loaded.png)
-
-**iPad 1366×1024**
-
-![The live page · a set loaded, iPad 1366×1024](1366x1024/03-the-live-page-a-set-loaded.png)
-
-**iPhone 844×390**
-
-![The live page · a set loaded, iPhone 844×390](844x390/03-the-live-page-a-set-loaded.png)
-
-**iPhone 390×844**
-
-![The live page · a set loaded, iPhone 390×844](390x844/03-the-live-page-a-set-loaded.png)
+![Busk, iPhone 390×844](390x844/01-busk.png)
 
 
 ## Ignition's other pages
@@ -93,27 +39,81 @@ Sizes: Desktop 1440×900 · Desktop 1920×1080 · iPad 1194×834 · iPad 1366×1
 
 **Desktop 1440×900**
 
-![Looks, Desktop 1440×900](1440x900/04-looks.png)
+![Looks, Desktop 1440×900](1440x900/02-looks.png)
 
 **Desktop 1920×1080**
 
-![Looks, Desktop 1920×1080](1920x1080/04-looks.png)
+![Looks, Desktop 1920×1080](1920x1080/02-looks.png)
 
 **iPad 1194×834**
 
-![Looks, iPad 1194×834](1194x834/04-looks.png)
+![Looks, iPad 1194×834](1194x834/02-looks.png)
 
 **iPad 1366×1024**
 
-![Looks, iPad 1366×1024](1366x1024/04-looks.png)
+![Looks, iPad 1366×1024](1366x1024/02-looks.png)
 
 **iPhone 844×390**
 
-![Looks, iPhone 844×390](844x390/04-looks.png)
+![Looks, iPhone 844×390](844x390/02-looks.png)
 
 **iPhone 390×844**
 
-![Looks, iPhone 390×844](390x844/04-looks.png)
+![Looks, iPhone 390×844](390x844/02-looks.png)
+
+
+### Looks · colour
+
+**Desktop 1440×900**
+
+![Looks · colour, Desktop 1440×900](1440x900/03-looks-colour.png)
+
+**Desktop 1920×1080**
+
+![Looks · colour, Desktop 1920×1080](1920x1080/03-looks-colour.png)
+
+**iPad 1194×834**
+
+![Looks · colour, iPad 1194×834](1194x834/03-looks-colour.png)
+
+**iPad 1366×1024**
+
+![Looks · colour, iPad 1366×1024](1366x1024/03-looks-colour.png)
+
+**iPhone 844×390**
+
+![Looks · colour, iPhone 844×390](844x390/03-looks-colour.png)
+
+**iPhone 390×844**
+
+![Looks · colour, iPhone 390×844](390x844/03-looks-colour.png)
+
+
+### Looks · groups
+
+**Desktop 1440×900**
+
+![Looks · groups, Desktop 1440×900](1440x900/04-looks-groups.png)
+
+**Desktop 1920×1080**
+
+![Looks · groups, Desktop 1920×1080](1920x1080/04-looks-groups.png)
+
+**iPad 1194×834**
+
+![Looks · groups, iPad 1194×834](1194x834/04-looks-groups.png)
+
+**iPad 1366×1024**
+
+![Looks · groups, iPad 1366×1024](1366x1024/04-looks-groups.png)
+
+**iPhone 844×390**
+
+![Looks · groups, iPhone 844×390](844x390/04-looks-groups.png)
+
+**iPhone 390×844**
+
+![Looks · groups, iPhone 390×844](390x844/04-looks-groups.png)
 
 
 ### FX
@@ -197,83 +197,112 @@ Sizes: Desktop 1440×900 · Desktop 1920×1080 · iPad 1194×834 · iPad 1366×1
 ![Rig · addresses, iPhone 390×844](390x844/07-rig-addresses.png)
 
 
-### Colour presets
+### Home, no set
 
 **Desktop 1440×900**
 
-![Colour presets, Desktop 1440×900](1440x900/08-colour-presets.png)
+![Home, no set, Desktop 1440×900](1440x900/08-home-no-set.png)
 
 **Desktop 1920×1080**
 
-![Colour presets, Desktop 1920×1080](1920x1080/08-colour-presets.png)
+![Home, no set, Desktop 1920×1080](1920x1080/08-home-no-set.png)
 
 **iPad 1194×834**
 
-![Colour presets, iPad 1194×834](1194x834/08-colour-presets.png)
+![Home, no set, iPad 1194×834](1194x834/08-home-no-set.png)
 
 **iPad 1366×1024**
 
-![Colour presets, iPad 1366×1024](1366x1024/08-colour-presets.png)
+![Home, no set, iPad 1366×1024](1366x1024/08-home-no-set.png)
 
 **iPhone 844×390**
 
-![Colour presets, iPhone 844×390](844x390/08-colour-presets.png)
+![Home, no set, iPhone 844×390](844x390/08-home-no-set.png)
 
 **iPhone 390×844**
 
-![Colour presets, iPhone 390×844](390x844/08-colour-presets.png)
+![Home, no set, iPhone 390×844](390x844/08-home-no-set.png)
 
 
-### Cues
+## With a set
+
+### Busk, a set loaded
 
 **Desktop 1440×900**
 
-![Cues, Desktop 1440×900](1440x900/09-cues.png)
+![Busk, a set loaded, Desktop 1440×900](1440x900/09-busk-a-set-loaded.png)
 
 **Desktop 1920×1080**
 
-![Cues, Desktop 1920×1080](1920x1080/09-cues.png)
+![Busk, a set loaded, Desktop 1920×1080](1920x1080/09-busk-a-set-loaded.png)
 
 **iPad 1194×834**
 
-![Cues, iPad 1194×834](1194x834/09-cues.png)
+![Busk, a set loaded, iPad 1194×834](1194x834/09-busk-a-set-loaded.png)
 
 **iPad 1366×1024**
 
-![Cues, iPad 1366×1024](1366x1024/09-cues.png)
+![Busk, a set loaded, iPad 1366×1024](1366x1024/09-busk-a-set-loaded.png)
 
 **iPhone 844×390**
 
-![Cues, iPhone 844×390](844x390/09-cues.png)
+![Busk, a set loaded, iPhone 844×390](844x390/09-busk-a-set-loaded.png)
 
 **iPhone 390×844**
 
-![Cues, iPhone 390×844](390x844/09-cues.png)
+![Busk, a set loaded, iPhone 390×844](390x844/09-busk-a-set-loaded.png)
 
 
-### Macros
+### Show
 
 **Desktop 1440×900**
 
-![Macros, Desktop 1440×900](1440x900/10-macros.png)
+![Show, Desktop 1440×900](1440x900/10-show.png)
 
 **Desktop 1920×1080**
 
-![Macros, Desktop 1920×1080](1920x1080/10-macros.png)
+![Show, Desktop 1920×1080](1920x1080/10-show.png)
 
 **iPad 1194×834**
 
-![Macros, iPad 1194×834](1194x834/10-macros.png)
+![Show, iPad 1194×834](1194x834/10-show.png)
 
 **iPad 1366×1024**
 
-![Macros, iPad 1366×1024](1366x1024/10-macros.png)
+![Show, iPad 1366×1024](1366x1024/10-show.png)
 
 **iPhone 844×390**
 
-![Macros, iPhone 844×390](844x390/10-macros.png)
+![Show, iPhone 844×390](844x390/10-show.png)
 
 **iPhone 390×844**
 
-![Macros, iPhone 390×844](390x844/10-macros.png)
+![Show, iPhone 390×844](390x844/10-show.png)
+
+
+### Home
+
+**Desktop 1440×900**
+
+![Home, Desktop 1440×900](1440x900/11-home.png)
+
+**Desktop 1920×1080**
+
+![Home, Desktop 1920×1080](1920x1080/11-home.png)
+
+**iPad 1194×834**
+
+![Home, iPad 1194×834](1194x834/11-home.png)
+
+**iPad 1366×1024**
+
+![Home, iPad 1366×1024](1366x1024/11-home.png)
+
+**iPhone 844×390**
+
+![Home, iPhone 844×390](844x390/11-home.png)
+
+**iPhone 390×844**
+
+![Home, iPhone 390×844](390x844/11-home.png)
 
