@@ -723,7 +723,7 @@ fn bars_under_a_sign_keep_their_music_when_a_bar_they_repeat_changes() {
             chord: "Dm".into(),
         },
     );
-    let page = crate::page_of(&changed).unwrap();
+    let page = crate::page_of(&changed, &tempo_map::TempoMap::default(), "Made Up").unwrap();
     let first = |bar: usize| match &page.sections[0].bars[bar].slots[0].kind {
         chart::SlotKind::Chord { symbol, .. } => symbol.clone(),
         other => format!("{other:?}"),
