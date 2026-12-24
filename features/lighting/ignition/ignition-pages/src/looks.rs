@@ -205,7 +205,8 @@ fn StepKeys(look: PhoneLook, step: u8, on_light: Callback<LightAsk>) -> Element 
     let look = use_memo(use_reactive((&look,), |(look,)| look));
     let commit = use_callback(move |()| {
         if let Some(name) = naming.take().filter(|name| !name.trim().is_empty()) {
-            on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps: look.peek().step_renamed(step, &name) }));
+            let steps = look.peek().step_renamed(step, &name);
+            on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps }));
         }
     });
     let put = move |steps| on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps }));

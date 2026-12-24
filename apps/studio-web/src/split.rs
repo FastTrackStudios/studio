@@ -76,8 +76,8 @@ fn signal_entry(props: crate::signal::SignalTabProps) -> Element {
 #[cfg(feature = "lights-pages")]
 fn ignition_entry(props: crate::lights::LightsTabProps) -> Element {
     mark("ignition");
-    let crate::lights::LightsTabProps { tab, realtime, width, library, seconds, folder, arranged, on_open } = props;
-    rsx! { crate::lights::LightsTab { tab, realtime, width, library, seconds, folder, arranged, on_open } }
+    let crate::lights::LightsTabProps { tab, library, seconds, at, playing, progress, folder, arranged, on_open } = props;
+    rsx! { crate::lights::LightsTab { tab, library, seconds, at, playing, progress, folder, arranged, on_open } }
 }
 
 /// `chunk`'s page: fetched first when it's split and not yet here.

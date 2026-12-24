@@ -48,7 +48,6 @@ mod show;
 #[cfg(feature = "signal-pages")]
 mod signal;
 mod split;
-mod title;
 
 pub use product::Product;
 
