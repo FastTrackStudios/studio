@@ -1,3 +1,4 @@
+mod audition;
 mod collaboration;
 mod conformance;
 mod old_live_doc;

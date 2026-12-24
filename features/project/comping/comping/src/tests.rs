@@ -190,6 +190,49 @@ fn the_record_lane() {
     );
 }
 
+/// Hearing another lane leaves the choice alone, and ends when something
+/// is chosen, the lane goes, or it's what is chosen anyway.
+#[test]
+fn a_lane_auditioned_plays_over_the_choice_until_something_is_chosen() {
+    let chosen = apply(PlayLane { lane: l(2) }).unwrap();
+    let heard = chosen.apply(&AuditionLane { lane: Some(l(1)) }).unwrap();
+    assert_eq!(
+        (heard.active(), heard.choice()),
+        (Some(Choice::Lane(l(1))), Some(Choice::Lane(l(2))))
+    );
+    assert_eq!(heard.segments()[0].lane, l(1));
+    assert_eq!(heard.apply(&AuditionLane { lane: None }).unwrap(), chosen);
+    assert_eq!(
+        heard.apply(&AuditionLane { lane: Some(l(2)) }).unwrap(),
+        chosen,
+        "the lane chosen is no audition"
+    );
+    assert_eq!(
+        heard.apply(&PlayLane { lane: l(1) }).unwrap(),
+        apply(PlayLane { lane: l(1) }).unwrap()
+    );
+    assert_eq!(heard.apply(&SetActiveComp { id: Some(c(10)) }).unwrap(), comping());
+    let stepped = heard.apply(&PlayNextLane { back: false }).unwrap();
+    assert_eq!(
+        (stepped.active(), stepped.auditioned()),
+        (Some(Choice::Lane(l(2))), None),
+        "from what's heard"
+    );
+    assert_eq!(heard.apply(&RemoveLane { id: l(1) }).unwrap().active(), Some(Choice::Lane(l(2))));
+    assert_eq!(
+        chosen.apply(&AuditionLane { lane: Some(l(9)) }),
+        Err(CompingError::NoSuchLane { id: l(9) })
+    );
+}
+
+/// Over a comp too: its areas are silent while a lane is heard.
+#[test]
+fn a_lane_auditioned_over_a_comp_gives_the_comp_back() {
+    let heard = apply(AuditionLane { lane: Some(l(3)) }).unwrap();
+    assert_eq!((heard.active_comp(), heard.segments().len()), (None, 1));
+    assert_eq!(heard.apply(&AuditionLane { lane: None }).unwrap(), comping());
+}
+
 #[test]
 fn play_a_lane_and_step_through_them() {
     assert_eq!(apply(PlayLane { lane: l(2) }).unwrap().active(), Some(Choice::Lane(l(2))));

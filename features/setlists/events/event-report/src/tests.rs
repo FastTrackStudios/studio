@@ -276,6 +276,103 @@ fn a_report_is_data_a_screen_can_draw() {
 }
 
 #[test]
+fn what_a_date_plans_for_a_song_is_told_when_it_changes() {
+    use setlist::{Hears, PresetRef, ShowChoice, Words};
+    let band = SetlistId("band-1a".into());
+    let run = |state: Setlists, action: SetlistAction| {
+        state
+            .apply(&action, &song::Library::default())
+            .unwrap_or_else(|why| panic!("{action:?}: {why}"))
+    };
+    let (setlist, entry) = (|| band.clone(), EntryId(1));
+    let publish = SetlistAction::PublishSetlist {
+        setlist: setlist(),
+        note: String::new(),
+        by: None,
+        date: None,
+    };
+    let lead = PresetRef {
+        library: "user".into(),
+        path: song::RelativePath::new("Chains/Lead").unwrap(),
+    };
+    let guitar = SetlistAction::SetEntryRig {
+        setlist: setlist(),
+        entry,
+        seat: people::SeatId::new("guitar"),
+        preset: Some(lead),
+    };
+    let (show, words) = (ShowChoice::Busk, Words::None);
+    let state = [
+        publish,
+        SetlistAction::SetEntryHears {
+            setlist: setlist(),
+            entry,
+            hears: Hears::NOTHING,
+        },
+        guitar,
+        SetlistAction::SetEntryShow {
+            setlist: setlist(),
+            entry,
+            show,
+        },
+        SetlistAction::SetEntryWords {
+            setlist: setlist(),
+            entry,
+            words,
+        },
+        SetlistAction::SetEntryCapo {
+            setlist: setlist(),
+            entry,
+            capo: 2,
+        },
+        SetlistAction::SetEntryCountIn {
+            setlist: setlist(),
+            entry,
+            bars: Some(1),
+        },
+    ]
+    .into_iter()
+    .fold(recital(), run);
+    let since = changes(&state, &band, None, None).unwrap();
+    let said: Vec<&str> = since.changes.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "Paper Boats: click on → off",
+            "Paper Boats: guide on → off",
+            "Paper Boats: tracks all → none",
+            "Paper Boats: rigs the song's → Guitar on Chains/Lead (user)",
+            "Paper Boats: lights the song's → by hand",
+            "Paper Boats: words lyrics → none",
+            "Paper Boats: capo none → 2",
+            "Paper Boats: count-in the song's → 1 bar",
+        ]
+    );
+    // The same path in another library is another rig.
+    let publish = SetlistAction::PublishSetlist {
+        setlist: setlist(),
+        note: String::new(),
+        by: None,
+        date: None,
+    };
+    let bands = SetlistAction::SetEntryRig {
+        setlist: setlist(),
+        entry,
+        seat: people::SeatId::new("guitar"),
+        preset: Some(PresetRef {
+            library: "band".into(),
+            path: song::RelativePath::new("Chains/Lead").unwrap(),
+        }),
+    };
+    let state = [publish, bands].into_iter().fold(state, run);
+    let since = changes(&state, &band, None, None).unwrap();
+    assert_eq!(
+        since.changes.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+        ["Paper Boats: rigs Guitar on Chains/Lead (user) → Guitar on Chains/Lead (band)"]
+    );
+}
+
+#[test]
 fn the_changes_since_a_publish_are_what_the_band_is_told() {
     let library = song::Library::default();
     let band = SetlistId("band-1a".into());

@@ -99,6 +99,25 @@ fn notes_of_a_chord_moved_onto_each_other_are_one() {
 }
 
 #[test]
+fn a_note_of_a_chord_steps_over_the_ones_that_stay() {
+    let bar = "<< C ; m{ <C:4 E:4 F:4>4 r4 r2 } >>";
+    let (text, picks) = done(&chart("C", &[bar]), &[head(0, 0, 1)], Change::Semitone(true)).unwrap();
+    assert_eq!(shown(&score(&text).bars[0]), "<C:4 F:4 F#:4>4 r4 r2");
+    assert_eq!(picks, [head(0, 0, 2)]);
+    let (text, picks) = done(&text, &picks, Change::Semitone(false)).unwrap();
+    assert_eq!(shown(&score(&text).bars[0]), "<C:4 E:4 F:4>4 r4 r2");
+    assert_eq!(picks, [head(0, 0, 1)]);
+}
+
+#[test]
+fn ctrl_click_takes_one_note_out_of_a_chord_picked_whole() {
+    let read = score(&chart("C", &[CHORDS]));
+    let mut picks = vec![pick(0, 0), pick(0, 192)];
+    toggle(&read, &mut picks, head(0, 0, 1));
+    assert_eq!(picks, [head(0, 0, 0), head(0, 0, 2), pick(0, 192)]);
+}
+
+#[test]
 fn a_chord_keeps_its_notes_marks_and_slur_when_its_length_changes() {
     let bar = "<< C ; m{ <C:4 E:4 G:4>4->( D:44) r2 } >>";
     assert_eq!(
@@ -115,6 +134,66 @@ fn a_chord_keeps_its_notes_marks_and_slur_when_its_length_changes() {
 fn a_drum_note_s_marks_are_written_back_as_they_were() {
     let line = "C:44->-x-trem2 <C:4 E:4 G:4>8-x-ghost( D:48-ghost) E:416t-trem1 F:416t-trem3 G:416t-x r8 r4";
     assert_eq!(shown(&score(&chart("C", &[&format!("<< C ; m{{ {line} }} >>")])).bars[0]), line);
+}
+
+#[test]
+fn grace_notes_are_written_back_as_they_were() {
+    let line = "C:44-x-flam <C:4 E:4 G:4>8.-grace:B3( D:416-drag) E:44-grace:F#4.D4 r8 /8-flam";
+    assert_eq!(shown(&score(&chart("C", &[&format!("<< C ; m{{ {line} }} >>")])).bars[0]), line);
+}
+
+#[test]
+fn a_grace_note_goes_on_a_step_below_and_off() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    let two = [pick(0, 0), pick(0, 96)];
+    let on = "C:44-x-grace:B3 G:44-grace:F#4 r2";
+    assert_eq!(
+        after_in("G", &bar("C:44-x G:44-flam"), &two, Change::Grace),
+        on,
+        "in the key, in a flam's place"
+    );
+    assert_eq!(
+        after_in("G", &bar("C:44-x-grace:B3 G:44-grace:F#4"), &two, Change::Grace),
+        "C:44-x G:44 r2"
+    );
+    let mixed = bar("C:44-grace:A3 G:44");
+    assert_eq!(
+        after_in("G", &mixed, &two, Change::Grace),
+        "C:44-grace:A3 G:44-grace:F#4 r2",
+        "one there stays"
+    );
+    let flam = crate::edit::music::MARKS.iter().position(|mark| *mark == "flam").unwrap();
+    let flam = Change::Mark(u8::try_from(flam).unwrap());
+    assert_eq!(
+        after_in("G", &mixed, &two, flam),
+        "C:44-flam G:44-flam r2",
+        "a flam in a grace note's place"
+    );
+}
+
+#[test]
+fn a_note_s_grace_notes_move_and_are_copied_with_it() {
+    let bar = "<< C ; m{ D:44-grace:C4.C#4 r4 r2 } >>";
+    let one = [pick(0, 0)];
+    assert_eq!(
+        after_in("C", bar, &one, Change::Steps(1)),
+        "E:44-grace:D4.D4 r4 r2",
+        "a step, in the key"
+    );
+    assert_eq!(after_in("C", bar, &one, Change::Octave(true)), "D:54-grace:C5.C#5 r4 r2");
+    let up = after_in("C", "<< C ; m{ D:44-grace:C4 r4 r2 } >>", &one, Change::Semitone(true));
+    assert_eq!(up, "D#:44-grace:C#4 r4 r2");
+    let mut score = score(&chart("C", &[bar]));
+    let copied = copy(&score, &one).unwrap();
+    let out = paste(&mut score, &mut one.to_vec(), 0, pick(0, 192).pos(), &copied);
+    assert_eq!(out.refused, None);
+    assert_eq!(shown(&score.bars[0]), "D:44-grace:C4.C#4 r4 D:44-grace:C4.C#4 r4");
+}
+
+/// The first bar after `change` to `picks` in a chart of `bar` in `key`.
+fn after_in(key: &str, bar: &str, picks: &[Pick], what: Change) -> String {
+    let (text, _) = done(&chart(key, &[bar]), picks, what).unwrap();
+    shown(&score(&text).bars[0])
 }
 
 #[test]
@@ -320,7 +399,7 @@ fn notes_are_pasted_where_they_are_put_and_selected_there() {
     // What was not selected between them is silent.
     let (bars, picks) = pasted(&[LINE, EMPTY], &[pick(0, 0), pick(0, 192)], Pos { bar: 1, tick: 0 });
     assert_eq!(bars[1], "C:44 r4 E:44 r4");
-    assert_eq!(picks.len(), 2);
+    assert_eq!(picks, [pick(1, 0), pick(1, 96), pick(1, 192)], "the rest between them too");
 }
 
 #[test]
@@ -347,6 +426,36 @@ fn a_triplet_is_copied_whole_or_not_at_all() {
     let score = score(&text);
     assert!(copy(&score, &[pick(0, 0)]).is_err());
     assert!(copy(&score, &[pick(0, 0), pick(0, 32), pick(0, 64)]).is_ok());
+}
+
+#[test]
+fn nothing_is_pasted_inside_a_tuplet_but_at_its_start() {
+    let mut read = score(&chart("C", &["<< C ; m{ C:48t D:48t E:48t F:44 r2 } >>"]));
+    let was = read.clone();
+    let mut picks = vec![pick(0, 96)];
+    let phrase = copy(&read, &picks).unwrap();
+    let out = paste(&mut read, &mut picks, 0, pick(0, 32).pos(), &phrase);
+    assert_eq!(out.refused.as_deref(), Some("That place is inside a tuplet"));
+    assert_eq!(read, was);
+    assert_eq!(paste(&mut read, &mut picks, 0, Pos::default(), &phrase).refused, None);
+    assert_eq!(shown(&read.bars[0]), "F:44 F:44 r2");
+}
+
+#[test]
+fn a_phrase_ending_in_rest_repeats_at_its_own_length() {
+    let mut read = score(&chart("C", &["<< C ; m{ C:48 r8 D:44 r2 } >>", EMPTY]));
+    let mut picks = vec![pick(0, 0), pick(0, 48)];
+    for at in [96, 192, 288] {
+        assert_eq!(repeat(&mut read, &mut picks).refused, None);
+        assert_eq!(picks, [pick(0, at), pick(0, at + 48)]);
+    }
+    assert_eq!(shown(&read.bars[0]), "C:48 r8 C:48 r8 C:48 r8 C:48 r8");
+    // Off the beat, where the meter groups its last rest with the next.
+    let mut read = score(&chart("C", &["<< C ; m{ C:44 r4 r2 } >>"]));
+    let phrase = copy(&read, &[pick(0, 0), pick(0, 96)]).unwrap();
+    assert_eq!(paste(&mut read, &mut picks, 0, pick(0, 96).pos(), &phrase).refused, None);
+    assert_eq!(shown(&read.bars[0]), "C:44 C:44 r4 r4");
+    assert_eq!(picks, [pick(0, 96), pick(0, 192)]);
 }
 
 #[test]
