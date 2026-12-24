@@ -411,6 +411,10 @@ impl Keyflow {
     pub fn run(mut self, action: Action) {
         self.flush_typed();
         self.note.set(None);
+        // The sheet a chart is pasted in gives way to what's done next.
+        if *self.pasting.peek() {
+            self.pasting.set(false);
+        }
         let said = match action.does() {
             Does::Page(view) => {
                 self.go(SpaceId::Chart);

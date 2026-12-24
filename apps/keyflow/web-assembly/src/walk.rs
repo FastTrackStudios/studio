@@ -274,7 +274,19 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
                     });
                 }
             }
-            25..=39 => steps.push(press(&mut dice, 1)),
+            // One thing selected, and the palette's or the keypad's pressed on it.
+            25..=34 => {
+                steps.push(press(&mut dice, 1));
+                for _ in 0..=dice.below(4) {
+                    steps.push(Step::Press {
+                        kind: "beside".to_owned(),
+                        at: dice.below(200),
+                        held: 0,
+                        times: 1,
+                    });
+                }
+            }
+            35..=39 => steps.push(press(&mut dice, 1)),
             40..=44 => steps.push(Step::Press {
                 kind: "any".to_owned(),
                 at: dice.below(400),
@@ -499,10 +511,21 @@ impl Walker {
                 (0.0..width as f32).contains(&x) && (0.0..height as f32).contains(&y)
             })
             .filter(|element| {
-                if kind == "any" {
-                    !element.attrs.is_empty()
-                } else {
-                    element.attr("data-kind") == Some(kind)
+                match kind {
+                    "any" => !element.attrs.is_empty(),
+                    // One of them by its name.
+                    named if named.starts_with('=') => {
+                        element.text == named[1..] || element.attrs.iter().any(|(_, value)| value == &named[1..])
+                    }
+                    // The palette's cells, a keypad's keys, a menu's rows, any button.
+                    "beside" => {
+                        element.tag == "button"
+                            || ["data-touch-key", "data-tool", "data-menu-row", "data-phone"]
+                                .iter()
+                                .any(|name| element.attr(name).is_some())
+                            || element.attr("role") == Some("button")
+                    }
+                    kind => element.attr("data-kind") == Some(kind),
                 }
             })
             .collect();
@@ -653,7 +676,11 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 walker.take(step);
                 let took = began.elapsed();
                 if say {
-                    println!("{step}: {took:?}, the keyboard on: {}", walker.keyboard());
+                    println!(
+                        "{step}: {took:?}, last pressed {}, the keyboard on: {}",
+                        last(&walker.on.borrow()).lines().last().unwrap_or_default().trim(),
+                        walker.keyboard()
+                    );
                 }
                 let fault = |key: String, said: String| Some(Fault { key, said, at });
                 let fault = if let Some((place, said)) = panics().into_iter().next() {
@@ -838,6 +865,15 @@ fn the_window_keeps_the_keyboard() {
     // The meter, typed in the control bar; the text, as the window is made another size.
     replay(0, "press any 15 0 1\nrepeat 12 Enter");
     replay(0, "key 0 Tab\nsize 1024 768");
+    // The sheet a chart is pasted in: Import with nothing there, and a command run over it.
+    replay(
+        0,
+        "size 390 844\npress =space.home 0 0 1\npress =chart.paste 0 0 1\npress =Import 0 0 1\ntype C",
+    );
+    replay(
+        0,
+        "size 390 844\npress =space.home 0 0 1\npress =chart.paste 0 0 1\ntype C\ndo chart.copy\ntype D\nkey 0 Escape",
+    );
     replay(0, "size 700 500\nkey 0 ArrowRight\ndo note.eighth\ndo chart.copy\nkey 0 Escape");
 }
 
