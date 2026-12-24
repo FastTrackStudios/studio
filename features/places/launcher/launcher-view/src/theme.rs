@@ -78,9 +78,7 @@ pub const SESSION: Palette = Palette {
     err_strong: "#f75c61",
 };
 
-/// Ignition: warm amber on near-black, the Console's own (
-/// amber on `#08080a`). The surfaces are barely tinted so the shell and the
-/// Console read as one thing.
+/// Ignition: warm amber on near-black, the surfaces barely tinted.
 pub const IGNITION: Palette = Palette {
     desk: "#0a0807",
     sheet: "#100e0c",

@@ -2,9 +2,6 @@
 //! the stage's picture, the show's bar, the song's bar and the transport.
 //! It tells the window's strip ([`crate::shell::Strip`]) what's live and
 //! does what the strip's presses ask.
-//!
-//! The app mounts it where it mounted `launcher_view::LightsView`, with the
-//! same props and the same asks out.
 
 use dioxus::prelude::*;
 use launcher_model::Press;
@@ -128,6 +125,9 @@ pub fn Pages(
     /// The lights off the show by hand, as the engine says.
     #[props(default)]
     manual: Option<bool>,
+    /// Opens the app's settings, from Home (none: no button).
+    #[props(default)]
+    on_settings: Option<EventHandler<()>>,
     /// The song's progress bar (a phone's; a wide window has the arrangement).
     #[props(default)]
     progress: Option<Element>,
@@ -240,7 +240,7 @@ pub fn Pages(
     let view = busk.read().view;
     let mode = ig.read().mode();
     let body = if home {
-        rsx! { HomePage { venue: venue.clone(), on_light: light } }
+        rsx! { HomePage { venue: venue.clone(), on_light: light, on_settings } }
     } else {
         match page {
             Page::Busk => rsx! {

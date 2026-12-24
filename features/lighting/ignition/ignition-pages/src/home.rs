@@ -29,7 +29,7 @@ fn link_words(words: &str) -> String {
 }
 
 #[component]
-pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<LightAsk>) -> Element {
+pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<LightAsk>, #[props(default)] on_settings: Option<EventHandler<()>>) -> Element {
     let shell = use_shell();
     let launcher = try_use_context::<InLauncher>();
     let choosing = try_use_context::<ChoosingSet>();
@@ -101,6 +101,12 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
                         onclick: move |_| on_light.call(LightAsk::Venue(id.to_owned())),
                         "{name}"
                     }
+                }
+            }
+            if let Some(open) = on_settings {
+                button { class: "gn-key gn-home-settings", "data-home-press": "settings", onclick: move |_| open.call(()),
+                    Icon { name: I::Settings, size: 18 }
+                    "Settings"
                 }
             }
         }

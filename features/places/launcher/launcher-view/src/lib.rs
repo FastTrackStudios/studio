@@ -156,7 +156,7 @@ impl InLauncher {
 /// the page on top shows, read by the app as it's opened: `order` a
 /// setlist's running order, `session` a session's facts, `song` the song
 /// on Chart or Lyrics, `page` its chart or lyrics, or on an Ignition tab
-/// (a `LightsView`: the stage's feed and that tab's controls; the app's to
+/// (`ignition-pages`: the stage's feed and that tab's controls; the app's to
 /// draw).
 /// `width` is the page's, for a phone's layout or a desktop's. Every press
 /// goes to `on_does`.
@@ -248,7 +248,7 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
             SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
         },
-        // Ignition's tabs: the app's page (a `LightsView`: the stage's feed
+        // Ignition's tabs: the app's page (`ignition-pages`: the stage's feed
         // and that tab's controls), the whole stage area.
         (Some(Opened::Setlist(_)), Some(tab)) if tab.is_lights() => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }

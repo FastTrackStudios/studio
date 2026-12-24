@@ -368,9 +368,8 @@ app, has no palette and keeps the shell as it was.
 | Ignition, warm amber | `#FF8A2B` | `#FFA456` · `#E67400` | `#0A0807` · `#161311` · `#302D2B` | `#5FD37F` · `#EFD956` · `#FE626C` |
 | Signal, modern greens | `#2FD673` | `#61EB8F` · `#00BF5D` | `#050A06` · `#0E1610` · `#283029` | `#43D5DC` · `#FAC053` · `#FD7273` |
 
-- Surfaces are tinted toward the app's hue (Ignition's barely, so the shell
-  and the Console read as one: `console.css` keeps its own amber on
-  `#08080A` and is not touched); text is tinted the same way. The accents
+- Surfaces are tinted toward the app's hue (Ignition's barely); text is
+  tinted the same way. The accents
   are the landing pages' (`docs/web/landing.md`, "Look"); the comps use the
   same hues and numbers.
 - Roles: the accent is links, the current tab (accent over a soft accent

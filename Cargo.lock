@@ -12538,7 +12538,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",

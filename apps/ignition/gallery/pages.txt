@@ -7,14 +7,14 @@
 # First run, then a set loaded: each shot is drawn anew, and Ignition shows
 # the set its engine has once one is loaded, so the no-set pages come first.
 The live page · first run, no set | realtime
-Load a setlist | realtime | [data-home-press=sets]
 The live page · a set loaded | setlist=sunday-morning,tab=ignition
+Home | setlist=sunday-morning,tab=ignition | [data-strip-press=home]
 
 ## Ignition's other pages
+Show | setlist=sunday-morning,tab=cues
 Looks | setlist=sunday-morning,tab=looks
+Looks · colour | setlist=sunday-morning,tab=colour presets
+Looks · groups | setlist=sunday-morning,set=ignition,tab=macros
 FX | setlist=sunday-morning,set=ignition,tab=fx
 Rig | setlist=sunday-morning,tab=rig
 Rig · addresses | setlist=sunday-morning,tab=rig,rig=addresses
-Colour presets | setlist=sunday-morning,tab=colour presets
-Cues | setlist=sunday-morning,tab=cues
-Macros | setlist=sunday-morning,set=ignition,tab=macros

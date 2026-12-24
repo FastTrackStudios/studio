@@ -62,6 +62,14 @@ fn the_bars_are_pressed_over_a_scrolled_list() {
     }
 }
 
+#[test]
+fn home_opens_the_settings() {
+    let (mut window, asked) = open_at("home", (402, 1400));
+    let at = window.middle("[data-home-press=settings]").expect("Settings on Home");
+    press(&mut window, at, 1000.0);
+    assert_eq!(*asked.borrow(), ["Settings"]);
+}
+
 /// A phone upright and on its side (a small one too), an iPad both ways.
 const SIZES: [(u32, u32); 5] = [SCREEN, (844, 390), (667, 375), (834, 1194), (1194, 834)];
 

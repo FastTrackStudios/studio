@@ -444,6 +444,7 @@
 
 /* ---- Home ---- */
 .gn-home { flex: 1 1 0px; min-height: 0; display: flex; flex-direction: column; overflow-y: scroll; scrollbar-width: none; padding-bottom: 16px; }
+.gn-key.gn-home-settings { flex: none; height: 50px; margin: 22px 10px 0; font-size: 15px; }
 .gn-home-head { flex: none; display: flex; flex-direction: row; align-items: center; justify-content: space-between; min-height: 60px; padding: 4px 10px 4px 16px; }
 .gn-home-head b { font-size: 21px; font-weight: 700; }
 .gn-songs { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
@@ -501,6 +502,13 @@
 .gn-pages.is-side .gn-looks .gn-program { flex-direction: row; }
 .gn-pages.is-side .gn-looks .gn-pick { flex: 1 1 0px; min-width: 0; }
 .gn-pages.is-side .gn-looks .gn-paint { flex: 0 0 320px; border-top: none; border-left: 1px solid var(--rule); }
+
+/* A desk's big display: the page takes more of it, its tiles more across. */
+@media (min-width: 1900px) {
+  .gn-pages.is-wide .gn-page { flex-basis: 600px; }
+  .gn-pages.is-wide .gn-looktiles, .gn-pages.is-wide .gn-pads { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gn-pages.is-wide .gn-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 
 @media (max-width: 400px) {
   .gn-pad-hit b { font-size: 15px; }

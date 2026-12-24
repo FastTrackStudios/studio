@@ -289,6 +289,7 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
             on_address: { let say = say.clone(); move |press| say(format!("{press:?}")) },
             on_test: { let say = say.clone(); move |press| say(format!("{press:?}")) },
             venue: "Gearbox Theater",
+            on_settings: { let say = say.clone(); move |()| say("Settings".to_owned()) },
             output: output(),
             on_output: { let say = say.clone(); move |()| {
                 say("Output".to_owned());
