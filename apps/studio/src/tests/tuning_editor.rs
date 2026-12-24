@@ -5,7 +5,7 @@ use super::common;
 
 use audio_item::AudioItem;
 use common::{Room, Window, engine};
-use dioxus::prelude::ReadableExt as _;
+use dioxus::prelude::{ReadableExt as _, WritableExt as _};
 use item::{Item, ItemId};
 use project::{Project, ProjectState};
 use timeline_view_model::tools::Opens;

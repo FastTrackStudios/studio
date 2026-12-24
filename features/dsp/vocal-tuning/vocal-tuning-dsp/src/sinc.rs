@@ -13,6 +13,7 @@ type Weights = [f32; TAPS];
 /// A windowed sinc's weights for every step from one sample to the next.
 /// Worked out once, by whoever first makes a plan.
 pub(crate) fn table() -> &'static [Weights] {
+    // layout:allow(static) a table of constants, the same for everyone, worked out once
     static TABLE: OnceLock<Vec<Weights>> = OnceLock::new();
     TABLE.get_or_init(|| (0..=STEPS).map(|step| weights(step as f64 / STEPS as f64)).collect())
 }

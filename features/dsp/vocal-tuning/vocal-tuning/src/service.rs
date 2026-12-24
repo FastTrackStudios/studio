@@ -137,6 +137,9 @@ impl From<TuningError> for TunerError {
     }
 }
 
+// conformance:none. One implementation, the grain plan: that any stretch of it
+// plays the same samples as the whole, and that nothing allocates, are its own
+// tests and the item player's.
 /// A tuned take, ready to play. The audio thread only reads it.
 pub trait TunedTake: core::fmt::Debug + Send + Sync {
     /// The first frame of the recording read to play frame `at`.
@@ -149,6 +152,9 @@ pub trait TunedTake: core::fmt::Debug + Send + Sync {
     fn render(&self, from: i64, out: &mut [f32], scratch: &mut [f32], recording: &mut dyn FnMut(i64, &mut [f32]));
 }
 
+// conformance:none. One implementation that hears real recordings; the fake
+// answers what a test scripts. What it promises is tested on the engine and
+// end to end over a song.
 /// Hears takes and plays them tuned.
 #[architect::service(fake)]
 pub trait Tuner {

@@ -2034,7 +2034,8 @@ impl Screen {
         for (answer, asked_for) in answers {
             if asked_for == AskedFor::Notes {
                 let mut hearing = self.tuning_hearing;
-                hearing.set(hearing.peek().saturating_sub(1));
+                let left = hearing.peek().saturating_sub(1);
+                hearing.set(left);
             }
             match answer {
                 Ok(Some(value)) => self.take_engine_answer(value, asked_for),
