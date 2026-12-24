@@ -2,6 +2,7 @@
 //! and every bar, symbol and annotation on each line.
 
 use super::bar_body::{BarFrame, BarRun, Line};
+use super::courtesy::Courtesy;
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::spanners::{Carried, LineSpan};
 use super::system_widths::SystemBars;
@@ -283,6 +284,7 @@ impl ChartLayoutEngine {
                     self.config.spatium,
                 );
                 let (clef_width, prefix_width) = (prefix.clef_width, prefix.prefix_width);
+                let courtesy = Courtesy::after(chart, section_idx, measure_indices, self.config.fold_sections, self.config.spatium);
 
                 // Calculate measure width using spring-based distribution
                 let widths = self.paginated_system_widths(&SystemBars {
@@ -293,7 +295,7 @@ impl ChartLayoutEngine {
                     chart_measurements: &chart_measurements,
                     measure_offset: global_section_measure_offset,
                     text_metrics: &text_metrics,
-                    measures_area_width: content_width - prefix_width,
+                    measures_area_width: content_width - prefix_width - courtesy.width,
                 });
                 let scaled_harmony_style;
                 let harmony_style: &HarmonyStyle = if widths.symbol_scale < 1.0 {
@@ -303,7 +305,7 @@ impl ChartLayoutEngine {
                 } else {
                     &harmony_style
                 };
-                let actual_system_width = widths.actual_system_width(prefix_width, content_width);
+                let actual_system_width = widths.actual_system_width(prefix_width + courtesy.width, content_width);
                 let base_measure_width = widths.base_measure_width;
                 let distributed_widths = widths.distributed_widths;
 
@@ -486,6 +488,20 @@ impl ChartLayoutEngine {
                         cumulative_ticks += measure_duration_ticks as i64;
                         global_measure_index += 1;
                         measure_x += this_measure_width;
+                    }
+                }
+                if courtesy.width > 0.0 {
+                    let clef = self.section_clef_for(chart, chart_section);
+                    for sign in courtesy.draw(
+                        measure_x,
+                        staff_y,
+                        self.config.spatium,
+                        clef,
+                        Some(page_number),
+                        &mut id_counter,
+                        &ctx,
+                    ) {
+                        root.add_child(sign);
                     }
                 }
                 let span = LineSpan {
