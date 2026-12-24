@@ -258,7 +258,11 @@ impl<'c> Score<'c> {
                 };
                 match element {
                     RhythmElement::Chord(chord) if chord.full_symbol == "s" => strokes.push(silence(&place, Kind::Space)),
-                    RhythmElement::Rest(_) => strokes.push(silence(&place, Kind::Rest)),
+                    RhythmElement::Rest(rest) => {
+                        let mut stroke = silence(&place, Kind::Rest);
+                        stroke.marks.extend(rest.fermata.then_some(Command::Fermata));
+                        strokes.push(stroke);
+                    }
                     RhythmElement::Space(_) => strokes.push(silence(&place, Kind::Space)),
                     RhythmElement::Chord(chord) => {
                         chords.push(Sounding {

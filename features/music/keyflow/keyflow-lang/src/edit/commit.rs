@@ -1283,7 +1283,7 @@ fn music_of(m: &Measure, places: bool) -> String {
     for r in &m.rhythm_elements {
         let _ = match r {
             RhythmElement::Chord(c) => writeln!(out, "hit {} {:?} {}", c.full_symbol, c.duration, place(&c.position)),
-            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {}", r.duration, place(&r.position)),
+            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {} {}", r.duration, place(&r.position), r.fermata),
             RhythmElement::Space(s) => writeln!(out, "space {:?}", s.duration),
         };
     }
