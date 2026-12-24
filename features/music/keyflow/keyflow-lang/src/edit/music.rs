@@ -359,14 +359,18 @@ impl Pitch {
         Self::new(letter, 0, step.div_euclid(7) as i8)
     }
 
-    /// `letter` with `alter`, in the octave that puts it nearest `near`
-    /// (MuseScore: "the octave that is closest to the previous note").
+    /// `letter` with `alter`, in the octave nearest `near`, as MuseScore
+    /// chooses it: by the staff, accidentals apart, no more than a tritone
+    /// away (F to B goes up, B to F down).
     #[must_use]
     pub fn nearest(letter: char, alter: i8, near: Self) -> Self {
-        (near.octave - 1..=near.octave + 1)
-            .map(|o| Self::new(letter, alter, o))
-            .min_by_key(|p| (p.midi() - near.midi()).abs())
-            .unwrap_or(Self::new(letter, alter, near.octave))
+        let natural = |octave| Self::new(letter, 0, octave).midi() - Self::new(near.letter, 0, near.octave).midi();
+        let octave = match natural(near.octave) {
+            up if up > 6 => near.octave - 1,
+            down if down < -6 => near.octave + 1,
+            _ => near.octave,
+        };
+        Self::new(letter, alter, octave)
     }
 
     /// One semitone up (spelled with sharps) or down (with flats), as
@@ -420,6 +424,11 @@ pub enum EventKind {
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
 pub const MARKS: [&str; 7] = ["staccato", "accent", "tenuto", "marcato", "staccatissimo", "fall", "fermata"];
 
+/// The most notes a chord of notes holds.
+pub const CHORD: usize = 8;
+/// Those over its lowest.
+const STACKED: usize = CHORD - 1;
+
 /// One note or rest of a bar's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -429,9 +438,12 @@ pub struct Event {
     pub tie: bool,
     /// Its articulations ([`MARKS`], a bit each).
     pub marks: u8,
-    /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G):
-    /// up to three more.
-    pub above: [Option<Pitch>; 3],
+    /// A slur starts on it (`(`).
+    pub slur_start: bool,
+    /// A slur ends on it (`)`).
+    pub slur_stop: bool,
+    /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
+    pub above: [Option<Pitch>; STACKED],
 }
 
 impl Event {
@@ -442,7 +454,9 @@ impl Event {
             duration,
             tie: false,
             marks: 0,
-            above: [None; 3],
+            slur_start: false,
+            slur_stop: false,
+            above: [None; STACKED],
         }
     }
 
@@ -453,7 +467,9 @@ impl Event {
             duration,
             tie: false,
             marks: 0,
-            above: [None; 3],
+            slur_start: false,
+            slur_stop: false,
+            above: [None; STACKED],
         }
     }
 
@@ -464,6 +480,21 @@ impl Event {
             EventKind::Rest | EventKind::Slash => None,
         }
     }
+
+    /// Its notes, as written (lowest first in one note input wrote): none
+    /// for a rest.
+    #[must_use]
+    pub fn notes(&self) -> Vec<Pitch> {
+        self.pitch().into_iter().chain(self.above.into_iter().flatten()).collect()
+    }
+
+    /// Made the chord of `notes`, lowest first: [`CHORD`] at most, and none
+    /// leaves it as it is.
+    pub fn set_notes(&mut self, notes: &[Pitch]) {
+        let Some(first) = notes.first() else { return };
+        self.kind = EventKind::Note(*first);
+        self.above = std::array::from_fn(|i| notes.get(i + 1).copied());
+    }
 }
 
 /// A bar's line of notes and rests, one after another, filling the bar.
@@ -471,10 +502,15 @@ impl Event {
 pub struct Bar {
     /// Its length in ticks (its time signature's).
     pub length: u32,
+    /// Its beat in ticks (its time signature's lower number): with the
+    /// length, how its rests are grouped.
+    pub beat: u32,
     pub events: Vec<Event>,
     /// Whether the chart wrote a melody in it (`m{ }`): a bar without one
     /// is all rest here, and gets a melody when a note is entered.
     pub written: bool,
+    /// Another player's line, in small notes (`m{ cue … }`).
+    pub cue: bool,
     /// Why it cannot be edited here, when it cannot (a tuplet, a chord of
     /// notes, a line longer than the bar): the edit is refused rather than
     /// losing what the bar holds.
@@ -486,10 +522,13 @@ impl Bar {
     #[must_use]
     pub fn empty(time: (u8, u8)) -> Self {
         let length = bar_ticks(time);
+        let beat = TICKS_PER_WHOLE / u32::from(time.1.max(1));
         Self {
             length,
-            events: Duration::split(length).into_iter().map(Event::rest).collect(),
+            beat,
+            events: rests(0, length, beat, length),
             written: false,
+            cue: false,
             locked: None,
         }
     }
@@ -505,12 +544,20 @@ impl Bar {
     #[must_use]
     pub fn from_voice(measure: &Measure, voice: u8) -> Self {
         let mut bar = Self::empty(measure.time_signature);
-        let Some(melody) = measure.melodies.iter().find(|m| m.voice == voice) else {
+        // Melodies one after another in a bar (`C m{ … } G m{ … }`) are one
+        // line that runs on.
+        let notes = measure.melodies.iter().filter(|m| m.voice == voice).flat_map(|m| &m.notes);
+        if !measure.melodies.iter().any(|m| m.voice == voice) {
             return bar;
-        };
+        }
         bar.written = true;
+        let mut cues = measure.melodies.iter().filter(|m| m.voice == voice).map(|m| m.cue);
+        bar.cue = cues.next().unwrap_or(false);
+        if cues.any(|cue| cue != bar.cue) {
+            bar.locked = Some("a cue and a line of its own, one after the other".to_owned());
+        }
         let mut events = Vec::new();
-        for note in &melody.notes {
+        for note in notes {
             match event_of(note) {
                 Ok(e) => events.push(e),
                 Err(why) => {
@@ -525,7 +572,7 @@ impl Bar {
             return bar;
         }
         // A line shorter than its bar ends in rest.
-        events.extend(Duration::split(bar.length - filled).into_iter().map(Event::rest));
+        events.extend(rests(filled, bar.length - filled, bar.beat, bar.length));
         bar.events = events;
         bar
     }
@@ -576,6 +623,14 @@ impl Bar {
         span
     }
 
+    /// `events` written from `at` on, as they are, over what was there, and
+    /// the rests around them grouped by the beat.
+    pub fn write(&mut self, at: u32, events: Vec<Event>) {
+        let len = events.iter().map(|e| e.duration.ticks()).sum();
+        self.splice(at, len, events);
+        self.regroup_rests();
+    }
+
     /// `new` written over `[at, at + len)`: what was there cut, and what is
     /// left of a cut event made rest.
     fn splice(&mut self, at: u32, len: u32, new: Vec<Event>) {
@@ -613,48 +668,30 @@ impl Bar {
         self.written = true;
     }
 
-    /// Each run of rests rewritten as the beat groups it (MuseScore's rests
-    /// after an edit): from where it starts, the longest rest value that
-    /// starts on a multiple of its own length and fits, so a run from beat 2
-    /// to the end of a 4/4 bar is `r4 r2`, not `r2 r4`, and one from the
-    /// and of 1 is `r8 r4 r2`.
+    /// Each run of rests rewritten as the meter groups it, MuseScore's
+    /// rests after an edit ([`Duration::split_from`]): from beat 2 to the
+    /// end of a 4/4 bar `r4 r2`, from the and of 1 `r8 r4 r2`, and in 6/8
+    /// after the first eighth `r4 r4.`.
     pub fn regroup_rests(&mut self) {
         let mut out: Vec<Event> = Vec::new();
         let mut tick = 0;
-        let mut run: Option<(u32, u32, u8)> = None; // start, end, marks
-        let flush = |out: &mut Vec<Event>, run: &mut Option<(u32, u32, u8)>| {
-            let Some((mut at, end, _)) = run.take() else {
-                return;
-            };
-            while at < end {
-                let fit = Value::ALL
-                    .iter()
-                    .rev()
-                    .map(|v| v.ticks())
-                    .find(|&t| at % t == 0 && at + t <= end)
-                    .unwrap_or(end - at);
-                let d = Duration::split(fit);
-                for d in d {
-                    out.push(Event::rest(d));
-                    at += d.ticks();
-                }
-            }
-        };
-        for e in &self.events {
-            let len = e.duration.ticks();
+        // Where the run of rests being read started.
+        let mut run: Option<u32> = None;
+        for event in &self.events {
             // A triplet group's rests stay as the group has them.
-            if e.kind == EventKind::Rest && e.marks == 0 && !e.duration.triplet {
-                run = Some(match run {
-                    Some((s, _, m)) => (s, tick + len, m),
-                    None => (tick, tick + len, 0),
-                });
+            if event.kind == EventKind::Rest && event.marks == 0 && !event.duration.triplet {
+                run.get_or_insert(tick);
             } else {
-                flush(&mut out, &mut run);
-                out.push(*e);
+                if let Some(from) = run.take() {
+                    out.extend(rests(from, tick - from, self.beat, self.length));
+                }
+                out.push(*event);
             }
-            tick += len;
+            tick += event.duration.ticks();
         }
-        flush(&mut out, &mut run);
+        if let Some(from) = run {
+            out.extend(rests(from, tick - from, self.beat, self.length));
+        }
         self.events = out;
     }
 
@@ -663,8 +700,18 @@ impl Bar {
     #[must_use]
     pub fn to_melody(&self) -> String {
         let notes: Vec<String> = self.events.iter().map(note_text).collect();
-        format!("m{{ {} }}", notes.join(" "))
+        format!("m{{ {}{} }}", if self.cue { "cue " } else { "" }, notes.join(" "))
     }
+}
+
+/// `ticks` of silence from `at` in a bar `length` long of `beat`s, as its
+/// meter groups it; what no plain values add up to (part of a triplet), as
+/// near as it is written.
+fn rests(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Event> {
+    let grouped = Duration::split_from(at, ticks, beat, length);
+    let whole = grouped.iter().map(|d| d.ticks()).sum::<u32>() == ticks;
+    let durations = if whole { grouped } else { Duration::split_any(ticks) };
+    durations.into_iter().map(Event::rest).collect()
 }
 
 /// The new event `kind` over `len` ticks: one value if one fits, else
@@ -680,7 +727,9 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             duration: d,
             tie: matches!(kind, EventKind::Note(_)) && (i + 1 < n || tie_last),
             marks: 0,
-            above: [None; 3],
+            slur_start: false,
+            slur_stop: false,
+            above: [None; STACKED],
         })
         .collect()
 }
@@ -707,8 +756,8 @@ pub fn bar_ticks((num, den): (u8, u8)) -> u32 {
 }
 
 fn event_of(note: &MelodyNote) -> Result<Event, String> {
-    if note.extra_pitches.len() > 3 {
-        return Err("it holds a chord of more than four notes".to_owned());
+    if note.extra_pitches.len() > STACKED {
+        return Err(format!("it holds a chord of more than {CHORD} notes"));
     }
     let value = Value::from_lilypond(note.duration).ok_or_else(|| format!("a 1/{} note is not one note input edits", note.duration))?;
     let duration = Duration {
@@ -747,7 +796,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
     });
     let natural = rest.contains('n');
     let octave = note.octave.ok_or("a note without a resolved octave")?;
-    let mut above = [None; 3];
+    let mut above = [None; STACKED];
     for (slot, (name, octave)) in above.iter_mut().zip(&note.extra_pitches) {
         *slot = Some(pitch_of(name, *octave)?);
     }
@@ -756,6 +805,8 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         duration,
         tie: note.tie_start,
         marks,
+        slur_start: note.slur_start,
+        slur_stop: note.slur_stop,
         above,
     })
 }
@@ -824,6 +875,12 @@ fn note_text(event: &Event) -> String {
             out.push_str(m);
         }
     }
+    if event.slur_stop {
+        out.push(')');
+    }
+    if event.slur_start {
+        out.push('(');
+    }
     out
 }
 
@@ -846,6 +903,8 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.octave = Some(p.octave.max(0) as u8);
             n.octave_modifier = OctaveModifier::None;
             n.tie_start = event.tie;
+            n.slur_start = event.slur_start;
+            n.slur_stop = event.slur_stop;
             n
         }
     };

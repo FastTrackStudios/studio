@@ -44,7 +44,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "ignition-pages/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
@@ -123,7 +123,9 @@ transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
 track.workspace = true
+automation-writing.workspace = true
 mixer.workspace = true
+parameters.workspace = true
 actions.workspace = true
 history.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
@@ -312,6 +314,7 @@ follower.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
 launcher-view.workspace = true
+ignition-pages.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
 ableton.workspace = true

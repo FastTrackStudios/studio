@@ -37,6 +37,22 @@ fn the_song_is_written_as_a_reaper_project_beside_its_file_and_reads_back_the_sa
     assert!(matches!(refused, Err(actions::Refusal::ProjectExport(project_export::ExportError::NotAFileName { .. }))), "{refused:?}");
 }
 
+/// Opened from a REAPER project and not saved as a session: written beside
+/// that project, which itself is never written over.
+#[test]
+fn a_song_open_from_a_reaper_project_is_written_beside_it() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let r1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../reference/6985ad98f/sessions/multitrack-click/multitrack-click.RPP");
+    let opened = dir.path().join("Song.RPP");
+    std::fs::copy(&r1, &opened).expect("copied");
+    let engine = studio_parts::start(Config { output: Output::Offline, ..Config::default() }).expect("an offline engine");
+    engine.open(&opened).expect("it imports");
+    let exported = run(&engine, serde_json::json!({"action": "project_export.export_project"})).expect("exported").expect("an answer");
+    assert_eq!(exported["file"], dir.path().join("Song (Studio).RPP").display().to_string());
+    let refused = run(&engine, serde_json::json!({"action": "project_export.export_project", "name": "song"}));
+    assert!(matches!(refused, Err(actions::Refusal::ProjectExport(project_export::ExportError::WouldOverwriteSong { .. }))), "{refused:?}");
+}
+
 /// An app without the import part (Ignition) refuses the export and the
 /// old-song import by name, and doesn't open a REAPER project.
 #[test]

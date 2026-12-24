@@ -100,11 +100,34 @@ pub struct Reading {
     pub clip: bool,
 }
 
+/// Where a strip's fader and pan are played to by its envelopes, over the
+/// values it's drawn with: none, its own.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Moved {
+    /// The fader's travel (0 to 1), its gain, and how it reads (`-6.0`).
+    pub fader: Option<(f64, f64, String)>,
+    pub pan: Option<f64>,
+}
+
+impl Moved {
+    fn over(&self, mut values: Values) -> Values {
+        if let Some((travel, gain, label)) = &self.fader {
+            let wide = label.chars().count() as f64 * 5.5 + 6.0;
+            values = values.num("track.fader", *travel).num("track.volume", *gain).text("track.volume_label", label).num("track.volume_label_w", wide);
+        }
+        match self.pan {
+            Some(pan) => values.num("track.pan", pan),
+            None => values,
+        }
+    }
+}
+
 /// Every strip's meter, by its strip's id; shared between whoever feeds
 /// them and the canvas, with a count that moves on each change.
 #[derive(Clone, Default)]
 pub struct Meters {
     by_strip: Rc<RefCell<HashMap<String, Reading>>>,
+    moved: Rc<RefCell<HashMap<String, Moved>>>,
     changes: Rc<Cell<u64>>,
 }
 
@@ -127,6 +150,21 @@ impl Meters {
             by_strip.insert(guid.to_owned(), reading);
             self.changes.set(self.changes.get().wrapping_add(1));
         }
+    }
+
+    /// The strips whose controls their envelopes move, and where to; the
+    /// others are drawn at their own. A change moves [`Self::changes`].
+    pub fn move_to(&self, moved: HashMap<String, Moved>) {
+        if *self.moved.borrow() != moved {
+            *self.moved.borrow_mut() = moved;
+            self.changes.set(self.changes.get().wrapping_add(1));
+        }
+    }
+
+    /// Where strip `guid`'s controls are moved to.
+    #[must_use]
+    pub fn moved(&self, guid: &str) -> Moved {
+        self.moved.borrow().get(guid).cloned().unwrap_or_default()
     }
 
     #[must_use]
@@ -370,20 +408,21 @@ impl Painter {
             let recorded = self.recorded(strips, key, STRIP, size, &values, &mut painted);
             scene.append_shared(&recorded, at);
             let reading = meters.map(|meters| meters.get(&strip.guid)).unwrap_or_default();
+            let moved = meters.map(|meters| meters.moved(&strip.guid)).unwrap_or_default();
             // Its live parts: as last painted while what they're drawn from
             // is the same (a silent strip's meter, a fader at rest).
             let live_key = {
                 use std::hash::{Hash as _, Hasher as _};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
                 (over, size.0.to_bits(), size.1.to_bits(), reading.left.to_bits(), reading.right.to_bits(), reading.hold_left.to_bits(), reading.hold_right.to_bits(), reading.peak.to_bits(), reading.clip).hash(&mut hasher);
+                (moved.fader.as_ref().map(|(travel, gain, _)| (travel.to_bits(), gain.to_bits())), moved.pan.map(f64::to_bits)).hash(&mut hasher);
                 hasher.finish()
             };
             let live = match self.live.get(&index) {
                 Some((was, live)) if *was == live_key => live.clone(),
                 _ => {
-                    let values = values
-                        .as_ref()
-                        .clone()
+                    let values = moved
+                        .over(values.as_ref().clone())
                         .num("meter.left", reading.left)
                         .num("meter.right", reading.right)
                         .num("meter.hold_left", reading.hold_left)

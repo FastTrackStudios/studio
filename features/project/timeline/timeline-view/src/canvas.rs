@@ -523,7 +523,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("envelope.bypassed", false)
         .flag("envelope.fx_param", view.envelope.name.contains('/'))
         .num("envelope.value", 0.7)
-        .text("envelope.readout", "")
+        .text("envelope.readout", &view.readout)
         .color("lane.tint", tint);
     let head = Some(arrangement_canvas::Head { page: "tcp.envelope", key: key_of(head_values.key()), values: head_values, meter: None });
     lanes.rows.push(Row { top, height: height + 1.0, page: "lane.envelope", values, key, fill: None, head, layers: Vec::new(), follow: Some(follow), scales: false });

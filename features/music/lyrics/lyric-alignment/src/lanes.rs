@@ -134,8 +134,10 @@ fn parse_meta(meta: &str) -> (f32, Option<String>, (u8, u8)) {
     let mut ts = (4u8, 4u8);
     for tok in meta.split_whitespace() {
         if let Some(b) = tok.strip_suffix("bpm").or_else(|| tok.strip_suffix("BPM")) {
-            if let Ok(v) = b.parse() {
-                bpm = v;
+            // `4.=72bpm` counts dotted quarters: kept in quarters.
+            let (count, quarters) = b.strip_prefix("4.=").map_or((b, 1.0), |count| (count, 1.5));
+            if let Ok(v) = count.parse::<f32>() {
+                bpm = v * quarters;
             }
         } else if let Some(k) = tok.strip_prefix('#') {
             key = Some(k.to_string());

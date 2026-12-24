@@ -66,11 +66,11 @@ fn augmented_is_spelled_plus() {
 }
 
 /// `maj7` has several spellings in the wild; all of them are one family.
-/// (`CM7` is not among them here: keyflow reads a capital `M` as the
-/// major-triad marker, so `6M7` is a dominant seventh on 6.)
+/// On a scale degree a capital `M` marks the triad major, whatever the key
+/// has there, so `6M7` is a dominant seventh on 6.
 #[test]
 fn major_seventh_spellings_agree() {
-    for written in ["Cmaj7", "CMaj7", "C△7"] {
+    for written in ["Cmaj7", "CMaj7", "CM7", "Cma7", "C△7", "CΔ7", "C△"] {
         let c = chord(written);
         assert_eq!(c.quality, ChordQuality::Major, "{written}");
         assert_eq!(c.family, Some(ChordFamily::Major7), "{written}");
@@ -78,6 +78,7 @@ fn major_seventh_spellings_agree() {
         assert_eq!(c.pitch_classes(), vec![0, 4, 7, 11], "{written}");
     }
     assert_eq!(chord("C△9").to_string(), "Cmaj9");
+    assert_eq!(chord("6M7").family, Some(ChordFamily::Dominant7));
     assert_eq!(chord("Cm△7").family, Some(ChordFamily::MinorMajor7));
 }
 

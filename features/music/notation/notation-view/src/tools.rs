@@ -17,19 +17,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chart::{ChartAction, ChartPage, ChartViewAction};
-use keyflow_lang::edit::{Mode, Put, Target};
+use keyflow_lang::edit::{Change, Mode, Pick, Put, Target};
 use tool::{Button, Geometry, Input, Mark, Out, Point, Rect, Tool, Value};
 
 use crate::gesture::{self, Editing, Selected};
 use crate::keys::{self, Held};
 use crate::modes::{self, Input as NoteInput, Model};
+use crate::picks::{self, Drag};
 use crate::shadow::{self, Shadow};
 
 /// The tool's id.
 pub const ID: &str = "keyflow.chart";
 
 /// The kinds of anchor a press lands on.
-pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
+pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "note", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
 
 /// What the tool works over and where it is, shared with the view: the
 /// view keeps `page` and `model` current; the tool keeps the rest.
@@ -49,6 +50,8 @@ pub struct Context {
     pub hovered: Selected,
     /// Where the pointer is over the page, none away from it (the view's).
     pub pointer: Option<Point>,
+    /// What a drag is doing, until its release.
+    pub dragging: Option<Drag>,
 }
 
 impl Context {
@@ -77,11 +80,32 @@ pub struct ChartTool {
     context: Shared,
     /// A section's label pressed, until the release.
     label: Option<String>,
+    /// A press in Normal mode a drag may come of, until the release.
+    pressed: Option<Pressed>,
 }
+
+/// Where a drag starts: on a note, which moves the notes selected, or away
+/// from any, which draws a box.
+struct Pressed {
+    at: Point,
+    /// The note pressed, and a staff step's height there in pixels.
+    note: Option<(Pick, f64)>,
+    /// The note pressed was one of several selected: they stay selected, to
+    /// be dragged, and it alone is once let go undragged.
+    one_of_many: bool,
+    /// What was selected before the press: a drag cancelled is back there.
+    before: (Editing, Vec<Pick>),
+    /// What a box adds to (Shift or Ctrl held), else nothing.
+    adding: Vec<Pick>,
+}
+
+/// How far the pointer goes before a press is a drag, pixels: a click with a
+/// shaking hand moves nothing.
+const DRAG_FROM: f64 = 4.0;
 
 impl ChartTool {
     pub fn new(context: Shared) -> ChartTool {
-        ChartTool { context, label: None }
+        ChartTool { context, label: None, pressed: None }
     }
 
     /// The status line: the mode, the selection, what is typed.
@@ -95,6 +119,14 @@ impl ChartTool {
                 format!("Typing the {}: {typed} · Enter writes it, Esc leaves it", typing.entry.name())
             }
             (None, Some(model)) if context.input.mode().is_input() => modes::status(model, &context.input),
+            _ if context.editing.typing.is_none() && context.has_notes() => {
+                // Dragged: what the notes would be let go here.
+                let now = match context.dragging {
+                    Some(Drag::Notes { by, .. }) => context.dragged(by),
+                    _ => context.described(),
+                };
+                format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
+            }
             _ => format!("Normal mode · {}", gesture::status(&context.editing)),
         }
     }
@@ -105,6 +137,32 @@ impl ChartTool {
         match action {
             Some(action) => Out::Commit(vec![action]),
             None => Out::Nothing,
+        }
+    }
+
+    /// The pointer at `at` with the button down: once it has gone far
+    /// enough, the notes moved with it, a staff step at a time, or a box
+    /// drawn to it and what's in it selected.
+    fn drag(&mut self, geometry: &Geometry, at: Point) {
+        let Some(pressed) = &self.pressed else { return };
+        let (across, up) = (at.x - pressed.at.x, pressed.at.y - at.y);
+        let mut context = self.context.borrow_mut();
+        if context.dragging.is_none() && across.hypot(up) < DRAG_FROM {
+            return;
+        }
+        match pressed.note {
+            Some((_, step)) if step > 0.0 => context.dragging = Some(Drag::Notes { by: (up / step).round() as i32, step }),
+            Some(_) => {}
+            None => {
+                let Some(model) = context.model.clone() else { return };
+                let rect = Rect { x: at.x.min(pressed.at.x), y: at.y.min(pressed.at.y), w: across.abs(), h: up.abs() };
+                let mut picks = picks::boxed(geometry, &model.score, rect);
+                picks.extend(&pressed.adding);
+                keyflow_lang::edit::notes::settle(&model.score, &mut picks);
+                context.dragging = Some(Drag::Box(rect));
+                context.input.state.pivot = picks.first().copied();
+                context.choose(picks);
+            }
         }
     }
 
@@ -167,16 +225,25 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// chart_view.…`): the note input modes first, unless Normal mode is
 /// typing something, then Normal mode's. The edit it makes, if any.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
+    // The notes selected, first: them changed, or others selected.
+    if let Some(done) = picks::run(context, action) {
+        return done;
+    }
     let typing = context.editing.typing.is_some();
+    let was_input = context.input.mode().is_input();
     // Into an input mode from a selection: the input starts there.
     let mut entering = context.input.clone();
-    if !entering.mode().is_input()
+    if context.has_notes() {
+        entering = picks::entering(&entering, context.model.as_deref(), context.input.state.picks[0]);
+    } else if !was_input
         && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
     {
         // The input's cursor, and what it acts on (a chord's quality
         // stepped, say), is the selection's.
         let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
         entering.state.cursor = at;
+        // A bar's notes picked with it aren't notes selected.
+        entering.state.picks.clear();
         entering.state.selected = Some(at);
     }
     let model = context.model.clone();
@@ -192,10 +259,14 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
     if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
         context.input = step.input;
         context.said = step.said;
+        if was_input && !context.input.mode().is_input() {
+            context.leave_input();
+        }
         return step.action;
     }
     let out = gesture::run(&context.page, &context.editing, action);
     context.editing = out.editing;
+    context.pick_bars();
     context.said = None;
     out.action
 }
@@ -211,13 +282,27 @@ impl Tool for ChartTool {
         let context = self.context.borrow();
         let mut marks = Vec::new();
         if !context.input.mode().is_input() {
+            // The notes selected, where a drag has them.
+            if let Some(model) = context.model.as_ref().filter(|_| context.has_notes()) {
+                let up = match context.dragging {
+                    Some(Drag::Notes { by, step }) => f64::from(by) * step,
+                    _ => 0.0,
+                };
+                for anchor in picks::drawn(geometry, &model.score, &context.input.state.picks) {
+                    let rect = Rect { y: anchor.rect.y - up, ..anchor.rect };
+                    marks.push(mark(&format!("selected-{}", anchor.id.as_str()), "notation.selection", rect, vec![("person.is_me".into(), Value::Flag(true))]));
+                }
+            }
             for bar in context.editing.selected.bars() {
                 if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
                     marks.push(mark(&format!("selected-{bar}"), "notation.selection", anchor.rect, vec![("person.is_me".into(), Value::Flag(true))]));
                 }
             }
         }
-        if let Some(caret) = caret_of(geometry, &context.editing, &context.input) {
+        // A note selected is its own mark: no caret at its beat.
+        if !context.has_notes()
+            && let Some(caret) = caret_of(geometry, &context.editing, &context.input)
+        {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
@@ -268,7 +353,32 @@ impl Tool for ChartTool {
                     drop(context);
                     return Out::Nothing;
                 }
+                let before = (context.editing.clone(), context.input.state.picks.clone());
+                let model = context.model.clone();
+                let note = model.as_ref().and_then(|model| picks::at(geometry, &model.score, *at));
+                if let (Some(model), Some((pick, rect))) = (&model, note) {
+                    context.said = None;
+                    // A double-click's second press: the first selected it.
+                    if *clicks >= 2 {
+                        return Out::Nothing;
+                    }
+                    let one_of_many = !held.shift && !held.ctrl && context.input.state.picks.len() > 1 && context.input.state.picks.iter().any(|had| had.covers(pick));
+                    if !one_of_many {
+                        context.press_note(model, pick, held);
+                    }
+                    if *button == Button::Left {
+                        // A rest has nowhere to be dragged.
+                        let step = if picks::is_pitched(&model.score, pick) { rect.h / 2.0 } else { 0.0 };
+                        self.pressed = Some(Pressed { at: *at, note: Some((pick, step)), one_of_many, before, adding: Vec::new() });
+                    }
+                    return Out::Nothing;
+                }
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
+                context.pick_bars();
+                if *button == Button::Left && *clicks < 2 && !under.iter().any(|id| id.starts_with("section:")) {
+                    let adding = if held.shift || held.ctrl { before.1.clone() } else { Vec::new() };
+                    self.pressed = Some(Pressed { at: *at, note: None, one_of_many: false, before, adding });
+                }
                 // A second click on a selected section's label has already
                 // begun its rename (typed fresh, replacing the name); the
                 // double-click edit is for what the press only selected.
@@ -280,6 +390,21 @@ impl Tool for ChartTool {
                 Out::Nothing
             }
             Input::Release { at, .. } => {
+                if let Some(pressed) = self.pressed.take() {
+                    let mut context = self.context.borrow_mut();
+                    let action = match (context.dragging.take(), pressed.note) {
+                        (Some(Drag::Notes { by, .. }), _) if by != 0 => context.change(Change::Steps(by)),
+                        // Let go undragged: the one pressed alone.
+                        (None, Some((pick, _))) if pressed.one_of_many => {
+                            context.input.state.pivot = Some(pick);
+                            context.choose(vec![pick]);
+                            None
+                        }
+                        _ => None,
+                    };
+                    drop(context);
+                    return self.after(action);
+                }
                 let Some(from) = self.label.take() else { return Out::Nothing };
                 let under: Vec<String> = geometry.at(*at).into_iter().map(|a| a.id.to_string()).collect();
                 let ids: Vec<&str> = under.iter().map(String::as_str).collect();
@@ -293,9 +418,17 @@ impl Tool for ChartTool {
             }
             Input::Key { name, held } => self.key(name, held_of(*held)),
             Input::Cancel => {
-                // Escape: out of what is typed, the input mode, the selection.
                 let mut context = self.context.borrow_mut();
+                // A drag under way: as it was before it.
+                if let Some(pressed) = self.pressed.take()
+                    && context.dragging.take().is_some()
+                {
+                    (context.editing, context.input.state.picks) = pressed.before;
+                    return Out::Cancel;
+                }
+                // Escape: out of what is typed, the input mode, the selection.
                 context.editing = Editing::default();
+                context.pick_bars();
                 if let Some(model) = context.model.clone() {
                     let input = context.input.clone();
                     context.input = modes::run(&model, &input, ChartViewAction::LeaveChartInput).map_or(input, |step| step.input);
@@ -320,7 +453,11 @@ impl Tool for ChartTool {
                     Out::Nothing
                 }
             }
-            Input::Move { .. } | Input::Wheel { .. } => Out::Nothing,
+            Input::Move { at, .. } => {
+                self.drag(geometry, *at);
+                Out::Nothing
+            }
+            Input::Wheel { .. } => Out::Nothing,
         }
     }
 }

@@ -693,6 +693,13 @@ impl Automation {
         &self.modes
     }
 
+    /// Only the tracks' modes, no envelope: what a mixer strip shows of it,
+    /// so an envelope's points moving draw no strip again.
+    #[must_use]
+    pub fn modes_alone(&self) -> Automation {
+        Automation { modes: self.modes.clone(), ..Automation::default() }
+    }
+
     /// `owner`'s mode.
     #[must_use]
     pub fn mode_of(&self, owner: ModeOwner) -> Mode {

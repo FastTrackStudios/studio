@@ -87,15 +87,25 @@ impl Run {
         self.frame();
     }
 
-    /// Whether the foot's set button names `name`.
-    fn set_button_says(&self, name: &str) -> bool {
-        self.element("data-home-set-open", name).is_some()
+    /// The page showing.
+    fn showing(&self, page: &str) -> bool {
+        self.has(&format!("[data-page-shown={page}]"))
     }
 
-    /// The tab the pill says is showing.
-    fn showing(&self, tab: &str) -> bool {
-        self.has(&format!("[data-home-tab={tab}][data-home-on=page]"))
+    /// The bottom bar's button `word`, pressed.
+    fn go_to(&mut self, word: &str) {
+        let (x, y, w, h) = in_the_foot(&self.harness.people[0].window.tree(), word).unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
+        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        self.harness.press("Phone").expect("pressed");
+        self.harness.release("Phone").expect("let go");
+        self.frame();
     }
+}
+
+/// Where the bottom bar's `word` is: the lowest element saying it.
+fn in_the_foot(tree: &headless_window::Tree, word: &str) -> Option<(f32, f32, f32, f32)> {
+    let said = tree.elements.iter().filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
+    said.map(|element| element.shown).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 fn open(root: &Path) -> Run {
@@ -150,43 +160,37 @@ fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it()
     let mut run = open(root.path());
 
     run.step = "the set, opened";
-    run.until("Ignition's live page", Duration::from_secs(30), |run| run.showing("Ignition"));
-    for tab in ["Looks", "FX", "Rig"] {
-        assert!(run.has(&format!("[data-home-tab={tab}]")), "Ignition's view has {tab}");
+    run.until("Ignition's live page", Duration::from_secs(30), |run| run.showing("busk"));
+    let tree = run.harness.people[0].window.tree();
+    for page in ["Busk", "Show", "Looks", "FX", "Rig"] {
+        assert!(in_the_foot(&tree, page).is_some(), "Ignition's bottom bar has {page}");
     }
-    for gone in ["[data-home-tab=Overview]", "[data-home-sets]", "[data-home-press=open-view]", "[data-home-press=back]", "[data-home-sidebar]"] {
+    for gone in ["[data-home-sets]", "[data-home-press=open-view]", "[data-home-press=back]", "[data-home-sidebar]", "[data-home-tab]"] {
         assert!(!run.has(gone), "nothing in front of the lights: no {gone}");
     }
-    for tab in ["Chart", "Lyrics", "Teams", "Notes", "Session", "Signal"] {
-        assert!(!run.has(&format!("[data-home-tab={tab}]")), "no {tab}: not Ignition's");
+    for other in ["Chart", "Lyrics", "Teams", "Notes", "Session", "Signal", "Mixer"] {
+        assert!(in_the_foot(&tree, other).is_none(), "no {other}: not Ignition's");
     }
-    assert!(run.has("[data-home-progress]"), "the song's progress bar under Ignition's tabs");
-    run.until("the set's name in the foot", Duration::from_secs(10), |run| run.set_button_says(library_bundle::MADE_UP_SET));
+    assert!(run.has("[data-strip] [data-strip-press=output]"), "the output, always on the strip");
+    assert!(run.has("[data-home-progress]"), "the song's progress bar");
 
     run.step = "Looks, then back";
-    run.tap("[data-home-tab=Looks]");
-    run.until("Looks", Duration::from_secs(10), |run| run.showing("Looks"));
-    run.tap("[data-home-tab=Ignition]");
-    run.until("the live page again", Duration::from_secs(10), |run| run.showing("Ignition"));
+    run.go_to("Looks");
+    run.until("Looks", Duration::from_secs(10), |run| run.showing("looks"));
+    run.go_to("Busk");
+    run.until("the live page again", Duration::from_secs(10), |run| run.showing("busk"));
 
-    run.step = "the sets sheet";
-    run.tap("[data-home-press=sets]");
+    run.step = "Home, its songs and the sets";
+    run.tap("[data-strip-press=home]");
+    run.until("Home", Duration::from_secs(10), |run| run.showing("home") && run.has("[data-home-song]"));
+    run.tap("[data-home-press=load-set]");
     run.until("the sets to load", Duration::from_secs(10), |run| run.has("[data-home-sets-sheet]"));
     let open = run.element("data-home-set", library_bundle::MADE_UP_SET).expect("the set open, listed");
     assert!(open.1.iter().any(|(name, value)| name == "data-home-set-on" && value == "on"), "the set open, marked: {:?}", open.1);
     assert!(run.has("[data-home-set=realtime]"), "Realtime offered: no set, busking");
-    // The set open picked again: the sheet down, the same live page. (Realtime
+    // The set open picked again: the sheet down, the same page. (Realtime
     // itself starts the 3D stage, whose GPU queue can't be dropped at a test's
     // end; its rule is launcher-model's `tests_apps` and the launcher's.)
     run.tap_where("data-home-set", library_bundle::MADE_UP_SET);
-    run.until("the sheet down, the same set", Duration::from_secs(10), |run| {
-        !run.has("[data-home-sets-sheet]") && run.showing("Ignition") && run.set_button_says(library_bundle::MADE_UP_SET)
-    });
-
-    run.step = "More";
-    run.tap("[data-home-tab=More]");
-    run.until("the More sheet", Duration::from_secs(10), |run| run.has("[data-home-more-sheet] [data-home-more]"));
-    for other in ["Session", "Mixer", "Notes"] {
-        assert!(!run.has(&format!("[data-home-more={other}]")), "More has no {other}: Ignition's More is lighting");
-    }
+    run.until("the sheet down", Duration::from_secs(10), |run| !run.has("[data-home-sets-sheet]"));
 }

@@ -244,16 +244,45 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
     assert_eq!(generic.len(), catalog.processors.len() - own.len());
 }
 
-/// The same chain in the mixer: a strip's FX slot opened shows its block's
-/// face in the strip form, and a control moved there is the same action.
+/// A press `at` this share across the insert of block `id` on its strip.
+fn press_insert(view: &mut Mounted, id: &str, share: f32) {
+    let (x, y, width, height) = view.find("data-fx-slot", id).expect("the insert's row");
+    view.click((x + width * share, y + height / 2.0));
+}
+
+/// The same chain in the mixer: an insert's controls shown in the strip
+/// draw its block's face in the strip form, and a control moved there is the
+/// same action.
 #[test]
-fn a_mixer_strips_fx_slot_shows_the_block_in_strip_form() {
+fn an_inserts_controls_in_the_strip_are_its_blocks_face() {
     let mut view = Mounted::sized(View::Mixer, view_fixtures::named("guitar").unwrap(), SIZE);
     view.tick(16.0);
-    press(&mut view, "data-fx-slot", "1");
+    press_insert(&mut view, "1", 0.96);
+    press(&mut view, "data-menu-item", "Controls in the strip");
     assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
     let form = view.find("data-strip-face", "1").map(|(_, _, width, _)| crate::strip::strip_form(width)).unwrap();
     assert!(view.find("data-form", form.id()).is_some(), "in the form the slot has room for");
     turn_drive(&mut view, 20.0);
     assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
+}
+
+/// The insert rack by the mouse: its lamp bypasses, a row dragged below the
+/// next changes places with it, and + offers our effects.
+#[test]
+fn the_insert_rack_bypasses_reorders_and_adds() {
+    let mut view = Mounted::sized(View::Mixer, view_fixtures::named("guitar").unwrap(), SIZE);
+    view.tick(16.0);
+    press_insert(&mut view, "1", 0.05);
+    assert!(matches!(sent(&mut view).last(), Some(ChainAction::BypassBlock { block, bypass: true, .. }) if block == "1"));
+
+    let from = view.middle("data-fx-slot", "1").expect("the first insert");
+    let (_, y, _, height) = view.find("data-fx-slot", "2").expect("the second");
+    view.drag(from, (from.0, y + height * 0.8));
+    assert!(matches!(sent(&mut view).last(), Some(ChainAction::MoveBlock { block, .. }) if block == "1"));
+
+    let before: usize = lanes(&view).iter().map(|(_, blocks)| blocks.len()).sum();
+    press(&mut view, "data-fx-add", &format!("{GUITAR:?}"));
+    press(&mut view, "data-menu-item", "EQ");
+    let after: usize = lanes(&view).iter().map(|(_, blocks)| blocks.len()).sum();
+    assert_eq!(after, before + 1, "the EQ on the chain");
 }

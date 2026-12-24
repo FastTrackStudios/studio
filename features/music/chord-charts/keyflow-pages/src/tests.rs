@@ -1079,6 +1079,30 @@ mod import {
     }
 
     #[test]
+    fn a_new_charts_buttons_are_in_view_on_a_phone_held_sideways() {
+        // As it is, and with a keyboard up.
+        for size in [(844, 390), (844, 220)] {
+            BLOCKED.with(|cell| *cell.borrow_mut() = None);
+            let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
+            window.settle(10.0);
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+            window.settle(20.0);
+            window.settle(40.0);
+            let height = size.1 as f32;
+            let make = window.find("[data-name-make]").expect("a button to make it");
+            let fields = window.find("[data-name-fields]").expect("its fields");
+            assert!(make.1 >= 0.0 && make.1 + make.3 <= height, "{size:?}: {make:?}");
+            assert!(fields.3 >= 44.0 && fields.1 + fields.3 <= make.1 + 0.5, "{size:?}: a field at least, over the buttons: {fields:?} {make:?}");
+            let make = window.middle("[data-name-make]").expect("its middle");
+            window.down(make, 100.0);
+            window.up(make, 130.0);
+            window.settle(200.0);
+            assert!(window.find("[data-name-input]").is_none(), "{size:?}: pressed, it's made");
+        }
+    }
+
+    #[test]
     fn a_new_chart_is_made_as_its_window_was_filled_in() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
@@ -1191,6 +1215,22 @@ mod import {
         window.settle(120.0);
         assert!(drawn(&window, "[data-import-report=blocked]"), "the explanation is on Home");
         assert!(drawn(&window, "[data-action=\"import.offer\"]") && !drawn(&window, "[data-library-banner]"), "one Sign in button, not two");
+    }
+
+    #[test]
+    fn a_new_chart_with_none_to_keep_it_beside_goes_in_the_apps_folder() {
+        thread_local!(static KEYFLOW: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) });
+        #[component]
+        fn Empty() -> Element {
+            let supply = Supply { folder: Some("/charts".into()), ..Supply::default() };
+            rsx! { KeyflowWindow { title: "Keyflow", library: Vec::new(), open: None, supply: Some(supply), ready: |keyflow| KEYFLOW.with(|cell| cell.set(Some(keyflow))) } }
+        }
+        let mut window = Headless::new(VirtualDom::new(Empty), SIZE, 0.0);
+        window.settle(10.0);
+        let keyflow = KEYFLOW.with(std::cell::Cell::get).expect("the window said its state");
+        window.in_runtime(|| keyflow.new_chart("Lantern Road")).expect("made");
+        let from = window.in_runtime(|| keyflow.chart.peek().from.clone());
+        assert_eq!(from, "/charts/lantern-road.kf");
     }
 
     #[test]
@@ -1377,6 +1417,15 @@ fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
         Some("Song\n#D 104bpm 4/4 treble\n\nVS 1\nG\n"),
         "a clef on the line stays on it"
     );
+    // 6/8 is written in the dotted quarters it is counted in.
+    assert_eq!(
+        with_header("Song\n#D 92bpm 6/8\n\nVS 1\nG\n", Some(108.0), None).as_deref(),
+        Some("Song\n#D 4.=72bpm 6/8\n\nVS 1\nG\n"),
+    );
+    assert_eq!(
+        with_header("Song\n#D 4.=72bpm 6/8\n\nVS 1\nG\n", Some(90.0), Some((4, 4))).as_deref(),
+        Some("Song\n#D 90bpm 4/4\n\nVS 1\nG\n"),
+    );
     assert_eq!(with_header("", Some(120.0), None), None);
 }
 
@@ -1385,8 +1434,10 @@ mod palette {
     use crate::actions::Mark;
     use crate::palette::{lit, matching, needs_selection, sections, tooltip};
     use chart::{BarMark, Navigation, Push};
-    use keyflow_lang::edit::InputState;
     use crate::theory::Key;
+    use keyflow_lang::edit::Value;
+    use keyflow_lang::edit::notes::Common;
+    use notation_view::PageState;
 
     #[test]
     fn every_word_in_the_gallery_fits_its_square() {
@@ -1460,8 +1511,20 @@ mod palette {
     }
 
     #[test]
+    fn what_the_notes_selected_have_in_common_is_lit() {
+        let page = PageState { notes: Some(Common { value: Some(Value::Quarter), accidental: Some(1), tied: true, ..Common::default() }), ..PageState::default() };
+        for on in [Action::Note(Value::Quarter), Action::Accidental(1), Action::Tie] {
+            assert!(lit(on, &page, &[]), "{on:?}");
+            assert!(!lit(on, &PageState::default(), &[]), "{on:?} with nothing selected");
+        }
+        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Triplet] {
+            assert!(!lit(off, &page, &[]), "{off:?}");
+        }
+    }
+
+    #[test]
     fn a_mark_the_selected_bar_has_is_lit() {
-        let input = InputState::default();
+        let input = PageState::default();
         let marks = [BarMark::Dynamic { level: "mf".into(), beat: 1 }, BarMark::Tempo { bpm: 90 }, BarMark::RepeatEnd { times: 3 }];
         let mf = chart::DYNAMICS.iter().position(|d| *d == "mf").expect("mf") as u8;
         assert!(lit(Action::Mark(Mark::Dynamic(mf)), &input, &marks));
@@ -1787,4 +1850,87 @@ fn transposing_moves_the_key_and_its_chords() {
     chart.apply(&ChartAction::SetChartText { text }).expect("it reads");
     assert_eq!(chart.revision, 1, "one step");
     assert_eq!(chart.page().expect("it reads").key.as_deref(), Some("Ab"));
+}
+
+mod annotating {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use annotations::Annotations;
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+    use notation_view::ink::{Nib, Pen};
+
+    use crate::actions::Action;
+    use crate::state::{Entry, Keyflow};
+    use crate::supply::{MarksKept, Supply};
+    use crate::window::KeyflowWindow;
+
+    const SIZE: (u32, u32) = (1440, 900);
+
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) };
+        static KEPT: Rc<RefCell<Annotations>> = Rc::default();
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let chart = Entry { title: "Steady".into(), from: "/no-such-folder-keyflow/steady.kf".into(), text: super::CHART.into(), song: None, snippet: false, unread: false };
+        let supply = use_hook(|| {
+            let kept = KEPT.with(Rc::clone);
+            let marks = MarksKept(Rc::new(move |_: &str, mine: Annotations| {
+                let both = kept.borrow().merge(&mine);
+                *kept.borrow_mut() = both.clone();
+                Box::pin(async move { Ok(both) })
+            }));
+            Supply { marks: Some(marks), ..Supply::default() }
+        });
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![chart.clone()], open: Some(chart), supply: Some(supply), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+    }
+
+    fn window() -> (Headless, Keyflow) {
+        let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
+        window.settle(10.0);
+        (window, OPENED.with(std::cell::Cell::get).expect("the window told its state"))
+    }
+
+    fn drag(window: &mut Headless, from: (f32, f32), to: (f32, f32)) {
+        window.down((from.0, from.1), 100.0);
+        for step in 1..=8 {
+            let along = step as f32 / 8.0;
+            window.move_to((from.0 + (to.0 - from.0) * along, from.1 + (to.1 - from.1) * along), true, 100.0 + f64::from(step) * 10.0);
+        }
+        window.up((to.0, to.1), 200.0);
+        window.settle(210.0);
+    }
+
+    #[test]
+    fn a_line_drawn_over_a_bar_is_kept_rubbed_out_and_back_and_there_the_next_time() {
+        let (mut window, keyflow) = window();
+        let text = window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let bar = window.find("[data-kind=bar][data-bar=1]").expect("the first bar");
+        let line = ((bar.0 + 20.0, bar.1 + 10.0), (bar.0 + bar.2 - 20.0, bar.1 + 10.0));
+        window.in_runtime(|| keyflow.run(Action::Annotate));
+        window.settle(20.0);
+        let kept = || KEPT.with(|kept| kept.borrow().marks().len());
+        drag(&mut window, line.0, line.1);
+        assert_eq!(kept(), 1, "drawn and kept");
+        assert!(window.find("[data-marks=1]").is_some(), "and on the page");
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().text.clone()), text, "the chart is as it was");
+        // Rubbed out half way along it; Undo brings it back.
+        window.in_runtime(|| { let mut pen = keyflow.pen; pen.set(Some(Pen { nib: Nib::Eraser, ..Pen::default() })); });
+        window.settle(220.0);
+        let half = (line.0.0 + line.1.0) / 2.0;
+        drag(&mut window, (half, line.0.1 - 4.0), (half, line.0.1 + 2.0));
+        assert_eq!(kept(), 0);
+        window.in_runtime(|| keyflow.run(Action::Undo));
+        assert_eq!(kept(), 1);
+        // The pen away, a press is the chart's again.
+        window.in_runtime(|| keyflow.run(Action::Annotate));
+        window.settle(230.0);
+        assert!(window.find("[data-ink-press]").is_none() && window.find("[data-pen-tools]").is_none());
+        drop(window);
+        let (window, _) = super::annotating::window();
+        assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
+    }
 }

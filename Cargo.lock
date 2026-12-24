@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -700,6 +700,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "annotations"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -780,7 +790,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -3881,7 +3891,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3892,7 +3902,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3932,7 +3942,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3943,7 +3953,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3955,7 +3965,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3977,7 +3987,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -4004,7 +4014,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -4766,10 +4776,8 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
- "blitz-dom",
  "chord-chart",
  "dioxus",
- "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -6138,7 +6146,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 
 [[package]]
 name = "deesser"
@@ -7063,7 +7071,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7885,7 +7893,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "serde",
  "serde_json",
@@ -7894,7 +7902,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7908,7 +7916,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7918,9 +7926,11 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
+ "blitz-dom",
  "dioxus",
+ "dioxus-native-dom",
  "editor-state",
  "editor-vim",
  "futures-channel",
@@ -7936,7 +7946,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-state",
  "tracing",
@@ -11417,6 +11427,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-pages"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "app-shell",
+ "dioxus",
+ "dmx-out",
+ "fixture-test",
+ "futures-timer",
+ "headless-window",
+ "ignition-library",
+ "launcher-model",
+ "launcher-view",
+ "playback",
+ "setlist",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12042,17 +12070,21 @@ version = "26.12.3"
 name = "keyflow-app"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-shell",
  "app-shell-native",
  "deterministic",
  "dioxus",
  "dioxus-native",
+ "dirs",
  "fontique 0.12.0",
+ "futures-channel",
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
  "keyflow-web-assembly",
  "project",
+ "serde_json",
  "session-chart",
  "session-text",
  "song-chart",
@@ -12103,6 +12135,7 @@ dependencies = [
 name = "keyflow-drive"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "chart",
  "chart-apply",
  "chart-editing",
@@ -12112,6 +12145,7 @@ dependencies = [
  "pollster",
  "project",
  "serde",
+ "serde_json",
  "session-chart",
  "session-text",
  "tempo-map",
@@ -12178,6 +12212,7 @@ dependencies = [
 name = "keyflow-pages"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-frame",
  "app-shell",
  "audio-item",
@@ -12230,6 +12265,7 @@ dependencies = [
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "architect",
  "audio-item",
  "chart",
@@ -14506,6 +14542,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "signal",
  "strip-art",
  "theme",
  "theme-widget",
@@ -14521,10 +14558,13 @@ dependencies = [
 name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
+ "automation",
+ "curve",
  "effect-chains",
  "group",
  "key-bindings",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -15214,6 +15254,7 @@ dependencies = [
 name = "notation-view"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "anyrender",
  "anyrender_vello",
  "blitz-dom",
@@ -17512,6 +17553,7 @@ version = "26.12.3"
 dependencies = [
  "plugin-host",
  "plugin-host-conformance",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
 ]
@@ -21479,6 +21521,7 @@ dependencies = [
  "mic-modeling",
  "mic-modeling-view",
  "mixer-view",
+ "mixer-view-model",
  "modulation",
  "modulation-view",
  "nam",
@@ -22527,6 +22570,7 @@ dependencies = [
  "audio-files",
  "audio-item",
  "audio-session",
+ "automation-writing",
  "base64 0.22.1",
  "blitz-dom",
  "blitz-shell",
@@ -22578,6 +22622,7 @@ dependencies = [
  "ignition-arrangement",
  "ignition-library",
  "ignition-link",
+ "ignition-pages",
  "input-select",
  "item",
  "jiff 0.2.46",
@@ -22624,6 +22669,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "palette 26.12.3",
+ "parameters",
  "patch",
  "peniko 0.6.1",
  "playback",
@@ -23406,7 +23452,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",

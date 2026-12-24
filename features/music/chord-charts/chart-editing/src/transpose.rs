@@ -499,14 +499,18 @@ fn cased(token: &str, at: usize, note: MusicalNote) -> String {
     }
 }
 
-/// What is inside each `m{ }`, as byte ranges.
+/// The notes inside each `m{ }`, as byte ranges: after its `cue`, which is
+/// a word, not the note C.
 fn melodies(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (at, line) in music_lines(text) {
         let mut from = 0;
         while let Some(open) = line[from..].find("m{").map(|open| from + open + 2) {
             let close = line[open..].find('}').map_or(line.len(), |close| open + close);
-            out.push((at + open, at + close));
+            let content = &line[open..close];
+            let word = content.len() - content.trim_start().len();
+            let cue = content[word..].strip_prefix("cue").is_some_and(|rest| rest.starts_with(char::is_whitespace));
+            out.push((at + open + if cue { word + 3 } else { 0 }, at + close));
             from = close;
         }
     }

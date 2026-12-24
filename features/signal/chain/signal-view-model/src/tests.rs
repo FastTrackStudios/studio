@@ -127,3 +127,23 @@ fn a_hosted_plug_ins_block_opens_its_editor_by_its_slot_and_a_built_in_has_none(
         ]
     );
 }
+
+/// A and B are one block's settings, each put back whole over the other.
+#[test]
+fn a_blocks_other_setting_is_put_back_whole() {
+    let chains = guitar();
+    let set = |chains: EffectChains, id: &str, value: f64| run(chains, Some(edit::set_parameter(GUITAR, "Main", "1", &ParameterId::Name(id.into()), value)));
+    let a = set(chains, "drive", 0.9);
+    let b = run(set(set(a.clone(), "drive", 0.1), "tone", 0.8), Some(edit::set_wet(GUITAR, "Main", "1", 0.5)));
+    let block = |chains: &EffectChains| chains.block(1).expect("there").2.clone();
+    assert_eq!(edit::restore(GUITAR, "Main", &block(&a), &block(&a)), None);
+    for (now, then) in [(&b, &a), (&a, &b)] {
+        let Some(SignalEdit::Together(actions)) = edit::restore(GUITAR, "Main", &block(now), &block(then)) else { panic!("a step") };
+        let back = actions.iter().fold(now.clone(), |chains, action| chains.apply(action, |_| true).expect("allowed"));
+        assert_eq!(block(&back), block(then));
+    }
+    let loaded = run(a.clone(), Some(edit::set_state(GUITAR, "Main", "1", Some("kept".into()))));
+    let Some(SignalEdit::Together(actions)) = edit::restore(GUITAR, "Main", &block(&loaded), &block(&a)) else { panic!("a step") };
+    let back = actions.iter().fold(loaded, |chains, action| chains.apply(action, |_| true).expect("allowed"));
+    assert_eq!(block(&back), block(&a), "a state too");
+}
