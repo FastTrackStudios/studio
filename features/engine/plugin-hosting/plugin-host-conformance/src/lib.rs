@@ -28,6 +28,7 @@ pub fn it_finds_and_describes_what_it_has<H: PluginHost>(new: impl Fn() -> H, pl
         host.describe(missing.clone()),
         Err(PluginError::NoSuchPlugin { id: missing.to_string() })
     );
+    assert_eq!((host.find(plugin).as_ref(), host.find(missing)), (Some(found), None), "found as it's described, or not at all");
 }
 
 /// An instance starts inactive, moves by the lifecycle rule (and is
