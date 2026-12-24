@@ -196,6 +196,7 @@ impl OpenChart {
             | ChartAction::MoveSection { .. }
             | ChartAction::SetKey { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
             | ChartAction::SetCue { .. }
             | ChartAction::SetArticulation { .. }

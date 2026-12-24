@@ -42,6 +42,7 @@ mod regroup;
 mod rhythm;
 pub mod shadow;
 pub mod similar;
+pub mod syllables;
 pub mod symbols;
 pub mod tools;
 pub mod touch;
@@ -541,6 +542,7 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
+    tools.context.borrow_mut().words = shown.as_ref().map(|shown| shown.engraved.words.clone()).unwrap_or_default();
     // A drawing asked for and not back yet: what's shown is of the text
     // before (a harness waits on it, never on a clock).
     let drawing = {
@@ -553,6 +555,9 @@ pub fn EngravedPage(
     let size = geometry.size;
     // Last pressed by a finger or a pencil, not a mouse.
     let mut touched = use_signal(|| false);
+    // The finger has come up since: what's around the page may move for it
+    // now, not from under it.
+    let mut lifted = use_signal(|| false);
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -602,7 +607,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
-        touched: touched(),
+        touched: touched() && lifted(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -610,7 +615,7 @@ pub fn EngravedPage(
         }
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
-    let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let editing = input.is_input() || selected != gesture::Selected::Nothing || tools.context.borrow().word.is_some();
     let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => {
@@ -788,7 +793,10 @@ pub fn EngravedPage(
     // Ours is drawn as itself: the tool's box for it isn't.
     // Pages being read show no selection.
     let marks = if whole_pages || marked.iter().any(Option::is_some) {
-        marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect()
+        marks
+            .into_iter()
+            .filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK)
+            .collect()
     } else {
         marks
     };
@@ -1280,6 +1288,7 @@ pub fn EngravedPage(
                             let by_mouse = event.pointer_type() == "mouse";
                             if *touched.peek() == by_mouse {
                                 touched.set(!by_mouse);
+                                lifted.set(false);
                             }
                             let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), pinched.peek().unwrap_or(unpinched));
                             finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
@@ -1337,10 +1346,16 @@ pub fn EngravedPage(
                                 focus();
                             }
                             finger_up.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         ontouchcancel: move |_| {
                             let said = finger_gone.fingers.borrow_mut().cancelled();
                             finger_gone.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         // A right click takes a note away in note input: no
                         // menu over it. Elsewhere the window's, on what's there.

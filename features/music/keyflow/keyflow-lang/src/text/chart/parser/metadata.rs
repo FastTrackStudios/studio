@@ -146,6 +146,7 @@ impl<'a> ChartParser<'a> {
                 // survived — every chart in the guide and the test corpus
                 // has one.
                 && !Self::looks_like_section_marker(line)
+                && !Self::opens_with_music(line)
             {
                 // If the line doesn't look like metadata (no bpm, time sig, key),
                 // and doesn't look like chord content, treat it as a subtitle/transcriber line
@@ -208,6 +209,7 @@ impl<'a> ChartParser<'a> {
                 && !line.starts_with("<<")
                 && !Self::looks_like_section_marker(line)
                 && !Self::looks_like_chord_content(line)
+                && !Self::opens_with_music(line)
             {
                 // If it's not a section marker or chord content, treat it as part name
                 self.metadata.part_name = Some(line.to_string());
@@ -229,14 +231,40 @@ impl<'a> ChartParser<'a> {
 
     /// Check if a line looks like metadata (contains tempo, time sig, or key)
     pub(super) fn looks_like_metadata_line(line: &str) -> bool {
-        // Chords have flats, sharps and slashes too (`C/E Bb F#m`, with no
-        // meter line over them): a line of them is music, unless it says a
-        // tempo or a meter.
-        let chords = line.trim_start().starts_with(|c: char| c == '|' || matches!(c, 'A'..='G')) && Self::looks_like_chord_content(line);
-        if chords && !line.contains("bpm") && !line.split_whitespace().any(|w| Self::parse_time_signature(w).is_some()) {
+        let line = line.trim();
+        let says = |known: fn(&str) -> bool| line.split_whitespace().any(known);
+        let meter = says(|word| Self::parse_time_signature(word).is_some_and(|(_, value)| value.is_power_of_two()));
+        let tempo = line.to_lowercase().contains("bpm") || says(|word| word.contains('=') && Tempo::parse_text(word).is_some());
+        // `bridge 4` and `BR 8 #G` are headings.
+        if !tempo && !meter && Self::looks_like_section_marker(line) {
             return false;
         }
-        line.contains("bpm") || line.contains('/') || line.contains('#') || line.contains('b')
+        // Chords have flats, sharps and slashes too (`C/E Bb F#m`, `1 5/7 6m`,
+        // with no meter line over them): a line of them is music, unless it
+        // says a tempo or a meter.
+        let mut letters = line.chars();
+        let degree =
+            matches!(letters.next(), Some('1'..='7')) && !letters.next().is_some_and(|c| c.is_ascii_digit() || matches!(c, '/' | '.'));
+        let chords = (degree || line.starts_with(|c: char| c == '|' || matches!(c, 'A'..='G'))) && Self::looks_like_chord_content(line);
+        if chords && !tempo && (degree || !meter) {
+            return false;
+        }
+        let key = says(|word| word.starts_with(['#', 'b']) && word.len() <= 6 && Key::parse(word).is_ok());
+        let only_clefs = !line.is_empty() && line.split_whitespace().all(|word| Self::clef_keyword(word).is_some());
+        tempo || meter || key || only_clefs
+    }
+
+    /// Whether the first line under a title is already music: a push, a
+    /// barline, a melody, a rest, or a cue with chords after it.
+    fn opens_with_music(line: &str) -> bool {
+        if let Some((_, after)) = line.strip_prefix('"').and_then(|rest| rest.split_once('"')) {
+            return !after.trim().is_empty() && (Self::looks_like_chord_content(after) || Self::opens_with_music(after.trim()));
+        }
+        let first = line.split_whitespace().next().unwrap_or_default();
+        let rest = first
+            .strip_prefix(['r', 's', 'R'])
+            .is_some_and(|length| length.starts_with(|c: char| c.is_ascii_digit()));
+        rest || line.contains('|') || line.starts_with(['\'', '>', '$']) || line.starts_with("m{") || line.starts_with("m {")
     }
 
     /// Parse a version string like "V1", "V2", etc.
@@ -333,9 +361,7 @@ impl<'a> ChartParser<'a> {
             }
 
             // Try tempo
-            if (part.ends_with("bpm") || part.parse::<u32>().is_ok())
-                && let Some(tempo) = Tempo::parse_text(part)
-            {
+            if let Some(tempo) = Tempo::parse_text(part) {
                 self.tempo = Some(tempo);
                 continue;
             }
@@ -516,7 +542,7 @@ impl<'a> ChartParser<'a> {
             // tempo — real tempos are larger. Without this, `1 4 6 5` reads as a
             // pure-metadata line and is consumed before the chord check, so the
             // chart renders nothing.
-            let is_tempo = part.ends_with("bpm") || part.parse::<u32>().is_ok_and(|n| !(1..=7).contains(&n));
+            let is_tempo = Tempo::parse_text(part).is_some() && !part.parse::<u32>().is_ok_and(|n| (1..=7).contains(&n));
             let is_time_sig = Self::parse_time_signature(part).is_some();
             let is_key = (part.starts_with('#') || part.starts_with('b')) && Key::parse(part).is_ok();
 

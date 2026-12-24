@@ -261,6 +261,24 @@ async function run() {
   const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  // The browser's Back goes back a page, a reload stays on it, and Back still
+  // works after one. `shows(tab)`: `tab` is the page showing; the view's tabs
+  // have just been pressed in order.
+  const historyWalk = async (app, tag, shows) => {
+    const [first, second] = app.view.slice(-3);
+    const here = (tab) => until(`(${shows(tab)}) && location.pathname`, 30000);
+    await js(`history.back()`);
+    const back = await here(second);
+    check(`${tag}: the browser's Back goes from ${app.view.at(-1)} to ${second}`, !!back, back ?? (await js(`location.href`)));
+    await page("Page.reload", {});
+    await wait(500);
+    const again = await here(second);
+    check(`${tag}: a reload stays on ${second}`, !!again, again ?? (await js(`location.href`)));
+    await js(`history.back()`);
+    const further = await here(first);
+    check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
+  };
+
   // An app that is its view alone (Ignition): its own window, on the busk
   // page at once, the set loaded; each page opens from the phone's foot or
   // the desktop's bar; Home lists the set and loads another; no Overview,
@@ -314,6 +332,7 @@ async function run() {
       }
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
+    await historyWalk(app, tag, app.shows);
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
     const foreign = await until(app.shows(app.view[0]), 60000);
     check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);
@@ -340,6 +359,16 @@ async function run() {
         await wait(400);
         await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
       }
+    }
+    if (label === "phone") {
+      const shown = (tab) => `document.querySelector("[data-signal-to=${tab}]")?.getAttribute("aria-current") === "page"`;
+      await js(`history.back()`);
+      const back = await until(shown("Browser"), 10000);
+      check(`${tag}: the browser's Back goes from Signal to Browser`, back === true, await js(`location.href`));
+      await page("Page.reload", {});
+      await wait(500);
+      const again = await until(shown("Browser"), 30000);
+      check(`${tag}: a reload stays on Browser`, again === true, await js(`location.href`));
     }
     if (label === "desktop") {
       await press("[data-signal-load]");
@@ -601,6 +630,25 @@ async function run() {
           check(`${tag}: Load starts the rig`, loaded === true, String(loaded ?? (await js(`document.querySelector("[data-signal-rig-row]")?.innerText ?? "no row"`))).replace(/\s+/g, " "));
           await press("[data-signal-unload]");
           check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
+        }
+
+        await historyWalk(app, tag, (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`);
+
+        if (app.name === "session") {
+          // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
+          const more = async (entry) => {
+            await press("[data-home-press=back]");
+            await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
+            await js(`document.querySelector("[data-home-pill] [data-home-tab=More]")?.click()`);
+            const there = await until(`!!document.querySelector("[data-home-more-sheet]") && [...document.querySelectorAll("[data-home-more]")].map((b) => b.dataset.homeMore)`, 10000);
+            await wait(300);
+            await js(`document.querySelector(${JSON.stringify(`[data-home-more="${entry}"]`)})?.click()`);
+            return there;
+          };
+          const entries = await more("Mixer");
+          check(`${tag}: More has this app's pages only`, same(entries, ["Session", "Mixer", "Lighting visualizer", "Notes"]), (entries || []).join(" · "));
+          const mixer = await until(app.shows("Mixer"), 20000);
+          check(`${tag}: More's Mixer opens the mixer`, mixer === true && !(await js(`!!document.querySelector("[data-home-more-sheet]")`)));
         }
 
         await press("[data-home-press=back]");

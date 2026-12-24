@@ -30,6 +30,9 @@ pub fn TopBar(
     #[props(default)] engine: Option<super::status::EngineStatus>,
     mode: u32,
     on_mode: EventHandler<u32>,
+    /// The app lends a set to list.
+    #[props(default)]
+    has_setlist: bool,
     /// The player's layout choices, and where a change goes.
     #[props(default)]
     prefs: ViewPrefs,
@@ -59,7 +62,7 @@ pub fn TopBar(
         SignalTopBar {
             sidebar,
             on_sidebar: move |()| on_sidebar.call(()),
-            side: rsx! { ModeTabs { mode, on_mode } },
+            side: rsx! { ModeTabs { mode, has_setlist, on_mode } },
             span { style: "flex: 1;", onmousedown: move |_| super::shell::drag_window() }
             // The app's own switches (Signal: auto patches), at the right.
             {status}
@@ -87,7 +90,7 @@ pub fn TopBar(
                     rsx! {
                         button {
                             "data-save-to-library": "",
-                            style: "align-self: center; margin: 0 {pick(narrow, 4, 8)}px; padding: 6px {pick(narrow, 8, 12)}px; border: 1px solid {RULE_STRONG}; border-radius: {R}; background: transparent; color: {INK_2}; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer;",
+                            style: "align-self: center; margin: 0 {pick(narrow, 4, 8)}px; height: {HIT}px; padding: 0 {pick(narrow, 8, 12)}px; border: 1px solid {RULE_STRONG}; border-radius: {R}; background: transparent; color: {INK_2}; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer;",
                             onclick: move |_| saving.save_to_library(),
                             "Save"
                         }
@@ -290,14 +293,14 @@ fn cut(s: &str, max: usize) -> String {
     }
 }
 
-/// The sidebar's three tabs, the rig frame's. This build plays the profile
-/// only: Profile is lit, and the Setlist tab (when the app lends one) lists
-/// the set beside it; Preset does nothing.
+/// The sidebar's tabs, the rig frame's: the profile, and the set when the app
+/// lends one. This build plays the profile only, so there is no Preset tab.
 #[component]
-fn ModeTabs(mode: u32, on_mode: EventHandler<u32>) -> Element {
+fn ModeTabs(mode: u32, has_setlist: bool, on_mode: EventHandler<u32>) -> Element {
     rsx! {
         super::shell::ModeTabs {
             mode,
+            tabs: if has_setlist { &[1, 2] } else { &[1] },
             aria: "Sidebar: the %",
             on_pick: move |picked: u32| on_mode.call(picked),
         }

@@ -1,4 +1,4 @@
-# Every action, version 1.7
+# Every action, version 1.8
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -640,7 +640,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_diatonic` | The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓). | changes | `up` | 1.0 |
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
-| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
+| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); in Normal mode the length of the notes selected, a kick on a beat of slashes, or a chord by degree on an empty beat. | changes | `digit` | 1.0 |
 | `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected moved to it. | changes | `voice` | 1.0 |
 | `exchange_voices` | Voices 1 and 2 exchanged in the bars selected. | changes |  | 1.6 |
 | `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
@@ -656,8 +656,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
-| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one in place of the other). | changes | `mark` | 1.6 |
+| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, a fall, a drum's flam or drag (one in place of the other), or a cymbal left to ring. | changes | `mark` | 1.6 |
 | `add_grace_note` | A grace note a step below each note selected, or away. | changes |  | 1.6 |
+| `flip_stem` | The stems of the notes selected turned the other way, or back (X); notes under one beam turn together. | changes |  | 1.8 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
 | `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
@@ -679,7 +680,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
-| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
+| `toggle_spelling` | The selected chord, or every chord of the bars selected, written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
 | `regroup_rhythms` | The bars of the notes selected with their values split, tied, where the meter groups its beats, sounding the same. | changes |  | 1.6 |
 | `extend_to_next_note` | Each note selected held through the rests after it, up to the next note of its voice (Alt+W). | changes |  | 1.6 |
 | `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
