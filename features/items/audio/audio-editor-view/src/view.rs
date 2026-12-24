@@ -641,7 +641,6 @@ pub fn AudioEditor(
     let accept = use_callback(move |()| {
         let Some((spot, id)) = heard_place() else { return };
         let actions = project.peek().editing.group(id).map(|group| judging::accepted(group, &spot)).unwrap_or_default();
-        accepted.write().insert(judging::place_of(&spot));
         if !actions.is_empty() {
             send.call(Edit::Editing(actions));
         }

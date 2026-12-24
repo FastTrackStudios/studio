@@ -458,3 +458,71 @@ fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
         }
     }
 }
+
+/// Two mics cut at 2 and 4 s, the first the overheads.
+fn cut_kit() -> Vec<Vec<Item>> {
+    [(1, 10, "oh.wav"), (2, 20, "kick.wav")]
+        .iter()
+        .map(|(track, id, file)| [(0.0, 2.0), (2.0, 2.0), (4.0, 6.0)].iter().zip(0..).map(|((at, length), n)| slice_on(TrackId(*track), id + n, file, (*at, *length, at + 1.0))).collect())
+        .collect()
+}
+
+/// Both mics' gaps filled: `(from, to, the recording heard at from, rate)`
+/// of each slice, the same on both.
+fn filled_kit(kit: &[Vec<Item>]) -> (Vec<(f64, f64, f64, f64)>, Vec<Vec<Item>>) {
+    use crate::seams::{filled, gaps};
+    let mics: Vec<&[Item]> = kit.iter().map(Vec::as_slice).collect();
+    let mut next = 100;
+    let mut new_id = || {
+        next += 1;
+        ItemId(next)
+    };
+    let actions = filled(&mics, &[0.5, 1.4, 4.2], &gaps(&mics, (0.0, 10.0)), 0, &mut new_id);
+    let all = applied(&kit.concat(), &actions);
+    let on: Vec<Vec<Item>> = [1, 2]
+        .iter()
+        .map(|track| {
+            let mut on: Vec<Item> = all.on(TrackId(*track)).cloned().collect();
+            on.sort_by(|a, b| a.position.total_cmp(&b.position));
+            on
+        })
+        .collect();
+    let round = |it: f64| (it * 1e6).round() / 1e6;
+    let shape = |items: &[Item]| items.iter().map(|i| (round(i.position), round(i.end()), round(i.offset), round(i.rate))).collect::<Vec<_>>();
+    assert_eq!(shape(&on[0]), shape(&on[1]), "every mic alike");
+    (shape(&on[0]), on)
+}
+
+#[test]
+fn a_gap_is_reached_back_over_or_rung_over_or_played_on_and_no_hit_moves() {
+    let from = |start: f64| {
+        let mut kit = cut_kit();
+        for items in &mut kit {
+            let late = start - items[1].position;
+            items[1].position += late;
+            items[1].offset += late;
+            items[1].length -= late;
+        }
+        kit
+    };
+    assert_eq!(filled_kit(&from(2.05)).0[..2], [(0.0, 2.004, 1.0, 1.0), (2.0, 4.0, 3.0, 1.0)]);
+
+    // Only what rings after the last hit is drawn out: none before it moves.
+    let (shape, on) = filled_kit(&from(2.4));
+    assert_eq!(shape.len(), 4);
+    assert_eq!((shape[0].1, shape[0].3), (1.434, 1.0), "{shape:?}");
+    assert!((shape[1].0, shape[1].1) == (1.43, 2.404) && shape[1].3 > 0.5 && shape[1].3 < 1.0, "{shape:?}");
+    // And drawn out on every mic by the phases of the first.
+    for mic in &on {
+        let drawn = audio_item::AudioItem::from_data(&mic[1].data).expect("audio");
+        let guide = drawn.guide.expect("kept in phase");
+        assert_eq!((guide.source.0.as_str(), guide.later), ("oh.wav", 0.0));
+        assert!(mic[1].preserve_pitch);
+    }
+
+    // The middle one gone: too long to draw a ring over, so the first plays
+    // on as it was recorded.
+    let mut gone = cut_kit();
+    gone.iter_mut().for_each(|items| drop(items.remove(1)));
+    assert_eq!(filled_kit(&gone).0, [(0.0, 4.004, 1.0, 1.0), (4.0, 10.0, 5.0, 1.0)]);
+}

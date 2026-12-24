@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use audio_editor::{Camera, Extent, Quantise};
-use editing::{EditGroup, EditQuery, EditRequest, EditingAction, Event, EventId, EventMark, Judged, Origin, Spot, SpotKind, Where};
+use editing::{Accepted, EditGroup, EditQuery, EditRequest, EditingAction, Event, EventId, EventMark, Judged, Origin, Spot, SpotKind, Where};
 
 use super::quantise::patch;
 
@@ -53,6 +53,7 @@ pub fn left(judged: &Judged, group: &EditGroup, accepted: &BTreeSet<Place>) -> V
     let mut left: Vec<Spot> = judged
         .spots
         .iter()
+        .filter(|spot| !group.accepted.iter().any(|place| place.is(spot)))
         .filter(|spot| !accepted.contains(&place_of(spot)) && !spot.event.as_ref().is_some_and(decided))
         .filter(|spot| spot.event.as_ref().is_none_or(|event| seen.insert(event.clone())))
         .cloned()
@@ -118,13 +119,13 @@ pub fn looked_at(camera: Camera, at: f64, extent: &Extent) -> Camera {
 }
 
 /// Accepted: its hit locked, so no search or quantise takes it further. A
-/// place with no hit of its own has nothing to lock.
+/// place with no hit of its own is kept on the group's list of those.
 #[must_use]
 pub fn accepted(group: &EditGroup, spot: &Spot) -> Vec<EditingAction> {
-    spot.event
-        .iter()
-        .map(|event| EditingAction::MarkEvents { id: group.id, ids: vec![event.clone()], mark: EventMark { approve: Some(true), ..EventMark::default() } })
-        .collect()
+    vec![match &spot.event {
+        Some(event) => EditingAction::MarkEvents { id: group.id, ids: vec![event.clone()], mark: EventMark { approve: Some(true), ..EventMark::default() } },
+        None => EditingAction::AcceptPlaces { id: group.id, places: vec![Accepted { kind: spot.kind, at: spot.at }], again: false },
+    }]
 }
 
 /// The place as recorded on every mic, up to the hits either side, and
@@ -190,6 +191,16 @@ mod tests {
         assert_eq!(left(&judged, &group(), &BTreeSet::new()).len(), 2);
         let gap = place_of(&judged.spots[1]);
         assert_eq!(left(&judged, &group(), &BTreeSet::from([gap])).iter().map(|spot| spot.kind).collect::<Vec<_>>(), [SpotKind::Off]);
+    }
+
+    /// Kept with the song, so it's still gone when the editor opens again.
+    #[test]
+    fn a_gap_accepted_is_kept_on_the_group_and_gone_from_the_list() {
+        let judged = Judged { spots: vec![spot(SpotKind::Gap, None, 3.0, 9.0), spot(SpotKind::Gap, None, 5.0, 9.0)], ..Judged::default() };
+        let mut group = group();
+        let [EditingAction::AcceptPlaces { places, again: false, .. }] = &accepted(&group, &judged.spots[0])[..] else { panic!("a gap has no hit to lock") };
+        group.accepted.extend(places);
+        assert_eq!(left(&judged, &group, &BTreeSet::new()).iter().map(|spot| spot.at).collect::<Vec<_>>(), [5.0]);
     }
 
     #[test]

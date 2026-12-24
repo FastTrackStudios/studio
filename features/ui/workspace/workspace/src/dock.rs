@@ -125,6 +125,7 @@ pub enum DockAction {
     OpenPanel { kind: String },
     /// A copy of a panel, named `copy`, split off to its right.
     DuplicatePanel { panel: PanelId, copy: PanelId },
+    /// Close a panel.
     ClosePanel { panel: PanelId },
     /// Make a panel the one its stack shows.
     ShowPanel { panel: PanelId },

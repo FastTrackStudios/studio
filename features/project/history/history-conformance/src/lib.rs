@@ -8,7 +8,7 @@
 //! implementation's own test (`session-history`'s).
 
 use history::{
-    By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision, When,
+    By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision, UNFINISHED, When,
 };
 
 fn step(label: &str, person: u64, when: i64) -> NewStep {
@@ -86,11 +86,29 @@ pub fn a_named_step_gathers_what_is_recorded_while_it_is_open<S: HistoryStore>(n
     store.record(step("a", 1, 101));
     store.record(step("b", 1, 102));
     store
-        .apply(HistoryAction::EndHistoryStep { name: "Agent: tidy".into() }, By::default(), When(103))
+        .apply(HistoryAction::EndHistoryStep { name: "Agent: tidy".into(), unfinished: false }, By::default(), When(103))
         .expect("ended");
     store.record(step("c", 1, 104));
     let named: Vec<Option<&str>> = changes(&store, 0).changes.iter().map(|s| s.named.as_deref().map(|_| "n")).collect::<Vec<_>>();
     assert_eq!(named, [Some("n"), Some("n"), None]);
+}
+
+/// A named step nobody ended is closed once nothing has joined it for its
+/// time: what comes after isn't in it.
+pub fn a_step_left_open_is_closed_on_the_given_clock<S: HistoryStore>(new: impl Fn() -> S) {
+    let store = new();
+    let open = HistoryAction::BeginHistoryStep {
+        name: "Agent: tidy".into(),
+        timeout_s: Some(10.0),
+    };
+    store.apply(open, By::default(), When(100)).expect("begun");
+    store.record(step("a", 1, 108));
+    assert!(!store.close_abandoned(When(118)), "each step in it gives it its time again");
+    assert!(store.close_abandoned(When(119)));
+    assert!(!store.close_abandoned(When(500)), "once");
+    store.record(step("b", 1, 119));
+    let named: Vec<Option<String>> = changes(&store, 0).changes.iter().map(|s| s.named.clone()).collect();
+    assert_eq!(named, [Some(format!("Agent: tidy{UNFINISHED}")), None]);
 }
 
 /// What the rules refuse is refused, and changes nothing.
@@ -109,7 +127,7 @@ pub fn what_the_rules_refuse_is_refused<S: HistoryStore>(new: impl Fn() -> S) {
     };
     assert_eq!(store.apply(unknown, By::default(), When(103)), Err(HistoryError::NoSuchStep { revision: Revision(99) }));
     assert_eq!(
-        store.apply(HistoryAction::EndHistoryStep { name: "x".into() }, By::default(), When(104)),
+        store.apply(HistoryAction::EndHistoryStep { name: "x".into(), unfinished: false }, By::default(), When(104)),
         Err(HistoryError::NoOpenStep { name: "x".into() })
     );
     assert_eq!(changes(&store, 0).changes.len(), 1, "nothing refused was recorded");
@@ -137,6 +155,11 @@ macro_rules! suite {
             #[test]
             fn a_named_step_gathers_what_is_recorded_while_it_is_open() {
                 $crate::a_named_step_gathers_what_is_recorded_while_it_is_open($new);
+            }
+
+            #[test]
+            fn a_step_left_open_is_closed_on_the_given_clock() {
+                $crate::a_step_left_open_is_closed_on_the_given_clock($new);
             }
 
             #[test]

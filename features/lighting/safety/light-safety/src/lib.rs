@@ -200,12 +200,14 @@ pub enum SafetyAction {
     SetProtected { protected: Vec<Protected> },
     /// Where moving heads may point, all of the limits, in order.
     SetMovement { movement: Vec<MovementLimit> },
+    /// What the lights do when the transport stops.
     SetOnStop { on_stop: OnStop },
     /// Whether heads stay where they point as the lights go dark on a stop
     /// (`true`), or every channel goes down together.
     SetOnStopKeepsHeads { keep: bool },
     /// Blackout, until `clear_panic`.
     Panic,
+    /// End the blackout `panic` began.
     ClearPanic,
     /// The venue's cap on the show's strobe ceiling. Lowering it below the
     /// show's ceiling lowers the show's to it.

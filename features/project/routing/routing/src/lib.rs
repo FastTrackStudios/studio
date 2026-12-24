@@ -468,6 +468,7 @@ pub enum RoutingAction {
     SetSendLevel { id: SendId, gain: f64 },
     /// Set a send's pan: −1 hard left, 0 middle, 1 hard right.
     SetSendPan { id: SendId, pan: f64 },
+    /// Mute a send, or let it through.
     SetSendMute { id: SendId, muted: bool },
     /// Sum a send to mono, or not.
     SetSendMono { id: SendId, mono: bool },
