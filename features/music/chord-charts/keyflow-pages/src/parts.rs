@@ -146,6 +146,7 @@ pub enum Glyph {
     Tie,
     /// A slur over two notes.
     Slur,
+    Beam,
     Rest,
     /// A fermata: held as long as it's wanted.
     Fermata,
@@ -192,6 +193,12 @@ impl Glyph {
                 path { d: "M3 9q6 -7.5 12 0", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round" }
                 ellipse { cx: "3.8", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
                 ellipse { cx: "14.2", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
+            },
+            Glyph::Beam => rsx! {
+                path { d: "M5.6 13V4.2M15.4 13V4.2", fill: "none", stroke: ink, stroke_width: "1.2" }
+                path { d: "M5 2.8H16V5.6H5z", fill: ink }
+                ellipse { cx: "3.8", cy: "13.4", rx: "2.2", ry: "1.6", fill: ink }
+                ellipse { cx: "13.6", cy: "13.4", rx: "2.2", ry: "1.6", fill: ink }
             },
             Glyph::Fermata => rsx! {
                 path { d: "M2.5 13a6.5 6.5 0 0 1 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" }

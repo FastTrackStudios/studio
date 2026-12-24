@@ -86,6 +86,9 @@ pub enum ChartViewAction {
     ChartPaste,
     /// A slur over the notes selected, or away (S).
     ToggleSlur,
+    /// One beam over the notes selected in place of the meter's, a note
+    /// alone by itself, or the meter's again.
+    ToggleBeam,
     /// The notes selected held their full length, or not.
     ToggleTenuto,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the

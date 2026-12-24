@@ -233,20 +233,28 @@ fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
 /// as `score` says: the message says which and why, and nothing is
 /// written.
 pub fn write_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<String, String> {
+    written_bars(source, chart, score, changed).map(|(text, _)| text)
+}
+
+/// [`write_bars`], and the chart its text reads as.
+///
+/// # Errors
+/// As [`write_bars`].
+pub fn written_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<(String, Chart), String> {
     // In the bar's own style first: a bar written in beat slashes
     // (`G ////`) is written in them again (`Gmaj7 ////`), else with values.
     match bars_written(source, chart, score, changed, true) {
-        Ok(text) => Ok(text),
+        Ok(written) => Ok(written),
         Err(_) => bars_written(source, chart, score, changed, false),
     }
 }
 
 /// [`write_bars`], the chords of a bar written in beat slashes written in
 /// them again when `slashes`, else with values.
-fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool) -> Result<String, String> {
+fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool) -> Result<(String, Chart), String> {
     let (text, bars) = bars_text_in(source, chart, score, changed, slashes)?;
     let measures = measures(chart);
-    check(&text, &measures, &replays(chart), &bars, |after| {
+    let reads = check(&text, &measures, &replays(chart), &bars, |after| {
         for &index in &bars {
             let chords = ChordBar::from_measure(after[index]);
             if chords.folded() != score.chords[index].folded() {
@@ -275,7 +283,7 @@ fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
         }
         Ok(())
     })?;
-    Ok(text)
+    Ok((text, reads))
 }
 
 /// The text [`write_bars`] would write, not yet checked, and the bars it
@@ -987,13 +995,14 @@ fn splice(source: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 /// `text` read back: it parses, it has as many bars as `before`, every
 /// bar but `written` reads as it did, and `more` agrees. `replays` is
 /// `before`'s bars' [`replays`]: a bar that plays a written one follows it.
+/// The chart it reads as.
 fn check(
     text: &str,
     before: &[&Measure],
     replays: &[Option<usize>],
     written: &[usize],
     more: impl FnOnce(&[&Measure]) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Chart, String> {
     let after = parse_chart(text).map_err(|e| {
         if e.contains("is a bar of its own") {
             "That bar shares its line with a tie or a chord carried over from the bar \
@@ -1035,7 +1044,8 @@ fn check(
             return Err(format!("That would change bar {} as well, so it was not written", i + 1));
         }
     }
-    more(&measures)
+    more(&measures)?;
+    Ok(after)
 }
 
 /// Whether a bar and the one after it, `was` and now `is`, hold the same

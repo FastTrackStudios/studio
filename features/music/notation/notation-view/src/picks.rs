@@ -362,6 +362,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         A::ShortenNote => Change::ByDot(false),
         A::ToggleTie => Change::Tie,
         A::ToggleSlur => Change::Slur,
+        A::ToggleBeam => Change::Beam,
         A::ToggleTenuto => Change::Mark(mark("tenuto")?),
         // The band's stop is a chord's.
         A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),

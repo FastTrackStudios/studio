@@ -1553,6 +1553,7 @@ actions! {
         ChartCut "chart_cut" Changes,
         ChartPaste "chart_paste" Changes,
         ToggleSlur "toggle_slur" Changes,
+        ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
         ToggleRepitch "toggle_repitch" Changes,
         MakeTuplet "make_tuplet" Changes,

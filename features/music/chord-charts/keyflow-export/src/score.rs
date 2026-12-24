@@ -121,6 +121,8 @@ pub struct Tone {
     pub rings: bool,
     pub slur_starts: bool,
     pub slur_stops: bool,
+    /// A beam written by hand begins on it, and ends on it.
+    pub beam: (bool, bool),
     pub marks: Vec<String>,
 }
 
@@ -643,6 +645,7 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
         rings: false,
         slur_starts: false,
         slur_stops: false,
+        beam: (false, false),
         marks: Vec::new(),
     }
 }
@@ -667,6 +670,7 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
                 rings: false,
                 slur_starts: note.slur_start,
                 slur_stops: note.slur_stop,
+                beam: (note.beam_start, note.beam_stop),
                 marks: note.articulations.clone(),
             }
         })

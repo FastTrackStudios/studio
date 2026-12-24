@@ -258,7 +258,7 @@ const MATRIX: &[Row] = &[
     row("segno, coda, D.S., D.C., Fine", None, Yes, Yes, Yes, Yes, Yes),
     row("multi-measure rests", None, Yes, Yes, Yes, Yes, Yes),
     row("cue notes", None, Yes, Yes, No, No, Yes),
-    row("beaming control", None, No, Partly("automatic only"), No, No, No),
+    row("beaming control", None, Yes, Yes, Yes, No, Yes),
     row("clefs", None, Partly("in the header"), Yes, Partly("the chart's own"), No, Partly("in the header")),
     row("transposing parts", None, No, Partly("the whole chart, for one reader"), Partly("the whole chart, for one reader"), No, No),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),

@@ -995,7 +995,7 @@ impl InputState {
                 self.duration = chord.duration;
                 self.enter_chord(score, &chord.slot)
             }
-            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, ..note }),
+            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..note }),
             _ => Outcome::refuse("Nothing there to repeat"),
         };
         self.duration = chosen;
@@ -1766,7 +1766,7 @@ impl InputState {
         let saved = self.accidental.take();
         let mut out = self.enter_event(
             score,
-            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, ..event },
+            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..event },
         );
         self.accidental = saved;
         if out.changed.is_empty() {

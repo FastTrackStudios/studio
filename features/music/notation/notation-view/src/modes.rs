@@ -8,13 +8,14 @@
 //! here, or a MIDI item engraved in the arrangement (#1139).
 //!
 //! An edit is written through the chart's text for now: the changed bars
-//! written into the `.kf` (`commit::write_bars`, the syntax typed spliced
+//! written into the `.kf` (`commit::written_bars`, the syntax typed spliced
 //! in by `commit::splice_syntax`) and sent as `chart.set_chart_text`. The
 //! notation document (#943, #944) replaces that with actions on the
 //! notated MIDI, which an arrangement item needs too.
 
-use chart::ChartAction;
-use keyflow_lang::edit::commit::{splice_syntax, write_bars};
+use chart::{ChartAction, HeaderField};
+use chord_chart::Chart;
+use keyflow_lang::edit::commit::{splice_syntax, written_bars};
 use keyflow_lang::edit::{InputState, Mode, Op, Pos, Put, Score, Target};
 
 use chart::ChartViewAction;
@@ -179,11 +180,24 @@ pub(crate) fn edit(model: &Model, input: &Input, change: impl Fn(&mut keyflow_la
     if outcome.changed.is_empty() {
         return Step { input: Input { state, typed }, action: None, said };
     }
-    match write_bars(&model.text, &model.chart, &score, &outcome.changed) {
+    match written_bars(&model.text, &model.chart, &score, &outcome.changed).map(|(text, chart)| in_its_clef(&model.chart, &chart, text)) {
         Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said },
         // Nothing written: the state stays where it was.
         Err(why) => Step { input: input.clone(), action: None, said: Some(why) },
     }
+}
+
+/// `text` (reading as `now`) in the clef the page showed as it was written
+/// on: a chart that names none is in the one its notes ask for, and naming
+/// it keeps a few high notes entered in the bass from turning the page to
+/// the treble under the hand.
+fn in_its_clef(was: &Chart, now: &Chart, text: String) -> String {
+    let clef = was.clef();
+    if now.clef() == clef {
+        return text;
+    }
+    let named = ChartAction::SetHeader { field: HeaderField::Clef, value: clef.word().to_owned() };
+    chart_editing::edit_text(&text, &named).unwrap_or(text)
 }
 
 /// The most bars an entry adds at the end: a whole note in the shortest
