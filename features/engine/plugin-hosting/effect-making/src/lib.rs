@@ -127,6 +127,11 @@ pub type CompressorMeters = Box<dyn Fn() -> comp::MeterReadings + Send + Sync>;
 /// lets go of its mix before reading: one may take a while to work out.
 pub type EffectFeeds = std::sync::Arc<dyn Fn() -> Vec<(String, Vec<f64>)> + Send + Sync>;
 
+/// Gives an effect the song's chords, in the order of their starts, from the
+/// timeline's beginning. `false` is that it can't take them now: they're
+/// given again.
+pub type TakeChords = Box<dyn Fn(Vec<pitch_correction::ChordSpan>) -> bool + Send + Sync>;
+
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
 pub struct Made {
@@ -137,6 +142,8 @@ pub struct Made {
     /// The most latency the effect can have, for its slot's dry line.
     pub most_latency: u32,
     pub collect: Collect,
+    /// What takes the song's chords, for an effect that follows them.
+    pub chords: Option<TakeChords>,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }

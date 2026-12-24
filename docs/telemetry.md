@@ -51,7 +51,8 @@ protects the VPS is that it can only write, plus the limits in front of it
   the key. A release workflow, when there is one, takes it from a GitHub
   Actions secret on FastTrackStudios/studio.
 - **Web**: the page can't run `setup::init` today (the wasm build has no
-  exporter), so a web build sends nothing yet. *Designed*: a browser exporter
+  exporter), so a web build sends nothing yet, and so has no notice and no
+  switch. They come with the exporter. *Designed*: a browser exporter
   with the key in the JS (accepted: it is write-only, CORS-limited and
   rate-limited).
 
@@ -88,8 +89,8 @@ address, not per install.
 - **The choice**: the file `telemetry` in the config folder holds `off` or `on`
   (`privacy::Consent`). `off`: nothing leaves the machine (no spans, metrics or
   crash events), and no install id is made. No file: *unasked*, which runs, and
-  `Consent::needs_notice()` is true so the app can show the first-run notice;
-  `Consent::write(dir, true)` answers it. The folder is `FTS_CONFIG_DIR`, else
+  `Consent::needs_notice()` is true so the app shows the first-run notice;
+  answering it writes `on` or `off`. The folder is `FTS_CONFIG_DIR`, else
   `~/Library/Application Support/FastTrackStudio` (macOS, iOS),
   `%APPDATA%\FastTrackStudio`, or `$XDG_CONFIG_HOME/fasttrackstudio`.
 - **Scrubbing**: `privacy::scrub` takes the home folder, any user's folder
@@ -97,12 +98,30 @@ address, not per install.
   `token=`, `key=`, `password=`, `secret=`, `Bearer ` or `X-Ingest-Key:` out of
   free text. Crash reports go through it.
 
+- **The first-run notice** (`telemetry-view`'s `TelemetryNotice`): a card at the
+  foot of the main window while the choice is *unasked*. It says what is sent,
+  where to, and that Settings turns it off. *OK* writes `on`, *Turn it off*
+  writes `off`; it never comes back after either. It covers nothing the app
+  needs: the app works under it. The apps of one computer share the file, so
+  one answer is for all of them; on iOS each app has its own folder and asks
+  once. It isn't shown when the environment has turned telemetry off, nor in a
+  window drawn headless (a test, a picture). A window opened for a recording
+  on an install that hasn't answered shows it: set `FTS_TELEMETRY=off` for it.
+- **The switch in Settings** (`TelemetrySettings`): Session, Ignition and Studio
+  have it in Settings, Privacy; Signal and Keyflow have a gear at the right of
+  the title strip (on a phone's width, of the top bar). It shows the choice in
+  force. **A change takes effect the next time the app opens** (`setup::init`
+  reads the choice once; a crash report alone reads it as it is sent), and the
+  switch says so. When `FTS_TELEMETRY`, `DO_NOT_TRACK` or `OTEL_SDK_DISABLED`
+  has turned telemetry off, the switch is off, names the variable and can't be
+  pressed. A choice that couldn't be written is said beside it, and the switch
+  goes on showing what is in force. It is the choice, not the export: a build
+  with no key shows it on and sends nothing.
+- **iOS** draws the same notice and switch (Session, Ignition and Signal run the
+  same windows there).
+
 *Not built*:
 
-- **The first-run notice and the settings switch in the apps' UI.** The crate
-  has the state (above); a screen to show and flip it doesn't exist yet, so
-  until it does the switches are the file and the environment
-  (`FTS_TELEMETRY=off`, `DO_NOT_TRACK=1`). Needed before an App Store build.
 - **Spans and metrics fields are not audited** for personal data. The rule is
   that none go in a span field (`logging-best-practices`, `rules/fts-rust.md`);
   nothing enforces it yet.

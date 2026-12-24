@@ -31,7 +31,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
     Some(context.change(change))
 }
 
-/// What's selected, the slashes in it too, which a press or a bar leaves out
+/// What's selected, the slashes in it too, which a bar of chords leaves out
 /// of the notes picked.
 fn selected(context: &Context, score: &Score) -> Vec<Pick> {
     let bars = match context.editing.selected {

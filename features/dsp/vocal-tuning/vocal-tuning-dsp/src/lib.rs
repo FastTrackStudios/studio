@@ -22,7 +22,7 @@ pub mod measure;
 mod notes;
 mod plan;
 mod render;
-mod sinc;
+pub mod sinc;
 
 pub use self::listen::{CURVE_HOP, Heard, Mark, Run};
 pub use self::notes::{Shape, shape};
