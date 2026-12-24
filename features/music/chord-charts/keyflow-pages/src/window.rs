@@ -446,6 +446,10 @@ fn ControlBar() -> Element {
         rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     let titled = |action: Action| action.tip(&action.label());
+    let narrow = keyflow
+        .viewport
+        .read()
+        .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
@@ -466,7 +470,10 @@ fn ControlBar() -> Element {
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
                 },
             }
-            MixPill {}
+            // With nothing to mix, an upright tablet has the room for its buttons.
+            if (keyflow.has_reference)() || !narrow {
+                MixPill {}
+            }
             crate::practise::PractisePill {}
             Pill {
                 {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}

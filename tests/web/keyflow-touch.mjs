@@ -50,7 +50,7 @@ const run = async ([name, width, height]) => {
     check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
     if (name === "tablet") {
       const wide = async () => (await rect("[data-touch-bar]")).w > width * 0.95;
-      check("the palette gives its room to the chart", await wide()); await on('[data-title-button="palette"]'); await wait(400);
+      check("the palette gives its room to the chart", await wide()); const inside = await ev(`(() => { const e = document.querySelector('[data-title-button="palette"]'), r = e.getBoundingClientRect(); return [r.x + 2, r.right - 2].every((x) => e.contains(document.elementFromPoint(x, r.y + r.height / 2))); })()`); check("the palette's button is clear of the transport", inside); await on('[data-title-button="palette"]'); await wait(400);
       check("its button brings it back", !(await wide())); await on('[data-title-button="palette"]'); await wait(400);
       check("and puts it away", await wide()); await drawn();
     }
