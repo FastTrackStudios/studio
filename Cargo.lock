@@ -12259,6 +12259,7 @@ version = "26.12.3"
 dependencies = [
  "chord-chart",
  "keyflow-lang",
+ "midly",
  "roxmltree 0.20.0",
  "spelling",
  "thiserror 2.0.21",

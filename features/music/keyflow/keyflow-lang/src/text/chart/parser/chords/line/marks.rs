@@ -180,6 +180,10 @@ impl<'a> ChartParser<'a> {
             first.starts = st.current_measure.starts.take();
             first.volta_start = st.current_measure.volta_start.take();
             first.start_repeat = std::mem::take(&mut st.current_measure.start_repeat);
+            // A line written there closes the last of them.
+            if let Some(last) = played.last_mut() {
+                last.end_barline = std::mem::take(&mut st.current_measure.end_barline);
+            }
             st.measures.append(&mut played);
         }
         st.pending_start_repeat = false;

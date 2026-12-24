@@ -1764,6 +1764,39 @@ mod import {
     }
 
     #[test]
+    fn a_pasted_sheet_is_kept_and_opened_as_a_file_is() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| assert!(keyflow.key_down("v", true, false, false), "Ctrl+V on Home is Paste"));
+        window.settle(20.0);
+        assert!(drawn(&window, "[data-paste-input]"), "a field to paste in");
+        let cancel = window.middle("[data-paste-cancel]").expect("Cancel");
+        window.down(cancel, 50.0);
+        window.up(cancel, 80.0);
+        window.settle(100.0);
+        assert!(!drawn(&window, "[data-paste]"), "and it closes");
+        window.in_runtime(|| keyflow.paste("Paper Harbor\n\n[Verse]\nG     C\nPaper boats\n"));
+        window.settle(120.0);
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().title.clone()), "Paper Harbor");
+        window.in_runtime(|| assert_eq!(keyflow.imports.peek().came.len(), 1));
+        // What isn't a chart is said, and changes nothing.
+        window.in_runtime(|| keyflow.paste("only words"));
+        window.in_runtime(|| {
+            assert_eq!(keyflow.imports.peek().failed.len(), 1);
+            assert_eq!(keyflow.library.peek().len(), 2);
+        });
+    }
+
+    #[test]
+    fn where_nothing_can_be_kept_a_paste_says_why() {
+        let (mut window, keyflow) = window(Some("Sign in to import charts"));
+        window.in_runtime(|| {
+            keyflow.pasted("G  C\nla la");
+            assert_eq!(keyflow.imports.peek().said.as_deref(), Some("Sign in to import charts"));
+            assert_eq!(keyflow.library.peek().len(), 1);
+        });
+    }
+
+    #[test]
     fn home_says_how_many_came_in_which_failed_and_what_each_left_out() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| {

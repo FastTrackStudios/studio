@@ -124,7 +124,7 @@ fn a_chart_with_nothing_to_move_says_so() {
     assert!(why.contains("nothing to transpose"), "{why}");
 }
 
-fn charts(at: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn charts(at: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.is_dir() {
