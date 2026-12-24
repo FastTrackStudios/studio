@@ -647,7 +647,9 @@ pub fn lettering(words: &str) -> (u32, bool) {
         (0..=2, _) => (16, false),
         (3..=4, _) => (13, false),
         (_, 0..=5) => (10, true),
-        _ => (9, true),
+        (_, 6) => (9, true),
+        (_, 7) => (8, true),
+        _ => (7, true),
     }
 }
 
