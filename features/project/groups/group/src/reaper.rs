@@ -36,14 +36,15 @@ const fn fields(family: Family) -> (usize, usize) {
     }
 }
 
-/// A modifier's field number (`modifier_field`).
-const fn field(modifier: Modifier) -> usize {
+/// A modifier's field number (`modifier_field`); none for ours alone.
+const fn field(modifier: Modifier) -> Option<usize> {
     match modifier {
-        Modifier::VolumeReverse => 15,
-        Modifier::PanReverse => 16,
-        Modifier::NoLeadWhenFollow => 17,
-        Modifier::WidthReverse => 18,
-        Modifier::VcaPreFx => 23,
+        Modifier::VolumeReverse => Some(15),
+        Modifier::PanReverse => Some(16),
+        Modifier::NoLeadWhenFollow => Some(17),
+        Modifier::WidthReverse => Some(18),
+        Modifier::VcaPreFx => Some(23),
+        Modifier::VolumeBalance => None,
     }
 }
 
@@ -110,7 +111,7 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
                         (has != Some(role)).then_some((*family, has))
                     })
                     .collect();
-                let modifiers = MODIFIERS.into_iter().filter(|modifier| flags[field(*modifier) - 1] & at != 0).collect();
+                let modifiers = MODIFIERS.into_iter().filter(|modifier| field(*modifier).is_some_and(|field| flags[field - 1] & at != 0)).collect();
                 (track, Member { role, except, modifiers })
             })
             .collect();
@@ -151,7 +152,9 @@ pub fn to_flags<'a>(groups: impl IntoIterator<Item = (GroupId, &'a Group)>) -> B
             }
             let follows_vca = group.role(*track, Family::Vca).is_some_and(Role::follows);
             for modifier in member.modifiers.iter().filter(|modifier| **modifier != Modifier::VcaPreFx || follows_vca) {
-                flags[field(*modifier) - 1] |= at;
+                if let Some(field) = field(*modifier) {
+                    flags[field - 1] |= at;
+                }
             }
         }
     }

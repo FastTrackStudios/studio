@@ -1,0 +1,147 @@
+//! Gain staging through the engine, offline: two sines of known loudness
+//! brought to a target by their trims, each or together, as one undo step.
+
+use super::studio_parts;
+use project::Project as _;
+
+use gain_staging::{GainStagingAction, Held, MatchLoudness, Staged, Target, Where};
+use serde_json::json;
+use time::SampleRate;
+use track::TrackId;
+
+use crate::{Config, Engine, Output};
+
+const RATE: u32 = 48_000;
+
+/// Track `n`, a second of a 1 kHz sine on both sides at each of
+/// `amplitudes` (LUFS is the amplitude in dB), and a silent track.
+fn song(dir: &std::path::Path, amplitudes: &[f64]) -> Engine {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    std::fs::create_dir_all(dir.join("Media")).unwrap();
+    let (mut tracks, mut items) = (Vec::new(), Vec::new());
+    for (n, amplitude) in amplitudes.iter().enumerate() {
+        let id = n + 1;
+        let mut writer = hound::WavWriter::create(dir.join(format!("Media/{id}.wav")), spec).unwrap();
+        for k in 0..2 * RATE {
+            writer
+                .write_sample(((f64::from(k) / 48.0 * std::f64::consts::TAU).sin() * amplitude) as f32)
+                .unwrap();
+        }
+        writer.finalize().unwrap();
+        tracks.push(json!({"id": id, "name": format!("Sine {id}")}));
+        items.push(
+            json!({"id": id, "track": id, "kind": "audio", "position": 0, "length": 2.0, "data": {"source": format!("Media/{id}.wav")}}),
+        );
+    }
+    tracks.push(json!({"id": 9, "name": "Silent"}));
+    let description = dir.join("song.json");
+    std::fs::write(&description, json!({"tracks": tracks, "items": items}).to_string()).unwrap();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        rate: SampleRate::constant(RATE),
+        ..Config::default()
+    })
+    .unwrap();
+    engine.open(&description).unwrap();
+    engine
+}
+
+fn ask(tracks: &[u64]) -> MatchLoudness {
+    let tracks = tracks.iter().map(|id| TrackId(*id)).collect();
+    MatchLoudness {
+        tracks,
+        span: None,
+        target: Target {
+            lufs: -23.0,
+            max_true_peak: -6.0,
+        },
+        control: Where::Trim,
+        together: false,
+        dry_run: false,
+    }
+}
+
+fn stage(engine: &Engine, wanted: MatchLoudness) -> Result<Staged, actions::Refusal> {
+    let action = actions::Action::GainStaging(GainStagingAction::MatchLoudness(wanted));
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action,
+        })
+        .map(|answer| serde_json::from_value(answer.expect("the moves")).expect("reads"))
+}
+
+fn trims(engine: &Engine) -> Vec<f64> {
+    let state = engine.project.state();
+    [1, 2]
+        .map(|id| (state.mixer.strip(TrackId(id)).trim * 10.0).round() / 10.0)
+        .to_vec()
+}
+
+#[test]
+fn each_track_is_brought_to_the_target_by_its_trim_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    // -20 and -32 LUFS.
+    let engine = song(dir.path(), &[0.1, 0.025_119]);
+    let dry = stage(
+        &engine,
+        MatchLoudness {
+            dry_run: true,
+            ..ask(&[1, 2, 9])
+        },
+    )
+    .unwrap();
+    assert!(!dry.done && trims(&engine) == [0.0, 0.0], "asked only what it would do");
+    assert_eq!(
+        dry.moves.iter().find(|one| one.track == TrackId(9)).and_then(|one| one.held),
+        Some(Held::Silent)
+    );
+
+    let staged = stage(&engine, ask(&[1, 2, 9])).unwrap();
+    assert!(staged.done);
+    assert_eq!(trims(&engine), [-3.0, 9.0]);
+    // Staged already: measured after the trims, nothing's left to move.
+    let again = stage(&engine, ask(&[1, 2])).unwrap();
+    assert!(again.moves.iter().all(|one| one.by_db.abs() < 0.1), "{again:?}");
+    engine
+        .project
+        .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+        .unwrap();
+    if trims(&engine) != [0.0, 0.0] {
+        // The second asking moved hundredths of a dB: a step of its own.
+        engine
+            .project
+            .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap();
+    }
+    assert_eq!(trims(&engine), [0.0, 0.0], "both back in one step");
+}
+
+#[test]
+fn together_their_balance_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path(), &[0.1, 0.025_119]);
+    stage(
+        &engine,
+        MatchLoudness {
+            together: true,
+            ..ask(&[1, 2])
+        },
+    )
+    .unwrap();
+    assert_eq!(trims(&engine), [-3.0, -3.0]);
+}
+
+#[test]
+fn a_silent_track_alone_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path(), &[0.1]);
+    let refused = stage(&engine, ask(&[9])).unwrap_err();
+    assert!(refused.to_string().contains("nothing is heard"), "{refused}");
+}

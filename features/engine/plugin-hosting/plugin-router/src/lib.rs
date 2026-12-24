@@ -153,6 +153,10 @@ impl PluginHost for PluginRouter {
         self.host_for(&id)?.host.describe(id)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         let plugin = self.describe(id.clone())?;
         let made = match self.placed(&plugin, self.0.setup.purpose).placement {

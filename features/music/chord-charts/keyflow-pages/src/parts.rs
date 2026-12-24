@@ -107,7 +107,7 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, 
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
-    let title = format!("{} ({})", action.label(), action.key_here());
+    let title = action.tip(&action.label());
     rsx! {
         div {
             "data-tool": "{action.id()}",

@@ -9,6 +9,7 @@ mod studio_parts;
 #[path = "../tests/lighting_support/mod.rs"]
 mod support;
 mod template;
+mod tuning;
 mod watching;
 mod automation;
 mod chains;
@@ -70,6 +71,8 @@ mod readings;
 mod recording;
 mod recording_latency;
 mod reference;
+mod gain_staging;
+mod reference_compare;
 mod reference_mode;
 mod render;
 mod render_copies;

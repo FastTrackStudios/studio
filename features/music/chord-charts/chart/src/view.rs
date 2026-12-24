@@ -41,6 +41,16 @@ pub enum ChartViewAction {
     ExtendChartSelection {
         by: i32,
     },
+    /// The notes selected reaching to the end of the bar, then of the one
+    /// after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars
+    /// selected, by one more; in note input, as [`ChartViewAction::StepChartBar`].
+    ExtendChartSelectionBar { by: i32 },
+    /// The selection reaching back to the chart's start (Ctrl+Shift+Home).
+    ExtendChartToFirst,
+    /// The selection reaching on to the chart's end (Ctrl+Shift+End).
+    ExtendChartToLast,
+    /// Every bar of the chart selected (Ctrl+A).
+    SelectWholeChart,
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
     /// The input's cursor to the chart's last note (Ctrl+End).
@@ -86,6 +96,13 @@ pub enum ChartViewAction {
     ChartCut,
     /// The notes kept written from the note or beat selected (Ctrl+V).
     ChartPaste,
+    /// The notes copied, pasted at half their length (Ctrl+Shift+Q).
+    ChartPasteHalf,
+    /// The notes copied, pasted at double their length (Ctrl+Shift+W).
+    ChartPasteDouble,
+    /// What was copied before pasted at the notes selected, and they copied
+    /// in its place (Ctrl+Shift+X).
+    ChartSwap,
     /// A slur over the notes selected, or away (S).
     ToggleSlur,
     /// One beam over the notes selected in place of the meter's, a note

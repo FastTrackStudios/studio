@@ -19,6 +19,9 @@ use loading::{Problem, ProblemKind, Progress, Stage, StageProgress, StageState};
 /// The splash window's size, px: the card, every stage, room for a few problems.
 pub const WINDOW: (f64, f64) = (560.0, 540.0);
 
+/// The brief card's size over a window.
+const BRIEF: (f64, f64) = (420.0, 112.0);
+
 /// The problems the splash has room for, the newest.
 pub const PROBLEMS_SHOWN: usize = 4;
 
@@ -160,20 +163,36 @@ pub fn problems_shown(progress: &Progress, room: usize) -> &[(Stage, Problem)] {
 }
 
 /// The load `progress`, drawn: the card, each stage, the newest problems
-/// (`problems` of them). `progress` none: nothing.
+/// (`problems` of them). `progress` none: nothing. `app` is the app
+/// opening it; `brief` is its name and the bar alone.
 #[component]
-pub fn LoadingView(progress: Signal<Option<Progress>>, #[props(default = PROBLEMS_SHOWN)] problems: usize) -> Element {
+pub fn LoadingView(
+    progress: Signal<Option<Progress>>,
+    #[props(default = PROBLEMS_SHOWN)] problems: usize,
+    #[props(default = "Studio")] app: &'static str,
+    #[props(default)] brief: bool,
+) -> Element {
     let read = progress.read();
     let Some(progress) = read.as_ref() else {
         return rsx! {};
     };
     let card = Card::of(progress, problems);
+    if brief {
+        return rsx! {
+            style { {STYLE} }
+            div { class: "loading brief", "data-loading": "{card.name}",
+                div { class: "title", "{card.name}" }
+                div { class: "bar", div { class: "fill", style: "width:{card.percent}%;" } }
+            }
+        };
+    }
+    let mark: String = app.chars().take(1).collect();
     rsx! {
         style { {STYLE} }
         div { class: "loading", "data-loading": "{card.name}",
             div { class: "brand",
-                span { class: "mark", "S" }
-                span { class: "name", "Studio" }
+                span { class: "mark", "{mark}" }
+                span { class: "name", "{app}" }
                 span { class: "org", "FastTrackStudio" }
             }
             div { class: "opening", "Opening" }
@@ -217,16 +236,17 @@ pub fn LoadingView(progress: Signal<Option<Progress>>, #[props(default = PROBLEM
 /// The load laid over a window already open: the window dimmed under it,
 /// the card in the middle (the web's and a phone's splash, and a song
 /// opened inside a running Studio). Nothing while `progress` is none.
+/// `app` and `brief` as [`LoadingView`]'s.
 #[component]
-pub fn LoadingOver(progress: Signal<Option<Progress>>) -> Element {
+pub fn LoadingOver(progress: Signal<Option<Progress>>, #[props(default = "Studio")] app: &'static str, #[props(default)] brief: bool) -> Element {
     if progress.read().is_none() {
         return rsx! {};
     }
-    let (w, h) = WINDOW;
+    let (w, h) = if brief { BRIEF } else { WINDOW };
     rsx! {
         div { class: "loading-over", "data-loading-over": "true",
             div { class: "card", style: "width:min({w}px, calc(100% - 32px)); height:min({h}px, calc(100% - 32px));",
-                LoadingView { progress }
+                LoadingView { progress, app, brief }
             }
         }
     }

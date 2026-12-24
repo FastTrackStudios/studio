@@ -16,7 +16,9 @@
 //! - [`busk`], [`show`], [`looks`], [`groups`], [`fx`], [`rig`], [`home`]:
 //!   the pages. Every press is `launcher-model`'s own (a `BuskPress`, a
 //!   `DeskPress`, a `LightAsk`…): the pages draw and ask, nothing else.
-//! - [`parts`]: faders, guarded buttons and the pointer they share.
+//! - [`safety`]: black out and panic, from any page.
+//! - [`parts`]: faders, guarded buttons and the pointer they share;
+//!   [`picture`]: a look and an effect, drawn small.
 
 pub mod busk;
 pub mod fx;
@@ -25,7 +27,9 @@ pub mod home;
 pub mod looks;
 pub mod pages;
 pub mod parts;
+pub mod picture;
 pub mod rig;
+pub mod safety;
 pub mod shell;
 pub mod show;
 

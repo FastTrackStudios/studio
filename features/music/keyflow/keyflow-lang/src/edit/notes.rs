@@ -734,6 +734,51 @@ impl Phrase {
     pub fn notes(&self) -> usize {
         self.voices.iter().flat_map(|(_, line)| line).map(|event| event.notes().len()).sum()
     }
+
+    /// The phrase at double its length, or half. Two wholes tied are a
+    /// whole doubled: no longer value is written.
+    ///
+    /// # Errors
+    /// Halved, one of its notes would be shorter than a 64th.
+    pub fn stretched(&self, double: bool) -> Result<Phrase, String> {
+        let voices = self.voices.iter().map(|(voice, line)| {
+            let mut out = Vec::with_capacity(line.len());
+            for event in line {
+                let value = event.duration.value;
+                let to = if double {
+                    value.index() as usize + 1
+                } else {
+                    value.index().checked_sub(1).ok_or("They are too short to halve")? as usize
+                };
+                match Value::ALL.get(to) {
+                    Some(value) => out.push(Event {
+                        duration: Duration {
+                            value: *value,
+                            ..event.duration
+                        },
+                        ..*event
+                    }),
+                    None => {
+                        let sounds = !event.notes().is_empty();
+                        out.push(Event {
+                            tie: sounds,
+                            slur_stop: false,
+                            ..*event
+                        });
+                        out.push(Event {
+                            slur_start: false,
+                            marks: 0,
+                            ..*event
+                        });
+                    }
+                }
+            }
+            Ok((*voice, out))
+        });
+        Ok(Phrase {
+            voices: voices.collect::<Result<_, String>>()?,
+        })
+    }
 }
 
 /// `picks` copied, their lengths, ties, slurs and articulations with them,

@@ -227,8 +227,9 @@ impl Word for Modifier {
         Modifier::WidthReverse,
         Modifier::NoLeadWhenFollow,
         Modifier::VcaPreFx,
+        Modifier::VolumeBalance,
     ];
-    const WHAT: &'static str = "a modifier (volume-reverse, pan-reverse, width-reverse, no-lead-when-follow or vca-pre-fx)";
+    const WHAT: &'static str = "a modifier (volume-reverse, pan-reverse, width-reverse, no-lead-when-follow, vca-pre-fx or volume-balance)";
     fn word(self) -> &'static str {
         match self {
             Modifier::VolumeReverse => "volume-reverse",
@@ -236,6 +237,7 @@ impl Word for Modifier {
             Modifier::WidthReverse => "width-reverse",
             Modifier::NoLeadWhenFollow => "no-lead-when-follow",
             Modifier::VcaPreFx => "vca-pre-fx",
+            Modifier::VolumeBalance => "volume-balance",
         }
     }
 }

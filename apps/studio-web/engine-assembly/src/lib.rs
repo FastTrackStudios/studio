@@ -214,7 +214,8 @@ impl WebEngine {
         graph.commit()?;
         let media = Arc::new(WebMedia::new(rate.hz()));
         let (input_writer, input_reader) = device_input::device_input(INPUT_CHANNELS.into(), MAX_FRAMES as usize);
-        let audio_items = AudioItems { media: media.clone(), rate, keep_pitch: audio_item_player::KeepPitch::default() };
+        let tuner = Arc::new(vocal_tuning_engine::TakeTuner::new(media.clone()));
+        let audio_items = AudioItems { media: media.clone(), rate, keep_pitch: audio_item_player::KeepPitch::default(), tuner };
         Ok(WebEngine {
             rate,
             graph,

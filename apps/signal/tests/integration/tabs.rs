@@ -68,6 +68,8 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     picture(&mut run, "home");
     press(&mut run, "ctrl+Tab");
     run.until("the first tab", SOON, |run| !run.has("[data-signal-home]"));
+    run.frame();
+    assert!(!run.has("[data-signal-loading]"), "it's in already: no loading screen over it");
     assert_eq!(rigs.borrow().len(), 2);
 
     run.step = "the last tab closed: Home";
