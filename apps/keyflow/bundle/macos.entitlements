@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Developer-ID (direct download) entitlements for Keyflow: none. The
+       hardened runtime is on, because notarization requires it, and Keyflow
+       needs no hole in it: it makes no code at run time, loads no plug-ins
+       and records nothing (Session's, apps/session/bundle, needs all three).
+       No app-sandbox: charts are opened from anywhere. -->
+</dict>
+</plist>

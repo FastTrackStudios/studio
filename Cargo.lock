@@ -12063,6 +12063,7 @@ dependencies = [
  "deterministic",
  "dioxus",
  "dioxus-native",
+ "dirs",
  "fontique 0.12.0",
  "futures-util",
  "keyflow-desktop-assembly",
@@ -17542,6 +17543,7 @@ version = "26.12.3"
 dependencies = [
  "plugin-host",
  "plugin-host-conformance",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
 ]
