@@ -34,6 +34,8 @@ use keyflow_pages::window::KeyflowWindow;
 
 /// The desktop's `main`.
 pub fn main() -> ExitCode {
+    #[cfg(feature = "phone")]
+    crate::phone::prepare();
     // First, so everything after it is traced.
     let _telemetry = match telemetry::setup::init(env!("CARGO_PKG_NAME")) {
         Ok(telemetry) => telemetry,
@@ -42,6 +44,8 @@ pub fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(feature = "phone")]
+    crate::phone::started(_telemetry.exporting(), || _telemetry.flush());
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.first().is_some_and(|first| first == "do") {
         return remote::send(&words[1..]);
@@ -52,13 +56,12 @@ pub fn main() -> ExitCode {
     {
         asked = std::env::split_paths(&charts).collect();
     }
-    let home = if asked.is_empty() {
-        own_folder(dirs::document_dir(), dirs::home_dir())
-    } else {
-        None
-    };
+    let home = asked.is_empty().then(home_folder).flatten();
     asked.extend(home.clone());
     let (library, open) = library(&asked);
+    // iOS looks the scene delegate up by Info.plist's name.
+    #[cfg(target_os = "ios")]
+    crate::phone::ios::register();
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
     *LAUNCH.lock().expect("main sets it before the window opens") = Some((library, open, control.clone(), home));
     tracing::info!(keyflow.control = %app_shell_native::shot::socket_path(&control).display(), "keyflow: window");
@@ -69,6 +72,8 @@ pub fn main() -> ExitCode {
         control: Some(control),
         top_bar: app_frame_strip(),
         lights_left: 7.0,
+        // A phone's window has no buttons of its own to draw.
+        system_decorations: cfg!(target_os = "ios"),
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(window, popout, config);
@@ -97,10 +102,20 @@ static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
+/// Where charts are kept when none are named: a phone's app has its own
+/// Documents, a computer's [`own_folder`].
+fn home_folder() -> Option<PathBuf> {
+    #[cfg(feature = "phone")]
+    return Some(crate::phone::charts());
+    #[cfg(not(feature = "phone"))]
+    own_folder(dirs::document_dir(), dirs::home_dir())
+}
+
 /// The folder of charts Keyflow keeps when it's opened with nothing named:
 /// `Keyflow` in the Documents folder (`Documents` in the home folder where
 /// the desktop names none), made when it isn't there. None: it can't be had,
 /// said in the log.
+#[cfg_attr(feature = "phone", allow(dead_code))]
 fn own_folder(documents: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let folder = documents.or_else(|| home.map(|home| home.join("Documents")))?.join("Keyflow");
     match std::fs::create_dir_all(&folder) {
@@ -296,7 +311,11 @@ fn window() -> Element {
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
+        #[cfg(not(target_os = "ios"))]
         let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
+        // iOS's share sheet: print it, save it to Files, send it.
+        #[cfg(target_os = "ios")]
+        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Shared(crate::phone::ios::share)));
         Supply {
             marks: Some(marks),
             memory: Some(keyflow_pages::supply::Memory(std::rc::Rc::new(
@@ -305,24 +324,88 @@ fn window() -> Element {
             folder,
             hand_out: Some(hand_out),
             keyboard: Some(keyflow_desktop_assembly::keyboards()),
+            // iOS's own picker: Blitz has no file input there.
+            #[cfg(target_os = "ios")]
+            pick: Some(keyflow_pages::supply::Picker(std::rc::Rc::new(crate::phone::ios::pick))),
             ..Default::default()
         }
     });
     // The first-run telemetry notice and Settings, over the window.
     let telemetry = telemetry_view::use_telemetry();
+    #[cfg(feature = "phone")]
+    let covered = use_phone(state);
+    #[cfg(not(feature = "phone"))]
+    let covered = 0.0;
     rsx! {
+        // The page's own ground, which runs under a phone's status bar and home indicator.
+        if cfg!(feature = "phone") {
+            style { "html, body {{ background: #0D0E10; }}" }
+        }
+        // What the visitor sees of the page: all of it, less a phone's keyboard.
+        div { style: "position:absolute; top:0; left:0; right:0; bottom:{covered}px; overflow:hidden;",
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
+        }
         telemetry_view::SettingsSheet { telemetry }
         // Clear of the status line.
         telemetry_view::TelemetryNotice { telemetry, foot: 38.0 }
     }
 }
 
+/// A phone's window: joined to iOS's scene, the files handed to the app
+/// opened in it; what its on-screen keyboard covers of its foot, logical px.
+#[cfg(feature = "phone")]
+fn use_phone(state: Signal<Option<keyflow_pages::state::Keyflow>>) -> f64 {
+    use futures_util::StreamExt;
+    #[cfg(target_os = "ios")]
+    {
+        let handle = dioxus_native::use_raw_window_handle();
+        use_hook(move || {
+            if let dioxus_native::winit::raw_window_handle::RawWindowHandle::UiKit(view) = handle {
+                crate::phone::ios::window_created(view.ui_view);
+            }
+        });
+    }
+    use_future(move || async move {
+        let Some(mut arrivals) = crate::phone::arrivals() else { return };
+        while let Some(files) = arrivals.next().await {
+            // The window hands its state over as it's first drawn.
+            let keyflow = loop {
+                if let Some(keyflow) = *state.peek() {
+                    break keyflow;
+                }
+                futures_timer::Delay::new(std::time::Duration::from_millis(20)).await;
+            };
+            let library = keyflow.library.peek().clone();
+            let listed: Vec<String> = library.iter().map(|entry| entry.from.clone()).collect();
+            let (here, from_outside): (Vec<_>, Vec<_>) = files
+                .into_iter()
+                .map(|file| (crate::phone::already_here(&file.path, &listed), file))
+                .partition(|(here, _)| here.is_some());
+            if let Some(entry) = here
+                .into_iter()
+                .find_map(|(from, _)| library.iter().find(|entry| Some(&entry.from) == from.as_ref()).cloned())
+            {
+                keyflow.open(&entry);
+            }
+            keyflow.import_read(from_outside.into_iter().map(|(_, file)| (file.name, file.read)).collect());
+        }
+    });
+    let mut covered = use_signal(|| 0.0);
+    use_future(move || async move {
+        let Some(mut keyboards) = crate::phone::keyboards() else { return };
+        while let Some(covers) = keyboards.next().await {
+            covered.set(covers);
+        }
+    });
+    covered()
+}
+
 /// `entry`'s shared document: a song's its song's, a chart alone's its
 /// own, made from what was read from its file. None: it couldn't be had
 /// (edited here alone, said in the log).
 fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Option<keyflow_pages::live::Live> {
-    if entry.from.is_empty() {
+    // Between a computer's own programs, over its sockets: an iOS app has no other to share with.
+    if entry.from.is_empty() || cfg!(target_os = "ios") {
         return None;
     }
     let path = Path::new(&entry.from);
