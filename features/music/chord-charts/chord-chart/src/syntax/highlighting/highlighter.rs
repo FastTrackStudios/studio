@@ -267,7 +267,15 @@ impl Highlighter {
                 | "int"
                 | "breakdown"
                 | "bd"
-        );
+                | "pre"
+                | "solo"
+                | "tag"
+                | "vamp"
+                | "refrain"
+                | "turnaround"
+                | "opening"
+        ) || first_word_lower.starts_with("pre-")
+            || first_word_lower.starts_with("post-");
 
         // Also check for preset modifiers (Down, Build, etc.)
         let is_preset_modifier = matches!(
@@ -482,12 +490,32 @@ impl Highlighter {
         let mut blanked = line.to_string();
         let bytes = line.as_bytes();
         let mut at = 0;
+        let mut layered = false;
         let blank = |spans: &mut Vec<HighlightSpan>, blanked: &mut String, from: usize, len: usize, kind: HighlightKind| {
             spans.push(HighlightSpan::from_range(from, len, kind));
             blanked.replace_range(from..from + len, &" ".repeat(len));
         };
         while at < bytes.len() {
             if bytes[at].is_ascii_whitespace() {
+                at += 1;
+                continue;
+            }
+            // A melody, whole: `m{ … }`.
+            if line[at..].starts_with("m{") {
+                let end = line[at..].find('}').map_or(bytes.len(), |close| at + close + 1);
+                blank(&mut spans, &mut blanked, at, end - at, HighlightKind::MelodyBlock);
+                at = end;
+                continue;
+            }
+            // Layers sounding together, `<< C ; m{ … } >>`: their `;` is no comment.
+            if line[at..].starts_with("<<") || line[at..].starts_with(">>") {
+                layered = bytes[at] == b'<' && line[at..].contains(">>");
+                blank(&mut spans, &mut blanked, at, 2, HighlightKind::MeasureSeparator);
+                at += 2;
+                continue;
+            }
+            if bytes[at] == b';' && layered {
+                blank(&mut spans, &mut blanked, at, 1, HighlightKind::MeasureSeparator);
                 at += 1;
                 continue;
             }
@@ -1233,6 +1261,32 @@ mod tests {
             "nothing unknown: {:?}",
             read(line)
         );
+    }
+
+    #[test]
+    fn a_bar_of_layers_is_no_comment_and_what_follows_it_is_music() {
+        let line = "<< C ; m{ C:44 G:44 } >> | F ; the end";
+        assert!(has(line, "m{ C:44 G:44 }", HighlightKind::MelodyBlock), "{:?}", read(line));
+        assert!(
+            has(line, "F", HighlightKind::Root)
+                && has(line, "<<", HighlightKind::MeasureSeparator)
+                && has(line, ">>", HighlightKind::MeasureSeparator)
+        );
+        assert!(has(line, " the end", HighlightKind::Comment), "{:?}", read(line));
+        // Not closed on its line: what's after the `;` may still be a comment.
+        assert!(has("<< C ; not yet", " not yet", HighlightKind::Comment));
+    }
+
+    #[test]
+    fn every_section_the_palette_adds_is_one() {
+        for word in ["IN", "VS", "PRE", "CH", "BR", "INST", "SOLO", "OUT", "Pre-Chorus"] {
+            let line = format!("{word} 8");
+            assert!(
+                has(&line, word, HighlightKind::Section) && has(&line, "8", HighlightKind::MeasureCount),
+                "{:?}",
+                read(&line)
+            );
+        }
     }
 
     #[test]
