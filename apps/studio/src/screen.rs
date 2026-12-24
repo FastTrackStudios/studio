@@ -357,6 +357,8 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// This window's edits of the looks and colour presets, to take back.
+    pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
@@ -638,6 +640,7 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
             media_look: Rc::default(),

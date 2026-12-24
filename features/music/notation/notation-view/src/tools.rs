@@ -25,6 +25,7 @@ use crate::keys::{self, Held};
 use crate::modes::{self, Input as NoteInput, Model};
 use crate::picks::{self, Drag};
 use crate::shadow::{self, Shadow};
+use crate::symbols;
 
 /// The tool's id.
 pub const ID: &str = "keyflow.chart";
@@ -73,15 +74,14 @@ pub struct Context {
 impl Context {
     /// The note a click at `at` enters, in note input: what the page shows
     /// under the pointer, and what a press puts. None where a press does
-    /// something else: on a chord symbol while chords are entered, while
-    /// something is typed, and while re-pitching (from the keys alone).
+    /// something else: while chord symbols are entered (from the keys, a
+    /// press moving the cursor), while something is typed, and while
+    /// re-pitching (from the keys alone).
     #[must_use]
     pub fn shadow(&self, geometry: &Geometry, at: Point) -> Option<Shadow> {
         let state = &self.input.state;
-        if !matches!(state.mode, Mode::NoteName | Mode::Duration) || state.repitch || self.editing.typing.is_some() {
-            return None;
-        }
-        if state.target == Target::Chords && geometry.at(at).iter().any(|anchor| anchor.kind == "chord") {
+        let notes = matches!(state.mode, Mode::NoteName | Mode::Duration) && state.target == Target::Notes;
+        if !notes || state.repitch || self.editing.typing.is_some() {
             return None;
         }
         shadow::under(geometry, self.model.as_ref()?, &self.input, at)
@@ -96,6 +96,8 @@ pub struct ChartTool {
     context: Shared,
     /// A section's label pressed, until the release.
     label: Option<String>,
+    /// A chord symbol pressed, until the release.
+    symbol: Option<symbols::Grabbed>,
     /// A press in Normal mode a drag may come of, until the release.
     pressed: Option<Pressed>,
 }
@@ -119,11 +121,16 @@ struct Pressed {
 /// shaking hand moves nothing.
 const DRAG_FROM: f64 = 4.0;
 
+/// How far across it goes before notes are carried to another place: less is
+/// a note dragged up or down by a hand that isn't straight.
+const SIDEWAYS_FROM: f64 = 12.0;
+
 impl ChartTool {
     pub fn new(context: Shared) -> ChartTool {
         ChartTool {
             context,
             label: None,
+            symbol: None,
             pressed: None,
         }
     }
@@ -147,6 +154,11 @@ impl ChartTool {
                 // Dragged: what the notes would be let go here.
                 let now = match context.dragging {
                     Some(Drag::Notes { by, .. }) => context.dragged(by),
+                    Some(Drag::Carry { to, copy, .. }) => {
+                        let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
+                        let does = if copy { "Copy" } else { "Move" };
+                        Some(format!("{does} to bar {}, beat {}", to.bar + 1, to.tick / beats + 1))
+                    }
                     _ => context.described(),
                 };
                 format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
@@ -167,7 +179,7 @@ impl ChartTool {
     /// The pointer at `at` with the button down: once it has gone far
     /// enough, the notes moved with it, a staff step at a time, or a box
     /// drawn to it and what's in it selected.
-    fn drag(&mut self, geometry: &Geometry, at: Point) {
+    fn drag(&mut self, geometry: &Geometry, at: Point, held: Held) {
         let Some(pressed) = &self.pressed else { return };
         let (across, up) = (at.x - pressed.at.x, pressed.at.y - at.y);
         let mut context = self.context.borrow_mut();
@@ -175,6 +187,18 @@ impl ChartTool {
             return;
         }
         match pressed.note {
+            // Sideways, to another place in the music: the phrase goes there.
+            Some((note, _))
+                if across.abs() > SIDEWAYS_FROM.max(up.abs())
+                    && let Some((to, line)) = context.place_under(geometry, note, at).filter(|(to, _)| *to != note.pos()) =>
+            {
+                context.dragging = Some(Drag::Carry {
+                    from: note.pos(),
+                    to,
+                    copy: held.ctrl,
+                    line,
+                });
+            }
             Some((_, step)) if step > 0.0 => {
                 context.dragging = Some(Drag::Notes {
                     by: (up / step).round() as i32,
@@ -255,8 +279,12 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// chart_view.…`): the note input modes first, unless Normal mode is
 /// typing something, then Normal mode's. The edit it makes, if any.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
-    // The notes selected, first: them changed, or others selected.
-    if let Some(done) = picks::run(context, action) {
+    // The chord symbol or notes selected, first: them changed, or others selected.
+    if let Some(done) = symbols::run(context, action).or_else(|| picks::run(context, action)) {
+        return done;
+    }
+    // The chords selected: their bars' rhythm, or a kick on a beat.
+    if let Some(done) = crate::rhythm::run(context, action) {
         return done;
     }
     let typing = context.editing.typing.is_some();
@@ -302,10 +330,31 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         return None;
     }
     let out = gesture::run(&context.page, &context.editing, action);
+    context.said = if typing || out.action.is_some() {
+        None
+    } else {
+        why_nothing(action, was_input).map(Into::into)
+    };
     context.editing = out.editing;
     context.pick_bars();
-    context.said = None;
     out.action
+}
+
+/// Why `action`, a note's or a chord's, did nothing to what's selected; None
+/// for one that says nothing.
+#[must_use]
+pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static str> {
+    use ChartViewAction as A;
+    match action {
+        A::ToggleSlur | A::ToggleTenuto if in_input => Some("Leave note input (Esc) and select the notes first"),
+        A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
+        A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
+        A::EnterSpace => Some("A silent space is entered in note input: press N first"),
+        A::ToggleTie | A::ToggleSlur | A::ToggleTenuto | A::ToggleDot | A::EnterRest | A::MakeTuplet { .. } | A::SetAccidental { .. } => {
+            Some("Select a note first")
+        }
+        _ => None,
+    }
 }
 
 impl Tool for ChartTool {
@@ -394,11 +443,7 @@ impl Tool for ChartTool {
                     // On the staff in note input: MuseScore's clicks.
                     let how = match button {
                         Button::Right => Put::Remove,
-                        Button::Left if held.ctrl => {
-                            context.said =
-                                Some("A click can't insert a note yet: a click enters it, Shift+click writes over what is there".into());
-                            return Out::Nothing;
-                        }
+                        Button::Left if held.ctrl => Put::Insert,
                         Button::Left if held.shift => Put::Replace,
                         Button::Left => Put::Add,
                         _ => return Out::Nothing,
@@ -461,7 +506,9 @@ impl Tool for ChartTool {
                 }
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
                 context.pick_bars();
-                if *button == Button::Left && *clicks < 2 && !under.iter().any(|id| id.starts_with("section:")) {
+                let plain = *button == Button::Left && *clicks < 2 && !held.shift && !held.ctrl;
+                self.symbol = if plain { context.grab(geometry, &under, *at) } else { None };
+                if *button == Button::Left && *clicks < 2 && self.symbol.is_none() && !under.iter().any(|id| id.starts_with("section:")) {
                     let adding = if held.shift || held.ctrl { before.1.clone() } else { Vec::new() };
                     self.pressed = Some(Pressed {
                         at: *at,
@@ -486,6 +533,7 @@ impl Tool for ChartTool {
                     let mut context = self.context.borrow_mut();
                     let action = match (context.dragging.take(), pressed.note) {
                         (Some(Drag::Notes { by, .. }), _) if by != 0 => context.change(Change::Steps(by)),
+                        (Some(Drag::Carry { from, to, copy, .. }), _) => context.carry(from, to, copy),
                         // Let go undragged: the one pressed alone.
                         (None, Some((pick, _))) if pressed.one_of_many => {
                             context.input.state.pivot = Some(pick);
@@ -495,6 +543,10 @@ impl Tool for ChartTool {
                         _ => None,
                     };
                     drop(context);
+                    return self.after(action);
+                }
+                if let Some(symbol) = self.symbol.take() {
+                    let action = self.context.borrow_mut().let_go(geometry, symbol, *at);
                     return self.after(action);
                 }
                 let Some(from) = self.label.take() else { return Out::Nothing };
@@ -525,7 +577,7 @@ impl Tool for ChartTool {
                     let input = context.input.clone();
                     context.input = modes::run(&model, &input, ChartViewAction::LeaveChartInput).map_or(input, |step| step.input);
                 }
-                self.label = None;
+                (self.label, self.symbol) = (None, None);
                 Out::Cancel
             }
             Input::Hover { at, anchors, .. } => {
@@ -548,8 +600,8 @@ impl Tool for ChartTool {
                     Out::Nothing
                 }
             }
-            Input::Move { at, .. } => {
-                self.drag(geometry, *at);
+            Input::Move { at, held } => {
+                self.drag(geometry, *at, held_of(*held));
                 Out::Nothing
             }
             Input::Wheel { .. } => Out::Nothing,
@@ -578,7 +630,7 @@ pub fn held_of(held: tool::Held) -> Held {
 
 /// Where an input mode entered from `selected` starts: its bar (from 1)
 /// and the tick of its beat (keyflow's).
-fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
+pub(crate) fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
     let (bar, beat) = match selected {
         Selected::Nothing | Selected::Section(_) => return None,
         Selected::Beat { bar, beat } => (bar, beat),
