@@ -11,6 +11,7 @@ pub(crate) mod reference;
 pub(crate) mod render;
 pub(crate) mod media;
 pub(crate) mod media_finding;
+pub(crate) mod gain_staging;
 pub(crate) mod health;
 pub(crate) mod midi;
 pub(crate) mod devices;

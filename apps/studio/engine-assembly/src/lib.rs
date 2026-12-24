@@ -1065,6 +1065,7 @@ impl Engine {
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::Reference(_) => self.run_reference(&action, asked),
+            Action::GainStaging(_) => self.run_gain_staging(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),

@@ -693,7 +693,11 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
                 ("Groups", hit::Menu::Group),
             ];
             let lists = lists.into_iter().map(|(label, which)| (label, rows_of(which, project, strip, picked)));
-            lists.filter(|(_, rows)| !rows.is_empty()).map(|(label, rows)| Row::Sub(label.into(), rows)).collect()
+            let staging = match strip {
+                StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
+                StripId::Master(_) => Vec::new(),
+            };
+            lists.chain([("Gain stage", staging)]).filter(|(_, rows)| !rows.is_empty()).map(|(label, rows)| Row::Sub(label.into(), rows)).collect()
         }
         // The master goes to the outputs, and is in no group. The input's
         // list is its own (`input_menu`); icons' lands with #856.

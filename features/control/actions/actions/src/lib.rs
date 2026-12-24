@@ -396,6 +396,7 @@ impl Action {
             | Action::Hand(_)
             | Action::AutomationWriting(_)
             | Action::Reference(_)
+            | Action::GainStaging(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -681,6 +682,9 @@ pub enum Refusal {
     /// The mix against a reference's: no reference, or nothing to match.
     #[error(transparent)]
     Reference(reference_compare::Refused),
+    /// Gain staging's: nothing heard, no such track.
+    #[error(transparent)]
+    GainStaging(gain_staging::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -831,6 +835,7 @@ from_errors!(
     Jobs(jobs::JobError),
     AutomationWriting(automation_writing::Refused),
     Reference(reference_compare::Refused),
+    GainStaging(gain_staging::Refused),
     Action(ActionError)
 );
 
@@ -2239,6 +2244,10 @@ actions! {
         SetLevel "set_level" Changes,
         Choose "choose" Changes,
         Match "match" Changes,
+    }
+    // Tracks brought to a loudness by their trims or faders.
+    GainStaging("gain_staging", gain_staging::GainStagingAction, gain_staging::GainStagingAction) {
+        MatchLoudness "match_loudness" Changes,
     }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,

@@ -20,6 +20,8 @@ use track::TrackId;
 pub struct InsertsHost {
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
+    /// Tracks to bring to a loudness: measured and moved by the engine.
+    pub stage: Callback<gain_staging::MatchLoudness>,
 }
 
 /// The presets kept, and none with no host.
@@ -44,6 +46,11 @@ pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, ho
             run(execute, "inserts", edit);
             if let Some(host) = host {
                 host.open.call(block);
+            }
+        }
+        Ask::Stage(wanted) => {
+            if let Some(host) = host {
+                host.stage.call(wanted);
             }
         }
         Ask::Open(block) => {

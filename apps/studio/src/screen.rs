@@ -4907,7 +4907,10 @@ pub fn MixerPanelHere() -> Element {
     // The inserts' presets, and their own windows.
     let (presets, opening) = (screen.presets, screen.clone());
     let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
-    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open });
+    // Gain staging measures: asked of the engine apart, off this thread.
+    let staging = screen.clone();
+    let stage = use_callback(move |wanted| staging.ask_apart([(gain_staging::GainStagingAction::MatchLoudness(wanted).into(), None)]));
+    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
     // A held fader, heard as it moves and written where its strip's mode writes.
     let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));

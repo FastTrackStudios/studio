@@ -68,6 +68,7 @@ mod readings;
 mod recording;
 mod recording_latency;
 mod reference;
+mod gain_staging;
 mod reference_compare;
 mod reference_mode;
 mod render;

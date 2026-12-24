@@ -202,6 +202,7 @@ follower = { path = "features/session/transport-link/follower" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
 fx-bay = { path = "features/project/fx-chain/fx-bay" }
+gain-staging = { path = "features/project/mixer/gain-staging" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }

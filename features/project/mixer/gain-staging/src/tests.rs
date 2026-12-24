@@ -1,0 +1,38 @@
+
+use super::*;
+
+fn heard(track: u64, integrated_lufs: f64, true_peak_dbtp: f64, set_db: f64) -> Heard {
+    Heard { track: TrackId(track), integrated_lufs, true_peak_dbtp, set_db }
+}
+
+fn by(moves: &[Move]) -> Vec<(f64, Option<Held>)> {
+    moves.iter().map(|each| (each.by_db, each.held)).collect()
+}
+
+#[test]
+fn each_track_goes_to_the_target_from_where_its_control_stands() {
+    let staged = moves(&[heard(1, -30.0, -20.0, 1.0), heard(2, -15.0, -2.0, 0.0)], Target::default(), Where::Trim, false);
+    assert_eq!(by(&staged), [(7.0, None), (-8.0, None)]);
+    assert_eq!((staged[0].to_db, staged[1].to_db), (8.0, -8.0));
+}
+
+#[test]
+fn a_peak_the_range_or_silence_holds_a_track_back() {
+    let staged = moves(&[heard(1, -30.0, -10.0, 0.0), heard(2, -60.0, -50.0, 0.0), heard(3, -144.0, -144.0, 3.0), heard(4, -30.0, -1.0, 0.0)], Target::default(), Where::Trim, false);
+    assert_eq!(by(&staged), [(4.0, Some(Held::Peak)), (24.0, Some(Held::Range)), (0.0, Some(Held::Silent)), (0.0, Some(Held::Peak))]);
+}
+
+#[test]
+fn together_they_keep_their_balance() {
+    let staged = moves(&[heard(1, -30.0, -20.0, 0.0), heard(2, -26.0, -20.0, 0.0), heard(3, -144.0, -144.0, 0.0)], Target::default(), Where::Fader, true);
+    assert_eq!(by(&staged), [(3.0, None), (3.0, None), (0.0, Some(Held::Silent))], "the loudest reaches it");
+}
+
+#[test]
+fn what_cannot_be_staged_is_refused_first() {
+    let ask = MatchLoudness { tracks: [TrackId(1)].into(), span: None, target: Target::default(), control: Where::Trim, together: false, dry_run: false };
+    assert_eq!(ask.check(), Ok(()));
+    assert_eq!(MatchLoudness { tracks: BTreeSet::new(), ..ask.clone() }.check(), Err(Refused::NoTracks));
+    assert_eq!(MatchLoudness { span: Some(Span { from: 4.0, to: 4.0 }), ..ask.clone() }.check(), Err(Refused::EmptySpan));
+    assert_eq!(MatchLoudness { target: Target { lufs: 3.0, ..Target::default() }, ..ask }.check(), Err(Refused::NoSuchLevel));
+}
