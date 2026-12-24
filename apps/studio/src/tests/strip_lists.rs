@@ -288,3 +288,35 @@ fn a_strips_group_button_makes_a_group_of_the_selected_tracks_and_opens_it() {
         "pans move apart again"
     );
 }
+
+/// The routing matrix over the same song: a cell pressed sends, and the
+/// window's document and the engine have it.
+#[test]
+fn the_routing_matrix_sends_from_a_cell() {
+    let (mut room, cody, mut window, screen) = mixing();
+    window.in_runtime(|| screen.run_named("command.toggle_routing_matrix"));
+    let sent = mixer_view_model::sends::add(&cody.borrow().project(), SNARE, VERB);
+    window.in_runtime(|| screen.run(sent.into()));
+    let send = mixer_view_model::sends::out_of(&cody.borrow().project(), SNARE)[0].id;
+    window.in_runtime(|| screen.run(mixer_view_model::sends::set_level(send, 0.5).into()));
+    settle(&mut window, 100.0);
+    let cell = format!("[data-routing-cell=\"{}:{}\"]", KICK.0, VERB.0);
+    click(&mut window, &cell, 200.0);
+    settle(&mut window, 300.0);
+    picture(&mut window, "routing-matrix.png");
+    let ends = |project: &ProjectState| {
+        project
+            .routing
+            .sends()
+            .iter()
+            .map(|send| (send.from, send.to_track_id()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ends(&cody.borrow().project()), [(SNARE, Some(VERB)), (KICK, Some(VERB))]);
+    room.pump();
+    assert_eq!(
+        ends(&room.engine.project.state()),
+        [(SNARE, Some(VERB)), (KICK, Some(VERB))],
+        "and in the engine"
+    );
+}

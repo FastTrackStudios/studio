@@ -164,6 +164,7 @@ impl ChartLayoutEngine {
                 opt.map(|o| match o {
                     NoteHeadOverride::Default => NoteHeadType::Normal,
                     NoteHeadOverride::Slash => NoteHeadType::Slash,
+                    NoteHeadOverride::Cross => NoteHeadType::X,
                 })
             })
             .collect();
@@ -591,6 +592,11 @@ impl ChartLayoutEngine {
             cues: Vec::new(),
         };
         let rhythm = rhythm_builder::build_rhythm(RhythmSource::MelodyData(&voice), config);
+        let crosses = rhythm
+            .head_type_overrides
+            .iter()
+            .map(|head| (*head == Some(NoteHeadOverride::Cross)).then_some(NoteHeadType::X))
+            .collect();
         let mut builder = MeasureBuilder::new()
             .id_base(id_base)
             .justify_to(width_spatiums)
@@ -598,6 +604,7 @@ impl ChartLayoutEngine {
             .beam_grouping(self.config.beam_grouping)
             .entries(rhythm.entries)
             .note_pitches(rhythm.note_pitches)
+            .head_type_overrides(crosses)
             .stem_direction(stems)
             .rest_line(if stems == StemDirection::Down { -4 } else { 0 })
             .tick_x(positions.to_vec())

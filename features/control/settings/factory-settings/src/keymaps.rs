@@ -99,7 +99,6 @@ mod tests {
             .filter(|binding| {
                 Command::of_call(&binding.run).is_none()
                     && !actions::is_action(&binding.run.name)
-                    && audio_editor::AudioKey::named(&binding.run.name).is_none()
                     && tuning_editor::TuningKey::named(&binding.run.name).is_none()
             })
             .map(|binding| format!("{} → {}", binding.keys, binding.run.name))
