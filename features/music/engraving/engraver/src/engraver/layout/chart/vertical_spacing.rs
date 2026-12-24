@@ -271,6 +271,24 @@ pub(super) fn bare_system_gap(config: &ChartLayoutConfig) -> f64 {
     (config.spatium * spaces).max(8.0)
 }
 
+/// Is a bar's first chord pushed, so drawn over the barline before it?
+pub(super) fn opens_pushed(measure: &Measure) -> bool {
+    measure.chords.iter().find(|chord| chord.original_token != "s").is_some_and(|chord| chord.push_pull.is_some())
+}
+
+/// Are these bars chords over beat slashes and nothing else: no stems, no
+/// notes, and nothing below the staff?
+pub(super) fn only_slashes(measures: &[Measure]) -> bool {
+    !draws_below_staff(measures)
+        && measures.iter().all(|measure| {
+            measure.melodies.is_empty()
+                && measure.chords.iter().all(|chord| {
+                    chord.push_pull.is_none()
+                        && matches!(chord.rhythm, crate::chord::ChordRhythm::Default | crate::chord::ChordRhythm::Slashes { tied: false, .. })
+                })
+        })
+}
+
 /// Does a chord of this bar carry a fermata (drawn over its symbol)?
 pub(super) fn holds_a_fermata(measure: &Measure) -> bool {
     measure.chords.iter().any(|chord| chord.commands.iter().any(|command| matches!(command, crate::chart::commands::Command::Fermata)))
