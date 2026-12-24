@@ -1339,7 +1339,7 @@ pub const PARTS: &[Part] = &[
         &[],
         &[],
     ),
-    drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed"], &[], &[]),
+    drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed", "replaced"], &[], &[]),
     drawn(
         "notation.playing",
         "the bar playing on the engraved page (a Music Stand following the song)",
@@ -1622,6 +1622,7 @@ pub const FIELDS: &[Field] = &[
     field("drop.count"),
     field("typing"),
     field("typed"),
+    field("replaced"),
     field("status.text"),
     field("chip.label"),
     field("setlist.name"),
