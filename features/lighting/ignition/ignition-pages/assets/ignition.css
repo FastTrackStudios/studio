@@ -283,6 +283,7 @@
 /* ---- Looks, Colour, Groups, FX ---- */
 .gn-stage.low { height: 104px; }
 .gn-stage.out { display: none; }
+.gn-stage.kept { position: absolute; visibility: hidden; pointer-events: none; }
 .gn-song.slim { flex-direction: row-reverse; align-items: center; gap: 8px; padding: 4px 8px; }
 .gn-song.slim .gn-song-bar { flex: 1 1 0px; min-width: 0; }
 .gn-song.slim .gn-transport button { display: none; }
@@ -469,7 +470,7 @@
 .gn-pages.is-tall { flex-direction: column-reverse; }
 .gn-pages.is-tall .gn-beside { flex: 0 0 42%; min-height: 0; display: flex; flex-direction: column; }
 .gn-pages.is-tall .gn-beside .gn-stage { flex: 1 1 0px; height: auto; }
-.gn-pages.is-tall .gn-beside .gn-arrangement { flex: 0 0 40%; position: relative; }
+.gn-pages.is-tall .gn-beside .gn-arrangement { flex: 0 0 40%; min-height: 0; overflow: hidden; position: relative; }
 .gn-pages.is-wide { flex-direction: row; }
 .gn-pages.is-wide .gn-page { flex: 0 0 440px; border-right: 1px solid var(--rule); }
 .gn-pages.is-wide .gn-beside { flex: 1 1 0px; min-width: 0; display: flex; flex-direction: column; }
