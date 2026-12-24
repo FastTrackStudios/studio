@@ -106,6 +106,12 @@ pub fn NewRigWindow(
                                         template.set(choice);
                                         refused.set(None);
                                     },
+                                    onkeydown: move |event| {
+                                        if event.key() == Key::Enter {
+                                            event.stop_propagation();
+                                            template.set(choice);
+                                        }
+                                    },
                                     "{choice.name()}"
                                 }
                             }
@@ -116,7 +122,18 @@ pub fn NewRigWindow(
                     div { "data-refused": "", role: "alert", style: "margin-top:12px; font-size:13px; color:{RED};", "{why}" }
                 }
                 div { style: "display:flex; justify-content:flex-end; gap:8px; margin-top:18px;",
-                    button { style: "{button} background:#26292f; color:{INK};", onclick: move |_| onclose.call(()), "Cancel" }
+                    button {
+                        style: "{button} background:#26292f; color:{INK};",
+                        onclick: move |_| onclose.call(()),
+                        // Enter is Create everywhere else in the window.
+                        onkeydown: move |event| {
+                            if event.key() == Key::Enter {
+                                event.stop_propagation();
+                                onclose.call(());
+                            }
+                        },
+                        "Cancel"
+                    }
                     button {
                         "data-new-rig-create": "",
                         style: "{button} background:{ACCENT.fill}; color:{ACCENT.on_fill};",

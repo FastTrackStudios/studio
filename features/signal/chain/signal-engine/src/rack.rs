@@ -25,6 +25,9 @@ pub const SEATS: usize = 16;
 
 /// Below this a rig let go of is done ringing (about −100 dBFS).
 const QUIET: f32 = 1e-5;
+/// Once it has been for this long: between two repeats of a delay it's as
+/// quiet.
+const QUIET_SECONDS: f64 = 2.5;
 
 /// A rig as the rack runs it: the instrument (mono) in, left and right out,
 /// all of one length. Real-time safe.
@@ -51,6 +54,8 @@ struct Slot {
     faded: u32,
     /// Frames it has rung since it was let go of.
     rung: u32,
+    /// The last of them it was quiet for.
+    quiet: u32,
     /// It is run: sounding, fading, or ringing on.
     running: bool,
 }
@@ -114,6 +119,7 @@ impl Rack {
             left: seat.left.clone(),
             faded: 0,
             rung: 0,
+            quiet: 0,
             running: false,
         };
         ends.joins.push(Box::new(slot)).map_err(|_| Full)?;
@@ -144,6 +150,7 @@ pub struct RackPlayer {
     returns: rtrb::Producer<Box<Slot>>,
     fade: u32,
     tail: u32,
+    quiet: u32,
     input: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -163,6 +170,7 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
         returns: returned,
         fade: ((f64::from(rate) * FADE_MS / 1000.0) as u32).max(1),
         tail: (f64::from(rate) * TAIL_SECONDS) as u32,
+        quiet: (f64::from(rate) * QUIET_SECONDS) as u32,
         input: work(),
         left: work(),
         right: work(),
@@ -219,7 +227,7 @@ impl RackPlayer {
             let on = slot.on.load(Relaxed) && !slot.left.load(Relaxed);
             if on {
                 slot.running = true;
-                slot.rung = 0;
+                (slot.rung, slot.quiet) = (0, 0);
             }
             if !slot.running {
                 continue;
@@ -250,7 +258,8 @@ impl RackPlayer {
             }
             if !on && slot.faded == 0 {
                 slot.rung = slot.rung.saturating_add(frames as u32);
-                slot.running = loudest >= QUIET && slot.rung < self.tail;
+                slot.quiet = if loudest < QUIET { slot.quiet.saturating_add(frames as u32) } else { 0 };
+                slot.running = slot.quiet < self.quiet && slot.rung < self.tail;
             }
         }
     }

@@ -1,17 +1,21 @@
 //! A rig as it's edited: what its pages, its agents and its macros change.
 //! The library's file changes when it's saved; until then the changes are
 //! kept in Signal's home beside it (`open/<rig>.json`), so quitting or
-//! closing the tab loses none, and they come back with the rig.
+//! closing the tab loses none, and they come back with the rig. So are the
+//! changes to a rig a song brought (`open/songs/`), until that song brings
+//! it again; saved, it's a rig of the library's, under a name of its own.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use signal_performance::{Profile, ProfileDocument, RigError};
+use signal_performance::{Profile, ProfileDocument, RigError, free_name};
 
 /// The folder in Signal's home the changes not saved are kept in.
 pub(super) const OPEN: &str = "open";
+/// In it, those of the rigs songs brought.
+const SONGS: &str = "songs";
 
 /// How long an edit waits for the next before it's written: a knob turning
 /// is one write, not a hundred.
@@ -27,11 +31,18 @@ struct Kept {
 
 /// A rig as it's edited.
 pub(super) struct WorkingCopy {
-    /// Its file in the library.
-    library: PathBuf,
-    /// Its file while it's open; none for one a song brought, whose
-    /// profile is the song's session's.
-    kept: Option<PathBuf>,
+    /// Signal's home, where the library is.
+    home: PathBuf,
+    /// Its file's name in the library (`profiles/<name>.json`); none for one
+    /// a song brought.
+    file: RefCell<Option<String>>,
+    /// As the song that brought it has it.
+    song: Option<Profile>,
+    /// Its file while it's open.
+    kept: RefCell<PathBuf>,
+    /// A song's, saved to the library since [`WorkingCopy::take_joined`]
+    /// last looked.
+    joined: Cell<bool>,
     now: RefCell<Profile>,
     /// As it was last saved, or read.
     saved: RefCell<Profile>,
@@ -50,25 +61,18 @@ impl WorkingCopy {
         let saved =
             signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
         let kept = home.join(OPEN).join(format!("{name}.json"));
-        let was = std::fs::read(&kept)
-            .ok()
-            .and_then(|text| match serde_json::from_slice::<Kept>(&text) {
-                Ok(was) if was.profile.validate().is_ok() => Some(was),
-                Ok(_) => None,
-                Err(why) => {
-                    tracing::warn!(path = %kept.display(), %why, "signal: a rig's unsaved changes don't read");
-                    None
-                }
-            });
-        let now = match was {
+        let now = match read_kept(&kept) {
             Some(was) if was.unsaved => was.profile,
             Some(was) => playing_as(&saved, &was.profile),
             None => saved.clone(),
         };
         let unsaved = !same_rig(&now, &saved);
         Self {
-            library,
-            kept: Some(kept),
+            home: home.to_owned(),
+            file: RefCell::new(Some(name.to_owned())),
+            song: None,
+            kept: RefCell::new(kept),
+            joined: Cell::default(),
             now: RefCell::new(now),
             saved: RefCell::new(saved),
             unsaved: Cell::new(unsaved),
@@ -77,14 +81,20 @@ impl WorkingCopy {
         }
     }
 
-    /// The rig a song brought in its session.
+    /// The rig a song brought in its session, with the changes made to it
+    /// and not saved.
     pub fn of_song(home: &Path, profile: Profile) -> Self {
+        let kept = home.join(OPEN).join(SONGS).join(format!("{:016x}.json", mark(&profile)));
+        let now = read_kept(&kept).map_or_else(|| profile.clone(), |was| was.profile);
         Self {
-            library: signal_performance_store::profile_path_in(home, &profile.name),
-            kept: None,
-            now: RefCell::new(profile.clone()),
+            home: home.to_owned(),
+            file: RefCell::default(),
+            song: Some(profile.clone()),
+            kept: RefCell::new(kept),
+            joined: Cell::default(),
+            unsaved: Cell::new(!same_rig(&now, &profile)),
+            now: RefCell::new(now),
             saved: RefCell::new(profile),
-            unsaved: Cell::default(),
             edited: Cell::default(),
             changed: Cell::default(),
         }
@@ -105,13 +115,36 @@ impl WorkingCopy {
 
     /// Whether it's the library's, not one a song brought.
     pub fn is_librarys(&self) -> bool {
-        self.kept.is_some()
+        self.file.borrow().is_some()
+    }
+
+    /// What the library has it as; one a song brought, what it's called.
+    pub fn name(&self) -> String {
+        self.file.borrow().clone().unwrap_or_else(|| self.with(|profile| profile.name.clone()))
+    }
+
+    /// What the library's rig was renamed to on its pages, its file not
+    /// yet.
+    pub fn renamed(&self) -> Option<String> {
+        let name = self.with(|profile| profile.name.clone());
+        (self.is_librarys() && name != self.saved.borrow().name).then_some(name)
+    }
+
+    /// A rename on its pages that can't be: called as it was.
+    pub fn keep_name(&self) {
+        self.now.borrow_mut().name.clone_from(&self.saved.borrow().name);
+        self.edited.set(Some(Instant::now()));
+    }
+
+    /// Whether a song's rig joined the library since this last looked.
+    pub fn take_joined(&self) -> bool {
+        self.joined.take()
     }
 
     /// Whether it was opened on `profile` (a song's), whatever was changed
     /// since.
     pub fn opened_on(&self, profile: &Profile) -> bool {
-        same_rig(&self.saved.borrow(), profile)
+        same_rig(self.song.as_ref().unwrap_or(&self.saved.borrow()), profile)
     }
 
     /// The library's file is `profile` now: written by who edited it there.
@@ -150,12 +183,18 @@ impl WorkingCopy {
 
     fn write(&self) {
         self.edited.set(None);
-        let Some(path) = &self.kept else { return };
+        let path = &*self.kept.borrow();
         let kept = Kept {
             unsaved: self.unsaved.get(),
             profile: self.now(),
         };
-        if let Err(why) = write_whole(path, &kept) {
+        // A song's rig as the song has it: nothing to keep.
+        let written = if kept.unsaved || self.is_librarys() {
+            write_whole(path, &kept)
+        } else {
+            gone(path)
+        };
+        if let Err(why) = written {
             tracing::warn!(path = %path.display(), %why, "signal: a rig's changes weren't kept");
         }
     }
@@ -173,8 +212,13 @@ impl ProfileDocument for WorkingCopy {
     }
 
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
-        self.now.replace(profile.clone());
-        self.unsaved.set(!same_rig(profile, &self.saved.borrow()));
+        let mut profile = profile.clone();
+        // Pages opened before it joined the library call it as the song does.
+        if self.joined.get() && self.song.as_ref().is_some_and(|song| song.name == profile.name) {
+            profile.name = self.name();
+        }
+        self.unsaved.set(!same_rig(&profile, &self.saved.borrow()));
+        self.now.replace(profile);
         self.changed.set(true);
         if self.edited.get().is_none() {
             self.edited.set(Some(Instant::now()));
@@ -187,13 +231,67 @@ impl ProfileDocument for WorkingCopy {
     }
 
     fn save(&self) -> Result<bool, RigError> {
-        let now = self.now();
-        signal_performance_store::save_profile(&self.library, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
+        let mut now = self.now();
+        let joins = !self.is_librarys();
+        if joins {
+            // The library's rig of that name is another's.
+            let taken = super::library::names(&self.home);
+            now.name = free_name(&now.name, &taken.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+        let file = if joins { now.name.clone() } else { self.name() };
+        let path = signal_performance_store::profile_path_in(&self.home, &file);
+        signal_performance_store::save_profile(path, &now).map_err(|why| RigError::Refused { why: why.to_string() })?;
+        self.now.replace(now.clone());
         self.saved.replace(now);
         self.unsaved.set(false);
+        if joins {
+            let kept = self.home.join(OPEN).join(format!("{file}.json"));
+            self.file.replace(Some(file));
+            self.joined.set(true);
+            if let Err(why) = gone(&self.kept.replace(kept)) {
+                tracing::warn!(%why, "signal: a song's rig saved comes back with its changes");
+            }
+        }
         self.write();
         Ok(true)
     }
+}
+
+/// The working copy kept at `path`, if it reads.
+fn read_kept(path: &Path) -> Option<Kept> {
+    match serde_json::from_slice::<Kept>(&std::fs::read(path).ok()?) {
+        Ok(was) => was.profile.validate().is_ok().then_some(was),
+        Err(why) => {
+            tracing::warn!(path = %path.display(), %why, "signal: a rig's unsaved changes don't read");
+            None
+        }
+    }
+}
+
+/// No file at `path`.
+fn gone(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(why),
+        _ => Ok(()),
+    }
+}
+
+/// What a song's rig is known by, whatever patch it's on (FNV-1a).
+fn mark(profile: &Profile) -> u64 {
+    let mut profile = profile.clone();
+    for stack in &mut profile.stacks {
+        stack.playing_patch = 0;
+    }
+    if let Some((stack, patch)) = profile.stacks.first().and_then(|stack| Some((stack, stack.patches.first()?))) {
+        profile.playing = signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: patch.id.clone(),
+        };
+    }
+    serde_json::to_vec(&profile)
+        .unwrap_or_default()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325, |mark, byte| (mark ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// `value` as `path`, whole or not at all.
@@ -280,6 +378,27 @@ mod tests {
         assert_eq!(library(home.path()).tempo_bpm, 61.0);
         drop(copy);
         assert!(!WorkingCopy::open(home.path(), "Worship Guitar").has_changes());
+    }
+
+    #[test]
+    fn a_songs_rig_keeps_its_changes_and_leaves_the_librarys_alone() {
+        let home = home();
+        let mut song = library(home.path());
+        song.tempo_bpm = 88.0;
+        let copy = WorkingCopy::of_song(home.path(), song.clone());
+        copy.edit(&slower(&copy)).expect("edited");
+        drop(copy);
+        let again = WorkingCopy::of_song(home.path(), song.clone());
+        assert!(again.has_changes());
+        assert_eq!(again.now().tempo_bpm, 61.0, "back with the song");
+        let before = library(home.path());
+        assert!(again.save().expect("saved"));
+        assert_eq!(library(home.path()), before, "the player's own of that name");
+        assert_eq!(again.name(), "Worship Guitar 2");
+        assert!(again.opened_on(&song), "still what the song brought");
+        assert!(again.take_joined() && !again.has_changes());
+        assert_eq!(WorkingCopy::open(home.path(), "Worship Guitar 2").now().tempo_bpm, 61.0);
+        assert!(!WorkingCopy::of_song(home.path(), song).has_changes(), "the song's is as the song has it");
     }
 
     #[test]

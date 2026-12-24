@@ -1196,6 +1196,12 @@ impl Rig {
                 let now = self.profile.peek().clone();
                 // The tempo is played, not edited.
                 back.tempo_bpm = now.tempo_bpm;
+                // Nor is what the rig's called now undone with an edit of its
+                // sounds: only a rename itself is.
+                let called = std::mem::replace(&mut back.name, now.name.clone());
+                if back == now {
+                    back.name = called;
+                }
                 self.put_profile(back);
                 Some(Step::Profile(now))
             }
