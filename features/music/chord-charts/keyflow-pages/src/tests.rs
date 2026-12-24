@@ -221,48 +221,103 @@ fn a_section_whose_bars_dont_match_its_header_is_an_error_at_its_header() {
     assert_eq!(error.line, 4, "the VS 4 header: {problems:?}");
 }
 
+/// What the right-click menu has on `page`, with nothing copied or notes.
+fn menu_labels(page: &notation_view::PageState, notes: bool) -> Vec<&'static str> {
+    let copied = crate::menu::Copied { bars: false, notes };
+    crate::menu::rows(page, copied).into_iter().flatten().map(|row| row.label).collect()
+}
+
 #[test]
 fn the_right_click_menu_has_only_what_fits_the_selection() {
     use keyflow_lang::edit::notes::Common;
     use notation_view::{PageState, gesture::Selected};
-    let labels = |selected: Selected, notes: Option<Common>| -> Vec<&str> {
+    let labels = |selected: Selected, notes: Option<Common>, copied: bool| {
         let page = PageState {
             selected,
             notes,
             ..PageState::default()
         };
-        crate::menu::rows(&page).into_iter().flatten().map(|row| row.label).collect()
+        menu_labels(&page, copied)
     };
-    const PASTES: [&str; 4] = ["Copy", "Paste", "Paste at half length", "Paste at double length"];
-    const ON_A_BAR: [&str; 5] = ["Add chord", "Words", "Add a bar after", "Remove the bar", "Select whole chart"];
+    const PASTES: [&str; 3] = ["Paste", "Paste at half length", "Paste at double length"];
+    const TAKE_OUT: [&str; 2] = ["Delete", "Delete and close up"];
+    const ON_A_NOTE: [&str; 5] = [
+        "Add chord",
+        "Words",
+        "Select whole chart",
+        "Select similar",
+        "Select similar in these bars",
+    ];
     let beat = Selected::Beat { bar: 2, beat: 1 };
     let all = [
-        &["Cut"][..],
+        &["Cut", "Copy"][..],
         &PASTES,
-        &["Swap with copied", "Delete", "Tie", "Slur", "Accent", "Staccato", "Respell"],
-        &ON_A_BAR,
+        &["Swap with copied"],
+        &TAKE_OUT,
+        &["Tie", "Slur", "Accent", "Staccato", "Respell", "Flip the stem"],
+        &["Regroup rhythm", "Hold to the next note", "Move to voice 2"],
+        &ON_A_NOTE,
     ]
     .concat();
-    assert_eq!(labels(beat, Some(Common::default())), all, "a note has them all");
+    assert_eq!(labels(beat, Some(Common::default()), true), all, "a note has them all");
     let rest = Common {
         rests: true,
         ..Common::default()
     };
     assert_eq!(
-        labels(beat, Some(rest)),
-        [&["Cut"][..], &PASTES, &["Swap with copied", "Delete"], &ON_A_BAR].concat(),
-        "a rest has no tie"
+        labels(beat, Some(rest), false),
+        [&["Cut", "Copy"][..], &TAKE_OUT, &ON_A_NOTE].concat(),
+        "a rest has no tie, and nothing copied no paste"
     );
-    let bar = [&PASTES[..], &["Delete"], &ON_A_BAR].concat();
-    assert_eq!(labels(beat, None), bar, "a beat with no note picked");
-    assert_eq!(labels(Selected::Bar(2), None), bar);
-    let bars = Selected::Bars { from: 1, to: 2 };
+    const CHORDS: &str = "Copy the chords only";
+    let bar = [
+        "Copy",
+        CHORDS,
+        "Delete",
+        "Add chord",
+        "Words",
+        "Add a bar after",
+        "Remove the bar",
+        "Select whole chart",
+    ];
+    assert_eq!(labels(Selected::Bar(2), None, false), bar);
+    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
-        labels(bars, None),
-        [&PASTES[..], &["Add a bar after", "Select whole chart"]].concat(),
+        labels(Selected::Bars { from: 1, to: 2 }, None, true),
+        [&["Copy", CHORDS][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
         "several bars have no one beat"
     );
-    assert_eq!(labels(Selected::Nothing, None), ["Select whole chart"]);
+    assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
+}
+
+#[test]
+fn the_menu_moves_notes_to_the_other_voice_and_exchanges_the_voices_of_bars_with_two() {
+    use keyflow_lang::edit::notes::{Common, Pick};
+    use notation_view::{PageState, gesture::Selected};
+    let has = |selected: Selected, voices: &[u8], label: &str| {
+        let mut page = PageState {
+            selected,
+            notes: Some(Common::default()),
+            ..PageState::default()
+        };
+        page.input.picks = voices
+            .iter()
+            .map(|voice| Pick {
+                bar: 0,
+                tick: 0,
+                voice: *voice,
+                head: None,
+            })
+            .collect();
+        menu_labels(&page, false).contains(&label)
+    };
+    let beat = Selected::Beat { bar: 1, beat: 1 };
+    assert!(has(beat, &[0], "Move to voice 2") && !has(beat, &[0], "Move to voice 1"));
+    assert!(has(beat, &[1], "Move to voice 1") && !has(beat, &[1], "Move to voice 2"));
+    let exchange = "Exchange voices 1 and 2";
+    assert!(has(Selected::Bar(1), &[0, 1], exchange) && !has(Selected::Bar(1), &[0], exchange));
+    assert!(!has(beat, &[0, 1], exchange), "bars' only");
 }
 
 mod window {
@@ -379,6 +434,14 @@ mod window {
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
         window.move_to(top_line, false, at + 10.0);
+        window.settle(at + 20.0);
+        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        at += 20.0;
+        window.key("y", at);
+        window.settle(at + 10.0);
+        window.move_to((x + 4.0, y), false, at + 15.0);
+        at += 20.0;
+        window.move_to(top_line, false, at + 10.0);
         at += 20.0;
         window.settle(at);
         let line = |window: &Headless| says(window, SHADOW, "data-line");
@@ -425,6 +488,29 @@ mod window {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
         assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");
+    }
+
+    #[test]
+    fn chords_copied_alone_are_pasted_as_chords_in_one_step() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        window.settle(50.0);
+        let keyflow = state();
+        let was = window.in_runtime(|| keyflow.chart.peek().revision);
+        window.in_runtime(|| {
+            keyflow.select(Selected::Bar(2));
+            keyflow.run(Action::CopyChords);
+            keyflow.select(Selected::Bar(1));
+            keyflow.run(Action::PasteBars);
+        });
+        window.settle(100.0);
+        let pasted = text_of(&mut window);
+        assert!(
+            !pasted.contains("G C") && pasted.contains("Em"),
+            "bar 2's C over bar 1's G:\n{pasted}"
+        );
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
     #[test]
@@ -895,7 +981,8 @@ mod window {
     #[test]
     fn every_note_key_the_help_lists_is_one_the_page_reads() {
         use notation_view::keys::{Held, action_for};
-        for (keys, does) in crate::window::NOTE_KEYS {
+        let keys = crate::window::NOTE_KEYS.into_iter().filter(|(keys, _)| !keys.starts_with("Drag"));
+        for (keys, does) in keys {
             // `Alt+Shift+↑ / ↓`: the first key of the line, with what's held.
             let first = keys.split(" / ").next().unwrap_or(keys).split(" – ").next().unwrap_or(keys);
             let (held, key) = first.rsplit_once('+').filter(|(_, key)| !key.is_empty()).unwrap_or(("", first));
@@ -1916,7 +2003,7 @@ fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
 mod palette {
     use crate::actions::Action;
     use crate::actions::Mark;
-    use crate::palette::{lit, matching, needs_selection, sections, tooltip};
+    use crate::palette::{lit, matching, needs_first, needs_selection, place, sections, tooltip};
     use crate::theory::Key;
     use chart::{BarMark, Navigation, Push};
     use keyflow_lang::edit::Value;
@@ -1990,6 +2077,68 @@ mod palette {
             "a cell with no key names none: {}",
             tooltip(chord)
         );
+    }
+
+    #[test]
+    fn what_cant_act_on_the_selection_says_what_to_select() {
+        use notation_view::gesture::Selected;
+        let beat = Selected::Beat { bar: 1, beat: 1 };
+        let chord = PageState {
+            selected: beat,
+            ..PageState::default()
+        };
+        let note = PageState {
+            selected: beat,
+            notes: Some(Common::default()),
+            ..PageState::default()
+        };
+        for action in [
+            Action::Tie,
+            Action::Slur,
+            Action::Rest,
+            Action::Tenuto,
+            Action::NoteMark(chart::NoteMark::Cross),
+            Action::Tuplet(3),
+            Action::Accidental(1),
+        ] {
+            assert_eq!(needs_first(action, &chord), Some("select a note first"), "{action:?}");
+            assert_eq!(needs_first(action, &note), None, "{action:?}");
+        }
+        assert!(needs_first(Action::SilentSpace, &note).is_some(), "entered in note input only");
+        assert_eq!(needs_first(Action::Articulate(chart::Articulation::Stop), &chord), None);
+        assert!(needs_first(Action::Degree(1), &PageState::default()).is_some());
+    }
+
+    #[test]
+    fn remove_the_bar_says_it_closes_up_when_notes_are_picked() {
+        let name = |notes: Option<Common>| {
+            let page = PageState {
+                selected: notation_view::gesture::Selected::Beat { bar: 1, beat: 1 },
+                notes,
+                ..PageState::default()
+            };
+            let mut cells = sections(None, false, 120, &[]).into_iter().flat_map(|section| section.cells);
+            let cell = cells.find(|cell| cell.action == Action::RemoveBar).expect("the cell");
+            crate::palette::named_for(cell, &page).name
+        };
+        assert_eq!(name(None), "Remove the bar");
+        assert_eq!(name(Some(Common::default())), "Delete and close up");
+    }
+
+    #[test]
+    fn the_palettes_place_in_note_input_is_the_cursors() {
+        let page = chart::ChartPage::default();
+        let mut state = PageState {
+            selected: notation_view::gesture::Selected::Bar(1),
+            ..PageState::default()
+        };
+        assert_eq!(place(&state, &page), "Bar 1");
+        state.input.mode = keyflow_lang::edit::Mode::NoteName;
+        state.input.cursor = keyflow_lang::edit::Pos {
+            bar: 2,
+            tick: chart::TICKS_PER_WHOLE / 2,
+        };
+        assert_eq!(place(&state, &page), "Bar 3, beat 3");
     }
 
     #[test]

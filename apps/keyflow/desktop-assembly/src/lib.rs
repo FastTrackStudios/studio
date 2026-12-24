@@ -23,10 +23,13 @@
 //!
 //! And the MIDI keyboards plugged in ([`keyboards`](fn@keyboards)), heard
 //! for note input.
+//!
+//! And the chart as a file or on paper ([`paper`]).
 
 mod chain;
 mod keyboards;
 pub mod live;
+pub mod paper;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

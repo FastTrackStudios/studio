@@ -17,6 +17,7 @@
 use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -103,25 +104,25 @@ fn use_held_tempo(mut held: Held) -> Held {
 }
 
 /// Install `library` for every panel below, reading its folders again when
-/// a file in them changes.
+/// a file in them changes: on a thread of its own ([`face_library::watch`]),
+/// this window's only told of it.
 pub fn use_faces_provider(library: impl FnOnce() -> Library) -> Faces {
     let library = use_hook(|| Arc::new(RwLock::new(library())));
-    let generation = use_signal(|| 0_u64);
+    let mut generation = use_signal(|| 0_u64);
     let faces = use_context_provider(|| Faces {
         library: Arc::clone(&library),
         generation,
     });
+    let reads = use_hook(|| face_library::watch(&library, RELOAD));
     use_future(move || {
-        let library = Arc::clone(&library);
-        let mut generation = generation;
+        let reads = Arc::clone(&reads);
         async move {
+            let mut seen = 0;
             loop {
                 futures_timer::Delay::new(RELOAD).await;
-                let changed = library.write().map(|mut l| l.reload_if_changed()).unwrap_or(false);
-                if changed {
-                    for refusal in library.read().map(|l| l.refused().to_vec()).unwrap_or_default() {
-                        tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
-                    }
+                let now = reads.load(Ordering::Acquire);
+                if seen != now {
+                    seen = now;
                     *generation.write() += 1;
                 }
             }

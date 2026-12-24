@@ -741,6 +741,33 @@ fn on_stop_hold_keeps_the_frame_through_the_return_to_where_play_started() {
     );
 }
 
+/// The show ends on a held frame, and the desk's black out and the panic
+/// reach the wire without a Play; let go, the frame is back.
+#[test]
+fn black_out_and_panic_reach_the_lights_after_a_stop() {
+    let presses = [
+        (
+            serde_json::json!({ "action": "playback.hold_over_show", "on": true }),
+            serde_json::json!({ "action": "playback.hold_over_show", "on": false }),
+        ),
+        (
+            serde_json::json!({ "action": "light_safety.panic" }),
+            serde_json::json!({ "action": "light_safety.clear_panic" }),
+        ),
+    ];
+    let (engine, show) = playing_with(serde_json::json!("Hold"));
+    stop(&engine);
+    render_for(&engine, 1.0);
+    for (on, off) in presses {
+        press(&engine, on.clone());
+        render_for(&engine, 0.5);
+        assert_eq!(universe_one(&engine)[..100], [0; 100], "dark: {on}");
+        press(&engine, off);
+        render_for(&engine, 0.5);
+        assert_eq!(universe_one(&engine), show, "as the stop left it, after {on}");
+    }
+}
+
 /// The project's on-stop, by its action (`light_safety.set_on_stop`).
 fn set_on_stop(engine: &crate::Engine, on_stop: serde_json::Value) {
     let call: action_call::Value =
@@ -2307,6 +2334,17 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
         (210..=225).contains(&level),
         "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})"
     );
+
+    // Its lights went with it (each song's are kept once): it comes in lit
+    // again, and again straight after, before they can be built again.
+    for _ in 0..2 {
+        for entry in [EntryId(1), EntryId(2)] {
+            performer.perform(PerformAction::GoToSong { entry }).unwrap();
+        }
+        render_for(&engine, 1.5);
+        let level = universe_one(&engine)[0];
+        assert!((210..=225).contains(&level), "song 2's par 1 glows the next time too ({level})");
+    }
 }
 
 /// A frame effect hears the song live (the show designer's finding): one

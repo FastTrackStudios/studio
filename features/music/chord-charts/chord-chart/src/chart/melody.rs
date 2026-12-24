@@ -122,7 +122,11 @@ pub struct MelodyNote {
     pub beam_stop: bool,
     /// Articulations, by name: `staccato` (`-.`), `accent` (`->`),
     /// `tenuto` (`--`), `marcato` (`-^`), `staccatissimo` (`-!`),
-    /// `fall` (`-fall`), `fermata` (`-fermata`).
+    /// `fall` (`-fall`), `fermata` (`-fermata`); and a drum note's:
+    /// `cross` (`-x`), `ghost` (`-ghost`), `tremolo1` to `tremolo3`
+    /// (`-trem1` to `-trem3`). Small notes before it: `flam` (`-flam`), one on
+    /// its own pitch, `drag` (`-drag`), two, and `grace:B3.C4`
+    /// (`-grace:B3.C4`), one or two of these pitches ([`grace_pitches`]).
     #[facet(default)]
     pub articulations: Vec<String>,
 
@@ -795,6 +799,13 @@ pub fn beams(ends: impl IntoIterator<Item = (bool, bool)>) -> Vec<(usize, usize)
     out
 }
 
+/// Whether the stem of a note, or of the notes under one beam, goes up by
+/// itself: `lines` is how far above the staff's middle line they are, summed.
+#[must_use]
+pub const fn stem_up(lines: i32) -> bool {
+    lines <= 0
+}
+
 /// The ends of a beam written by hand that `note` has.
 fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(if note.beam_start { "[" } else { "" })?;
@@ -802,7 +813,7 @@ fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 /// The articulation marks a note may carry after it, LilyPond's spellings.
-const ARTICULATION_MARKS: [(&str, &str); 7] = [
+const ARTICULATION_MARKS: [(&str, &str); 17] = [
     ("-fermata", "fermata"),
     ("-fall", "fall"),
     ("-.", "staccato"),
@@ -810,19 +821,52 @@ const ARTICULATION_MARKS: [(&str, &str); 7] = [
     ("--", "tenuto"),
     ("-^", "marcato"),
     ("-!", "staccatissimo"),
+    ("-x", "cross"),
+    ("-ghost", "ghost"),
+    ("-trem1", "tremolo1"),
+    ("-trem2", "tremolo2"),
+    ("-trem3", "tremolo3"),
+    ("-flam", "flam"),
+    ("-drag", "drag"),
+    ("-lv", "let-ring"),
+    ("-up", "stem-up"),
+    ("-down", "stem-down"),
 ];
 
+/// The pitches of a grace note's mark, first to last: `grace:B3.C#4` is a B
+/// in octave 3, then a C sharp in 4. None for any other mark, for more than
+/// two, or for a pitch with no octave.
+#[must_use]
+pub fn grace_pitches(mark: &str) -> Option<Vec<(String, u8)>> {
+    let pitch = |text: &str| {
+        let name = text.strip_suffix(|c: char| c.is_ascii_digit())?;
+        let octave = text[name.len()..].parse::<u8>().ok()?;
+        let accidental = name.strip_prefix(|c: char| c.is_ascii_uppercase() && c <= 'G')?;
+        matches!(accidental, "" | "#" | "##" | "b" | "bb" | "n").then(|| (name.to_string(), octave))
+    };
+    let pitches: Vec<_> = mark.strip_prefix("grace:")?.split('.').map(pitch).collect::<Option<_>>()?;
+    (pitches.len() <= 2).then_some(pitches)
+}
+
 /// A trailing articulation mark: the note without it, and its name.
-fn strip_articulation(s: &str) -> Option<(&str, &'static str)> {
+fn strip_articulation(s: &str) -> Option<(&str, &str)> {
+    let grace = || {
+        let at = s.rfind("-grace:")?;
+        let name = &s[at + 1..];
+        grace_pitches(name).map(|_| (&s[..at], name))
+    };
     ARTICULATION_MARKS
         .iter()
         .find_map(|(mark, name)| s.strip_suffix(mark).map(|rest| (rest, *name)))
+        .or_else(grace)
 }
 
 fn write_articulations(names: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     for name in names {
         if let Some((mark, _)) = ARTICULATION_MARKS.iter().find(|(_, n)| n == name) {
             write!(f, "{mark}")?;
+        } else if grace_pitches(name).is_some() {
+            write!(f, "-{name}")?;
         }
     }
     Ok(())
@@ -1273,6 +1317,11 @@ impl Melody {
             // An inherited duration goes before any trailing tie/slur marks.
             let body = strip_note_marks(token);
             let marks = &token[body.len()..];
+            if body.contains("-grace:") {
+                return Err(format!(
+                    "`{token}`: a grace note is a pitch and its octave (`-grace:B3`), or two (`-grace:B3.C4`)"
+                ));
+            }
             let token_to_parse = if melody_token_has_duration(token) {
                 token.to_string()
             } else if let Some(duration) = &inherited_duration {

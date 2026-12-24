@@ -1,11 +1,12 @@
 //! Where a quantize sends each event: moment by moment (the events struck
 //! together, within the solve's 15 ms), the moment's lead (the settings'
 //! lead class, else its loudest, of those that have a line) put on its
-//! line and the rest moved with it. Which line: the settings in force there (a plan step's, else the
-//! request's over the group's), a grid zone's own grid, the tempo map's
-//! beats. A protect zone is never moved; a fill zone as the settings'
-//! `fills` say. A class to lock runs its events each to the line after
-//! the last (`quantize-dsp`'s `lock_in_order`).
+//! line and the rest moved with it. Which line: the settings in force
+//! there (a plan step's, else the request's over the group's), a grid
+//! zone's own grid, the tempo map's beats, the section's own groove. A
+//! protect zone is never moved; a fill zone as the settings' `fills` say.
+//! A class to lock runs its events each to the line after the last
+//! (`quantize-dsp`'s `lock_in_order`).
 
 use std::collections::BTreeMap;
 
@@ -44,7 +45,7 @@ fn inside(spans: &[Span], at: f64) -> bool {
 ///
 /// # Errors
 ///
-/// A section the song hasn't; a target that needs the written part.
+/// A section the song hasn't.
 pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked<'_>) -> Result<Targets, RequestError> {
     let base = group.settings.with(asked.patch);
     let everywhere = asked.place.is_everywhere();
@@ -102,15 +103,20 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             .unwrap_or(settings.grid);
         let line = |s: &Stroke| event(&s.id).and_then(|e| asked.lines.of(song, &settings, grid, e));
         let hand = event(&lead.id).and_then(|e| e.placed).filter(|_| asked.keep_manual);
+        let pattern = asked.lines.pattern(&settings);
+        let in_slot = |s: &Stroke| event(&s.id).is_some_and(|e| pattern.is_some_and(|p| p.line(e).is_some()));
+        // What says where the moment goes: to the groove, a slot; else a line.
+        let leads = |s: &Stroke| if pattern.is_some() { in_slot(s) } else { line(s).is_some() };
         // The loudest may have no line of its own (it rides a quieter drum
-        // struck with it, or has no written note): the loudest that has.
-        let lead = if hand.is_some() || lock_lines.contains_key(&lead.id) || line(lead).is_some() {
+        // struck with it, has no written note, or is in no slot): the
+        // loudest that has.
+        let lead = if hand.is_some() || lock_lines.contains_key(&lead.id) || leads(lead) {
             lead
         } else {
             moment
                 .iter()
                 .copied()
-                .filter(|s| line(s).is_some())
+                .filter(|s| leads(s))
                 .max_by(|a, b| a.peak_db.total_cmp(&b.peak_db))
                 .unwrap_or(lead)
         };
@@ -124,24 +130,25 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
                 // No written note near: the player's own, left as played.
                 continue;
             };
-            match settings.target {
-                Target::Grid | Target::Reference | Target::Planned => {}
-                Target::Guided => {
-                    if (line - at).abs() * 1000.0 > settings.sure_ms {
-                        out.notes.push(format!(
-                            "{} at {at:.3} s is {:.1} ms off its line: left, to be listened to",
-                            lead.id,
-                            (line - at) * 1000.0
-                        ));
-                        continue;
-                    }
-                }
-                Target::Pattern => {
-                    return Err(RequestError::NotYet {
-                        why: "a quantize to the section's own groove isn't worked out yet: read the groove and give its lines as a plan"
-                            .into(),
-                    });
-                }
+            let near = (line - at).abs() * 1000.0 <= settings.sure_ms;
+            let sure = match settings.target {
+                Target::Grid | Target::Reference | Target::Planned => true,
+                Target::Guided => near,
+                Target::Pattern => near || in_slot(lead),
+            };
+            // A stretch with no groove, said once.
+            if let Some(why) = event(&lead.id).and_then(|e| pattern?.why_guided(e))
+                && !out.notes.iter().any(|note| note == why)
+            {
+                out.notes.push(why.to_string());
+            }
+            if !sure {
+                out.notes.push(format!(
+                    "{} at {at:.3} s is {:.1} ms off its line: left, to be listened to",
+                    lead.id,
+                    (line - at) * 1000.0
+                ));
+                continue;
             }
             at + settings.strength.clamp(0.0, 1.0) * (line - at)
         };

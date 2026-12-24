@@ -25,6 +25,18 @@ pub mod glyphs {
     /// Double whole note (breve)
     pub const NOTEHEAD_DOUBLE_WHOLE: char = '\u{E0A0}';
 
+    // X noteheads (cymbals, hi-hat)
+    /// X notehead (quarter notes and shorter)
+    pub const NOTEHEAD_X: char = '\u{E0A9}';
+    /// X in a circle (half notes and longer: Leland has no hollow X)
+    pub const NOTEHEAD_CIRCLE_X: char = '\u{E0B3}';
+
+    // A ghost note's parentheses
+    /// Left of the notehead
+    pub const NOTEHEAD_PARENTHESIS_LEFT: char = '\u{E0F5}';
+    /// Right of the notehead
+    pub const NOTEHEAD_PARENTHESIS_RIGHT: char = '\u{E0F6}';
+
     // Slash noteheads (rhythmic notation)
     /// Slash notehead with vertical ends (filled, for quarter notes and shorter)
     pub const NOTEHEAD_SLASH_VERTICAL: char = '\u{E100}';
@@ -75,7 +87,7 @@ pub enum NoteHeadType {
     Normal,
     /// Slash notehead for rhythmic notation (jazz charts, lead sheets)
     Slash,
-    /// X notehead (percussion, ghost notes)
+    /// X notehead (cymbals, hi-hat)
     X,
     /// Diamond notehead (harmonics)
     Diamond,
@@ -127,8 +139,12 @@ impl NoteHeadType {
                 // Quarter and shorter always use filled slash regardless of style.
                 _ => glyphs::NOTEHEAD_SLASH_HORIZONTAL,
             },
+            Self::X => match duration {
+                NoteDuration::DoubleWhole | NoteDuration::Whole | NoteDuration::Half => glyphs::NOTEHEAD_CIRCLE_X,
+                _ => glyphs::NOTEHEAD_X,
+            },
             // Fallback to normal noteheads for unimplemented types
-            Self::X | Self::Diamond | Self::Triangle => duration.notehead_glyph(),
+            Self::Diamond | Self::Triangle => duration.notehead_glyph(),
         }
     }
 

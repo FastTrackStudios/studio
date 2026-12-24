@@ -10,6 +10,9 @@
 //!    limits (a goal on the far side of a zone, limits just set), and for as
 //!    long as nowhere it can turn is clear, or it has no place in the room
 //!    to tell from.
+//! 4. **Where it is isn't known** when nothing was sent before (the engine
+//!    just started): one with zones is dark for as long as it could take it
+//!    to its goal from anywhere it can turn.
 //!
 //! A head nothing can darken ([`Darkens::Not`]) isn't sent through a zone: it
 //! stays on its own side. One already in a zone goes out of it, lit, and the
@@ -86,7 +89,12 @@ pub(crate) struct Mover {
     speed: Option<f32>,
     zones: Vec<Zone>,
     /// The aim last sent.
-    sent: Option<Aim>,
+    pub(crate) sent: Option<Aim>,
+    /// How long it may still be on its way from nobody knows where, seconds.
+    pub(crate) unsure: f32,
+    /// It's where it's first asked to be (a test's).
+    #[cfg(test)]
+    pub(crate) known: bool,
     /// The aims last sent, a ring: the next goes at `next`.
     past: [Option<Aim>; REMEMBERED],
     next: usize,
@@ -125,6 +133,9 @@ impl Mover {
             speed: None,
             zones: Vec::new(),
             sent: None,
+            unsure: 0.0,
+            #[cfg(test)]
+            known: false,
             past: [None; REMEMBERED],
             next: 0,
             moving: false,
@@ -171,7 +182,7 @@ impl Mover {
 
     /// Go on from where `older` was sent.
     pub(crate) fn carry_from(&mut self, older: &Mover) {
-        (self.sent, self.past, self.next) = (older.sent, older.past, older.next);
+        (self.sent, self.unsure, self.past, self.next) = (older.sent, older.unsure, older.past, older.next);
     }
 
     /// Go on from where it was sent `ago` frames before the last, if it's
@@ -219,6 +230,15 @@ impl Mover {
             let aim = *self.sent.get_or_insert(on_the_wire(asked));
             return self.shown(aim, true, true);
         };
+        if self.sent.is_none() && !self.zones.is_empty() {
+            let furthest = |goal: f32, reach: f32| goal.abs() + reach;
+            let far = furthest(goal.0, PAN_REACH_DEG).max(furthest(goal.1, TILT_REACH_DEG));
+            self.unsure = self.speed.map_or(0.0, |speed| far / speed.max(1.0));
+            #[cfg(test)]
+            if self.known {
+                self.unsure = 0.0;
+            }
+        }
         let from = self.sent.unwrap_or(goal);
         let aim = match self.speed {
             Some(speed) => toward(from, goal, speed * seconds.max(0.0)),
@@ -234,8 +254,10 @@ impl Mover {
             return self.shown(from, false, true);
         }
         self.sent = Some(aim);
-        self.moving = aim != goal;
-        self.shown(aim, dark, goal != asked)
+        let unsure = self.unsure > 0.0;
+        self.unsure = (self.unsure - seconds.max(0.0)).max(0.0);
+        self.moving = aim != goal || unsure;
+        self.shown(aim, dark || unsure, goal != asked)
     }
 
     /// Sent `aim`, `dark` if it can be.

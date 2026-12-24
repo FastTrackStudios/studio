@@ -441,6 +441,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         key: None,
         tempo: None,
         part: None,
+        plan: SongPlan::default(),
     };
     assert!(matches!(
         refused(&state, add(acoustic, None)),
@@ -468,6 +469,7 @@ fn adding_is_refused_for_a_song_not_in_the_library_a_bad_arrangement_or_past_the
         key: None,
         tempo: Some(1000.0),
         part: None,
+        plan: SongPlan::default(),
     };
     assert_eq!(refused(&state, add(fast, None)), SetlistError::NotATempo { bpm: 1000.0 });
 }

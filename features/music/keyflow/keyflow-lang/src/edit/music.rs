@@ -1,7 +1,7 @@
 //! The values a note-input edit is made of: durations, pitches, and a
 //! bar's notes.
 
-use chord_chart::chart::melody::{MelodyNote, OctaveModifier, TupletText, tuplets};
+use chord_chart::chart::melody::{MelodyNote, OctaveModifier, TupletText, grace_pitches, tuplets};
 use chord_chart::chart::types::Measure;
 use chord_chart::core::TupletRatio;
 
@@ -161,6 +161,27 @@ impl Duration {
     #[must_use]
     pub const fn written(self) -> u32 {
         self.within(None).ticks()
+    }
+
+    /// It twice as long, or half (not `up`), its dots kept. None past the
+    /// longest value or the shortest.
+    #[must_use]
+    pub fn doubled(self, up: bool) -> Option<Self> {
+        let index = self.value.index() as usize;
+        let to = if up { index + 1 } else { index.checked_sub(1)? };
+        Value::ALL.get(to).map(|value| Self { value: *value, ..self })
+    }
+
+    /// The next one longer (`up`) or shorter, dotted values between: a
+    /// quarter, a dotted quarter, a half.
+    #[must_use]
+    pub fn by_dot(self, up: bool) -> Option<Self> {
+        match (up, self.dots) {
+            (true, 0) if self.value != Value::Whole => Some(Self { dots: 1, ..self }),
+            (false, 0) => self.doubled(false).map(|shorter| Self { dots: 1, ..shorter }),
+            (true, _) => self.doubled(true).map(|longer| Self { dots: 0, ..longer }),
+            (false, _) => Some(Self { dots: 0, ..self }),
+        }
     }
 
     /// `notes` in its time, as MuseScore makes them: the value each is
@@ -488,7 +509,36 @@ pub enum EventKind {
 
 /// The articulations a melody note can carry, by name, as the melody
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
-pub const MARKS: [&str; 7] = ["staccato", "accent", "tenuto", "marcato", "staccatissimo", "fall", "fermata"];
+/// `tremolo1` to `tremolo3` are its strokes: a note has one at most. So it
+/// has of [`GRACES`], and of [`STEMS`].
+pub const MARKS: [&str; 18] = [
+    "staccato",
+    "accent",
+    "tenuto",
+    "marcato",
+    "staccatissimo",
+    "fall",
+    "fermata",
+    "cross",
+    "ghost",
+    "tremolo1",
+    "tremolo2",
+    "tremolo3",
+    "flam",
+    "drag",
+    "grace",
+    "let-ring",
+    "stem-up",
+    "stem-down",
+];
+
+/// The marks that are small notes before a note: one on its pitch, two, or
+/// those of [`Event::grace`].
+pub const GRACES: [&str; 3] = ["flam", "drag", "grace"];
+
+/// The marks that turn a note's stem by hand, up and down: with neither it
+/// goes as the staff has it.
+pub const STEMS: [&str; 2] = ["stem-up", "stem-down"];
 
 /// The most notes a chord of notes holds.
 pub const CHORD: usize = 8;
@@ -503,7 +553,7 @@ pub struct Event {
     /// Tied into the next note.
     pub tie: bool,
     /// Its articulations ([`MARKS`], a bit each).
-    pub marks: u8,
+    pub marks: u32,
     /// A slur starts on it (`(`).
     pub slur_start: bool,
     /// A slur ends on it (`)`).
@@ -512,6 +562,8 @@ pub struct Event {
     pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
+    /// The grace notes before it, when its marks have `grace`.
+    pub grace: [Option<Pitch>; 2],
 }
 
 impl Event {
@@ -526,6 +578,7 @@ impl Event {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         }
     }
 
@@ -540,6 +593,7 @@ impl Event {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         }
     }
 
@@ -671,8 +725,8 @@ impl Bar {
     }
 
     /// `kind` written over `[at, at + len)` (within the bar), as
-    /// MuseScore's note input overwrites: what was there is cut, and what
-    /// is left of a cut event becomes rest. The new event is written as as
+    /// MuseScore's note input overwrites: a note it starts inside is made
+    /// shorter, and what is left after it becomes rest. The new event is written as as
     /// many tied values as `len` needs; `tie_last` ties its last into the
     /// next bar. Returns the index of its first value.
     pub fn overwrite(&mut self, at: u32, len: u32, kind: EventKind, tie_last: bool) -> usize {
@@ -734,8 +788,8 @@ impl Bar {
         self.regroup_rests();
     }
 
-    /// `new` written over `[at, at + len)`: what was there cut, and what is
-    /// left of a cut event made rest.
+    /// `new` written over `[at, at + len)`: an event it starts inside made
+    /// as long as what comes before `at`, and what is left after it rest.
     fn splice(&mut self, at: u32, len: u32, new: Vec<Event>) {
         self.clear_tuplets(at, len, &new);
         let end = at + len;
@@ -756,7 +810,7 @@ impl Bar {
                 continue;
             }
             if s < at {
-                out.extend(rests(at - s, event));
+                out.extend(head(event, at - s));
             }
             if let Some(n) = new.take() {
                 out.extend(n);
@@ -818,6 +872,26 @@ fn rests(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Event> {
     durations.into_iter().map(Event::rest).collect()
 }
 
+/// The first `ticks` of `event`, what comes after written over: tied values
+/// where no one value is as long, its marks on the first, its own tie gone.
+fn head(event: &Event, ticks: u32) -> Vec<Event> {
+    let values = Duration::split_in(ticks, event.duration.tuplet);
+    let last = values.len().saturating_sub(1);
+    values
+        .into_iter()
+        .enumerate()
+        .map(|(i, duration)| Event {
+            duration,
+            tie: event.pitch().is_some() && i < last,
+            marks: if i == 0 { event.marks } else { 0 },
+            slur_start: i == 0 && event.slur_start,
+            slur_stop: i == last && event.slur_stop,
+            beam: (i == 0 && event.beam.0, i == last && event.beam.1),
+            ..*event
+        })
+        .collect()
+}
+
 /// The new event `kind` over `len` ticks: one value if one fits, else
 /// tied values (a rest is not tied).
 fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
@@ -835,6 +909,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         })
         .collect()
 }
@@ -842,7 +917,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
 /// How a bar of `beats` beats of 1/`denominator` groups them, as rests
 /// show it: 4 as 2+2, 5 as 3+2, 6/8 (and 9/8, 12/8) in threes, 6/4 as
 /// 3+3, 7/8 as 2+2+3, 7/4 as 4+3; any other, as one group.
-fn groups(beats: u32, denominator: u32) -> Vec<u32> {
+pub(super) fn groups(beats: u32, denominator: u32) -> Vec<u32> {
     match (beats, denominator) {
         (n, 8) if n > 3 && n.is_multiple_of(3) => vec![3; (n / 3) as usize],
         (4, _) => vec![2, 2],
@@ -870,17 +945,24 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         dots: u8::from(note.dotted),
         tuplet: note.tuplet,
     };
-    let mut marks = 0u8;
+    let mut marks = 0u32;
+    let mut grace = [None; 2];
     for name in &note.articulations {
+        let graces = grace_pitches(name);
+        for (slot, (pitch, octave)) in grace.iter_mut().zip(graces.iter().flatten()) {
+            *slot = Some(pitch_of(pitch, Some(*octave))?);
+        }
+        let name = if graces.is_some() { "grace" } else { name.as_str() };
         let bit = MARKS
             .iter()
-            .position(|m| m == name)
+            .position(|m| *m == name)
             .ok_or_else(|| format!("its `{name}` mark is not one note input keeps yet"))?;
         marks |= 1 << bit;
     }
     if note.pitch == "/" {
         return Ok(Event {
             marks,
+            grace,
             kind: EventKind::Slash,
             ..Event::rest(duration)
         });
@@ -888,6 +970,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
     if note.is_rest() || note.pitch == "s" {
         return Ok(Event {
             marks,
+            grace,
             ..Event::rest(duration)
         });
     }
@@ -918,6 +1001,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         slur_stop: note.slur_stop,
         beam: (note.beam_start, note.beam_stop),
         above,
+        grace,
     })
 }
 
@@ -952,8 +1036,17 @@ fn pitch_text(p: Pitch) -> String {
     format!("{}{accidental}:{}", p.letter, p.octave.max(0))
 }
 
-/// How a mark is written after a note.
-const MARK_TEXT: [&str; 7] = ["-.", "->", "--", "-^", "-!", "-fall", "-fermata"];
+/// `event`'s grace notes as its mark names them: `B3.C#4`.
+fn grace_text(event: &Event) -> String {
+    let names: Vec<String> = event.grace.iter().flatten().map(|p| pitch_text(*p).replace(':', "")).collect();
+    names.join(".")
+}
+
+/// How a mark is written after a note; `-grace:` with its pitches after it.
+const MARK_TEXT: [&str; MARKS.len()] = [
+    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3", "-flam", "-drag", "-grace:", "-lv",
+    "-up", "-down",
+];
 
 /// `event` as Keyflow writes it in a melody: a note (`F#:44.~-.`), a rest,
 /// or a chord of notes (`<C:4 E:4 G:4>2`).
@@ -983,6 +1076,9 @@ fn note_text(event: &Event) -> String {
     for (i, m) in MARK_TEXT.iter().enumerate() {
         if event.marks & (1 << i) != 0 {
             out.push_str(m);
+            if MARKS[i] == "grace" {
+                out.push_str(&grace_text(event));
+            }
         }
     }
     if event.slur_stop {
@@ -1027,7 +1123,10 @@ fn melody_note(event: &Event) -> MelodyNote {
         .iter()
         .enumerate()
         .filter(|(i, _)| event.marks & (1 << i) != 0)
-        .map(|(_, m)| (*m).to_owned())
+        .map(|(_, m)| match *m {
+            "grace" => format!("grace:{}", grace_text(event)),
+            m => m.to_owned(),
+        })
         .collect();
     note
 }
@@ -1126,5 +1225,26 @@ mod tests {
         bar.overwrite(q, 3 * q, EventKind::Note(Pitch::new('E', 0, 4)), false);
         assert_eq!(bar.events.len(), 2);
         assert_eq!(bar.events[1].duration, Duration::dotted(Value::Half));
+    }
+
+    #[test]
+    fn an_entry_inside_a_held_note_makes_it_shorter() {
+        let mut bar = Bar::empty((4, 4));
+        let (half, eighth) = (Value::Half.ticks(), Value::Eighth.ticks());
+        bar.overwrite(0, 2 * half, EventKind::Note(Pitch::new('C', 0, 4)), true);
+        bar.events[0].marks = 1;
+        bar.overwrite(half + eighth, eighth, EventKind::Note(Pitch::new('D', 0, 4)), false);
+        let line: Vec<_> = bar.events.iter().map(|e| (e.duration.value, e.tie, e.marks)).collect();
+        assert_eq!(
+            line,
+            [
+                (Value::Half, true, 1),
+                (Value::Eighth, false, 0),
+                (Value::Eighth, false, 0),
+                (Value::Quarter, false, 0),
+            ]
+        );
+        assert_eq!(bar.events[1].pitch(), bar.events[0].pitch(), "the C held up to the D");
+        assert_eq!(bar.events[3].kind, EventKind::Rest);
     }
 }

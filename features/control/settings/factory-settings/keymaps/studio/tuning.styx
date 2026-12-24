@@ -18,6 +18,7 @@ bindings (
     {keys "<D-a>", action "tuning_editor.pick_all", context @Custom"tuning", desc "Pick every note"}
     {keys "<escape>", action "tuning_editor.pick_none", context @Custom"tuning", desc "Let go of the notes"}
     {keys "s", action "tuning_editor.snap", context @Custom"tuning", desc "Snap the notes picked, or all but the doubtful, to the scale"}
+    {keys "q", action "tuning_editor.quantise", context @Custom"tuning", desc "Move the notes picked, or all but the doubtful, to the grid"}
     {keys "<delete>", action "tuning_editor.put_back", context @Custom"tuning", desc "Play the notes picked as sung"}
     {keys "<backspace>", action "tuning_editor.put_back", context @Custom"tuning", desc "Play the notes picked as sung"}
     {keys "x", action "tuning_editor.split", context @Custom"tuning", desc "Cut the note at the playhead"}

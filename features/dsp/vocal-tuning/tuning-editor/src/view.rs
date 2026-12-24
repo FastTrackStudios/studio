@@ -53,6 +53,8 @@ pub struct TuningView {
     pub snaps: bool,
     /// What the Snap button asks, on the scale above.
     pub strength: f64,
+    /// How far the Time button takes notes to the grid.
+    pub timing: f64,
     /// Whether the view turns its page with the playhead.
     pub follows: bool,
 }
@@ -65,20 +67,23 @@ impl Default for TuningView {
             scale: None,
             snaps: true,
             strength: Snap::NATURAL.strength,
+            timing: 1.0,
             follows: true,
         }
     }
 }
 
 impl TuningView {
-    /// The scale in force over `takes`.
+    /// The scale in force over `takes`: the one picked, else the song's own
+    /// key, else what the notes make likely.
     #[must_use]
-    pub fn scale_for(&self, takes: &[Take]) -> Scale {
-        self.scale.unwrap_or_else(|| {
+    pub fn scale_for(&self, takes: &[Take], song: Option<Scale>) -> Scale {
+        self.scale.or(song).unwrap_or_else(|| {
+            // What's heard: a recording's other verses may be in another key.
             let notes: Vec<_> = takes
                 .iter()
-                .filter_map(|take| take.tuning.as_ref())
-                .flat_map(|tuning| tuning.notes.iter().copied())
+                .filter_map(|take| Some((take, take.tuning.as_ref()?)))
+                .flat_map(|(take, tuning)| tuning.notes.iter().filter(|note| take.shows(note)).copied())
                 .collect();
             best_scale(&notes).unwrap_or(Scale::CHROMATIC)
         })

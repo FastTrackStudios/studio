@@ -156,6 +156,8 @@ impl Engine {
                     self.lights.set_master(next.masters.intensity, channels);
                 }
                 lighting.set_live(next.clone());
+                // Lit though the transport has stopped.
+                self.lights.set_hands(next.over_show, pressed(&next));
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended
@@ -921,6 +923,73 @@ pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, 
     }
     steady.retain(|at| !light.contains(at));
     steady
+}
+
+/// The rig's moving heads as the wire has them, for the outlet to keep
+/// (`dmx_outlet::heads`): each at each of its addresses.
+pub(crate) fn wire_heads(
+    stage: &show_cook::Stage,
+    kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>,
+) -> Vec<dmx_outlet::heads::Head> {
+    use dmx_outlet::heads::{Axis, Head};
+    use fixture::Attribute as A;
+    let mut heads = Vec::new();
+    for (chan, patched) in stage.table.iter() {
+        let map = &patched.map;
+        for address in patched.addresses() {
+            let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
+            let axis = |coarse, fine, turns_deg: f32| {
+                map.offset_of(&coarse).map(|coarse| Axis {
+                    coarse: at(coarse),
+                    fine: map.offset_of(&fine).map(at),
+                    turns_deg,
+                })
+            };
+            // As `dmx-encode` has them turn.
+            let axes = [axis(A::Pan, A::PanFine, 540.0), axis(A::Tilt, A::TiltFine, 270.0)];
+            if axes == [None, None] {
+                continue;
+            }
+            // Its light: its dimmer, else its emitters, else its shutter.
+            let light = |is: &dyn Fn(&A) -> bool| -> Vec<u16> { map.channels.iter().filter(|(_, a)| is(a)).map(|(o, _)| at(*o)).collect() };
+            let light = [
+                light(&|a| *a == A::Dimmer),
+                light(&|a| matches!(a, A::ColorAdd { .. })),
+                light(&|a| *a == A::Strobe),
+            ]
+            .into_iter()
+            .find(|channels| !channels.is_empty())
+            .unwrap_or_default();
+            heads.push(Head {
+                universe: address.universe,
+                axes,
+                light,
+                kept_out: kept_out.get(&chan).copied(),
+            });
+        }
+    }
+    heads
+}
+
+/// What hands have pressed on the desk, as one number (0: nothing): what a
+/// stopped transport's lights give way to (`dmx_outlet::Hands`).
+fn pressed(live: &playback::Live) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut any = false;
+    for (column, state) in &live.columns {
+        let selected: &[playback::EntryId] = match &state.owner {
+            playback::Owner::Hand { .. } => &state.live,
+            _ => &[],
+        };
+        if selected.is_empty() && state.held.is_empty() && state.effects.is_empty() {
+            continue;
+        }
+        any = true;
+        let params = serde_json::to_string(&state.params).unwrap_or_default();
+        (column, selected, &state.held, &state.effects, params).hash(&mut hasher);
+    }
+    if any { hasher.finish().max(1) } else { 0 }
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes

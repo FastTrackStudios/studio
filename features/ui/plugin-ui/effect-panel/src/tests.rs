@@ -143,6 +143,34 @@ fn face_to_pro_and_back() {
 }
 
 #[test]
+fn the_pitch_correctors_page_shows_the_note_sung_and_the_keys() {
+    let library = library();
+    let mut block = Block {
+        held: Held::new(),
+        face: None,
+    };
+    let mut pro = PanelSurface::new(Arc::clone(view::shown(&library, "pitch-correction", None).expect("its page")));
+    pro.show(&block.held);
+    let wave = |size: f64| (0..240).map(|n| (f64::from(n) / 13.0).sin() * 8.0 + size).collect::<Vec<_>>();
+    for (feed, values) in [
+        ("pitch_sung", wave(28.0)),
+        ("pitch_played", wave(0.0)),
+        ("note_sung", vec![57.28]),
+        ("note_aimed", vec![57.0]),
+        ("pitch_pull", vec![-28.0]),
+    ] {
+        pro.feed(feed, &values, 0.0);
+    }
+    for key in 0..12 {
+        let lit = [0.4, 0.0, 0.4, 0.0, 0.4, 0.4, 0.0, 0.4, 0.0, 1.0, 0.0, 0.4][key];
+        pro.feed(&format!("pitch_key_{key}"), &[lit], 0.0);
+    }
+    block.apply(&pro.typed("tune/speed", "10").unwrap());
+    pro.show(&block.held);
+    shot(&mut pro, "pitch-correction.png");
+}
+
+#[test]
 fn a_face_the_library_hasnt_got_shows_the_pro() {
     let library = library();
     assert_eq!(

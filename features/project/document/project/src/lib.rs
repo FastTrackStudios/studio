@@ -51,6 +51,7 @@ use alloc::{
 mod apply;
 mod building;
 pub mod lanes;
+mod outline;
 mod parts;
 mod seek_preroll;
 mod undo;
@@ -58,6 +59,7 @@ mod undo;
 pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};
 
 pub use building::{list_building_actions, strip_actions};
+pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use parts::Parts;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
@@ -554,6 +556,9 @@ pub enum Undo {
     Step(&'static str),
     /// Moves through the history itself.
     History,
+    /// Changes only what's heard for now: no step, and redo stays. In a
+    /// batch or a group with steps it's part of theirs.
+    Unstepped,
 }
 
 /// Why a project action was refused: its own contract's reason, or the

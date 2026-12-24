@@ -20,15 +20,17 @@ use crate::bar::{self, Comes, QuantiseBar};
 use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
-use crate::judge::{Judging, Listed};
+use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};
 use crate::model::asking::Asking;
 use crate::model::cuts;
 use crate::model::hits::{self, Heard, Offer, Picked};
 use crate::model::judging::{self, Place};
+use crate::model::overview as strip;
 use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
 use crate::model::quantise;
 use crate::model::touch::{Fingers, Touched};
 use crate::model::{Shown, look as looking, playing, shown, shown::turned_to, sounding};
+use crate::overview::{self, Overview};
 use crate::remote::{AudioRemote, Served};
 use crate::samples::Samples;
 use crate::{Ask, Edit, Reads};
@@ -151,6 +153,8 @@ pub fn AudioEditor(
     });
     // The canvas's box: the ruler, the hit rows and the lanes.
     let mut size = use_signal(|| (0.0f64, 0.0f64));
+    // How wide the editor is; nothing until it's laid out.
+    let mut page = use_signal(|| 0.0f64);
     // Where the heads stand beside the lanes: the one part of the camera
     // anything is rendered from.
     let mut stand = use_signal(|| (0.0f64, 0.0f64));
@@ -299,6 +303,24 @@ pub fn AudioEditor(
                 .map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &accepted.read())),
         )
     });
+    // The strip's picture of the song: counted again when the song changes,
+    // not as it's looked at. No hits yet, its slices.
+    let crowd = use_memo(move || {
+        let (plays, marks, places) = (plays.read(), marks.read(), places.read());
+        let (whole, places) = (strip::whole(&plays), places.iter().map(|spot| spot.at));
+        Rc::new(if marks.is_empty() {
+            strip::crowd(whole, plays.iter().flat_map(|items| items.iter()).map(|item| item.position), places)
+        } else {
+            strip::crowd(whole, marks.iter().map(|mark| mark.at), places)
+        })
+    });
+    let overviewed: Held<overview::Drawn> = use_hook(Held::default);
+    overviewed.change(|drawn| {
+        *drawn = overview::Drawn {
+            crowd: crowd(),
+            inks: Some(drawn::inks(&look)),
+        }
+    });
     let previewed = {
         let (reads, trying) = (reads.read(), trying.read());
         reads
@@ -389,11 +411,11 @@ pub fn AudioEditor(
         // What there is to look at, and fitted to once for these tracks.
         let (width, height) = size();
         if width > 0.0 && height > head {
-            let (start, end) = looking::span(plays.iter().flat_map(|items| items.iter()), |_| true).unwrap_or((0.0, 10.0));
+            let (start, end) = strip::whole(&plays);
             let extent = Extent {
                 width,
                 height: height - head,
-                start: start.min(0.0),
+                start,
                 end,
                 lanes: shown.mics.len() as u32,
             };
@@ -602,7 +624,7 @@ pub fn AudioEditor(
                 .as_ref()
                 .and_then(|shown| shown.group)
                 .and_then(|id| project.editing.group(id));
-            group.map(|group| turned_to(group, to)).unwrap_or_default()
+            group.map(|group| turned_to(&project, group, to)).unwrap_or_default()
         };
         if !lanes.is_empty() {
             send.call(Edit::Lanes(lanes));
@@ -680,6 +702,13 @@ pub fn AudioEditor(
         }
     });
     let judging_shown = use_memo(move || view.read().judging);
+    // The whole list open over the lanes, where there's no room beside them.
+    let mut listing = use_signal(|| false);
+    use_effect(move || {
+        if !judging_shown() && *listing.peek() {
+            listing.set(false);
+        }
+    });
     {
         let live = live.clone();
         use_effect(move || {
@@ -760,7 +789,7 @@ pub fn AudioEditor(
                     return send.call(Edit::View(AudioEditorAction::ShowQuantise { on }));
                 }
                 AudioKey::Quantise => return apply.call(()),
-                AudioKey::Judge => {
+                AudioKey::JudgeList => {
                     let on = !view.peek().judging;
                     return send.call(Edit::View(AudioEditorAction::ShowJudge { on }));
                 }
@@ -800,7 +829,8 @@ pub fn AudioEditor(
                 }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
-                AudioKey::Tool(tool) => {
+                AudioKey::ToolPointer | AudioKey::ToolSlice | AudioKey::ToolSlip | AudioKey::ToolTrim | AudioKey::ToolFade => {
+                    let Some(tool) = key.tool() else { return };
                     // In hand at once: the next press can come before the page is drawn.
                     scene.borrow_mut().tool = tool;
                     return send.call(Edit::View(AudioEditorAction::SetEditTool { tool }));
@@ -824,7 +854,7 @@ pub fn AudioEditor(
                     }
                     return;
                 }
-                AudioKey::FillGaps => {
+                AudioKey::FillShownGaps => {
                     let span = {
                         let (plays, selected) = (plays.peek(), selected.peek());
                         looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
@@ -1131,7 +1161,19 @@ pub fn AudioEditor(
         (view.quantising, view.quantise, groove)
     };
     let ready = !classes.is_empty() && !hits.is_empty();
-    let under = BAR + if barred { bar::TALL } else { 0.0 };
+    let bars = BAR + if barred { bar::TALL } else { 0.0 };
+    let under = bars + overview::TALL;
+    let narrow = page() > 0.0 && page() < NARROW;
+    let tall = if narrow { ((size().1 + LINE) * 0.8).max(240.0) } else { size().1 };
+    let more = reads
+        .read()
+        .judged
+        .as_ref()
+        .and_then(|(_, said)| said.as_ref())
+        .is_some_and(|said| said.spots.len() >= judging::MOST as usize);
+    // Every tool is reached by a finger along the bar.
+    let along = if narrow { "auto" } else { "hidden" };
+    let extent = scene.borrow().extent.clone();
     let comes = previewed.as_ref().map(|said| Comes {
         before: said.before.average_ms,
         after: said.after.average_ms,
@@ -1147,7 +1189,7 @@ pub fn AudioEditor(
             style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden; outline:none; user-select:none; \
                     display:flex; flex-direction:column; background:{chrome.surface_sunken.css()};",
             div {
-                style: "flex:none; height:{BAR}px; padding:0 8px; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
+                style: "flex:none; height:{BAR}px; padding:0 8px; overflow-x:{along}; overflow-y:hidden; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
                 div { "data-audio-name": "{name}", style: "flex:none; padding:0 10px 0 4px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:{chrome.text_bright.css()};", "{name}" }
                 if let Some(onnotes) = onnotes.filter(|_| opened.read().as_ref().is_some_and(|shown| shown.mics.len() == 1)) {
                     Press { name: "Audio", word: "Audio", on: true, onpress: |()| {} }
@@ -1170,18 +1212,18 @@ pub fn AudioEditor(
                         onpress: move |()| send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
                     }
                 }
-                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
+                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillShownGaps) }
                 Gap {}
                 Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
                 Press { name: "Quantise bar", word: "Quantise", on: barred, off: !ready, onpress: move |()| press_key.call(AudioKey::QuantiseBar) }
-                Press { name: "Places worth a listen", word: "Judge", on: judging_shown(), off: !ready, onpress: move |()| press_key.call(AudioKey::Judge) }
+                Press { name: "Places worth a listen", word: "Judge", on: judging_shown(), off: !ready, onpress: move |()| press_key.call(AudioKey::JudgeList) }
                 if edited {
                     Gap {}
                     Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| switch.call(Side::Playing) }
                     Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| switch.call(Side::Recorded) }
                 }
                 div { style: "flex:1 1 0; min-width:0;" }
-                Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetFollow { on: !following })) }
+                Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetViewFollow { on: !following })) }
                 Gap {}
                 Press { name: "Zoom out", icon: icon::LESS_TIME, onpress: move |()| press_key.call(AudioKey::ZoomOut) }
                 Press { name: "Zoom in", icon: icon::MORE_TIME, onpress: move |()| press_key.call(AudioKey::ZoomIn) }
@@ -1211,6 +1253,18 @@ pub fn AudioEditor(
                     },
                     onapply: move |()| apply.call(()),
                 }
+            }
+            Overview {
+                drawn: overviewed,
+                aim: aim.clone(),
+                live: live.clone(),
+                extent,
+                onlook: move |camera| turn.call(camera),
+                onwide: move |now: f64| {
+                    if *page.peek() != now {
+                        page.set(now);
+                    }
+                },
             }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 div { style: "position:relative; flex:1 1 0; min-width:0; align-self:stretch;",
@@ -1281,15 +1335,20 @@ pub fn AudioEditor(
                         Over { live, aim, classes: rows }
                     }
                 }
-                if judging_shown() {
+                if judging_shown() && (!narrow || listing()) {
                     Judging {
                         places: listed,
                         now: row,
-                        tall: size().1,
+                        tall,
+                        sheet: narrow,
                         looping: looped,
                         working: judging_now.read().waits(),
-                        more: reads.read().judged.as_ref().and_then(|(_, said)| said.as_ref()).is_some_and(|said| said.spots.len() >= judging::MOST as usize),
-                        onpick: move |row| hear.call(row),
+                        more,
+                        onclose: move |()| listing.set(false),
+                        onpick: move |row| {
+                            listing.set(false);
+                            hear.call(row);
+                        },
                         onloop: move |on: bool| {
                             send.call(Edit::View(AudioEditorAction::SetAuditionLoop { on }));
                             let again = hearing.peek().as_ref().map(|(_, row)| *row);
@@ -1303,6 +1362,18 @@ pub fn AudioEditor(
                         onback: move |()| put_back.call(()),
                         onother: move |()| other_line.call(()),
                     }
+                }
+            }
+            if judging_shown() && narrow {
+                JudgeLine {
+                    places: listed,
+                    now: row,
+                    more,
+                    working: judging_now.read().waits(),
+                    onopen: move |()| listing.set(true),
+                    onstep: move |forward: bool| step.call(forward),
+                    onaccept: move |()| accept.call(()),
+                    onback: move |()| put_back.call(()),
                 }
             }
             if let Some(Opened { at: (x, y), rows }) = menu() {
@@ -1327,7 +1398,7 @@ pub fn AudioEditor(
                 Menu {
                     rows,
                     left,
-                    top: under,
+                    top: bars,
                     width: 220.0,
                     room: Some((HEADS + size().0, under + size().1)),
                     on_pick: move |n: usize| {

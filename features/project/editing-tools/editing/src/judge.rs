@@ -164,7 +164,8 @@ pub struct Previewed {
     pub report: Report,
     pub before: Timing,
     pub after: Timing,
-    /// Every event it would move, in the order recorded.
+    /// The events it would move, the furthest when there are more than were
+    /// asked for, in the order recorded.
     pub moves: Vec<Moved>,
     /// Places worth a listen once made, the worst first.
     pub spots: Vec<Spot>,

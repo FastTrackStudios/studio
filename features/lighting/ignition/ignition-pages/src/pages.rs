@@ -251,6 +251,7 @@ pub fn Pages(
         picked: use_picked(),
         press: desk_press,
         send,
+        recent: use_signal(Vec::new),
     };
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();

@@ -135,6 +135,7 @@ fn resolved() -> Resolved {
                 key: None,
                 tempo: Some(72.0),
                 part: None,
+                plan: setlist::SongPlan::default(),
             },
         ),
     ];
@@ -1297,10 +1298,13 @@ fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
 }
 
 #[test]
-fn ignitions_more_is_its_lighting_pages_and_sessions_keeps_the_rest() {
-    use crate::navigation::{App, MORE, More};
+fn ignitions_more_is_its_lighting_pages_and_sessions_has_none_of_them() {
+    use crate::navigation::{App, More};
     assert_eq!(App::Ignition.more(), [More::LightingCues, More::Rig, More::ColourPresets]);
-    assert_eq!(App::Session.more(), MORE);
+    assert_eq!(
+        App::Session.more(),
+        [More::Session, More::Mixer, More::LightingVisualizer, More::Notes]
+    );
     let order = running_order(&resolved(), &library());
     let at = Where {
         app: App::Ignition,

@@ -11,6 +11,8 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "macos")]
+    give_memory_back();
     studio::launch::main_as(studio::launch::Product::Ignition)
 }
 
@@ -21,4 +23,25 @@ fn main() {
         base: "",
         package: env!("CARGO_PKG_NAME"),
     });
+}
+
+/// macOS keeps the large blocks a program lets go, and counts them as its
+/// memory: about 1 GB once a set of 18 songs is made ready. It reads whether
+/// to only as a program starts, so this one starts again, in place, asking
+/// it not to.
+#[cfg(target_os = "macos")]
+fn give_memory_back() {
+    use std::os::unix::process::CommandExt as _;
+    const ASKED: &str = "MallocLargeCache";
+    if std::env::var_os(ASKED).is_some() {
+        return;
+    }
+    let Ok(program) = std::env::current_exe() else { return };
+    let mut args = std::env::args_os();
+    let mut again = std::process::Command::new(program);
+    if let Some(name) = args.next() {
+        again.arg0(name);
+    }
+    // Comes back only if it couldn't: this run goes on as it is.
+    let _why = again.args(args).env(ASKED, "0").exec();
 }

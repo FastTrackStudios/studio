@@ -5,7 +5,7 @@
 
 use crate::engraver::fonts::Glyph;
 use crate::engraver::layout::context::LayoutContext;
-use crate::engraver::layout::tlayout::{ClefType, NoteHeadType, StemDirection};
+use crate::engraver::layout::tlayout::{ClefType, NoteHeadType, NoteMarks, StemDirection};
 use crate::engraver::notation::{Duration, MeasureBuilder, MeasureScene, RhythmEntry};
 use crate::engraver::scene::node::SceneNode;
 use crate::engraver::scene::paint::PaintCommand;
@@ -164,6 +164,7 @@ impl ChartLayoutEngine {
                 opt.map(|o| match o {
                     NoteHeadOverride::Default => NoteHeadType::Normal,
                     NoteHeadOverride::Slash => NoteHeadType::Slash,
+                    NoteHeadOverride::Cross => NoteHeadType::X,
                 })
             })
             .collect();
@@ -174,6 +175,7 @@ impl ChartLayoutEngine {
         let note_pitches = rhythm_result.note_pitches.clone();
         let note_pitch_stacks = rhythm_result.note_pitch_stacks.clone();
         let beams = rhythm_result.beams.clone();
+        let graces = rhythm_result.graces.clone();
         // Where pushed chords are drawn, before the entries are re-split
         // below (so the ticks hold whatever the segments become).
         let push_onsets = rhythm_result.internal_push_onsets();
@@ -359,6 +361,9 @@ impl ChartLayoutEngine {
         if note_pitch_stacks.iter().any(|s| !s.is_empty()) {
             builder = builder.note_pitch_stacks(note_pitch_stacks);
         }
+        if let Some(data) = melody_data.filter(|_| has_written_notes) {
+            builder = builder.note_marks(marks_of(&data.segments));
+        }
         builder = builder.beams(beams);
 
         // Use rhythmic (slash) notation when:
@@ -440,6 +445,9 @@ impl ChartLayoutEngine {
         if !cues.is_empty() && !has_written_notes {
             builder = builder.rest_line(-4);
         }
+        if has_written_notes && let Some(data) = melody_data {
+            builder = builder.left_rooms(super::grace::rooms(&graces, data, &lower_voices));
+        }
         let mut result = builder.opens_altered(has_written_notes && lower_altered).build(ctx);
 
         if has_written_notes && let Some(data) = melody_data {
@@ -463,6 +471,7 @@ impl ChartLayoutEngine {
             self.add_melody_ties(&mut result, data, ctx, clef, self.config.draw_melody_barline_ties, above);
             self.add_melody_slurs(&mut result, data, ctx, clef);
             self.add_melody_articulations(&mut result, data, ctx, clef);
+            super::grace::draw(&mut result, &graces, ctx.spatium());
         }
 
         // Rhythm-slash ties (chord-side, independent of melody ties).
@@ -553,10 +562,11 @@ impl ChartLayoutEngine {
         clef: crate::chart::ChartClef,
     ) {
         let positions = beat_positions(result);
+        let cues: Vec<_> = data.cues.iter().map(super::grace::without).collect();
         let mut built = self.voice_scene(
             &positions,
             data,
-            &data.cues,
+            &cues,
             StemDirection::Up,
             config,
             width_spatiums,
@@ -591,6 +601,11 @@ impl ChartLayoutEngine {
             cues: Vec::new(),
         };
         let rhythm = rhythm_builder::build_rhythm(RhythmSource::MelodyData(&voice), config);
+        let crosses = rhythm
+            .head_type_overrides
+            .iter()
+            .map(|head| (*head == Some(NoteHeadOverride::Cross)).then_some(NoteHeadType::X))
+            .collect();
         let mut builder = MeasureBuilder::new()
             .id_base(id_base)
             .justify_to(width_spatiums)
@@ -598,6 +613,8 @@ impl ChartLayoutEngine {
             .beam_grouping(self.config.beam_grouping)
             .entries(rhythm.entries)
             .note_pitches(rhythm.note_pitches)
+            .head_type_overrides(crosses)
+            .note_marks(marks_of(segments))
             .stem_direction(stems)
             .rest_line(if stems == StemDirection::Down { -4 } else { 0 })
             .tick_x(positions.to_vec())
@@ -617,8 +634,14 @@ impl ChartLayoutEngine {
         self.add_melody_ties(&mut built, &voice, ctx, clef, self.config.draw_melody_barline_ties, above);
         self.add_melody_slurs(&mut built, &voice, ctx, clef);
         self.add_melody_articulations(&mut built, &voice, ctx, clef);
+        super::grace::draw(&mut built, &rhythm.graces, ctx.spatium());
         built
     }
+}
+
+/// The marks each of `segments` makes room for, one for every segment.
+fn marks_of(segments: &[super::MelodyNoteSegment]) -> Vec<NoteMarks> {
+    segments.iter().map(|segment| NoteMarks::named(&segment.articulations)).collect()
 }
 
 /// Where a laid-out bar's beats stand (tick, x), and its end, so a beat
