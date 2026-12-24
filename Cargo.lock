@@ -11713,6 +11713,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "effect-chains",
  "item",
  "marker",

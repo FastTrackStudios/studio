@@ -98,6 +98,7 @@ pub fn CleanUp(
         Some(Err(why)) => (why.clone(), true),
         Some(Ok(report)) => (summed(report, page(), doing), false),
     };
+    let says = if warn { chrome.text_bright.css() } else { chrome.text_dim.css() };
     let ready = matches!(report, Some(Ok(_)));
     let request = settings.read().request(page(), on.clone(), &leave.read());
     // Only the pages whose edits can be told place by place.
@@ -138,7 +139,7 @@ pub fn CleanUp(
                 }
             }
             div { style: "flex:none; height:48px; padding:0 12px; display:flex; align-items:center; gap:12px; border-top:1px solid {chrome.border.css()};",
-                span { "data-clean-up-says": "", style: "flex:1; color:{if warn { chrome.text_bright.css() } else { chrome.text_dim.css() }};", "{count}" }
+                span { "data-clean-up-says": "", style: "flex:1; color:{says};", "{count}" }
                 Press { name: "{page().verb()}", word: "{page().verb()}", on: ready, off: !ready || (choosable && doing == 0), onpress: move |()| {
                     apply.call(request.clone());
                     // What's still to be found once that's done.
