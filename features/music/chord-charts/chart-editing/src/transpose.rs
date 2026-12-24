@@ -20,6 +20,8 @@ use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
 use chord_chart::chord::{Chord, ChordQuality};
 use chord_chart::key::{Key, ScaleMode};
 use chord_chart::primitives::{Accidental, MusicalNote, RootNotation};
+use keyflow_lang::text::barlines::parse_barline;
+use keyflow_lang::text::breaks::parse_break;
 use keyflow_lang::text::chart::read_document;
 
 use crate::text::{is_key_token, key_token, reads, splice};
@@ -329,7 +331,16 @@ fn chords(text: &str, chart: &Chart) -> Vec<(usize, usize)> {
     let bars = headers.iter().next().copied().unwrap_or(text.len());
     let mut out = Vec::new();
     for (at, line) in music_lines(text) {
-        let bare = line.trim_start().to_ascii_lowercase();
+        // A break or a barline in front of a bar is not a line of its own.
+        let mut music = line.trim_start();
+        while let Some(word) = music
+            .split_whitespace()
+            .next()
+            .filter(|word| parse_break(word).is_some() || parse_barline(word).is_some())
+        {
+            music = music[word.len()..].trim_start();
+        }
+        let bare = music.to_ascii_lowercase();
         let all_chords = || words(line).iter().all(|&(a, b)| &line[a..b] == "=" || chart::is_chord(&line[a..b]));
         let loose = bare.starts_with("\\progression ") || (bare.contains(" = ") && all_chords());
         let words_only = ["dyn ", "dynamic ", "hairpin ", "\\", "[", "count "]

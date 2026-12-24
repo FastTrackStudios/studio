@@ -124,6 +124,13 @@ fn a_chart_with_nothing_to_move_says_so() {
     assert!(why.contains("nothing to transpose"), "{why}");
 }
 
+#[test]
+fn a_bar_behind_a_break_or_a_barline_moves_too() {
+    let text = "S - B\n#G 120bpm 4/4\n\nVS 3\nG\n\\doubleBar D\n\\break \\finalBar C // D //\n";
+    let moved = transpose(text, 2).expect("it moves");
+    assert!(moved.contains("\nA\n\\doubleBar E\n\\break \\finalBar D // E //\n"), "{moved}");
+}
+
 fn charts(at: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
         let path = entry.path();
