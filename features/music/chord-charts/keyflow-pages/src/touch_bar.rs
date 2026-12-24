@@ -3,11 +3,11 @@
 //! when it's on. It takes its room from the chart, never lies over it.
 
 use app_shell::ui::{Icon, IconView};
-use chart::{Articulation, ChartViewAction as V, Swell};
+use chart::{Articulation, ChartViewAction as V, NoteMark, Swell};
 use dioxus::prelude::*;
 use keyflow_lang::edit::Target;
 
-use crate::actions::{Action, Mark, NOTE_VALUES, NoteMark, value_name};
+use crate::actions::{Action, Mark, NOTE_VALUES, value_name};
 use crate::chord_pad::ChordPad;
 use crate::navigation;
 use crate::parts::{ACCENT, Glyph};
@@ -35,7 +35,11 @@ const PASTE: Icon = Icon(&[
 const ERASE: Icon = Icon(&["M20 5H9l-7 7 7 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "m16 9-5 6", "m11 9 5 6"]);
 const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
 const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
-const MORE: Icon = Icon(&["M5 12h.01", "M12 12h.01", "M19 12h.01"]);
+const MORE: Icon = Icon(&[
+    "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+    "M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+    "M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
+]);
 const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);

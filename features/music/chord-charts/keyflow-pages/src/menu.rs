@@ -190,6 +190,22 @@ const EDGE: f64 = 5.0;
 const TOUCH_ROW: f64 = 44.0;
 const FOOT: f64 = 150.0;
 
+/// `groups` without what the keys under the menu do.
+fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
+    let on_a_key = |row: &Row| {
+        matches!(
+            row.runs,
+            Runs::Window(Action::CutNotes | Action::CopyBars | Action::PasteBars | Action::Tie | Action::Slur | Action::Articulate(_))
+                | Runs::Page { view: V::ChartDelete, .. }
+        )
+    };
+    groups
+        .into_iter()
+        .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
+        .filter(|group| !group.is_empty())
+        .collect()
+}
+
 /// Where the menu `tall` high goes by finger, and how high it is there: over
 /// the keys at the foot, at the right, what doesn't fit scrolled to.
 fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
@@ -260,6 +276,7 @@ pub fn ChartMenu() -> Element {
     let groups = rows(&keyflow.page.read(), copied);
     let room = (keyflow.viewport)();
     let by_finger = room.filter(|_| keyflow.touch_pane().is_some());
+    let groups = if by_finger.is_some() { beyond_the_keys(groups) } else { groups };
     let ((left, top), tallest) = match by_finger {
         Some(room) => {
             let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
@@ -323,6 +340,21 @@ fn MenuRow(row: Row, by_finger: bool) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_by_touch_leaves_out_what_the_keys_do() {
+        let page = PageState {
+            selected: Selected::Bar(2),
+            ..PageState::default()
+        };
+        let every = rows(&page, Copied { bars: true, notes: true });
+        let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
+        assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
+        assert!(
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after"),
+            "{left:?}"
+        );
+    }
 
     #[test]
     fn the_menu_by_touch_stands_over_the_keys_and_inside_the_window() {
