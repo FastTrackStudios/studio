@@ -691,12 +691,7 @@ impl Shelf {
     /// first read arrives.
     fn read(&self, store: &setlist::SetlistStoreRef, revision: u64, shown: Option<&SetlistId>) -> Option<Arc<Shelved>> {
         let asking: Asking = (revision, shown.cloned());
-        let arrived = self.reading.borrow().as_ref().and_then(|(asked, told)| told.try_recv().ok().map(|shelved| (asked.clone(), shelved)));
-        if let Some((asked, shelved)) = arrived {
-            *self.reading.borrow_mut() = None;
-            *self.read.borrow_mut() = Some((asked, Arc::new(shelved)));
-            self.arrived.set(self.arrived.get() + 1);
-        }
+        self.take_in();
         let fresh = self.read.borrow().as_ref().is_some_and(|(asked, _)| *asked == asking);
         if !fresh && self.reading.borrow().is_none() {
             let (tell, told) = std::sync::mpsc::channel();
@@ -714,7 +709,21 @@ impl Shelf {
         self.read.borrow().as_ref().map(|(_, shelved)| shelved.clone())
     }
 
+    /// The read under way, taken in if it's done.
+    fn take_in(&self) {
+        let arrived = self.reading.borrow().as_ref().and_then(|(asked, told)| told.try_recv().ok().map(|shelved| (asked.clone(), shelved)));
+        if let Some((asked, shelved)) = arrived {
+            *self.reading.borrow_mut() = None;
+            *self.read.borrow_mut() = Some((asked, Arc::new(shelved)));
+            self.arrived.set(self.arrived.get() + 1);
+        }
+    }
+
+    /// How many reads have arrived, one just done among them: the windows
+    /// ask for the shelf again only when this moves, so a read nobody else
+    /// prompts (Ignition opened on its last set) is seen here or never.
     fn arrived(&self) -> u64 {
+        self.take_in();
         self.arrived.get()
     }
 }
@@ -810,5 +819,27 @@ impl Drop for Apart {
             thread.thread().unpark();
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod shelf_tests {
+    use std::time::{Duration, Instant};
+
+    /// The windows look at `arrived` each frame and at the shelf only when
+    /// it moves: Ignition opened on its last set had one song tab and a
+    /// dead Next until something else changed.
+    #[test]
+    fn a_read_nobody_prompts_is_told_when_it_is_done() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store: setlist::SetlistStoreRef = std::sync::Arc::new(studio_assembly::setlist_store(folder.path().join("Songs"), folder.path().join("Setlists")));
+        let shelf = super::Shelf::default();
+        assert!(shelf.read(&store, 1, None).is_none(), "asked for, not read yet");
+        let until = Instant::now() + Duration::from_secs(20);
+        while shelf.arrived() == 0 {
+            assert!(Instant::now() < until, "the read is never told");
+            std::thread::yield_now();
+        }
+        assert!(shelf.read(&store, 1, None).is_some());
     }
 }
