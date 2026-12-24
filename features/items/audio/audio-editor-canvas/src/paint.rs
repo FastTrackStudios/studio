@@ -8,7 +8,7 @@ use peniko::{Brush, Color, Fill};
 use tempo_map::{BarPosition, TempoMap};
 use time::{Beats, Seconds};
 
-use crate::sheet::{Hit, Lane, Live, Piece, Sheet, Standing};
+use crate::sheet::{Hit, Lane, Live, Move, Piece, Sheet, Standing};
 use crate::trace::{Traces, level_for, step_of};
 
 /// The ruler's height: bars over seconds.
@@ -395,23 +395,24 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
     hits.len()
 }
 
-/// A quantise's moves: where each hit would play drawn full, joined to
-/// where it plays now.
+/// A quantise's moves, on the drum's own lanes: a bright line where each hit
+/// would play, and the way there from where it plays now.
 fn moves(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Affine, canvas: &mut dyn Canvas) {
     let (from, to) = camera.shown(width);
-    let on_screen = || sheet.moves.iter().filter(|m| m.from.max(m.to) >= from && m.from.min(m.to) <= to);
+    let shown: Vec<&Move> = sheet.moves.iter().filter(|m| m.from.max(m.to) >= from && m.from.min(m.to) <= to).collect();
+    let crowd = (width / (shown.len().max(1) as f64) / 12.0).clamp(0.15, 1.0) as f32;
     for (n, class) in sheet.classes.iter().enumerate() {
-        let (mut targets, mut ties) = (BezPath::new(), BezPath::new());
-        for m in on_screen().filter(|m| m.class == n) {
+        let (mut targets, mut ways) = (BezPath::new(), BezPath::new());
+        for m in shown.iter().filter(|m| m.class == n) {
             let (a, b) = (camera.x_of(m.from).round(), camera.x_of(m.to).round());
-            add(&mut targets, Rect::new(b, 0.0, b + 2.0, height));
-            for lane in &class.lanes {
-                let y = camera.y_of(*lane) + camera.lane / 2.0;
-                add(&mut ties, Rect::new(a.min(b), y - 1.0, a.max(b) + 1.0, y + 1.0));
+            for y in class.lanes.iter().map(|lane| camera.y_of(*lane)).filter(|y| *y < height && *y + camera.lane > 0.0) {
+                let deep = y + camera.lane - 1.0;
+                add(&mut targets, Rect::new(b, y, b + 1.5, deep));
+                add(&mut ways, Rect::new(a.min(b), y, a.max(b), deep));
             }
         }
-        fill(canvas, at, class.ink.multiply_alpha(0.8), &targets);
-        fill(canvas, at, sheet.inks.text.multiply_alpha(0.8), &ties);
+        fill(canvas, at, class.ink.multiply_alpha(0.22 * crowd), &ways);
+        fill(canvas, at, sheet.inks.text.multiply_alpha(0.85 * crowd), &targets);
     }
 }
 

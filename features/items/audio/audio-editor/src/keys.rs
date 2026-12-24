@@ -36,6 +36,10 @@ pub enum AudioKey {
     SliceHere,
     /// The gaps between slices filled.
     FillGaps,
+    /// The quantise bar, opened or put away.
+    QuantiseBar,
+    /// What it says, done.
+    Quantise,
 }
 
 /// How far a nudge moves a hit, ms.
@@ -45,7 +49,7 @@ pub const FAR: f64 = 10.0;
 
 impl AudioKey {
     /// Each, as a keymap calls it.
-    pub const NAMES: [(AudioKey, &'static str); 27] = [
+    pub const NAMES: [(AudioKey, &'static str); 29] = [
         (AudioKey::ZoomIn, "audio_editor.zoom_in"),
         (AudioKey::ZoomOut, "audio_editor.zoom_out"),
         (AudioKey::LanesTaller, "audio_editor.lanes_taller"),
@@ -73,6 +77,8 @@ impl AudioKey {
         (AudioKey::Tool(EditTool::Fade), "audio_editor.tool_fade"),
         (AudioKey::SliceHere, "audio_editor.slice_here"),
         (AudioKey::FillGaps, "audio_editor.fill_gaps"),
+        (AudioKey::QuantiseBar, "audio_editor.quantise_bar"),
+        (AudioKey::Quantise, "audio_editor.quantise"),
     ];
 
     /// The key a keymap's call names, if it's one of these.
