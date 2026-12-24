@@ -34,7 +34,6 @@ pub struct SocketNetwork {
     hosted: Mutex<BTreeMap<PathBuf, Pass>>,
     /// Raised when a session this process joined was stopped by its host.
     host_gone: HostGone,
-    next: AtomicU64,
     /// A relay readied and not yet shared: its socket, pass and relay.
     ready: Mutex<Option<(PathBuf, Pass, Relay)>>,
 }
@@ -98,7 +97,6 @@ impl SocketNetwork {
             wrap: Arc::new(wrap),
             hosted: Mutex::default(),
             host_gone: HostGone::default(),
-            next: AtomicU64::new(0),
             ready: Mutex::default(),
         }
     }
@@ -132,8 +130,12 @@ impl SocketNetwork {
     }
 
     /// A socket name no other session on this machine has now.
+    /// Counted for the process, as the name's pid is: a process has a network
+    /// for each chart it has open, all in one folder.
     fn new_socket(&self) -> PathBuf {
-        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        // layout:allow(static) a count of names handed out, process-wide
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
         self.folder.join(format!("session-{}-{n}.sock", std::process::id()))
     }
 

@@ -21,7 +21,7 @@ pub enum ChartViewAction {
     /// Note input by note name (N; MuseScore's): a duration, then a
     /// letter. Again, back to Normal mode.
     NoteInputByName,
-    /// Note input by duration (Shift+N): the pitch, then the duration.
+    /// Note input by duration (M, Shift+N): the pitch, then the duration.
     NoteInputByDuration,
     /// Keyflow's syntax typed at the cursor (Ctrl+T).
     NoteInputViaSyntax,
@@ -43,6 +43,7 @@ pub enum ChartViewAction {
     },
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
+    /// The input's cursor to the chart's last note (Ctrl+End).
     ChartToLast,
     /// The note a semitone up or down (↑, ↓).
     StepPitch {
@@ -50,6 +51,10 @@ pub enum ChartViewAction {
     },
     /// The note an octave up or down (Ctrl+↑, Ctrl+↓).
     StepOctave {
+        up: bool,
+    },
+    /// The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓).
+    StepDiatonic {
         up: bool,
     },
     /// The chord's quality stepped (Alt+↑, Alt+↓), in any mode.
@@ -67,19 +72,41 @@ pub enum ChartViewAction {
     SetVoice {
         voice: u8,
     },
-    /// A note `interval` above the last added to its chord (Alt+1 to 9).
+    /// A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth);
+    /// below zero, that far under its lowest (Alt+Shift+2 to 9, 0).
     AddInterval {
         interval: i8,
     },
-    /// Triplets on or off (Ctrl+3).
-    ToggleTriplet,
+    /// The selected note or chord again at the cursor, as long; the notes
+    /// selected again after themselves (R).
+    RepeatNote,
+    /// The notes selected kept to paste (Ctrl+C).
+    ChartCopy,
+    /// The notes selected kept to paste, and made rests (Ctrl+X).
+    ChartCut,
+    /// The notes kept written from the note or beat selected (Ctrl+V).
+    ChartPaste,
+    /// A slur over the notes selected, or away (S).
+    ToggleSlur,
+    /// The notes selected held their full length, or not.
+    ToggleTenuto,
+    /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
+    /// cursor new pitches, their rhythm kept.
+    ToggleRepitch,
+    /// `notes` (2 to 9) in the time of the duration chosen, or of each note
+    /// selected (Ctrl+2 to 9).
+    MakeTuplet {
+        notes: u8,
+    },
     /// The duration dotted (.).
     ToggleDot,
     /// The note twice as long, or half (W, Q).
     DoubleDuration,
+    /// The note half as long (Q).
     HalveDuration,
     /// The note a dot longer or shorter (Shift+W, Shift+Q).
     LengthenNote,
+    /// The note a dot shorter (Shift+Q).
     ShortenNote,
     /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
     SetAccidental {
@@ -124,8 +151,12 @@ pub enum ChartViewAction {
     /// In note input, the selected chord written in beat slashes or in its
     /// note value, whichever it isn't (/).
     ToggleSpelling,
-    /// The chord on the selected beat pushed an eighth early, or back (').
-    TogglePush,
+    /// The chord on the selected beat pushed an eighth early (') or a
+    /// sixteenth ("), or late by one, or back on its beat.
+    TogglePush {
+        #[serde(default)]
+        by: crate::Push,
+    },
     /// A bar added after the selected one (Insert).
     InsertBar,
     /// The selected section's name typed (Enter).

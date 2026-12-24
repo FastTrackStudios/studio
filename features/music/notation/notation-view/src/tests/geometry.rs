@@ -58,8 +58,7 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
         }
         assert!(wrong.is_empty(), "{name}: symbols with no chord written there: {wrong:#?}");
         unjudged.dedup();
-        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 56] } else { &[] };
-        assert_eq!(unjudged, expected, "{name}: bars whose page line doesn't fill them (take a bar off when keyflow measures it right)");
+        assert!(unjudged.is_empty(), "{name}: bars whose page line doesn't fill them: {unjudged:?}");
         assert!(engraved.geometry.of_kind("chord").count() > 0, "{name} has chord symbols");
     }
 }
@@ -196,6 +195,16 @@ fn a_page_turns_to_the_next_and_back_and_no_further() {
     assert_eq!(turned(&tops, 0.0, false), None);
     // Part way down a page, back is to its top.
     assert_eq!(turned(&tops, 700.0, false), Some(600.0));
+}
+
+#[test]
+fn a_turn_the_browser_never_set_out_on_is_finished_and_any_other_is_left() {
+    use crate::stalled;
+    assert!(stalled(0.0, 0.0, 687.0) && stalled(0.0, 1.0, 687.0), "asked, and still there");
+    assert!(!stalled(0.0, 90.0, 687.0), "on its way");
+    assert!(!stalled(0.0, 687.0, 687.0), "arrived");
+    assert!(!stalled(687.0, 687.0, 687.0), "there already");
+    assert!(stalled(687.0, 687.0, 0.0), "back, too");
 }
 
 #[test]
@@ -400,6 +409,26 @@ fn a_selection_of_every_note_of_a_beam_draws_the_beam() {
 }
 
 #[test]
+fn every_notehead_and_rest_is_its_own_anchor_where_its_music_is() {
+    let text = "Song\n120bpm 4/4 #C\n\nVS 2\n| << C ; m{ <C:4 E:4 G:4>4 r4 D:48 F#:48 <C:4 D:4>4 } >> | << C ; m{ E:62. r4 } ; m{ C:42 r2 } >> |\n";
+    let engraved = engrave(text, 1, Room::FULL).expect("it engraves");
+    let of = |kind: &str| -> Vec<String> { engraved.geometry.of_kind(kind).map(|a| a.id.to_string()).collect() };
+    let notes = of("note");
+    let first: Vec<&str> = notes.iter().map(String::as_str).filter(|id| id.starts_with("note:1.")).collect();
+    assert_eq!(first, ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2", "note:1.0.960.0", "note:1.0.1200.0", "note:1.0.1440.0", "note:1.0.1440.1"], "all: {notes:?}");
+    assert!(notes.contains(&"note:2.0.0.0".to_owned()) && notes.contains(&"note:2.1.0.0".to_owned()), "a high note is its own staff's: {notes:?}");
+    assert_eq!(of("rest").len(), 3, "{:?}", of("rest"));
+    // A chord's heads are one above another, each a space high.
+    let at = |id: &str| engraved.geometry.get(id).expect(id).rect;
+    let (low, mid) = (at("note:1.0.0.0"), at("note:1.0.0.1"));
+    assert!((low.y - mid.y - low.h).abs() < 0.1 && low.x == mid.x && low.h > 2.0, "{low:?} {mid:?}");
+    // Chosen whole, a chord is drawn with its stem; one head, without.
+    let paints = |ids: &[&str]| crate::engraving::highlight(&engraved, ids, peniko::Color::from_rgb8(0, 120, 215)).expect("drawn").commands.len();
+    let heads = ["note:1.0.0.0", "note:1.0.0.1", "note:1.0.0.2"];
+    assert!(paints(&heads) > heads.iter().map(|id| paints(&[id])).sum::<usize>());
+}
+
+#[test]
 fn a_bars_selection_takes_its_accents() {
     use crate::gesture::{Selected, elements_of};
     let engraved = engrave("Song\n\nVS 2\n>Dm_2 ~ Dm_8 >C/D_4 >Dm_8 ~\nDm\n", 1, Room::FULL).expect("it engraves");
@@ -440,4 +469,62 @@ fn every_piece_of_a_page_has_its_own_name() {
             assert_eq!(names.len(), page.pieces.len(), "{name}");
         }
     }
+}
+
+/// A bar of eighths has its seven beats, each a place to click, and a chord
+/// over the beat it is written on; so does a bar in another meter after it.
+#[test]
+fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
+    let sevens = "Seven - A\n#G 97bpm 7/8\n\nVS 3\nG\nC // D /////\nT4/4 C // D //\n";
+    let fours = "Four - A\n#G 97bpm 4/4\n\nVS 3\nG\nT7/8 C // D /////\nT4/4 C // D //\n";
+    for (text, meters) in [(sevens, [7, 7, 4]), (fours, [4, 7, 4])] {
+        let geometry = engrave(text, 1, Room::FULL).unwrap().geometry;
+        let of = |kind: &str, bar: usize| {
+            let mut found: Vec<(f64, f64)> = geometry.of_kind(kind).filter(|a| a.num("bar") as usize == bar).map(|a| (a.num("beat"), a.rect.x)).collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            found
+        };
+        for (n, count) in meters.into_iter().enumerate() {
+            let beats: Vec<f64> = of("beat", n + 1).iter().map(|(beat, _)| *beat).collect();
+            assert_eq!(beats, (1..=count).map(f64::from).collect::<Vec<_>>(), "bar {} of {text}", n + 1);
+        }
+        for bar in [2, 3] {
+            let (beats, chords) = (of("beat", bar), of("chord", bar));
+            assert_eq!(chords.iter().map(|(beat, _)| *beat).collect::<Vec<_>>(), [1.0, 3.0], "bar {bar} of {text}");
+            let off = |beat: &(f64, f64)| (beat.1 - chords[1].1).abs();
+            let nearest = beats.iter().min_by(|a, b| off(a).total_cmp(&off(b))).unwrap();
+            assert_eq!(nearest.0, 3.0, "bar {bar}: D over the third slash: {beats:?} {chords:?}");
+        }
+    }
+}
+
+#[test]
+fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
+    use crate::{brought_in, in_view};
+    // A phone on its side with the palette open leaves 101 px; upright, a desktop.
+    for height in [40.0, 101.0, 260.0, 700.0] {
+        for span in [(700.0, 717.0), (700.0, 760.0), (10.0, 27.0)] {
+            let to = brought_in(span, height);
+            assert!(in_view(span, to, height) || span.0 < 60.0 || span.1 - span.0 > height, "{span:?} at {to} in {height}");
+            assert!(to <= span.0 && (span.1 <= to + height || span.1 - span.0 > height), "{span:?} at {to} in {height}");
+        }
+    }
+    assert_eq!(brought_in((700.0, 717.0), 700.0), 580.0, "a tall view shows the lines before it too");
+    assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
+}
+
+#[test]
+fn a_tuplet_of_any_size_adds_up_and_the_beat_after_it_is_on_the_beat() {
+    use crate::modes::{Model, pos};
+    let seven = ["C"; 7].map(|n| format!("{n}:416t7")).join(" ");
+    let five = ["D"; 5].map(|n| format!("{n}:416t5")).join(" ");
+    let text = format!("Song\n120bpm 4/4 #C\n\nVS 1\n| << C ; m{{ {seven} E:44 {five} F:44 }} >> |\n");
+    let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
+    let ticks: Vec<i32> = engraved.geometry.of_kind("note").map(|a| a.num("tick") as i32).collect();
+    let sevenths = (0..7).map(|n| n * 480 / 7);
+    assert_eq!(ticks, sevenths.chain([480]).chain((0..5).map(|n| 960 + n * 96)).chain([1440]).collect::<Vec<_>>());
+    // Each is found again as the note it is.
+    let model = Model::read(&text).expect("it reads");
+    let starts = model.score.bars[0].starts();
+    assert_eq!(ticks.iter().map(|tick| pos(&model.score, 1, *tick).tick).collect::<Vec<_>>(), starts);
 }

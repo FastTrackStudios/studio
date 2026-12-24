@@ -240,6 +240,20 @@ pub fn a_files_peaks_are_built_once_and_held<S: PeakStore>(new: impl Fn(MediaSto
     assert_eq!(store.version(), version + 1);
 }
 
+/// Asked for beside the file, held already or not, the answer is where they
+/// are, and they're held once.
+pub fn peaks_asked_for_beside_a_file_say_where_they_are<S: PeakStore>(new: impl Fn(MediaStoreRef) -> S) {
+    let folder = Folder::new();
+    std::fs::write(folder.path("tone.wav"), [0u8; 64]).expect("the file");
+    let store = new(peak_media().0);
+    let id = MediaId(folder.path("tone.wav"));
+    store.build(id.clone()).expect("built");
+    let version = store.version();
+    let Built::File { path: Some(written) } = store.build_beside(id.clone()).expect("written") else { panic!("written now") };
+    assert_eq!(store.build_beside(id).expect("there"), Built::Cache { path: written });
+    assert_eq!(store.version(), version);
+}
+
 /// A file that isn't there has no peaks.
 pub fn a_missing_file_has_no_peaks<S: PeakStore>(new: impl Fn(MediaStoreRef) -> S) {
     let folder = Folder::new();
@@ -262,6 +276,11 @@ macro_rules! suite {
             #[test]
             fn a_files_peaks_are_built_once_and_held() {
                 $crate::a_files_peaks_are_built_once_and_held($new);
+            }
+
+            #[test]
+            fn peaks_asked_for_beside_a_file_say_where_they_are() {
+                $crate::peaks_asked_for_beside_a_file_say_where_they_are($new);
             }
 
             #[test]

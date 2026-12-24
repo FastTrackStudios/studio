@@ -144,42 +144,37 @@ interactions (
     {name "a tie", binding "T after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "c", says "C"}
         {at 1.6, does key, key "t", says "tied on (T)"}
     )}
     {name "an accidental", binding "- + = before the letter", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "+", says "a sharp next (+)", quiet true}
         {at 1.6, does key, key "f", says "F sharp"}
     )}
     {name "a semitone up or down", binding "↑ / ↓ after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "e", says "E"}
         {at 1.6, does key, key "ArrowUp", says "a semitone up (↑)"}
     )}
     {name "an octave up or down", binding "Ctrl+↑ / Ctrl+↓ after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "g", says "G"}
         {at 1.6, does key, key "ctrl+ArrowUp", says "an octave up (Ctrl+↑)"}
     )}
     {name "a triplet", binding "Ctrl+3, then its three", seconds 3.5, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "ctrl+3", says "a triplet (Ctrl+3)"}
         {at 1.6, does key, key "c", says "C"}
         {at 1.9, does key, key "d", says "D"}
         {at 2.2, does key, key "e", says "E: three in the time of two"}
     )}
-    {name "notes instead of chord symbols", binding "Y in note input", seconds 3.0, fixture paper-boats, steps (
-        {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
+    {name "notes instead of chord symbols", binding "Y in note input", seconds 3.0, fixture harbor-lights, steps (
+        {at 0.3, does click, on "beat 1 of bar 6", says "pick bar 6"}
         {at 0.6, does key, key "n", says "note input (N): chord symbols"}
         {at 1.0, does key, key "y", says "notes instead (Y)"}
         {at 1.4, does key, key "g", says "a G in the melody"}
@@ -187,21 +182,18 @@ interactions (
     {name "add a note to the chord", binding "Shift+A to G after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "c", says "C"}
         {at 1.6, does key, key "shift+E", says "and E with it (Shift+E)"}
     )}
     {name "a second voice", binding "Ctrl+Alt+2, then notes", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "ctrl+alt+2", says "voice 2 (Ctrl+Alt+2)"}
         {at 1.6, does key, key "c", says "a C under the melody"}
     )}
     {name "respell a note", binding "J after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "+", says "a sharp next (+)", quiet true}
         {at 1.5, does key, key "c", says "C sharp"}
         {at 1.9, does key, key "j", says "spelt D flat (J)"}
@@ -209,7 +201,6 @@ interactions (
     {name "longer or shorter", binding "W / Q after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 0.9, does key, key "y", says "notes (Y)"}
         {at 1.2, does key, key "c", says "C, a quarter"}
         {at 1.6, does key, key "w", says "twice as long (W)"}
     )}
@@ -223,5 +214,57 @@ interactions (
         {at 0.3, does click, on "beat 1 of bar 6", says "pick bar 6"}
         {at 0.7, does key, key "n", says "note input (N)"}
         {at 1.2, does key, key "Escape", says "back to Normal mode (Escape)"}
+    )}
+    {name "select a note", binding "click a note, a note of a chord, or a rest", seconds 2.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 2 of bar 1", says "click the G"}
+        {at 1.0, does click, on "the note on beat 3 of bar 2", says "another instead"}
+    )}
+    {name "select notes to there", binding "Shift+click a note", seconds 2.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 3 of bar 1", says "click the A"}
+        {at 1.0, does click, on "the note on beat 4 of bar 2", hold shift, says "Shift: every note to the F of bar 2"}
+    )}
+    {name "add a note to the selection", binding "Ctrl/Cmd+click a note", seconds 2.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the E"}
+        {at 1.0, does click, on "the note on beat 3 of bar 1", hold ctrl, says "Ctrl: the A as well"}
+    )}
+    {name "select notes in a box", binding "drag from an empty place", seconds 3.0, fixture paper-boats, steps (
+        {at 0.3, does drag, on "beat 1 of bar 1", by "190 60", lasts 1.2, says "drag a box over the notes"}
+    )}
+    {name "move notes", binding "drag a note up or down", seconds 3.0, fixture paper-boats, steps (
+        {at 0.3, does drag, on "the note on beat 2 of bar 1", by "0 -14", lasts 1.2, says "drag the G up"}
+    )}
+    {name "change selected notes", binding "↑ ↓, Ctrl ↑ ↓, + - =, 1-7, ., T", seconds 4.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 2 of bar 1", says "click the G"}
+        {at 0.9, does key, key "ArrowUp", says "a semitone up (↑)"}
+        {at 1.5, does key, key "ctrl+ArrowUp", says "an octave up (Ctrl ↑)"}
+        {at 2.1, does key, key "4", says "an eighth (4), a rest after it"}
+    )}
+    {name "make notes rests", binding "Delete with notes picked", seconds 2.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 2 of bar 1", says "click the G"}
+        {at 1.0, does key, key "Delete", says "a rest in its place (Delete)"}
+    )}
+    {name "copy and paste notes", binding "Ctrl C, Ctrl V with notes picked", seconds 4.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the first note"}
+        {at 0.9, does click, on "the note on beat 3 of bar 1", hold shift, says "Shift+click the last"}
+        {at 1.5, does key, key "ctrl+c", says "copied (Ctrl C)"}
+        {at 2.2, does click, on "the note on beat 1 of bar 2", says "click where they go"}
+        {at 2.8, does key, key "ctrl+v", says "pasted, and selected there (Ctrl V)"}
+    )}
+    {name "repeat notes", binding "R with notes picked", seconds 3.0, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click a note"}
+        {at 0.9, does click, on "the note on beat 2 of bar 1", hold shift, says "Shift+click the next"}
+        {at 1.6, does key, key "r", says "both again, right after (R)"}
+    )}
+    {name "slur and accent notes", binding "S, Shift V with notes picked", seconds 3.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click the first note"}
+        {at 0.9, does click, on "the note on beat 3 of bar 1", hold shift, says "Shift+click the last"}
+        {at 1.6, does key, key "s", says "a slur over them (S)"}
+        {at 2.4, does key, key "shift+V", says "an accent on each (Shift V)"}
+    )}
+    {name "divide a note into a tuplet", binding "Ctrl+5 with a note picked", seconds 3.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click a note"}
+        {at 1.0, does key, key "ctrl+5", says "five in its time (Ctrl+5)"}
+        {at 1.8, does click, on "the note on beat 3 of bar 1", says "another"}
+        {at 2.5, does key, key "ctrl+3", says "three in its time (Ctrl+3)"}
     )}
 )

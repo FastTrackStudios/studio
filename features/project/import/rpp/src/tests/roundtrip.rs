@@ -381,3 +381,21 @@ fn roundtrip_write_to_file_and_reparse() {
     let _ = std::fs::remove_file(&output_path);
     println!("File round-trip: PASSED");
 }
+
+/// A track's input chain (`<FXCHAIN_REC>`) is its own: read after its
+/// `<FXCHAIN>`, it leaves the track's effects as they were.
+#[test]
+fn an_input_chain_is_read_beside_the_tracks_own() {
+    let text = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume \"\"\n        0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n      >\n      WAK 0 0\n    >\n    <FXCHAIN_REC\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS utility/volume_pan \"\"\n        0 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n      >\n      WAK 0 0\n    >\n  >\n>\n";
+    let project = crate::parse_project_text(text).expect("it parses");
+    let track = &project.tracks[0];
+    let names = |chain: &Option<crate::types::FxChain>| -> Vec<String> {
+        chain
+            .iter()
+            .flat_map(|chain| chain.iter_plugins())
+            .map(|(_, plugin)| plugin.name.clone())
+            .collect()
+    };
+    assert_eq!(names(&track.fx_chain), ["utility/volume"], "the track's own");
+    assert_eq!(names(&track.input_fx), ["utility/volume_pan"], "what it records through");
+}

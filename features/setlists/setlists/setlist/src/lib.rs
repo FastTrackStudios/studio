@@ -478,6 +478,7 @@ pub enum SetlistAction {
         #[serde(default)]
         details: Details,
     },
+    /// Rename a setlist.
     RenameSetlist { setlist: SetlistId, name: String },
     /// Every one of its details (old `STUDIO_SET_UPDATE`). A new event
     /// moves it there (the end of that show order, unless it recurs).
@@ -563,6 +564,7 @@ pub enum SetlistAction {
         #[serde(default)]
         bars: Option<u8>,
     },
+    /// Write an entry's notes, in place of what they were.
     SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
     /// Old `SESSION_SONG_SET`'s `color`.
     SetEntryColour {
@@ -571,6 +573,7 @@ pub enum SetlistAction {
         #[serde(default)]
         colour: Option<u32>,
     },
+    /// How the set goes on from an entry to the next.
     SetEntryTransition { setlist: SetlistId, entry: EntryId, transition: Transition },
     /// Who's on a setlist: its whole lineup (seats, holders and hand-overs,
     /// song-only parts, monitors). Everyone must be one of the people.
@@ -624,7 +627,9 @@ pub enum SetlistAction {
     PutPerson { person: Person },
     /// Refused while they're in a lineup or a team.
     RemovePerson { person: PersonKey },
+    /// Make team `team.id`, or change every field of it.
     PutTeam { team: Team },
+    /// Take a team away; its people stay.
     RemoveTeam { team: TeamId },
 }
 
@@ -730,16 +735,20 @@ pub enum SetlistError {
     NotPublished { setlist: SetlistId },
     #[error("setlist `{setlist}` has no revision {revision}")]
     NoSuchRevision { setlist: SetlistId, revision: u32 },
-    #[error(transparent)]
-    People(#[from] people::PeopleError),
-    #[error(transparent)]
-    Song(#[from] SongError),
     /// The files couldn't be written (the store's): the words, and where.
     #[error("{path}: {why}")]
     Files { path: String, why: String },
     /// A set's lighting is copied from the song open, and none is.
     #[error("no song is open: open the song whose lighting the set takes")]
     NoSongOpen,
+    /// A person's or a team's, and a song's below, each written as it
+    /// writes itself (its own `error` word), so it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    People(#[from] people::PeopleError),
+    #[error(transparent)]
+    #[serde(untagged)]
+    Song(#[from] SongError),
 }
 
 impl Setlists {
@@ -1564,11 +1573,14 @@ pub enum PerformError {
     AtTheEnd,
     #[error("that's the first song")]
     AtTheStart,
-    #[error(transparent)]
-    Setlist(#[from] SetlistError),
     /// The engine couldn't load or play the song: its words.
     #[error("the engine couldn't load {folder}: {why}")]
     Stage { folder: String, why: String },
+    /// The setlist's, written as it writes itself (its own `error` word),
+    /// so it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    Setlist(#[from] SetlistError),
 }
 
 /// What's open: a performance, or nothing.

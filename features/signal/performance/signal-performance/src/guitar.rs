@@ -12,7 +12,7 @@ const DELUXE: &str = "Fender Deluxe Reverb 1965";
 const DUMBLE: &str = "Dumble ODS";
 
 /// A choice's index in its engine's list (a block holds a choice as it).
-mod profile {
+pub(crate) mod profile {
     pub const DELAY_DIGITAL: f64 = 0.0;
     pub const DELAY_TAPE: f64 = 2.0;
     pub const DELAY_DIFFUSE: f64 = 13.0;
@@ -23,6 +23,8 @@ mod profile {
     pub const VERB_CLOUD: f64 = 12.0;
     pub const VERB_BLOOM: f64 = 13.0;
     pub const MOD_CE2: f64 = 1.0;
+    pub const MOD_FLANGER: f64 = 11.0;
+    pub const MOD_VIBRATO: f64 = 13.0;
     pub const MOD_OPTO: f64 = 16.0;
     pub const SAT_TRANSISTOR: f64 = 5.0;
     pub const PITCH_POLY_OCTAVE: f64 = 4.0;

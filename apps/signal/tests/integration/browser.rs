@@ -1,7 +1,7 @@
 //! The block library in Signal's Browser: a module's presets listed by
 //! preset and variation, one applied to the playing patch (its delay and
-//! reverb take the preset's values, saved in the library's profile), and a
-//! block preset of a kind the patch hasn't adds that block.
+//! reverb take the preset's values, kept with the rig open until it's saved),
+//! and a block preset of a kind the patch hasn't adds that block.
 
 use super::common;
 
@@ -13,10 +13,12 @@ use signal_pages::Mode;
 
 const DESKTOP: (u32, u32) = (1280, 820);
 
-/// The playing patch of the profile saved in Signal's home `home`.
+/// The playing patch of the rig open, as Signal's home `home` keeps its
+/// changes.
 fn playing(home: &Path) -> Option<signal_performance::Patch> {
-    let text = std::fs::read(home.join("profiles/Worship Guitar.json")).ok()?;
-    let profile: signal_performance::Profile = serde_json::from_slice(&text).ok()?;
+    let text = std::fs::read(home.join("open/Worship Guitar.json")).ok()?;
+    let kept: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let profile: signal_performance::Profile = serde_json::from_value(kept["profile"].clone()).ok()?;
     Some(profile.playing_patch().clone())
 }
 
@@ -62,7 +64,7 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     assert_ne!(block(&before, "delay").and_then(|b| b.params.get("mix")), Some(&0.55));
     run.tap("[data-browser-thing=ambience-hall]");
     run.until("it marked playing", Duration::from_secs(10), |run| run.has("[data-browser-thing=ambience-hall][data-browser-playing=true]"));
-    run.until("the saved patch's delay and reverb", Duration::from_secs(10), |_| {
+    run.until("the patch's delay and reverb, kept", Duration::from_secs(10), |_| {
         playing(&home).is_some_and(|p| {
             block(&p, "delay").is_some_and(|b| b.params.get("mix") == Some(&0.55) && b.params.get("feedback") == Some(&0.44) && !b.bypass)
                 && block(&p, "verb").is_some_and(|b| b.params.get("mix") == Some(&0.66) && !b.bypass)

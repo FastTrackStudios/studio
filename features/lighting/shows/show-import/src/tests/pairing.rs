@@ -351,6 +351,7 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
             "the protected fixtures",
             A::Safety(light_safety::SafetyAction::SetProtected { protected: vec![light_safety::Protected { target: patch::Selection::Group("Movers".into()), max_level: 0.5, min_level: 0.0, survives_blackout: false }] }),
         ),
+        ("where the moving heads may point", A::Safety(light_safety::SafetyAction::SetMovement { movement: vec![movers_slowed(90.0)] })),
         ("the strobe ceiling", A::Safety(light_safety::SafetyAction::SetVenueCeiling { hz: 5.0 })),
     ];
     for (what, action) in tries {
@@ -382,6 +383,105 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
     assert!(pairing::holds_a_venue(&back) && back.show.venue == "room138-cbu");
     let (dropped, _) = migrated(&back, "room138-cbu");
     assert!(!pairing::holds_a_venue(&dropped));
+}
+
+/// The movers turning at most `max` degrees a second.
+fn movers_slowed(max: f32) -> light_safety::MovementLimit {
+    light_safety::MovementLimit { target: patch::Selection::Group("Movers".into()), pan: None, tilt: None, max_deg_per_second: Some(max), keep_out: Vec::new() }
+}
+
+/// Where a venue's heads may point is the venue's too, its audience in its
+/// own metres; and a limit an action would be refused for keeps its heads dark
+/// and is said, the venue and its other rules played.
+#[test]
+fn the_venue_says_where_its_heads_may_point() {
+    let dir = std::env::temp_dir().join(format!("room138-movement-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let write = |speed: &str| {
+        let zone = r#"{"name": "Audience", "from": {"x": -6, "y": -12.5, "z": 0}, "to": {"x": 6, "y": -3, "z": 2.2}, "margin_deg": 8}"#;
+        std::fs::write(dir.join("safety.json"), format!(r#"{{"movement": [{{"target": {{"Group": "Movers"}}, {speed} "keep_out": [{zone}]}}]}}"#)).unwrap();
+    };
+    write(r#""max_deg_per_second": 180,"#);
+    let (song, _) = song();
+    let own = song.apply(&light_safety::SafetyAction::SetMovement { movement: vec![movers_slowed(90.0)] }.into()).unwrap();
+    let (paired, migration) = migrated(&own, dir.to_str().unwrap());
+    assert!(paired.safety.movement.is_empty(), "the session's own dropped");
+    assert!(migration.differences.iter().any(|d| d.contains("may point")), "{:#?}", migration.differences);
+    let rig = pairing::rig(&paired);
+    assert_eq!(rig.safety.movement.len(), 1, "the venue's");
+    assert_eq!((rig.safety.movement[0].max_deg_per_second, rig.safety.movement[0].keep_out[0].name.as_str()), (Some(180.0), "Audience"));
+    write("");
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rig.venue.is_some(), "the venue plays");
+    assert!(matches!(&rig.error, Some(pairing::PairError::Safety { why, .. }) if why.contains("max_deg_per_second") && why.contains("dark")), "{:?}", rig.error);
+    assert!(rig.venue.unwrap().notes.iter().any(|note| note.contains("max_deg_per_second")));
+    assert!(rig.safety.movement.iter().all(|limit| limit.target == patch::Selection::Group("Movers".into())));
+    let pans: Vec<f32> = rig.safety.movement.iter().filter_map(|limit| Some(limit.pan?.from_deg)).collect();
+    assert_eq!(pans, [0.0, 1.0], "nowhere to point");
+}
+
+/// Room 138 with `safety` for its `safety.json`, played by a song.
+fn rig_with(name: &str, safety: &str) -> pairing::Rig<'static> {
+    let dir = std::env::temp_dir().join(format!("room138-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    std::fs::write(dir.join("safety.json"), safety).unwrap();
+    let (paired, _) = migrated(&song().0, dir.to_str().unwrap());
+    let rig = pairing::rig(&paired);
+    let _ = std::fs::remove_dir_all(&dir);
+    pairing::Rig {
+        patch: std::borrow::Cow::Owned(rig.patch.into_owned()),
+        fixtures: std::borrow::Cow::Owned(rig.fixtures.into_owned()),
+        show: std::borrow::Cow::Owned(rig.show.into_owned()),
+        safety: std::borrow::Cow::Owned(rig.safety.into_owned()),
+        venue: rig.venue,
+        error: rig.error,
+        unmapped: rig.unmapped,
+    }
+}
+
+/// A `safety.json` from before its values were checked: its numbers past
+/// their range are the end of it, which is what they sent, and it's noted.
+#[test]
+fn an_old_safety_file_out_of_range_still_plays() {
+    let rig = rig_with(
+        "old-safety",
+        r#"{"venue_ceiling_hz": 25, "protected": [
+            {"target": {"Group": "Movers"}, "max_level": 1.5, "min_level": -0.5, "survives_blackout": true},
+            {"target": {"Group": "Trees"}, "max_level": 0.2, "min_level": 0.9, "survives_blackout": false}]}"#,
+    );
+    assert_eq!(rig.error, None);
+    assert_eq!(rig.safety.venue_ceiling_hz, light_safety::DMX_MAX_FLASH_HZ);
+    let levels: Vec<(f32, f32)> = rig.safety.protected.iter().map(|p| (p.min_level, p.max_level)).collect();
+    assert_eq!(levels, [(0.0, 1.0), (0.2, 0.9)], "in range, the right way round");
+    let notes = rig.venue.unwrap().notes.clone();
+    assert_eq!(notes.iter().filter(|note| note.starts_with("safety.json")).count(), 4, "{notes:#?}");
+}
+
+/// Movement limits that don't read: each said, the good one and the venue's
+/// other protections kept.
+#[test]
+fn a_bad_movement_limit_loses_nothing_else() {
+    let rig = rig_with(
+        "bad-movement",
+        r#"{"venue_ceiling_hz": 8, "protected": [{"target": {"Group": "Trees"}, "max_level": 0.5, "min_level": 0.0, "survives_blackout": false}],
+            "movement": [{"target": {"Group": "Movers"}, "max_deg_per_second": 90}, {"target": {"Group": "Trees"}, "tilt": "down"}, {"target": 7}]}"#,
+    );
+    assert_eq!((rig.safety.venue_ceiling_hz, rig.safety.protected.len()), (8.0, 1));
+    assert_eq!(rig.safety.movement[0], movers_slowed(90.0));
+    assert_eq!(rig.safety.movement.len(), 3, "and the second's heads with nowhere to point");
+    let said = rig.error.map(|why| why.to_string()).unwrap_or_default();
+    assert!(said.contains("limit 2") && said.contains("limit 3") && !said.contains("limit 1"), "{said}");
+    let rig = rig_with("no-list", r#"{"venue_ceiling_hz": 8, "movement": "fast"}"#);
+    assert!(rig.venue.is_some() && rig.safety.movement.is_empty() && rig.error.is_some(), "{:?}", rig.error);
 }
 
 /// The safety rules' fixtures are the venue's (its `safety.json`): played

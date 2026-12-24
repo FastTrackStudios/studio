@@ -125,7 +125,9 @@ pub fn engrave(source: &str, shape: ChartShape) -> Result<Vec<Page>, String> {
     // Screen defaults, at the one layout width, on A4: the paper the
     // blank page and the downloads are.
     let options = PresetOptions::for_screen(LAYOUT_WIDTH_PX / DPI_SCALE, 1.0).with_paper(Paper::A4);
-    let (mode, config) = ChartPipeline::resolve_preset(preset, options);
+    let (mode, mut config) = ChartPipeline::resolve_preset(preset, options);
+    // The chart as its text writes it: a `%` bar is its sign.
+    config.draw_similes = true;
     let result = pipeline
         .engine()
         .layout_chart_with_config(&chart, &mode, &config);

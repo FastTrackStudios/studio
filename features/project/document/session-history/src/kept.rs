@@ -152,6 +152,7 @@ impl Inner {
 
 impl HistoryStore for SessionHistory {
     fn record(&self, step: NewStep) -> Revision {
+        self.close_abandoned(step.when);
         let mut inner = self.inner();
         inner.kept.history = inner.kept.history.record(step);
         let revision = inner.kept.history.revision();
@@ -161,7 +162,22 @@ impl HistoryStore for SessionHistory {
         revision
     }
 
+    fn close_abandoned(&self, now: history::When) -> bool {
+        {
+            let mut inner = self.inner();
+            if !inner.kept.history.is_abandoned(now) {
+                return false;
+            }
+            inner.kept.history = inner.kept.history.expire(now);
+            // Its undo ends where it does: what comes next isn't taken back with it.
+            inner.doc.end_group();
+        }
+        self.release();
+        true
+    }
+
     fn apply(&self, action: HistoryAction, by: By, when: history::When) -> Result<Revision, HistoryError> {
+        self.close_abandoned(when);
         let restored = {
             let mut inner = self.inner();
             let next = inner.kept.history.apply(&action, by, when)?;

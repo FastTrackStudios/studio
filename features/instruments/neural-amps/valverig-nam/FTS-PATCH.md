@@ -5,8 +5,8 @@ crates.io `valverig-nam` 0.0.2 (MIT, `LICENSE` kept as published), the
 engine `neural-amp-modeler` runs every capture on. Vendored from the
 published crate: `src/`, `LICENSE`, `README.md`. `assets/`, `tests/`,
 `tools/` and the examples are not copied (4.6 MB of models and reference
-vectors), so the library's tests are off here (`[lib] test = false`); they
-run in the fork's checkout, see below.
+vectors), so the 14 unit tests that read `assets/models` are ignored here;
+they run in the fork's checkout, see below. The other 122 run with ours.
 
 ## The patch
 

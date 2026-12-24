@@ -155,7 +155,7 @@ fn base64_url(bytes: &[u8]) -> String {
     out
 }
 
-pub use page::{begin, finish, fresh_token, is_callback, sign_out};
+pub use page::{begin, finish, fresh_token, has_signed_in, is_callback, sign_out};
 
 #[cfg(target_arch = "wasm32")]
 mod page {
@@ -297,6 +297,12 @@ mod page {
         Ok(())
     }
 
+    /// Whether a sign-in is kept here: one that may only need renewing. None
+    /// once signed out.
+    pub fn has_signed_in() -> bool {
+        get(TOKENS).is_some()
+    }
+
     /// The access token, refreshed when within `margin_ms` of running out;
     /// none when signed out (or the refresh was refused: then signed out).
     pub async fn fresh_token(margin_ms: f64) -> Option<String> {
@@ -342,6 +348,10 @@ mod page {
     /// Always: only a page signs in this way.
     pub async fn finish(_callback: &str, _home: &str) -> Result<(), String> {
         Err("only a page signs in this way".into())
+    }
+
+    pub fn has_signed_in() -> bool {
+        false
     }
 
     pub async fn fresh_token(_margin_ms: f64) -> Option<String> {

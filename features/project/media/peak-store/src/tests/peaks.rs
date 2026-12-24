@@ -196,3 +196,54 @@ fn media_outside_the_session_is_never_written_beside() {
     // The next store takes the session's copy while it's current.
     assert_eq!(store_again(&session).build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
 }
+
+/// Asked for beside the file, they're written there though it's outside the
+/// session (or there's none), once: held already or not, from the session's
+/// own copy when that's current.
+#[test]
+fn peaks_asked_for_beside_a_file_are_written_beside_it() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, song) = (root.path().join("song"), root.path().join("to share"));
+    std::fs::create_dir_all(&session).unwrap();
+    file(&song);
+    let id = media::MediaId(song.join("Media/Tone.wav").display().to_string());
+    let beside = song.join("Media/Peaks/Tone.wav.sessionpeaks");
+    let reads = Arc::new(AtomicU32::new(0));
+    let store = store(&session, &reads);
+
+    store.build(id.clone()).unwrap();
+    assert!(!beside.exists(), "not by itself");
+    assert_eq!(store.build_beside(id.clone()).unwrap(), Built::File { path: Some(beside.display().to_string()) });
+    assert!(beside.is_file());
+    assert_eq!((reads.load(Ordering::Relaxed), store.version()), (1, 1), "the session's copy, not the file again; held once");
+    assert_eq!(store.build_beside(id.clone()).unwrap(), Built::Cache { path: beside.display().to_string() });
+
+    // With no session at all, and nothing held: read, written and held.
+    std::fs::remove_dir_all(song.join("Media/Peaks")).unwrap();
+    let alone = PeakFiles::new(media(reads.clone()));
+    assert_eq!(alone.build_beside(id.clone()).unwrap(), Built::File { path: Some(beside.display().to_string()) });
+    assert!(alone.peaks(id).is_some());
+    assert!(matches!(alone.build_beside(media::MediaId(song.join("Media/Gone.wav").display().to_string())), Err(media::MediaError::NotFound { .. })));
+}
+
+/// REAPER's cache alone isn't ours beside the file: ours is written from
+/// it, the audio not read again; a stale one of ours is replaced.
+#[test]
+fn peaks_asked_for_beside_a_file_with_reaper_s_alone_are_written_from_them() {
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let reads = Arc::new(AtomicU32::new(0));
+    store(folder.path(), &reads).build("Media/Tone.wav".into()).unwrap();
+    let ours = folder.path().join("Media/Peaks/Tone.wav.sessionpeaks");
+    let made = std::fs::read(&ours).unwrap();
+    // Beside the file, as REAPER writes it when it has no peaks folder.
+    std::fs::rename(&ours, folder.path().join("Media/Tone.wav.reapeaks")).unwrap();
+    for stale in [false, true] {
+        if stale {
+            std::fs::write(&ours, b"not peaks").unwrap();
+        }
+        let built = store_again(folder.path()).build_beside("Media/Tone.wav".into()).unwrap();
+        assert_eq!(built, Built::File { path: Some(ours.display().to_string()) }, "stale: {stale}");
+        assert_eq!(std::fs::read(&ours).unwrap(), made);
+    }
+}

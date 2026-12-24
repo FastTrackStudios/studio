@@ -22,5 +22,6 @@ architect = { workspace = true, features = ["rt"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true

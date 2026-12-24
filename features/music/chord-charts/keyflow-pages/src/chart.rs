@@ -365,13 +365,13 @@ fn line_of(text: &str, at: usize) -> u32 {
     u32::try_from(before.matches('\n').count() + 1).unwrap_or(u32::MAX)
 }
 
-/// Where the section a refusal names (`Section Intro has …`) is headed,
+/// Where the section a refusal names (`Intro is 5 bars as written, …`) is headed,
 /// else line 1.
 fn section_line(text: &str, why: &str) -> u32 {
     let named = why
-        .strip_prefix("Section ")
-        .and_then(|rest| rest.split(" has ").next())
-        .unwrap_or_default()
+        .split_once(" bars as written")
+        .and_then(|(told, _)| told.rsplit_once(" is "))
+        .map_or("", |(name, _)| name)
         .to_lowercase();
     let short = match named.as_str() {
         "intro" => "in",
@@ -410,7 +410,7 @@ pub(crate) fn short_note(whys: impl IntoIterator<Item = String>) -> Vec<String> 
 /// chart has no title line to put one under.
 #[must_use]
 pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) -> Option<String> {
-    let is_tempo = |word: &str| word.strip_suffix("bpm").is_some_and(|n| n.parse::<f64>().is_ok());
+    let is_tempo = |word: &str| word.ends_with("bpm") && chord_chart::time::Tempo::parse_text(word).is_some();
     let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u16>().is_ok() && b.parse::<u16>().is_ok());
     let is_key = |word: &str| {
         let mut chars = word.chars();
@@ -418,7 +418,7 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
     };
     let head = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w))
+        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w) || chart::CLEFS.contains(w))
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let title = lines.iter().position(|line| !line.trim().is_empty())?;
@@ -440,11 +440,24 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
         Some(i) => words[i] = new,
         None => words.push(new),
     };
-    if let Some(bpm) = tempo {
-        put(format!("{}bpm", bpm.round()), &is_tempo);
-    }
     if let Some((top, bottom)) = meter {
         put(format!("{top}/{bottom}"), &is_meter);
+    }
+    if let Some(tempo) = tempo.and_then(|bpm| chord_chart::time::Tempo::try_from_bpm(bpm).ok()) {
+        // In the note its meter counts: `4.=72bpm` in 6/8.
+        let counted = words.iter().find_map(|word| {
+            let (top, bottom) = word.split_once('/')?;
+            Some((top.parse::<u8>().ok()?, bottom.parse::<u8>().ok()?))
+        });
+        let at = words.iter().position(|word| is_tempo(word));
+        let written = tempo.to_text(counted.unwrap_or((4, 4)));
+        match at {
+            Some(at) => words[at] = written,
+            None => {
+                let before = words.iter().position(|word| is_meter(word)).unwrap_or(words.len());
+                words.insert(before, written);
+            }
+        }
     }
     lines[at] = words.join(" ");
     let mut out = lines.join("\n");

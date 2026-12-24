@@ -215,7 +215,8 @@ impl From<&str> for SourceType {
         match value.to_uppercase().as_str() {
             "WAVE" => SourceType::Wave,
             "MP3" => SourceType::Mp3,
-            "MIDI" => SourceType::Midi,
+            // `MIDIPOOL`: MIDI whose events its pool shares (`share_pools`).
+            "MIDI" | "MIDIPOOL" => SourceType::Midi,
             "VIDEO" => SourceType::Video,
             "SECTION" => SourceType::Section,
             "EMPTY" => SourceType::Empty,
@@ -1195,8 +1196,9 @@ impl Item {
         while i < lines.len() {
             let line = lines[i].trim();
 
-            // Skip empty lines and comments
-            if line.is_empty() || line.starts_with("//") {
+            // Skip empty lines. REAPER writes no comments: a line of base64
+            // may start with `//`.
+            if line.is_empty() {
                 i += 1;
                 continue;
             }

@@ -1744,3 +1744,14 @@ fn apply_mut_does_what_apply_does_and_a_refusal_changes_nothing() {
         assert_eq!(project, expected, "{action:?}");
     }
 }
+
+/// A run of removals goes through the list once: the same project, or the
+/// same refusal, as one at a time.
+#[test]
+fn a_run_of_removals_is_each_of_them() {
+    let one_by_one = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).and_then(|p| p.apply(&ItemAction::RemoveItem { id: ItemId(11) }.into())).unwrap();
+    let run = [ItemId(10), ItemId(11)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));
+    assert_eq!(full().apply_all(&run).unwrap(), one_by_one);
+    let twice = [ItemId(10), ItemId(10)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));
+    assert_eq!(full().apply_all(&twice), Err(item::ItemError::NoSuchItem { id: ItemId(10) }.into()));
+}

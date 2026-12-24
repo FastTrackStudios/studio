@@ -660,6 +660,7 @@ pub enum CompingAction {
     },
     /// Remove a lane. Comps lose what they took from it.
     RemoveLane { id: LaneId },
+    /// Rename a lane.
     RenameLane { id: LaneId, name: String },
     /// Move a lane to place `to` (0 is the top).
     MoveLane { id: LaneId, to: u32 },
@@ -681,6 +682,7 @@ pub enum CompingAction {
     CreateComp { id: CompId, name: String },
     /// Copy a comp under a new id and name, and choose the copy.
     DuplicateComp { id: CompId, new_id: CompId, name: String },
+    /// Rename a comp.
     RenameComp { id: CompId, name: String },
     /// Delete a comp; if it was chosen, nothing is.
     DeleteComp { id: CompId },
@@ -707,6 +709,7 @@ pub enum CompingAction {
     SplitCompArea { comp: CompId, index: u32, at: f64 },
     /// Join area `index` with the next: they must touch and share a lane.
     JoinCompAreas { comp: CompId, index: u32 },
+    /// Take area `index` (from 0, in time order) out of a comp: nothing plays there.
     RemoveCompArea { comp: CompId, index: u32 },
     /// Set an area's crossfade lengths.
     SetCompAreaFades {

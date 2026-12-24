@@ -84,7 +84,7 @@ impl Lexer {
             '.' => Token::with_location(TokenType::Dot, start_pos, 1, start_line, start_column),
             '~' => Token::with_location(TokenType::Tilde, start_pos, 1, start_line, start_column),
             '*' => Token::with_location(TokenType::Asterisk, start_pos, 1, start_line, start_column),
-            '△' | '^' => Token::with_location(TokenType::Triangle, start_pos, ch.len_utf8(), start_line, start_column),
+            '△' | '∆' | 'Δ' | '^' => Token::with_location(TokenType::Triangle, start_pos, ch.len_utf8(), start_line, start_column),
             '°' => Token::with_location(TokenType::Circle, start_pos, ch.len_utf8(), start_line, start_column),
             'ø' => Token::with_location(TokenType::HalfDiminished, start_pos, ch.len_utf8(), start_line, start_column),
             '(' => Token::with_location(TokenType::LParen, start_pos, 1, start_line, start_column),

@@ -56,8 +56,10 @@ pub mod crowd;
 pub mod devices;
 pub mod dock_actions;
 pub mod dmx_blind;
+pub mod ignition_window;
 pub mod fakes;
 pub mod fixture_test_pane;
+pub mod folder_pick;
 pub mod follow_table;
 pub mod freezes;
 pub mod gallery;
@@ -84,6 +86,7 @@ pub mod loading_film;
 #[cfg(feature = "window")]
 pub mod menus;
 pub mod meter;
+pub mod missing_media;
 pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;

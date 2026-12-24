@@ -24,26 +24,27 @@ use video_making::{VIDEO_FRAMES, VIDEO_SIZE, Video, VideoMaking};
 pub struct SystemVideo;
 
 impl VideoMaking for SystemVideo {
-    fn start(&self) -> std::io::Result<Arc<dyn Video>> {
-        let items = video_items()?;
-        let writer = Arc::new(system_video_writer::SystemWriter::new());
-        let recorder = video_recorder::VideoRecorder::new(writer.clone())?;
-        Ok(Arc::new(EngineVideo {
-            items,
-            writer,
-            capture: Mutex::new(Capture { device: None, recorder }),
-        }))
+    fn start(&self, offline: bool) -> std::io::Result<Arc<dyn Video>> {
+        decoding_with(Arc::new(system_video_decoder::SystemDecoder::new()), offline)
     }
 }
 
-/// The video kind's player part: the system's decoder decoding into a
-/// pool of [`VIDEO_FRAMES`] frames of [`VIDEO_SIZE`].
+/// An engine's video with its files read by `decoder` into a pool of
+/// [`VIDEO_FRAMES`] frames of [`VIDEO_SIZE`]; `offline`, its players wait for
+/// the frame they show.
 ///
 /// # Errors
-/// Its reader thread didn't start.
-pub fn video_items() -> std::io::Result<VideoItems> {
+/// Its reader or writer thread didn't start.
+pub(crate) fn decoding_with(decoder: video_decoder::VideoDecoderRef, offline: bool) -> std::io::Result<Arc<dyn Video>> {
     let pool = Arc::new(FramePool::new(VIDEO_FRAMES, VIDEO_SIZE.0, VIDEO_SIZE.1));
-    VideoItems::start(Arc::new(system_video_decoder::SystemDecoder::new()), pool)
+    let items = VideoItems::start(decoder, pool)?;
+    let writer = Arc::new(system_video_writer::SystemWriter::new());
+    let recorder = video_recorder::VideoRecorder::new(writer.clone())?;
+    Ok(Arc::new(EngineVideo {
+        items: if offline { items.offline() } else { items },
+        writer,
+        capture: Mutex::new(Capture { device: None, recorder }),
+    }))
 }
 
 /// One engine's video.

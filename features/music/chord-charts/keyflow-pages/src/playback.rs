@@ -62,6 +62,18 @@ pub struct Heard {
     pub references: Vec<Reference>,
     /// The count-in, clicked on its beats: from and to, seconds.
     pub count_in: Option<(f64, f64)>,
+    /// A click on every beat of the song, not only the count-in's.
+    pub click: bool,
+    /// What is played round and round: from and to, seconds.
+    pub looped: Option<(f64, f64)>,
+}
+
+impl Heard {
+    /// Whether a melody is played beside the chords.
+    #[must_use]
+    pub fn has_melody(&self) -> bool {
+        midi_item::MidiItem::of(&self.item).is_some_and(|notes| notes.notes.values().any(|note| note.channel >= chart_midi::MELODY_CHANNEL))
+    }
 }
 
 /// The song `chart` is of: its session's, else the chart laid out as one,
@@ -109,6 +121,8 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         tempo: project.tempo.clone(),
         references,
         count_in: count_in(project),
+        click: false,
+        looped: None,
     })
 }
 

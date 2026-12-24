@@ -10,7 +10,7 @@
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
-use keyflow_lang::edit::{ChordBar, Slot as Line, long_rests};
+use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::text::chart::{parse_chart, read_chart};
 use keyflow_lang::text::rests::rest_run;
@@ -57,13 +57,17 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             line.events[i].slot = Line::Hold;
             Ok(())
         })?,
-        ChartAction::SetPush { bar, beat, pushed } => chord_line(text, &chart, *bar, *beat, |line, at| {
+        ChartAction::SetPush { bar, beat, pushed, by } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let starts = line.starts();
             let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
             let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
             let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
-            let bare = token.trim_start_matches('\'').to_owned();
-            line.events[i].slot = Line::Chord(if *pushed { format!("'{bare}") } else { bare });
+            let moved = match pushed {
+                false => chords::with_push(token, 0),
+                true if by.is_late() => chords::with_pull(token, by.quotes()),
+                true => chords::with_push(token, by.quotes()),
+            };
+            line.events[i].slot = Line::Chord(moved);
             Ok(())
         })?,
         ChartAction::AddBar { after } => add_bar(text, &chart, *after)?,

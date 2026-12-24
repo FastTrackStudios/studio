@@ -97,6 +97,7 @@ pub struct EffectsAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum EffectsMove {
+    /// Move a block out of its chain into another owner's, its settings kept.
     MoveBlockToChain {
         block: String,
         /// Whose chain it goes into.
@@ -130,7 +131,10 @@ pub enum EffectsError {
     NotOffline { block: String },
     #[error("{from} to {to} isn't a stretch of time")]
     BadRange { from: f64, to: f64 },
+    /// A chain's own refusal, written as it is (a tag around it would be a
+    /// second `error` beside its own).
     #[error(transparent)]
+    #[serde(untagged)]
     Signal(SignalError),
 }
 
@@ -199,6 +203,7 @@ impl EffectsQuery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AnalysisRequest {
+    /// Analyse an offline block over the audio arriving at it, and keep the result in its chain.
     AnalyzeBlock {
         owner: Owner,
         layer: String,

@@ -1,4 +1,4 @@
-use chart::{PageBar, PageSection, Slot, SlotKind};
+use chart::{PageBar, PageSection, Push, Slot, SlotKind};
 use tool::{Anchor, Point};
 
 use super::*;
@@ -8,7 +8,7 @@ fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
 }
 
 fn slot(at: u32, symbol: &str) -> Slot {
-    Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed: false } }
+    Slot { at, length: chart::TICKS_PER_WHOLE / 4, kind: SlotKind::Chord { symbol: symbol.into(), pushed: None } }
 }
 
 /// Two sections: a verse of bars 1 and 2, a chorus of bar 3.
@@ -17,7 +17,7 @@ fn page() -> ChartPage {
         title: "Song".into(),
         meter: (4, 4),
         sections: vec![
-            PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "G")]), bar(2, vec![slot(0, "C"), slot(192, "D")])] },
+            PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "G")]), bar(2, vec![slot(0, "C"), slot(chart::TICKS_PER_WHOLE / 2, "D")])] },
             PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![slot(0, "Em")])] },
         ],
         ..ChartPage::default()
@@ -113,7 +113,7 @@ fn a_chord_typed_after_a_press_is_committed_and_the_next_keys_still_arrive() {
     assert!(tool.marks(&geometry()).iter().any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into())))));
     assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "Am".into() }]));
     // Armed, the tool has the next key after a commit too.
-    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true }]));
+    assert_eq!(tool.input(&geometry(), &key("'")), Out::Commit(vec![ChartAction::SetPush { bar: 2, beat: 3, pushed: true, by: Push::Eighth }]));
 }
 
 #[test]
@@ -187,4 +187,52 @@ fn a_double_click_on_a_chord_types_it_again() {
     assert_eq!((typing.entry, typing.text.as_str()), (gesture::Entry::Chord, "D"), "the chord on beat 3 of bar 2");
     tool.input(&geometry(), &key("7"));
     assert_eq!(tool.input(&geometry(), &key("Enter")), Out::Commit(vec![ChartAction::SetChord { bar: 2, beat: 3, chord: "D7".into() }]));
+}
+
+/// The tool in note input over [`geometry`]'s bars, read from a chart of its own.
+fn entering() -> (Shared, ChartTool) {
+    let context = shared();
+    {
+        let mut context = context.borrow_mut();
+        context.model = Some(Rc::new(Model::read("Song\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n").expect("reads")));
+        context.input.state.mode = Mode::NoteName;
+    }
+    let tool = ChartTool::new(context.clone());
+    (context, tool)
+}
+
+fn pressed_with(at: Point, button: Button, held: tool::Held) -> Input {
+    match press(at, &geometry()) {
+        Input::Press { at, mark, anchors, clicks, .. } => Input::Press { at, mark, anchors, clicks, held, button },
+        other => other,
+    }
+}
+
+#[test]
+fn in_note_input_a_click_enters_the_shadow_and_a_right_click_takes_it_away() {
+    let (context, mut tool) = entering();
+    let (geometry, at) = (geometry(), Point { x: 152.0, y: 20.0 });
+    let shadow = context.borrow().shadow(&geometry, at).expect("a note under the pointer");
+    assert_eq!((shadow.at.bar, shadow.at.tick, shadow.line), (1, chart::TICKS_PER_WHOLE / 2, 4));
+    let Out::Commit(actions) = tool.input(&geometry, &press(at, &geometry)) else { panic!("nothing entered") };
+    let [ChartAction::SetChartText { text }] = actions.as_slice() else { panic!("{actions:?}") };
+    let model = Model::read(text).expect("reads");
+    assert_eq!(model.score.bars[1].events[1].pitch().map(|p| p.step()), Some(shadow.step));
+    assert_eq!(context.borrow().input.state.selected, Some(shadow.at));
+    // Taken away again.
+    context.borrow_mut().model = Some(Rc::new(model));
+    let Out::Commit(actions) = tool.input(&geometry, &pressed_with(at, Button::Right, tool::Held::default())) else { panic!("nothing taken away") };
+    let [ChartAction::SetChartText { text }] = actions.as_slice() else { panic!("{actions:?}") };
+    assert!(Model::read(text).expect("reads").score.bars[1].events.iter().all(|e| e.pitch().is_none()));
+}
+
+#[test]
+fn chord_symbols_keep_their_presses_while_chords_are_entered() {
+    let (context, _) = entering();
+    let (geometry, on_symbol) = (geometry(), Point { x: 155.0, y: -10.0 });
+    assert_eq!(context.borrow().shadow(&geometry, on_symbol), None);
+    context.borrow_mut().input.state.target = Target::Notes;
+    assert!(context.borrow().shadow(&geometry, on_symbol).is_some(), "entering notes, a note over the staff");
+    context.borrow_mut().input.state.mode = Mode::Normal;
+    assert_eq!(context.borrow().shadow(&geometry, Point { x: 152.0, y: 20.0 }), None, "only in note input");
 }

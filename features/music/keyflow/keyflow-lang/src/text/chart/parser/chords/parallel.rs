@@ -2,6 +2,7 @@
 //! splitting branches and merging their measures.
 
 use crate::text::chart::melody::Melody;
+use crate::text::chart::notations::RepeatMark;
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
@@ -47,8 +48,10 @@ impl<'a> ChartParser<'a> {
         let mut out = String::with_capacity(input.len());
         let mut chars = input.chars().peekable();
         let mut parallel_depth = 0usize;
+        let mut in_cue = false;
 
         while let Some(ch) = chars.next() {
+            in_cue ^= ch == '"';
             if ch == '<' && chars.peek() == Some(&'<') {
                 chars.next();
                 parallel_depth += 1;
@@ -61,7 +64,7 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
-            if parallel_depth > 0 && ch == ';' {
+            if parallel_depth > 0 && ch == ';' && !in_cue {
                 out.push(' ');
             } else {
                 out.push(ch);
@@ -405,6 +408,16 @@ impl<'a> ChartParser<'a> {
         merged.dynamics.extend(branch_measure.dynamics);
         chord_chart::chart::melody::add_voice(&mut merged.melodies, branch_measure.melodies);
         merged.repeat_count = merged.repeat_count.max(branch_measure.repeat_count);
+        // The block is one bar: a repeat, an ending or a break written on one
+        // of its lanes is the bar's.
+        merged.volta_start = merged.volta_start.take().or(branch_measure.volta_start);
+        merged.starts = merged.starts.or(branch_measure.starts);
+        if branch_measure.start_repeat != RepeatMark::None {
+            merged.start_repeat = branch_measure.start_repeat;
+        }
+        if branch_measure.end_repeat != RepeatMark::None {
+            merged.end_repeat = branch_measure.end_repeat;
+        }
         merged.time_signature = branch_measure.time_signature;
         if merged.source_span.is_none() {
             merged.source_span = branch_measure.source_span;
@@ -435,6 +448,8 @@ impl<'a> ChartParser<'a> {
         }
 
         let melody = measure.melodies.into_iter().next().expect("one melody");
+        let cue = melody.cue;
+        let bar_of = |notes| Melody { cue, ..Melody::with_notes(notes) };
         let mut split = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         let mut current_notes = Vec::new();
@@ -443,7 +458,7 @@ impl<'a> ChartParser<'a> {
         for note in melody.notes {
             let note_beats = note.duration_beats();
             if !current_notes.is_empty() && current_beats + note_beats > beats_per_measure + 0.001 {
-                current.melodies.push(Melody::with_notes(current_notes));
+                current.melodies.push(bar_of(current_notes));
                 split.push(current);
                 current = Self::fresh_measure(time_sig);
                 current_notes = Vec::new();
@@ -453,7 +468,7 @@ impl<'a> ChartParser<'a> {
             current_notes.push(note);
 
             if (current_beats - beats_per_measure).abs() < 0.001 {
-                current.melodies.push(Melody::with_notes(current_notes));
+                current.melodies.push(bar_of(current_notes));
                 split.push(current);
                 current = Self::fresh_measure(time_sig);
                 current_notes = Vec::new();
@@ -462,7 +477,7 @@ impl<'a> ChartParser<'a> {
         }
 
         if !current_notes.is_empty() {
-            current.melodies.push(Melody::with_notes(current_notes));
+            current.melodies.push(bar_of(current_notes));
             split.push(current);
         }
 
@@ -552,13 +567,15 @@ impl<'a> ChartParser<'a> {
         let mut brace_depth = 0usize;
         let bytes = input.as_bytes();
         let mut i = 0;
+        let mut in_cue = false;
 
         while i < bytes.len() {
             let b = bytes[i];
+            in_cue ^= b == b'"';
             match b {
                 b'{' => brace_depth += 1,
                 b'}' => brace_depth = brace_depth.saturating_sub(1),
-                b';' if brace_depth == 0 => {
+                b';' if brace_depth == 0 && !in_cue => {
                     if !current.trim().is_empty() {
                         parts.push((current_start, std::mem::take(&mut current)));
                     } else {

@@ -71,15 +71,18 @@ pub fn painted() -> u64 {
 }
 
 /// `ask` drawn in `room` (its fit, [`room`]): the chart engraved and its
-/// pages painted.
-pub fn draw(asked: u64, ask: &Ask, room: Result<Room, String>) -> Drawn {
+/// pages painted. A page drawn as it was `before` (in the same look) keeps
+/// its picture: an edit paints the pages it changed.
+pub fn draw(asked: u64, ask: &Ask, room: Result<Room, String>, before: Option<(&Arc<Look>, &Drawn)>) -> Drawn {
     let engraved = room.and_then(|room| engrave(&ask.text, ask.revision, room)).map(Arc::new);
+    let before = before.filter(|(look, _)| Arc::ptr_eq(look, &ask.look) || ***look == *ask.look).and_then(|(_, drawn)| Some((drawn.engraved.as_ref().ok()?, &drawn.pictures)));
+    let kept = |n: usize, sheet: &engraving::Page| before.and_then(|(was, pictures)| was.pages.get(n).filter(|page| page.drawn_as(sheet)).and(pictures.get(n)).cloned());
     let pictures = match &engraved {
         // A browser places each page's SVG (the view's `Sheet`): nothing to paint.
         #[cfg(target_arch = "wasm32")]
-        Ok(engraved) => engraved.pages.iter().map(|_| Picture::default()).collect(),
+        Ok(engraved) => engraved.pages.iter().enumerate().map(|(n, sheet)| kept(n, sheet).unwrap_or_default()).collect(),
         #[cfg(not(target_arch = "wasm32"))]
-        Ok(engraved) => engraved.pages.iter().map(|sheet| picture(&ask.look, sheet, engraved.painted.as_deref())).collect(),
+        Ok(engraved) => engraved.pages.iter().enumerate().map(|(n, sheet)| kept(n, sheet).unwrap_or_else(|| picture(&ask.look, sheet, engraved.painted.as_deref()))).collect(),
         Err(_) => Arc::from([]),
     };
     Drawn { asked, song: ask.song.clone(), engraved, pictures }
@@ -213,6 +216,10 @@ struct Shared {
     wake: Condvar,
     /// The newest drawing finished and not yet taken, and who waits for it.
     done: Mutex<(Option<Drawn>, Option<Waker>)>,
+    /// What was drawn last, and in which look: the pages an edit leaves as
+    /// they were are kept from it.
+    #[cfg(target_arch = "wasm32")]
+    last: Mutex<Option<(Arc<Look>, Drawn)>>,
 }
 
 #[derive(Default)]
@@ -249,7 +256,9 @@ impl Drawer {
     pub fn ask(&self, asked: u64, ask: Ask) {
         #[cfg(target_arch = "wasm32")]
         {
-            let drawn = draw(asked, &ask, room(&ask, &mut None));
+            let mut last = self.shared.last.lock().unwrap_or_else(PoisonError::into_inner);
+            let drawn = draw(asked, &ask, room(&ask, &mut None), last.as_ref().map(|(look, drawn)| (look, drawn)));
+            *last = Some((ask.look, drawn.clone()));
             finish(&self.shared, drawn);
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -320,7 +329,7 @@ fn work(shared: &Shared) {
         let room = room(&ask, &mut full);
         let drawn = match &last {
             Some((text, revision, was, look, drawn)) if *revision == ask.revision && *was == room && *text == ask.text && (Arc::ptr_eq(look, &ask.look) || **look == *ask.look) => Drawn { asked, song: ask.song.clone(), ..drawn.clone() },
-            _ => draw(asked, &ask, room.clone()),
+            before => draw(asked, &ask, room.clone(), before.as_ref().map(|(_, _, _, look, drawn)| (look, drawn))),
         };
         last = Some((ask.text, ask.revision, room, ask.look, drawn.clone()));
         finish(shared, drawn);

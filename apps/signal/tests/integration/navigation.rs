@@ -54,9 +54,9 @@ fn walk(size: (u32, u32), wide: bool) {
 
         run.step = "Rigs";
         run.tap("[data-foot=way-out]");
-        run.until("the rig chooser", Duration::from_secs(10), |run| run.has("[data-signal-rigs]"));
-        assert!(run.values("data-signal-rig-choice").iter().any(|(name, text)| name == "Worship Guitar" && text.contains("LOADED")), "the rig playing is marked");
-        run.tap("[data-signal-rigs-back]");
+        run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
+        assert!(run.values("data-signal-rig-choice").iter().any(|(name, text)| name == "Worship Guitar" && text.contains("Playing")), "the rig playing is marked");
+        run.tap("[data-signal-rig-choice=Worship\u{a0}Guitar]");
         run.until("back in the rig", Duration::from_secs(10), |run| run.has("[data-signal-page=signal]"));
         run.step = "Unload";
         run.tap("[data-side-tab=Profile]");

@@ -5,6 +5,8 @@
 
 #[allow(unused_imports)]
 use crate::*;
+
+use std::collections::BTreeMap;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
@@ -116,6 +118,9 @@ impl Engine {
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
                 use project_file::ProjectFiles as _;
+                if let project_file::ProjectFileAction::SaveSession { to: Some(to) } = file {
+                    self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
+                }
                 let done = self.files.run(file.clone(), project_file::When(now_seconds())).map_err(Refusal::ProjectFile)?;
                 if let Some(folder) = self.session.folder() {
                     self.media_in(&folder);
@@ -127,6 +132,23 @@ impl Engine {
                 Ok(answer(serde_json::to_value(self.files.read(query.clone()))))
             }
             _ => unreachable!("routed here by `run`"),
+        }
+    }
+
+    /// An imported song's first save makes its folder at `to`: media named
+    /// from the folder it was opened in is named by its whole path, so the
+    /// saved song still plays it. Saved where its media is, nothing changes.
+    fn keep_media_where_it_is(&self, to: &Path) {
+        let opened_in = std::path::PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone());
+        let (Ok(opened_in), Ok(to)) = (std::path::absolute(opened_in), std::path::absolute(to)) else { return };
+        if self.session.folder().is_some() || opened_in == to {
+            return;
+        }
+        let actions = whole_paths(&self.project.state(), &opened_in);
+        if !actions.is_empty()
+            && let Err(why) = self.project.execute_all(actions)
+        {
+            tracing::warn!(%why, "the song's media couldn't be named by whole paths: the saved copy may not find it");
         }
     }
 
@@ -165,23 +187,26 @@ impl Engine {
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
+            self.find_opened_media(None);
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
         self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
-        let (building, not_carried) = if is("rpp") {
+        let (building, not_carried, moved) = if is("rpp") {
             let importing = self.importing().ok_or_else(|| OpenError::NoImport { path: shown.clone() })?;
-            let opened = importing.reaper(&text).map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
-            (opened.actions, opened.not_carried)
+            let opened = importing.reaper(&text, path.parent().unwrap_or(Path::new(""))).map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
+            (opened.actions, opened.not_carried, opened.moved)
         } else {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
-            (opened.building_actions(), Vec::new())
+            (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
         self.media_in(path.parent().unwrap_or(Path::new("")));
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
+        *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
+        self.find_opened_media(Some(moved));
         Ok(Open::Imported(not_carried))
     }
 
@@ -414,4 +439,14 @@ impl From<OpenError> for EngineError {
             other => EngineError::Project(ProjectError::Project(ProjectRefusal::Unreadable { why: other.to_string() })),
         }
     }
+}
+
+/// What names every relative source of `state`'s items and their takes by
+/// its whole path in `folder`, where it's there.
+fn whole_paths(state: &ProjectState, folder: &Path) -> Vec<project::ProjectAction> {
+    let whole = |source: &str| {
+        let path = folder.join(source);
+        (Path::new(source).is_relative() && !source.is_empty() && path.exists()).then(|| path.to_string_lossy().into_owned())
+    };
+    audio_item::sources_changed(state.items.all(), whole).into_iter().map(Into::into).collect()
 }

@@ -21,11 +21,10 @@ pub(super) struct BarChordFrame<'a> {
     pub(super) measure_width: f64,
     pub(super) chord_y: f64,
     pub(super) articulation_lift: f64,
-    /// What the bar's rhythm layout found: pushes inside the bar, symbols
-    /// pushed back from the next one, and the note stacks symbols clear.
+    /// What the bar's rhythm layout found: pushes inside the bar, and
+    /// symbols pushed back from the next one.
     pub(super) internal_push_positions: &'a [(usize, usize)],
     pub(super) spillback_positions: &'a [(usize, String)],
-    pub(super) note_line_stacks: &'a [Option<(i32, i32)>],
     pub(super) segment_positions: &'a [f64],
     pub(super) segment_ticks: &'a [i32],
     /// Chords the next bar pushes back into this one.
@@ -101,7 +100,6 @@ impl ChartLayoutEngine {
             spatium: self.config.spatium,
             measure_measurements: bar.measure_measurements,
             spillback_positions: bar.spillback_positions,
-            note_line_stacks: bar.note_line_stacks,
         };
 
         // A simile bar prints no chord symbol. The mark says
