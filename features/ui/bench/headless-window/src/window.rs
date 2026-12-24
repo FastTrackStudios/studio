@@ -239,6 +239,15 @@ impl Headless {
         self.size
     }
 
+    /// The window made `size` layout pixels, and laid out again.
+    pub fn resize(&mut self, size: (u32, u32), now_ms: f64) {
+        self.size = size;
+        let device = device_size(size, self.scale);
+        let viewport = Viewport::new(device.0, device.1, self.scale, ColorScheme::Dark);
+        self.document.inner_mut().set_viewport(viewport);
+        self.settle(now_ms);
+    }
+
     /// Run what's due (handlers, spawned tasks, re-renders) and lay out
     /// again, until nothing changes. Whether anything ran.
     pub fn settle(&mut self, now_ms: f64) -> bool {

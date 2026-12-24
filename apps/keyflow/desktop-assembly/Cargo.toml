@@ -18,6 +18,7 @@ transport-engine.workspace = true
 midi-item-player.workspace = true
 sampler-engine.workspace = true
 sampler-bank.workspace = true
+sampler-dsp.workspace = true
 # The reference recordings, decoded and played along.
 audio-item-player.workspace = true
 audio-files = { workspace = true, features = ["load", "decode-compressed"] }

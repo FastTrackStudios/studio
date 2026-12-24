@@ -266,7 +266,8 @@ pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
         .iter()
         .find_map(|id| geometry.get(id))
         .map(|anchor| match anchor.kind.as_str() {
-            "chord" | "beat" | "note" | "rest" => Selected::Beat {
+            // The count-in's are in no bar: nothing to select.
+            "chord" | "beat" | "note" | "rest" if anchor.num("bar") > 0.0 => Selected::Beat {
                 bar: anchor.num("bar") as u32,
                 beat: (anchor.num("beat").floor() as u32).max(1),
             },

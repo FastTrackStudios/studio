@@ -116,7 +116,8 @@ pub fn piano(item: &MidiItem) -> MidiItem {
         };
         let velocity = tones.iter().map(|(_, note)| note.velocity).max().unwrap_or(80);
         let lowest = tones.iter().map(|(_, note)| note.pitch).min().unwrap_or(48);
-        let class = slash_bass(symbol).unwrap_or(lowest % 12);
+        let numbered = tones.iter().find_map(|(id, _)| said(id, names::BASS)?.values.first()?.parse().ok());
+        let class = slash_bass(symbol).or(numbered).unwrap_or(lowest % 12);
         let first = played.len();
         played.push(Note::new(start, length, in_range(class, &BASS), scale(velocity, 0.9)));
         let pitches: Vec<u8> = tones.iter().map(|(_, note)| note.pitch).collect();
