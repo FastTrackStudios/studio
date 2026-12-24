@@ -122,3 +122,16 @@ fn six_eight_reads_in_dotted_quarters() {
          dyn f@4\n<< C ; m{ E:48 F:48 G:48 A:44 G:48 } >>\nF\n->90bpm G\n",
     );
 }
+
+/// Hits name each new chord, and once; a chord pushed inside its bar keeps
+/// its accent, and one pushed in from the next line has room for it under
+/// its symbol and is named again over that line's first beat; a tie reaches over a barline that's written out.
+#[test]
+fn accents_stand_under_their_chords() {
+    picture(
+        "accents",
+        0.56,
+        "Accents - Test\n#D 120bpm 4/4\n\n[Hits] 2\n>F_4 >F_4 r8 >F_8 >C_4 | C_8 >G_4. >F_2\n\n\
+         VS 2\nF_2. C_4 ~ | C_8 G_4. F_2\n\nBR 4\nG | Em // >'D // | G | A\n\nPRE 2\n>'G / >'G / >'G / >'G / | C\n",
+    );
+}

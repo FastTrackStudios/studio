@@ -82,24 +82,30 @@ pub fn FxPage(hands: Hands, on_light: Callback<LightAsk>) -> Element {
             if part() == Part::Running {
                 Running { hands, on_pick: move |()| part.set(Part::Effects) }
             } else {
-                button { class: if picking() { "gn-picked on" } else { "gn-picked" }, "data-desk-press": "pick", "aria-expanded": "{picking()}", onclick: move |_| picking.toggle(),
-                    b { "{names}" }
-                    Icon { name: I::ChevDown, size: 18 }
-                }
-                if picking() {
-                    Picker { hands, families: vec![Family::Fx, Family::Hit] }
-                } else {
-                    match part() {
-                        Part::Hits => rsx! { Palettes { hands, family: Family::Hit } },
-                        Part::Library => rsx! { Library { hands, on_light } },
-                        _ => rsx! { Palettes { hands, family: Family::Fx } },
+                div { class: "gn-fx",
+                    div { class: "gn-fx-pick",
+                        button { class: if picking() { "gn-picked on" } else { "gn-picked" }, "data-desk-press": "pick", "aria-expanded": "{picking()}", onclick: move |_| picking.toggle(),
+                            b { "{names}" }
+                            Icon { name: I::ChevDown, size: 18 }
+                        }
+                        if picking() {
+                            Picker { hands, families: vec![Family::Fx, Family::Hit] }
+                        } else {
+                            match part() {
+                                Part::Hits => rsx! { Palettes { hands, family: Family::Hit } },
+                                Part::Library => rsx! { Library { hands, on_light } },
+                                _ => rsx! { Palettes { hands, family: Family::Fx } },
+                            }
+                        }
                     }
-                }
-                if part() != Part::Hits {
-                    Shape { hands }
-                    Holding { hands, family: Family::Fx }
-                } else {
-                    Holding { hands, family: Family::Hit }
+                    div { class: "gn-fx-shape",
+                        if part() != Part::Hits {
+                            Shape { hands }
+                            Holding { hands, family: Family::Fx }
+                        } else {
+                            Holding { hands, family: Family::Hit }
+                        }
+                    }
                 }
             }
         }

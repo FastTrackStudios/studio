@@ -133,7 +133,7 @@ a client sees.
 Session, Signal and Ignition don't each carry the planning, teams and
 client UI. Each pulls the set from FastTrackStudio and opens straight into
 its own view (no Overview in front since 2026-12-15, see "No launchers") (Session · Mixer · FX · Editor,
-Signal · Switches · Macros · Browser, Ignition · Looks · FX · Rig). The
+Signal · Switches · Macros · Browser, Ignition · Busk · Show · Looks · FX · Rig). The
 same sign-in (fts-auth) and storage (Drive, the VPS vault) cover all four.
 
 Follows from this:
@@ -655,18 +655,22 @@ into the view too. The model is
 `launcher_model::navigation` (`App::view`, `Where::open_view`,
 `Round::Open`). The combined Studio keeps its swipe.
 
-**Ignition with no launcher, as built ("No launchers" above; this
-replaces the Overview and Back above for Ignition).** On desktop, phone
-and web Ignition opens straight on its live page (the Console, the stage,
-the transport and the arrangement) and stays on its view: no Home, no
-place, no set's Overview, and Back never leaves the live page. A set (the last one, `--setlist`, a link, the web's demo)
-opens on Ignition's tab; with none, Realtime opens there, "No setlist
-loaded · Load a setlist" where the arrangement would be. Sets are only
-loaded here, never planned (that is FastTrackStudio's): on the desktop
-from the window's title bar switcher (`setlist-bar`; the page follows the
-set it shows), else from the foot's set button and its "Load a setlist"
-sheet (each setlist, and Realtime). The rule is `App::is_its_view_alone`,
-applied in `Where::within`, so every opening ends on it;
+**Ignition's window, as built ("No launchers" above; this replaces the
+Overview and Back above for Ignition).** On desktop, phone and web
+Ignition is the family's window (`ignition_pages::shell::IgnitionFrame`
+over `app-shell`, amber): tabs at the top (on the web the open set's
+songs), the strip with the transport and what the rig is doing (output,
+blackout, the cluster), and the pages Busk, Show, Looks (looks and
+colours), FX and Rig (groups and outputs), along the foot on an upright
+phone and beside the stage on wider windows.
+A phone on its side has one bar, no foot and no stage, its pages in two
+columns. It opens on Busk and stays on its pages: no Overview, and Back
+never leaves them. The set comes from the last one, `--setlist`, a link or
+the web's demo; with none, Busk is played live, and the strip's Home lists
+the sets to load. Loading one stops the transport busking ran, so it waits
+for Play. Sets are only loaded here, never planned (that is
+FastTrackStudio's). The rule is `App::is_its_view_alone`, applied in
+`Where::within`, so every opening ends on it;
 `apps/ignition/tests/integration/home.rs` checks it headless. Session and Signal keep
 their Overview until their own change.
 
@@ -686,11 +690,6 @@ Ignition still links the chart, lyrics and notation crates: it is the
 every app shares (`actions`, `studio-engine`, `launcher-home`,
 `timeline-view`, `session-people`). Dropping them is part of the crate
 extraction (step 5 of the order below), not a flag on today's binary.
-
-Ignition's live page keeps the Console's look (owner, 2026-12-10); the
-transport and the song's bar over it take that look too (`.ln-foot`
-`data-foot-look="console"`), and the Console leaves room for them. Home's
-coming design is its own and doesn't restyle the busk page.
 
 ## Web: each app in a browser (branch apps/web, 2026-12-11)
 

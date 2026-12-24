@@ -328,6 +328,9 @@ pub struct TitleHeaderParams<'a> {
     pub count_in: Option<&'a CountInHeaderConfig>,
 }
 
+/// A chart's title, where it fits its line.
+const TITLE_SIZE: f64 = 34.0;
+
 /// Add title header section with optional count-in snippet.
 ///
 /// Renders title, part name, composer/artist, tempo, and (when configured)
@@ -376,8 +379,12 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     // Header padding for better visual breathing room
     let header_top_padding = 8.0; // Extra space before title
 
-    // Title (large, bold, centered) - at the very top of the header
-    let title_font_size = 34.0;
+    // Title (large, bold, centered) - at the very top of the header. One too
+    // long for the line at that size is set smaller, to reach edge to edge.
+    let quoted_title = metadata.title.as_ref().map(|t| format!("\u{201c}{t}\u{201d}"));
+    // The bold is about a twelfth wider than the upright it is measured by.
+    let title_width = quoted_title.as_deref().map_or(0.0, |title| super::lyric_lane::upright().horizontal_advance(title, TITLE_SIZE) * 1.08);
+    let title_font_size = TITLE_SIZE * ((right_x - left_x) / title_width.max(1.0)).min(1.0);
     let title_y = frame_top_y + header_top_padding + title_font_size;
 
     // Determine part name - default to "Master Rhythm" if not specified
@@ -405,7 +412,6 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         s.chars().count() as f64 * font_size * 0.6
     }
 
-    let quoted_title = metadata.title.as_ref().map(|t| format!("\u{201c}{t}\u{201d}"));
     let title_width_est = approx_text_width(quoted_title.as_deref().unwrap_or_default(), title_font_size);
     let title_half = title_width_est / 2.0;
     let left_text_width_est = part_name_lines
@@ -775,6 +781,40 @@ mod tests {
             has_dotted_tempo(&root),
             "a 6/8 header tempo is printed in dotted quarters"
         );
+    }
+
+    /// The title's size, and how wide it prints, on a page `page_width` wide.
+    fn title(title: &str, page_width: f64) -> (f64, f64) {
+        let metadata = crate::metadata::SongMetadata { title: Some(title.to_owned()), ..Default::default() };
+        let mut root = SceneNode::anonymous_group();
+        let margins = PageMargins { top: 40.0, right: 40.0, bottom: 40.0, left: 40.0 };
+        let _ = add_title_header_with_count_in(TitleHeaderParams {
+            root: &mut root,
+            page_x: 0.0,
+            page_y: 0.0,
+            page_width,
+            margins: &margins,
+            spatium: 5.0,
+            metadata: &metadata,
+            tempo: None,
+            time_signature: (4, 4),
+            count_in: None,
+        });
+        let commands = root.children.iter().flat_map(|node| &node.commands);
+        let size = commands.filter_map(|command| if let PaintCommand::Text { text, font_size, .. } = command { text.contains(title).then_some(*font_size) } else { None }).next().unwrap();
+        let bold = crate::fonts::ChartFontBundle::shared().unwrap().text_outline(&format!("“{title}”"), "FreeSans", size, false).1;
+        (size, bold)
+    }
+
+    #[test]
+    fn a_long_title_is_set_smaller_and_stays_on_the_page() {
+        let long = "Everything I Meant to Say on Sunday (Live Arrangement in Two Parts)";
+        for page_width in [595.0, 390.0] {
+            let (size, wide) = title(long, page_width);
+            assert!(size < TITLE_SIZE && wide <= page_width - 80.0, "{size} pt, {wide} wide of {page_width}");
+            assert!(wide > (page_width - 80.0) * 0.85, "no smaller than it has to be: {wide} of {page_width}");
+        }
+        assert!((title("Paper Boats", 595.0).0 - TITLE_SIZE).abs() < 0.001, "one that fits is as it was");
     }
 
     /// The header's height with and without a count-in, for one page width.
