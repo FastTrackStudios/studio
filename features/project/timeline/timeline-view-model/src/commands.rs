@@ -257,7 +257,10 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         }
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
-        let Some(comp) = comping.active_comp() else { continue };
+        // The one that plays, or the one behind the lane that does.
+        let Some(comp) = comping.active_comp().or_else(|| comping.comps().first()) else {
+            continue;
+        };
         let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
             continue;
         };
@@ -269,16 +272,15 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         if comping.apply(&action).is_err() {
             continue;
         }
+        let actions = crate::drag::heard(project, *track, comp.id, vec![action]);
         let follows = !group.is_some_and(|group| apart.contains(&group));
-        let spread = follows
-            .then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok())
-            .flatten();
+        let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
             together.extend(group);
             out.extend(spread.into_iter().map(ProjectAction::from));
         } else {
             apart.extend(group);
-            out.push(LaneAction { owner, action }.into());
+            out.extend(actions.into_iter().map(|action| LaneAction { owner, action }.into()));
         }
     }
     out
