@@ -79,3 +79,35 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
         playing(&home).is_some_and(|p| p.chain.lanes[0].blocks.iter().any(|b| b.kind == signal::BlockKind::Signal("flanger".into()) && b.params.get("rate") == Some(&0.3)))
     });
 }
+
+/// A new block from the browser, then another in its place: Replace shows
+/// blocks only, and the chain is as long as it was.
+#[test]
+fn a_new_block_is_added_and_another_put_in_its_place() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let home = root.path().join("signal-home");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.opened();
+    run.until("the rig's screen", Duration::from_secs(10), |run| run.has("[data-signal-live=screen]"));
+    run.tap("[data-foot=browser]");
+    run.until("the new blocks", Duration::from_secs(10), |run| run.has("[data-browser-kind=new]"));
+    run.tap("[data-browser-kind=new]");
+    run.until("a chorus", Duration::from_secs(10), |run| run.has("[data-browser-thing=chorus]"));
+    let names = |home: &Path| playing(home).map(|patch| patch.chain.lanes[0].blocks.iter().map(|block| block.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    run.tap("[data-browser-thing=chorus]");
+    run.until("it's in the chain", Duration::from_secs(10), |_| names(&home).contains(&"Chorus".to_owned()));
+    let long = names(&home).len();
+
+    run.step = "another in its place";
+    run.tap("[data-foot=routing]");
+    run.frame();
+    let now = run.now();
+    run.window.press("alt+r", now);
+    run.until("blocks, and nothing else", Duration::from_secs(10), |run| run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]"));
+    run.tap("[data-browser-thing=tremolo]");
+    run.until("the tremolo", Duration::from_secs(10), |_| names(&home).contains(&"Tremolo".to_owned()));
+    assert!(!names(&home).contains(&"Chorus".to_owned()));
+    assert_eq!(names(&home).len(), long);
+}
