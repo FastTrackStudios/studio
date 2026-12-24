@@ -19,6 +19,18 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 | Render, hear again, and say how far each note landed from what was asked | `tuning_read.measure_tuning {id}` | `measure 12` |
 | The take as tuned, to a new WAV file | `tuner.render_tuned_take {id, file}` | `render 12 Tuned.wav` |
 
+## On screen
+
+Select a vocal's audio item, open the editor panel and press **Notes**. The first time, **Find the notes** listens to the take (about a second for a minute of it). A comped voice is one line: every item on the track is shown.
+
+- Each note is a blob at the pitch it plays, with the pitch curve through it; an outline is left where it was sung. Notes to check are marked, and Tab goes to the next.
+- Drag a note up or down for pitch (Shift: free of the scale), its middle sideways for time, its edges for length. With the other tools (1 to 6: pitch, vibrato, drift, formant, gain, split) a drag up or down sets that amount.
+- Double-click puts back what the tool in hand edits. Alt+double-click a value to type it.
+- Snap (S) uses the scale and strength in the bar: on the notes picked, or on all but the doubtful ones. P plays the notes picked, B compares with the recording.
+- The keys are the `tuning` context of the keymap, so they can be changed.
+
+## Times, defaults and doubt
+
 Times are seconds of the recording: an item plays from its `offset`. A snap is `{scale: {root, kind}, strength, within, drift, vibrato}`, root 0 (C) to 11 (B). Its defaults are natural ones: four fifths of the way, notes within 8 cents left alone, drift cut to 0.7, vibrato whole.
 
 `session tune` also works on a WAV file with no app running: `session tune propose Lead.wav --key "A major"`, `session tune render Lead.wav Tuned.wav --key "A major"`.

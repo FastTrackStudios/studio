@@ -65,7 +65,7 @@ fn only_the_notes_on_screen_are_drawn() {
     let long = score(240, NoteEdit::NONE);
     let (drawn, canvas) = painted(&long, &CAMERA);
     assert_eq!(drawn, 10);
-    let far = Camera { from: 100.0, ..CAMERA };
+    let far = Camera { from: 100.5, ..CAMERA };
     assert_eq!(painted(&long, &far).0, 11, "one at each edge");
     // A song's worth of notes costs what a screen of them does.
     assert_eq!(painted(&score(12, NoteEdit::NONE), &CAMERA).1.len(), canvas.len());

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use session::Author;
 use crate::{Config, Engine, Output};
 use track::{Track, TrackId};
+use transport::Transport as _;
 use vocal_tuning::{TunerError, TuningError};
 use vocal_tuning_dsp::Heard;
 

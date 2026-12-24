@@ -138,7 +138,7 @@ pub fn TuningEditor(
     let scene: SceneRef = use_hook(Rc::default);
     // The actions a held gesture would make, drawn and not yet done.
     let previewed: Rc<RefCell<Vec<TuningAction>>> = use_hook(Rc::default);
-    let mut said = use_signal(|| None::<(f64, f64, Rc<str>)>);
+    let said = use_signal(|| None::<(f64, f64, Rc<str>)>);
     let mut turning = use_signal(|| None::<Turning>);
     // The picked note as a held gesture has it.
     let mut turned_note = use_signal(|| None::<Note>);
@@ -305,9 +305,9 @@ pub fn TuningEditor(
         })
     };
     let does: Rc<dyn Fn(Effects<Act>, Point)> = {
-        let live = live.clone();
+        let (live, scene) = (live.clone(), scene.clone());
         Rc::new(move |effects: Effects<Act>, at: Point| {
-            let mut pick = pick;
+            let (mut pick, mut said) = (pick, said);
             let (mut swept, mut line) = (None, None);
             match effects.preview {
                 Preview::Keep => {}
@@ -352,7 +352,7 @@ pub fn TuningEditor(
             }
         })
     };
-    let mut cursor = use_signal(|| "default".to_owned());
+    let cursor = use_signal(|| "default".to_owned());
     // Whether a gesture is on.
     let holding = use_hook(|| Rc::new(Cell::new(false)));
     let feed: Rc<dyn Fn(&Raw)> = {
@@ -367,6 +367,7 @@ pub fn TuningEditor(
             if let Some(next) = effects.cursor.take()
                 && *cursor.peek() != next
             {
+                let mut cursor = cursor;
                 cursor.set(next);
             }
             does(effects, at);

@@ -120,7 +120,7 @@ pub fn Field(
             onkeydown: move |event: KeyboardEvent| {
                 let key = event.key();
                 let Some(typing) = draft.peek().clone() else {
-                    if key == Key::Enter {
+                    if key == Key::Named(NamedKey::Enter) {
                         event.stop_propagation();
                         entered();
                     }
@@ -129,11 +129,11 @@ pub fn Field(
                 event.stop_propagation();
                 event.prevent_default();
                 match key {
-                    Key::Enter | Key::Tab => {
+                    Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Tab) => {
                         if ontype.call(typing.text) { draft.set(None) } else { refused.set(true) }
                     }
-                    Key::Escape => draft.set(None),
-                    Key::Backspace => {
+                    Key::Named(NamedKey::Escape) => draft.set(None),
+                    Key::Named(NamedKey::Backspace) => {
                         let mut left = if typing.fresh { String::new() } else { typing.text.clone() };
                         left.pop();
                         refused.set(false);
