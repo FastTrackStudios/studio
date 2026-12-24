@@ -615,6 +615,26 @@ fn nothing_to(history: HistoryAction) -> ProjectError {
     })
 }
 
+/// What `base` is with both what `ours` and what `theirs` changed of it, as
+/// two copies of one document would come together: each field its own, so
+/// only the same field changed in both is one or the other.
+#[must_use]
+pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
+    const OWN: &str = "a document of our own";
+    let mut copy = LoroProject::new(1);
+    write(&copy.doc, &ProjectState::default(), base).expect(OWN);
+    copy.doc.commit();
+    let mut other = LoroProject::new(2);
+    other.import_all(&[copy.snapshot()]).expect(OWN);
+    let start = copy.version();
+    for (doc, state) in [(&copy.doc, ours), (&other.doc, theirs)] {
+        write(doc, base, state).expect(OWN);
+        doc.commit();
+    }
+    copy.receive(&[other.missing_from(&start)]).expect(OWN);
+    copy.state()
+}
+
 fn changes_since(doc: &LoroDoc, version: &VersionVector) -> Vec<u8> {
     doc.export(ExportMode::updates(version)).expect("an export of our own document")
 }

@@ -20331,6 +20331,8 @@ dependencies = [
  "serde_json",
  "session-text",
  "sha2 0.10.9",
+ "show",
+ "song-chart",
  "sync",
  "sync-conformance",
  "tempfile",
