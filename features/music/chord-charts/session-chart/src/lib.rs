@@ -140,12 +140,18 @@ fn in_a_linked_section(
         | ChartAction::SetBarMark { bar, .. }
         | ChartAction::SetCue { bar, .. }
         | ChartAction::SetArticulation { bar, .. } => *bar,
+        // A linked section's words are its own already, under its header.
+        ChartAction::SetSyllables { .. } => return None,
         ChartAction::AddSection { .. } | ChartAction::SetHeader { .. } => return None,
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
+        | ChartAction::InsertBars { .. }
+        | ChartAction::RemoveBars { .. }
         | ChartAction::NameSection { .. }
         | ChartAction::MoveSection { .. }
         | ChartAction::SetKey { .. }
+        | ChartAction::TransposeChart { .. }
+        | ChartAction::TransposeChartTo { .. }
         | ChartAction::WriteBars { .. }
         | ChartAction::SetChartText { .. } => return None,
     };

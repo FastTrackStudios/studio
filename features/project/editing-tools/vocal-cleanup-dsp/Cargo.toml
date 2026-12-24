@@ -1,0 +1,12 @@
+[package]
+name = "vocal-cleanup-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What lies between the phrases of a recorded part: silence, breaths, clicks, noise, and where notes and words start"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

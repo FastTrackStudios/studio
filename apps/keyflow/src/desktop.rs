@@ -286,6 +286,9 @@ fn window() -> Element {
         let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
         Supply {
             marks: Some(marks),
+            memory: Some(keyflow_pages::supply::Memory(std::rc::Rc::new(
+                keyflow_desktop_assembly::memory::Folder::here(),
+            ))),
             folder,
             hand_out: Some(hand_out),
             keyboard: Some(keyflow_desktop_assembly::keyboards()),

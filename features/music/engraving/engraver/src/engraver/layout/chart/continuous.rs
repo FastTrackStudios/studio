@@ -88,6 +88,7 @@ impl ChartLayoutEngine {
                 width,
                 &engine_helpers::header_metadata(chart),
                 chart.opening_tempo().as_ref(),
+                chart.settings.swings(),
                 count_in_measures,
                 time_signature,
                 has_pushed_first_chord,
@@ -95,6 +96,8 @@ impl ChartLayoutEngine {
             );
             total_height += header_height;
         }
+        let left = kurbo::Point::new(self.config.margins.left, total_height);
+        total_height += self.add_fretboards(&mut root, chart, left, width - self.config.margins.right);
 
         // Track previous chord to hide duplicates (reset at each system start)
         let mut previous_chord_symbol: Option<String>;
@@ -197,9 +200,14 @@ impl ChartLayoutEngine {
                 let headed = labelled && self.config.section_labels_over_staff && !section_folded;
                 // The heading is over the first bar: only what that bar writes
                 // above its chords is in its way.
-                let ink_above = system_measures
-                    .first()
-                    .is_some_and(|bar| draws_above_staff(std::slice::from_ref(bar)) || holds_a_fermata(bar));
+                let ink_above = system_measures.first().is_some_and(|bar| {
+                    // The tempo's words go beside the heading, not under it.
+                    let still = crate::chart::Measure {
+                        pace: Vec::new(),
+                        ..bar.clone()
+                    };
+                    draws_above_staff(&[still]) || holds_a_fermata(bar)
+                });
                 // One chord-symbol baseline for the line, raised for any
                 // articulations on it. A tight column's lines leave no slack
                 // for that, so the line makes the room itself.
@@ -292,16 +300,19 @@ impl ChartLayoutEngine {
 
                 // Add section label for first system of section (skip for count-in)
                 let mut section_start_dynamic_stack = None;
+                let mut heading = None;
                 if headed {
                     let letter = section_letters.get(&section_idx).copied();
-                    root.add_child(self.create_section_heading(
+                    let section_heading = self.create_section_heading(
                         &chart_section.section,
                         content_x,
                         staff_y - melody_extra_above - system_artic_lift,
                         ink_above,
                         letter,
                         id_counter,
-                    ));
+                    );
+                    heading = notation_renderer::ink_box(&section_heading);
+                    root.add_child(section_heading);
                     id_counter += 1;
                 } else if labelled && !self.config.section_labels_over_staff {
                     let letter = section_letters.get(&section_idx).copied();
@@ -366,6 +377,7 @@ impl ChartLayoutEngine {
                 // Measures now start directly at measure 1.
 
                 let mut line = Line::new(None, global_system_index, staff_y + staff_height);
+                line.heading = heading;
                 for (local_measure_idx, &measure_idx) in measure_indices.iter().enumerate() {
                     if let Some(measure) = chart_section.measures().get(measure_idx) {
                         let this_measure_width = distributed_widths.get(local_measure_idx).copied().unwrap_or(base_measure_width);

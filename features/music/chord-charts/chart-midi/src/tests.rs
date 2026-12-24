@@ -222,6 +222,7 @@ fn a_long_rest_comes_back_as_one() {
             "C\nG\n\\break R1*2\n\\pageBreak G",
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
+            "\\doubleBar C\n\\dashedBar R1*3\n\\finalBar G",
             "->90 R1*2\nT2/4 R1*3\nC",
         ] {
             let text = format!(
@@ -441,4 +442,84 @@ fn a_repeat_is_played_as_it_is_written() {
     assert!(first[0].3 > first[1].3, "the accent: {first:?}");
     assert_eq!(first, tune(7680), "the second time the same");
     assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());
+}
+
+#[test]
+fn a_gradual_tempo_comes_back_from_the_midi() {
+    let (chart, back, text) = round_trip(
+        "Song - Band\n#C 90bpm 4/4\n\nVS 6\nrit 3..+1:2 ->70bpm\nC // F //\nG\na tempo\nC\naccel 1..+0\nF\nG | a tempo@3 C // F //\n",
+    );
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+    assert!(shape::shape(&chart).features().contains(&Feature::Pace));
+    assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
+}
+
+/// One chord asked for by its place is what the piano plays of it there: led
+/// to from the chords before it, its slash in the bass, a pushed one found
+/// where it is written.
+#[test]
+fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
+    let chart = parse("Placed - Test\n#C 120bpm 4/4\n\nCount 1\n\nVS 3\nC // Am7 //\nF_2 'G/B_2\nDm7\n\nCH 1\nBb\n");
+    let bars = written_bars(&chart);
+    let heard = piano::piano(&write(&chart, &bars));
+    let mut strokes: BTreeMap<i64, Vec<u8>> = BTreeMap::new();
+    for note in heard.notes.values() {
+        strokes.entry(note.start).or_default().push(note.pitch);
+    }
+    let places = [(1, 0, 0.0), (1, 0, 2.0), (1, 1, 0.0), (1, 1, 2.0), (1, 2, 0.0), (2, 0, 0.0)];
+    let asked: Vec<Vec<u8>> = places
+        .into_iter()
+        .map(|(section, bar, quarters)| chord_heard(&chart, section, bar, quarters))
+        .collect();
+    assert_eq!(asked, strokes.into_values().collect::<Vec<_>>());
+    assert!(chord_heard(&chart, 1, 0, 1.0).is_empty(), "no chord is written there");
+    assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
+}
+
+/// A flat or sharp degree sounds where its number says, and a five of five
+/// a fifth above the five: as the same chords in letters do.
+#[test]
+fn an_altered_degree_sounds_on_its_own_note() {
+    let sounded = |bars: &str| {
+        let chart = parse(&format!("Placed - Test\n#C 120bpm 4/4\n\nVS\n{bars}\n"));
+        let places = 0..chart.sections.last().unwrap().measures().len();
+        let section = chart.sections.len() - 1;
+        places.map(|bar| chord_heard(&chart, section, bar, 0.0)).collect::<Vec<_>>()
+    };
+    let numbers = sounded("1\nb7\nb3\n4");
+    assert!(numbers.iter().all(|chord| !chord.is_empty()), "{numbers:?}");
+    assert_eq!(numbers, sounded("C\nBb\nEb\nF"));
+    assert_eq!(sounded("I\nV/V\nbVII"), sounded("C\nD\nBb"));
+}
+
+/// Swing from a bar on, and straight again; a repeat goes back to its own.
+#[test]
+fn a_feel_lasts_from_its_bar_until_the_next() {
+    let offbeats = |text: &str| -> Vec<f64> {
+        strokes(text)
+            .iter()
+            .map(|stroke| stroke.0)
+            .filter(|at| at.fract() > 0.01)
+            .map(|at| (at.fract() * 100.0).round() / 100.0)
+            .collect()
+    };
+    let bar = "C_8 F_8 G_4 C_2";
+    assert_eq!(
+        offbeats(&format!("\nVS 4\n{bar}\n^\"Swing\" {bar}\n{bar}\n^\"Straight\" {bar}\n")),
+        [0.5, 0.67, 0.67, 0.5]
+    );
+    assert_eq!(
+        offbeats(&format!("\\swing 0.6\n\nVS 3\n{bar}\n^\"Straight\" {bar}\n^\"Swing\" {bar}\n")),
+        [0.6, 0.5, 0.6],
+        "back to the chart's own share"
+    );
+    assert_eq!(
+        offbeats(&format!("\nVS 2\n|: {bar}\n^\"Swing\" {bar} :|\n")),
+        [0.5, 0.67, 0.5, 0.67],
+        "the second time starts straight again"
+    );
+    // The bar's words are its text: what is played adds nothing to it.
+    let chart = parse(&format!("Song - Band\n#C 90bpm 4/4\n\nVS 2\n{bar}\n^\"Swing\" {bar}\n"));
+    let back = parse(&read(&write(&chart, &played_bars(&chart))).expect("it reads back"));
+    assert_eq!(back.swung(), chart.swung());
 }

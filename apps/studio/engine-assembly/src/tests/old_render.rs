@@ -399,6 +399,7 @@ fn solo_skipped_track_gets_no_live_input() {
                 ProjectAction::Mixer(MixerAction::SetInput {
                     id: TrackId(2),
                     input: Some(Input::Audio { channel: 0 }),
+                    port: None,
                 }),
                 ProjectAction::Mixer(MixerAction::SetRecordArm {
                     id: TrackId(2),
@@ -1025,6 +1026,7 @@ fn split_song(solo_too: Option<TrackId>) -> Song {
         ProjectAction::Mixer(MixerAction::SetInput {
             id: LEAD,
             input: Some(Input::Audio { channel: 0 }),
+            port: None,
         }),
         ProjectAction::Mixer(MixerAction::SetMonitoring {
             id: LEAD,

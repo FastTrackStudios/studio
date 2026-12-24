@@ -101,13 +101,14 @@ fn build_header_60(magic: [u8; 4], version: u32, param_data_size: u32, flags: u3
     h
 }
 
-fn build_header_76(magic: [u8; 4], param_data_size: u32) -> Vec<u8> {
+/// `size_at`: where the size goes, past the two output pins' masks: byte 64,
+/// where REAPER reads it (a size of 0 there makes it refuse the state).
+fn build_header_76(magic: [u8; 4], param_data_size: u32, size_at: usize) -> Vec<u8> {
     let mut h = Vec::with_capacity(76);
     h.extend_from_slice(&magic);
     h.extend_from_slice(&HEADER_76_TEMPLATE);
     debug_assert_eq!(h.len(), 76);
-    // Write param_data_size at offset 60 (after magic(4) + descriptor(56))
-    h[60..64].copy_from_slice(&param_data_size.to_le_bytes());
+    h[size_at..size_at + 4].copy_from_slice(&param_data_size.to_le_bytes());
     h
 }
 
@@ -214,7 +215,7 @@ pub struct ReaComp {
     pub release_ms: f64,
     /// Pre-comp (lookahead) in ms (range: 0.0 to 30.0, default: 0.0)
     pub pre_comp_ms: f64,
-    /// Knee width (normalized 0.0 to 1.0, default: 0.0)
+    /// Knee width (0.0 to 1.0 for 0 to 24 dB, default: 0.0)
     pub knee: f64,
     /// Output/makeup gain in dB (range: -inf to 24.0, default: 0.0)
     pub output_db: f64,
@@ -224,7 +225,7 @@ pub struct ReaComp {
     pub dry: f64,
     /// Auto makeup gain
     pub auto_makeup: bool,
-    /// RMS window size (normalized, default: 0.0)
+    /// RMS window size (in tenths of a second, as the state has it, default: 0.0)
     pub rms_size: f64,
     /// Whether the plugin is bypassed
     pub bypassed: bool,
@@ -322,64 +323,24 @@ impl ReaComp {
         self
     }
 
-    /// Encode parameter values into the 22-float parameter block.
-    ///
-    /// The parameter mapping was reverse-engineered from REAPER's binary state format.
-    /// Values are normalized floats where REAPER maps them to the actual control ranges.
+    /// The 22 floats REAPER 7.86 reads, in its order (its own parameters',
+    /// by number; those not set here as a new ReaComp has them).
     fn encode_params(&self) -> Vec<f32> {
-        // ReaComp uses normalized 0-1 float params.
-        // Threshold: dB_to_amplitude(-60..0) → the state stores the amplitude (linear)
-        // Since threshold_db is in dB, convert: amplitude = 10^(dB/20)
-        let thresh_amp = if self.threshold_db <= -150.0 {
-            0.0
-        } else {
-            10.0_f64.powf(self.threshold_db / 20.0) as f32
-        };
-
-        // Attack/Release: stored as seconds (time_ms / 1000.0)
-        let attack = (self.attack_ms / 1000.0) as f32;
-        let release = (self.release_ms / 1000.0) as f32;
-        let pre_comp = (self.pre_comp_ms / 1000.0) as f32;
-
-        // Ratio: normalized where 0 = 1:1, higher = more compression
-        // The mapping appears to be: stored_value ≈ 1.0 - 1.0/ratio (approximate)
-        let ratio_norm = if self.ratio <= 1.0 { 0.0 } else { (1.0 - 1.0 / self.ratio) as f32 };
-
-        // Output: amplitude
-        let output_amp = if self.output_db <= -150.0 {
-            0.0
-        } else {
-            10.0_f64.powf(self.output_db / 20.0) as f32
-        };
-
-        // Dry/Wet: direct normalized values
-        let dry = self.dry as f32;
-        let wet = self.wet as f32;
-
-        // Auto-makeup: 0 or 1
-        let auto_makeup = if self.auto_makeup { 1.0_f32 } else { 0.0 };
-
-        let mut params = vec![0.0_f32; 22];
-        params[0] = thresh_amp; // threshold (amplitude)
-        params[1] = pre_comp; // pre-comp (seconds)
-        params[2] = attack; // attack (seconds)
-        params[3] = release; // release (seconds)
-        params[4] = attack; // attack2 (mirror)
-        params[5] = 0.0; // unused
-        params[6] = ratio_norm; // ratio (normalized)
-        params[7] = self.knee as f32; // knee
-        params[8] = 0.0; // unused
-        params[9] = 0.0; // unused
-        params[10] = dry; // dry
-        params[11] = wet; // wet
-        params[12] = 0.0; // unused
-        params[13] = self.rms_size as f32; // RMS size
-        params[14] = 0.0; // unused
-        params[15] = 0.0; // unused
-        params[16] = 0.0; // unused
-        params[17] = auto_makeup; // auto-makeup
-        params[18] = output_amp; // output (amplitude)
-        params
+        let amplitude = |db: f64| if db <= -150.0 { 0.0 } else { 10.0_f64.powf(db / 20.0) };
+        let mut params = [0.0_f64; 22];
+        params[0] = amplitude(self.threshold_db);
+        params[1] = ((self.ratio - 1.0) / 99.0).clamp(0.0, 1.0);
+        params[2] = self.attack_ms / 500.0;
+        params[3] = self.release_ms / 5000.0;
+        params[4] = self.pre_comp_ms / 250.0;
+        params[6] = 1.0; // the detector's low-pass, open
+        params[10] = self.dry;
+        params[11] = self.wet * amplitude(self.output_db);
+        params[13] = self.rms_size;
+        params[14] = self.knee;
+        params[15] = f64::from(u8::from(self.auto_makeup));
+        params[17] = 1.0; // the attack and knee it always had
+        params.map(|value| value as f32).to_vec()
     }
 
     fn encode_state(&self) -> Vec<u8> {
@@ -387,7 +348,7 @@ impl ReaComp {
         let param_bytes: Vec<u8> = params.iter().flat_map(|f| f.to_le_bytes()).collect();
         let param_data_size = (SENTINEL.len() + param_bytes.len()) as u32;
 
-        let mut state = build_header_76(REACOMP_ID.magic, param_data_size);
+        let mut state = build_header_76(REACOMP_ID.magic, param_data_size, 64);
         state.extend_from_slice(&SENTINEL);
         state.extend_from_slice(&param_bytes);
         state.extend_from_slice(&TRAILER);
@@ -413,39 +374,23 @@ const REAEQ_ID: PluginIdentity = PluginIdentity {
     magic: *b"qeer",
 };
 
-/// EQ band filter type.
+/// EQ band filter type, by the number REAPER's state has for it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EqBandType {
-    /// Parametric band (bell) — type 0 or 8 in binary
-    Band = 0,
-    /// Low shelf — type 1
-    LowShelf = 1,
-    /// High shelf — type 2
-    HighShelf = 2,
-    /// High pass filter — type 3
-    HighPass = 3,
-    /// Low pass filter — type 4
-    LowPass = 4,
-    /// All pass filter — type 5
+    LowShelf = 0,
+    HighShelf = 1,
+    LowPass = 3,
+    HighPass = 4,
     AllPass = 5,
-    /// Notch filter — type 6
     Notch = 6,
-    /// Band pass filter — type 7
     BandPass = 7,
+    /// Parametric band (bell)
+    Band = 8,
 }
 
 impl EqBandType {
-    fn to_binary_type(self) -> u32 {
-        match self {
-            EqBandType::Band => 8, // REAPER uses 8 for parametric band in binary
-            EqBandType::LowShelf => 1,
-            EqBandType::HighShelf => 2,
-            EqBandType::HighPass => 3,
-            EqBandType::LowPass => 4,
-            EqBandType::AllPass => 5,
-            EqBandType::Notch => 6,
-            EqBandType::BandPass => 7,
-        }
+    const fn to_binary_type(self) -> u32 {
+        self as u32
     }
 }
 
@@ -556,12 +501,12 @@ impl ReaEq {
     ///   - gain: f64 (linear amplitude = 10^(dB/20))
     ///   - bandwidth: f64
     ///   - tail_byte: u8 (always 1)
-    /// - footer: varies (window size info)
+    /// - footer: u32 (1), u32 (1), global gain: f64 (linear amplitude)
     fn encode_state(&self) -> Vec<u8> {
         let num_bands = self.bands.len().max(1) as u32; // At least 1 band
         let band_data_size = num_bands as usize * 33;
-        // flags(4) + num_bands(4) + band_data + footer(~10 bytes)
-        let footer_size = 10;
+        // flags(4) + num_bands(4) + band_data + footer
+        let footer_size = 16;
         let param_data_size = 4 + 4 + band_data_size + footer_size;
 
         let header = build_header_60(REAEQ_ID.magic, 0xfeed5eee, param_data_size as u32, 1);
@@ -590,7 +535,7 @@ impl ReaEq {
 
         // If no bands were specified, write one default disabled band
         if self.bands.is_empty() {
-            state.extend_from_slice(&0u32.to_le_bytes()); // type: band
+            state.extend_from_slice(&EqBandType::Band.to_binary_type().to_le_bytes());
             state.extend_from_slice(&0u32.to_le_bytes()); // disabled
             state.extend_from_slice(&1000.0_f64.to_le_bytes()); // freq
             state.extend_from_slice(&1.0_f64.to_le_bytes()); // gain (0 dB)
@@ -598,11 +543,9 @@ impl ReaEq {
             state.push(1);
         }
 
-        // Footer: window size and misc settings
-        state.extend_from_slice(&1u32.to_le_bytes()); // flags
-        state.extend_from_slice(&1u32.to_le_bytes()); // more flags
-        state.push(0);
-        state.push(0);
+        state.extend_from_slice(&1u32.to_le_bytes());
+        state.extend_from_slice(&1u32.to_le_bytes());
+        state.extend_from_slice(&1.0_f64.to_le_bytes()); // global gain (0 dB)
 
         state.extend_from_slice(&TRAILER);
         state
@@ -766,7 +709,10 @@ impl ReaGate {
         let param_bytes: Vec<u8> = params.iter().flat_map(|f| f.to_le_bytes()).collect();
         let param_data_size = (SENTINEL.len() + param_bytes.len()) as u32;
 
-        let mut state = build_header_76(REAGATE_ID.magic, param_data_size);
+        // Still at byte 60, where REAPER doesn't look, so it plays its
+        // defaults: ReaGate's order isn't measured, and wrong values could
+        // shut the gate.
+        let mut state = build_header_76(REAGATE_ID.magic, param_data_size, 60);
         state.extend_from_slice(&SENTINEL);
         state.extend_from_slice(&param_bytes);
         state.extend_from_slice(&TRAILER);
@@ -982,21 +928,21 @@ impl ReaVerbate {
     }
 
     fn encode_state(&self) -> Vec<u8> {
-        // ReaVerbate: 60-byte header + sentinel + 9 floats + trailer
-        // Param mapping from decoded data:
-        //   [0] = room_size, [1] = dry, [2] = damping, [3] = wet,
-        //   [4] = dry(mirror), [5] = initial_delay, [6] = width, [7] = unused
-        let params: Vec<f32> = vec![
-            self.room_size as f32,
-            self.dry as f32,
-            self.damping as f32,
-            self.wet as f32,
-            self.dry as f32,
-            0.0, // initial delay (normalized)
-            self.stereo_width as f32,
+        // 60-byte header + sentinel + 10 floats, in the order REAPER 7.86
+        // reads them (its width runs from -1, the sides swapped, to 1) + trailer
+        let params = [
+            self.wet,
+            self.dry,
+            self.room_size,
+            self.damping,
+            (self.stereo_width + 1.0) / 2.0,
+            self.initial_delay_ms / 500.0,
+            self.lowpass_hz / 20_000.0,
+            self.highpass_hz / 20_000.0,
             0.0,
             0.0,
-        ];
+        ]
+        .map(|value| value as f32);
 
         let param_bytes: Vec<u8> = params.iter().flat_map(|f| f.to_le_bytes()).collect();
         let param_data_size = (SENTINEL.len() + param_bytes.len()) as u32;
@@ -1786,9 +1732,9 @@ mod tests {
         let num_bands = u32::from_le_bytes(decoded[64..68].try_into().unwrap());
         assert_eq!(num_bands, 4, "should have 4 bands");
 
-        // First band at offset 68: type=3 (HighPass), enabled=1, freq=80.0
+        // First band at offset 68: type=4 (HighPass), enabled=1, freq=80.0
         let band0_type = u32::from_le_bytes(decoded[68..72].try_into().unwrap());
-        assert_eq!(band0_type, 3, "band 0 should be HighPass (3)");
+        assert_eq!(band0_type, 4, "band 0 should be HighPass (4)");
         let band0_enabled = u32::from_le_bytes(decoded[72..76].try_into().unwrap());
         assert_eq!(band0_enabled, 1, "band 0 should be enabled");
         let band0_freq = f64::from_le_bytes(decoded[76..84].try_into().unwrap());
@@ -1829,9 +1775,90 @@ mod tests {
         let decoded = BASE64.decode(&b64).expect("valid base64");
         assert_eq!(&decoded[0..4], b"8bvr");
 
-        // Room size at offset 68 (60 header + 8 sentinel)
-        let room = f32::from_le_bytes(decoded[68..72].try_into().unwrap());
+        // Room size third, from offset 68 (60 header + 8 sentinel)
+        let room = f32::from_le_bytes(decoded[76..80].try_into().unwrap());
         assert!((room - 0.7).abs() < 0.001, "room_size should be 0.7, got {}", room);
+    }
+
+    /// The floats of a state REAPER 7.86 saved, or of one built here, read
+    /// where REAPER reads them.
+    fn floats(plugin: &FxPlugin) -> Vec<f32> {
+        let Some(crate::plugin_state::SavedState::Vst2(bytes)) = plugin.saved_state() else {
+            panic!("a VST2 state")
+        };
+        assert_eq!(bytes[..8], SENTINEL, "the size is where REAPER reads it");
+        bytes[8..].as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect()
+    }
+
+    fn saved(lines: &[&str]) -> FxPlugin {
+        let mut plugin = build_fx_plugin_no_state(&REACOMP_ID, None, false);
+        plugin.raw_block.clear();
+        plugin.state_data = lines.iter().map(ToString::to_string).collect();
+        plugin
+    }
+
+    #[test]
+    fn reacomp_is_what_reaper_saves_for_the_same_settings() {
+        let reaper = saved(&[
+            "bWNlcu9e7f4EAAAAAQAAAAAAAAACAAAAAAAAAAQAAAAAAAAACAAAAAAAAAACAAAAAQAAAAAAAAACAAAAAAAAAFwAAAAAAAAAAAAQAA==",
+            "776t3g3wrd7NzMw91c6QPW8SAzvNzEw9bxKDOwAAAAAAAIA/AAAAAAAAAAAAAAAAnNEHMwAAAD8AAAAACtcjPAAAgD4AAAAAAAAAAAAAgD4AAAAAAAAAAAAAAAA=",
+            "AAAQAAAA",
+        ]);
+        let built = ReaComp::new()
+            .threshold_db(-20.0)
+            .ratio(8.0)
+            .attack_ms(1.0)
+            .release_ms(250.0)
+            .pre_comp_ms(1.0)
+            .knee(0.25)
+            .rms_size(0.01)
+            .wet(0.5);
+        let (reaper, built) = (floats(&reaper), floats(&built.into_fx_plugin()));
+        for (at, (reaper, built)) in reaper.iter().zip(&built).enumerate().filter(|(at, _)| *at != 17) {
+            assert!((reaper - built).abs() < 1e-4, "{at}: {reaper} {built}");
+        }
+    }
+
+    #[test]
+    fn reaverbate_is_what_reaper_saves_for_the_same_settings() {
+        let reaper = saved(&[
+            "OGJ2cu9e7f4CAAAAAQAAAAAAAAACAAAAAAAAAAIAAAABAAAAAAAAAAIAAAAAAAAAKAAAAAAAAAAAABAA",
+            "776t3g3wrd6amZk+zczMPpqZGT8zMzM/zcxMPwAAAAAAAIA/AAAAAA==",
+            "AAAQAAAA",
+        ]);
+        let built = ReaVerbate::new()
+            .wet(0.3)
+            .dry(0.4)
+            .room_size(0.6)
+            .damping(0.7)
+            .stereo_width(0.6)
+            .into_fx_plugin();
+        for (reaper, built) in floats(&reaper).iter().zip(&floats(&built)) {
+            assert!((reaper - built).abs() < 1e-6, "{reaper} {built}");
+        }
+    }
+
+    #[test]
+    fn reaeq_names_its_bands_as_reaper_does() {
+        // A new ReaEQ, as REAPER saves it: a low shelf, two bells, a high
+        // shelf and a high-pass switched off.
+        let reaper = saved(&[
+            "cWVlcu5e7f4CAAAAAQAAAAAAAAACAAAAAAAAAAIAAAABAAAAAAAAAAIAAAAAAAAAzQAAAAEAAAAAABAA",
+            "IQAAAAUAAAAAAAAAAQAAAAAAAAAAAFlAAAAAAAAA8D+amZmZmZnpPwEIAAAAAQAAAAAAAAAAwHJAAAAAAAAA8D8AAAAAAAAAQAEIAAAAAQAAAAAAAAAAQI9AAAAAAAAA8D8AAAAAAAAAQAEBAAAAAQAAAAAAAAAAiLNAAAAAAAAA8D+amZmZmZnpPwEEAAAAAAAAAAAAAAAAAFlAAAAAAAAA8D8AAAAAAAAAQAEBAAAAAQAAAAAAAAAAAPA/AAAAAAAAAAAAAAAAAgABAA==",
+        ]);
+        let mut built = ReaEq::new()
+            .low_shelf(0, 100.0, 0.0, 0.8)
+            .bell(1, 300.0, 0.0, 2.0)
+            .bell(2, 1000.0, 0.0, 2.0)
+            .high_shelf(3, 5000.0, 0.0, 0.8)
+            .high_pass(4, 100.0, 2.0);
+        built.bands[4].enabled = false;
+        let state = |plugin: FxPlugin| match plugin.saved_state() {
+            Some(crate::plugin_state::SavedState::Vst2(bytes)) => bytes,
+            _ => panic!("a VST2 state"),
+        };
+        let (reaper, built) = (state(reaper), state(built.into_fx_plugin()));
+        assert_eq!(built[..], reaper[..8 + 5 * 33 + 16], "all but REAPER's window size");
     }
 
     #[test]

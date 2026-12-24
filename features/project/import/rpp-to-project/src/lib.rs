@@ -43,6 +43,7 @@ use track::{Track, TrackId};
 use video_item::VideoItem;
 
 mod carry;
+mod cockos;
 mod midi;
 mod moved;
 mod notation;
@@ -94,6 +95,15 @@ pub enum Place {
 pub enum What {
     /// A requested substitution, including a reason when the source was kept.
     ProQ4 { slot: u64, kept: Option<String> },
+    /// One of REAPER's own effects (ReaEQ, ReaComp, ReaVerbate), which only
+    /// REAPER loads: why it stayed one, so nothing plays it, or what its
+    /// Studio effect only comes near to.
+    StockEffect {
+        slot: u64,
+        name: String,
+        kept: Option<String>,
+        near: Option<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.
@@ -132,6 +142,8 @@ pub enum What {
     Frozen,
     /// A volume above what a track or an item holds (4, about +12 dB).
     GainClamped { gain: f64 },
+    /// A take whose polarity is flipped: played as it was recorded.
+    TakePolarity,
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
     /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
@@ -250,6 +262,8 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             track: track(from, n, parents[n].map(track_id), &place, &mut notes),
             strip: carry::strip(from, &place, &mut notes),
             look: carry::look(from),
+            // REAPER keeps a MIDI device's number alone.
+            ports: mixer::TrackPorts::default(),
             // BEAT: -1 (or none) is the project's.
             timebase: from.beat.and_then(|mode| Timebase::from_reaper(mode, false)),
         });
@@ -569,15 +583,16 @@ fn carried_item(
     if !common(from, take, &mut item, place, notes) {
         return None;
     }
+    // Every take: a lane of the item's own comping each, the playing one
+    // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`),
+    // moved as the playing take's was when it started before its source
+    // (not by where its own section of its source starts: that's its alone).
+    let moved = item.offset - take.slip_offset;
     if source.source_type == SourceType::Section
         && let Some((section, _)) = section::read(&source.raw_content)
     {
         cut_by(&section, take, &mut item, place, notes);
     }
-    // Every take: a lane of the item's own comping each, the playing one
-    // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`),
-    // moved as the playing take's was when it started before its source.
-    let moved = item.offset - take.slip_offset;
     let mut takes = None;
     if from.takes.len() > 1 {
         let mut lanes = Vec::new();
@@ -754,11 +769,16 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
 fn take_gain(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -> f64 {
     let item_gain = from.volpan.as_ref().map_or(1.0, |volpan| volpan.item_trim);
     let take_gain = take.volpan.as_ref().map_or(1.0, |volpan| volpan.take_volume);
+    // REAPER keeps a take's flipped polarity as a volume below 0.
     let gain = item_gain * take_gain;
+    if gain < 0.0 {
+        notes.add(place, What::TakePolarity);
+    }
+    let gain = gain.abs();
     if gain > audio_item::MAX_GAIN {
         notes.add(place, What::GainClamped { gain });
     }
-    gain.clamp(0.0, audio_item::MAX_GAIN)
+    gain.min(audio_item::MAX_GAIN)
 }
 
 /// The take's pan (`TAKEVOLPAN`'s second field), −1 left … 1 right: the

@@ -121,15 +121,15 @@ impl Apart {
     /// The answer, and whether the copy took a step.
     fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
         match action {
-            Action::Edit(edit) => {
-                let worked = self.engine.work_out(self.project.state(), &edit)?;
+            Action::Edit(_) | Action::Arrange(_) => {
+                let worked = self.engine.work_out(self.project.state(), &action)?;
                 let steps = !worked.actions.is_empty();
                 if steps {
                     self.project.execute_all(worked.actions)?;
                 }
                 Ok((Some(worked.answer), steps))
             }
-            Action::EditRead(query) => Ok((Some(self.engine.read_edit(self.project.state(), &query)?), false)),
+            Action::EditRead(_) | Action::ArrangeRead(_) => Ok((Some(self.engine.read_edit(self.project.state(), &action)?), false)),
             action => match action.project() {
                 Some(step) => {
                     self.project.execute(step)?;
@@ -190,6 +190,11 @@ pub struct Studio {
     /// sent to everyone once, when it closes, so the engine takes the
     /// batch in (and rebuilds) once, not once a step.
     grouped: Option<(sync::Version, std::time::Instant)>,
+    /// Which step that is, by the history's own rule (no steps kept here):
+    /// another isn't begun over it, nor it ended by another's name, and one
+    /// left open ends by itself, or the next undo takes a person's own work
+    /// with what a client that forgot it did.
+    named: history::History,
     /// Frames taken in and joins seen, ever: whether anyone's presence may
     /// have changed since last looked.
     heard: u64,
@@ -213,18 +218,19 @@ pub trait Recording {
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
-    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal>;
+    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal>;
     /// What a read of `project` answers.
-    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal>;
+    fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
     /// The devices a track can record from, each with whether it's open.
     fn input_devices(&self) -> Vec<(String, bool)>;
-    /// The computer's MIDI inputs by name, listed again, in device order
-    /// (a track's `mixer::Input::Midi` device): the hardware, the virtual
-    /// keyboard aside.
-    fn midi_inputs(&self) -> Vec<String>;
+    /// The computer's MIDI ports in device order (a track's
+    /// `mixer::Input::Midi` device, its `mixer::MidiOutput`'s): the
+    /// hardware, the virtual keyboard aside. Listed `again`, or as last
+    /// listed; none before they open.
+    fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -240,11 +246,11 @@ impl Recording for studio_engine::Engine {
         self.run(request)
     }
 
-    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal> {
+    fn work_out(&self, project: ProjectState, edit: &Action) -> Result<studio_engine::WorkedOut, Refusal> {
         studio_engine::Engine::work_out(self, project, edit)
     }
 
-    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal> {
+    fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
         studio_engine::Engine::read_edit(self, project, query)
     }
 
@@ -264,11 +270,11 @@ impl Recording for studio_engine::Engine {
         studio_engine::Engine::input_devices(self)
     }
 
-    fn midi_inputs(&self) -> Vec<String> {
-        self.midi_state()
-            .devices(midi_device::Direction::Input)
-            .map(|port| port.name.clone())
-            .collect()
+    fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts> {
+        if again {
+            self.midi_state();
+        }
+        self.listed_midi_ports()
     }
 }
 
@@ -441,6 +447,7 @@ impl Studio {
             shut_looked: None,
             prune_behind: false,
             grouped: None,
+            named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
             who,
@@ -639,10 +646,23 @@ impl Studio {
         self.recorder.as_ref().map(|recorder| recorder.input_devices()).unwrap_or_default()
     }
 
-    /// The computer's MIDI inputs in device order: none without the
-    /// engine's recorder here.
-    pub fn midi_inputs(&self) -> Vec<String> {
-        self.recorder.as_ref().map(|recorder| recorder.midi_inputs()).unwrap_or_default()
+    /// The computer's MIDI ports in device order, listed `again` or as
+    /// last listed: none before they open, or without the engine's
+    /// recorder here.
+    pub fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts> {
+        self.recorder.as_ref().and_then(|recorder| recorder.midi_ports(again))
+    }
+
+    /// `action`, a MIDI input or output set by its number alone with the
+    /// port at that number beside it: the engine's rule
+    /// (`studio_engine::Engine::run`), for what this copy does itself.
+    fn name_ports(&self, action: Action) -> Action {
+        match action {
+            Action::Mixer(
+                change @ (mixer::MixerAction::SetInput { port: None, .. } | mixer::MixerAction::SetMidiOutput { port: None, .. }),
+            ) => Action::Mixer(self.midi_ports(false).unwrap_or_default().named(change)),
+            other => other,
+        }
     }
 
     /// Whether the engine's recorder is recording.
@@ -695,11 +715,18 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         self.may(action.needs())?;
+        let now = history::When((now_ms / 1_000.0) as i64);
+        if self.named.is_abandoned(now) {
+            self.named = self.named.expire(now);
+            self.end_step();
+        }
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
+        let action = self.name_ports(action);
         if let Some(project) = action.project() {
             self.project.execute(project)?;
+            self.named = self.named.joined(now);
             self.stepped(before);
             return Ok(None);
         }
@@ -755,17 +782,15 @@ impl Studio {
             // window's own copy: what it groups (an agent's batch, a
             // script's run) its undo takes back as one. Its name, marks and
             // restores are the session's (the engine's).
-            Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. }) => {
+            Action::ProjectHistory(begin @ history::HistoryAction::BeginHistoryStep { .. }) => {
+                self.named = self.named.apply(&begin, history::By::default(), now)?;
                 self.project.begin_group();
                 self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
                 Ok(None)
             }
-            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) => {
-                self.project.end_group();
-                if let Some((opened, _)) = self.grouped.take() {
-                    self.host.announce_since(opened);
-                    self.prune();
-                }
+            Action::ProjectHistory(end @ history::HistoryAction::EndHistoryStep { .. }) => {
+                self.named = self.named.apply(&end, history::By::default(), now)?;
+                self.end_step();
                 Ok(None)
             }
             Action::Workspace(action) => {
@@ -856,6 +881,7 @@ impl Studio {
                 session.check(by, needed)?;
             }
             let name = action.name().to_string();
+            let action = self.name_ports(action);
             project.push(action.project().ok_or(ActionError::NotServed { name })?);
         }
         if project.is_empty() {
@@ -909,6 +935,16 @@ impl Studio {
             }
             self.timeline = view;
             self.presence_changed = true;
+        }
+    }
+
+    /// The history step open on this copy ended: one undo from here, and
+    /// sent to everyone.
+    fn end_step(&mut self) {
+        self.project.end_group();
+        if let Some((opened, _)) = self.grouped.take() {
+            self.host.announce_since(opened);
+            self.prune();
         }
     }
 

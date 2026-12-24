@@ -12,7 +12,7 @@ use chord_chart::chart::melody::{Melody, MelodyNote};
 use chord_chart::chart::notations::{Hairpin, StaffText};
 use chord_chart::chart::track::TrackType;
 use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
-use chord_chart::chart::{ChartClef, Command, RoadSign};
+use chord_chart::chart::{ChartClef, Command, Feel, RoadSign};
 use chord_chart::key::{DiatonicMode, ScaleMode};
 use chord_chart::{Chart, ChartSection, ChordRhythm, Key, SectionType};
 use spelling::{KeySignature, Spelling};
@@ -24,7 +24,7 @@ use crate::rhythm::{bar_length, compound, exact};
 pub struct Score<'c> {
     pub chart: &'c Chart,
     pub bars: Vec<Bar<'c>>,
-    /// The tempo it starts at, in its own beats ([`beat`]) a minute.
+    /// The tempo it starts at, in quarters a minute.
     pub tempo: Option<f64>,
     /// How many verses its lyrics have.
     pub verses: usize,
@@ -705,17 +705,26 @@ fn head(note: &MelodyNote, key: Option<&Key>) -> Head {
     Head::Pitches([(first, note.octave.unwrap_or(4))].into_iter().chain(more).collect())
 }
 
-/// A text of a bar that isn't a road sign.
+/// A text of a bar that isn't a road sign, nor swing or straight from it on.
 pub(crate) fn words(measure: &Measure) -> impl Iterator<Item = &StaffText> {
-    measure.staff_text.iter().filter(|text| RoadSign::of(text).is_none())
+    measure
+        .staff_text
+        .iter()
+        .filter(|text| RoadSign::of(text).is_none() && Feel::of(text).is_none())
 }
 
 /// Where `hairpin` of the score's bar `bar` ends, on the score's clock: at
 /// the end of its last beat, or its last bar's.
 pub(crate) fn hairpin_end(score: &Score, bar: usize, hairpin: &Hairpin) -> Ticks {
-    let last = &score.bars[(bar + usize::from(hairpin.end_measure_offset)).min(score.bars.len() - 1)];
+    span_end(score, bar, hairpin.start_beat, (hairpin.end_measure_offset, hairpin.end_beat))
+}
+
+/// Where a span from beat `start` of bar `bar` ends: with beat `beat` of the
+/// bar `on` bars later, or with the chart.
+pub(crate) fn span_end(score: &Score, bar: usize, start: u8, (on, beat): (u16, u8)) -> Ticks {
+    let last = &score.bars[(bar + usize::from(on)).min(score.bars.len() - 1)];
     let unit = |bar: &Bar| QUARTER * 4 / i64::from(bar.meter.1);
-    let ends = last.at + (i64::from(hairpin.end_beat) * unit(last)).min(last.length);
+    let ends = last.at + (i64::from(beat) * unit(last)).min(last.length);
     let first = &score.bars[bar];
-    ends.max(first.at + i64::from(hairpin.start_beat.max(1)) * unit(first))
+    ends.max(first.at + i64::from(start.max(1)) * unit(first))
 }

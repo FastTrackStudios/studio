@@ -14,15 +14,16 @@
 use chord_chart::Chart;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
-use chord_chart::chart::{ChartClef, Command, InstrumentGroup, LayoutBreak, RoadSign};
+use chord_chart::chart::{ChartClef, Command, Feel, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
+use keyflow_lang::text::bar_times::DEFAULT_BPM;
 use spelling::Spelling;
 
 use crate::beams::beams;
 use crate::harmony::Harmony;
-use crate::rhythm::{self, QUARTER, Ticks, Written};
-use crate::score::{Bar, Head, Kind, Score, Stroke, Sung, Tone, beat, hairpin_end, signature, words};
+use crate::rhythm::{self, QUARTER, Ticks, Written, exact};
+use crate::score::{Bar, Head, Kind, Score, Stroke, Sung, Tone, beat, hairpin_end, signature, span_end, words};
 use crate::xml::Xml;
-use crate::{Exported, Format};
+use crate::{Exported, Format, Transposed};
 
 /// The score's divisions of a quarter: fine enough for every place a chart
 /// has, and small enough for programs that hold them in 16 bits.
@@ -31,17 +32,21 @@ const DIVISIONS: Ticks = QUARTER;
 /// The voice the hidden notes that carry words are in.
 const WORDS_VOICE: usize = 4;
 
-/// `chart` as a MusicXML file.
+/// `chart` as a MusicXML file, `written` as a transposing instrument's part.
 #[must_use]
-pub fn export(chart: &Chart) -> Exported {
+pub fn export(chart: &Chart, written: Option<Transposed>) -> Exported {
     let score = Score::of(chart);
     let mut writer = Writer {
         xml: Xml::default(),
         score: &score,
+        written,
+        part: chart.metadata.part_name.as_deref(),
         current: None,
         wedges: Vec::new(),
+        gradual: Vec::new(),
+        tempos: bar_tempos(score.chart, score.chart.opening_tempo().map_or(DEFAULT_BPM, |tempo| tempo.bpm)),
         said: Said::default(),
-        slurs: [0; 5],
+        slurs: Default::default(),
     };
     writer.document();
     let (mut losses, mut notes) = (score.losses.clone(), score.notes.clone());
@@ -115,13 +120,23 @@ impl Said {
 enum Mark {
     Rehearsal(String),
     Tempo(f64),
-    Swing(f64),
+    /// How far into a beat its second eighth is; none: even again.
+    Swing(Option<f64>),
     Words(Words),
     Sign(RoadSign, String),
     Dynamic(DynamicLevel, bool),
     WedgeStarts(HairpinKind, usize, bool),
     WedgeStops(usize),
-    Harmony { harmony: Harmony, hidden: bool },
+    /// A gradual tempo change: its word, and the dashes after it.
+    Gradual(GradualKind, usize),
+    /// Where its dashes end, and the tempo it got to, quarters a minute.
+    GradualStops(usize, f64),
+    /// `a tempo`, and the tempo that is, quarters a minute.
+    ATempo(f64),
+    Harmony {
+        harmony: Harmony,
+        hidden: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -144,12 +159,19 @@ struct Wedge {
 struct Writer<'s, 'c> {
     xml: Xml,
     score: &'s Score<'c>,
+    /// Of a transposing instrument: how it is written.
+    written: Option<Transposed>,
+    part: Option<&'c str>,
     /// The chord symbol in force, and where its chord stops sounding.
     current: Option<(Harmony, Ticks)>,
     wedges: Vec<Wedge>,
+    /// The gradual tempo changes still open.
+    gradual: Vec<Wedge>,
+    /// Every bar's tempos.
+    tempos: Vec<Vec<Vec<TempoStretch>>>,
     said: Said,
-    /// The slurs begun in each voice, for their numbers.
-    slurs: [usize; 5],
+    /// The numbers of the slurs open in each voice, the innermost last.
+    slurs: [Vec<u8>; 5],
 }
 
 /// One stretch of a voice, ready to be written as notes.
@@ -176,7 +198,7 @@ impl Writer<'_, '_> {
         self.identity();
         self.xml.open("part-list", &[]);
         self.xml.open("score-part", &[("id", "P1")]);
-        self.xml.text("part-name", &[("print-object", "no")], "Chart");
+        self.xml.text("part-name", &[("print-object", "no")], self.part.unwrap_or("Chart"));
         self.xml.open("score-instrument", &[("id", "P1-I1")]);
         self.xml.text("instrument-name", &[], "Piano");
         self.xml.close();
@@ -363,6 +385,12 @@ impl Writer<'_, '_> {
             }
             xml.close();
         }
+        if let (None, Some(Transposed { steps, semitones })) = (before, self.written) {
+            xml.open("transpose", &[]);
+            xml.number("diatonic", -steps);
+            xml.number("chromatic", -semitones);
+            xml.close();
+        }
         if let Some(run) = long_rest {
             xml.open("measure-style", &[]);
             xml.number("multiple-rest", run.bars);
@@ -478,8 +506,13 @@ impl Writer<'_, '_> {
                     .settings
                     .swing
                     .filter(|swing| *swing > 0.5 && *swing < 1.0)
-                    .map(|swing| (0, Mark::Swing(swing))),
+                    .map(|swing| (0, Mark::Swing(Some(swing)))),
             );
+        }
+        if measure.staff_text.iter().any(|text| Feel::of(text).is_some()) {
+            let swung = self.score.chart.swung();
+            let share = swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+            out.push((0, Mark::Swing(share)));
         }
         out.extend(bar.tempos.iter().map(|&(at, tempo)| (at, Mark::Tempo(tempo))));
         for text in words(measure) {
@@ -530,6 +563,7 @@ impl Writer<'_, '_> {
             ));
         }
         self.wedges(bar, &mut out);
+        self.paces(bar, &mut out);
         self.stops(bar, &mut out);
         self.harmonies(bar, &mut out);
         out.sort_by_key(|(at, _)| *at);
@@ -557,6 +591,54 @@ impl Writer<'_, '_> {
             let ends_here = wedge.ends <= to || last;
             if ends_here {
                 out.push(((wedge.ends - bar.at).min(bar.length), Mark::WedgeStops(wedge.number)));
+            }
+            !ends_here
+        });
+    }
+
+    /// `rit.` with its dashes, and `a tempo`.
+    fn paces(&mut self, bar: &Bar, out: &mut Vec<(Ticks, Mark)>) {
+        let unit = QUARTER * 4 / i64::from(bar.meter.1);
+        let place = self.score.bars.iter().position(|other| other.at == bar.at).unwrap_or(0);
+        let tempos: Vec<TempoStretch> = self
+            .tempos
+            .get(bar.section)
+            .and_then(|bars| bars.get(bar.index))
+            .cloned()
+            .unwrap_or_default();
+        for pace in &bar.measure.pace {
+            let start = ((i64::from(pace.beat().max(1)) - 1) * unit).min(bar.length - 1);
+            match pace {
+                Pace::ATempo { .. } => {
+                    let tempo = tempos.iter().find(|stretch| exact(stretch.at) >= start).or(tempos.last());
+                    out.extend(tempo.map(|tempo| (start, Mark::ATempo(tempo.from))));
+                }
+                Pace::Gradual(gradual) => {
+                    let ends = span_end(
+                        self.score,
+                        place,
+                        gradual.start_beat,
+                        (gradual.end_measure_offset, gradual.end_beat),
+                    );
+                    let number = (1..)
+                        .find(|number| self.gradual.iter().all(|open| open.number != *number))
+                        .unwrap_or(1);
+                    self.gradual.push(Wedge { number, ends });
+                    out.push((start, Mark::Gradual(gradual.kind, number)));
+                }
+            }
+        }
+        let to = bar.at + bar.length;
+        let last = place + 1 == self.score.bars.len();
+        self.gradual.retain(|open| {
+            let ends_here = open.ends <= to || last;
+            if ends_here {
+                let at = (open.ends - bar.at).min(bar.length);
+                let reached = tempos
+                    .iter()
+                    .rfind(|stretch| exact(stretch.at) < at)
+                    .map_or(DEFAULT_BPM, |last| last.to);
+                out.push((at, Mark::GradualStops(open.number, reached)));
             }
             !ends_here
         });
@@ -845,14 +927,16 @@ impl Writer<'_, '_> {
         if rings {
             xml.empty("tied", &[("type", "let-ring")]);
         }
-        // One slur may end where the next begins: they take turns at two numbers.
+        // Slurs open together have a number each (MusicXML has six), and one
+        // starting where another ends takes a different one.
         let slurs = &mut self.slurs[voice.min(4)];
-        if slur_stops && *slurs > 0 {
-            xml.empty("slur", &[("type", "stop"), ("number", if *slurs % 2 == 1 { "1" } else { "2" })]);
+        let stopped = if slur_stops { slurs.pop() } else { None };
+        if let Some(number) = stopped {
+            xml.empty("slur", &[("type", "stop"), ("number", &number.to_string())]);
         }
-        if slur_starts {
-            *slurs += 1;
-            xml.empty("slur", &[("type", "start"), ("number", if *slurs % 2 == 1 { "1" } else { "2" })]);
+        if slur_starts && let Some(number) = (1..=6).find(|n| !slurs.contains(n) && stopped != Some(*n)) {
+            slurs.push(number);
+            xml.empty("slur", &[("type", "start"), ("number", &number.to_string())]);
         }
         if let Some(tuplet) = tuplet {
             if tuplet.starts {
@@ -922,20 +1006,39 @@ impl Writer<'_, '_> {
             Mark::Words(Words { above, .. }) | Mark::Dynamic(_, above) | Mark::WedgeStarts(_, _, above) => {
                 vec![("placement", placed(*above))]
             }
-            Mark::WedgeStops(_) => Vec::new(),
-            Mark::Rehearsal(_) | Mark::Tempo(_) | Mark::Swing(_) | Mark::Sign(..) | Mark::Harmony { .. } => vec![("placement", "above")],
+            Mark::WedgeStops(_) | Mark::GradualStops(..) => Vec::new(),
+            Mark::Rehearsal(_)
+            | Mark::Tempo(_)
+            | Mark::Gradual(..)
+            | Mark::ATempo(_)
+            | Mark::Swing(_)
+            | Mark::Sign(..)
+            | Mark::Harmony { .. } => vec![("placement", "above")],
         };
         let xml = &mut self.xml;
         xml.open("direction", &attributes);
         xml.open("direction-type", &[]);
         direction_type(xml, mark, bar.meter);
         xml.close();
+        if let Mark::Gradual(_, number) = mark {
+            xml.open("direction-type", &[]);
+            xml.empty("dashes", &[("type", "start"), ("number", &number.to_string())]);
+            xml.close();
+        }
         if offset > 0 {
             xml.number("offset", offset);
         }
         match mark {
-            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(tempo * beat(bar.meter) as f64 / QUARTER as f64))]),
-            Mark::Swing(swing) => {
+            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
+            Mark::GradualStops(_, tempo) | Mark::ATempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
+            Mark::Swing(None) => {
+                xml.open("sound", &[]);
+                xml.open("swing", &[]);
+                xml.empty("straight", &[]);
+                xml.close();
+                xml.close();
+            }
+            Mark::Swing(Some(swing)) => {
                 // In twelfths of the beat: 2:1 is a triplet's.
                 let first = (swing * 12.0).round() as i64;
                 let by = match first {
@@ -1019,10 +1122,10 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             if beat(meter) > QUARTER {
                 xml.empty("beat-unit-dot", &[]);
             }
-            xml.text("per-minute", &[], &trimmed(*tempo));
+            xml.text("per-minute", &[], &trimmed(tempo * QUARTER as f64 / beat(meter) as f64));
             xml.close();
         }
-        Mark::Swing(_) => xml.text("words", &[], "Swing"),
+        Mark::Swing(share) => xml.text("words", &[], if share.is_some() { "Swing" } else { "Straight" }),
         Mark::Words(Words {
             text,
             bold,
@@ -1061,6 +1164,9 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             xml.empty("wedge", &[("type", kind), ("number", &number.to_string())]);
         }
         Mark::WedgeStops(number) => xml.empty("wedge", &[("type", "stop"), ("number", &number.to_string())]),
+        Mark::Gradual(kind, _) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], kind.printed()),
+        Mark::ATempo(_) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], "a tempo"),
+        Mark::GradualStops(number, _) => xml.empty("dashes", &[("type", "stop"), ("number", &number.to_string())]),
         Mark::Harmony { .. } => {}
     }
 }

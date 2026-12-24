@@ -1,4 +1,4 @@
-//! What crosses a barline: ties, slurs and hairpins, drawn once every bar of
+//! What crosses a barline: ties, slurs, hairpins and gradual tempo changes, drawn once every bar of
 //! a line stands where it will. A bar laid by itself can't know where the
 //! next one's first note is, so it leaves its open ends here
 //! ([`OpenArcs`]) and the line draws each curve in one piece. One that
@@ -8,9 +8,9 @@
 use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
-use super::notation_renderer::hairpins_through;
-use crate::chart::Measure;
+use super::notation_renderer::{CUE_FONT, CUE_FONT_SIZE_SP, cue_width, hairpins_through};
 use crate::chart::notations::{Hairpin, HairpinKind, Placement};
+use crate::chart::{GradualTempo, Measure, Pace};
 use crate::engraver::layout::tlayout::{
     SlurDirection, SlurEndpoint, SlurObstacle, SlurTieConfig, SlurTieLayout, layout_slur_with_obstacles, layout_tie,
 };
@@ -44,8 +44,10 @@ pub struct SlurEnd {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OpenArcs {
     pub ties: Vec<OpenTie>,
-    pub slur_in: Option<SlurEnd>,
-    pub slur_out: Option<SlurEnd>,
+    /// The ends of slurs from bars before, the innermost first.
+    pub slurs_in: Vec<SlurEnd>,
+    /// The starts of slurs into bars after, the outermost first.
+    pub slurs_out: Vec<SlurEnd>,
     /// Every note of the bar, for a slur that passes right over it.
     pub notes: Vec<Rect>,
     /// The left edge of the bar's first head; none when it opens on a rest.
@@ -107,7 +109,7 @@ pub(super) struct LineSpan {
 pub(super) struct Carried {
     ties: Vec<OpenTie>,
     /// Its height, once it has left the line it started on.
-    slur: Option<f64>,
+    slurs: Vec<f64>,
 }
 
 /// Every tie and slur of the line that crosses a barline or a line break.
@@ -180,10 +182,11 @@ fn line_ties(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counter
 fn line_slurs(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counter: &mut u64, nodes: &mut Vec<SceneNode>) {
     let sp = line.spatium;
     let config = SlurTieConfig::default();
-    // The open slur: where it starts, and what it has passed over.
-    let mut open: Option<(Option<Point>, f64, Vec<Rect>)> = carried.slur.take().map(|y| (None, y, Vec::new()));
+    // The open slurs, the outermost first: where each starts, and what it has
+    // passed over.
+    let mut open: Vec<(Option<Point>, f64, Vec<Rect>)> = carried.slurs.drain(..).map(|y| (None, y, Vec::new())).collect();
     let at = |bar: &LaidBar, rects: &[Rect]| -> Vec<Rect> { rects.iter().map(|r| *r + kurbo::Vec2::new(bar.x, 0.0)).collect() };
-    let mut draw = |from: Point, to: Point, under: &[Rect]| {
+    let mut draw = |from: Point, to: Point, under: &[Rect]| -> Rect {
         let obstacles: Vec<SlurObstacle> = under.iter().map(|r| SlurObstacle::note(*r)).collect();
         let layout = layout_slur_with_obstacles(
             &endpoint(from.x, from.y),
@@ -194,29 +197,37 @@ fn line_slurs(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counte
             sp,
             &config,
         );
+        let ink = layout.bbox;
         nodes.push(curve(layout, ElementType::Slur, "melody_slur", id_counter));
+        ink
     };
     for bar in bars {
-        if let Some((start, _, mut under)) = open.take() {
-            if let Some(end) = &bar.arcs.slur_in {
-                under.extend(at(bar, &end.under));
-                let to = Point::new(bar.x + end.x, end.y);
-                let from = start.unwrap_or_else(|| Point::new((line.start_x - 0.5 * sp).min(to.x - 2.0 * sp), end.y));
-                draw(from, to, &under);
-            } else if bar.arcs.slur_out.is_none() {
-                under.extend(at(bar, &bar.arcs.notes));
-                let y = start.map_or(0.0, |p| p.y);
-                open = Some((start, y, under));
+        for end in &bar.arcs.slurs_in {
+            let Some((start, _, mut under)) = open.pop() else { break };
+            under.extend(at(bar, &end.under));
+            let to = Point::new(bar.x + end.x, end.y);
+            let from = start.unwrap_or_else(|| Point::new((line.start_x - 0.5 * sp).min(to.x - 2.0 * sp), end.y));
+            let ink = draw(from, to, &under);
+            // The slur around it goes over it.
+            if let Some((_, _, under)) = open.last_mut() {
+                under.push(ink);
             }
         }
-        if let Some(begin) = &bar.arcs.slur_out {
-            open = Some((Some(Point::new(bar.x + begin.x, begin.y)), begin.y, at(bar, &begin.under)));
+        for (_, _, under) in &mut open {
+            under.extend(at(bar, &bar.arcs.notes));
+        }
+        for begin in &bar.arcs.slurs_out {
+            open.push((Some(Point::new(bar.x + begin.x, begin.y)), begin.y, at(bar, &begin.under)));
         }
     }
-    if let (Some((start, y, under)), Some(last)) = (open, bars.last()) {
+    let Some(last) = bars.last() else { return };
+    carried.slurs = open.iter().map(|(_, y, _)| *y).collect();
+    while let Some((start, y, under)) = open.pop() {
         let from = start.unwrap_or_else(|| Point::new(line.start_x - 0.5 * sp, y));
-        draw(from, Point::new(last.x + last.width - 0.2 * sp, y), &under);
-        carried.slur = Some(y);
+        let ink = draw(from, Point::new(last.x + last.width - 0.2 * sp, y), &under);
+        if let Some((_, _, under)) = open.last_mut() {
+            under.push(ink);
+        }
     }
 }
 
@@ -307,5 +318,111 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
         vec![stroke_line(-a, -b), stroke_line(a, b)],
     );
     node.set_element_type("hairpin");
+    node.metadata
+        .insert(super::select::mark_keys::BEAT.to_string(), hairpin.start_beat.max(1).to_string());
+    node.metadata
+        .insert(super::select::mark_keys::BARS_IN.to_string(), bars_in.to_string());
     Some(node)
+}
+
+/// A tempo's words over the staff: where they start, and where the dashes
+/// after them end.
+pub(super) struct TempoWords {
+    x: f64,
+    words: String,
+    to: Option<f64>,
+}
+
+/// The line's tempo words: `rit.` with a dashed line to where it ends,
+/// however many barlines it crosses, and `a tempo` on its beat. One that
+/// came from the line before opens with its word in brackets.
+pub(super) fn line_paces(measures: &[Measure], bars: &[LaidBar], line: LineSpan) -> Vec<TempoWords> {
+    let Some(first) = bars.first() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (i, measure) in measures.iter().enumerate().take(first.measure_idx) {
+        for pace in &measure.pace {
+            if let Pace::Gradual(gradual) = pace
+                && let Some(left) = (i + usize::from(gradual.end_measure_offset)).checked_sub(first.measure_idx)
+            {
+                out.push(TempoWords {
+                    x: line.start_x,
+                    words: format!("({})", gradual.kind.printed()),
+                    to: Some(dashes_end(gradual, left, bars, line)),
+                });
+            }
+        }
+    }
+    for (k, bar) in bars.iter().enumerate() {
+        for pace in measures.get(bar.measure_idx).into_iter().flat_map(|measure| &measure.pace) {
+            let (words, to) = match pace {
+                Pace::ATempo { .. } => ("a tempo", None),
+                Pace::Gradual(gradual) => {
+                    let left = usize::from(gradual.end_measure_offset);
+                    (gradual.kind.printed(), Some(dashes_end(gradual, left, &bars[k..], line)))
+                }
+            };
+            out.push(TempoWords {
+                x: bar.x_at_beat(f64::from(pace.beat().max(1)) - 1.0),
+                words: words.to_owned(),
+                to,
+            });
+        }
+    }
+    out
+}
+
+/// Where the dashes of a change that ends in the bar `left` after the first
+/// of `bars` end on this line.
+fn dashes_end(gradual: &GradualTempo, left: usize, bars: &[LaidBar], line: LineSpan) -> f64 {
+    let end = |bar: &LaidBar| bar.x + bar.width - 0.5 * line.spatium;
+    match bars.get(left) {
+        Some(bar) => {
+            let beats = f64::from(bar.ticks) / bar.ticks_per_beat;
+            let beat = f64::from(gradual.end_beat);
+            if beat >= beats { end(bar) } else { bar.x_at_beat(beat) }
+        }
+        None => bars.last().map_or(line.start_x, end),
+    }
+}
+
+impl TempoWords {
+    /// Drawn in italics over the staff, `dx` further along, the dashes
+    /// ending where they did.
+    pub(super) fn node(&self, dx: f64, line: LineSpan, id: u64) -> SceneNode {
+        let x = self.x + dx;
+        let sp = line.spatium;
+        let size = CUE_FONT_SIZE_SP * sp;
+        let baseline = line.staff_y - 2.8 * sp;
+        let mut paints = vec![PaintCommand::text(
+            &self.words,
+            CUE_FONT,
+            size,
+            Point::new(x, baseline),
+            Color::BLACK,
+        )];
+        if let Some(to) = self.to {
+            // As MuseScore draws them, a space and a half long.
+            let (dash, gap, y) = (1.5 * sp, 1.0 * sp, baseline - 0.25 * size);
+            let mut from = x + cue_width(&self.words) * size + 0.8 * sp;
+            while from + 0.5 * dash <= to {
+                let until = (from + dash).min(to);
+                paints.push(PaintCommand::line(
+                    Point::new(from, y),
+                    Point::new(until, y),
+                    Color::BLACK,
+                    0.15 * sp,
+                ));
+                from = until + gap;
+            }
+        }
+        // Slanted by hand: the face has no italic of its own, and an export
+        // would leave it upright (as a suspension's figure is).
+        let slant = 0.2;
+        let skew = Affine::new([1.0, 0.0, -slant, 1.0, slant * baseline, 0.0]);
+        let mut node = SceneNode::leaf(SemanticId::new(ElementType::Tempo, id), paints).with_transform(skew);
+        node.set_element_type("pace");
+        node
+    }
 }

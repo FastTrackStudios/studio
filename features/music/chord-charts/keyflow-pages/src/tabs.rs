@@ -359,6 +359,12 @@ impl Keyflow {
 
     /// The open chart kept at `from` is kept at `to` from now on.
     pub fn moved(self, from: &str, to: &str) {
+        self.carry_marks(from, to);
+        let mut practices = self.practices;
+        let practised = practices.write().remove(from);
+        if let Some(now) = practised {
+            practices.write().insert(to.to_owned(), now);
+        }
         let Some(id) = self.tab_at(from) else { return };
         let (mut tabs, mut chart) = (self.tabs, self.chart);
         let mut tabs = tabs.write();
@@ -398,7 +404,7 @@ impl Keyflow {
                 if let Ok(page) = parked.chart.page() {
                     parked.last_page = page;
                 }
-                (parked.chart.revision != before && live.saves).then(|| parked.chart.clone())
+                (live.keeper.owed() || (parked.chart.revision != before && live.keeper.is_here())).then(|| parked.chart.clone())
             };
             if let Some((saved, chart)) = self.saved.zip(keep) {
                 saved.call(chart);

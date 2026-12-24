@@ -217,6 +217,7 @@ const MATRIX: &[Row] = &[
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Yes, Yes, Yes),
     row("tempo changes", Some(Feature::TempoChange), Yes, Yes, Yes, Yes, Yes),
+    row("rit., rall., accel., a tempo", Some(Feature::Pace), Yes, Yes, Yes, Yes, Yes),
     row(
         "lyric lanes: stamps, hyphens, melisma",
         Some(Feature::Lyrics),
@@ -238,22 +239,23 @@ const MATRIX: &[Row] = &[
     row(
         "clefs",
         None,
-        Partly("in the header"),
+        Partly("the chart's and a section's"),
         Yes,
-        Partly("the chart's own"),
+        Partly("the chart's and a section's"),
         No,
-        Partly("in the header"),
+        Partly("the chart's and a section's"),
     ),
     row(
         "transposing parts",
         None,
-        No,
+        Yes,
         Partly("the whole chart, for one reader"),
         Partly("the whole chart, for one reader"),
         No,
-        No,
+        Yes,
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
+    row("double, final and dashed barlines", Some(Feature::Barline), Yes, Yes, Yes, Yes, Yes),
 ];
 
 /// The matrix as Markdown: the table above, with which fixtures use each

@@ -171,6 +171,7 @@ impl<'a> ChartParser<'a> {
                 starts: st.current_measure.starts.take(),
                 volta_start: st.current_measure.volta_start.take(),
                 start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
+                end_barline: std::mem::take(&mut st.current_measure.end_barline),
                 ..repeated.clone()
             };
             st.measures
@@ -366,12 +367,13 @@ impl<'a> ChartParser<'a> {
         // (the in-progress section hasn't been pushed yet).
         let section_index = self.chart.sections.len();
 
-        // Position is section-relative: beats consumed by earlier
-        // lines of this section (`section_beats_offset`, published
-        // by parse_section_measures) plus measures finished in this
-        // line plus beats into the current measure.
-        let beats_into_section = self.section_beats_offset + (st.measures.len() as f64) * st.beats_per_measure + st.current_measure_beats;
-        let position = AbsolutePosition::new(MusicalDuration::from_beats(beats_into_section, st.time_sig), section_index);
+        // Position is section-relative: the bars earlier lines of this
+        // section wrote (`section_bars_before`, published by
+        // parse_section_measures) and those finished in this line, whatever
+        // each one's meter, plus beats into the current one.
+        let mut into = MusicalDuration::from_beats(st.current_measure_beats, st.time_sig);
+        into.measure += self.section_bars_before + i32::try_from(st.measures.len()).unwrap_or(i32::MAX);
+        let position = AbsolutePosition::new(into, section_index);
 
         let key_change = KeyChange::new(position, self.current_key.clone(), new_key.clone(), section_index);
         self.key_changes.push(key_change);

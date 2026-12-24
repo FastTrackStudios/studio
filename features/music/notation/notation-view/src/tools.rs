@@ -22,9 +22,11 @@ use tool::{Button, Geometry, Input, Mark, Out, Point, Rect, Tool, Value};
 
 use crate::gesture::{self, Editing, Selected};
 use crate::keys::{self, Held};
+use crate::marked;
 use crate::modes::{self, Input as NoteInput, Model};
 use crate::picks::{self, Drag};
 use crate::shadow::{self, Shadow};
+use crate::syllables;
 use crate::symbols;
 
 /// The tool's id.
@@ -54,6 +56,9 @@ pub struct Context {
     pub page: ChartPage,
     /// The chart as note input reads it, when its text reads.
     pub model: Option<Rc<Model>>,
+    /// The chart as written, bar for bar this one, while the page shows it
+    /// at another pitch: what's copied is what's there.
+    pub written: Option<Rc<Model>>,
     /// Normal mode's selection and what's typed.
     pub editing: Editing,
     /// The bar a reach over bars began at ([`Context::reach_bars`]): it
@@ -69,12 +74,25 @@ pub struct Context {
     pub pointer: Option<Point>,
     /// What a drag is doing, until its release.
     pub dragging: Option<Drag>,
+    /// The mark selected alone, on the bar selected ([`Context::marked`]).
+    pub marked: Option<crate::marked::Marked>,
+    /// The last input entered what was already there: nothing to write, and
+    /// heard all the same.
+    pub entered_again: bool,
+    /// The words the page draws, and which is selected.
+    pub words: std::sync::Arc<[crate::engraving::Word]>,
+    pub word: Option<syllables::Spot>,
     /// The rest of an edit that is several (bars taken out), after the one
     /// given back: whoever does that one takes these too.
     pub more: Vec<ChartAction>,
 }
 
 impl Context {
+    /// The chart notes and symbols are copied from.
+    pub(crate) fn copied_from(&self) -> Option<&Rc<Model>> {
+        self.written.as_ref().or(self.model.as_ref())
+    }
+
     /// The note a click at `at` enters, in note input: what the page shows
     /// under the pointer, and what a press puts. None where a press does
     /// something else: while chord symbols are entered (from the keys, a
@@ -142,6 +160,7 @@ impl ChartTool {
     pub fn status(context: &Context) -> String {
         match (&context.said, &context.model) {
             (Some(said), _) => said.clone(),
+            _ if let Some(sung) = syllables::status(context) => sung,
             // A field open in note input (a chord retyped): what's typed.
             (None, Some(_)) if context.input.mode().is_input() && context.editing.typing.is_some() => {
                 let typing = context.editing.typing.as_ref().expect("checked");
@@ -165,6 +184,12 @@ impl ChartTool {
                     _ => context.described(),
                 };
                 format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
+            }
+            _ if context.editing.typing.is_none() && context.marked().is_some() => {
+                format!(
+                    "Normal mode · {}",
+                    context.marked().map(crate::marked::Marked::said).unwrap_or_default()
+                )
             }
             _ => format!("Normal mode · {}", gesture::status(&context.editing)),
         }
@@ -257,10 +282,18 @@ impl Context {
 /// `key` typed into what's being typed: the syntax mode's, else Normal
 /// mode's field. The edit it makes, if any.
 pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
+    if let Some(done) = syllables::typed(context, key) {
+        return done;
+    }
+    // Only a chord's field has a place before it.
+    let plain = if key == keys::BACK { " " } else { key };
     if let Some(model) = context.model.clone()
-        && let Some(step) = modes::typed(&model, &context.input, key)
+        && let Some(step) = modes::typed(&model, &context.input, plain)
     {
         return context.take(step);
+    }
+    if let Some(done) = marked::typed(context, plain) {
+        return done;
     }
     let typing = context.editing.typing.clone()?;
     // A chord retyped in note input: Enter writes it, its length kept.
@@ -273,6 +306,11 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         return context.take(step);
     }
     let out = gesture::typing(&context.page, &context.editing, &typing, key);
+    // What can't be written stays in the field, with why: never dropped.
+    if let Some(Err(why)) = out.action.as_ref().map(|action| context.page.check(action)) {
+        context.said = Some(why.to_string());
+        return None;
+    }
     context.editing = out.editing;
     context.said = None;
     out.action
@@ -283,6 +321,15 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// typing something, then Normal mode's. The edit it makes, if any, and
 /// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
+    context.entered_again = false;
+    // The mark selected, first: taken off, or typed again.
+    if let Some(done) = marked::run(context, action) {
+        return done;
+    }
+    // A word selected, or a syllable's field.
+    if let Some(done) = syllables::run(context, action) {
+        return done;
+    }
     // The chord symbol or notes selected, first: them changed, or others selected.
     if let Some(done) = symbols::run(context, action).or_else(|| picks::run(context, action)) {
         return done;
@@ -324,7 +371,13 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         .filter(|_| !typing)
         .and_then(|model| modes::run(model, &entering, action))
     {
+        let from = context.input.state.cursor;
         let edit = context.take(step);
+        // Entered by its name over the same: the place moved on, no more.
+        context.entered_again = edit.is_none()
+            && matches!(action, ChartViewAction::ChartLetter { .. })
+            && matches!(context.input.mode(), Mode::NoteName)
+            && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
         }
@@ -402,7 +455,16 @@ impl Tool for ChartTool {
                     ));
                 }
             }
-            for bar in context.editing.selected.bars() {
+            let marked = context.marked_at(geometry);
+            for (id, rect) in &marked {
+                marks.push(mark(
+                    &format!("selected-{id}"),
+                    "notation.selection",
+                    *rect,
+                    vec![("person.is_me".into(), Value::Flag(true))],
+                ));
+            }
+            for bar in context.editing.selected.bars().into_iter().filter(|_| marked.is_empty()) {
                 if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
                     marks.push(mark(
                         &format!("selected-{bar}"),
@@ -413,6 +475,14 @@ impl Tool for ChartTool {
                 }
             }
         }
+        if let Some(rect) = syllables::selected_rect(&context) {
+            marks.push(mark(
+                syllables::MARK,
+                "notation.selection",
+                rect,
+                vec![("person.is_me".into(), Value::Flag(true))],
+            ));
+        }
         // A note selected is its own mark: no caret at its beat.
         if !context.has_notes()
             && let Some(caret) = caret_of(geometry, &context.editing, &context.input)
@@ -420,7 +490,12 @@ impl Tool for ChartTool {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
+                let replaced = context.editing.typing.as_ref().is_some_and(|typing| typing.selected);
+                // The caret where the next key goes.
+                let typed = if replaced { typed } else { format!("{typed}▏") };
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
+                // A syllable is typed where it's sung, under the staff.
+                let caret = syllables::field_at(geometry, &context, caret).unwrap_or(caret);
                 marks.push(mark(
                     "typing",
                     "notation.typing",
@@ -430,7 +505,10 @@ impl Tool for ChartTool {
                         w: width,
                         h: 26.0,
                     },
-                    vec![("typed".into(), Value::Text(typed.into()))],
+                    vec![
+                        ("typed".into(), Value::Text(typed.into())),
+                        ("replaced".into(), Value::Flag(replaced)),
+                    ],
                 ));
             }
         }
@@ -438,6 +516,17 @@ impl Tool for ChartTool {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
+        // A press away from a syllable being typed writes it first.
+        if matches!(input, Input::Press { .. }) {
+            let left = syllables::leave(&mut self.context.borrow_mut());
+            if let Some(written) = left {
+                let mut edits = vec![written];
+                if let Out::Commit(more) = self.input(geometry, input) {
+                    edits.extend(more);
+                }
+                return Out::Commit(edits);
+            }
+        }
         match input {
             Input::Press {
                 at,
@@ -490,6 +579,9 @@ impl Tool for ChartTool {
                     drop(context);
                     return Out::Nothing;
                 }
+                if syllables::press(&mut context, *at, *clicks) {
+                    return Out::Nothing;
+                }
                 let before = (context.editing.clone(), context.input.state.picks.clone());
                 let model = context.model.clone();
                 let note = model.as_ref().and_then(|model| picks::at(geometry, &model.score, *at));
@@ -519,6 +611,11 @@ impl Tool for ChartTool {
                     }
                     return Out::Nothing;
                 }
+                if let Some(mark) = marked::at(geometry, &context.page, model.as_deref(), *at).filter(|_| !held.shift && !held.ctrl) {
+                    context.press_mark(mark, *clicks >= 2);
+                    return Out::Nothing;
+                }
+                context.marked = None;
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
                 context.pick_bars();
                 let plain = *button == Button::Left && *clicks < 2 && !held.shift && !held.ctrl;
@@ -587,6 +684,7 @@ impl Tool for ChartTool {
                 }
                 // Escape: out of what is typed, the input mode, the selection.
                 context.editing = Editing::default();
+                context.word = None;
                 context.pick_bars();
                 if let Some(model) = context.model.clone() {
                     let input = context.input.clone();
@@ -606,9 +704,14 @@ impl Tool for ChartTool {
                 }
                 let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
                 self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
+                let on_a_mark = || {
+                    let context = self.context.borrow();
+                    marked::at(geometry, &context.page, context.model.as_deref(), *at).is_some()
+                };
                 if anchors
                     .iter()
                     .any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str())))
+                    || on_a_mark()
                 {
                     Out::Cursor("pointer".into())
                 } else {
@@ -662,6 +765,9 @@ fn caret_of(geometry: &Geometry, editing: &Editing, input: &NoteInput) -> Option
         let (bar, tick) = modes::place(input.state.cursor);
         return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
     }
+    if let Some((bar, tick)) = syllables::place(editing) {
+        return slot_at(geometry, bar, |slot| slot.num("tick") >= tick - 1.0);
+    }
     match (editing.selected, editing.typing.is_some()) {
         (Selected::Beat { bar, beat }, _) => slot_at(geometry, bar, |slot| slot.num("beat") >= f64::from(beat) - 1e-6),
         (Selected::Bar(bar), true) => slot_at(geometry, bar, |_| true),
@@ -676,7 +782,7 @@ fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
     match input.mode() {
         keyflow_lang::edit::Mode::Syntax => Some(input.typed.clone()),
         mode if mode.is_input() => None,
-        _ => editing.typing.as_ref().map(|typed| typed.text.clone()),
+        _ => syllables::shown(editing).or_else(|| editing.typing.as_ref().map(|typed| typed.text.clone())),
     }
 }
 

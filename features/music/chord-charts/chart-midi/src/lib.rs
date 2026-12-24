@@ -30,7 +30,7 @@ use chord_chart::chart::types::{ChordInstance, RhythmElement};
 use chord_chart::chart::{LayoutBreak, RepeatMark};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
-use keyflow_lang::text::breaks;
+use keyflow_lang::text::{barlines, breaks};
 use midi_conventions::chart as convention;
 use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 use spelling::Spelling;
@@ -53,6 +53,9 @@ pub mod names {
     pub const SETTING: &str = "keyflow.setting";
     /// A tempo, in beats a minute: at 0 the chart's, elsewhere a change.
     pub const TEMPO: &str = "keyflow.tempo";
+    /// From here on eighths are played so: how far into the beat the second
+    /// is, or `straight`. Only for playing: the words over the bar are its text.
+    pub const FEEL: &str = "keyflow.feel";
     /// A section starts: its header word (`VS`, `[Tag]`), its bars, its note.
     pub const SECTION: &str = "keyflow.section";
     /// A bar starts: its meter (`4/4`), and `simile` for a `%` bar, `|:`
@@ -64,6 +67,9 @@ pub mod names {
     pub const SPACE: &str = "keyflow.space";
     /// A hairpin: `<` or `>`, start beat, bars on, end beat, placement.
     pub const HAIRPIN: &str = "keyflow.hairpin";
+    /// A tempo that moves (`rit 1..+2 ->70bpm`) or comes back (`a tempo`), as
+    /// a chart writes it.
+    pub const PACE: &str = "keyflow.pace";
     /// A lyric lane in a section: its name.
     pub const LYRICS: &str = "keyflow.lyrics";
     /// A syllable of a later lane (a second verse): which lane, from 2, and
@@ -127,12 +133,19 @@ pub fn written_bars(chart: &Chart) -> Vec<PlacedBar> {
 use chord_chart::chart::settings::{ChartSetting, SettingValue};
 
 /// The settings a chart can write as `\name = value`.
-pub const SETTINGS: [ChartSetting; 5] = [
+pub const SETTINGS: [ChartSetting; 12] = [
     ChartSetting::SmartRepeats,
     ChartSetting::AutoRhythmSlashes,
     ChartSetting::PushAltersRhythm,
     ChartSetting::ChordMemory,
     ChartSetting::RepeatChordSymbols,
+    ChartSetting::RepeatBarSigns,
+    ChartSetting::StaffSize,
+    ChartSetting::BarsPerLine,
+    ChartSetting::Paper,
+    ChartSetting::Footer,
+    ChartSetting::Fretboards,
+    ChartSetting::Frets,
 ];
 
 fn ticks(quarters: f64) -> i64 {
@@ -282,6 +295,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         ("transcriber", &meta.transcriber),
         ("composer", &meta.composer),
         ("writer", &meta.writer),
+        ("part", &meta.part_name),
     ] {
         if let Some(value) = value {
             add(&mut item, 0, custom(names::META, [field, value.as_str()]));
@@ -336,7 +350,16 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             changes.insert(k, &change.to_key);
         }
     }
+    let swung = chart.swung();
+    let share = |bar: &PlacedBar| swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+    // The setting's, which a bar plays that nothing changes.
+    let mut feel = settings.swing.filter(|share| *share > 0.5 && *share < 1.0);
     for (k, bar) in bars.iter().enumerate() {
+        if share(bar) != feel {
+            feel = share(bar);
+            let said = feel.map_or_else(|| "straight".to_owned(), |share| share.to_string());
+            add(&mut item, ticks(bar.at), custom(names::FEEL, [said]));
+        }
         let Some(section) = chart.sections.get(bar.section) else { continue };
         let Some(measure) = section.measures().get(bar.index) else {
             continue;
@@ -428,6 +451,9 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         if let Some(starts) = measure.starts {
             values.push(breaks::written(starts).into());
         }
+        if let Some(line) = barlines::written(measure.end_barline) {
+            values.push(line.into());
+        }
         if let Some(volta) = &measure.volta_start {
             let numbers: Vec<String> = volta.numbers.iter().map(u8::to_string).collect();
             let length = if volta.length_measures > 1 {
@@ -479,6 +505,24 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         }
     }
     item
+}
+
+/// The notes the piano plays for the chord written `quarters` from the
+/// barline of a chart's bar (the bar `index` of its section `section`), voiced
+/// as playback voices it there the first time through. Empty: no chord is
+/// written there.
+#[must_use]
+pub fn chord_heard(chart: &Chart, section: usize, index: usize, quarters: f64) -> Vec<u8> {
+    let bars = written_bars(chart);
+    let Some(k) = bars.iter().position(|bar| (bar.section, bar.index) == (section, index)) else {
+        return Vec::new();
+    };
+    let elements = chart.sections[section].measures()[index].rhythm_elements.iter();
+    let start = elements
+        .zip(sounds(chart, &bars, k))
+        .find(|(element, sounds)| matches!(element, RhythmElement::Chord(_)) && (sounds.written - quarters).abs() < 0.01)
+        .map(|(_, sounds)| (ticks(bars[k].at) + ticks(sounds.start)).max(0));
+    start.map_or_else(Vec::new, |start| piano::chord_at(&write(chart, &bars), start))
 }
 
 /// Where a chord or rest is in its bar, in quarter notes from the barline.
@@ -785,6 +829,13 @@ fn write_marks(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure
             custom(names::HAIRPIN, values),
         );
     }
+    for pace in &measure.pace {
+        add(
+            item,
+            beat_at(f64::from(pace.beat().max(1) - 1)),
+            custom(names::PACE, [pace.written()]),
+        );
+    }
 }
 
 /// A section's lyric lanes as lyric events: each syllable at its bar and
@@ -850,6 +901,8 @@ struct Bar {
     ending: Option<String>,
     /// It starts a line or a page (`\break`, `\pageBreak`).
     starts: Option<LayoutBreak>,
+    /// The line it's closed with, as written (`\doubleBar`).
+    line: Option<&'static str>,
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
@@ -928,6 +981,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                     closes: notation.values.iter().find_map(|v| v.strip_prefix(":|")?.parse().ok()),
                     ending: notation.values.iter().find(|v| v.starts_with('[')).cloned(),
                     starts: notation.values.iter().find_map(|v| breaks::parse_break(v)),
+                    line: notation.values.iter().find_map(|v| barlines::written(barlines::parse_barline(v)?)),
                     repeat,
                     ..Bar::default()
                 });
@@ -988,6 +1042,9 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                                 .entry(v.first().copied().unwrap_or("0").to_string())
                                 .or_default()
                                 .push((*at, v.get(1).copied().unwrap_or("").to_string()));
+                        }
+                        (NotationKind::Custom, names::PACE) => {
+                            before.entry(n).or_default().extend(v.first().map(|words| (*words).to_owned()));
                         }
                         (NotationKind::Custom, names::HAIRPIN) => {
                             let (on, beat) = (v.get(2).copied().unwrap_or("0"), v.get(3).copied().unwrap_or("4"));
@@ -1256,11 +1313,17 @@ fn text(
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
     }
+    if let Some(part) = field("part") {
+        let _ = writeln!(out, "\\part \"{part}\"");
+    }
     for (name, value) in settings() {
         match name {
             "clef" => {}
             "downbeat" | "swing" | "media" | "push" => {
                 let _ = writeln!(out, "\\{name} {value}");
+            }
+            "footer" | "frets" => {
+                let _ = writeln!(out, "\\{name} = \"{value}\"");
             }
             _ => {
                 let _ = writeln!(out, "\\{name} = {value}");
@@ -1291,6 +1354,10 @@ fn text(
         let mut line = if bar.opens { "|: ".to_owned() } else { String::new() };
         if let Some(starts) = bar.starts {
             let _ = write!(line, "{} ", breaks::written(starts));
+        }
+        // The line it's closed with; a long rest's, after the last of its bars.
+        if let Some(closing) = bars.get(n + bar.rests.map_or(0, |rests| rests - 1)).and_then(|last| last.line) {
+            let _ = write!(line, "{closing} ");
         }
         if let Some(ending) = &bar.ending {
             let _ = write!(line, "{ending} ");

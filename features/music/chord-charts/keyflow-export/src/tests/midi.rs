@@ -197,7 +197,7 @@ fn tempos_and_meters_are_where_they_change() {
     let played = Read::of(CASES.iter().find(|case| case.name == "changes").expect("the chart").text);
     assert_eq!(played.tempos, [(0.0, 100.0), (22.0, 80.0)]);
     assert_eq!(played.meters, [(0.0, 4, 4), (8.0, 3, 4), (14.0, 4, 4)]);
-    let rocking = Read::of("Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n");
+    let rocking = Read::of("Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n");
     assert_eq!(rocking.tempos, [(0.0, 90.0)], "sixty dotted quarters are ninety quarters");
     assert_eq!(rocking.ends, 6.0);
 }
@@ -245,6 +245,13 @@ fn swing_delays_the_second_half_of_a_beat() {
 }
 
 #[test]
+fn a_feel_is_played_from_its_bar_on() {
+    let starts = of("VS\nC_8 C_8 C_4 C_2\n^\"Swing\" C_8 C_8 C_4 C_2\n^\"Straight\" C_8 C_8 C_4 C_2\n").starts("Chords");
+    assert_eq!((starts[1], starts[9]), (0.5, 8.5), "{starts:?}");
+    assert!((starts[5] - 4.667).abs() < 0.002, "{starts:?}");
+}
+
+#[test]
 fn what_a_midi_file_has_no_place_for_is_said() {
     let out = export(&chart(&format!("{HEAD}VS\n\"Soft\" C\nG_1 \\fermata\n")), Format::Midi);
     assert_eq!(
@@ -259,4 +266,23 @@ fn what_a_midi_file_has_no_place_for_is_said() {
         (out.losses.len(), out.notes),
         (0, vec!["Repeats, endings and road signs: played out".to_owned()])
     );
+}
+
+#[test]
+fn a_rit_is_a_tempo_event_every_eighth() {
+    let played = of("VS\nC\nrit 1..4 ->60bpm\nC\na tempo\nC\n");
+    let before = played.tempos[0].1;
+    let slowing: Vec<(f64, f64)> = played.tempos.iter().copied().filter(|(at, _)| (4.0..8.0).contains(at)).collect();
+    assert_eq!(
+        slowing.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+        [4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5]
+    );
+    assert!(slowing.windows(2).all(|pair| pair[1].1 < pair[0].1), "{slowing:?}");
+    assert!(slowing[0].1 < before && slowing[7].1 > 60.0);
+    let seconds: f64 = slowing.iter().map(|(_, bpm)| 30.0 / bpm).sum();
+    assert!(
+        (seconds - 4.0 * 120.0 / (before + 60.0)).abs() < 1e-3,
+        "as long as the change makes it"
+    );
+    assert_eq!(played.tempos.last(), Some(&(8.0, before)), "a tempo");
 }

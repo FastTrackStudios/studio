@@ -25,12 +25,13 @@
 use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
-use crate::chart::RoadSign;
+use super::select::mark_keys;
 use crate::chart::notations::{Dynamic, DynamicLevel, FiguredBass, Hairpin, HairpinKind, Placement, StaffText, SuspensionFigure, Volta};
+use crate::chart::{Feel, RoadSign};
 use crate::engraver::layout::shape::{Shape, ShapeElement};
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
-use crate::engraver::scene::paint::PaintCommand;
+use crate::engraver::scene::paint::{FontStyle, FontWeight, PaintCommand, TextAnchor};
 
 const DYNAMIC_COLOR: Color = super::constants::REPEAT_COLOR;
 const STAFF_TEXT_COLOR: Color = super::constants::REPEAT_COLOR;
@@ -242,6 +243,7 @@ pub fn render_staff_text(
                 road_sign(sign, &item.text, frame, baseline_y),
             );
             node.set_element_type("staff_text");
+            node.metadata.insert(mark_keys::WORDS.to_string(), item.text.clone());
             *id_counter += 1;
             nodes.push(node);
             continue;
@@ -265,16 +267,33 @@ pub fn render_staff_text(
             paints.push(PaintCommand::stroked_rect(rect, Color::BLACK, frame.spatium * 0.12));
         }
 
-        paints.push(PaintCommand::text(
-            &item.text,
-            CUE_FONT,
-            font_size,
-            Point::new(x, baseline_y),
-            STAFF_TEXT_COLOR,
-        ));
+        if Feel::of(item).is_some() {
+            // As the chart's own is beside its tempo: bold and black.
+            paints.push(PaintCommand::Text {
+                text: item.text.clone(),
+                font_family: CUE_FONT.to_owned(),
+                font_size,
+                position: Point::new(x, baseline_y),
+                color: Color::BLACK,
+                anchor: TextAnchor::Start,
+                weight: FontWeight::Bold,
+                style: FontStyle::Normal,
+            });
+        } else {
+            paints.push(PaintCommand::text(
+                &item.text,
+                CUE_FONT,
+                font_size,
+                Point::new(x, baseline_y),
+                STAFF_TEXT_COLOR,
+            ));
+        }
 
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
         node.set_element_type("staff_text");
+        node.metadata.insert(mark_keys::WORDS.to_string(), item.text.clone());
+        node.metadata
+            .insert(mark_keys::OVER.to_string(), (item.placement == Placement::Above).to_string());
         *id_counter += 1;
         nodes.push(node);
     }
@@ -347,7 +366,7 @@ fn road_sign(sign: RoadSign, words: &str, frame: &MeasureFrame<'_>, baseline: f6
 
 /// How wide `words` are in the cues' face, of its size (its metrics are
 /// Helvetica's; the layout's own are the chord face's, which is narrower).
-fn cue_width(words: &str) -> f64 {
+pub(super) fn cue_width(words: &str) -> f64 {
     let of = |letter: char| match letter {
         'i' | 'j' | 'l' => 0.222,
         ' ' | '.' | ',' | 'f' | 't' | 'I' => 0.278,
@@ -376,6 +395,10 @@ pub fn render_tempo_mark(bpm: f64, time_signature: (u8, u8), frame: &MeasureFram
     let (paints, _) = super::tempo_mark::TempoMark::of(bpm, time_signature).paints(at, frame.spatium * 1.8);
     let mut node = SceneNode::leaf(SemanticId::new(ElementType::Tempo, *id_counter), paints);
     node.set_element_type("tempo_change");
+    node.metadata.insert(
+        mark_keys::NUMBER.to_string(),
+        format!("{:.0}", super::tempo_mark::TempoMark::of(bpm, time_signature).beats),
+    );
     *id_counter += 1;
     node
 }
@@ -624,6 +647,10 @@ pub fn render_volta_span(
 
     let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
     node.set_element_type("volta");
+    node.metadata.insert(
+        mark_keys::NUMBER.to_string(),
+        volta.numbers.first().copied().unwrap_or(1).to_string(),
+    );
     *id_counter += 1;
     node
 }
@@ -901,6 +928,14 @@ pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
 /// Estimate a shape for a SceneNode based on its paint commands. Unlike a
 /// single bbox, this preserves separate text/frame/line rectangles so unrelated
 /// vertical slices can tuck past each other like MuseScore shapes.
+/// The box round everything `node` and its children print.
+pub(crate) fn ink_box(node: &SceneNode) -> Option<Rect> {
+    let own = node.commands.iter().filter_map(command_collision_rect);
+    let children = node.children.iter().filter_map(ink_box);
+    let all = own.chain(children).reduce(|a, b| a.union(b))?;
+    Some(node.transform.transform_rect_bbox(all))
+}
+
 fn estimate_node_shape(node: &crate::engraver::scene::node::SceneNode) -> Option<Shape> {
     let mut elements = Vec::new();
     for cmd in &node.commands {
@@ -923,7 +958,7 @@ fn estimate_node_shape(node: &crate::engraver::scene::node::SceneNode) -> Option
 /// autoplace pass to push an element out of the skyline without rebuilding
 /// it. Affects Text / Glyph / Line / Rect / Circle / Ellipse / Fill /
 /// Stroke.
-fn shift_node_xy(node: &mut crate::engraver::scene::node::SceneNode, dx: f64, dy: f64) {
+pub(super) fn shift_node_xy(node: &mut crate::engraver::scene::node::SceneNode, dx: f64, dy: f64) {
     use crate::engraver::scene::paint::PaintCommand;
     for cmd in node.commands.iter_mut() {
         match cmd {
@@ -1331,6 +1366,37 @@ mod tests {
             panic!("expected dynamic to render as a text glyph");
         };
         assert_eq!(*font_size, frame.spatium * DYNAMIC_GLYPH_SIZE_SP);
+    }
+
+    #[test]
+    fn swing_and_straight_print_bold_and_black() {
+        let said = |text: &str| StaffText {
+            text: text.to_string(),
+            beat: 1,
+            placement: Placement::Above,
+            source_default_x: None,
+            boxed: false,
+            bold: false,
+            italic: false,
+        };
+        let text_metrics = crate::engraver::layout::text_metrics::TextFontMetrics::new(std::sync::Arc::new(Vec::new()));
+        let nodes = render_staff_text(
+            &[said("Swing"), said("Straight"), said("Let ring")],
+            &test_frame(),
+            &text_metrics,
+            &mut 1,
+        );
+        let printed: Vec<_> = nodes
+            .iter()
+            .flat_map(|node| &node.commands)
+            .filter_map(|command| match command {
+                PaintCommand::Text { text, color, weight, .. } => {
+                    Some((text.as_str(), *color == Color::BLACK && *weight == FontWeight::Bold))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(printed, [("Swing", true), ("Straight", true), ("Let ring", false)]);
     }
 
     #[test]

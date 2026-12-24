@@ -36,6 +36,7 @@ keyflow-import.workspace = true
 # The chart saved for other programs: MusicXML and MIDI.
 keyflow-export.workspace = true
 tempo-map.workspace = true
+time.workspace = true
 chord-chart.workspace = true
 # A song's chart: opened from its session as typed data, edited there.
 project.workspace = true
@@ -67,6 +68,10 @@ track.workspace = true
 futures-timer.workspace = true
 tracing.workspace = true
 
+# Words copied elsewhere, pasted under the notes.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+arboard.workspace = true
+
 [dev-dependencies]
 # The Text panel as the window draws it (without this the editor waits for a
 # browser to draw its lines, and no test sees or types in the text).
@@ -74,5 +79,7 @@ chord-chart-view = { workspace = true, default-features = false, features = ["na
 dioxus-ssr.workspace = true
 # The window laid out by Blitz with no screen, pressed and read back: every gesture tested.
 headless-window.workspace = true
+# A moment of a song as its tempo map reads it.
+time.workspace = true
 # A song charted as Session charts one, for the tests.
 chart-apply.workspace = true

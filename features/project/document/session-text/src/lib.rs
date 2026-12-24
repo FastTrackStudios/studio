@@ -201,6 +201,13 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         if project.mixer.strip(id) != entry.strip {
             return Err(refuse(at(Kind::Track, id.0), "track", "a level, pan or input is out of range"));
         }
+        if *project.mixer.ports(id) != entry.ports {
+            return Err(refuse(
+                at(Kind::Track, id.0),
+                "track",
+                "it names a MIDI port beside no device's number, or one with no id or name",
+            ));
+        }
     }
     if project.mixer.master != parts.master {
         return Err(refuse(

@@ -236,8 +236,13 @@ impl<'a> ChartParser<'a> {
 
         // Create a RootNotation from the original token to preserve casing
         // (e.g., "vi" stays "vi", not "Vi")
-        // Fall back to the parsed chord's root if we can't parse the original
-        let root_notation = RootNotation::from_string(&root_from_token).unwrap_or_else(|| chord.root.clone());
+        // Fall back to the parsed chord's root if we can't parse the original,
+        // and where its first letter isn't the root: `b7` is no B, and the
+        // five of five no plain five.
+        let altered_degree = chord_part.starts_with(['b', '#']) && (next_is_roman || next_is_digit);
+        let root_notation = RootNotation::from_string(&root_from_token)
+            .filter(|_| !altered_degree && applied_suffix.is_none())
+            .unwrap_or_else(|| chord.root.clone());
 
         // Store original token without auto-assigned duration suffix
         // Auto-duration adds _1, _2, _4, _8, _16 to tokens, but we want to preserve

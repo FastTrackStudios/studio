@@ -3,6 +3,7 @@
 //! This exporter writes idiomatic `.kf` syntax for imported charts.
 
 use chord_chart::Note;
+use chord_chart::chart::Pace;
 use chord_chart::chart::melody::Melody;
 use chord_chart::chart::notations::{Dynamic, FiguredBass, Hairpin, HairpinKind, Placement, RepeatMark, StaffText};
 use chord_chart::chart::types::{Measure, RhythmElement};
@@ -63,6 +64,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             out.push('\n');
         }
 
+        let mut number = 0;
         for (row_idx, row) in rows(&measures).into_iter().enumerate() {
             if row_idx > 0 {
                 out.push_str("    ");
@@ -75,6 +77,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             let mut pending_close = false;
             let mut pending_passes: Option<usize> = None;
             for measure in row {
+                number += 1;
                 // A long rest is written once, by its first bar.
                 if measure.rest_run.is_some_and(|run| !run.is_first()) {
                     pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
@@ -94,7 +97,16 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
                     (false, true) => out.push_str("|: "),
                     (false, false) => out.push_str("| "),
                 }
-                out.push_str(&measure_to_keyflow(measure, section_chord_length.as_ref()));
+                // The line that closes it, or a long rest's last bar.
+                let last = number - 1 + measure.rest_run.map_or(0, |run| run.bars - 1);
+                let line = measures.get(last).and_then(|bar| crate::text::barlines::written(bar.end_barline));
+                let bar = measure_to_keyflow(measure, section_chord_length.as_ref());
+                match (line, bar.strip_prefix("<< ")) {
+                    // A block is a bar of its own: the line is said inside it.
+                    (Some(line), Some(inside)) => out.extend(["<< ", line, " ", inside]),
+                    (Some(line), None) => out.extend([line, " ", bar.as_str()]),
+                    (None, _) => out.push_str(&bar),
+                }
                 out.push(' ');
                 pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
                 // Always written, even the `x2` a bare repeat implies: a
@@ -131,35 +143,43 @@ fn key_to_syntax(key: &chord_chart::Key) -> String {
 }
 
 fn section_header(section: &chord_chart::ChartSection, count: usize) -> String {
-    match &section.section.section_type {
-        SectionType::CountIn => format!("count {count}"),
-        SectionType::Opening => format!("opening {count}"),
-        SectionType::Intro => format!("intro {count}"),
-        SectionType::Verse => format!("vs {count}"),
-        SectionType::Chorus => format!("ch {count}"),
-        SectionType::Bridge => format!("br {count}"),
-        SectionType::Outro => format!("out {count}"),
-        SectionType::Pre(inner) if matches!(inner.as_ref(), SectionType::Chorus) => {
-            format!("pre {count}")
-        }
-        SectionType::Post(inner) if matches!(inner.as_ref(), SectionType::Chorus) => {
-            format!("post {count}")
-        }
-        SectionType::Instrumental => format!("inst {count}"),
-        SectionType::Solo => format!("solo {count}"),
-        SectionType::Interlude => format!("interlude {count}"),
-        SectionType::Vamp => format!("vamp {count}"),
-        SectionType::Refrain => format!("refrain {count}"),
-        SectionType::Turnaround => format!("turnaround {count}"),
-        SectionType::Transition => format!("transition {count}"),
-        SectionType::Breakdown => format!("breakdown {count}"),
-        SectionType::Hits => format!("hits {count}"),
-        // A custom name goes in brackets. Bare, only single well-known words
-        // parse back as a section header — `Guitar Solo 4` reads as chords,
-        // and every bar under it silently joins the section above.
-        SectionType::Custom(name) => format!("[{name}] {count}"),
-        _ => format!("section {count}"),
-    }
+    let kind = &section.section.section_type;
+    // A name of its own goes in brackets. Bare, only single well-known words
+    // parse back as a section header — `Guitar Solo 4` reads as chords,
+    // and every bar under it silently joins the section above.
+    let name = match kind {
+        SectionType::Custom(name) => format!("[{name}]"),
+        _ => section_word(kind).unwrap_or_else(|| format!("[{}]", kind.full_name())),
+    };
+    format!("{name} {count}")
+}
+
+/// The word that reads back as a section of this kind.
+fn section_word(kind: &SectionType) -> Option<String> {
+    let word = match kind {
+        SectionType::CountIn => "count",
+        SectionType::Opening => "opening",
+        SectionType::Intro => "intro",
+        SectionType::Verse => "vs",
+        SectionType::Chorus => "ch",
+        SectionType::Bridge => "br",
+        SectionType::Outro => "out",
+        SectionType::Instrumental => "inst",
+        SectionType::Solo => "solo",
+        SectionType::Interlude => "interlude",
+        SectionType::Vamp => "vamp",
+        SectionType::Refrain => "refrain",
+        SectionType::Tag => "tag",
+        SectionType::Turnaround => "turnaround",
+        SectionType::Transition => "transition",
+        SectionType::Breakdown => "breakdown",
+        SectionType::Hits => "hits",
+        SectionType::Pre(inner) if matches!(inner.as_ref(), SectionType::Chorus) => "pre",
+        SectionType::Pre(inner) => return Some(format!("pre-{}", section_word(inner)?)),
+        SectionType::Post(inner) => return Some(format!("post-{}", section_word(inner)?)),
+        SectionType::End | SectionType::Custom(_) => return None,
+    };
+    Some(word.to_owned())
 }
 
 /// The measures a section writes out, and the repeat signs it keeps.
@@ -274,6 +294,7 @@ fn repeat_pass_copy(measure: &Measure) -> Measure {
     measure.dynamics.clear();
     measure.classical_dynamics.clear();
     measure.hairpins.clear();
+    measure.pace.clear();
     measure
 }
 
@@ -355,6 +376,8 @@ fn measure_notation_to_keyflow(measure: &Measure, default_chord_length: Option<&
     for hairpin in &measure.hairpins {
         parts.push(hairpin_to_syntax(hairpin));
     }
+
+    parts.extend(measure.pace.iter().map(Pace::written));
 
     if let Some(run) = measure.rest_run {
         parts.push(rests::rest_run(run.bars, measure.time_signature));
@@ -457,6 +480,13 @@ fn even_chord_duration_suffixes(chord_count: usize, time_signature: (u8, u8)) ->
             4 => &["8.", "8.", "8.", "8."],
             _ => &[],
         }
+    } else if time_signature != (4, 4) {
+        // `2 2` fills a bar of four beats only: three get `4 2`.
+        return if chord_count < 2 {
+            Vec::new()
+        } else {
+            subdivide_measure(chord_count, time_signature)
+        };
     } else {
         match chord_count {
             0 | 1 => &[],
