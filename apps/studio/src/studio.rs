@@ -190,6 +190,11 @@ pub struct Studio {
     /// sent to everyone once, when it closes, so the engine takes the
     /// batch in (and rebuilds) once, not once a step.
     grouped: Option<(sync::Version, std::time::Instant)>,
+    /// Which step that is, by the history's own rule (no steps kept here):
+    /// another isn't begun over it, nor it ended by another's name, and one
+    /// left open ends by itself, or the next undo takes a person's own work
+    /// with what a client that forgot it did.
+    named: history::History,
     /// Frames taken in and joins seen, ever: whether anyone's presence may
     /// have changed since last looked.
     heard: u64,
@@ -442,6 +447,7 @@ impl Studio {
             shut_looked: None,
             prune_behind: false,
             grouped: None,
+            named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
             who,
@@ -709,12 +715,18 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         self.may(action.needs())?;
+        let now = history::When((now_ms / 1_000.0) as i64);
+        if self.named.is_abandoned(now) {
+            self.named = self.named.expire(now);
+            self.end_step();
+        }
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
             self.project.execute(project)?;
+            self.named = self.named.joined(now);
             self.stepped(before);
             return Ok(None);
         }
@@ -770,17 +782,15 @@ impl Studio {
             // window's own copy: what it groups (an agent's batch, a
             // script's run) its undo takes back as one. Its name, marks and
             // restores are the session's (the engine's).
-            Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. }) => {
+            Action::ProjectHistory(begin @ history::HistoryAction::BeginHistoryStep { .. }) => {
+                self.named = self.named.apply(&begin, history::By::default(), now)?;
                 self.project.begin_group();
                 self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
                 Ok(None)
             }
-            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) => {
-                self.project.end_group();
-                if let Some((opened, _)) = self.grouped.take() {
-                    self.host.announce_since(opened);
-                    self.prune();
-                }
+            Action::ProjectHistory(end @ history::HistoryAction::EndHistoryStep { .. }) => {
+                self.named = self.named.apply(&end, history::By::default(), now)?;
+                self.end_step();
                 Ok(None)
             }
             Action::Workspace(action) => {
@@ -931,6 +941,16 @@ impl Studio {
             }
             self.timeline = view;
             self.presence_changed = true;
+        }
+    }
+
+    /// The history step open on this copy ended: one undo from here, and
+    /// sent to everyone.
+    fn end_step(&mut self) {
+        self.project.end_group();
+        if let Some((opened, _)) = self.grouped.take() {
+            self.host.announce_since(opened);
+            self.prune();
         }
     }
 

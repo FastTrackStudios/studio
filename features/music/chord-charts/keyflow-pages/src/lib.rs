@@ -39,6 +39,7 @@ pub mod notes;
 mod now;
 pub mod palette;
 pub mod parts;
+pub mod paste;
 pub mod phone;
 pub mod piano;
 pub mod playback;
@@ -53,6 +54,7 @@ pub mod tabs;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
+pub mod transposing;
 mod typing_line;
 pub mod window;
 

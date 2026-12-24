@@ -4,7 +4,7 @@
 //! a double-click (or Enter) types it again; Shift+→ / ← makes a hairpin
 //! longer or shorter.
 
-use chart::{Articulation, BarMark, ChartAction, ChartPage, ChartViewAction, Navigation, Swell};
+use chart::{Articulation, BarMark, ChartAction, ChartPage, ChartViewAction, Feel, Navigation, Swell};
 use chord_chart::chart::notations::HairpinKind;
 use tool::{Anchor, Geometry, Point, Rect};
 
@@ -71,6 +71,7 @@ fn of(anchor: &Anchor, page: &ChartPage, model: Option<&Model>) -> Option<Marked
         "simile" => mark(BarMark::RepeatBar),
         "hairpin" => return hairpin(anchor, bar, model?),
         "text" if anchor.text("mark_words").is_empty() => None,
+        "text" if let Some(feel) = Feel::from_words(anchor.text("mark_words")) => mark(BarMark::Feel { feel }),
         "text" => match Navigation::from_words(anchor.text("mark_words")) {
             Some(sign) => mark(BarMark::Navigation { sign }),
             None => Some(What::Cue {
@@ -332,6 +333,7 @@ impl Marked {
             }) => format!("{numerator}/{denominator} at"),
             What::Mark(BarMark::Ending { number }) => format!("Ending {number} at"),
             What::Mark(BarMark::Navigation { sign }) => format!("{} at", sign.words()),
+            What::Mark(BarMark::Feel { feel }) => format!("{} from", feel.words()),
             What::Mark(_) => "Repeat the bar before, at".to_owned(),
             What::Cue { words, .. } => format!("“{words}” at"),
             What::Whose { who, words } => format!("{who}: “{words}” at"),
