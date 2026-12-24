@@ -1026,7 +1026,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                         SessionPage::Arrangement => rsx! { crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } },
                         SessionPage::Mixer => rsx! { crate::screen::MixerPanelHere {} },
                         SessionPage::Fx => rsx! { crate::screen::SignalPanelHere {} },
-                        SessionPage::Editor => rsx! { crate::screen::MidiEditorPanel {} },
+                        SessionPage::Editor => rsx! { crate::screen::EditorPanel {} },
                     }
                 }
             };

@@ -114,7 +114,7 @@ fn the_waltz_second_vox_item_starts_3_6_s_into_its_media() {
 #[test]
 fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     let (state, notes) = opened(&one_item(
-        "      PLAYRATE 2 1 3 -1 0 0.0025\n      FADEIN 1 0.25 0 0 0 0 0\n      VOLPAN 8 0.5 1 -1\n      CHANMODE 1\n      LOOP 1",
+        "      PLAYRATE 2 1 3 -1 0 0.0025\n      FADEIN 1 0.25 0 0 0 0 0\n      VOLPAN 2000 0.5 1 -1\n      CHANMODE 1\n      LOOP 1",
     ));
     let item = &state.items.all()[0];
     assert_eq!(item.rate, 2.0, "kept: the document holds a rate");
@@ -123,7 +123,7 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     assert_eq!(
         said,
         [
-            format!("{place}: gain 8: held at 4"),
+            format!("{place}: gain 2000: held at 1000"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
         ]
     );
@@ -145,6 +145,16 @@ fn empty_items_are_left_out_and_midi_ones_kept() {
             &What::Unplayable { length: 0.0 }
         ]
     );
+}
+
+/// REAPER can leave a sliver a hair under 0 long where a split met an
+/// edge (three songs of a real album have them): left out, and the rest opens.
+#[test]
+fn an_item_of_negative_length_is_left_out() {
+    let sliver = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <ITEM\n      POSITION 0\n      LENGTH -0.0055625\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n  >\n>\n";
+    let (state, notes) = opened(sliver);
+    assert_eq!(state.items.all().iter().map(|item| item.position).collect::<Vec<_>>(), [1.0]);
+    assert_eq!(whats(&notes), [&What::Unplayable { length: -0.0055625 }]);
 }
 
 /// REAPER plays silence where an item starts before its source; trimmed to

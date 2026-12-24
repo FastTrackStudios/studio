@@ -42,6 +42,7 @@
 pub mod envelope;
 pub mod fx_chain;
 pub mod item;
+pub(crate) mod pool;
 pub mod marker_region;
 pub mod project;
 pub mod serialize;
