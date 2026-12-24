@@ -673,6 +673,69 @@ mod tests {
         );
     }
 
+    /// Rows of every shape: short, inline-icon and big-icon heights with the
+    /// edges between them, twenty folder levels, and a plain, an armed and a
+    /// folder track.
+    fn every_row(mut each: impl FnMut(&Track, RowAt<'_>)) {
+        let plain = Track::new(track::TrackId(1), 0, "Kick");
+        let mut armed = plain.clone();
+        armed.armed = true;
+        let mut folder = plain.clone();
+        folder.is_folder = true;
+        for track in [&plain, &armed, &folder] {
+            for height in [12.0, 24.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0] {
+                for depth in 0..=20 {
+                    each(track, RowAt { index: 0, height, depth, selected: false, collapsed: false, renaming: None, hover: None, automation: true });
+                }
+            }
+        }
+    }
+
+    /// The automation button was drawn over the inline icon (#1672).
+    #[test]
+    fn the_automation_button_is_clear_of_the_icon_and_every_other_control() {
+        let look = Look::fts();
+        let width = f64::from(panel_width(&look));
+        every_row(|track, at| {
+            for with_icon in [true, false] {
+                let mut values = row_values(&look, track, at);
+                if !with_icon {
+                    values = values.flag("row.icon", false);
+                }
+                let places = look.pages.places("tcp.row", (width, f64::from(at.height)), &values);
+                let said = format!("{} px, level {}, armed {}, folder {}", at.height, at.depth, track.armed, track.is_folder);
+                let button = places.target("envelopes");
+                assert_eq!(button.is_some(), at.height >= 58.0, "shown when there's a second line: {said}");
+                let Some(button) = button else { continue };
+                assert!(
+                    button.x0 >= 0.0 && button.y0 >= 0.0 && button.x1 <= width && button.y1 <= f64::from(at.height),
+                    "inside the row: {button:?}, {said}"
+                );
+                let icon = places.slots.iter().find(|(name, _, _)| name == "icon").map(|(_, icon, _)| *icon);
+                assert_eq!(icon.is_some(), with_icon, "the icon: {said}");
+                let others = places.targets.iter().filter(|(name, _)| name != "envelopes").map(|(name, other)| (name.as_str(), *other));
+                for (name, other) in others.chain(icon.map(|icon| ("the icon", icon))) {
+                    let shared = button.intersect(other);
+                    assert!(shared.width() <= 0.0 || shared.height() <= 0.0, "over {name}: {button:?} and {other:?}, {said}");
+                }
+                assert_eq!(places.hit(button.center()), Some("envelopes"), "a press on it is its own: {said}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_armed_rows_input_gives_way_to_the_automation_button_only_while_it_shows() {
+        let look = Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        track.armed = true;
+        let input = |automation| {
+            let targets = row_targets(&look, &track, 0, 70.0, 0, false, (false, automation));
+            targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at).expect("an armed row's input")
+        };
+        assert_eq!((input(false).x0, input(false).x1), (91.0, 286.0), "the whole line");
+        assert_eq!((input(true).x0, input(true).x1), (91.0, 262.0), "short of the button");
+    }
+
     #[test]
     fn every_control_the_view_listens_on_is_a_hit_area_the_spec_lists_for_the_row() {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
