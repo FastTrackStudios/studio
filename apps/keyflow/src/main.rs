@@ -13,6 +13,8 @@ mod phone;
 mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 mod saver;
+#[cfg(not(target_arch = "wasm32"))]
+mod sets;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

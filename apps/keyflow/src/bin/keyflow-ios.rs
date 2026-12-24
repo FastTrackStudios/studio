@@ -13,6 +13,8 @@ mod phone;
 mod remote;
 #[path = "../saver.rs"]
 mod saver;
+#[path = "../sets.rs"]
+mod sets;
 
 fn main() -> std::process::ExitCode {
     desktop::main()

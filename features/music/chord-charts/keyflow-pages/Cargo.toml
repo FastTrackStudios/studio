@@ -15,6 +15,10 @@ kind = "ui"
 window = ["app-frame/window", "chord-chart-view/native"]
 
 [dependencies]
+# The setlists' pages every app shows, and what they show.
+launcher-view.workspace = true
+launcher-model.workspace = true
+setlist.workspace = true
 dioxus.workspace = true
 # The family's window: its slots, bars and transport.
 app-frame.workspace = true
@@ -83,3 +87,7 @@ headless-window.workspace = true
 time.workspace = true
 # A song charted as Session charts one, for the tests.
 chart-apply.workspace = true
+# The setlists a test's window has.
+setlist-fake.workspace = true
+song.workspace = true
+song-key.workspace = true

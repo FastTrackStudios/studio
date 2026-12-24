@@ -225,6 +225,10 @@ pub enum Action {
     NextTab,
     /// The chart in the tab before.
     PreviousTab,
+    /// The set's next song: its project opened, in place of the one shown.
+    NextSong,
+    /// The set's song before.
+    PreviousSong,
     /// Our last step taken back (each person's own: someone else's edits stay).
     Undo,
     /// The last step taken back done again.
@@ -555,6 +559,8 @@ pub const PICKUPS: [(u8, u8); 6] = [(1, 8), (1, 4), (3, 8), (2, 4), (3, 4), (0, 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpaceId {
     Home,
+    /// The setlists, Studio's own pages ([`crate::setlists`]).
+    Setlists,
     Chart,
 }
 
@@ -563,6 +569,7 @@ impl SpaceId {
     pub fn id(self) -> &'static str {
         match self {
             SpaceId::Home => "home",
+            SpaceId::Setlists => "setlists",
             SpaceId::Chart => "chart",
         }
     }
@@ -597,7 +604,11 @@ impl Action {
     /// Every action, in the `?` sheet's order.
     #[must_use]
     pub fn all() -> Vec<Action> {
-        let mut all = vec![Action::Space(SpaceId::Home), Action::Space(SpaceId::Chart)];
+        let mut all = vec![
+            Action::Space(SpaceId::Home),
+            Action::Space(SpaceId::Setlists),
+            Action::Space(SpaceId::Chart),
+        ];
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
@@ -690,6 +701,8 @@ impl Action {
             Action::CloseTab,
             Action::NextTab,
             Action::PreviousTab,
+            Action::NextSong,
+            Action::PreviousSong,
             Action::Undo,
             Action::Redo,
             Action::Palette,
@@ -800,6 +813,8 @@ impl Action {
             Action::CloseTab => "tab.close".into(),
             Action::NextTab => "tab.next".into(),
             Action::PreviousTab => "tab.previous".into(),
+            Action::NextSong => "set.next".into(),
+            Action::PreviousSong => "set.previous".into(),
             Action::Undo => "edit.undo".into(),
             Action::Redo => "edit.redo".into(),
             Action::Palette => "panel.palette".into(),
@@ -829,6 +844,7 @@ impl Action {
     pub fn label(self) -> String {
         match self {
             Action::Space(SpaceId::Home) => "Home".into(),
+            Action::Space(SpaceId::Setlists) => "Setlists".into(),
             Action::Space(SpaceId::Chart) => "Chart".into(),
             Action::Input(mode) => format!("{} input", mode.name()),
             Action::Leave => "Leave input".into(),
@@ -925,6 +941,8 @@ impl Action {
             Action::CloseTab => "Close the chart".into(),
             Action::NextTab => "Next open chart".into(),
             Action::PreviousTab => "Previous open chart".into(),
+            Action::NextSong => "Next song in the set".into(),
+            Action::PreviousSong => "Previous song in the set".into(),
             Action::Undo => "Undo".into(),
             Action::Redo => "Redo".into(),
             Action::Palette => "Palette".into(),
@@ -949,6 +967,7 @@ impl Action {
     pub fn key(self) -> &'static str {
         match self {
             Action::Space(SpaceId::Home) => "Ctrl+1",
+            Action::Space(SpaceId::Setlists) => "Ctrl+Alt+O",
             Action::Space(SpaceId::Chart) => "Ctrl+2",
             Action::Input(InputMode::Text) => "Ctrl+T",
             Action::Input(InputMode::Note) => "N",
@@ -1034,6 +1053,8 @@ impl Action {
             Action::CloseTab => "Ctrl+W",
             Action::NextTab => "Ctrl+Tab",
             Action::PreviousTab => "Ctrl+Shift+Tab",
+            Action::NextSong => "Ctrl+Alt+PageDown",
+            Action::PreviousSong => "Ctrl+Alt+PageUp",
             Action::Undo => "Ctrl+Z",
             Action::Redo => "Ctrl+Shift+Z",
             Action::Palette => "Ctrl+B",
@@ -1197,6 +1218,8 @@ impl Action {
             | Action::CloseTab
             | Action::NextTab
             | Action::PreviousTab
+            | Action::NextSong
+            | Action::PreviousSong
             | Action::CloseSheet
             | Action::Articulate(_)
             | Action::AddSection(_)
@@ -1229,6 +1252,9 @@ impl Action {
         match (lower.as_str(), ctrl, alt, shift) {
             ("1", true, false, _) => Some(Action::Space(SpaceId::Home)),
             ("2", true, false, _) => Some(Action::Space(SpaceId::Chart)),
+            ("o", true, true, _) => Some(Action::Space(SpaceId::Setlists)),
+            ("pagedown", true, true, _) => Some(Action::NextSong),
+            ("pageup", true, true, _) => Some(Action::PreviousSong),
             ("b", true, false, false) => Some(Action::Palette),
             ("n", true, false, false) => Some(Action::NewChart),
             ("n", true, true, _) => Some(Action::ChartSetup),

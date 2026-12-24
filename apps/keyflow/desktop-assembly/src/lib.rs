@@ -60,6 +60,12 @@ pub use keyboards::keyboards;
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
 
+/// The setlists and their songs, in the folders every Studio app reads.
+#[must_use]
+pub fn setlists(songs: PathBuf, setlists: PathBuf) -> setlist::SetlistStoreRef {
+    std::sync::Arc::new(setlist_files::FolderStore::new(setlist_files::Folders { songs, setlists }))
+}
+
 /// Where the piano is: `KEYFLOW_PIANO`, else the content folder's; in a
 /// phone's app, beside the program (scripts/bundle/ios.sh puts it there).
 #[must_use]
