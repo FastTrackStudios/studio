@@ -528,6 +528,35 @@ impl Engine {
         mix.hosting.as_ref()?.late_answers.as_ref().map(|count| count())
     }
 
+    /// The blocks whose effect isn't running, their sound passing through,
+    /// each with why: neither those waiting on the scan (it may still find
+    /// them) nor whole chains. `None` while the engine is making effects: a
+    /// window asks again rather than wait on them.
+    pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
+        use plugin_host::PluginError;
+        let mix = match self.mix.try_lock() {
+            Ok(mix) => mix,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let mut slots: Vec<(u64, String)> = mix
+            .effects
+            .iter()
+            .filter_map(|(id, node)| match (id, &node.status) {
+                (Effect::Block(slot), EffectStatus::Unavailable { why }) if !why.is_scanning() => Some((
+                    *slot,
+                    match why {
+                        effects::Unmade::Host { error: PluginError::NoSuchPlugin { .. } } => "not on this computer".to_owned(),
+                        why => why.to_string(),
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        slots.sort_unstable();
+        Some(slots)
+    }
+
     /// How many effects the engine has made, ever: what a change that
     /// should move a value live (and not make its effect again) is held to.
     pub fn effects_made(&self) -> u64 {
