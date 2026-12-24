@@ -48,6 +48,7 @@ fn follow_of(heard: &Heard) -> Follow {
         count_in: heard.count_in,
         click: heard.click,
         looped: heard.looped,
+        band: heard.band.clone(),
     }
 }
 
@@ -265,6 +266,8 @@ fn desktop_render(heard: &Heard, pack: Option<Vec<u8>>, recordings: &[(&str, Vec
     let (sampler, sampler_processor) = sampler_engine::Sampler::new(crate::chain::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let (metronome, metronome_processor) = crate::chain::click(rate);
+    let (band, band_processors) = crate::chain::band(rate);
+    crate::chain::play_along(&band, heard.band.as_ref(), &heard.tempo, rate);
     crate::chain::count_in(&metronome, &heard.tempo, heard.count_in);
     let mix = Arc::new(Mix::default());
     mix.set(piano);
@@ -272,6 +275,7 @@ fn desktop_render(heard: &Heard, pack: Option<Vec<u8>>, recordings: &[(&str, Vec
         transport_processor,
         items_processor,
         sampler_processor,
+        band_processors,
         references_processor,
         metronome_processor,
         mix,
@@ -315,6 +319,34 @@ fn desktop_render(heard: &Heard, pack: Option<Vec<u8>>, recordings: &[(&str, Vec
     out
 }
 
+/// No piano landed, so all that sounds is the bass and drums: at half speed,
+/// round a loop, and let go.
+#[test]
+fn the_bass_and_drums_keep_the_loop_and_the_practice_speed() {
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    // Bars of two seconds, the third silent; at half speed, of four.
+    let chart = OpenChart::new("Along", "Along - Test\n#C 120bpm 4/4\n\nVS 4\nC\nF\nr1\nG\n");
+    let both = chart_midi::band::Players { bass: true, drums: true };
+    let half = Practice::default().at(0.5);
+    let alone = heard(&chart).expect("heard");
+    let joined = alone.clone().joined_by(both, &chart).practised(half, Some((2.0, 6.0)));
+    engine.follow(follow_of(&joined));
+    engine.play(4.0);
+    let played = engine.render_interleaved(16 * u64::from(RATE), QUANTUM);
+    // The loop is a bar played and a bar of rest, four seconds each. The
+    // second half of the rest, when the last drum has rung out, is silent.
+    assert!(rms(&played, 0.0, 3.5) > 0.01, "the F");
+    assert!(rms(&played, 6.5, 7.9) < 1e-4, "the rest: {}", rms(&played, 6.5, 7.9));
+    assert!(rms(&played, 8.0, 11.5) > 0.01, "the F again");
+    assert!(engine.report().peaks.band > 0.05);
+    engine.follow(follow_of(&alone));
+    engine.play(0.0);
+    engine.render_interleaved(3 * u64::from(RATE), QUANTUM);
+    engine.report();
+    let after = engine.render_interleaved(u64::from(RATE), QUANTUM);
+    assert!(rms(&after, 0.0, 1.0) < 1e-4, "let go, and no piano: silence");
+}
+
 #[test]
 fn the_worklets_engine_sounds_as_the_desktops_chain_does_for_the_same_heard() {
     let Some(pack) = piano_pack() else { return };
@@ -322,7 +354,8 @@ fn the_worklets_engine_sounds_as_the_desktops_chain_does_for_the_same_heard() {
         "Same",
         "Same - Test\n#G 120bpm 4/4\n\\media = \"take.wav\"\n\\downbeat = 0.5\n\nCount 1\n\nVS 4\nG\nEm7\nC // D //\nG\n",
     );
-    let heard = heard(&chart).expect("heard");
+    let both = chart_midi::band::Players { bass: true, drums: true };
+    let heard = heard(&chart).expect("heard").joined_by(both, &chart);
     let take = vec![tone(8, 330.0), tone(8, 331.0)];
     for piano in [0.5, 1.0, 0.0] {
         let wanted = desktop_render(&heard, Some(pack.clone()), &[("take.wav", take.clone())], piano, 9);

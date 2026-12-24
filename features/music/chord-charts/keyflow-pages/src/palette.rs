@@ -293,6 +293,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Loop
         | Action::Click
         | Action::Plays
+        | Action::Bass
+        | Action::Drums
         | Action::Annotate
         | Action::Help
         | Action::Play

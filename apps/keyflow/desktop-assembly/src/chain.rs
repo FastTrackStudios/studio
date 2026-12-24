@@ -9,6 +9,8 @@
 //! - the chart's MIDI (`midi-item-player`): the chart's item, voiced for the
 //!   piano, every note on its frame; its MIDI goes to
 //! - the piano (`sampler-engine`);
+//! - the bass and drums playing along, when they're asked for: their own
+//!   MIDI item, played the same way, to `rhythm-section-engine`;
 //! - beside it, the reference recordings (`audio-item-player`), the two
 //!   mixed by [`Mix`];
 //! - and the count-in's click (`metronome`, kept to the count-in's beats),
@@ -19,11 +21,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use audio::Audio;
 use audio_item_player::Clip;
-use item::Item;
+use item::{Item, Song};
 use media::Decoded;
+use midi_item_player::MidiItemPlayerController;
 use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Seconds};
+use timebase::Timebases;
 use transport::TransportAction;
 use transport_engine::TransportController;
 
@@ -78,6 +82,8 @@ pub struct Peaks {
     pub piano: f32,
     pub reference: f32,
     pub click: f32,
+    /// The bass and drums.
+    pub band: f32,
 }
 
 /// The processors and the buffers between them, run a block at a time.
@@ -92,6 +98,12 @@ pub struct Chain {
     pub(crate) midi: Vec<PortBuffer>,
     /// The sampler's output (the piano, stereo).
     audio: Vec<PortBuffer>,
+    /// The bass and drums: what plays their item on the same timeline, and
+    /// what sounds them.
+    band_items: midi_item_player::MidiItemPlayerProcessor,
+    band: rhythm_section_engine::RhythmSection,
+    band_midi: Vec<PortBuffer>,
+    banded: Vec<PortBuffer>,
     /// The reference recordings, following the same timeline.
     references: audio_item_player::AudioItemPlayerProcessor,
     references_in: Vec<PortBuffer>,
@@ -109,6 +121,7 @@ impl Chain {
         transport: transport_engine::TransportProcessor,
         items: midi_item_player::MidiItemPlayerProcessor,
         sampler: sampler_engine::SamplerProcessor,
+        (band_items, band): (midi_item_player::MidiItemPlayerProcessor, rhythm_section_engine::RhythmSection),
         references: audio_item_player::AudioItemPlayerProcessor,
         metronome: metronome::MetronomeProcessor,
         mix: Arc<Mix>,
@@ -131,6 +144,10 @@ impl Chain {
             items_in: buffers(&items, true),
             midi: buffers(&items, false),
             audio: buffers(&sampler, false),
+            band_midi: buffers(&band_items, false),
+            banded: buffers(&band, false),
+            band_items,
+            band,
             references_in: buffers(&references, true),
             recorded: buffers(&references, false),
             references,
@@ -154,7 +171,9 @@ impl Chain {
             .iter_mut()
             .chain(&mut self.items_in)
             .chain(&mut self.midi)
-            .chain(&mut self.audio);
+            .chain(&mut self.audio)
+            .chain(&mut self.band_midi)
+            .chain(&mut self.banded);
         let beside = self
             .references_in
             .iter_mut()
@@ -176,6 +195,11 @@ impl Chain {
             .process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.midi));
         self.sampler
             .process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
+        // On the timeline the piano's item is on.
+        self.band_items
+            .process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.band_midi));
+        self.band
+            .process(block, &Inputs::new(&self.band_midi), &mut Outputs::new(&mut self.banded));
         self.references
             .process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
         self.metronome
@@ -186,6 +210,7 @@ impl Chain {
             mut piano,
             mut reference,
             mut click,
+            mut band,
         } = self.peaks;
         for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
             out[..frames].fill(0.0);
@@ -193,6 +218,7 @@ impl Chain {
                 (&self.audio, to_piano, &mut piano),
                 (&self.recorded, to_reference, &mut reference),
                 (&self.clicked, to_piano, &mut click),
+                (&self.banded, to_piano, &mut band),
             ] {
                 let Some(heard) = buffer.first().and_then(PortBuffer::get::<Audio>) else {
                     continue;
@@ -206,7 +232,12 @@ impl Chain {
                 }
             }
         }
-        self.peaks = Peaks { piano, reference, click };
+        self.peaks = Peaks {
+            piano,
+            reference,
+            click,
+            band,
+        };
     }
 
     /// The loudest each was heard since last asked, and the meter started again.
@@ -214,6 +245,24 @@ impl Chain {
     pub fn take_peaks(&mut self) -> Peaks {
         std::mem::take(&mut self.peaks)
     }
+}
+
+/// The bass and drums at `rate`, silent until they're given an item
+/// ([`play_along`]): the controller of what plays it, and both processors.
+pub fn band(
+    rate: SampleRate,
+) -> (
+    MidiItemPlayerController,
+    (midi_item_player::MidiItemPlayerProcessor, rhythm_section_engine::RhythmSection),
+) {
+    let (controller, items) = midi_item_player::MidiItemPlayer::pair();
+    (controller, (items, rhythm_section_engine::RhythmSection::new(rate)))
+}
+
+/// `items` playing `band` on `tempo` from now on, or nothing with none.
+pub fn play_along(items: &MidiItemPlayerController, band: Option<&Item>, tempo: &TempoMap, rate: SampleRate) {
+    let played: Vec<&Item> = band.into_iter().collect();
+    items.play(midi_item_player::schedule(&played, &Song::new(tempo, &Timebases::default()), rate));
 }
 
 /// The count-in's click at `rate`: silent until a chart with one is

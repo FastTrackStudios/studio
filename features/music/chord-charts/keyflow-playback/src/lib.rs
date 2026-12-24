@@ -42,6 +42,10 @@ pub struct Follow {
     /// What is played round and round: from and to, seconds.
     #[serde(default)]
     pub looped: Option<(f64, f64)>,
+    /// The bass and drums that play along, as a MIDI item of their own
+    /// (`chart_midi::band`). `None`: neither does.
+    #[serde(default)]
+    pub band: Option<Item>,
 }
 
 impl Follow {

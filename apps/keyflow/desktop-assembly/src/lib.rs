@@ -10,6 +10,8 @@
 //! - the piano (`sampler-engine`): the Salamander Grand, a `.signalpack`
 //!   (`KEYFLOW_PIANO`, else `<data>/FastTrackStudio/content/Salamander
 //!   Grand.signalpack`), loaded and decoded on a thread of its own;
+//! - the bass and drums that play along, when they're asked for
+//!   (`rhythm-section-engine`, synthesised: nothing to load);
 //! - beside it, the reference recordings (`audio-item-player`), decoded on
 //!   a thread of their own, the two mixed by [`Mix`];
 //! - and a click on the count-in's beats (`metronome`).
@@ -76,6 +78,7 @@ pub fn piano_pack() -> PathBuf {
 pub struct Piano {
     transport: TransportController,
     items: MidiItemPlayerController,
+    band: MidiItemPlayerController,
     references: AudioItemPlayerController,
     metronome: metronome::MetronomeController,
     mix: Arc<Mix>,
@@ -101,12 +104,14 @@ pub fn piano(pack: &Path) -> Piano {
     let (sampler, sampler_processor) = Sampler::new(MAX_FRAMES);
     let (references, references_processor) = AudioItemPlayer::pair();
     let (metronome, metronome_processor) = chain::click(rate);
+    let (band, band_processors) = chain::band(rate);
     let mix = Arc::new(Mix::default());
     let silent = Arc::new(Mutex::new(Some("The piano is loading".to_owned())));
     let chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
+        band_processors,
         references_processor,
         metronome_processor,
         mix.clone(),
@@ -127,6 +132,7 @@ pub fn piano(pack: &Path) -> Piano {
     Piano {
         transport,
         items,
+        band,
         references,
         metronome,
         mix,
@@ -302,6 +308,7 @@ impl Playback for Piano {
             &Song::new(&heard.tempo, &timebases),
             self.rate,
         ));
+        chain::play_along(&self.band, heard.band.as_ref(), &heard.tempo, self.rate);
         chain::count_in(&self.metronome, &heard.tempo, heard.count_in);
         if heard.click {
             self.metronome.only_between(None);

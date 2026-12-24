@@ -22,6 +22,8 @@ sampler-bank.workspace = true
 audio-item-player.workspace = true
 audio-files = { workspace = true, features = ["load", "decode-compressed"] }
 media.workspace = true
+# The bass and drums that play along.
+rhythm-section-engine.workspace = true
 # The count-in's click.
 metronome.workspace = true
 tempo-map.workspace = true
@@ -55,6 +57,8 @@ futures-channel = "0.3"
 tracing.workspace = true
 
 [dev-dependencies]
+# Who plays along.
+chart-midi.workspace = true
 midi.workspace = true
 # A chart alone's document is its text.
 song-chart.workspace = true

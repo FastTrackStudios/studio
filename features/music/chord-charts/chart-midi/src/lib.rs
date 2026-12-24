@@ -40,6 +40,7 @@ use crate::loudness::{Loudness, chord_louder, louder, struck};
 /// A chart's melodies: by the melody's number, then each part's name, its notes (tick, text).
 type Melodies = BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>;
 
+pub mod band;
 pub mod loudness;
 pub mod piano;
 pub mod shape;
@@ -271,6 +272,23 @@ fn chord_notation(chord: &ChordInstance, nth: usize) -> Vec<Notation> {
     list
 }
 
+/// Each key change by the bar it's from, in `bars`: the first one it names
+/// (its section's bar, or the next section's first when it's written after
+/// the last).
+fn key_changes<'a>(chart: &'a Chart, bars: &[PlacedBar]) -> BTreeMap<usize, &'a chord_chart::Key> {
+    let mut changes = BTreeMap::new();
+    for change in &chart.key_changes {
+        let measure = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
+        let target = bars
+            .iter()
+            .position(|b| b.pass == 1 && ((b.section == change.section_index && b.index >= measure) || b.section > change.section_index));
+        if let Some(k) = target {
+            changes.insert(k, &change.to_key);
+        }
+    }
+    changes
+}
+
 /// The chart's MIDI: its chords, spelt, and its notation, on `bars`.
 pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     let mut item = MidiItem::new();
@@ -324,18 +342,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         write_key(&mut item, 0, k);
     }
     let mut region = spelling::Region::new(key.as_ref().and_then(signature));
-    // Each key change on the first bar it names (its section's bar, or the
-    // next section's first when it's written after the last).
-    let mut changes: BTreeMap<usize, &chord_chart::Key> = BTreeMap::new();
-    for change in &chart.key_changes {
-        let measure = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
-        let target = bars
-            .iter()
-            .position(|b| b.pass == 1 && ((b.section == change.section_index && b.index >= measure) || b.section > change.section_index));
-        if let Some(k) = target {
-            changes.insert(k, &change.to_key);
-        }
-    }
+    let changes = key_changes(chart, bars);
     for (k, bar) in bars.iter().enumerate() {
         let Some(section) = chart.sections.get(bar.section) else { continue };
         let Some(measure) = section.measures().get(bar.index) else {

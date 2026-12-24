@@ -2,7 +2,7 @@
 //! recording along with it, run in an AudioWorklet.
 //!
 //! It is the desktop's sound ([`chain`]: the transport, the chart's MIDI
-//! to the frame, the sampler's piano, the recordings, the count-in's click,
+//! to the frame, the sampler's piano, the bass and drums, the recordings, the count-in's click,
 //! mixed by [`Mix`]),
 //! the same source file, so what plays in a browser is what plays on a
 //! desktop. What differs is where things come from:
@@ -142,6 +142,7 @@ pub struct KeyflowEngine {
     chain: Chain,
     transport: TransportController,
     items: MidiItemPlayerController,
+    band: MidiItemPlayerController,
     sampler: SamplerController,
     references: AudioItemPlayerController,
     metronome: metronome::MetronomeController,
@@ -173,11 +174,13 @@ impl KeyflowEngine {
         let (sampler, sampler_processor) = Sampler::new(MAX_FRAMES);
         let (references, references_processor) = AudioItemPlayer::pair();
         let (metronome, metronome_processor) = chain::click(rate);
+        let (band, band_processors) = chain::band(rate);
         let mix = Arc::new(Mix::default());
         let chain = Chain::new(
             transport_processor,
             items_processor,
             sampler_processor,
+            band_processors,
             references_processor,
             metronome_processor,
             mix.clone(),
@@ -187,6 +190,7 @@ impl KeyflowEngine {
             chain,
             transport,
             items,
+            band,
             sampler,
             references,
             metronome,
@@ -246,6 +250,7 @@ impl KeyflowEngine {
             &Song::new(&follow.tempo, &timebases),
             self.rate,
         ));
+        chain::play_along(&self.band, follow.band.as_ref(), &follow.tempo, self.rate);
         chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
         if follow.click {
             self.metronome.only_between(None);

@@ -1173,6 +1173,7 @@ dependencies = [
  "metronome",
  "midi-item-player",
  "processor",
+ "rhythm-section-engine",
  "sampler-bank",
  "sampler-dsp",
  "sampler-engine",
@@ -1921,6 +1922,16 @@ dependencies = [
  "thiserror",
  "time",
  "transport",
+]
+
+[[package]]
+name = "rhythm-section-engine"
+version = "26.12.3"
+dependencies = [
+ "audio",
+ "midi",
+ "processor",
+ "time",
 ]
 
 [[package]]

@@ -12137,6 +12137,7 @@ dependencies = [
  "audio-files",
  "audio-item-player",
  "carrier",
+ "chart-midi",
  "dirs",
  "engraver",
  "futures-channel",
@@ -12153,6 +12154,7 @@ dependencies = [
  "project",
  "project-document",
  "rfd",
+ "rhythm-section-engine",
  "sample-stream",
  "sampler-bank",
  "sampler-engine",
@@ -12345,6 +12347,7 @@ version = "26.12.3"
 dependencies = [
  "audio",
  "audio-item-player",
+ "chart-midi",
  "item",
  "keyflow-pages",
  "keyflow-playback",
@@ -12352,6 +12355,7 @@ dependencies = [
  "metronome",
  "midi-item-player",
  "processor",
+ "rhythm-section-engine",
  "sampler-bank",
  "sampler-dsp",
  "sampler-engine",
@@ -19295,6 +19299,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "rhythm-section-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "time",
 ]
 
 [[package]]

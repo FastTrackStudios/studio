@@ -508,7 +508,8 @@ pub fn PhoneColumn(children: Element) -> Element {
                     if only && keyflow.annotating().is_some() {
                         div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
                     } else if only && (keyflow.practising)() {
-                        div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
+                        div { "data-phone": "practise", style: "display:flex; flex-direction:column; align-items:center; gap:8px; padding:8px; pointer-events:none;",
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:25px;", crate::practise::PlayersPill { tall: true } }
                             div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
                         }
                     }

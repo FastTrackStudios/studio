@@ -12,6 +12,7 @@ use crate::chart::OpenChart;
 use crate::parts;
 use crate::practise::Practice;
 use crate::supply::{Opening, Saving, Supply};
+use chart_midi::band::Players;
 
 /// What doesn't read in the open chart's text, worked out once a change and
 /// shared by everything that says it.
@@ -115,6 +116,8 @@ pub struct Keyflow {
     pub practising: Signal<bool>,
     /// How each chart is practised, by where it came from; none: as it is.
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
+    /// Who plays along with the piano, whatever the chart.
+    pub players: Signal<Players>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
     /// Whether the chart has a melody to play beside its chords.
@@ -305,6 +308,7 @@ impl Keyflow {
             last_pen: Signal::default(),
             practising: Signal::default(),
             practices: Signal::default(),
+            players: Signal::default(),
             has_reference: Signal::new(false),
             has_melody: Signal::new(false),
             section_bars: Signal::new(8),
@@ -503,6 +507,14 @@ impl Keyflow {
                         plays: now.plays.next(),
                         ..now
                     });
+                    None
+                }
+                Action::Bass => {
+                    self.play_along(|now| Players { bass: !now.bass, ..now });
+                    None
+                }
+                Action::Drums => {
+                    self.play_along(|now| Players { drums: !now.drums, ..now });
                     None
                 }
                 Action::Loop => self.toggle_loop(),
@@ -946,6 +958,7 @@ impl Keyflow {
                 let looped = practice
                     .looped
                     .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
+                let heard = heard.joined_by(*self.players.peek(), &self.chart.peek());
                 player.0.follow(&heard.practised(practice, looped));
             }
             Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
@@ -1030,6 +1043,17 @@ impl Keyflow {
         let to = now.starting(&self.last_page.peek(), at);
         if now.speed != was.speed || to != at {
             player.0.play(now.to_player(to));
+        }
+    }
+
+    /// Who plays along changed, heard at once while it plays.
+    fn play_along(self, change: impl FnOnce(Players) -> Players) {
+        let mut players = self.players;
+        let now = change(*players.peek());
+        players.set(now);
+        self.heard_later();
+        if *self.playhead.peek() >= 0.0 {
+            self.tell_player();
         }
     }
 

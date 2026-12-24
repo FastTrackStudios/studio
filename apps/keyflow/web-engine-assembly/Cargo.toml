@@ -28,6 +28,8 @@ sampler-dsp.workspace = true
 # The reference recordings, played along from what the page decoded.
 audio-item-player.workspace = true
 media.workspace = true
+# The bass and drums that play along.
+rhythm-section-engine.workspace = true
 # The count-in's click.
 metronome.workspace = true
 tempo-map.workspace = true
@@ -41,5 +43,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# Who plays along.
+chart-midi.workspace = true
 # The chart as the window hears it.
 keyflow-pages.workspace = true

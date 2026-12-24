@@ -37,11 +37,13 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let (metronome, metronome_processor) = crate::chain::click(rate);
+    let (band, band_processors) = crate::chain::band(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
+        band_processors,
         references_processor,
         metronome_processor,
         mix.clone(),
@@ -51,6 +53,7 @@ fn the_chart_playing_sends_its_voiced_chords_to_the_piano_on_their_beats() {
     let piano = crate::Piano {
         transport: transport.clone(),
         items,
+        band,
         references,
         metronome,
         mix,
@@ -101,11 +104,13 @@ fn the_piano_plays_the_chart_out_loud() {
     sampler.play(bank).expect("the sampler takes it");
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let (metronome, metronome_processor) = crate::chain::click(rate);
+    let (band, band_processors) = crate::chain::band(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
+        band_processors,
         references_processor,
         metronome_processor,
         mix.clone(),
@@ -114,6 +119,7 @@ fn the_piano_plays_the_chart_out_loud() {
     let piano = crate::Piano {
         transport: transport.clone(),
         items,
+        band,
         references,
         metronome,
         mix,
@@ -159,6 +165,101 @@ fn the_piano_plays_the_chart_out_loud() {
     }
 }
 
+/// `heard` for `seconds`, through the real piano where it is installed: both
+/// sides, interleaved.
+fn out_loud(heard: &keyflow_pages::playback::Heard, seconds: u32) -> Vec<f32> {
+    let rate = SampleRate::new(RATE).expect("a rate");
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(rate, 120.0));
+    let (items, items_processor) = midi_item_player::MidiItemPlayer::pair();
+    let (sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
+    let pack = crate::piano_pack();
+    if pack.is_file() {
+        let mut bank = sampler_bank::SamplerBank::new(RATE);
+        bank.load_pack(crate::PIANO, &pack).expect("the pack loads");
+        bank.preload_instrument(crate::PIANO).expect("its samples decode");
+        bank.set_default_instrument(crate::PIANO);
+        sampler.play(bank).expect("the sampler takes it");
+    }
+    let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
+    let (metronome, metronome_processor) = crate::chain::click(rate);
+    let (band, band_processors) = crate::chain::band(rate);
+    let mix = std::sync::Arc::new(crate::Mix::default());
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        band_processors,
+        references_processor,
+        metronome_processor,
+        mix.clone(),
+    );
+    let piano = crate::Piano {
+        transport,
+        items,
+        band,
+        references,
+        metronome,
+        mix,
+        decoded: std::sync::Arc::default(),
+        followed: std::sync::Mutex::default(),
+        rate,
+        silent: std::sync::Arc::default(),
+        _card: None,
+    };
+    piano.follow(heard);
+    piano.play(0.0);
+    let mut block = Block::new(0, BLOCK, rate);
+    let (mut left, mut right) = (vec![0.0; BLOCK as usize], vec![0.0; BLOCK as usize]);
+    let mut out = Vec::new();
+    for _ in 0..(seconds * RATE / BLOCK) {
+        chain.process(&block, &mut left, &mut right);
+        block = block.next();
+        out.extend(left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]));
+    }
+    out
+}
+
+/// The bass and drums beside the piano: heard in every bar, silent in the
+/// rest, and never past full. `KEYFLOW_BAND_WAV=<folder>` writes a made-up
+/// chart of each feel, to listen to.
+#[test]
+fn the_bass_and_drums_play_along_and_nothing_clips() {
+    let peak = |heard: &[f32], from: f64, to: f64| {
+        let at = |seconds: f64| ((seconds * f64::from(RATE)) as usize * 2).min(heard.len());
+        heard[at(from)..at(to)].iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+    };
+    let both = chart_midi::band::Players { bass: true, drums: true };
+    let folder = std::env::var_os("KEYFLOW_BAND_WAV").map(std::path::PathBuf::from);
+    for (name, header, text, seconds) in [
+        (
+            "straight",
+            "#G 120bpm 4/4",
+            "VS 4\nG\nEm7\nC // D //\nG 'C/E\n\nCH 4\ndyn f\nC\nD\nEm7 !STOP\nr1\n\nVS 1\ndyn p\nG\n",
+            20,
+        ),
+        (
+            "swung",
+            "#F 120bpm 4/4\n\\swing = 0.66",
+            "VS 4\nF\nDm7\nGm7 // C7 //\nF\n\nCH 4\nBb\nC7\nr1\nF\n",
+            18,
+        ),
+        ("twelve", "#D 120bpm 12/8", "VS 4\nD\nBm\nG\nr1.\n\nCH 2\nG\nA\n", 18),
+    ] {
+        let chart = OpenChart::new(name, format!("{name} - Test\n{header}\n\n{text}"));
+        let alone = heard(&chart).expect("heard");
+        let joined = alone.clone().joined_by(both, &chart);
+        let played = out_loud(&joined, seconds);
+        let (loudest, without) = (peak(&played, 0.0, 99.0), peak(&out_loud(&alone, seconds), 0.0, 99.0));
+        eprintln!("{name}: peak {loudest:.3}, the piano alone {without:.3}");
+        assert!(peak(&played, 0.0, 2.0) > 0.05, "{name}: heard from the first bar");
+        assert!(loudest > without && loudest < 1.0, "{name}: {loudest} beside {without}");
+        if let Some(folder) = &folder {
+            let sides: Vec<Vec<f32>> = (0..2).map(|side| played.iter().skip(side).step_by(2).copied().collect()).collect();
+            sample_stream::write_wav_f32(&folder.join(format!("{name}.wav")), RATE, &sides).expect("the WAV is written");
+        }
+    }
+}
+
 #[test]
 fn the_mix_is_both_full_in_the_middle_and_one_alone_at_an_end() {
     assert_eq!(crate::Mix::gains(0.5), (1.0, 1.0));
@@ -193,11 +294,13 @@ fn a_charts_recording_plays_along_and_the_mix_chooses_what_is_heard() {
     let (_sampler, sampler_processor) = sampler_engine::Sampler::new(crate::MAX_FRAMES);
     let (references, references_processor) = audio_item_player::AudioItemPlayer::pair();
     let (_metronome, metronome_processor) = crate::chain::click(rate);
+    let (_band, band_processors) = crate::chain::band(rate);
     let mix = std::sync::Arc::new(crate::Mix::default());
     let mut chain = Chain::new(
         transport_processor,
         items_processor,
         sampler_processor,
+        band_processors,
         references_processor,
         metronome_processor,
         mix.clone(),

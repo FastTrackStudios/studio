@@ -1,0 +1,22 @@
+[package]
+name = "rhythm-section-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A bass guitar and a small drum kit, both synthesised: a processor that plays them from MIDI, to the sample, with no files"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio.workspace = true
+midi.workspace = true
+processor.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The allocator count: a block allocates nothing.
+architect = { workspace = true, features = ["rt"] }
+# The processor contract's promises.
+processor-conformance.workspace = true

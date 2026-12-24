@@ -454,6 +454,7 @@ room-files = { path = "features/session/rooms/room-files" }
 routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
+rhythm-section-engine = { path = "features/instruments/rhythm-section/rhythm-section-engine" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler = { path = "features/instruments/sampler/sampler" }
 sampler-bank = { path = "features/instruments/sampler/sampler-bank" }

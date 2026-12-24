@@ -133,13 +133,32 @@ pub fn piano(item: &MidiItem) -> MidiItem {
 
 /// Where the chart swings (`\swing = 0.66`): an off-beat eighth is that far
 /// into its beat, where a beat is a quarter.
-struct Swing {
-    share: Option<f64>,
+pub(crate) struct Swing {
+    pub(crate) share: Option<f64>,
     /// Where each bar starts, and whether its beat is a quarter.
     bars: Vec<(i64, bool)>,
 }
 
 impl Swing {
+    /// A chart's own `share` over `bars`, which are in order.
+    pub(crate) fn new(share: Option<f64>, bars: Vec<(i64, bool)>) -> Swing {
+        Swing {
+            share: share.filter(|share| *share > 0.5 && *share < 1.0),
+            bars,
+        }
+    }
+
+    /// `note` where it is played, to where it is played to.
+    pub(crate) fn swung(&self, note: Note) -> Note {
+        let start = self.at(note.start);
+        Note {
+            start,
+            // One that ends inside its own beat is as long as it was.
+            length: (self.at(note.end()) - start).max(note.length.min(TICKS_PER_QUARTER / 16)).max(1),
+            ..note
+        }
+    }
+
     fn of(item: &MidiItem) -> Swing {
         let mut swing = Swing {
             share: None,
@@ -179,7 +198,7 @@ impl Swing {
 
 /// The pitch class a slash chord's symbol puts in the bass (`G/B`: B,
 /// `D/F#`: F#); none for a symbol with no lettered bass.
-fn slash_bass(symbol: &str) -> Option<u8> {
+pub(crate) fn slash_bass(symbol: &str) -> Option<u8> {
     let (_, bass) = symbol.rsplit_once('/')?;
     let mut chars = bass.trim().chars();
     let natural: i8 = match chars.next()? {
@@ -203,13 +222,13 @@ fn slash_bass(symbol: &str) -> Option<u8> {
 }
 
 /// Pitch class `class` in `range` (its first octave there).
-fn in_range(class: u8, range: &std::ops::RangeInclusive<u8>) -> u8 {
+pub(crate) fn in_range(class: u8, range: &std::ops::RangeInclusive<u8>) -> u8 {
     (*range.start()..=*range.end())
         .find(|pitch| pitch % 12 == class)
         .unwrap_or(*range.start())
 }
 
-fn scale(velocity: u8, by: f64) -> u8 {
+pub(crate) fn scale(velocity: u8, by: f64) -> u8 {
     ((f64::from(velocity) * by).round() as u8).clamp(1, 127)
 }
 

@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use chart_midi::band::Players;
 use item::Item;
 use project::ProjectState;
 use tempo_map::TempoMap;
@@ -66,6 +67,9 @@ pub struct Heard {
     pub click: bool,
     /// What is played round and round: from and to, seconds.
     pub looped: Option<(f64, f64)>,
+    /// The bass and drums playing along, on the item's own place
+    /// (`chart_midi::band`); none: neither does.
+    pub band: Option<Item>,
 }
 
 impl Heard {
@@ -73,6 +77,26 @@ impl Heard {
     #[must_use]
     pub fn has_melody(&self) -> bool {
         midi_item::MidiItem::of(&self.item).is_some_and(|notes| notes.notes.values().any(|note| note.channel >= chart_midi::MELODY_CHANNEL))
+    }
+
+    /// This, heard from `chart`, with `players` playing along; as it is with
+    /// neither, or while the chart's text doesn't read.
+    #[must_use]
+    pub fn joined_by(self, players: Players, chart: &OpenChart) -> Heard {
+        if players == Players::default() {
+            return self;
+        }
+        let text = chart
+            .song
+            .as_ref()
+            .and_then(|song| song.chart.text.as_deref())
+            .unwrap_or(&chart.text);
+        let read = keyflow_lang::text::chart::read_chart(text).ok().zip(chart_apply::layout(text).ok());
+        let band = read.map(|(chart, layout)| Item {
+            data: chart_midi::band::band(&chart, &layout.bars, players).write_into(&self.item.data),
+            ..self.item.clone()
+        });
+        Heard { band, ..self }
     }
 }
 
@@ -126,6 +150,7 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         count_in: count_in(project),
         click: false,
         looped: None,
+        band: None,
     })
 }
 

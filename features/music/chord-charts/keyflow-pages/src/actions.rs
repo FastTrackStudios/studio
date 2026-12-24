@@ -162,6 +162,10 @@ pub enum Action {
     Click,
     /// The chords alone played, the melody alone, or both again.
     Plays,
+    /// A bass playing along with the piano, or not.
+    Bass,
+    /// Drums playing along, or not.
+    Drums,
     /// The pen out over the chart, or put away: the person's own marks.
     Annotate,
     /// The selected bars kept as a snippet.
@@ -549,6 +553,8 @@ impl Action {
             Action::Loop,
             Action::Click,
             Action::Plays,
+            Action::Bass,
+            Action::Drums,
             Action::Annotate,
         ]);
         all.push(Action::SaveSnippet);
@@ -642,6 +648,8 @@ impl Action {
             Action::Loop => "practise.loop".into(),
             Action::Click => "practise.click".into(),
             Action::Plays => "practise.parts".into(),
+            Action::Bass => "practise.bass".into(),
+            Action::Drums => "practise.drums".into(),
             Action::Annotate => "view.annotate".into(),
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
@@ -741,6 +749,8 @@ impl Action {
             Action::Loop => "Loop the bars or the section".into(),
             Action::Click => "Click on every beat".into(),
             Action::Plays => "Play the chords, the melody or both".into(),
+            Action::Bass => "Bass plays along".into(),
+            Action::Drums => "Drums play along".into(),
             Action::Annotate => "Your own marks on the chart".into(),
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
@@ -801,6 +811,8 @@ impl Action {
             Action::Loop => "Ctrl+Alt+L",
             Action::Click => "Ctrl+Alt+K",
             Action::Plays => "Ctrl+Alt+J",
+            Action::Bass => "Ctrl+Alt+B",
+            Action::Drums => "Ctrl+Alt+R",
             Action::Annotate => "Ctrl+Alt+P",
             Action::Push(Push::Eighth) => "'",
             Action::Push(Push::Sixteenth) => "\"",
@@ -1001,6 +1013,8 @@ impl Action {
             | Action::Loop
             | Action::Click
             | Action::Plays
+            | Action::Bass
+            | Action::Drums
             | Action::Annotate
             | Action::Mix(_) => Does::Own,
         }
@@ -1041,6 +1055,8 @@ impl Action {
             ("l", true, true, _) => Some(Action::Loop),
             ("k", true, true, _) => Some(Action::Click),
             ("j", true, true, _) => Some(Action::Plays),
+            ("b", true, true, _) => Some(Action::Bass),
+            ("r", true, true, _) => Some(Action::Drums),
             ("p", true, true, _) => Some(Action::Annotate),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),

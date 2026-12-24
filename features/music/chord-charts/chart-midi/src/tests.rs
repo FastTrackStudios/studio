@@ -2,6 +2,8 @@ use midi_item::MidiItemAction;
 
 use super::*;
 
+mod band;
+
 const CHART: &str =
     "Song - Band\nTranscribed By Someone\n#Db 90bpm 4/4\n\nCount 2\n\nVS 4\nDb // Bbm7 //\nGb_2 'Ab_2\nr4 >Db_4 C#m7/G# //\nF7(b9)\n";
 

@@ -63,6 +63,7 @@ pub fn follow_of(heard: &Heard) -> Follow {
         count_in: heard.count_in,
         click: heard.click,
         looped: heard.looped,
+        band: heard.band.clone(),
     }
 }
 

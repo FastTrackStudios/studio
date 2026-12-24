@@ -25,6 +25,7 @@ fn follow(references: Vec<Recording>) -> Follow {
         count_in: Some((0.0, 2.0)),
         click: true,
         looped: Some((4.0, 8.0)),
+        band: Some(recording("y").item),
     }
 }
 
@@ -34,6 +35,27 @@ fn a_follow_survives_its_json() {
     let json = serde_json::to_string(&sent).expect("it writes");
     let read: Follow = serde_json::from_str(&json).expect("it reads");
     assert_eq!(read, sent);
+}
+
+/// A page and a worklet of two versions, for as long as one is cached.
+#[test]
+fn a_follow_from_before_the_band_still_reads() {
+    let sent = follow(vec![recording("take.mp3")]);
+    let mut json = serde_json::to_value(&sent).expect("it writes");
+    for later in ["band", "looped", "click", "count_in"] {
+        json.as_object_mut().expect("an object").remove(later).expect("it was there");
+    }
+    let read: Follow = serde_json::from_value(json).expect("it reads");
+    assert_eq!(
+        read,
+        Follow {
+            count_in: None,
+            click: false,
+            looped: None,
+            band: None,
+            ..sent
+        }
+    );
 }
 
 #[test]

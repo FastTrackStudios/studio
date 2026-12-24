@@ -566,9 +566,11 @@ mod playback {
             count_in: Some((0.0, 2.4)),
             click: false,
             looped: None,
+            band: Some(midi.clone()),
         };
         let told = follow_of(&heard);
         assert_eq!(told.item, midi);
+        assert_eq!(told.band, Some(midi), "and the bass and drums beside it");
         assert_eq!(told.count_in, Some((0.0, 2.4)), "the count-in is told as it is");
         assert_eq!(told.references.len(), 1);
         assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");

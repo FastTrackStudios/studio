@@ -466,6 +466,7 @@ fn ControlBar() -> Element {
             }
             MixPill {}
             crate::practise::PractisePill {}
+            crate::practise::PlayersPill {}
             Pill {
                 {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
             }

@@ -11,6 +11,7 @@
 
 use app_frame::look::{DIM, INK, PILL, RIM};
 use chart::ChartPage;
+use chart_midi::band::Players;
 use dioxus::prelude::*;
 use item::{Fade, Item};
 use tempo_map::{TempoMap, TempoPoint};
@@ -216,6 +217,7 @@ impl Heard {
         };
         Heard {
             item: placed_at(&heard.item, speed),
+            band: heard.band.as_ref().map(|band| placed_at(band, speed)),
             tempo: tempo_at(&heard.tempo, speed),
             references: heard.references.iter().map(recording).collect(),
             count_in: heard.count_in.map(sooner),
@@ -237,22 +239,7 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
     let changed = practice.speed != 1.0;
     let speed = if changed { "#ffffff" } else { DIM };
     let percent = (practice.speed * 100.0).round();
-    let button = |action: Action, on: bool, glyph: Element| {
-        let ink = if on { "#ffffff" } else { INK };
-        let ground = if on { ACCENT } else { "transparent" };
-        rsx! {
-            div {
-                "data-action": "{action.id()}",
-                "data-on": "{on}",
-                role: "button",
-                title: action.tip(&action.label()),
-                "aria-label": "{action.label()}",
-                style: "flex:none; width:{wide}px; height:{height - 6}px; border-radius:{(height - 6) / 2}px; display:flex; align-items:center; justify-content:center; background:{ground}; color:{ink}; cursor:pointer; touch-action:manipulation;",
-                onclick: move |_| keyflow.run(action),
-                svg { width: "14", height: "14", view_box: "0 0 16 16", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round", {glyph} }
-            }
-        }
-    };
+    let button = |action: Action, on: bool, glyph: Element| pressed(keyflow, (height, wide), action, on, glyph);
     rsx! {
         div { "data-practise": "{percent}", style: "flex:none; display:flex; align-items:center; gap:2px; height:{height}px; padding:0 3px; box-sizing:border-box; border-radius:{height / 2}px; border:1px solid {RIM}; background:{PILL};",
             {button(Action::Speed(-1), false, rsx! { path { d: "M4 8h8" } })}
@@ -299,6 +286,59 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
                 })}
             }
         }
+    }
+}
+
+/// A button of a pill `height` high, `wide` across: `action`'s, lit when it's `on`.
+fn pressed(keyflow: Keyflow, (height, wide): (i32, i32), action: Action, on: bool, glyph: Element) -> Element {
+    let ink = if on { "#ffffff" } else { INK };
+    let ground = if on { ACCENT } else { "transparent" };
+    rsx! {
+        div {
+            "data-action": "{action.id()}",
+            "data-on": "{on}",
+            role: "button",
+            title: action.tip(&action.label()),
+            "aria-label": "{action.label()}",
+            style: "flex:none; width:{wide}px; height:{height - 6}px; border-radius:{(height - 6) / 2}px; display:flex; align-items:center; justify-content:center; background:{ground}; color:{ink}; cursor:pointer; touch-action:manipulation;",
+            onclick: move |_| keyflow.run(action),
+            svg { width: "14", height: "14", view_box: "0 0 16 16", fill: "none", stroke: ink, stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round", {glyph} }
+        }
+    }
+}
+
+/// Who plays along with the piano: the bass, and the drums, each on or off.
+/// `tall`: a thumb's targets.
+#[component]
+pub fn PlayersPill(#[props(default)] tall: bool) -> Element {
+    let keyflow: Keyflow = use_context();
+    let players = (keyflow.players)();
+    // The whole target is 44 high for a thumb: the pill's edge is round it.
+    let (height, wide) = if tall { (50, 48) } else { (30, 24) };
+    rsx! {
+        div { "data-players": "{named(players)}", style: "flex:none; display:flex; align-items:center; gap:2px; height:{height}px; padding:0 3px; box-sizing:border-box; border-radius:{height / 2}px; border:1px solid {RIM}; background:{PILL};",
+            // A bass clef, and a drum with its stick.
+            {pressed(keyflow, (height, wide), Action::Bass, players.bass, rsx! { path { d: "M4 6a3.2 3.2 0 1 1 6.2 1.2C9.5 10 7.3 12 3.5 13.5M13 5v.1M13 8.5v.1" } circle { cx: "5.2", cy: "6.2", r: "0.8" } })}
+            {pressed(keyflow, (height, wide), Action::Drums, players.drums, rsx! { path { d: "M2.5 7.5v4c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2v-4M13 1.5L8.5 6.5" } ellipse { cx: "8", cy: "7.5", rx: "5.5", ry: "2.2" } })}
+        }
+    }
+}
+
+/// `players` as they're remembered: who plays, by name.
+#[must_use]
+pub fn named(players: Players) -> String {
+    let names = [("bass", players.bass), ("drums", players.drums)];
+    let playing: Vec<&str> = names.into_iter().filter(|(_, plays)| *plays).map(|(name, _)| name).collect();
+    playing.join(" ")
+}
+
+/// Who [`named`] says.
+#[must_use]
+pub fn players_named(names: &str) -> Players {
+    let plays = |name: &str| names.split_whitespace().any(|said| said == name);
+    Players {
+        bass: plays("bass"),
+        drums: plays("drums"),
     }
 }
 
@@ -367,9 +407,34 @@ mod tests {
     }
 
     #[test]
+    fn who_plays_along_is_nobody_until_asked_and_is_remembered_by_name() {
+        let text = "Along\n120bpm 4/4 #G\n\nCount 1\n\nVS 2\nG | C\n";
+        let chart = crate::chart::OpenChart::new("Along", text);
+        let alone = crate::playback::heard(&chart).expect("heard");
+        assert_eq!(alone.clone().joined_by(Players::default(), &chart), alone);
+        for (bass, drums) in [(true, false), (false, true), (true, true)] {
+            let players = Players { bass, drums };
+            assert_eq!(players_named(&named(players)), players);
+            let joined = alone.clone().joined_by(players, &chart);
+            assert_eq!(joined.item, alone.item, "the piano as it was");
+            let band = midi_item::MidiItem::of(joined.band.as_ref().expect("a band")).expect("MIDI");
+            let on = |channel: u8| band.notes.values().any(|note| note.channel == channel);
+            assert_eq!(
+                (on(chart_midi::band::BASS_CHANNEL), on(chart_midi::band::DRUM_CHANNEL)),
+                (bass, drums)
+            );
+            let first = band.notes.values().map(|note| note.start).min();
+            assert_eq!(first, Some(4 * midi_item::TICKS_PER_QUARTER), "after the count-in, with the piano");
+        }
+        assert_eq!(players_named(""), Players::default());
+    }
+
+    #[test]
     fn a_song_practised_slower_comes_later_at_the_same_pitch() {
         let text = "Slow\n120bpm 4/4 #G\n\nVS 4\nG | C | D | G\n";
-        let mut heard = crate::playback::heard(&crate::chart::OpenChart::new("Slow", text)).expect("heard");
+        let chart = crate::chart::OpenChart::new("Slow", text);
+        let both = Players { bass: true, drums: true };
+        let mut heard = crate::playback::heard(&chart).expect("heard").joined_by(both, &chart);
         let reference = Item {
             position: 1.0,
             length: 8.0,
@@ -405,6 +470,8 @@ mod tests {
             (2.0, 16.0, 0.5, true)
         );
         assert_eq!((half.looped, half.click), (Some((4.0, 12.0)), true));
+        let band = half.band.as_ref().expect("the bass and drums too");
+        assert_eq!((band.position, band.length), (half.item.position, half.item.length));
         // A tempo change comes as many beats in, at its share of the speed.
         let changing = TempoMap::from_points(120.0, heard.tempo.signature, [TempoPoint::new(4.0, 90.0)]);
         let slowed = tempo_at(&changing, 0.5);
