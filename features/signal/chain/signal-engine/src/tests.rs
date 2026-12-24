@@ -6,4 +6,5 @@ mod conformance;
 mod no_alloc;
 mod parallel;
 mod play;
+mod rack;
 mod slot;
