@@ -593,6 +593,7 @@ impl Desktop {
         let on = state.tabs.rigs().active();
         let made = state.tabs.take_made();
         let closed = state.tabs.drop_closed();
+        state.tabs.notice_patches();
         if closed || (made.is_some() && made == on) {
             self.tabs_changed(state);
         } else {

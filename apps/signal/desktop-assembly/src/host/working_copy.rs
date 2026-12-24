@@ -38,6 +38,8 @@ pub(super) struct WorkingCopy {
     unsaved: Cell<bool>,
     /// Since when it has edits its file hasn't.
     edited: Cell<Option<Instant>>,
+    /// Edited since [`WorkingCopy::take_changed`] last looked.
+    changed: Cell<bool>,
 }
 
 impl WorkingCopy {
@@ -61,7 +63,7 @@ impl WorkingCopy {
             None => saved.clone(),
         };
         let unsaved = !same_rig(&now, &saved);
-        Self { library, kept: Some(kept), now: RefCell::new(now), saved: RefCell::new(saved), unsaved: Cell::new(unsaved), edited: Cell::default() }
+        Self { library, kept: Some(kept), now: RefCell::new(now), saved: RefCell::new(saved), unsaved: Cell::new(unsaved), edited: Cell::default(), changed: Cell::default() }
     }
 
     /// The rig a song brought in its session.
@@ -73,6 +75,7 @@ impl WorkingCopy {
             saved: RefCell::new(profile),
             unsaved: Cell::default(),
             edited: Cell::default(),
+            changed: Cell::default(),
         }
     }
 
@@ -115,6 +118,11 @@ impl WorkingCopy {
         Ok(kept)
     }
 
+    /// Whether it was edited since this last looked.
+    pub fn take_changed(&self) -> bool {
+        self.changed.take()
+    }
+
     /// Write what was edited now.
     pub fn flush(&self) {
         if self.edited.get().is_some() {
@@ -153,6 +161,7 @@ impl ProfileDocument for WorkingCopy {
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
         self.now.replace(profile.clone());
         self.unsaved.set(!same_rig(profile, &self.saved.borrow()));
+        self.changed.set(true);
         if self.edited.get().is_none() {
             self.edited.set(Some(Instant::now()));
         }

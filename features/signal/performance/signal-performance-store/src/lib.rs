@@ -159,7 +159,9 @@ pub fn compose_links(profile: &mut Profile, modules: &Path) {
 fn let_go_of_links(profile: &mut Profile, modules: &Path) {
     let find = |module: &str, preset: &str| presets::read::<signal_performance::presets::ModulePreset>(modules, module, preset).ok();
     for patch in profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches) {
-        let chain = &patch.chain;
+        // As it's read back: a block takes on what its file left out.
+        let read = serde_json::to_value(&patch.chain).and_then(serde_json::from_value::<signal::Chain>);
+        let Ok(chain) = &read else { continue };
         let plays_as = |links: &[signal_performance::presets::ModuleLink]| {
             let mut laid = chain.clone();
             signal_performance::presets::compose(&mut laid, links, &find);

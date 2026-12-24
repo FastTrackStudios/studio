@@ -58,8 +58,8 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
     run.tap("[data-foot=way-out]");
     run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
 
-    run.step = "the first rig (Worship Guitar) chosen";
-    run.tap("[data-signal-rig-choice]");
+    run.step = "the guitar chosen";
+    run.tap("[data-signal-rig-choice=Worship\u{a0}Guitar]");
     run.until("the loading screen", Duration::from_secs(5), |run| run.has("[data-signal-loading]"));
     assert!(host.0.rig().loading(), "it loads: {:?}", host.0.rig());
     assert!(rigs.borrow().is_empty(), "the rig is still being made");

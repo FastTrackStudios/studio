@@ -7,7 +7,7 @@ use signal::{Block, Chain};
 use signal_performance::blocks::BlockEdit;
 use signal_widgets::PopupHost;
 
-use super::menu::{Item, Picked, open_menu_by};
+use super::menu::{Item, Picked, open_menu, open_menu_by};
 use super::tokens::*;
 use crate::{adapter::Rig, rig};
 
@@ -25,7 +25,7 @@ static COPIED: GlobalSignal<Option<Block>> = Signal::global(|| None);
 
 /// What the keys and the menu do to the block picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Act {
+pub(crate) enum Act {
     Bypass,
     Copy,
     Cut,
@@ -120,6 +120,22 @@ fn items(chain: &Chain, block: &Block, copied: Option<&Block>) -> Vec<Item> {
     ]
 }
 
+/// The menu of block `id` of the playing patch, at `(x, y)` of the window.
+pub(super) fn open(rig: &Rig, host: Option<PopupHost>, id: &str, x: f64, y: f64) {
+    let chain = rig.profile.peek().playing_patch().chain.clone();
+    let Some(block) = chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id) else { return };
+    open_menu(host, x, y, items(&chain, block, COPIED.peek().as_ref()), on_pick(rig, id));
+}
+
+fn on_pick(rig: &Rig, id: &str) -> EventHandler<Picked> {
+    let (rig, id) = (rig.clone(), id.to_owned());
+    EventHandler::new(move |picked: Picked| {
+        if let Some(act) = Act::named(&picked.id) {
+            run(&rig, &id, act);
+        }
+    })
+}
+
 /// Block `block`'s name over its controls, `words` of it: its menu.
 #[component]
 pub(super) fn BlockButton(block: Block, words: String) -> Element {
@@ -135,13 +151,7 @@ pub(super) fn BlockButton(block: Block, words: String) -> Element {
                 let (at, within) = (e.client_coordinates(), e.element_coordinates());
                 let (left, top) = (at.x - within.x, at.y - within.y);
                 let items = items(&rig.profile.peek().playing_patch().chain, &block, COPIED.peek().as_ref());
-                let (rig, id) = (rig.clone(), block.id.clone());
-                let on_pick = EventHandler::new(move |picked: Picked| {
-                    if let Some(act) = Act::named(&picked.id) {
-                        run(&rig, &id, act);
-                    }
-                });
-                open_menu_by(host, left, top + f64::from(HIT) + 4.0, top, items, on_pick);
+                open_menu_by(host, left, top + f64::from(HIT) + 4.0, top, items, on_pick(&rig, &block.id));
             },
             "{words}"
             svg { width: "8", height: "5", view_box: "0 0 8 5", style: "display: block; flex-shrink: 0;",

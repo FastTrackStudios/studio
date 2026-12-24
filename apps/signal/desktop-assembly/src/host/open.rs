@@ -329,6 +329,18 @@ impl Tabs {
         self.rigs.active() == Some(tab)
     }
 
+    /// The rigs whose patches were added to, moved or deleted since they
+    /// were made, to be made again: a rig playing can rebuild a patch, but
+    /// not have another.
+    pub fn notice_patches(&mut self) {
+        for open in &mut self.open {
+            let Some(playing) = &open.playing else { continue };
+            if open.copy.take_changed() && playing.rig.patches() != open.copy.with(patch_ids) {
+                open.again = true;
+            }
+        }
+    }
+
     /// The rig being made taken in, once it is (or why it isn't): its tab.
     pub fn take_made(&mut self) -> Option<TabId> {
         let made = match self.loading.as_ref()?.made.try_recv() {
@@ -342,7 +354,11 @@ impl Tabs {
             Ok(Made { rig, device, block }) => {
                 tracing::info!(profile = %of.name, %device, block, "signal: the rig plays");
                 // Made once more, it goes on where the one before was.
-                if let Some(before) = &open.playing {
+                // But a patch the one before hadn't is what it's made for.
+                let shown = open.copy.with(Profile::playing_id);
+                if let Some(before) = &open.playing
+                    && before.rig.patches().contains(&shown)
+                {
                     rig.play(&before.rig.playing());
                 }
                 open.playing = Some(Playing { rig, device, block });
@@ -414,4 +430,13 @@ impl Tabs {
             self.remembered = now;
         }
     }
+}
+
+/// `profile`'s patches, as a rig made of it lists them.
+fn patch_ids(profile: &Profile) -> Vec<String> {
+    profile
+        .stacks
+        .iter()
+        .flat_map(|stack| stack.patches.iter().map(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0)))
+        .collect()
 }

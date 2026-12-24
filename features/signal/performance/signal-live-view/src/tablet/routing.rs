@@ -54,6 +54,8 @@ pub fn Routing() -> Element {
     let modules = canvas_modules(placed, &faces);
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
     let picking = rig.clone();
+    let host = signal_widgets::PopupHost::try_use();
+    let mut ground = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let on_pick = move |pick: CanvasPick| match pick {
         // A slot nothing fills: filled.
         CanvasPick::Block(id) if id.starts_with("slot:") => match slot_of(&layout, &id) {
@@ -63,10 +65,20 @@ pub fn Routing() -> Element {
         CanvasPick::Block(id) => picking.select(Some(id)),
         // A module: its first block's controls.
         CanvasPick::Module(_, ids) => picking.select(ids.into_iter().find(|id| !id.starts_with("slot:"))),
+        CanvasPick::Menu(id, (x, y)) => {
+            picking.select(Some(id.clone()));
+            let (rig, ground) = (picking.clone(), ground.peek().clone());
+            spawn(async move {
+                let Some(ground) = ground else { return };
+                if let Ok(rect) = ground.get_client_rect().await {
+                    super::block_menu::open(&rig, host, &id, rect.min_x() + x, rect.min_y() + y);
+                }
+            });
+        }
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {
-        div { style: "position: relative; height: 100%; min-height: 0; background: {DESK}; overflow: hidden;",
+        div { onmounted: move |e: MountedEvent| ground.set(Some(e.data())), style: "position: relative; height: 100%; min-height: 0; background: {DESK}; overflow: hidden;",
             super::routing_canvas::RoutingCanvas { modules, selected, fold: false, fit: 0, focus: ("Input".to_string(), "Master".to_string()), on_pick }
         }
     }

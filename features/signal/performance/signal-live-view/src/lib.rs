@@ -31,3 +31,8 @@ pub use tablet::{colors, menu, song_stacks, status, tokens};
 // The foot bar and its buttons: Session's window has one too.
 pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
 pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
+
+/// How much of the window's top is over the rig's page (the family
+/// window's title strip), points: given as a context by who mounts it.
+#[derive(Clone, Copy)]
+pub struct StripAbove(pub dioxus::prelude::Signal<f64>);

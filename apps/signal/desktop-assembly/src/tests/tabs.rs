@@ -247,3 +247,25 @@ fn a_starter_deleted_stays_deleted_and_the_last_opened_is_first() {
     desktop.undelete_rig(&deleted).expect("back");
     assert_eq!(desktop.rigs(), [GUITAR, BASS]);
 }
+
+#[test]
+fn a_patch_added_plays_once_the_rig_is_made_again_and_a_knob_makes_nothing() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
+    let made = bench.count();
+    slower(&desktop);
+    until(&desktop, "the edit is kept", || desktop.open_rigs().rigs().iter().any(|rig| rig.unsaved));
+    assert_eq!(bench.count(), made, "a value is only told");
+
+    let live = desktop.live();
+    let mut profile = live.document.profile().expect("its profile");
+    let stack = profile.stacks[0].id.clone();
+    profile
+        .edit(signal_performance::ProfileEdit::NewPatch { stack, name: "Bridge".into(), from: signal_performance::PatchFrom::Empty })
+        .expect("a patch");
+    live.document.edit(&profile).expect("kept");
+    let ids: Vec<String> = profile.rig_patches().patches.into_iter().map(|(id, _)| id).collect();
+    until(&desktop, "the rig has the patch", || bench.rig(GUITAR).patches() == ids);
+    assert_eq!(bench.count(), made + 1, "made once more");
+}

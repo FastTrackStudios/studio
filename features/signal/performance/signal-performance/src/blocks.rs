@@ -3,7 +3,7 @@
 //! what macros, switches and the rig address, so an edit keeps the ids of
 //! the blocks it isn't about; a macro lets go of a block that's gone.
 
-use alloc::{format, string::{String, ToString}, vec::Vec};
+use alloc::{format, string::{String, ToString}};
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Layer};
@@ -206,7 +206,7 @@ fn free_id(layer: &Layer, base: &str) -> String {
 
 /// The blocks of `chain`, by id, in order.
 #[cfg(test)]
-fn ids(chain: &Chain) -> Vec<&str> {
+fn ids(chain: &Chain) -> alloc::vec::Vec<&str> {
     chain.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.id.as_str()).collect()
 }
 
@@ -219,8 +219,8 @@ mod tests {
         let mut chain = Chain::serial("Lead", ["drive-1", "amp", "verb"].map(|id| Block::signal(id, id)).into());
         chain.lanes[0].blocks[1].module = Some("amp".into());
         let lane = chain.lanes[0].name.clone();
-        let target = |block: &str| MacroTarget { lane: lane.clone(), block: block.into(), param: "mix".into(), ..MacroTarget::default() };
-        chain.macros = alloc::vec![Macro { name: "Space".into(), targets: alloc::vec![target("verb"), target("amp")], ..Macro::default() }];
+        let target = |block: &str| MacroTarget { lane: lane.clone(), block: block.into(), param: "mix".into(), mode: signal::MacroMode::default(), min: 0.0, max: 1.0 };
+        chain.macros = alloc::vec![Macro { name: "Space".into(), targets: alloc::vec![target("verb"), target("amp")], value: parameters::Normalized::new(0.0) }];
         chain
     }
 

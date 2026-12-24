@@ -77,6 +77,17 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let mut tabs = use_signal(|| host.0.open_rigs());
     let mut on_home = use_signal(|| host.0.opens_rigs() && tabs.peek().active().is_none());
     let mut naming = use_signal(|| None::<Template>);
+    // The window has the keyboard: from its start, and back again when a
+    // field that had it is gone.
+    let mut ground = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        if let (Some(ground), None) = (ground(), naming()) {
+            spawn(async move {
+                let _ = ground.set_focus(true).await;
+            });
+        }
+    });
+    let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
     let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
         let at = opening(opens_on.clone());
@@ -540,10 +551,15 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         }
     };
     let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
+    let strip_h = if screen.is_some() { app_frame::look::STRIP_H } else { 0.0 };
+    if *above.peek() != strip_h {
+        above.set(strip_h);
+    }
     let keymap = use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys));
     rsx! {
         div {
             tabindex: "-1",
+            onmounted: move |event: MountedEvent| ground.set(Some(event.data())),
             onkeydown: move |event: KeyboardEvent| {
                 let held = event.modifiers();
                 let ask_now = asked(&event.key().to_string(), held.ctrl() || held.meta(), held.shift(), held.alt(), &tabs.peek(), *on_home.peek());

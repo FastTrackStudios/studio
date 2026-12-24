@@ -25,6 +25,16 @@ use signal_performance::layout::Slot;
 
 use crate::{follow, logic};
 
+/// A preset or a capture tried from the browser.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trying {
+    pub named: String,
+    pub before: Profile,
+    pub after: Profile,
+    /// The one before is what's heard now.
+    pub before_heard: bool,
+}
+
 /// What the screen plays and edits, handed over by the app: the rig, its
 /// files and the foot controller (each a contract's service, wired by an
 /// assembly), the device it plays on, and the profile as it opened.
@@ -220,6 +230,8 @@ pub struct Rig {
     pub selected: Signal<Option<String>>,
     /// The slot tapped that a capture is being picked for.
     pub filling: Signal<Option<Slot>>,
+    /// What the browser is trying on the playing patch, until it's kept.
+    pub trying: Signal<Option<Trying>>,
     pub health: Signal<Health>,
     pub toast: Signal<Option<(String, Instant)>>,
     pub pressed: Signal<Option<Press>>,
@@ -339,6 +351,7 @@ impl Rig {
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
             filling: Signal::new(None),
+            trying: Signal::new(None),
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
@@ -720,6 +733,48 @@ impl Rig {
         let name = std::path::Path::new(path).parent().and_then(|folder| folder.file_name()).map(|name| name.to_string_lossy().into_owned());
         let block = signal::Block { name: name.unwrap_or_default(), state: Some(path.to_owned()), ..signal::Block::signal(id, "nam") };
         self.add_block(block)
+    }
+
+    /// `named` tried from the browser by `change`: heard at once, what it
+    /// was before kept to go back to. Trying another goes on from there.
+    pub fn try_out(&self, named: &str, change: impl FnOnce(&Rig)) {
+        if self.trying.peek().as_ref().is_some_and(|now| now.before_heard) {
+            self.compare(false);
+        }
+        let here = self.profile.peek().clone();
+        change(self);
+        if *self.profile.peek() == here {
+            return;
+        }
+        let mut trying = self.trying;
+        let before = trying.peek().as_ref().filter(|now| now.before.playing == here.playing).map_or(here, |now| now.before.clone());
+        trying.set(Some(Trying { named: named.to_owned(), before, after: self.profile.peek().clone(), before_heard: false }));
+    }
+
+    /// Hear the patch as it was before the browser's try, or with it.
+    pub fn compare(&self, before: bool) {
+        let Some(mut now) = self.trying.peek().clone() else { return };
+        if now.before_heard == before {
+            return;
+        }
+        if before {
+            // With what was turned since.
+            now.after = self.profile.peek().clone();
+        }
+        now.before_heard = before;
+        self.put_profile(if before { now.before.clone() } else { now.after.clone() });
+        let mut trying = self.trying;
+        trying.set(Some(now));
+    }
+
+    /// The try ended: kept, or the patch as it was before it (undoable).
+    pub fn end_try(&self, keep: bool) {
+        self.compare(false);
+        let mut trying = self.trying;
+        let Some(now) = trying.take() else { return };
+        if !keep {
+            self.change(now.before);
+        }
     }
 
     /// Knob `knob` turned, from the profile `was`: undoable, a turn a step.
@@ -1441,6 +1496,29 @@ mod tests {
             assert!(rig.filling.peek().is_none());
             let block = rig.profile.peek().blocks().into_iter().find(|block| block.id == "amp-r").expect("the amp");
             assert_eq!((block.name.as_str(), block.state.as_deref()), ("AC30", Some("/c/AC30/clean.nam")));
+        });
+    }
+
+    #[test]
+    fn what_the_browser_tries_is_compared_then_kept_or_put_back() {
+        after_on(guitar, |rig, _| {
+            let id = rig.profile.peek().playing_id();
+            let on = |rig: &Rig| rig.live.rig.bypassed(&id, "delay").expect("a delay");
+            let was = on(rig);
+            rig.try_out("Off", |rig| rig.set_bypass("delay", Some(!was)));
+            assert_eq!(on(rig), !was, "heard at once");
+            rig.compare(true);
+            assert_eq!(on(rig), was, "as it was");
+            rig.compare(false);
+            assert_eq!(on(rig), !was);
+            rig.end_try(false);
+            assert_eq!((on(rig), rig.trying.peek().is_none()), (was, true), "put back");
+            assert!(rig.undo());
+            assert_eq!(on(rig), !was, "which can be undone");
+
+            rig.compare(true);
+            rig.try_out("Off", |_| {});
+            assert!(rig.trying.peek().is_none(), "nothing changed, nothing tried");
         });
     }
 

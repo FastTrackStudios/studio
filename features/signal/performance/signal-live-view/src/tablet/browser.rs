@@ -362,9 +362,9 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
                 rig.say(format!("Another profile loads at start: signal --profile \"{}\"", t.name));
             }
         }
-        Kind::Module(m) => rig.apply_module_preset(m, &t.id),
-        Kind::Block(b) => rig.apply_block_preset_to_patch(b, &t.id),
-        Kind::Captures(m) => match target_block(rig, m).filter(|_| rig.filling.peek().is_none()) {
+        Kind::Module(m) => rig.try_out(&t.name, |rig| rig.apply_module_preset(m, &t.id)),
+        Kind::Block(b) => rig.try_out(&t.name, |rig| rig.apply_block_preset_to_patch(b, &t.id)),
+        Kind::Captures(m) => rig.try_out(&t.name, |rig| match target_block(rig, m).filter(|_| rig.filling.peek().is_none()) {
             Some(block) => {
                 if let Err(why) = rig.set_capture(&block, Path::new(&t.id)) {
                     tracing::warn!(%why, "the capture wasn't swapped in");
@@ -375,7 +375,7 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
                 let id = signal_performance::presets::module_blocks(m).first().copied().unwrap_or("amp");
                 rig.fill_with_capture(id, &t.id);
             }
-        },
+        }),
     }
 }
 
@@ -527,6 +527,27 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
                     }
                 }
             }
+            TryBar {}
+        }
+    }
+}
+
+/// What's being tried, over the list's foot: the patch before it and with
+/// it, one press apart, then Keep or Cancel.
+#[component]
+fn TryBar() -> Element {
+    let rig = use_context::<Rig>();
+    let Some(now) = rig.trying.read().clone() else { return rsx! {} };
+    let side = |on: bool| format!("height: {HIT}px; padding: 0 16px; border: none; border-radius: {R}; background: {}; color: {}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;", pick(on, LIVE, FILL), pick(on, ON_LIVE, INK));
+    let (before, after, cancel, keep) = (rig.clone(), rig.clone(), rig.clone(), rig);
+    rsx! {
+        div { "data-trying": "{now.named}", "data-trying-before": "{now.before_heard}",
+            style: "flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid {RULE}; background: {SHEET_2};",
+            button { "data-try": "before", "aria-pressed": "{now.before_heard}", style: side(now.before_heard), onclick: move |_| before.compare(true), "Before" }
+            button { "data-try": "after", "aria-pressed": "{!now.before_heard}", style: side(!now.before_heard), onclick: move |_| after.compare(false), "After" }
+            span { style: "flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 14px; color: {INK_2};", "{now.named}" }
+            button { "data-try": "cancel", style: side(false), onclick: move |_| cancel.end_try(false), "Cancel" }
+            button { "data-try": "keep", style: side(true), onclick: move |_| keep.end_try(true), "Keep" }
         }
     }
 }
@@ -630,7 +651,7 @@ fn Row(kind: Kind, item: Thing, sub: String) -> Element {
         button {
             "data-browser-thing": "{thing}",
             "data-browser-playing": if on { "true" } else { "" },
-            style: "position: relative; width: 100%; box-sizing: border-box; min-height: 56px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 16px; border: none; text-align: left; background: {pick(on, \"rgba(255,255,255,0.06)\", CLEAR)}; color: {INK}; font-family: {FONT}; cursor: {pick(applies, \"pointer\", \"default\")};",
+            style: "position: relative; width: 100%; box-sizing: border-box; min-height: 56px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 16px; border: none; text-align: left; background: {pick(on, \"rgba(255,255,255,0.06)\", CLEAR)}; color: {INK}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e: MouseEvent| {
                 // Another profile: its patches to take into this one.
                 if k2 == Kind::Profiles && i2.state.is_none() {
@@ -767,7 +788,7 @@ fn Variation(kind: Kind, item: Thing, colour: String) -> Element {
         button {
             "data-browser-thing": "{thing}",
             "data-browser-playing": if on { "true" } else { "" },
-            style: "position: relative; width: 100%; display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 12px 16px; border: none; border-bottom: 1px solid {RULE}; text-align: left; background: {bg}; color: {INK}; font-family: {FONT}; cursor: {pick(applies, \"pointer\", \"default\")};",
+            style: "position: relative; width: 100%; display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 12px 16px; border: none; border-bottom: 1px solid {RULE}; text-align: left; background: {bg}; color: {INK}; font-family: {FONT}; cursor: pointer;",
             onclick: move |_| apply(&rig, &k2, &i2),
             if on {
                 span { style: "position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: {LIVE};" }
@@ -852,3 +873,4 @@ mod tests {
         assert_eq!(focus_for(&signal::Block::signal("eq", "eq"), &disk), None);
     }
 }
+
