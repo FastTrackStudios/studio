@@ -258,6 +258,7 @@ impl Fast {
             let desk = self.desk.borrow();
             let (project, timeline, transport) = (desk.project(), desk.timeline(), desk.transport());
             let now = timeline_view_model::commands::Now {
+                held: &[],
                 project,
                 timeline,
                 playing: transport.playing,

@@ -42,7 +42,7 @@ pub fn toggle_solo_safe(strip: &Strip) -> Option<Edit> {
 /// Record from `input`, or from nothing. The master doesn't record.
 pub fn choose_input(strip: &Strip, input: Option<mixer::Input>) -> Option<Edit> {
     let StripId::Track(id) = strip.id else { return None };
-    Some(MixerAction::SetInput { id, input }.into())
+    Some(MixerAction::SetInput { id, input, port: None }.into())
 }
 
 /// Arm to record, or disarm. The master doesn't record.

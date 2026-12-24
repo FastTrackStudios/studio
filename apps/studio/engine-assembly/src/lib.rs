@@ -1092,7 +1092,8 @@ impl Engine {
     /// request's author isn't used yet (`actions::Request`).
     pub fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, read::ReadAction};
-        let action = request.action;
+        // A track's MIDI device by its number: its port kept beside it.
+        let action = self.name_ports(request.action);
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
@@ -1166,6 +1167,8 @@ impl Engine {
             | Action::CompAnalysis(_)
             | Action::Edit(_)
             | Action::EditRead(_)
+            | Action::Arrange(_)
+            | Action::ArrangeRead(_)
             | Action::Watch(_)
             | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),

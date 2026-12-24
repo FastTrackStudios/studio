@@ -657,7 +657,12 @@ impl agent_socket::Host for Host {
         // read is of the same copy, so it sees the edit before it. What
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
-        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Listen(_) = &request.action {
+        if let actions::Action::Edit(_)
+        | actions::Action::EditRead(_)
+        | actions::Action::Arrange(_)
+        | actions::Action::ArrangeRead(_)
+        | actions::Action::Listen(_) = &request.action
+        {
             let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else {
                 return unanswered();
             };
