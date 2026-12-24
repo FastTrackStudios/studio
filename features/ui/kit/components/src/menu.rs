@@ -155,9 +155,67 @@ fn rows_checked(rows: &[MenuRow]) -> bool {
     })
 }
 
+/// What a row's style adds: nothing, or a dim row's colour.
+const DIM: [&str; 2] = ["", "color:#5d6169;"];
+
+/// How tall `row` is drawn, px.
+fn row_height(row: &MenuRow) -> f64 {
+    match row {
+        MenuRow::Heading(_) => 24.0,
+        MenuRow::Separator => 11.0,
+        MenuRow::Info { .. } => 22.0,
+        MenuRow::Item { .. } | MenuRow::Submenu { .. } => 24.0,
+    }
+}
+
+/// How tall a list of `rows` is, its box's padding and edges in it, px.
+#[must_use]
+pub fn list_height(rows: &[MenuRow]) -> f64 {
+    rows.iter().map(row_height).sum::<f64>() + 2.0 * LIST_EDGE
+}
+
+/// A list's padding and border, one side, px.
+const LIST_EDGE: f64 = 6.0;
+
+/// Where a list `width` by `height` asked for at `left`, `top` goes to be
+/// whole inside `room` (its layer's width and height): moved left or up as
+/// far as it must, never past the top left.
+#[must_use]
+pub fn within((left, top): (f64, f64), (width, height): (f64, f64), room: Option<(f64, f64)>) -> (f64, f64) {
+    let Some((w, h)) = room else { return (left, top) };
+    (left.min(w - width).max(0.0), top.min(h - height).max(0.0))
+}
+
+/// Where a submenu's list flies out, from its row, `row_top` down the list at
+/// `list` (its layer's px): beside the list on the right, or on the left
+/// where the right has no room, and up as far as it takes to be whole. Told
+/// from the row's own corner, inside the list's edge.
+#[must_use]
+pub fn flyout(list: (f64, f64), row_top: f64, (width, height): (f64, f64), room: Option<(f64, f64)>) -> (f64, f64) {
+    let row = (list.0 + LIST_EDGE, list.1 + row_top);
+    let beside = width - 14.0;
+    let (right, left) = (row.0 + beside, list.0 + LIST_EDGE - beside);
+    let flips = room.is_some_and(|(w, _)| right + width > w && left >= 0.0);
+    let (x, y) = within((if flips { left } else { right }, row.1 - 6.0), (width, height), room);
+    (x - row.0, y - row.1)
+}
+
 /// A list's box: the menu's and each submenu's.
 const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
                           box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
+
+/// Every press in the window, counted by its root as it bubbles there, for
+/// a [`Menu`] to shut on one outside it: its own layer reaches only as far as
+/// the panel it's drawn in. (No fixed box instead: over a list in a layer of
+/// its own it takes the list's presses under Blitz.)
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowPresses(pub Signal<u64>);
+
+/// Gives the window its keys back: a [`Menu`] takes them as it opens, and
+/// one gone with the focus would leave every key going nowhere until the
+/// next click.
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowKeys(pub Callback<()>);
 
 /// The menu: `rows` in a list `width` wide at `left`, `top` (px, in the
 /// layer it's drawn in). `on_pick` is told a picked row's index (in
@@ -169,10 +227,28 @@ pub fn Menu(
     left: f64,
     top: f64,
     #[props(default = 260.0)] width: f64,
+    /// The width and height of the layer it's drawn in, when that cuts off
+    /// what's past it: every list is kept whole inside.
+    #[props(default)]
+    room: Option<(f64, f64)>,
     on_pick: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
     let native = try_use_context::<NativeMenus>();
+    // A press anywhere in the window since it opened, but on it: shut.
+    let presses = try_use_context::<WindowPresses>();
+    let opened = use_hook(|| presses.map(|presses| *presses.0.peek()));
+    use_effect(move || {
+        if presses.map(|presses| (presses.0)()) != opened {
+            on_close.call(());
+        }
+    });
+    let keys_home = try_use_context::<WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
+        }
+    });
     // The platform's own, while it says it can: measured where it drops
     // (the window's points), then handed its rows.
     let mut drawn = use_signal(|| native.is_none());
@@ -260,6 +336,7 @@ pub fn Menu(
         }
     };
     let pick = EventHandler::new(pick);
+    let (left, top) = within((left, top), (width, list_height(&rows)), room);
     rsx! {
         document::Style {
             r#"
@@ -269,7 +346,8 @@ pub fn Menu(
                 .fts-menu-item[data-enabled="false"] {{ color: #5d6169; background: transparent; }}
             "#
         }
-        // The press outside the list shuts it.
+        // The press outside the list shuts it: here over what the list is
+        // in, and anywhere else in the window by its root ([`WindowPresses`]).
         div { "data-menu-shade": "", style: "position:absolute; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
         div {
             "data-menu": "",
@@ -281,28 +359,30 @@ pub fn Menu(
             onkeydown: keys,
             onmousedown: move |event| event.stop_propagation(),
             style: "position:absolute; left:{left}px; top:{top}px; z-index:59; width:{width}px; {LIST_STYLE}",
-            MenuList { rows, first: 0, chain: Vec::new(), width, lit, open, pick }
+            MenuList { rows, first: 0, chain: Vec::new(), width, at: (left, top), room, lit, open, pick }
         }
     }
 }
 
 /// One list's rows, the first numbered `first`; `chain` the submenus open
-/// down to it. A submenu row draws its own rows beside it while it's open.
+/// down to it; `at` where the list is in its layer. A submenu row draws its
+/// own rows beside it while it's open.
 #[component]
-fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit: Signal<Option<usize>>, open: Signal<Vec<usize>>, pick: EventHandler<usize>) -> Element {
+fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, at: (f64, f64), room: Option<(f64, f64)>, lit: Signal<Option<usize>>, open: Signal<Vec<usize>>, pick: EventHandler<usize>) -> Element {
     let mut lit = lit;
     let mut open = open;
-    let mut at = first;
-    let numbered: Vec<(usize, MenuRow)> = rows
+    let (mut next, mut down) = (first, LIST_EDGE);
+    let numbered: Vec<(usize, f64, MenuRow)> = rows
         .into_iter()
         .map(|row| {
-            let n = at;
-            at += row.count();
-            (n, row)
+            let (n, top) = (next, down);
+            next += row.count();
+            down += row_height(&row);
+            (n, top, row)
         })
         .collect();
     rsx! {
-        for (n, row) in numbered {
+        for (n, row_top, row) in numbered {
             {
                 let chain = chain.clone();
                 // The pointer on a row: what's open is the way to it (and
@@ -334,12 +414,13 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit
                     },
                     MenuRow::Item { label, checked, enabled } => rsx! {
                         div {
+                            // Dim inline too: a host that loads no stylesheet still shows it can't be picked.
                             key: "{n}",
                             class: "fts-menu-item",
                             "data-menu-item": "{label}",
                             "data-lit": "{lit() == Some(n)}",
                             "data-enabled": "{enabled}",
-                            style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default;",
+                            style: "height:24px; display:flex; align-items:center; gap:4px; padding:0 10px 0 6px; border-radius:5px; cursor:default; {DIM[usize::from(!enabled)]}",
                             onmouseenter: move |_| {
                                 hovered(false);
                                 if enabled {
@@ -359,7 +440,8 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit
                         let mut inner = chain.clone();
                         inner.push(n);
                         let checked = rows_checked(&rows);
-                        let flyout_left = width - 14.0;
+                        let (flyout_left, flyout_top) = flyout(at, row_top, (width, list_height(&rows)), room);
+                        let inside_at = (at.0 + LIST_EDGE + flyout_left, at.1 + row_top + flyout_top);
                         rsx! {
                             div {
                                 key: "{n}",
@@ -381,8 +463,8 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit
                                         "data-menu-flyout": "{label}",
                                         // The pointer on its rows isn't on the row it hangs from.
                                         onmouseenter: move |event| event.stop_propagation(),
-                                        style: "position:absolute; left:{flyout_left}px; top:-6px; z-index:60; width:{width}px; {LIST_STYLE}",
-                                        MenuList { rows, first: n + 1, chain: inner, width, lit, open, pick }
+                                        style: "position:absolute; left:{flyout_left}px; top:{flyout_top}px; z-index:60; width:{width}px; {LIST_STYLE}",
+                                        MenuList { rows, first: n + 1, chain: inner, width, at: inside_at, room, lit, open, pick }
                                     }
                                 }
                             }
@@ -397,6 +479,24 @@ fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, lit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_and_its_flyouts_are_kept_whole_in_their_room() {
+        let size = (200.0, 150.0);
+        assert_eq!(within((700.0, 500.0), size, None), (700.0, 500.0), "no room said: where it was asked for");
+        assert_eq!(within((700.0, 500.0), size, Some((800.0, 600.0))), (600.0, 450.0), "moved left and up");
+        assert_eq!(within((10.0, 20.0), size, Some((100.0, 100.0))), (0.0, 0.0), "never past the top left");
+        // Beside its row, on the right; on the left where there's no room; up
+        // from the foot. Told from the row it hangs from.
+        let room = Some((800.0, 600.0));
+        assert_eq!(flyout((100.0, 50.0), 30.0, size, room), (186.0, -6.0));
+        assert_eq!(flyout((590.0, 50.0), 30.0, size, room), (-186.0, -6.0));
+        assert_eq!(flyout((410.0, 50.0), 30.0, size, room), (-186.0, -6.0), "a few pixels short on the right is no room");
+        assert_eq!(flyout((100.0, 450.0), 100.0, size, room), (186.0, -100.0), "its foot at the room's");
+        assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
+        // Neither side has room: over its own list, whole all the same.
+        assert_eq!(flyout((100.0, 50.0), 6.0, size, Some((350.0, 600.0))), (44.0, -6.0));
+    }
 
     #[test]
     fn the_keys_move_through_the_pickable_rows_and_round() {

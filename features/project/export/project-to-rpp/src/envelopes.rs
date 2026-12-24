@@ -12,24 +12,55 @@
 //! - **State:** `ACT` (not bypassed), `VIS`, `ARM`, `LANEHEIGHT`,
 //!   `DEFSHAPE`; each point's shape and bezier tension.
 //! - **Automation items:** `POOLEDENVINST` on the envelope, the pools as
-//!   the project's `<POOLEDENV>` blocks (their times in quarter notes at the
-//!   first tempo, a fader-scaled volume pool's gains as fader positions,
+//!   the project's `<POOLEDENV>` blocks (an item's place in quarter notes
+//!   through the tempo map, a pool's curve in quarter notes at the first
+//!   tempo, so an item where the tempo is another plays it at that one; a fader-scaled volume pool's gains as fader positions,
 //!   the baseline as REAPER's centre).
 //!
 //! - **The master's** volume and pan (`MASTERVOLENV2`, `MASTERPANENV2`,
 //!   in the project, as REAPER saves them) and **an item's** volume, pan and
 //!   mute (`VOLENV`, `PANENV`, `MUTEENV` in the item, timed from its start).
 //!
+//! - **One timed in beats** is written in seconds ([`in_seconds`]), as
+//!   REAPER keeps every envelope: where its points play now. It reads back
+//!   as one timed in seconds, so a later tempo change no longer moves it.
+//!
 //! A send's envelopes are written with its send (`sends`), an effect
-//! parameter's with its effect (`effects`). Not yet: a hardware output's,
-//! and envelopes timed in beats; each is listed.
+//! parameter's with its effect (`effects`). Not yet: one timed in beats
+//! that plays automation items; it is listed.
 
-use automation::{Envelope, EnvelopeTime, Target};
+use std::borrow::Cow;
+
+use automation::{AutomationAction, Envelope, EnvelopeTime, Target};
 use parameters::{Address, Holder, strip};
 use project::ProjectState;
 use rpp::types::RppSerialize;
 use rpp::types::envelope::{AutomationItem as Placed, Envelope as Chunk, EnvelopePoint, EnvelopePointShape, PooledEnvelope};
 use track::TrackId;
+
+/// `project` with its envelopes timed in beats timed in seconds, each point
+/// where the engine plays it (through the tempo map, by the contract's own
+/// conversion). One that plays automation items stays in beats, and so is
+/// listed: its items and their pool's curve count beats with it, and an
+/// envelope timed in seconds may play the same pool.
+pub(crate) fn in_seconds(project: &ProjectState) -> Cow<'_, ProjectState> {
+    let mut timed = Cow::Borrowed(project);
+    for envelope in project.automation.envelopes() {
+        if envelope.time == EnvelopeTime::Seconds || project.automation_items.on(envelope.id).next().is_some() {
+            continue;
+        }
+        let action = AutomationAction::SetEnvelopeTime {
+            id: envelope.id,
+            time: EnvelopeTime::Seconds,
+            tempo: project.tempo.clone(),
+        };
+        // Refused, it stays in beats: listed, never written wrong.
+        if let Ok(automation) = timed.automation.apply(&action) {
+            timed.to_mut().automation = automation;
+        }
+    }
+    timed
+}
 
 /// The chunk `envelope` is written as on track `track`, if it's one of the
 /// track's own that can be.
@@ -90,8 +121,8 @@ pub(crate) fn item_chunk_of(envelope: &Envelope) -> Option<(item::ItemId, &'stat
 /// turn-overs undone (each is its own inverse).
 fn written_value(chunk: &str, value: f64) -> f64 {
     match chunk {
-        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" | "AUXPANENV" | "MASTERPANENV2" => -value,
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" | "HWMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" | "HWPANENV" | "MASTERPANENV2" => -value,
         _ => value,
     }
 }
@@ -117,6 +148,12 @@ fn point(at: f64, value: f64, point_shape: curve::Shape, tension: f64) -> Envelo
     }
 }
 
+/// Quarter notes from `at` seconds for `length` more, through the tempo map.
+fn quarters_between(project: &ProjectState, at: f64, length: f64) -> f64 {
+    let quarters = |seconds: f64| project.tempo.beats_at(time::Seconds(seconds)).0;
+    quarters(at + length) - quarters(at)
+}
+
 /// Seconds as quarter notes at `bpm`, as the import reads them back.
 fn quarters(seconds: f64, bpm: f64) -> f64 {
     if bpm > 0.0 { seconds * bpm / 60.0 } else { seconds }
@@ -139,8 +176,8 @@ pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, fir
             baseline: item.baseline + item.amplitude / 2.0,
             amplitude: item.amplitude,
             loop_enabled: item.loops,
-            position_qn: quarters(item.at, bpm),
-            length_qn: quarters(item.length, bpm),
+            position_qn: quarters_between(project, 0.0, item.at),
+            length_qn: quarters_between(project, item.at, item.length),
             instance_index: *first_instance,
             muted: item.muted,
             start_offset_qn: quarters(item.offset, bpm),
@@ -166,6 +203,7 @@ pub(crate) fn chunk(project: &ProjectState, envelope: &Envelope, name: &str, fir
         automation_items: items.collect(),
         extension_data: Vec::new(),
         receive: None,
+        hardware_output: None,
     };
     let mut text = String::new();
     written.write_rpp(&mut text, indent);

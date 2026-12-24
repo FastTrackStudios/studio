@@ -133,7 +133,6 @@ pub fn IgnitionHere(
     tab: Tab,
     shows: launcher_model::ignition::Shows,
     feed: Element,
-    status: String,
     #[props(default)] venue: Option<String>,
     /// A laptop's window: the stage and the song's arrangement on the right.
     #[props(default)]
@@ -143,6 +142,7 @@ pub fn IgnitionHere(
     #[props(default)]
     no_set: Option<Element>,
 ) -> Element {
+    use ignition_pages::pages::Pages;
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
@@ -152,7 +152,25 @@ pub fn IgnitionHere(
     // what's live again at once.
     let crate::lights_busk::ShownDesk(shown_desk) = use_context();
     let crate::lights_busk::DeskLive(live) = use_context();
-    let desk = shown_desk().unwrap_or_default();
+    #[cfg(feature = "phone")]
+    let link = try_use_context::<crate::phone::link::LightsLink>();
+    // The linked machine's desk while a phone drives one, else this app's.
+    #[cfg(feature = "phone")]
+    let theirs = link.as_ref().map(|link| (link.linked, link.desk));
+    #[cfg(not(feature = "phone"))]
+    let theirs: Option<(Signal<bool>, Signal<Option<launcher_model::desk::PhoneDesk>>)> = None;
+    let desk = use_memo(move || match theirs {
+        Some((linked, desk)) if linked() => desk().unwrap_or_default(),
+        _ => shown_desk().unwrap_or_default(),
+    });
+    let desk: ReadSignal<launcher_model::desk::PhoneDesk> = desk.into();
+    let (output, wire) = crate::ignition_window::use_output(&screen);
+    let turning = screen.clone();
+    let on_output = move |()| crate::ignition_window::turn_output(&turning, output);
+    let (transport, playhead) = (screen.transport, screen.playhead);
+    let playing = use_memo(move || transport.read().playing);
+    let at = use_memo(move || f64::from(playhead()));
+    let progress = rsx! { crate::screen::SongProgress {} };
     let pressing = screen.clone();
     let on_desk = move |press: launcher_model::desk::DeskPress| {
         desk_press(&pressing, press);
@@ -168,7 +186,6 @@ pub fn IgnitionHere(
     let tested = (tab == Tab::Rig).then_some(testing).flatten().and_then(|chan| tested_fixture(&screen, chan));
     let testing_screen = screen.clone();
     let on_test = move |press: playback::PlaybackAction| testing_screen.run_action(actions::Action::Playback(press));
-    let at = f64::from((screen.playhead)());
     // Ignition's live pages: the busk's drives and the pages' asks.
     let busk = use_context::<launcher_view::BuskShared>().0;
     let open = try_use_context::<crate::lights_busk::OpenTab>().map(|crate::lights_busk::OpenTab(open)| open);
@@ -213,28 +230,28 @@ pub fn IgnitionHere(
     // (`phone::link`); else the phone's own, the Console's chip opening
     // the connect sheet.
     #[cfg(feature = "phone")]
-    if let Some(link) = try_use_context::<crate::phone::link::LightsLink>() {
+    if let Some(link) = link {
         let sheet = (link.sheet)().then(|| rsx! { crate::phone::link::ConnectSheet {} });
         if (link.linked)() {
-            let (asking, desk) = (link.clone(), (link.desk)());
+            let asking = link.clone();
             let on_light = move |asked: launcher_model::live_fx::LightAsk| asking.ask(asked);
             return rsx! {
                 crate::phone::link::Remote {
-                    launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk, on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                    Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), output: output(), on_output, playing: playing(), progress }
                 }
                 {sheet}
             };
         }
         return rsx! {
             crate::phone::link::Local {
-                launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), output: output(), on_output, playing: playing(), progress }
             }
             {sheet}
         };
     }
     let arrangement = wide.then(|| no_set.unwrap_or_else(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} }));
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue, arrangement }
+        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, playing: playing(), progress }
     }
 }
 
@@ -831,10 +848,11 @@ pub fn LauncherPanel() -> Element {
     let live = showing.is_some() && showing == current;
     let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
     let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
+    // Ignition's pages have their own foot, in the window's.
+    let alone = at.read().app.is_its_view_alone();
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
         // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
-        let alone = at.read().app.is_its_view_alone();
         match crate::stage_pane::venue_named(&realtime_venue(&screen.project.read())) {
             // An app that is its view alone (Ignition): its live page as a
             // set's, the Console and the stage, the set's place offering one.
@@ -848,7 +866,6 @@ pub fn LauncherPanel() -> Element {
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
                     },
-                    status: "Realtime · no set loaded".to_owned(),
                     // What the stage is, in words: the paired venue's name.
                     venue: Some(realtime_venue_name(&screen.project.read())),
                     wide: width() > launcher_view::PHONE_WIDTH,
@@ -893,7 +910,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone }
     }
 }
 
@@ -1009,7 +1026,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                         SessionPage::Arrangement => rsx! { crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } },
                         SessionPage::Mixer => rsx! { crate::screen::MixerPanelHere {} },
                         SessionPage::Fx => rsx! { crate::screen::SignalPanelHere {} },
-                        SessionPage::Editor => rsx! { crate::screen::MidiEditorPanel {} },
+                        SessionPage::Editor => rsx! { crate::screen::EditorPanel {} },
                     }
                 }
             };
@@ -1077,7 +1094,6 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                                 crate::stage_pane::StageLive { key: "{close_up:?}", instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone(), close_up, blind }
                             }
                         },
-                        status: format!("{name} · this Studio's lights"),
                         venue: Some(venue.file_stem().map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into_owned())),
                         wide,
                     }
@@ -1087,11 +1103,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                 IgnitionHere {
                     tab,
                     shows: read.shows.clone(),
-                    feed: rsx! {},
-                    status: if read.loading {
-                        format!("Loading {}…", read.sheet.title)
-                    } else {
-                        format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
+                    feed: rsx! {
+                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading {read.sheet.title}…" } else { "No venue for {read.sheet.title}" } }
                     },
                     wide,
                 }

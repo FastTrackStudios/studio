@@ -12,7 +12,7 @@
 //! palette's are.
 
 use app_frame::look::{DIM, FAINT, INK, RIM};
-use app_frame::song::{NoteValue, typed_bpm, typed_meter};
+use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_frame::slots::SlotAction;
 use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
@@ -182,12 +182,25 @@ fn Transport() -> Element {
     let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
+    let mut practising = keyflow.practising;
+    let practice = keyflow.practice();
+    let slower = (practice.speed != 1.0).then(|| format!(" · {:.0}%", practice.speed * 100.0)).unwrap_or_default();
     rsx! {
         div {
             "data-phone": "transport-row",
-            style: "flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
-            div { style: "flex:1 1 0; min-width:0; font-size:13px; line-height:1.25; white-space:nowrap;",
-                div { style: "font-weight:700;", "Bar {bar}" }
+            style: "position:relative; flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
+            div {
+                "data-phone": "practising",
+                role: "button",
+                "aria-label": "Practise: speed, loop and click",
+                style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
+                onclick: move |_| practising.toggle(),
+                div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
+                    "Bar {bar}{slower}"
+                    if practice.looped.is_some() {
+                        IconView { icon: navigation::ROUND, size: 13.0 }
+                    }
+                }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "flex:none; display:flex; align-items:center; gap:16px;",
@@ -198,6 +211,7 @@ fn Transport() -> Element {
                 TopButton { mark: "next", action: Action::NextSection, icon: navigation::NEXT, label: "Next section" }
             }
             div { style: "flex:1 1 0; display:flex; justify-content:flex-end;",
+                TopButton { mark: "pen", action: Action::Annotate, icon: navigation::PEN, label: Action::Annotate.label() }
                 TopButton { mark: "bars", action: Action::ChartOnly, icon: icons::MORE, label: "Show everything" }
             }
         }
@@ -219,6 +233,7 @@ fn Lead() -> Element {
     let keyflow: Keyflow = use_context();
     let space = keyflow.space();
     let title = navigation::title(space, &keyflow.last_page.read().title);
+    let title = if space == SpaceId::Chart { (keyflow.shown_for)().titled(&title) } else { title };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
             if let Some(back) = navigation::back(space) {
@@ -474,6 +489,14 @@ pub fn PhoneColumn(children: Element) -> Element {
             // Over a chart alone they lie on its foot, and take none of its room.
             div { style: if only { "position:relative; flex:none; height:0; z-index:2;" } else { "flex:none;" },
                 div { style: if only { "position:absolute; left:0; right:0; bottom:0;" } else { "" },
+                    // Practising: its speed, loop and click, over whatever is said at the chart's foot.
+                    if only && keyflow.annotating().is_some() {
+                        div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
+                    } else if only && (keyflow.practising)() {
+                        div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                        }
+                    }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() {
                         crate::notes::PhoneSaveNote {}
                     }
@@ -545,19 +568,32 @@ const CARET_IN_VIEW: &str = "
 /// One line of the chart's song display, typed on a phone: Enter or leaving
 /// the field writes it; nothing typed changes nothing.
 #[component]
-fn SongInput(mark: &'static str, label: &'static str, value: String, hint: &'static str, ontake: EventHandler<String>) -> Element {
+fn SongInput(
+    mark: &'static str,
+    label: &'static str,
+    /// The note a tempo counts, drawn after the label.
+    note: Option<NoteValue>,
+    value: String,
+    hint: &'static str,
+    ontake: EventHandler<String>,
+) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
-            span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
+            span { style: "flex:none; display:flex; align-items:center; gap:5px; width:70px; color:{DIM};",
+                "{label}"
+                if let Some(note) = note {
+                    {note.drawn(DIM)}
+                }
+            }
             input {
                 "data-song": "{mark}",
                 r#type: "text",
                 inputmode: "text",
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:16px;",
+                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onblur: move |_| {
                     if let Some(text) = typed.peek().clone() {
@@ -595,16 +631,18 @@ pub fn SongFields() -> Element {
     } else {
         page.meter
     };
-    let tempo = page.tempo.unwrap_or(120.0);
+    let note = NoteValue::counted_in(meter.0.into(), meter.1.into());
+    let tempo = shown_bpm(page.tempo.unwrap_or(120.0), note);
     rsx! {
         div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:0 0 8px;", "Song" }
         SongInput {
             mark: "tempo",
             label: "Tempo",
+            note,
             value: format!("{tempo:.0}"),
             hint: "beats a minute",
             ontake: move |text: String| {
-                if let Some(bpm) = typed_bpm(&text, NoteValue::Quarter) {
+                if let Some(bpm) = typed_bpm(&text, note) {
                     keyflow.set_header(Some(bpm), None);
                 }
             },

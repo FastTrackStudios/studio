@@ -151,6 +151,7 @@ fn build_fx_plugin_with_state(id: &PluginIdentity, custom_name: Option<String>, 
         param_envelopes: vec![],
         params_on_tcp: vec![],
         js_serialized: Vec::new(),
+        modulations: Vec::new(),
         header_extra: Some(FxHeaderExtra {
             flags: "0".to_string(),
             tail: format!("{} \"\"", id.vst_id),
@@ -180,6 +181,7 @@ fn build_fx_plugin_no_state(id: &PluginIdentity, custom_name: Option<String>, by
         param_envelopes: vec![],
         params_on_tcp: vec![],
         js_serialized: Vec::new(),
+        modulations: Vec::new(),
         header_extra: None,
     }
 }

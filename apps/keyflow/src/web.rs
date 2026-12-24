@@ -11,8 +11,10 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
+use keyflow_pages::handout::HandsOut;
 use keyflow_pages::playback::Player;
 use keyflow_pages::state::{Keyflow, Opener};
+use keyflow_pages::supply::Supply;
 use keyflow_pages::window::KeyflowWindow;
 use keyflow_web_assembly::site::{Ready, Start};
 
@@ -42,16 +44,17 @@ const HOME: &str = "/";
 
 #[component]
 fn Page() -> Element {
+    use_hook(keyflow_web_assembly::offline::keep_page);
     let start = use_resource(|| keyflow_web_assembly::site::start(SITE_BASE, HOME));
     let said = |text: &str| {
         rsx! {
-            div { "data-opening": "", role: "status", style: "position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#0A0609; color:#9aa0aa; font:15px system-ui, sans-serif;", "{text}" }
+            div { "data-opening": "", role: "status", style: "position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#0D0E10; color:#9aa0aa; font:15px system-ui, sans-serif;", "{text}" }
         }
     };
     let ready: Option<Ready> = match &*start.read() {
         None => return said("Opening Keyflow…"),
         Some(Start::GoingBack) => return said("Signed in: going back…"),
-        Some(Start::Ready(ready)) => Some(ready.clone()),
+        Some(Start::Ready(ready)) => Some(Ready::clone(ready)),
     };
     rsx! {
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
@@ -86,6 +89,8 @@ fn Window(ready: Ready) -> Element {
     let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
     // The piano: nothing of it is fetched or started until the first press of Play.
     let player = use_hook(|| Player(Rc::new(keyflow_web_assembly::playback::WebPiano::new(ready.media.clone()))));
+    // Printing and saving a file are the browser's.
+    let supply = use_hook(|| Supply { hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))), ..ready.supply.clone() });
     // The window's state, once it has told it: what keeping a chart needs.
     let mut state = use_signal(|| None::<Keyflow>);
     let keep: Rc<RefCell<Option<Rc<dyn Fn(OpenChart)>>>> = use_hook(Rc::default);
@@ -121,7 +126,7 @@ fn Window(ready: Ready) -> Element {
         }
     };
     rsx! {
-        div { style: "position:fixed; left:0; width:100%; {place} overflow:clip; background:#0A0609; touch-action:manipulation;",
+        div { style: "position:fixed; left:0; width:100%; {place} overflow:clip; background:#0D0E10; touch-action:manipulation;",
             KeyflowWindow {
                 title: "Keyflow",
                 library: ready.library.clone(),
@@ -129,7 +134,7 @@ fn Window(ready: Ready) -> Element {
                 saved,
                 opener,
                 player,
-                supply: ready.supply.clone(),
+                supply: supply.clone(),
                 size,
                 ready: told,
             }

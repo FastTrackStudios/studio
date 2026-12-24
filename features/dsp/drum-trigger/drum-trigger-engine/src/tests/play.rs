@@ -59,6 +59,11 @@ struct Heard {
 /// Run `blocks` blocks through the engine, setting `changes` (block,
 /// parameter, normalized value) before their block.
 fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> Heard {
+    playing(input, blocks, changes)
+}
+
+/// [`through_the_engine`], playing `input`.
+fn playing(input: impl Fn(usize, usize) -> f32, blocks: usize, changes: &[(usize, &str, f64)]) -> Heard {
     let (controller, mut trigger) = Trigger::new(RATE, FRAMES);
     let mut rig = Rig::new(&trigger, &FORMAT);
     let mut heard = Heard::default();
@@ -303,3 +308,18 @@ fn no_parameter_of_any_algorithm_allocates_on_the_audio_thread() {
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
 
+
+/// One sample that isn't a number, is infinite or is as large as an `f32`
+/// goes: the hits after it are found as they are without it.
+#[test]
+fn hits_are_found_after_a_broken_sample() {
+    const BLOCKS: usize = 300;
+    const AT: usize = 20_000;
+    let later = |heard: Heard| heard.ons.into_iter().filter(|(at, ..)| *at > AT + 24_000).collect::<Vec<_>>();
+    let clean = later(through_the_engine(BLOCKS, &[]));
+    assert!(clean.len() > 5, "{clean:?}");
+    for broken in dsp_core::golden::BROKEN {
+        let heard = playing(|n, channel| if n == AT { broken } else { input(n, channel) }, BLOCKS, &[]);
+        assert_eq!(later(heard), clean, "after {broken}");
+    }
+}

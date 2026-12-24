@@ -45,8 +45,11 @@ impl<'a> ChartParser<'a> {
     ///           "g//" -> ("g//", None)  (rhythm slashes, not a slash chord)
     ///           "g" -> ("g", None)
     pub(in crate::text::chart::parser) fn split_slash_chord(token: &str) -> (String, Option<&str>) {
-        // Find the first slash
-        if let Some(slash_pos) = token.find('/') {
+        // Find the first slash that isn't the chord's own (`C6/9/G`, `Cm/maj7/G`)
+        let six_nine = token.match_indices("6/9").map(|(at, _)| at + 1).find(|&at| {
+            token[..at - 1].contains(|c: char| c.is_alphanumeric() && c != 'b') && !token[at + 2..].starts_with(|c: char| c.is_ascii_digit())
+        });
+        if let Some(slash_pos) = token.match_indices('/').map(|(at, _)| at).find(|&at| Some(at) != six_nine && !token[at + 1..].starts_with("maj")) {
             // Check if this is followed by another slash (rhythm notation)
             if slash_pos + 1 < token.len() {
                 let after_slash = &token[slash_pos + 1..];

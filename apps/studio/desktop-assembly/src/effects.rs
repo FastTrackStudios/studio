@@ -173,7 +173,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
 
     fn host(&self, folders: Vec<PathBuf>, rendering: effect_making::Rendering) -> Option<Hosting> {
         let host = clap_host::ClapHost::new(clap_host::Setup {
-            folders,
+            folders: plugin_scan::tested::readable(folders),
             helper: Some(scan_helper()),
             // Editors in windows of the engine's own (none on macOS yet: its
             // windows need the process's main thread).
@@ -215,6 +215,7 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
         folders: vec![(Format::Vst3, vst3_folders.clone()), (Format::Clap, clap.folders().to_vec())],
         cache,
         timeout: std::time::Duration::from_secs(30),
+        turn: Some(scan_turn()),
     }));
     let finding = scan.clone();
     let vst3 = vst3_host::Vst3Host::new(vst3_host::Setup {
@@ -344,31 +345,45 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
 pub fn jsfx_folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-    jsfx_host::folders::standard(&|name| std::env::var(name).ok(), home.as_deref(), appdata.as_deref())
+    plugin_scan::tested::readable(jsfx_host::folders::standard(&|name| std::env::var(name).ok(), home.as_deref(), appdata.as_deref()))
 }
 
 /// The platform's VST3 folders and `VST3_PATH`'s, for this user.
 pub fn vst3_folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-    plugin_scan::standard_folders(plugin_host::Format::Vst3, &|name| std::env::var(name).ok(), home.as_deref())
+    plugin_scan::tested::readable(plugin_scan::standard_folders(plugin_host::Format::Vst3, &|name| std::env::var(name).ok(), home.as_deref()))
 }
 
-/// Where the VST3 scan is remembered for this user.
+/// The file every program's scan on this machine takes turns by: in the
+/// session's own folder, or the system's temporary one. Tests take turns
+/// among themselves, not with the person's Studio.
+fn scan_turn() -> PathBuf {
+    let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|folder| folder.is_dir());
+    let name = if plugin_scan::tested::in_a_test() { "fts-plugin-scan-tests.lock" } else { "fts-plugin-scan.lock" };
+    folder.unwrap_or_else(std::env::temp_dir).join(name)
+}
+
+/// Where the scan is remembered for this user; nowhere in a test.
 fn scan_cache() -> Option<PathBuf> {
+    if plugin_scan::tested::in_a_test() {
+        return None;
+    }
     let env = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty());
     scan_cache_in(cfg!(target_os = "macos"), env("XDG_CACHE_HOME"), env("HOME").or_else(|| env("LOCALAPPDATA")))
 }
 
 /// The scan's cache file: the platform's cache folder for the user, under
 /// Studio's name (`~/Library/Caches` on macOS, `XDG_CACHE_HOME` or
-/// `~/.cache` elsewhere). `None` with no home to put it in.
+/// `~/.cache` elsewhere). `None` with no home to put it in. Named by its
+/// revision: two builds of Studio that read plug-ins differently each keep
+/// their own, rather than throw the other's away at every start.
 fn scan_cache_in(macos: bool, xdg_cache: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let folder = if macos {
         home?.join("Library/Caches")
     } else {
         xdg_cache.or_else(|| home.map(|home| home.join(".cache")))?
     };
-    Some(folder.join("FastTrackStudio").join("vst3-scan.json"))
+    Some(folder.join("FastTrackStudio").join(format!("plugin-scan-{}.json", plugin_scan::CACHE_REVISION)))
 }
 
 /// Where a sandboxed plug-in's blocks are shared: memory, where the
@@ -536,19 +551,37 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             })
         }
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
-        "de-esser" => made!(deesser_engine::Deesser::new(making.rate), latency, |controller: &deesser_engine::DeesserController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
+        "comp" => made!(
+            comp_engine::Comp::new(making.rate, making.max_frames),
+            latency,
+            |controller: &comp_engine::CompController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |controller: &comp_engine::CompController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
+        "de-esser" => made!(
+            deesser_engine::Deesser::new(making.rate),
+            latency,
+            |controller: &deesser_engine::DeesserController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |_| None
+        ),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
-            latency
+            latency,
+            |_| None,
+            |controller: &saturation_engine::SaturationController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
         ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
@@ -619,9 +652,10 @@ mod tests {
     fn the_scan_is_remembered_in_the_platforms_cache_folder() {
         use super::{PathBuf, scan_cache_in};
         let home = || Some(PathBuf::from("/home/someone"));
-        assert_eq!(scan_cache_in(true, None, home()), Some(PathBuf::from("/home/someone/Library/Caches/FastTrackStudio/vst3-scan.json")));
-        assert_eq!(scan_cache_in(false, None, home()), Some(PathBuf::from("/home/someone/.cache/FastTrackStudio/vst3-scan.json")));
-        assert_eq!(scan_cache_in(false, Some(PathBuf::from("/cache")), home()), Some(PathBuf::from("/cache/FastTrackStudio/vst3-scan.json")));
+        let file = format!("FastTrackStudio/plugin-scan-{}.json", plugin_scan::CACHE_REVISION);
+        assert_eq!(scan_cache_in(true, None, home()), Some(PathBuf::from("/home/someone/Library/Caches").join(&file)));
+        assert_eq!(scan_cache_in(false, None, home()), Some(PathBuf::from("/home/someone/.cache").join(&file)));
+        assert_eq!(scan_cache_in(false, Some(PathBuf::from("/cache")), home()), Some(PathBuf::from("/cache").join(&file)));
         assert_eq!(scan_cache_in(false, None, None), None);
     }
 }

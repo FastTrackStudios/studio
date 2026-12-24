@@ -468,6 +468,8 @@ impl ChartView {
             config.spatium = spatium;
         }
         config.harmony_style.root_size *= self.theme.typography.chord_scale;
+        // The chart as its text writes it: a `%` bar is its sign.
+        config.draw_similes = true;
         (mode, config)
     }
 

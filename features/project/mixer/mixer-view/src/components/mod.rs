@@ -2,4 +2,7 @@
 
 pub mod input_menu;
 pub mod mixer;
+pub mod rack;
 pub mod strip;
+pub mod strip_list;
+pub mod touch;

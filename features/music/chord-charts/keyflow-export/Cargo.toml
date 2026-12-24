@@ -1,0 +1,30 @@
+[package]
+name = "keyflow-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Charts written out for other programs: MusicXML and standard MIDI files, with what each format can't hold said in plain words"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The chart written out.
+chord-chart.workspace = true
+# Its bars in the order they're played.
+keyflow-lang.workspace = true
+# When each chord is heard, and the chords voiced for the piano.
+chart-midi.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+# The one spelling rule: a root's letter and accidental, a key's fifths.
+spelling.workspace = true
+# The .mid file.
+midly = { version = "0.5", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# The export read back.
+keyflow-import.workspace = true
+# The score's own bars counted.
+roxmltree = "0.20"

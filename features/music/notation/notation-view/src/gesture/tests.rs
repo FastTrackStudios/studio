@@ -7,7 +7,7 @@ fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
     PageBar { number, meter: (4, 4), slots, ..PageBar::default() }
 }
 
-fn slot(at: u32, symbol: &str, pushed: bool) -> Slot {
+fn slot(at: u32, symbol: &str, pushed: Option<Push>) -> Slot {
     Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed } }
 }
 
@@ -18,8 +18,8 @@ fn page() -> ChartPage {
         meter: (4, 4),
         sections: vec![PageSection {
             name: "Verse".into(),
-            bars: vec![bar(1, vec![slot(0, "G", false)]), bar(2, vec![slot(0, "C", false), slot(192, "D", true)])],
-        }, PageSection { name: "Chorus".into(), bars: vec![PageBar { lyric: Some("Raise it".into()), ..bar(3, vec![slot(0, "Em", false)]) }] }],
+            bars: vec![bar(1, vec![slot(0, "G", None)]), bar(2, vec![slot(0, "C", None), slot(192, "D", Some(Push::Eighth))])],
+        }, PageSection { name: "Chorus".into(), bars: vec![PageBar { lyric: Some("Raise it".into()), ..bar(3, vec![slot(0, "Em", None)]) }] }],
         ..ChartPage::default()
     }
 }
@@ -133,7 +133,7 @@ fn a_root_letter_on_a_beat_starts_typing_with_it() {
 #[test]
 fn in_a_chart_in_numbers_b_begins_a_flat_degree() {
     let numbers = ChartPage {
-        sections: vec![PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "1maj7", false)]), bar(2, vec![slot(0, "6m", false)])] }],
+        sections: vec![PageSection { name: "Verse".into(), bars: vec![bar(1, vec![slot(0, "1maj7", None)]), bar(2, vec![slot(0, "6m", None)])] }],
         ..page()
     };
     let typed = |page: &ChartPage| key(page, &beat(1, 1), "b", plain()).editing.typing.map(|t| t.text);
@@ -208,8 +208,10 @@ fn delete_rests_a_beat_and_removes_a_bar() {
 #[test]
 fn a_quote_pushes_a_chord_or_takes_its_push_off() {
     let page = page();
-    assert_eq!(key(&page, &beat(2, 1), "'", plain()).action, Some(ChartAction::SetPush { bar: 2, beat: 1, pushed: true }));
-    assert_eq!(key(&page, &beat(2, 3), "'", plain()).action, Some(ChartAction::SetPush { bar: 2, beat: 3, pushed: false }));
+    assert_eq!(key(&page, &beat(2, 1), "'", plain()).action, Some(ChartAction::SetPush { bar: 2, beat: 1, pushed: true, by: Push::Eighth }));
+    assert_eq!(key(&page, &beat(2, 3), "'", plain()).action, Some(ChartAction::SetPush { bar: 2, beat: 3, pushed: false, by: Push::Eighth }));
+    // A double quote is a sixteenth: it takes the eighth's place.
+    assert_eq!(key(&page, &beat(2, 3), "\"", plain()).action, Some(ChartAction::SetPush { bar: 2, beat: 3, pushed: true, by: Push::Sixteenth }));
 }
 
 #[test]
@@ -228,7 +230,7 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 39);
+    assert_eq!(GESTURES.len(), 46);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();

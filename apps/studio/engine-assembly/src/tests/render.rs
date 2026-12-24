@@ -523,6 +523,41 @@ fn a_reaper_file_opened_renders_its_media_through_the_render_service() {
     assert!(left > 0.3 && right > 0.3, "the stem heard its item on both sides: {left}, {right}");
 }
 
+/// A REAPER project's first save, in a folder of its own away from the
+/// project's media: opened again, it still plays it. And media the project
+/// names in an album folder that's gone is found beside it.
+#[test]
+fn an_imported_song_saved_elsewhere_still_plays_its_media() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone: Vec<f32> = (0..48_000).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
+    for song in ["Song A", "Song B"] {
+        std::fs::create_dir_all(dir.path().join(song).join("Media")).unwrap();
+        write(&dir.path().join(song).join("Media/tone.wav"), &tone);
+    }
+    let item = |at: u32, file: &str| format!("    <ITEM\n      POSITION {at}\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n");
+    let items = item(0, "Media/tone.wav") + &item(1, "/gone/album/Song B/Media/tone.wav");
+    let file = dir.path().join("Song A/Song A.RPP");
+    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n{items}  >\n>\n")).unwrap();
+    let engine = offline();
+    engine.open(&file).unwrap();
+    let saved = dir.path().join("Mixes/Song A");
+    std::fs::create_dir_all(dir.path().join("Mixes")).unwrap();
+    let save = serde_json::json!({"action": "project_file.save_session", "to": saved.display().to_string()});
+    let save: action_call::Value = serde_json::from_value(save).unwrap();
+    engine.run(actions::Request::from_value(save).unwrap()).unwrap();
+    drop(engine);
+    let again = offline();
+    again.open(&saved).unwrap();
+    for second in [0.0, 1.0] {
+        let range = render::Range::Span { from: second, to: second + 1.0 };
+        let files = render_mix(&again, render::RenderRequest { range, ..render::RenderRequest::default() });
+        let path = Path::new(&files[0].path);
+        let path = if path.is_absolute() { path.to_path_buf() } else { saved.join(path) };
+        let loudest = samples(&path).iter().fold(0.0f32, |most, sample| most.max(sample.abs()));
+        assert!(loudest > 0.3, "the item at {second} s is heard: {loudest}");
+    }
+}
+
 /// A drum folder heard only through a send into its bus, as a mix of
 /// stems is routed: the send carries both sides of its mono media.
 #[test]
@@ -544,4 +579,30 @@ fn a_track_heard_through_a_send_into_a_bus_is_heard_on_both_sides() {
     let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
     let [left, right] = samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]);
     assert!(left > 0.3 && (left - right).abs() < 1e-4, "both sides through the send: {left}, {right}");
+}
+
+/// A listen to a track in a muted folder reads as a muted track's does:
+/// nothing after its fader, itself before it; the same in one pass of the
+/// mix as made alone.
+#[test]
+fn a_track_in_a_muted_folder_is_heard_before_its_fader_and_not_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = small_song(dir.path());
+    let folder = TrackId(3);
+    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, "Folder") }));
+    run(&engine, ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(1), parent: Some(folder), to: 0 }));
+    run(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(folder), muted: true }));
+    let span = render::Span::new(0.0, 2.0);
+    let points = [render::Tap::PostFader, render::Tap::PostFx].map(|at| render::Point { track: TrackId(1), at }).to_vec();
+    let files = engine
+        .listening
+        .render_points(render::RenderPoints { points: points.clone(), span, folder: Some(dir.path().display().to_string()), exact: true, master: None })
+        .unwrap();
+    let heard = engine
+        .listening
+        .listen(render::Listen { points, span, solo: Default::default(), fresh: true, exact: true, bands: render::Bands::Octave })
+        .unwrap();
+    let together: Vec<bool> = files.iter().map(|file| file.loudness.peak_dbfs > -20.0).collect();
+    let alone: Vec<bool> = heard.points.iter().map(|point| point.figures.loudness.peak_dbfs > -20.0).collect();
+    assert_eq!((together, alone), (vec![false, true], vec![false, true]));
 }

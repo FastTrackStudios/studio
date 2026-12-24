@@ -17,5 +17,9 @@ plugin-host.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# A reading's lost processes, taken in and ended.
+rustix.workspace = true
+
 [dev-dependencies]
 plugin-host-conformance.workspace = true

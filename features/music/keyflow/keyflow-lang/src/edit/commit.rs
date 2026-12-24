@@ -14,6 +14,7 @@
 
 use chord_chart::Chart;
 use chord_chart::chart::types::{Measure, RhythmElement};
+use chord_chart::time::{MusicalDuration, MusicalPositionExt as _, TimeSignature};
 
 use super::chords::ChordBar;
 use super::input::{Score, replays};
@@ -153,13 +154,26 @@ fn with_chords(cell: &str, chords: &str) -> String {
 /// one put beside its chords (`<< chords ; m{ … } >>`).
 fn with_melody(cell: &str, melody: &str) -> String {
     if let Some((a, b)) = melody_range(cell) {
-        return format!("{}{melody}{}", &cell[..a], &cell[b..]);
+        return format!("{}{melody}{}", &cell[..a], without_melodies(&cell[b..]));
     }
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
         return format!("<< {} ; {melody} >>", inner.trim());
     }
     format!("<< {trimmed} ; {melody} >>")
+}
+
+/// `rest` (what follows a melody in its cell) without the melodies that
+/// run on from it (`C m{ … } G m{ … }`): the one before them has their
+/// notes now. Those past a `;` are other voices.
+fn without_melodies(rest: &str) -> String {
+    let mut out = String::new();
+    let mut rest = rest;
+    while let Some((a, b)) = melody_range(rest).filter(|(a, _)| !rest[..*a].contains(';')) {
+        out.push_str(rest[..a].trim_end());
+        rest = &rest[b..];
+    }
+    out + rest
 }
 
 /// The lanes of `inner` (a `<< >>` block's inside), split at the `;`s
@@ -200,7 +214,7 @@ fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
     let v = usize::from(voice);
     if let Some(&i) = with_melody_at.get(v) {
         let (a, b) = melody_range(&parts[i]).expect("a melody");
-        parts[i] = format!("{}{melody}{}", &parts[i][..a], &parts[i][b..]);
+        parts[i] = format!("{}{melody}{}", &parts[i][..a], without_melodies(&parts[i][b..]));
     } else {
         for _ in with_melody_at.len()..v {
             parts.push(filler.to_owned());
@@ -1016,11 +1030,49 @@ fn check(
             .copied()
             .flatten()
             .is_some_and(|g| written.contains(&g) && measures.get(g).is_some_and(|w| plays_again(b, w)));
-        if !written.contains(&i) && !written_out && !follows && !same_music(a, b) {
+        let pushed_into = || written.contains(&(i + 1)) && gives_a_push_its_time((a, before.get(i + 1).copied()), (b, measures.get(i + 1).copied()));
+        if !written.contains(&i) && !written_out && !follows && !same_music(a, b) && !pushed_into() {
             return Err(format!("That would change bar {} as well, so it was not written", i + 1));
         }
     }
     more(&measures)
+}
+
+/// Whether a bar and the one after it, `was` and now `is`, hold the same
+/// music but for the push of the next bar's first chord: a chord pushed over
+/// the barline sounds in the time of what ends the bar before it (pulled, it
+/// leaves that bar's last chord more).
+fn gives_a_push_its_time((was, was_next): (&Measure, Option<&Measure>), (is, is_next): (&Measure, Option<&Measure>)) -> bool {
+    let (over, under) = was.time_signature;
+    // In beats of the bar that gives the time.
+    let pushed_by = |next: Option<&Measure>| match next.and_then(|bar| bar.chords.first()).and_then(|chord| chord.push_pull) {
+        Some((_, amount)) => amount.to_beats() * f64::from(under) / 4.0,
+        _ => 0.0,
+    };
+    let given = (pushed_by(is_next) - pushed_by(was_next)).abs();
+    let meter = TimeSignature::new(u32::from(over), u32::from(under));
+    let mut same = was.clone();
+    let give = |last: &mut MusicalDuration, now: MusicalDuration| {
+        if ((now.to_beats(meter) - last.to_beats(meter)).abs() - given).abs() < 1e-6 {
+            *last = now;
+        }
+    };
+    if let (Some(last), Some(now)) = (same.chords.last_mut(), is.chords.last()) {
+        give(&mut last.duration, now.duration);
+    }
+    if let (Some(last), Some(now)) = (same.rhythm_elements.last_mut(), is.rhythm_elements.last()) {
+        let now = match now {
+            RhythmElement::Chord(chord) => chord.duration,
+            RhythmElement::Rest(rest) => rest.duration,
+            RhythmElement::Space(space) => space.duration,
+        };
+        match last {
+            RhythmElement::Chord(chord) => give(&mut chord.duration, now),
+            RhythmElement::Rest(rest) => give(&mut rest.duration, now),
+            RhythmElement::Space(space) => give(&mut space.duration, now),
+        }
+    }
+    given > 0.0 && same_music(&same, is)
 }
 
 /// Whether bar `copy` plays bar `src` again. An `x2` copy of a line plays

@@ -30,6 +30,7 @@ use std::{
 };
 
 use actions::{Action, Request};
+use automation_writing::WritingAction;
 use dioxus::prelude::*;
 use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
 use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
@@ -324,6 +325,12 @@ pub struct Screen {
     pub mixer: mixer_canvas::Meter,
     /// What the MIDI editor costs, taken into each report.
     pub midi: midi_editor_canvas::Meter,
+    /// What the audio editor's lanes cost, taken into each report.
+    pub audio: audio_editor_canvas::Meter,
+    /// What this window's audio editor shows.
+    pub audio_shown: Signal<audio_editor::AudioView>,
+    /// The audio editor shown: its keys, and what it draws where.
+    pub audio_remote: audio_editor_view::AudioRemote,
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
@@ -577,6 +584,9 @@ impl Screen {
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
             midi: midi_editor_canvas::Meter::new(),
+            audio: audio_editor_canvas::Meter::default(),
+            audio_shown: Signal::new(audio_editor::AudioView::default()),
+            audio_remote: audio_editor_view::AudioRemote::default(),
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
@@ -699,7 +709,9 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: name() }));
         };
-        if let Some(why) = crate::dock_actions::by_screenset_only(action) {
+        // A window floating over the layout is nobody's screenset's: it closes.
+        let floating = matches!(action, workspace::DockAction::ClosePanel { panel } if floats(&dock.space(), &panel.0));
+        if let Some(why) = crate::dock_actions::by_screenset_only(action).filter(|_| !floating) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: name(), why: why.to_owned() }));
         }
         let Some(intent) = crate::dock_actions::intent(action)? else {
@@ -1145,6 +1157,46 @@ impl Screen {
         Ok(())
     }
 
+    /// The effect's window drawn over the others, closed; false with none.
+    fn close_top_effect(&self) -> bool {
+        let Some(dock) = self.dock.get() else { return false };
+        let space = dock.space();
+        let top = space.floats.iter().rev().flat_map(|float| float.root.stacks()).flat_map(|stack| stack.tabs.clone()).find(|panel| space.panel(*panel).is_some_and(|panel| panel.kind == EFFECT.into()));
+        let Some(panel) = top else { return false };
+        dock.edit(|space| space.close(panel).ok());
+        self.redraw();
+        true
+    }
+
+    /// Effect `block`'s window: the one it has, brought to the front, or a
+    /// new one; a hosted plug-in's is its own editor.
+    fn open_effect(&self, block: effect_chains::BlockId) {
+        let hosted = self.project.peek().effects.block(block.0).is_some_and(|(_, _, block)| block.kind.processor().format != plugin_host::Format::BuiltIn);
+        if hosted {
+            self.run_action(Action::PluginQuery(plugin_host::PluginQuery::OpenEditor { slot: block.0 }));
+            return;
+        }
+        let Some(dock) = self.dock.get() else { return };
+        let state = block.0.to_string();
+        let space = dock.space();
+        let here = space.of_kind(EFFECT).find(|panel| panel.state == state).map(|panel| panel.id);
+        // Shut and opened again it's the last drawn: over the others.
+        let (count, bounds) = (space.of_kind(EFFECT).count(), here.and_then(|id| space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))).map(|float| float.bounds));
+        if let Some(here) = here {
+            dock.edit(|space| space.close(here).ok());
+        }
+        let Some(panel) = dock.open(EFFECT) else { return };
+        dock.set_state(panel, state);
+        let stepped = 28.0 * (count % 6) as f32;
+        dock.edit(|space| {
+            let Some(float) = space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel))).map(|float| (float.id, float.bounds)) else { return };
+            let bounds = bounds.unwrap_or(dock_model::dockspace::Rect { x: float.1.x + stepped, y: float.1.y + stepped, ..float.1 });
+            // It was just found there.
+            let _ = space.set_float_bounds(float.0, bounds);
+        });
+        self.redraw();
+    }
+
     /// Why `action` can't be done in this window: a screenset it has no
     /// layout for.
     fn not_shown_here(&self, action: &Action) -> Option<String> {
@@ -1276,6 +1328,11 @@ impl Screen {
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
+        }
+        // Escape puts the effect's window on top away first, once no
+        // sequence is waiting for it.
+        if chord.key == "escape" && chord.modifiers == key_bindings::Modifiers::default() && !repeat && self.sequence.borrow().pending().0.is_empty() && self.close_top_effect() {
+            return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
         // release kept for when it comes up; the key goes on to any
@@ -1468,6 +1525,11 @@ impl Screen {
             }
             return;
         }
+        // The audio editor's own keys: the editor shown does them.
+        if let Some(key) = audio_editor::AudioKey::named(&run.name) {
+            self.audio_remote.key(key);
+            return;
+        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1585,6 +1647,59 @@ impl Screen {
         done
     }
 
+    /// What the audio editor asks for, as the actions it is.
+    pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
+        use audio_editor_view::{Ask, Edit as Asked};
+        use timeline_view_model::editing_ui::EngineAsk;
+        match edit {
+            Asked::View(action) => {
+                let next = self.audio_shown.peek().apply(&action);
+                match next {
+                    Ok(next) => {
+                        let mut shown = self.audio_shown;
+                        shown.set(next);
+                    }
+                    Err(why) => {
+                        let mut refused = self.refused;
+                        refused.set(Some(why.to_string()));
+                    }
+                }
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Engine(asks) => self.run(Edit::Engine(
+                asks.into_iter()
+                    .map(|ask| match ask {
+                        Ask::Editing(action) => EngineAsk::Editing(action),
+                        Ask::Edit(request) => EngineAsk::Edit(request),
+                    })
+                    .collect(),
+            )),
+            Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+        }
+    }
+
+    /// An item, or a folder's tracks, opened in the editor: shown if it
+    /// isn't, never hidden.
+    pub fn open_editor(&self, what: timeline_view_model::tools::Opens) {
+        use timeline_view_model::tools::Opens;
+        let (items, folder) = match what {
+            Opens::Item(item) => (vec![item], None),
+            Opens::Folder(folder) => (Vec::new(), Some(folder)),
+        };
+        // An item's kind with no editor of its own here opens nothing.
+        let known = items.iter().all(|item| self.project.peek().items.get(*item).is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND));
+        if !known {
+            return;
+        }
+        self.run_audio_edit(audio_editor_view::Edit::Select(items));
+        self.run_audio_edit(audio_editor_view::Edit::View(audio_editor::AudioEditorAction::OpenFolder { folder }));
+        if self.dock.get().is_some_and(|dock| !dock.shows(EDITOR)) {
+            // It's in this window's catalog.
+            let _ = self.toggle_panel(EDITOR);
+        }
+    }
+
     /// The commands that are the window's own (Settings, a new project,
     /// the lights to manual): done here; false for any other.
     fn run_window_command(&self, command: key_bindings::Command) -> bool {
@@ -1642,6 +1757,7 @@ impl Screen {
             Edit::Engine(asks) => return self.ask_engine(asks),
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
+            Edit::Preset(action) => Action::Presets(action),
         };
         self.run_action(action);
     }
@@ -1840,6 +1956,17 @@ impl Screen {
                 EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
             };
             asking.ask(action, folder);
+        }
+    }
+
+    /// The rides this window's hand finished, each written as its own step
+    /// here: this person's undo takes it back.
+    fn write_passes(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let passes = hub.borrow().engine().take_passes(by);
+        for step in passes {
+            self.run_actions(step.into_iter().filter_map(named).collect());
         }
     }
 
@@ -2088,6 +2215,7 @@ impl Screen {
         }
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
+        self.write_passes();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
@@ -2170,6 +2298,7 @@ impl Screen {
             report.arrangement = Some(self.arrangement.report());
             report.mixer = Some(self.mixer.report());
             report.midi = Some(self.midi.report());
+            report.audio = Some(self.audio.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -2645,6 +2774,19 @@ pub fn App() -> Element {
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
     screen.open_settings.set(Some(open_settings));
+    // Every press in the window, for an open menu to shut on.
+    let mut presses = use_signal(|| 0_u64);
+    use_context_provider(|| components::WindowPresses(presses));
+    // The window's body, focused again when a menu that had the keys goes.
+    let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let keys_home = use_callback(move |()| {
+        if let Some(body) = body.peek().clone() {
+            spawn(async move {
+                let _ = body.set_focus(true).await;
+            });
+        }
+    });
+    use_context_provider(|| components::WindowKeys(keys_home));
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -2659,9 +2801,11 @@ pub fn App() -> Element {
             // The window takes keys from the start, before anything in it is
             // clicked (a key otherwise goes nowhere until a click focuses it).
             onmounted: move |evt: MountedEvent| async move {
+                body.set(Some(evt.data()));
                 // A host that can't focus leaves keys to the first click.
                 let _ = evt.set_focus(true).await;
             },
+            onmousedown: move |_| presses += 1,
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
             // taken here; the window's own catch (`Hosted`) is for keys
             // pressed on its bars, outside this body.
@@ -2819,6 +2963,51 @@ pub fn SetlistTitleHere(screen: ScreenHandle, #[props(default = true)] songs: bo
         return rsx! {};
     }
     rsx! { SetlistTitleBody { screen, songs } }
+}
+
+/// What Ignition's control bar has at its right end beside the live state:
+/// the phones' chip, the lights on the song or by hand, where the sound
+/// goes and what the window follows. The narrower the window, the fewer.
+#[component]
+pub fn IgnitionStatus(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    if screen.lights_chip.try_peek().is_err() {
+        return rsx! {};
+    }
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let reading = screen.clone();
+    let read_audio = use_callback(move |()| reading.audio_now());
+    let monitoring = screen.clone();
+    let on_monitor = move |on: bool| {
+        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
+    };
+    let syncing = screen.clone();
+    let read_manual = use_callback(move |()| syncing.desk_live().manual);
+    let turning = screen.clone();
+    let on_manual = move |on: bool| {
+        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
+    };
+    rsx! {
+        if screen.lights_chip.read().is_some() && width >= 1180.0 {
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+        }
+        if width >= 1500.0 {
+            crate::audio_face::AudioFace { read: read_audio, on_monitor }
+        }
+        if width >= 1340.0 {
+            crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
+        }
+        if width >= 1100.0 {
+            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+        }
+    }
 }
 
 /// [`SetlistTitleHere`] for a screen that's still there.
@@ -3077,7 +3266,7 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::inspector::InspectorPanel {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
-        kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
+        kind(EDITOR, "Editor", "EDIT", Place::Center, Chrome::Bare, |_| rsx! { EditorPanel {} }),
         kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind(NOTES, "Notes", "NTS", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { NotesPanelHere {} }),
@@ -3092,9 +3281,19 @@ fn catalog() -> Catalog {
         // The bays and the track manager float over the window, as REAPER's windows do.
         kind(key_bindings::command::MEDIA_BAY, "Project Media", "MEDIA", floating(120.0, 90.0, 1040.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::MediaBayHere {} }),
         kind(key_bindings::command::FX_BAY, "FX Bay", "FX", floating(160.0, 110.0, 900.0, 540.0), Chrome::Bare, |_| rsx! { crate::bays::FxBayHere {} }),
+        // One effect's own window, opened from its row over a strip: which one is its panel's state.
+        kind(EFFECT, "Effect", "FX", floating(220.0, 70.0, 920.0, 700.0), Chrome::Bare, |panel| rsx! { EffectPanelHere { panel } }),
         kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
         kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
     ])
+}
+
+/// The kind of panel an effect's own window is.
+const EFFECT: &str = "effect";
+
+/// Whether panel `id` is in a window floating over the layout.
+fn floats(space: &dock_model::dockspace::Dockspace, id: &str) -> bool {
+    dock_model::dockspace::InstanceId::parse(id).is_some_and(|id| space.floats.iter().any(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id))))
 }
 
 /// A floating window at `x`, `y`, `w` by `h`: where a panel that opens over
@@ -4244,6 +4443,48 @@ pub(crate) fn SignalPanelHere() -> Element {
     }
 }
 
+/// One effect's window: the block its panel's state names, while it's there.
+#[component]
+fn EffectPanelHere(panel: InstanceId) -> Element {
+    let screen: Screen = use_context();
+    let dock = use_dock();
+    let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
+    // Its panel is given its state just after it's made.
+    use_effect(move || {
+        let _ = dock.sets.read();
+        let state = dock.state(panel).parse::<u64>().unwrap_or_default();
+        if *block.peek() != state {
+            block.set(state);
+        }
+    });
+    let project = screen.project.read();
+    let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
+    drop(project);
+    let owner = chains.block(block()).map(|(owner, ..)| owner);
+    let track = match owner {
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+        Some(effect_chains::Owner::Master) => "Master".to_owned(),
+        Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
+        Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
+        None => String::new(),
+    };
+    let (registry, catalog) = use_hook(signal_parts);
+    let running = screen.clone();
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    if screen.platform.hub.is_some() {
+        let reading = screen.clone();
+        let of = use_callback(move |block: String| {
+            let hub = reading.platform.hub.as_ref()?.borrow();
+            hub.engine().effect_feeds(block.parse().ok()?)
+        });
+        let beat = screen.live_beat;
+        use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
+    }
+    rsx! {
+        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+    }
+}
+
 #[component]
 fn VideoPanelHere() -> Element {
     let screen: Screen = use_context();
@@ -4352,7 +4593,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         running.run(edit);
         Ok(())
     });
-    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    let (pointing, scrolling, opening) = (screen.clone(), screen.scroll, screen.clone());
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     // Whether the transport plays: the arrangement's play cursor glides only then.
@@ -4381,6 +4622,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 play_position: screen.playhead,
                 playing: Some(playing.into()),
                 execute,
+                on_open: move |what| opening.open_editor(what),
                 track_panel_width: tcp,
                 // The window's title bar carries its commands (`WindowButtons`);
                 // the toolbars are the window's (`toolbars.rs`).
@@ -4455,7 +4697,7 @@ pub fn MixerPanelHere() -> Element {
     let (project_now, timeline_now) = (screen.project, screen.timeline);
     let project = use_memo(move || {
         let project = project_now.read();
-        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), ..project::ProjectState::default() }
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), automation: project.automation.modes_alone(), ..project::ProjectState::default() }
     });
     let timeline = use_memo(move || {
         let timeline = timeline_now.read();
@@ -4478,6 +4720,19 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
+    // The inserts' presets, and their own windows.
+    let (presets, opening) = (screen.presets, screen.clone());
+    let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
+    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open });
+    // A held fader, heard as it moves and written where its strip's mode writes.
+    let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
+    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
+    use_context_provider(|| mixer_view::TouchHost(touch));
+    // Every fader an envelope moves, where it is now.
+    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let playhead = screen.playhead;
+    let rides = use_memo(move || moves.read().at(f64::from(playhead())));
+    use_context_provider(|| mixer_view::RidesHost(rides.into()));
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();
@@ -4496,11 +4751,120 @@ pub fn MixerPanelHere() -> Element {
     }
 }
 
+/// The editor panel's kind (its name from when it was the MIDI editor's
+/// alone: saved layouts hold it).
+const EDITOR: &str = "midi editor";
+
+/// The editor of what's selected: a MIDI item's notes, or an audio item's
+/// track, its kit, or the folder opened.
+#[component]
+pub(crate) fn EditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let audio = use_memo(move || {
+        let (project, timeline) = (screen.project.read(), screen.timeline.read());
+        let kind = timeline.presence.items.iter().filter_map(|id| project.items.get(*id)).map(|item| item.kind.as_str()).find(|kind| [audio_item::KIND, midi_item::KIND].contains(kind));
+        match kind {
+            Some(kind) => kind == audio_item::KIND,
+            None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
+        }
+    });
+    if audio() { rsx! { AudioEditorPanel {} } } else { rsx! { MidiEditorPanel {} } }
+}
+
+/// The audio editor on what's selected, its waveforms from the engine's
+/// peaks and media.
+#[component]
+fn AudioEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the audio editor's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(audio_editor_view::CONTEXT.to_owned())),
+            audio_editor_view::AudioEditor {
+                project: screen.project,
+                selected,
+                view: screen.audio_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.audio_remote.clone(),
+            }
+        }
+    }
+}
+
+/// The faders and pans this window's hand holds while the song plays, each
+/// its touch on the engine's automation writer.
+#[derive(Default)]
+struct FaderTouches(Vec<(parameters::Address, automation_writing::Touch)>);
+
+impl FaderTouches {
+    /// What the hand did, told to the engine; whether what's held is being
+    /// written to envelopes (the strip it holds is in a writing mode). Only
+    /// while it plays: stopped, a level is set once, when it's let go.
+    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> bool {
+        let held = match what {
+            mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
+            mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
+                for (_, touch) in self.0.drain(..) {
+                    let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+                }
+                return false;
+            }
+        };
+        let mut writing = false;
+        for (id, drag, value) in held {
+            let Some(address) = touched(id, drag) else { continue };
+            let known = self.0.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
+            let touch = known.or_else(|| {
+                let answer = tell(screen, WritingAction::BeginTouch { address: address.clone(), at: None })?;
+                let touch = serde_json::from_value(answer).ok()?;
+                self.0.push((address.clone(), touch));
+                Some(touch)
+            });
+            let Some(touch) = touch else { continue };
+            let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
+            writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
+        }
+        writing
+    }
+}
+
+/// One writing action run on the engine: its answer, or nothing (no engine
+/// here, or someone else's hand is on the control).
+fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
+    screen.run_on_engine(Action::AutomationWriting(action)).ok().flatten()
+}
+
+/// The parameter a strip's held control is, if the writer holds it: its
+/// volume or its pan.
+fn touched(id: mixer::StripId, drag: mixer_view_model::hit::Drag) -> Option<parameters::Address> {
+    use mixer_view_model::hit::Drag;
+    let holder = match id {
+        mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
+        mixer::StripId::Master(_) => parameters::Holder::Master,
+    };
+    let parameter = match drag {
+        Drag::Volume => parameters::strip::VOLUME,
+        Drag::Pan => parameters::strip::PAN,
+        Drag::Width | Drag::Trim => return None,
+    };
+    Some(parameters::Address::new(holder, parameters::ParameterId::from(parameter)))
+}
+
 /// The MIDI editor on the first MIDI item this person has selected: its
 /// actions through the one `execute`, its pointer our presence, and the
 /// pointers of everyone else over the same track drawn in it.
 #[component]
-pub(crate) fn MidiEditorPanel() -> Element {
+fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.midi_editor);
     // Everyone else's pointer over this item's track, at its tick: a memo,
@@ -4542,7 +4906,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
             div {
                 "data-midi-editor": "none",
                 style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
-                "Select a MIDI item in the arrangement to edit it here."
+                "Select an audio or MIDI item to edit it here."
             }
         };
     };

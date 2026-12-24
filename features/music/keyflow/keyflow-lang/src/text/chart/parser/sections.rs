@@ -10,6 +10,7 @@ use crate::text::chart::types::{ChartSection, Measure, RhythmElement};
 use crate::text::primitives::RootNotation;
 use crate::text::sections::{Section, SectionType};
 use crate::text::time::{AbsolutePosition, MusicalDuration, TimeSignature, TimeSignatureExt};
+use chord_chart::chart::fold::played_length;
 
 // region:    --- Section Parsing
 
@@ -116,6 +117,12 @@ fn looks_like_chord_content(line: &str) -> bool {
     }
 
     false
+}
+
+/// Whether `measures` make the `count` bars their heading says: as written,
+/// or as played, `|: C G | Am F :|` under `CH 4`.
+fn fills(measures: &[Measure], count: usize) -> bool {
+    measures.len() == count || played_length(measures) == count
 }
 
 impl<'a> ChartParser<'a> {
@@ -238,7 +245,7 @@ impl<'a> ChartParser<'a> {
 
                         // Pad with empty measures if fewer than expected count
                         // This ensures "Count 2: | |" creates 2 empty measures
-                        if let Some(count) = measure_count {
+                        if let Some(count) = measure_count.filter(|&count| !fills(&parsed_measures, count)) {
                             while parsed_measures.len() < count {
                                 parsed_measures.push(self.empty_measure_with_active_time_signature());
                             }
@@ -625,7 +632,7 @@ impl<'a> ChartParser<'a> {
                         if track_type == TrackType::Chords {
                             if let Some(count) = measure_count {
                                 let actual_measures = parsed_measures.len();
-                                if actual_measures < count {
+                                if actual_measures < count && !fills(&parsed_measures, count) {
                                     let padding_needed = count - actual_measures;
                                     let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
 
@@ -654,9 +661,8 @@ impl<'a> ChartParser<'a> {
                                     }
                                 } else if actual_measures > count {
                                     return Err(format!(
-                                        "Section {:?} has {} parsed measures but header specifies {}. \
-                                         Add explicit durations or split the content so the parsed measure count matches the section header.",
-                                        section_type, actual_measures, count
+                                        "{} is {actual_measures} bars as written, but its heading says {count}: change the heading, or make its chords fill {count}",
+                                        section_type.full_name()
                                     ));
                                 }
                             }

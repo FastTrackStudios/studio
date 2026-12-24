@@ -1657,6 +1657,7 @@ fn chart_header(
         spatium,
         metadata: meta,
         tempo: None,
+        time_signature: (4, 4),
         count_in: None,
     });
     height

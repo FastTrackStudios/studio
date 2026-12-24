@@ -777,7 +777,6 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         } else {
             built_ins
         },
-        video_making: None,
         max_frames: format.max_frames,
         channels: config.channels,
         rendering,

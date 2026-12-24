@@ -2618,6 +2618,43 @@ fn lighting_is_edited_one_action_each() {
     assert!(matches!(aliased.as_slice(), [ProjectAction::Fixture(fixture::FixtureAction::ReplaceType { .. })]), "{aliased:?}");
 }
 
+/// Fixture types and the fixtures patched to them that wait on each other
+/// (#1152): a type renamed with its alias kept, two that trade aliases, one
+/// that becomes another's alias. Each lands, and only the rig is touched.
+#[test]
+fn fixture_types_that_trade_names_under_their_fixtures_land() {
+    let dimmer = || fixture::ChannelMap::new(1, vec![(0, fixture::Attribute::Dimmer)]);
+    let kind = |name: &str, aliases: &[&str]| fixture::FixtureType {
+        aliases: aliases.iter().map(|alias| (*alias).to_string()).collect(),
+        ..fixture::FixtureType::new(name, "1ch", dimmer())
+    };
+    let rig = |types: &[fixture::FixtureType], patched: &str| {
+        let mut actions: Vec<ProjectAction> = vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Lights") }.into()];
+        actions.extend(types.iter().map(|t| fixture::FixtureAction::AddType { fixture_type: t.clone() }.into()));
+        let fixture = fixture::Fixture { chan: 5, fixture_type: patched.into(), mode: "1ch".into(), name: String::new() };
+        actions.push(patch::PatchAction::AddFixture { fixture, address: None, force: true }.into());
+        actions.push(patch::PatchAction::AddFixtureGroup { group: patch::Group { name: "Front".into(), chans: vec![5] } }.into());
+        ProjectState::default().apply_all(&actions).expect("a rig")
+    };
+    let cases = [
+        ("renamed, its alias kept", rig(&[kind("Par", &["Uking"])], "Par"), rig(&[kind("Wash", &["Uking"])], "Wash")),
+        (
+            "aliases traded",
+            rig(&[kind("Par", &["Uking"]), kind("Wash", &["Chauvet"])], "Par"),
+            rig(&[kind("Par", &["Chauvet"]), kind("Wash", &["Uking"])], "Par"),
+        ),
+        ("become another's alias", rig(&[kind("Par", &[]), kind("Wash", &[])], "Par"), rig(&[kind("Wash", &["Par"])], "Par")),
+    ];
+    for (case, from, to) in cases {
+        let actions = import(&to_text(&to), &from).unwrap();
+        assert_eq!(from.apply_all(&actions).unwrap(), to, "{case}");
+        assert!(actions.iter().all(|action| matches!(action, ProjectAction::Fixture(_) | ProjectAction::Patch(_))), "{case}: the rig alone, {actions:?}");
+    }
+    // One renamed that nothing waits for is still edited, not put in again.
+    let (from, to) = (rig(&[kind("Par", &[])], "Par"), rig(&[kind("Wash", &[])], "Wash"));
+    assert_eq!(import(&to_text(&to), &from).unwrap().len(), 3, "added, the fixture moved to it, the old one gone");
+}
+
 #[test]
 fn lighting_the_contracts_would_refuse_is_refused_with_their_reason() {
     let song = song();

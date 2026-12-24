@@ -52,6 +52,8 @@ pub struct Perf {
     pub mixer: Option<mixer_canvas::MixerReport>,
     /// What the MIDI editor's canvas did in that time, when one is on screen.
     pub midi: Option<midi_editor_canvas::EditorReport>,
+    /// What the audio editor's lanes cost, meanwhile.
+    pub audio: Option<audio_editor_canvas::EditorReport>,
 }
 
 /// One frame's cost, split where the window's shell times it (the FTS Blitz
@@ -106,6 +108,9 @@ impl Perf {
             { metric::UI_MIDI_PAINT_MS } = self.midi.map(|m| m.paint_ms),
             { metric::UI_MIDI_PAINT_MAX_MS } = self.midi.map(|m| m.paint_max_ms),
             { metric::UI_MIDI_PAGES_RECORDED } = self.midi.map(|m| m.recorded),
+            { metric::UI_AUDIO_PAINTED } = self.audio.map(|a| u64::from(a.painted)),
+            { metric::UI_AUDIO_PAINT_MS } = self.audio.map(|a| a.paint_ms),
+            { metric::UI_AUDIO_PAINT_MAX_MS } = self.audio.map(|a| a.paint_max_ms),
             "screen report"
         );
     }
@@ -141,8 +146,9 @@ impl Perf {
         });
         let mixer = self.mixer.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
         let midi = self.midi.filter(|m| self.platform != "headless" && m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} pages recorded", m.paint_ms, m.paint_max_ms, m.recorded));
+        let audio = self.audio.filter(|a| self.platform != "headless" && a.painted > 0).map_or_else(String::new, |a| format!(" · audio editor: paint {:.1} ms (longest {:.1})", a.paint_ms, a.paint_max_ms));
         format!(
-            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}{mixer}{midi}",
+            "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s{cost}{arrangement}{mixer}{midi}{audio}",
             self.fps(),
             self.frame_ms,
             self.frame_p99_ms,
@@ -277,6 +283,7 @@ pub fn summarise(platform: &'static str, seconds: f64, intervals_ms: &mut [f64],
         arrangement: None,
         mixer: None,
         midi: None,
+        audio: None,
     }
 }
 

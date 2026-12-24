@@ -56,6 +56,7 @@ pub mod crowd;
 pub mod devices;
 pub mod dock_actions;
 pub mod dmx_blind;
+pub mod ignition_window;
 pub mod fakes;
 pub mod fixture_test_pane;
 pub mod follow_table;

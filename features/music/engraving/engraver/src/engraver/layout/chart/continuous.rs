@@ -1,13 +1,13 @@
 //! The continuous-scroll system loop: one tall page, systems stacked down
 //! it, with the same bars, symbols and annotations the paginated loop draws.
 
-use super::annotations::{BarNotations, volta_at};
-use super::bar_chords::BarChordFrame;
-use super::bar_body::{BarFrame, BarRun};
+use super::paginated::last_drawn_bar;
+use super::bar_body::{BarFrame, BarRun, Line};
+use super::spanners::{Carried, LineSpan};
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
-use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata};
+use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata, only_slashes, opens_pushed};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -28,15 +28,15 @@ impl ChartLayoutEngine {
     /// Where a line `height` tall that would start at `y` starts in a column
     /// of pages `page` tall: there, else at the top of the next page when it
     /// would cross this one's end. The room under a line's staff is mostly
-    /// air, so a line may run a space into the end. A line taller than a
+    /// air, so a line may run `air` spaces into the end. A line taller than a
     /// page starts one.
-    fn column_line_top(&self, y: f64, height: f64, page: f64) -> f64 {
+    fn column_line_top(&self, y: f64, height: f64, page: f64, air: f64) -> f64 {
         let sp = self.config.spatium;
         // Over a page's first line: its chords and what stands over them.
         let top = sp * 4.5;
         let first = (y / page).floor() * page;
         let y = if first > 0.0 { y.max(first + top) } else { y };
-        let crosses = y + height - sp > first + page;
+        let crosses = y + height - sp * air > first + page;
         if crosses && y > first + top + 0.01 { first + page + top } else { y }
     }
 
@@ -86,7 +86,7 @@ impl ChartLayoutEngine {
                 0.0,
                 total_height,
                 width,
-                &chart.metadata,
+                &engine_helpers::header_metadata(chart),
                 chart.opening_tempo().as_ref(),
                 count_in_measures,
                 time_signature,
@@ -124,6 +124,11 @@ impl ChartLayoutEngine {
         // filtered out of the measure pass, so this offset only advances for
         // sections that were actually pre-measured.
         let mut global_section_measure_offset: usize = 0;
+
+        // The chart's last bar closes with a final barline, scrolled or paged.
+        let final_bar = (!self.config.snippet_mode).then(|| last_drawn_bar(chart)).flatten();
+        // Ties and slurs still open where a line ends.
+        let mut carried = Carried::default();
 
         // Process each section
         for (section_idx, chart_section) in chart.sections.iter().enumerate() {
@@ -197,7 +202,10 @@ impl ChartLayoutEngine {
                 let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
                 let system_height = heading_lead + raised + system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
                 if let Some(page) = self.config.column_page_height {
-                    total_height = self.column_line_top(total_height, system_height, page);
+                    // All of a line's own bars, and the next one's first: its push is drawn in this line.
+                    let next = measure_indices.last().and_then(|&last| chart_section.measures().get(last + 1)).or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
+                    let bare = !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
+                    total_height = self.column_line_top(total_height, system_height, page, if bare { 3.0 } else { 1.0 });
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
 
@@ -324,7 +332,7 @@ impl ChartLayoutEngine {
                 // so we no longer render count-in measures inline on the first system.
                 // Measures now start directly at measure 1.
 
-                let mut system_skyline = notation_renderer::MeasureSkyline::new();
+                let mut line = Line::new(None, global_system_index, staff_y + staff_height);
                 for (local_measure_idx, &measure_idx) in measure_indices.iter().enumerate() {
                     if let Some(measure) = chart_section.measures().get(measure_idx) {
                         let this_measure_width = distributed_widths.get(local_measure_idx).copied().unwrap_or(base_measure_width);
@@ -347,11 +355,11 @@ impl ChartLayoutEngine {
                                 content_x,
                                 content_width,
                                 clef_width,
+                                is_final: final_bar == Some((section_idx, measure_idx)),
                                 system_artic_lift,
                                 section_start_dynamic_stack: section_start_dynamic_stack.clone(),
                                 chart_measurements: &chart_measurements,
                                 global_section_measure_offset,
-                                time_signature,
                                 harmony_style: &harmony_style,
                                 text_metrics: &text_metrics,
                                 ctx: &ctx,
@@ -360,8 +368,8 @@ impl ChartLayoutEngine {
                                 meter_run: &mut meter_run,
                                 previous_chord_symbol: &mut previous_chord_symbol,
                                 id_counter: &mut id_counter,
-                                system_skyline: &mut system_skyline,
                             },
+                            &mut line,
                             &mut root,
                         );
                         // Collect beat positions from actual segment data (mirrors paginated path).
@@ -394,21 +402,8 @@ impl ChartLayoutEngine {
                     }
                 }
 
-                if system_lyrics {
-                    let lyric_system = lyric_lane::LyricSystem {
-                        section: chart_section,
-                        measure_indices,
-                        first_measure_x: content_x + prefix_width,
-                        widths: &distributed_widths,
-                        staff_y,
-                        staff_height,
-                        spatium: self.config.spatium,
-                        style: self.style(),
-                    };
-                    for node in lyric_lane::place_system_lyrics(&mut system_skyline, &lyric_system, &text_metrics, &mut id_counter) {
-                        root.add_child(node);
-                    }
-                }
+                let span = LineSpan { start_x: content_x + prefix_width, staff_y, spatium: self.config.spatium };
+                self.finish_line(&mut line, chart_section, span, system_lyrics, &mut carried, &text_metrics, &mut id_counter, &mut root);
 
                 let spacing = self.gap_after_system(&SystemOnPage {
                     chart,

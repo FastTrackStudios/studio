@@ -3,9 +3,9 @@
 //! This module contains the normalization implementation for [`Chord`],
 //! which generates the canonical string representation of a chord symbol.
 
+use super::alteration::Alteration;
 use super::definition::Chord;
 use super::degree::ChordDegree;
-use super::extensions::ExtensionQuality;
 use super::family::ChordFamily;
 use super::quality::ChordQuality;
 
@@ -91,67 +91,7 @@ impl Chord {
             desc.push_str(&self.quality.to_string());
         }
 
-        if let Some(ref family) = self.family {
-            if matches!(family, ChordFamily::Major7 | ChordFamily::MinorMajor7) && self.extensions.has_any() {
-                desc.push_str("maj");
-                if self.extensions.thirteenth.is_some() {
-                    desc.push_str("13");
-                } else if self.extensions.eleventh.is_some() {
-                    desc.push_str("11");
-                } else if self.extensions.ninth.is_some() {
-                    desc.push('9');
-                }
-                if let Some(qual) = self.extensions.ninth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => desc.push_str("b9"),
-                        ExtensionQuality::Sharp => desc.push_str("#9"),
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.eleventh
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => desc.push_str("b11"),
-                        ExtensionQuality::Sharp => desc.push_str("#11"),
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.thirteenth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => desc.push_str("b13"),
-                        ExtensionQuality::Sharp => desc.push_str("#13"),
-                        _ => {}
-                    }
-                }
-            } else {
-                // Non-major family or no extensions
-                // The highest natural extension masks the seventh
-                // If all extensions are altered, the seventh must be shown explicitly
-                let should_show_seventh = !self.extensions.has_any() || !self.extensions.has_natural();
-                if should_show_seventh {
-                    // MinorMajor7 uses slash notation: Cm/maj7 instead of CmMaj7
-                    if matches!(family, ChordFamily::MinorMajor7) {
-                        desc.push_str("/maj7");
-                    } else {
-                        desc.push_str(&family.to_string());
-                    }
-                }
-                // Extensions
-                if self.extensions.has_any() {
-                    desc.push_str(&self.extensions.to_string());
-                }
-            }
-        } else {
-            // No family, just show extensions
-            if self.extensions.has_any() {
-                desc.push_str(&self.extensions.to_string());
-            }
-        }
+        desc.push_str(&self.seventh_symbol());
 
         // For suspended chords with seventh, write the quality AFTER the family/extensions
         // This produces "7sus4" instead of "sus47"
@@ -160,9 +100,7 @@ impl Chord {
         }
 
         // Alterations
-        for alteration in &self.alterations {
-            desc.push_str(&alteration.to_string());
-        }
+        desc.push_str(&self.alterations_symbol());
 
         // Additions (with special handling for 6 and 6/9), spelled as
         // written: an added 2nd is add2 (`42`, `G2`) and an added 4th add4
@@ -208,6 +146,29 @@ impl Chord {
 
         self.descriptor = desc.clone();
         self.normalized = format!("{}{}", self.root, desc);
+    }
+
+    /// The seventh and the extensions as a symbol writes them: the highest
+    /// natural extension stands for the seventh and those under it (`13`,
+    /// `maj9`), and the altered ones follow (`13b9`, `maj7#11`).
+    pub(crate) fn seventh_symbol(&self) -> String {
+        let number = self.extensions.highest().filter(|_| self.extensions.has_natural());
+        match self.family {
+            Some(ChordFamily::Major7 | ChordFamily::MinorMajor7) if number.is_some() => {
+                let major = if self.family == Some(ChordFamily::Major7) { "maj" } else { "Maj" };
+                format!("{major}{}", self.extensions)
+            }
+            Some(family) if number.is_none() => format!("{family}{}", self.extensions),
+            _ => self.extensions.to_string(),
+        }
+    }
+
+    /// The alterations as a symbol writes them: `b5`, `#5#9`, or `alt`.
+    pub(crate) fn alterations_symbol(&self) -> String {
+        if self.alterations == Alteration::altered() {
+            return "alt".to_owned();
+        }
+        self.alterations.iter().map(ToString::to_string).collect()
     }
 }
 

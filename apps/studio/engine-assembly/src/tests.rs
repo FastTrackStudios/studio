@@ -96,6 +96,16 @@ fn target_tmpdir() -> &'static str {
     Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())
 }
 
+/// The engines these tests open look for no plug-in installed on this
+/// machine, and leave the person's own scan alone: the one that did
+/// started a Wine process for each Windows plug-in, for each engine.
+#[test]
+fn a_tests_engine_never_looks_at_the_installed_plug_ins() {
+    use studio_parts::built_in_effects::{jsfx_folders, vst3_folders};
+    let of_tests = |folder: &std::path::PathBuf| folder.starts_with(std::env::temp_dir()) || folder.components().any(|part| part.as_os_str() == "target");
+    assert!(vst3_folders().iter().chain(&jsfx_folders()).all(of_tests), "{:?} {:?}", vst3_folders(), jsfx_folders());
+}
+
 /// Host the plug-ins in `folders` and wait until their scan has found them
 /// all: the scan runs in the background (a project opens without waiting),
 /// so a test that adds a plug-in straight after would find it still being

@@ -11,8 +11,12 @@ const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD
 /// A song charted as Session charts one: the chart laid over it, its
 /// sections the song's regions.
 fn song() -> ProjectState {
+    charted(CHART)
+}
+
+fn charted(chart: &str) -> ProjectState {
     let mut next = 100;
-    let applied = chart_apply::apply(CHART, "Steady", &ProjectState::default(), &mut || {
+    let applied = chart_apply::apply(chart, "Steady", &ProjectState::default(), &mut || {
         next += 1;
         next
     })
@@ -157,6 +161,7 @@ fn an_edited_song_saves_with_its_typed_chart_and_opens_as_it_was() {
                     bar: 2,
                     beat: 3,
                     pushed: true,
+                    by: chart::Push::Eighth,
                 },
             )
             .expect("bar 2's D"),
@@ -175,6 +180,34 @@ fn an_edited_song_saves_with_its_typed_chart_and_opens_as_it_was() {
         .map(|(_, chord)| (chord.symbol.clone(), chord.push.is_some()))
         .collect();
     assert_eq!(pushed[2], ("D".into(), true), "bar 2's D pushed, a field of its own: {pushed:?}");
+}
+
+/// Each push is written over the one before it as the song keeps the chart:
+/// over a barline, within a bar and at a section's start.
+#[test]
+fn a_kept_songs_chord_is_pushed_changed_and_put_back() {
+    use chart::Push::{Eighth, LateEighth, LateSixteenth, Sixteenth};
+    // Each meter with bar 2's two chords filling it, and the second's beat.
+    let meters = [("4/4", "C_2 D_2", 3), ("3/4", "C_2 D_4", 3), ("7/8", "C_2 D_4.", 5), ("6/8", "C_4. D_4.", 4), ("12/8", "C_2. D_2.", 7)];
+    for (meter, two, (bar, beat)) in meters.iter().flat_map(|(meter, two, second)| [(2, 1), (2, *second), (3, 1), (5, 1), (1, 1)].map(|place| (*meter, *two, place))) {
+        let mut song = charted(&CHART.replace("4/4", meter).replace("C // D //", two));
+        let was = chart_editing::page(&song, "Steady");
+        for (pushed, by) in [(true, Sixteenth), (true, Eighth), (true, Sixteenth), (false, Sixteenth), (true, LateEighth), (true, LateSixteenth), (true, Eighth), (false, Eighth)] {
+            let action = ChartAction::SetPush { bar, beat, pushed, by };
+            let text = |song: &ProjectState| text_of(song, &open(song).expect("a chart"));
+            let actions = edit(&song, &action).unwrap_or_else(|why| panic!("{action:?}: {why}\n{}", text(&song)));
+            song = song.apply_all(&actions).expect("runs");
+            // Saved, and read back as the next edit finds it.
+            song = session_text::from_text(&session_text::to_text(&song)).expect("reads back");
+            let at = open(&song).expect("a chart");
+            let pushes = at.chords().filter(|(_, chord)| chord.push.is_some()).count();
+            let page = chart_editing::page(&song, "Steady");
+            let mut off_beat = page.bars().flat_map(|bar| bar.slots.iter().map(|slot| slot.at % bar.beat_ticks()));
+            assert!(off_beat.all(|off| off == 0), "{meter} {action:?}: every chord on the beat it is written on\n{}", text(&song));
+            assert_eq!(pushes, usize::from(pushed), "{action:?}\n{}", text(&song));
+        }
+        assert_eq!(chart_editing::page(&song, "Steady"), was, "{meter} bar {bar} beat {beat}");
+    }
 }
 
 #[test]

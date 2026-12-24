@@ -124,13 +124,11 @@ fn head(text: &str) -> String {
 /// a meter (`4/4`), a clef.
 fn is_head_word(word: &str) -> bool {
     let key = matches!(word.chars().next(), Some('#' | 'b')) && chart::is_key(&word[1..]);
-    let tempo = word
-        .strip_suffix("bpm")
-        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let tempo = crate::lines::is_tempo(word);
     let meter = word
         .split_once('/')
         .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()));
-    key || tempo || meter || matches!(word, "bass" | "treble")
+    key || tempo || meter || crate::lines::is_clef(word)
 }
 
 /// How the section holding `measure` is headed, without its bar count: its

@@ -22,6 +22,7 @@ use std::path::Path;
 use amp_sim_dsp::NamProcessor;
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+use dsp_core::playable;
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_instance::{PluginEvents, PluginInstance as _};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -106,6 +107,9 @@ pub struct NeuralAmp {
     collector: Collector<Option<Box<NamProcessor>>>,
     /// The right side, when the output has only one.
     spare: Vec<f32>,
+    /// The block as its models hear it, left and right: nothing in it that
+    /// would stay in them for good (`playable`).
+    heard: [Vec<f32>; 2],
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -120,7 +124,7 @@ impl NeuralAmp {
     )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (NeuralAmpController, NeuralAmpProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
-        NeuralAmp::pair((Values::default(), nam::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize])
+        NeuralAmp::pair((Values::default(), nam::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize], core::array::from_fn(|_| vec![0.0; max_frames as usize]))
     }
 }
 
@@ -243,7 +247,7 @@ impl Processor for NeuralAmpProcessor {
             sync(capture, self.values.read());
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let frames = (block.frames as usize).min(out.frames()).min(input.frames());
+        let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.spare.len());
         let last = input.channels().saturating_sub(1);
         let (in_left, in_right) = (&input.channel(0)[..frames], &input.channel(1.min(last))[..frames]);
         let mut channels = out.channels_mut();
@@ -255,8 +259,14 @@ impl Processor for NeuralAmpProcessor {
         };
         match self.playing.as_deref_mut() {
             Some(capture) => {
+                let [heard_left, heard_right] = &mut self.heard;
+                for (heard, sound) in [(&mut heard_left[..frames], in_left), (&mut heard_right[..frames], in_right)] {
+                    for (into, from) in heard.iter_mut().zip(sound) {
+                        *into = playable(*from);
+                    }
+                }
                 // A prepared capture handed planar stereo never fails.
-                let _ = capture.process_block(in_left, in_right, left, right, &PluginEvents::EMPTY);
+                let _ = capture.process_block(&heard_left[..frames], &heard_right[..frames], left, right, &PluginEvents::EMPTY);
             }
             None => {
                 left.copy_from_slice(in_left);

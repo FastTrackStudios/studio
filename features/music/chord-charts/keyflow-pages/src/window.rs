@@ -7,7 +7,7 @@ use app_frame::bar::{Pill, pill_button};
 use app_frame::frame::{Frame, use_strip};
 use app_frame::look::{DIM, FAINT, Grounds, INK, RIM};
 use app_frame::song::{Asks, NoteValue, Song, SongDisplay};
-use app_frame::tabs::TabFace;
+use app_frame::tabs::{NewTab, TabFace};
 use app_shell::Theme;
 use app_shell::ui::{Destination, PrimaryAction};
 use app_frame::title::{TitleDrag, TitleSpace};
@@ -18,7 +18,7 @@ use notation_view::{EngravedPage, PageState};
 
 use crate::actions::{Action, SpaceId};
 use crate::chart::OpenChart;
-use crate::parts::{self, ACCENT};
+use crate::parts::{self, ACCENT, ACCENT_TEXT, ON_ACCENT};
 use crate::home::PhoneHome;
 use crate::navigation::{self, Tab};
 use crate::phone::{PhoneColumn, PhoneTop, Playing};
@@ -64,6 +64,7 @@ pub fn KeyflowWindow(
             keyflow.settle_typed();
             keyflow.settle_heard();
             keyflow.follow_arrived();
+            keyflow.follow_parked();
             keyflow.hear_others();
             keyflow.pause_typing();
             keyflow.say_pointer();
@@ -76,6 +77,9 @@ pub fn KeyflowWindow(
         let _caret = keyflow.editor.read().selection.primary();
         keyflow.say_where();
     });
+    // The person's own marks on it, read as it's shown.
+    let shown = use_memo(move || keyflow.chart.read().from.clone());
+    use_effect(move || keyflow.show_marks(&shown.read()));
     // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
         let _changed = keyflow.chart.read();
@@ -114,7 +118,7 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(at),
+                Some(at) => playhead.set(keyflow.practice_now().from_player(at)),
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;
@@ -125,6 +129,7 @@ pub fn KeyflowWindow(
         }
     });
     use_context_provider(|| keyflow);
+    use_context_provider(|| theme::current::CurrentLook(Signal::new(crate::look::keyflow())));
     // What doesn't read, worked out once a change for the Text panel and the status line both.
     let problems = use_memo(move || keyflow.chart.read().problems());
     use_context_provider(|| Problems(problems));
@@ -233,13 +238,15 @@ pub fn KeyflowWindow(
                     }
                 }
             }
+            // Over the frame, not in it: a phone's frame draws nothing over itself.
+            crate::naming::NameChart {}
         }
     }
 }
 
 /// The shell's theme on a phone, in Keyflow's colours: the shell's own
-/// surfaces (its foot, its sheet, its bar) tinted toward the magenta the
-/// desktop's grounds are.
+/// surfaces (its foot, its sheet, its bar) on the desktop's
+/// grounds.
 fn phone_theme() -> Theme {
     let grounds = Grounds::KEYFLOW;
     Theme::dark()
@@ -250,7 +257,9 @@ fn phone_theme() -> Theme {
         .set("--as-text", INK)
         .set("--as-muted", DIM)
         .set("--as-accent", ACCENT)
-        .set("--as-selected", "rgba(232, 71, 154, 0.22)")
+        .set("--as-accent-text", ON_ACCENT)
+        .set("--as-accent-soft", "rgba(109, 40, 217, 0.28)")
+        .set("--as-selected", "rgba(109, 40, 217, 0.35)")
         .set("--as-topbar-bg", grounds.seam)
         .set("--as-topbar-border", format!("1px solid {}", grounds.rule))
 }
@@ -279,14 +288,16 @@ impl Foot {
 
 /// The shell's keys in Keyflow: its defaults, but for Mod+K and Mod+1…9,
 /// which are the chart's (Ctrl+K retypes the chord in note input, Ctrl+3
-/// a triplet). Keyflow has no shell tabs for them to go to, and the
-/// shell's search box found nothing in it.
+/// a triplet), and Mod+W and Mod+Tab, which are its open charts'
+/// ([`crate::tabs`]). Keyflow has no shell tabs for them to go to, and
+/// the shell's search box found nothing in it.
 pub(crate) struct ShellKeys;
 
 impl app_shell::Keymap for ShellKeys {
     fn command(&self, chord: &app_shell::KeyChord) -> Option<app_shell::Command> {
         let primary = chord.ctrl || chord.meta;
-        if primary && !chord.alt && (chord.key.eq_ignore_ascii_case("k") || chord.key.parse::<u8>().is_ok()) {
+        let ours = ["k", "w", "tab"].iter().any(|key| chord.key.eq_ignore_ascii_case(key)) || chord.key.parse::<u8>().is_ok();
+        if primary && !chord.alt && ours {
             return None;
         }
         app_shell::DefaultKeymap.command(chord)
@@ -296,7 +307,14 @@ impl app_shell::Keymap for ShellKeys {
 /// A key pressed in the window ([`Keyflow::press`]). True when one ran.
 fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     let held = event.modifiers();
-    let (name, ctrl, alt, shift) = (event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift());
+    let (pressed, ctrl, alt, shift) = (event.key().to_string(), held.ctrl() || held.meta(), held.alt(), held.shift());
+    // Option and a digit is a character of its own on a Mac (`£`): the digit
+    // to the chart, the character to the text.
+    let name = if *keyflow.text_focused.peek() {
+        std::borrow::Cow::Borrowed(pressed.as_str())
+    } else {
+        notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
+    };
     // In a browser the keys it keeps have second ones (`Action::web_key`).
     let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift)) || keyflow.key_down(&name, ctrl, alt, shift);
     tracing::debug!(keyflow.key = %name, keyflow.code = ?event.code(), ctrl, alt, shift, ran, "keyflow: a key");
@@ -325,13 +343,26 @@ impl<T> PartialEq for Same<T> {
 fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     let keyflow = keyflow.0;
     let on = keyflow.space();
-    let chart = keyflow.last_page.read().title.clone();
+    let charts = keyflow.open_tabs();
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
             TabFace { title: "Home", colour: None, open: on == SpaceId::Home, onpress: move |()| keyflow.run(Action::Space(SpaceId::Home)) }
-            TabFace { title: if chart.is_empty() { "Chart".to_owned() } else { chart }, colour: Some(0xE8_47_9A), open: on == SpaceId::Chart, onpress: move |()| keyflow.run(Action::Space(SpaceId::Chart)) }
+            // As many charts as are open: the strip scrolls when they don't fit.
+            div { "data-tabs": "", style: "flex:0 1 auto; min-width:0; height:100%; display:flex; align-items:center; gap:2px; overflow-x:scroll; overflow-y:hidden; scrollbar-width:none;",
+                for tab in charts {
+                    TabFace {
+                        key: "{tab.id:?}",
+                        title: tab.title,
+                        colour: Some(0x8B_5C_F6),
+                        open: tab.current && on == SpaceId::Chart,
+                        onpress: move |()| keyflow.show_tab(tab.id),
+                        onclose: move |()| keyflow.close_tab(tab.id),
+                    }
+                }
+            }
+            NewTab { title: "New chart", onpress: move |_| keyflow.run(Action::NewChart) }
             TitleSpace {}
-            span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT};", "Keyflow" }
+            span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT_TEXT};", "Keyflow" }
         }
     }
 }
@@ -354,7 +385,7 @@ fn ControlBar() -> Element {
         numerator: meter.0.into(),
         denominator: meter.1.into(),
         key: page.key.as_deref().map(shown).unwrap_or_default(),
-        note: NoteValue::Quarter,
+        note: NoteValue::counted_in(meter.0.into(), meter.1.into()),
     };
     let layout = keyflow.shown_layout();
     let (palette, text, inspector) = (
@@ -364,6 +395,8 @@ fn ControlBar() -> Element {
     );
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
+    let pen_out = (keyflow.pen)().is_some();
+    let pen_glyph = rsx! { path { d: "M3 13l.9-3.4L11 2.5l2.5 2.5-7.1 7.1z", fill: "none", stroke: ink(pen_out), stroke_width: "1.4", stroke_linejoin: "round" } };
     let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     let titled = |action: Action| format!("{} ({})", action.label(), action.key_here());
@@ -388,6 +421,10 @@ fn ControlBar() -> Element {
                 },
             }
             MixPill {}
+            crate::practise::PractisePill {}
+            Pill {
+                {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
+            }
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
                 People {}
                 Pill {
@@ -435,7 +472,21 @@ fn ChartCentre() -> Element {
     // The last page that read: a chart typed into a state that doesn't
     // read keeps its last engraving up while the text panel says why.
     let page = keyflow.last_page.read().clone();
+    // Shown for someone else's instrument: their text and page, bar for bar
+    // the chart's; one that can't be moved shows as written, and says why.
+    let moved = use_memo(move || (keyflow.shown_for)().of(&keyflow.chart.read()));
+    let shown_for = (keyflow.shown_for)();
+    let (text, page) = match &*moved.read() {
+        Some(Ok((text, page))) => (text.clone(), page.clone()),
+        Some(Err(_)) | None => (chart.text.clone(), page),
+    };
     let execute = use_callback(move |action: ChartAction| {
+        if let Some(name) = (keyflow.shown_for)().name() {
+            return Err(match &*moved.peek() {
+                Some(Err(why)) => why.clone(),
+                _ => format!("Shown for {name}: choose As written in Info to edit"),
+            });
+        }
         let mut refused = None;
         keyflow.change(|chart| refused = chart.apply(&action).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
@@ -450,19 +501,19 @@ fn ChartCentre() -> Element {
     // What the pointer rests on in the Text panel, outlined on the chart.
     let hint = keyflow.text_hover.read().and_then(|at| {
         let text = keyflow.chart.peek().text.clone();
-        let places = chart_document_text::places(&text).ok()?;
+        let places = crate::link::places(&text)?;
         let hinted = crate::link::selected_at(&places, &page, at);
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     rsx! {
-        div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0A0609;",
+        div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
             EngravedPage {
                 width: keyflow.chart_room(),
-                text: chart.text.clone(),
+                text,
                 page,
                 execute,
                 revision: chart.revision,
-                song: chart.title.clone(),
+                song: shown_for.titled(&chart.title),
                 // A phone's top bar names the song already: its line says how the changes are kept.
                 line: keyflow.phone().then(|| crate::notes::phone_line(&keyflow.saving.read()).to_owned()),
                 playhead,
@@ -473,7 +524,12 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
+                keyboard: (keyflow.naming)().is_none(),
+                keyboard_asked: (keyflow.keys_asked)(),
                 hint,
+                annotations: keyflow.marking.read().marks.clone(),
+                pen: keyflow.annotating(),
+                onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
@@ -504,7 +560,7 @@ fn ChartCentre() -> Element {
                     }
                     // Something selected on the page: the keyboard is the
                     // page's again (the text lets go as it loses focus too).
-                    if told.peek().selected != state.selected {
+                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) {
                         let mut typing = keyflow.text_focused;
                         if *typing.peek() {
                             typing.set(false);
@@ -514,6 +570,10 @@ fn ChartCentre() -> Element {
                         told.set(state);
                     }
                 },
+            }
+            // A phone's chart alone has them over its transport, with what is said there.
+            if !only {
+                crate::annotate::PenTools {}
             }
         }
     }
@@ -557,16 +617,19 @@ fn MixPill() -> Element {
 #[component]
 fn Home() -> Element {
     let keyflow: Keyflow = use_context();
-    let (snippets, library): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
+    let query = use_signal(String::new);
+    let (snippets, library, all) = crate::home::listed(&keyflow.library.read(), &query.read());
+    let empty = crate::home::nothing(all, &query.read(), "No charts yet");
+    let first = library.first().cloned();
     rsx! {
-        div { "data-home": "", style: "position:absolute; inset:0; overflow:auto; padding:32px 40px; background:#0A0609; color:{INK};",
+        div { "data-home": "", style: "position:absolute; inset:0; overflow-y:scroll; padding:32px 40px; background:#0D0E10; color:{INK};",
             // Files dropped here are Import's.
             ondragover: move |event: DragEvent| crate::import::over(&event),
             ondrop: move |event: DragEvent| crate::import::dropped(keyflow, &event),
             div { style: "max-width:720px; display:flex; flex-direction:column; gap:24px;",
                 crate::notes::LibraryNotes {}
                 crate::import::ImportReport {}
-                div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#171016;",
+                div { style: "padding:16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22;",
                     div { style: "font-size:16px; font-weight:700;", "Edit together" }
                     div { style: "margin-top:4px; color:{DIM};",
                         "Open a song Session has open, or a chart open in another Keyflow: you edit the same chart, each with your own undo, and see where everyone is."
@@ -578,13 +641,14 @@ fn Home() -> Element {
                         crate::import::ImportButton {}
                         button {
                             "data-action": "chart.new",
-                            style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px; cursor:pointer;",
+                            style: "padding:4px 10px; border-radius:6px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; cursor:pointer;",
                             onclick: move |_| keyflow.run(Action::NewChart),
                             "New chart"
                         }
                     }
+                    crate::home::Search { query, all, first }
                     if library.is_empty() {
-                        div { style: "color:{DIM};", "No charts yet" }
+                        div { style: "color:{DIM};", "{empty}" }
                     }
                     for (n, entry) in library.into_iter().enumerate() {
                         LibraryRow { key: "{n}", entry }
@@ -621,6 +685,53 @@ fn LibraryRow(entry: Entry) -> Element {
     }
 }
 
+/// The keys the page reads while notes are entered or one is selected, as
+/// MuseScore has them: each line's keys, then what they do. The rest are
+/// [`Action`]s, with keys of their own.
+pub(crate) const NOTE_KEYS: [(&str, &str); 28] = [
+    ("N", "Note input: a letter is a note"),
+    ("M", "Note input by duration: a digit writes"),
+    ("A – G", "The note (H is B)"),
+    ("Shift+A – G", "Added to the chord"),
+    ("1 – 7", "64th to whole"),
+    ("0", "Rest"),
+    (".", "Dotted"),
+    ("Ctrl+3", "Triplet"),
+    ("Q / W", "Next value shorter / longer"),
+    ("Shift+Q / Shift+W", "Shorter / longer by a dot"),
+    ("T", "Tie"),
+    ("Shift+R", "Repeat the note"),
+    ("- / = / +", "Flat, natural, sharp"),
+    ("J", "Respell: F♯ or G♭"),
+    ("↑ / ↓", "Semitone up / down"),
+    ("Ctrl+↑ / Ctrl+↓", "Octave up / down"),
+    ("Alt+Shift+↑ / ↓", "Step up / down in the key"),
+    ("Alt+1 – 9, 0", "Add the interval above (0: tenth)"),
+    ("Alt+Shift+2 – 9, 0", "Add the interval below"),
+    ("Ctrl+Alt+1 – 4", "Voice"),
+    ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
+    ("← / →", "Back / on"),
+    ("Ctrl+← / Ctrl+→", "Bar back / on"),
+    ("Shift+← / Shift+→", "Extend the selection"),
+    ("Ctrl+Home / Ctrl+End", "First / last bar"),
+    ("Delete", "Take the note out"),
+    ("Insert", "Insert a bar"),
+    ("Escape", "Out of note input"),
+];
+
+const HELP_HEADING: &str = "grid-column:1 / -1; padding:12px 0 4px; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;";
+
+/// A line of the `?` sheet.
+#[component]
+fn HelpLine(does: String, keys: String) -> Element {
+    rsx! {
+        div { style: "display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid {RIM};",
+            span { "{does}" }
+            span { style: "flex:none; color:{ACCENT_TEXT}; font-family:ui-monospace, monospace;", "{keys}" }
+        }
+    }
+}
+
 /// `?`: every action and its key.
 #[component]
 fn HelpSheet() -> Element {
@@ -634,19 +745,21 @@ fn HelpSheet() -> Element {
             "data-help": "",
             style: "position:absolute; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.55);",
             onclick: move |_| help.set(false),
-            div { style: "width:640px; max-height:80%; overflow:auto; padding:18px; border-radius:12px; background:#171016; border:1px solid {RIM}; color:{INK}; \
+            div { style: "width:640px; max-height:80%; overflow-y:scroll; padding:18px; border-radius:12px; background:#1D1E22; border:1px solid {RIM}; color:{INK}; \
                           display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:2px;",
                 if cfg!(target_arch = "wasm32") {
                     div { "data-help-browser": "", style: "grid-column:1 / -1; padding:2px 0 8px; font-size:12px; color:{DIM}; border-bottom:1px solid {RIM};",
                         "In a browser, Ctrl or ⌘ with T, N or W (and with Shift) belong to the browser and can't be taken. Keyflow's second keys, Alt+Shift with a letter or digit, are the ones shown here."
                     }
                 }
+                div { style: "{HELP_HEADING}", "Writing notes" }
+                for (keys, does) in NOTE_KEYS {
+                    HelpLine { key: "{keys}", does, keys }
+                }
+                div { style: "{HELP_HEADING}", "Everything else" }
                 // The snippets' numbers are one line: `snippet.1` to `.9`.
                 for action in Action::all().into_iter().filter(|action| !matches!(action, Action::InsertSnippet(n) if *n > 1)) {
-                    div { key: "{action.id()}", style: "display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid {RIM};",
-                        span { "{action.label()}" }
-                        span { style: "color:{ACCENT}; font-family:ui-monospace, monospace;", "{action.key_here()}" }
-                    }
+                    HelpLine { key: "{action.id()}", does: action.label(), keys: action.key_here() }
                 }
             }
         }

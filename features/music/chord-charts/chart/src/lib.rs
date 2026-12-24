@@ -20,6 +20,7 @@ extern crate alloc;
 
 pub mod view;
 
+use alloc::format;
 use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
@@ -120,9 +121,9 @@ pub struct Slot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SlotKind {
-    /// A chord, as written (`F#m7`, `D/F#`); `pushed`: it sounds an eighth
-    /// before where it's written.
-    Chord { symbol: String, pushed: bool },
+    /// A chord, as written (`F#m7`, `D/F#`); `pushed`: how long before where
+    /// it's written it sounds.
+    Chord { symbol: String, pushed: Option<Push> },
     /// No chord: the band stops.
     Rest,
     /// The chord before still sounding.
@@ -144,9 +145,15 @@ pub enum ChartAction {
     /// The chord written on `beat` taken out: the chord before it in the
     /// bar carries on over its beats.
     CarryOver { bar: u32, beat: u32 },
-    /// The chord written on `beat` sounds an eighth early (`pushed`), or on
-    /// its beat.
-    SetPush { bar: u32, beat: u32, pushed: bool },
+    /// The chord written on `beat` sounds early (`pushed`) `by` an eighth
+    /// (when it isn't said) or a sixteenth, or late by one, or on its beat.
+    SetPush {
+        bar: u32,
+        beat: u32,
+        pushed: bool,
+        #[serde(default)]
+        by: Push,
+    },
     /// A new bar after bar `after` in its section, empty (a rest) until a
     /// chord is typed on it; `after` 0 is before the first bar.
     AddBar { after: u32 },
@@ -179,9 +186,10 @@ pub enum ChartAction {
     /// rule passes it and `chart-editing` refuses it with
     /// [`ChartRefusal::DoesNotRead`] at its line and column.
     SetChartText { text: String },
-    /// A cue over bar `bar` (blank: none): words for the band (`Tracks
-    /// only`), or an instrument's (`@drums Fill`: the instrument, then its
-    /// words).
+    /// A cue on bar `bar`, in the place of the one like it: words for the
+    /// band under it (`Tracks only`) or over it (`^Lift`), or an
+    /// instrument's beside the others' (`@drums Fill`: the instrument, then
+    /// its words; none: its cue gone). Blank: every cue of the bar gone.
     SetCue { bar: u32, cue: String },
     /// The chord written on `beat` of `bar` accented, short or held, or not
     /// (`on` false).
@@ -194,6 +202,68 @@ pub enum ChartAction {
     SetHeader { field: HeaderField, value: String },
 }
 
+/// How far from its beat a pushed (early) or pulled (late) chord sounds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Push {
+    /// `'`: an eighth before its beat.
+    #[default]
+    Eighth,
+    /// `''`: a sixteenth before its beat.
+    Sixteenth,
+    /// `'` after the chord: an eighth after its beat, a pull.
+    LateEighth,
+    /// `''` after the chord: a sixteenth after its beat.
+    LateSixteenth,
+}
+
+impl Push {
+    pub const ALL: [Push; 4] = [Push::Eighth, Push::Sixteenth, Push::LateEighth, Push::LateSixteenth];
+
+    /// After its beat: a pull.
+    #[must_use]
+    pub const fn is_late(self) -> bool {
+        matches!(self, Push::LateEighth | Push::LateSixteenth)
+    }
+
+    /// How many `'` it's written with.
+    #[must_use]
+    pub const fn quotes(self) -> usize {
+        match self {
+            Push::Eighth | Push::LateEighth => 1,
+            Push::Sixteenth | Push::LateSixteenth => 2,
+        }
+    }
+
+    /// The push written with `before` `'` before its chord, or the pull with
+    /// `after` after it, if any.
+    #[must_use]
+    pub const fn read(before: usize, after: usize) -> Option<Push> {
+        match (before, after) {
+            (0, 0) => None,
+            (0, 1) => Some(Push::LateEighth),
+            (0, _) => Some(Push::LateSixteenth),
+            (1, _) => Some(Push::Eighth),
+            _ => Some(Push::Sixteenth),
+        }
+    }
+
+    /// What it's called: `an eighth`, `a sixteenth`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Push::Eighth | Push::LateEighth => "an eighth",
+            Push::Sixteenth | Push::LateSixteenth => "a sixteenth",
+        }
+    }
+
+    /// What a chord is with it: `pushed an eighth`, `pulled a sixteenth`.
+    #[must_use]
+    pub fn said(self) -> String {
+        format!("{} {}", if self.is_late() { "pulled" } else { "pushed" }, self.name())
+    }
+}
+
 /// What a chord is played with: a mark over or under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -202,6 +272,8 @@ pub enum Articulation {
     Accent,
     /// `.`: cut short.
     Staccato,
+    /// `\marcato`: a strong, short hit.
+    Marcato,
     /// `\fermata`: held, as long as it's wanted.
     Fermata,
     /// `!STOP`: the band stops on it.
@@ -209,7 +281,7 @@ pub enum Articulation {
 }
 
 impl Articulation {
-    pub const ALL: [Articulation; 4] = [Articulation::Accent, Articulation::Staccato, Articulation::Fermata, Articulation::Stop];
+    pub const ALL: [Articulation; 5] = [Articulation::Accent, Articulation::Staccato, Articulation::Marcato, Articulation::Fermata, Articulation::Stop];
 
     /// The mark a chart writes before the chord (`>C`, `.C`); none for
     /// one written after it.
@@ -218,7 +290,7 @@ impl Articulation {
         match self {
             Articulation::Accent => Some('>'),
             Articulation::Staccato => Some('.'),
-            Articulation::Fermata | Articulation::Stop => None,
+            Articulation::Marcato | Articulation::Fermata | Articulation::Stop => None,
         }
     }
 
@@ -228,6 +300,7 @@ impl Articulation {
     pub fn command(self) -> Option<&'static str> {
         match self {
             Articulation::Accent | Articulation::Staccato => None,
+            Articulation::Marcato => Some("\\marcato"),
             Articulation::Fermata => Some("\\fermata"),
             Articulation::Stop => Some("!STOP"),
         }
@@ -246,7 +319,13 @@ pub enum HeaderField {
     Credit,
     /// The count-in's bars before the first (0: none).
     CountIn,
+    /// The clef its staves open with, one of [`CLEFS`] (blank: bass, as a
+    /// chart with none written is drawn).
+    Clef,
 }
+
+/// The clefs a chart's header can name.
+pub const CLEFS: [&str; 4] = ["bass", "treble", "alto", "tenor"];
 
 /// What a bar is marked with, as a palette offers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -258,7 +337,8 @@ pub enum BarMark {
         #[serde(default = "first_beat")]
         beat: u8,
     },
-    /// The tempo from this bar, in beats a minute.
+    /// The tempo from this bar, in the beats its meter counts a minute:
+    /// dotted quarters in 6/8, 9/8 and 12/8, quarters in the others.
     Tempo { bpm: u32 },
     /// The meter from this bar on, or this bar only (`once`).
     Meter { numerator: u8, denominator: u8, once: bool },
@@ -275,6 +355,9 @@ pub enum BarMark {
     /// Louder or softer little by little, from this bar's start to the end
     /// of the last of `bars` bars, all in its section.
     Hairpin { swell: Swell, bars: u8 },
+    /// The bar plays the one before it again, and is drawn as the sign that
+    /// says so (`%`). Off: its chords are written out.
+    RepeatBar,
 }
 
 fn first_beat() -> u8 {
@@ -592,6 +675,9 @@ impl ChartPage {
                 if *field == HeaderField::CountIn && !value.trim().is_empty() && !value.trim().parse::<u8>().is_ok_and(|bars| bars <= 8) {
                     return Err(ChartRefusal::NotAMark { why: String::from("a count-in is 0 to 8 bars") });
                 }
+                if *field == HeaderField::Clef && !value.trim().is_empty() && !CLEFS.contains(&value.trim()) {
+                    return Err(ChartRefusal::NotAMark { why: String::from("a chart's clef is bass, treble, alto or tenor") });
+                }
                 Ok(())
             }
         }
@@ -624,7 +710,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
         | BarMark::Break { .. }
-        | BarMark::Hairpin { .. } => Ok(()),
+        | BarMark::Hairpin { .. }
+        | BarMark::RepeatBar => Ok(()),
     }
 }
 

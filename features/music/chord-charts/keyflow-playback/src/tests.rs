@@ -12,7 +12,7 @@ fn recording(media: &str) -> Recording {
 
 fn follow(references: Vec<Recording>) -> Follow {
     let item = Item { length: 8.0, ..recording("x").item };
-    Follow { item, tempo: TempoMap::default(), references, count_in: Some((0.0, 2.0)) }
+    Follow { item, tempo: TempoMap::default(), references, count_in: Some((0.0, 2.0)), click: true, looped: Some((4.0, 8.0)) }
 }
 
 #[test]

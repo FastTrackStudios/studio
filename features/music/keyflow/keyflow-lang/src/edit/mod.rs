@@ -11,6 +11,8 @@
 //!   the bars ([`Score`]) as MuseScore's note input applies them
 //!   (`handbook.musescore.org/basics/entering-notes-and-rests`,
 //!   `…/input-by-duration-mode`, `…/editing-notes-and-rests`).
+//! - [`notes`]: selected notes, rests and noteheads ([`Pick`]), and what
+//!   changes them ([`Change`]), MuseScore's normal mode.
 //! - [`commit`]: the bars an operation changed written back into the
 //!   chart's text, each bar's own text and nothing else (a bar knows its
 //!   text by its `source_span`), and Keyflow's own syntax typed at the
@@ -29,8 +31,10 @@ pub mod commit;
 pub mod input;
 pub mod long_rests;
 pub mod music;
+pub mod notes;
 pub mod select;
 
 pub use chords::{ChordBar, ChordEvent, Slot};
-pub use input::{InputState, Mode, Op, Outcome, Pos, Score, Target, bars, replays, sections};
+pub use input::{InputState, Mode, Op, Outcome, Pos, Put, Score, Target, bars, replays, sections};
+pub use notes::{Change, Pick};
 pub use music::{Bar, Duration, Event, EventKind, Pitch, TICKS_PER_WHOLE, Value};
