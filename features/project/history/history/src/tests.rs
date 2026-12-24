@@ -63,6 +63,7 @@ fn begin_history_step_gathers_every_step_until_it_ends() {
     let ended = history
         .apply(
             &EndHistoryStep {
+                unfinished: false,
                 name: "Agent: tighten snare".to_string(),
             },
             AGENT,
@@ -118,7 +119,7 @@ fn a_timeout_is_put_between_a_second_and_a_day() {
 }
 
 #[test]
-fn a_step_left_open_too_long_is_dropped_and_its_steps_stand_alone() {
+fn a_step_left_open_too_long_is_closed_as_the_one_step_it_is() {
     let history = song()
         .apply(
             &BeginHistoryStep {
@@ -129,20 +130,40 @@ fn a_step_left_open_too_long_is_dropped_and_its_steps_stand_alone() {
             When(200),
         )
         .unwrap()
-        .record(step(ME, "In it", 205));
+        .record(step(ME, "In it", 205))
+        // Ten seconds from the last one, not from the start.
+        .record(step(ME, "In it too", 214));
+    assert!(!history.is_abandoned(When(224)) && history.is_abandoned(When(225)));
     let later = history.record(step(ME, "Late", 300));
     assert_eq!(later.open_step(), None);
-    assert!(later.steps().iter().all(|step| step.named.is_none()));
+    let named: Vec<Option<&str>> = later.steps().iter().rev().take(3).map(|step| step.named.as_deref()).collect();
+    assert_eq!(named, [None, Some("A (unfinished)"), Some("A (unfinished)")]);
     assert_eq!(
-        later.apply(&EndHistoryStep { name: "A".to_string() }, ME, When(301)),
+        later.apply(&EndHistoryStep { name: "A".to_string(), unfinished: false }, ME, When(301)),
         Err(HistoryError::NoOpenStep { name: "A".to_string() })
     );
 }
 
 #[test]
+fn a_step_ended_unfinished_says_so_and_leaves_an_earlier_one_of_its_name() {
+    let once = |history: History, at: i64, unfinished: bool| {
+        history
+            .apply(&BeginHistoryStep { name: "A".to_string(), timeout_s: None }, ME, When(at))
+            .unwrap()
+            .record(step(ME, "In it", at))
+            .apply(&EndHistoryStep { name: "A".to_string(), unfinished }, ME, When(at))
+            .unwrap()
+    };
+    let between = once(song(), 200, false).record(step(ME, "Alone", 201));
+    let history = once(between, 202, true);
+    let named: Vec<Option<&str>> = history.steps().iter().rev().take(3).map(|step| step.named.as_deref()).collect();
+    assert_eq!(named, [Some("A (unfinished)"), None, Some("A")]);
+}
+
+#[test]
 fn end_history_step_is_refused_with_none_of_that_name_open() {
     assert_eq!(
-        song().apply(&EndHistoryStep { name: "A".to_string() }, ME, When(0)),
+        song().apply(&EndHistoryStep { name: "A".to_string(), unfinished: false }, ME, When(0)),
         Err(HistoryError::NoOpenStep { name: "A".to_string() })
     );
 }
@@ -383,4 +404,25 @@ fn as_json_an_action_names_itself_and_reads_back() {
     assert_eq!(history, song());
     assert!(action_schema().as_value().to_string().contains("begin_history_step"));
     assert!(query_schema().as_value().to_string().contains("list_changes"));
+}
+
+/// Anybody's edits join a step left open, so a busy song would keep it open
+/// for ever: it ends an hour or so after it began.
+#[test]
+fn a_step_left_open_on_a_busy_song_is_closed_all_the_same() {
+    let mut history = song()
+        .apply(&BeginHistoryStep { name: "Agent: gone".to_string(), timeout_s: Some(300.0) }, AGENT, When(0))
+        .unwrap();
+    for at in (100..=3_700).step_by(100) {
+        assert!(!history.is_abandoned(When(at)), "{at}");
+        history = history.record(step(ME, "Mine", at));
+    }
+    assert!(history.is_abandoned(When(3_701)));
+}
+
+#[test]
+fn before_the_first_step_is_the_song_as_it_opened() {
+    let to = RestoreTo::Step { revision: Revision(0) };
+    let back = song().apply(&RestoreHistory { to }, ME, When(0)).unwrap();
+    assert_eq!(back.steps().last().unwrap().label, "Back to as it opened");
 }

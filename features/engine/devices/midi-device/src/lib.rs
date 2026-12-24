@@ -337,8 +337,8 @@ pub enum MidiDeviceError {
     Disabled { port: PortId },
     #[error("that isn't a MIDI message: {why}")]
     NotAMessage { why: String },
-    #[error("the MIDI driver said: {0}")]
-    Driver(String),
+    #[error("the MIDI driver said: {why}")]
+    Driver { why: String },
 }
 
 impl MidiState {

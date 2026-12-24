@@ -1886,10 +1886,12 @@ impl InputState {
             _ => "",
         };
         let what = if self.rest { "rest" } else { "note" };
-        let locked = bar
-            .and_then(|b| b.locked.as_deref())
-            .map(|why| format!(" · this bar cannot be edited here: {why}"))
-            .unwrap_or_default();
+        // The first voice is the usual one, and goes without saying.
+        let voice = if self.voice == 0 { String::new() } else { format!(" · voice {}", self.voice + 1) };
+        // Why nothing can be entered here comes first: the end of a long
+        // line is cut off on a narrow page.
+        let refused = |locked: Option<&str>| locked.map(|why| format!("Can't be edited here: {why} · ")).unwrap_or_default();
+        let locked = refused(bar.and_then(|b| b.locked.as_deref()));
         match self.mode {
             Mode::Normal => match self.selected {
                 Some(p) => format!(
@@ -1899,32 +1901,24 @@ impl InputState {
                 None => "Normal mode · N: input by note name · M: input by duration".to_owned(),
             },
             Mode::NoteName if self.target == Target::Chords => format!(
-                "Input by note name · chord symbols · {} {}{accidental} · next at {at} · A–G a chord root, 0 no chord, ↑ ↓ the root, Y: notes instead, Esc leave{}",
+                "{}Chord symbols · {} {}{accidental} · {at} · A–G a root · Y: notes · Esc: done",
+                refused(score.chords.get(self.cursor.bar).and_then(|b| b.locked.as_deref())),
                 self.duration.name(),
                 if self.rest { "rest" } else { "chord" },
-                score
-                    .chords
-                    .get(self.cursor.bar)
-                    .and_then(|b| b.locked.as_deref())
-                    .map(|why| format!(" · this bar's chords cannot be edited here: {why}"))
-                    .unwrap_or_default()
             ),
-            Mode::NoteName if self.repitch && self.target == Target::Notes => format!(
-                "Input by note name · re-pitch · voice {} · next note at {at}{accidental} · A–G give it that pitch, its length kept, and go on to the next · ⌘⇧I: enter notes again, Esc leave{locked}",
-                self.voice + 1,
-            ),
+            Mode::NoteName if self.repitch && self.target == Target::Notes => {
+                format!("{locked}Re-pitch · {at}{accidental}{voice} · A–G the next note's pitch · Esc: done")
+            }
             Mode::NoteName => format!(
-                "Input by note name · notes · voice {} · {} {what}{accidental} · next at {at} · A–G enter, Shift+A–G or Alt+1–9 add to the chord, J respell, 0 rest, T tie, Y: chord symbols instead, Esc leave{locked}",
-                self.voice + 1,
+                "{locked}Notes · {} {what}{accidental} · {at}{voice} · A–G enter · Y: chords · Esc: done",
                 self.duration.name()
             ),
             Mode::Duration => format!(
-                "Input by duration · voice {} · pitch {}{accidental} · next at {at} · 1–7 enter at that duration (at the length of the note there, it joins its chord), A–G or ↑ ↓ move the pitch, Esc leave{locked}",
-                self.voice + 1,
+                "{locked}By duration · {}{accidental} · {at}{voice} · 1–7 enter · ↑ ↓ the pitch · Esc: done",
                 self.armed(self.pitch).name()
             ),
             Mode::Syntax => {
-                format!("Input via syntax · from {at} · type Keyflow bars (`C / / / | Am7 / F G`), Enter to write them, Esc to leave")
+                format!("Keyflow text · from {at} · `C / / / | Am7 / F G` · Enter: write it · Esc: done")
             }
         }
     }
@@ -2349,6 +2343,29 @@ mod tests {
         // As chord symbols, Shift+letter says what it is for.
         i.target = Target::Chords;
         assert!(i.apply(&mut s, Op::AddToChord('B')).refused.is_some());
+    }
+
+    #[test]
+    fn the_line_of_every_input_mode_fits_the_page_and_a_refusal_comes_first() {
+        let mut s = score(12);
+        let mut i = input(Mode::NoteName);
+        i.cursor = Pos { bar: 11, tick: TICKS_PER_WHOLE * 5 / 8 };
+        i.voice = 1;
+        let set = |mode, target, repitch| InputState { mode, target, repitch, ..i.clone() };
+        let ways = [
+            set(Mode::NoteName, Target::Notes, false),
+            set(Mode::NoteName, Target::Notes, true),
+            set(Mode::NoteName, Target::Chords, false),
+            set(Mode::Duration, Target::Notes, false),
+            set(Mode::Syntax, Target::Notes, false),
+        ];
+        for way in &ways {
+            let line = way.status(&s);
+            assert!(line.chars().count() <= 100, "{line}");
+            assert!(line.contains("bar 12, beat 3.5") && line.contains("Esc"), "{line}");
+        }
+        s.bars[11].locked = Some("it holds two voices".into());
+        assert!(ways[0].status(&s).starts_with("Can't be edited here: it holds two voices"));
     }
 
     #[test]

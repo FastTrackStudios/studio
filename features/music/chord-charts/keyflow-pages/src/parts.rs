@@ -757,6 +757,8 @@ fn Status() -> Element {
     let errors = use_context::<crate::state::Problems>().0.read().iter().filter(|problem| problem.error).count();
     let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
+    // The mode is said beside it.
+    let said = said.strip_prefix("Normal mode · ").unwrap_or(&said);
     let errors = if errors == 1 {
         "1 error".to_owned()
     } else {

@@ -179,14 +179,14 @@ pub const GESTURES: &[(&str, &str)] = &[
 ];
 
 /// What the anchors `under` (topmost first) are, as a selection: a
-/// chord's beat, a bar, a section; anything else in a bar (a cue, a rest)
-/// its bar. What a press picks and what the pointer is over.
+/// chord's beat, a slash's or a rest's, a bar, a section; anything else in
+/// a bar (a cue) its bar. What a press picks and what the pointer is over.
 pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
     under
         .iter()
         .find_map(|id| geometry.get(id))
         .map(|anchor| match anchor.kind.as_str() {
-            "chord" | "beat" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
+            "chord" | "beat" | "note" | "rest" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
             "bar" => Selected::Bar(anchor.num("number") as u32),
             "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
             _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
