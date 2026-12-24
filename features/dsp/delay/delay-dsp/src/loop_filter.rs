@@ -26,10 +26,16 @@ impl Complex {
     const ONE: Complex = Complex { re: 1.0, im: 0.0 };
     const ZERO: Complex = Complex { re: 0.0, im: 0.0 };
     fn add(self, o: Complex) -> Complex {
-        Complex { re: self.re + o.re, im: self.im + o.im }
+        Complex {
+            re: self.re + o.re,
+            im: self.im + o.im,
+        }
     }
     fn scale(self, by: f64) -> Complex {
-        Complex { re: self.re * by, im: self.im * by }
+        Complex {
+            re: self.re * by,
+            im: self.im * by,
+        }
     }
     fn times(self, o: Complex) -> Complex {
         Complex {
@@ -39,7 +45,10 @@ impl Complex {
     }
     fn over(self, o: Complex) -> Complex {
         let by = 1.0 / (o.re * o.re + o.im * o.im).max(1e-300);
-        self.times(Complex { re: o.re * by, im: -o.im * by })
+        self.times(Complex {
+            re: o.re * by,
+            im: -o.im * by,
+        })
     }
     fn norm(self) -> f64 {
         self.re.hypot(self.im)
@@ -50,7 +59,9 @@ impl Complex {
 fn at_w(section: &Biquad, w: f64) -> Complex {
     let z1 = Complex { re: w.cos(), im: -w.sin() };
     let z2 = z1.times(z1);
-    let top = Complex { re: section.b0, im: 0.0 }.add(z1.scale(section.b1)).add(z2.scale(section.b2));
+    let top = Complex { re: section.b0, im: 0.0 }
+        .add(z1.scale(section.b1))
+        .add(z2.scale(section.b2));
     let under = Complex::ONE.add(z1.scale(section.a1)).add(z2.scale(section.a2));
     top.over(under)
 }
@@ -90,7 +101,11 @@ fn design(band: &Band, rate: f64, sections: &mut [Biquad; SECTIONS]) -> usize {
             for pair in 0..pairs {
                 let angle = core::f64::consts::PI * (2.0 * pair as f64 + 1.0 + (order % 2) as f64) / (2.0 * order as f64);
                 let own = 1.0 / (2.0 * angle.cos());
-                let own = if pair + 1 == pairs { own * q * core::f64::consts::SQRT_2 } else { own };
+                let own = if pair + 1 == pairs {
+                    own * q * core::f64::consts::SQRT_2
+                } else {
+                    own
+                };
                 let kind = if low { FilterType::Highpass } else { FilterType::Lowpass };
                 sections[used].set(kind, hz, own.max(0.05), rate);
                 used += 1;
@@ -99,7 +114,11 @@ fn design(band: &Band, rate: f64, sections: &mut [Biquad; SECTIONS]) -> usize {
         }
         Shape::LowShelf | Shape::HighShelf if order == 1 => {
             let half = 10.0_f64.powf(gain / 40.0);
-            let law = if band.shape == Shape::LowShelf { [1.0, half, 1.0, 1.0 / half] } else { [half, 1.0, 1.0 / half, 1.0] };
+            let law = if band.shape == Shape::LowShelf {
+                [1.0, half, 1.0, 1.0 / half]
+            } else {
+                [half, 1.0, 1.0 / half, 1.0]
+            };
             first_order(&mut sections[0], law, hz, rate);
             1
         }
@@ -167,7 +186,13 @@ impl Running {
         self.countdown = STEP - 1;
         // 4 ms a time constant.
         let by = 1.0 - (-f64::from(STEP) / (0.004 * rate)).exp();
-        let near = |now: f64, wanted: f64, enough: f64| if (wanted - now).abs() < enough { wanted } else { now + by * (wanted - now) };
+        let near = |now: f64, wanted: f64, enough: f64| {
+            if (wanted - now).abs() < enough {
+                wanted
+            } else {
+                now + by * (wanted - now)
+            }
+        };
         let (now, wanted) = (&mut self.now, &self.wanted);
         now.hz = near(now.hz.ln(), wanted.hz.ln(), 1e-3).exp();
         now.q = near(now.q.ln(), wanted.q.ln(), 1e-3).exp();
@@ -290,7 +315,11 @@ impl Bank {
         // something is picked out.
         let (mut picked, mut changed, mut most) = (0.0, 0.0, 0.0_f64);
         for (at, band) in self.bands.iter_mut().enumerate() {
-            let share = if changing || !routed(self.playing, at, self.ch) { 0.0 } else { sides(band.wanted.pan)[self.ch] };
+            let share = if changing || !routed(self.playing, at, self.ch) {
+                0.0
+            } else {
+                sides(band.wanted.pan)[self.ch]
+            };
             let on = band.fade(share, self.fade, self.rate);
             any |= on || band.wanted.on;
             if band.amount == 0.0 {
@@ -314,7 +343,11 @@ impl Bank {
             self.playing = self.routing;
         }
         self.active = any || changing;
-        if self.playing == Routing::Parallel { (1.0 - most).mul_add(x, picked) + changed } else { serial }
+        if self.playing == Routing::Parallel {
+            (1.0 - most).mul_add(x, picked) + changed
+        } else {
+            serial
+        }
     }
 
     /// Forget what's ringing, and be where the filters are set.
@@ -325,7 +358,11 @@ impl Bank {
             band.moving = false;
             band.retune(self.rate);
             band.clear();
-            band.amount = if band.wanted.on && routed(self.playing, at, self.ch) { sides(band.wanted.pan)[self.ch] } else { 0.0 };
+            band.amount = if band.wanted.on && routed(self.playing, at, self.ch) {
+                sides(band.wanted.pan)[self.ch]
+            } else {
+                0.0
+            };
         }
     }
 }
@@ -334,7 +371,8 @@ impl Bank {
 /// in dB, written into `out`: the curve a panel draws. One pass round the
 /// loop; the `n`th repeat is `n` times it.
 pub fn response(bands: &[Band; BANDS], routing: Routing, ch: usize, rate: f64, hz: &[f64], out: &mut [f64]) {
-    let mut designed: [([Biquad; SECTIONS], usize, f64); BANDS] = core::array::from_fn(|_| (core::array::from_fn(|_| Biquad::new()), 0, 0.0));
+    let mut designed: [([Biquad; SECTIONS], usize, f64); BANDS] =
+        core::array::from_fn(|_| (core::array::from_fn(|_| Biquad::new()), 0, 0.0));
     for (at, (band, (sections, used, amount))) in bands.iter().zip(&mut designed).enumerate() {
         if band.on && routed(routing, at, ch) {
             *used = design(band, rate, sections);

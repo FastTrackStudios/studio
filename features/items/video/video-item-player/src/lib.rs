@@ -208,7 +208,11 @@ impl FrameCache {
                 continue;
             }
             let ahead = self.away.load(Ordering::Relaxed) > 0;
-            let slot = if ahead && pool.slots() - pool.held() <= RESERVE { None } else { pool.take() };
+            let slot = if ahead && pool.slots() - pool.held() <= RESERVE {
+                None
+            } else {
+                pool.take()
+            };
             let Some(writing) = slot else {
                 // With frames on their way back, there will be a slot.
                 filled.short = retired.is_empty().then_some(frame);
@@ -294,7 +298,10 @@ impl Reader {
                 }
             })?
         };
-        Ok(Reader { shared, thread: Some(thread) })
+        Ok(Reader {
+            shared,
+            thread: Some(thread),
+        })
     }
 
     pub fn pool(&self) -> &Arc<FramePool> {
@@ -303,7 +310,11 @@ impl Reader {
 
     /// Keep `cache` filled from `reader` while anyone holds the cache.
     pub fn add(&self, cache: Arc<FrameCache>, reader: Box<dyn FrameReader>) {
-        self.shared.clips.lock().unwrap_or_else(PoisonError::into_inner).push((cache, reader));
+        self.shared
+            .clips
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((cache, reader));
     }
 }
 
@@ -328,7 +339,11 @@ fn pass(shared: &Shared, retired: &mut Vec<(FrameHandle, Instant)>) -> usize {
     });
     // The nearest first: the ones ahead share what the playing ones leave.
     // How far each is, read once: the graph thread moves it meanwhile.
-    let mut order: Vec<(u64, usize)> = clips.iter().enumerate().map(|(n, (cache, _))| (cache.away.load(Ordering::Relaxed), n)).collect();
+    let mut order: Vec<(u64, usize)> = clips
+        .iter()
+        .enumerate()
+        .map(|(n, (cache, _))| (cache.away.load(Ordering::Relaxed), n))
+        .collect();
     order.sort_unstable();
     let mut decoded = 0;
     for (place, &(away, n)) in order.iter().enumerate() {
@@ -340,7 +355,11 @@ fn pass(shared: &Shared, retired: &mut Vec<(FrameHandle, Instant)>) -> usize {
         // gives them back. With none farther, this many clips playing at once
         // have them all. (One only ahead isn't refused: it may have started
         // since, and has the reserve then.)
-        let gave = order[place + 1..].iter().rev().filter(|(far, _)| *far > away).any(|&(_, n)| clips[n].0.empty(retired));
+        let gave = order[place + 1..]
+            .iter()
+            .rev()
+            .filter(|(far, _)| *far > away)
+            .any(|&(_, n)| clips[n].0.empty(retired));
         if !gave && !filled.ahead {
             clips[n].0.refused.store(frame, Ordering::Release);
         }
@@ -595,7 +614,12 @@ pub struct Follower {
 impl Follower {
     /// A follower outside the engine (a test's): `controller`'s processor
     /// plays what it follows.
-    pub fn new(controller: VideoItemPlayerController, decoder: VideoDecoderRef, reader: Arc<Reader>, black: Option<FrameHandle>) -> Follower {
+    pub fn new(
+        controller: VideoItemPlayerController,
+        decoder: VideoDecoderRef,
+        reader: Arc<Reader>,
+        black: Option<FrameHandle>,
+    ) -> Follower {
         Follower {
             controller,
             decoder,
@@ -608,7 +632,12 @@ impl Follower {
 
     /// Frames its items showed late (the last repeated) since they opened.
     pub fn late(&self) -> u64 {
-        self.caches.lock().unwrap_or_else(PoisonError::into_inner).values().map(|(_, cache)| cache.late()).sum()
+        self.caches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|(_, cache)| cache.late())
+            .sum()
     }
 
     /// The clip `item` plays as, if it plays: a video item, not muted, whose

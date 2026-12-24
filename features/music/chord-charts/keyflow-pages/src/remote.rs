@@ -20,11 +20,22 @@ use crate::state::Keyflow;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Do(String),
-    Key { name: String, ctrl: bool, alt: bool, shift: bool },
+    Key {
+        name: String,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+    },
     Actions,
-    Select { bar: u32, beat: Option<u32> },
+    Select {
+        bar: u32,
+        beat: Option<u32>,
+    },
     /// Bars `from` to `to` (`select 9-12`).
-    SelectBars { from: u32, to: u32 },
+    SelectBars {
+        from: u32,
+        to: u32,
+    },
     State,
     Text,
 }
@@ -57,10 +68,16 @@ impl Command {
                 let first = words.next().ok_or("select which bar?")?;
                 if let Some((from, to)) = first.split_once('-') {
                     let bar = |w: &str| w.parse().map_err(|_| format!("`{w}` isn't a bar"));
-                    return Ok(Command::SelectBars { from: bar(from)?, to: bar(to)? });
+                    return Ok(Command::SelectBars {
+                        from: bar(from)?,
+                        to: bar(to)?,
+                    });
                 }
                 let bar = first.parse().map_err(|_| "select which bar?")?;
-                Ok(Command::Select { bar, beat: words.next().and_then(|w| w.parse().ok()) })
+                Ok(Command::Select {
+                    bar,
+                    beat: words.next().and_then(|w| w.parse().ok()),
+                })
             }
             Some("state") => Ok(Command::State),
             Some("text") => Ok(Command::Text),
@@ -134,7 +151,12 @@ impl Keyflow {
                     .others
                     .peek()
                     .iter()
-                    .map(|other| format!("\nsomeone {}: {:?}, caret {:?}", other.name, other.chart.selected, other.chart.caret))
+                    .map(|other| {
+                        format!(
+                            "\nsomeone {}: {:?}, caret {:?}",
+                            other.name, other.chart.selected, other.chart.caret
+                        )
+                    })
                     .collect();
                 Ok(format!(
                     "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}\nplayhead {:.2} {:?}{others}",

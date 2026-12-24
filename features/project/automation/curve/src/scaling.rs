@@ -89,7 +89,11 @@ mod tests {
     fn the_fader_is_reapers() {
         for (db, reaper) in REAPER {
             let position = gain_fader(gain_of(db));
-            assert!((position * 1000.0 - reaper).abs() < 1e-6, "{db} dB: {} against REAPER's {reaper}", position * 1000.0);
+            assert!(
+                (position * 1000.0 - reaper).abs() < 1e-6,
+                "{db} dB: {} against REAPER's {reaper}",
+                position * 1000.0
+            );
             assert!((fader_gain(reaper / 1000.0) / gain_of(db) - 1.0).abs() < 1e-9, "{db} dB back");
         }
         assert_eq!((gain_fader(0.0), fader_gain(0.0)), (0.0, 0.0));
@@ -99,7 +103,9 @@ mod tests {
     /// second, on a constant signal: its level at each tenth.
     #[test]
     fn a_ramp_along_the_fader_is_reapers() {
-        let reaper = [0.882_58, 0.777_13, 0.682_55, 0.597_82, 0.522_02, 0.454_3, 0.393_9, 0.340_13, 0.292_36];
+        let reaper = [
+            0.882_58, 0.777_13, 0.682_55, 0.597_82, 0.522_02, 0.454_3, 0.393_9, 0.340_13, 0.292_36,
+        ];
         let (from, to) = (Scaling::Fader.to_curve(1.0), Scaling::Fader.to_curve(0.25));
         for (n, heard) in reaper.into_iter().enumerate() {
             let x = (n + 1) as f64 / 10.0;

@@ -18,10 +18,10 @@ use crate::groups::{Hands, use_picked};
 use crate::home::HomePage;
 use crate::looks::LooksPage;
 use crate::parts::{Room, Say};
-use crate::show::ShowPage;
 use crate::rig::RigPage;
 use crate::safety::Safety;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
+use crate::show::ShowPage;
 
 /// How the page is laid out: a phone's one column, a phone on its
 /// side (two, and no stage), an iPad upright (the
@@ -185,9 +185,14 @@ pub fn Pages(
     // On a device that plays another machine's lights, the output is that machine's.
     let link = try_use_context::<LinkChip>();
     let linked = try_use_context::<RemoteBusk>().is_some();
-    let output = link.filter(|_| linked).and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref())).unwrap_or(output);
+    let output = link
+        .filter(|_| linked)
+        .and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref()))
+        .unwrap_or(output);
     // Something to play: a set's song.
-    let playing = launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine()).then_some(playing);
+    let playing = launcher
+        .is_some_and(|launcher| launcher.at.read().drives_the_engine())
+        .then_some(playing);
     tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
     let pressed = use_callback(move |press: ShellPress| {
         let mut home = shell.home;
@@ -241,7 +246,12 @@ pub fn Pages(
         let mut on = shell.on;
         on.set(Some(pressed));
     });
-    let hands = Hands { desk: here, picked: use_picked(), press: desk_press, send };
+    let hands = Hands {
+        desk: here,
+        picked: use_picked(),
+        press: desk_press,
+        send,
+    };
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();
     let view = busk.read().view;
@@ -260,7 +270,9 @@ pub fn Pages(
             Page::Show => rsx! { ShowPage { ig, at, press } },
             Page::Looks if desk.is_some() => rsx! { LooksPage { tab, hands, on_light: light } },
             Page::Fx if desk.is_some() => rsx! { FxPage { hands, on_light: light } },
-            Page::Rig => rsx! { RigPage { hands, on_light: light, patch, on_address: address_press, tested, on_test: test_press, wire, output, on_output: output_press } },
+            Page::Rig => {
+                rsx! { RigPage { hands, on_light: light, patch, on_address: address_press, tested, on_test: test_press, wire, output, on_output: output_press } }
+            }
             // The desk isn't here (a browser on its own): nothing to program.
             Page::Looks | Page::Fx => rsx! { div { class: "gn-empty", b { "No desk here" } } },
         }
@@ -327,7 +339,16 @@ fn linked_output(chip: Option<&(String, String)>) -> Option<Output> {
 }
 
 /// The strip told what's live, only when it changed.
-fn tell(shell: Shell, page: Page, busk: Signal<launcher_model::busk::Busk>, stage: Signal<bool>, venue: &Option<String>, output: Output, launcher: Option<InLauncher>, playing: Option<bool>) {
+fn tell(
+    shell: Shell,
+    page: Page,
+    busk: Signal<launcher_model::busk::Busk>,
+    stage: Signal<bool>,
+    venue: &Option<String>,
+    output: Output,
+    launcher: Option<InLauncher>,
+    playing: Option<bool>,
+) {
     let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let now = busk.read();
     let strip = Strip {

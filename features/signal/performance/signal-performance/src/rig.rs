@@ -36,7 +36,12 @@ impl Profile {
             patches: self
                 .stacks
                 .iter()
-                .flat_map(|stack| stack.patches.iter().map(|patch| (patch_id(&stack.id.0, &patch.id.0), patch.chain.clone())))
+                .flat_map(|stack| {
+                    stack
+                        .patches
+                        .iter()
+                        .map(|patch| (patch_id(&stack.id.0, &patch.id.0), patch.chain.clone()))
+                })
                 .collect(),
             playing: self.playing_id(),
         }
@@ -55,13 +60,23 @@ impl Profile {
 
     /// The playing patch's block `id`, to change.
     pub fn block_mut(&mut self, id: &str) -> Option<&mut signal::Block> {
-        self.playing_patch_mut()?.chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).find(|block| block.id == id)
+        self.playing_patch_mut()?
+            .chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| lane.blocks.iter_mut())
+            .find(|block| block.id == id)
     }
 
     /// The playing patch's blocks, in order.
     #[must_use]
     pub fn blocks(&self) -> Vec<signal::Block> {
-        self.playing_patch().chain.lanes.iter().flat_map(|lane| lane.blocks.iter().cloned()).collect()
+        self.playing_patch()
+            .chain
+            .lanes
+            .iter()
+            .flat_map(|lane| lane.blocks.iter().cloned())
+            .collect()
     }
 }
 
@@ -157,7 +172,10 @@ pub trait LiveRig: Send + Sync {
     ///
     /// The first patch that couldn't be built; the rest still are.
     fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
-        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+        patches
+            .iter()
+            .map(|(id, chain)| self.replace_patch(id, chain))
+            .fold(Ok(()), Result::and)
     }
     /// The parameters block `block` has (ids, names, ranges, defaults), for
     /// a face to draw; none for one the engine has no contract for.
@@ -256,7 +274,9 @@ pub trait RigFiles: Send + Sync {
     /// It couldn't be read (these files keep none).
     fn load_module_preset(&self, module: &str, name: &str) -> Result<crate::presets::ModulePreset, PresetError> {
         let _ = module;
-        Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
+        Err(PresetError::Files {
+            why: alloc::format!("no module preset {name}"),
+        })
     }
     /// Profile `name` as kept (another than the one playing, to take
     /// patches from).
@@ -266,7 +286,9 @@ pub trait RigFiles: Send + Sync {
     /// There's none of that name, or it can't be read (these files keep
     /// none).
     fn load_profile(&self, name: &str) -> Result<crate::Profile, PresetError> {
-        Err(PresetError::Files { why: alloc::format!("no profile {name}") })
+        Err(PresetError::Files {
+            why: alloc::format!("no profile {name}"),
+        })
     }
     /// A new profile, `profile`, kept under its name (beside the one
     /// playing, which this never touches).
@@ -276,7 +298,9 @@ pub trait RigFiles: Send + Sync {
     /// A profile has its name already, the name isn't a plain file name,
     /// or the file couldn't be written (these files keep none).
     fn create_profile(&self, profile: &crate::Profile) -> Result<(), PresetError> {
-        Err(PresetError::Files { why: alloc::format!("profile {} can't be kept here", profile.name) })
+        Err(PresetError::Files {
+            why: alloc::format!("profile {} can't be kept here", profile.name),
+        })
     }
     /// Save `preset` as module `module`'s preset `name` (over one of that
     /// name).
@@ -287,7 +311,9 @@ pub trait RigFiles: Send + Sync {
     /// written (these files keep none).
     fn save_module_preset(&self, module: &str, name: &str, preset: &crate::presets::ModulePreset) -> Result<(), PresetError> {
         let _ = (module, preset);
-        Err(PresetError::Files { why: alloc::format!("module preset {name} can't be kept here") })
+        Err(PresetError::Files {
+            why: alloc::format!("module preset {name} can't be kept here"),
+        })
     }
     /// Rename module `module`'s preset `from` to `to`.
     ///
@@ -296,7 +322,9 @@ pub trait RigFiles: Send + Sync {
     /// `to` is taken or not a plain name, or the file couldn't be moved.
     fn rename_module_preset(&self, module: &str, from: &str, to: &str) -> Result<(), PresetError> {
         let _ = (module, to);
-        Err(PresetError::Files { why: alloc::format!("no module preset {from}") })
+        Err(PresetError::Files {
+            why: alloc::format!("no module preset {from}"),
+        })
     }
     /// Delete module `module`'s preset `name` (kept aside, never removed).
     ///
@@ -305,7 +333,9 @@ pub trait RigFiles: Send + Sync {
     /// The file couldn't be moved aside.
     fn delete_module_preset(&self, module: &str, name: &str) -> Result<(), PresetError> {
         let _ = module;
-        Err(PresetError::Files { why: alloc::format!("no module preset {name}") })
+        Err(PresetError::Files {
+            why: alloc::format!("no module preset {name}"),
+        })
     }
 }
 

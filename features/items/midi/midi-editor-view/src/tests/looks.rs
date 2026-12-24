@@ -24,7 +24,8 @@ fn opened() -> Mounted {
 }
 
 fn note_box(view: &Mounted, id: NoteId) -> (f32, f32, f32, f32) {
-    view.find("data-note", &id.0.to_string()).unwrap_or_else(|| panic!("note {} is drawn", id.0))
+    view.find("data-note", &id.0.to_string())
+        .unwrap_or_else(|| panic!("note {} is drawn", id.0))
 }
 
 fn rgb(view: &mut Mounted, (x, y): (f32, f32)) -> (u8, u8, u8) {
@@ -60,21 +61,37 @@ fn a_pack_redraws_notes_and_where_they_are_taken_hold_of() {
     let (x, y, w, h) = note_box(&view, F5);
     let middle = (x + w * 0.25, y + h / 2.0);
     assert!(!magenta(rgb(&mut view, middle)), "FTS draws no magenta note");
-    let start = view.find("data-anchor-id", &format!("note:{}@start", F5.0)).expect("FTS's start of the note");
-    assert!((start.2 - 5.0).abs() < 0.01, "FTS takes hold of a start in its first 5 px: {start:?}");
+    let start = view
+        .find("data-anchor-id", &format!("note:{}@start", F5.0))
+        .expect("FTS's start of the note");
+    assert!(
+        (start.2 - 5.0).abs() < 0.01,
+        "FTS takes hold of a start in its first 5 px: {start:?}"
+    );
     let moved = drag_a_beat_left_from(&mut view, 0.3);
-    assert!(moved.start < 4 * 960 && moved.length == 2 * 960, "FTS: moved earlier, as long as it was: {moved:?}");
+    assert!(
+        moved.start < 4 * 960 && moved.length == 2 * 960,
+        "FTS: moved earlier, as long as it was: {moved:?}"
+    );
 
     // The absurd pack: the same code draws a magenta disc, and takes hold
     // of the note's start anywhere in its left 40%.
     let mut view = opened();
     view.set_look(pack("absurd"));
     let (x, y, w, h) = note_box(&view, F5);
-    assert!(magenta(rgb(&mut view, (x + w * 0.25, y + h / 2.0))), "the note is the pack's magenta disc");
-    let start = view.find("data-anchor-id", &format!("note:{}@start", F5.0)).expect("the pack's start of the note");
+    assert!(
+        magenta(rgb(&mut view, (x + w * 0.25, y + h / 2.0))),
+        "the note is the pack's magenta disc"
+    );
+    let start = view
+        .find("data-anchor-id", &format!("note:{}@start", F5.0))
+        .expect("the pack's start of the note");
     assert!((start.2 - w * 0.4).abs() < 1.0, "the start is the pack's 40%: {start:?} of {w}");
     let resized = drag_a_beat_left_from(&mut view, 0.3);
-    assert!(resized.start < 4 * 960 && resized.end() == 6 * 960, "the pack's start: the note begins earlier and ends where it did: {resized:?}");
+    assert!(
+        resized.start < 4 * 960 && resized.end() == 6 * 960,
+        "the pack's start: the note begins earlier and ends where it did: {resized:?}"
+    );
 
     // Back to FTS: drawn as before.
     view.set_look(Look::fts());
@@ -95,5 +112,8 @@ fn no_midi_item_is_a_page_too() {
     let mut view = Mounted::sized(View::MidiEditor, view_fixtures::one_track(), (640, 360));
     assert!(view.tree().contains("data-midi-editor=none"), "{}", view.tree());
     let (width, height, pixels) = view.pixels();
-    assert!(pixels.chunks(4).any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0), "the editor.empty page is drawn: {width}x{height}");
+    assert!(
+        pixels.chunks(4).any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0),
+        "the editor.empty page is drawn: {width}x{height}"
+    );
 }

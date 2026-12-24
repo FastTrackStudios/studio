@@ -41,7 +41,9 @@ pub struct Disk;
 
 impl SongFiles for Disk {
     fn entries(&self, folder: &Path) -> Vec<PathBuf> {
-        std::fs::read_dir(folder).map(|entries| entries.flatten().map(|entry| entry.path()).collect()).unwrap_or_default()
+        std::fs::read_dir(folder)
+            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+            .unwrap_or_default()
     }
 
     fn is_file(&self, path: &Path) -> bool {

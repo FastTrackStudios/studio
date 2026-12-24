@@ -23,10 +23,7 @@ impl GridRegions {
     pub fn new(default: u32, regions: &[(f64, f64, u32)], quantum: f64) -> Self {
         let q = quantum.max(f64::MIN_POSITIVE);
         let at = |t: f64| ticks(t, q);
-        let mut edges: Vec<i64> = regions
-            .iter()
-            .flat_map(|&(a, b, _)| [at(a), at(b)])
-            .collect();
+        let mut edges: Vec<i64> = regions.iter().flat_map(|&(a, b, _)| [at(a), at(b)]).collect();
         edges.sort_unstable();
         edges.dedup();
         let mut spans: Vec<(i64, i64, u32)> = Vec::new();
@@ -61,20 +58,14 @@ impl GridRegions {
     #[must_use]
     pub fn spans(&self) -> Vec<(f64, f64, u32)> {
         let q = self.quantum();
-        self.spans
-            .iter()
-            .map(|&(a, b, d)| (time(a, q), time(b, q), d))
-            .collect()
+        self.spans.iter().map(|&(a, b, d)| (time(a, q), time(b, q), d)).collect()
     }
 
     /// The grid at `t`.
     #[must_use]
     pub fn at(&self, t: f64) -> u32 {
         let t = ticks(t, self.quantum());
-        self.spans
-            .iter()
-            .find(|(a, b, _)| *a <= t && t < *b)
-            .map_or(self.default, |s| s.2)
+        self.spans.iter().find(|(a, b, _)| *a <= t && t < *b).map_or(self.default, |s| s.2)
     }
 
     /// Each stretch from `from` to `to` with its grid, in order.

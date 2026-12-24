@@ -392,8 +392,7 @@ const ENV_KEYS: [&str; 16] = [
 
 /// `group_0..31` — REAPER's track-group tint slots.
 const GROUP_KEYS: [&str; 32] = [
-    "group_0", "group_1", "group_2", "group_3", "group_4", "group_5", "group_6", "group_7",
-    "group_8", "group_9", "group_10", "group_11", "group_12", "group_13", "group_14", "group_15",
-    "group_16", "group_17", "group_18", "group_19", "group_20", "group_21", "group_22", "group_23",
-    "group_24", "group_25", "group_26", "group_27", "group_28", "group_29", "group_30", "group_31",
+    "group_0", "group_1", "group_2", "group_3", "group_4", "group_5", "group_6", "group_7", "group_8", "group_9", "group_10", "group_11",
+    "group_12", "group_13", "group_14", "group_15", "group_16", "group_17", "group_18", "group_19", "group_20", "group_21", "group_22",
+    "group_23", "group_24", "group_25", "group_26", "group_27", "group_28", "group_29", "group_30", "group_31",
 ];

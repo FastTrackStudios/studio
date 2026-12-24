@@ -126,7 +126,9 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     // The kick, as the old single item with 3 markers: [0, 0.995],
     // [0.084, 1.079], [0.354, 1.295] — now an item as recorded up to the
     // stretch and one drawn after it.
-    let [kick, drawn, snare] = items.as_slice() else { panic!("{items:?}") };
+    let [kick, drawn, snare] = items.as_slice() else {
+        panic!("{items:?}")
+    };
     // Placed from its start, as long as it now sounds.
     assert!(near(kick.position, 0.995) && near(drawn.end() - kick.position, 1.349 - 0.995));
     // The snare: from where it says, not a crossfade earlier.
@@ -159,7 +161,9 @@ fn a_drawn_copy_keeps_in_phase_with_the_guide_playing_beside_it() {
     };
     let items = places(&lanes.source, &render(&lanes, &[piece], (1.0, 1.35), Joins::default(), &mut ids()));
     let guides: Vec<Option<audio_item::Guide>> = items.iter().map(|i| AudioItem::from_data(&i.data).expect("audio").guide).collect();
-    let [None, Some(guide)] = guides.as_slice() else { panic!("only the drawn part: {guides:?}") };
+    let [None, Some(guide)] = guides.as_slice() else {
+        panic!("only the drawn part: {guides:?}")
+    };
     assert_eq!(guide.source.0, "over.wav");
     assert!(near(guide.later, 0.5), "{guide:?}");
 }
@@ -222,7 +226,10 @@ fn a_stretch_across_a_take_switch_is_drawn_at_its_one_rate() {
     // stretched: drawn over 20.4 ms, it played at 0.019. Each item
     // under the drawn span now plays at the piece's rate, one after
     // the other, the last reaching where the piece is drawn to.
-    let lanes = lanes(vec![slice(1, "420134.wav", (250.0, 3.5, 10.0)), slice(2, "078d8b.wav", (253.5, 6.0, 20.0))]);
+    let lanes = lanes(vec![
+        slice(1, "420134.wav", (250.0, 3.5, 10.0)),
+        slice(2, "078d8b.wav", (253.5, 6.0, 20.0)),
+    ]);
     let drawn = Piece {
         start: 253.4763,
         end: 253.5419,
@@ -333,19 +340,31 @@ fn one_edit_slice_over_the_stretch_is_trimmed_either_side_and_the_comp_copied_in
     assert_eq!(made.copied, 1);
     assert_eq!(made.crossfades, 2);
     let start: Vec<Item> = edit.iter().chain(&comp).cloned().collect();
-    let p: Vec<(f64, f64, f64)> = places(&start, &made.actions).iter().map(|i| (i.position, i.length, i.offset)).collect();
+    let p: Vec<(f64, f64, f64)> = places(&start, &made.actions)
+        .iter()
+        .map(|i| (i.position, i.length, i.offset))
+        .collect();
     // The rest after, from 6 − 10 ms; the head before, to 4 + 10 ms;
     // the comp's copy over 4..6, as recorded.
     assert!((p[0].0 - 5.99).abs() < 1e-9 && (p[0].2 - (0.02 + 5.99)).abs() < 1e-9, "{p:?}");
     assert!((p[1].0 - 0.0).abs() < 1e-9 && (p[1].1 - 4.01).abs() < 1e-9, "{p:?}");
     assert!((p[2].0 - 4.0).abs() < 1e-9 && (p[2].1 - 2.0).abs() < 1e-9 && (p[2].2 - 4.0).abs() < 1e-9);
-    assert!(made.actions.iter().any(|a| matches!(a, ItemAction::AddItem { item } if item.lane == Some(LaneId(3)))));
+    assert!(
+        made.actions
+            .iter()
+            .any(|a| matches!(a, ItemAction::AddItem { item } if item.lane == Some(LaneId(3))))
+    );
 }
 
 #[test]
 fn slices_inside_the_stretch_are_taken_out_and_those_outside_left() {
     let before = ItemId(1);
-    let edit = [kick(1, 0.0, 3.0, 0.0), kick(2, 4.2, 0.5, 4.2), kick(3, 4.7, 1.0, 4.71), kick(4, 7.0, 2.0, 7.0)];
+    let edit = [
+        kick(1, 0.0, 3.0, 0.0),
+        kick(2, 4.2, 0.5, 4.2),
+        kick(3, 4.7, 1.0, 4.71),
+        kick(4, 7.0, 2.0, 7.0),
+    ];
     let comp = [kick(5, 0.0, 10.0, 0.0)];
     let made = restore(&edit, &comp, LaneId(1), (4.0, 6.0), 0.01, &mut ids());
     let deleted = made.actions.iter().filter(|a| matches!(a, ItemAction::RemoveItem { .. })).count();
@@ -445,10 +464,20 @@ fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
         at += length;
     }
     let lanes = lanes(source.clone());
-    let edges: Vec<f64> = (0..20).map(|k| source[2 * k].position + if k % 3 == 0 { 1e-13 } else { 0.0 }).chain([at]).collect();
+    let edges: Vec<f64> = (0..20)
+        .map(|k| source[2 * k].position + if k % 3 == 0 { 1e-13 } else { 0.0 })
+        .chain([at])
+        .collect();
     let pieces: Vec<Piece> = edges
         .windows(2)
-        .map(|w| Piece { start: w[0], end: w[1], shift: 0.0, drawn_to: None, drawn_from: None, crossfade: None })
+        .map(|w| Piece {
+            start: w[0],
+            end: w[1],
+            shift: 0.0,
+            drawn_to: None,
+            drawn_from: None,
+            crossfade: None,
+        })
         .collect();
     for crossfade in [0.003, 0.004, 0.010, 0.017] {
         for action in render(&lanes, &pieces, (0.0, at), Joins { crossfade }, &mut ids()) {
@@ -463,7 +492,13 @@ fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
 fn cut_kit() -> Vec<Vec<Item>> {
     [(1, 10, "oh.wav"), (2, 20, "kick.wav")]
         .iter()
-        .map(|(track, id, file)| [(0.0, 2.0), (2.0, 2.0), (4.0, 6.0)].iter().zip(0..).map(|((at, length), n)| slice_on(TrackId(*track), id + n, file, (*at, *length, at + 1.0))).collect())
+        .map(|(track, id, file)| {
+            [(0.0, 2.0), (2.0, 2.0), (4.0, 6.0)]
+                .iter()
+                .zip(0..)
+                .map(|((at, length), n)| slice_on(TrackId(*track), id + n, file, (*at, *length, at + 1.0)))
+                .collect()
+        })
         .collect()
 }
 
@@ -488,7 +523,12 @@ fn filled_kit(kit: &[Vec<Item>]) -> (Vec<(f64, f64, f64, f64)>, Vec<Vec<Item>>) 
         })
         .collect();
     let round = |it: f64| (it * 1e6).round() / 1e6;
-    let shape = |items: &[Item]| items.iter().map(|i| (round(i.position), round(i.end()), round(i.offset), round(i.rate))).collect::<Vec<_>>();
+    let shape = |items: &[Item]| {
+        items
+            .iter()
+            .map(|i| (round(i.position), round(i.end()), round(i.offset), round(i.rate)))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(shape(&on[0]), shape(&on[1]), "every mic alike");
     (shape(&on[0]), on)
 }
@@ -511,7 +551,10 @@ fn a_gap_is_reached_back_over_or_rung_over_or_played_on_and_no_hit_moves() {
     let (shape, on) = filled_kit(&from(2.4));
     assert_eq!(shape.len(), 4);
     assert_eq!((shape[0].1, shape[0].3), (1.434, 1.0), "{shape:?}");
-    assert!((shape[1].0, shape[1].1) == (1.43, 2.404) && shape[1].3 > 0.5 && shape[1].3 < 1.0, "{shape:?}");
+    assert!(
+        (shape[1].0, shape[1].1) == (1.43, 2.404) && shape[1].3 > 0.5 && shape[1].3 < 1.0,
+        "{shape:?}"
+    );
     // And drawn out on every mic by the phases of the first.
     for mic in &on {
         let drawn = audio_item::AudioItem::from_data(&mic[1].data).expect("audio");

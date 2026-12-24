@@ -17,9 +17,7 @@ use std::rc::Rc;
 use std::sync::PoisonError;
 
 use dioxus::prelude::*;
-use editor_view::editor_state::{
-    Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands,
-};
+use editor_view::editor_state::{Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands};
 use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, WordAt, dispatch_spec};
 use futures_util::StreamExt;
 
@@ -186,8 +184,7 @@ pub fn KeyflowEditor(
                     Command::Focus => *focus_req.write() += 1,
                     Command::SetOffset(offset) => {
                         let len = state.peek().doc.len();
-                        let spec =
-                            TransactionSpec::new().selection(Selection::caret(offset.min(len)));
+                        let spec = TransactionSpec::new().selection(Selection::caret(offset.min(len)));
                         dispatch_spec(state, spec, Some(forward));
                     }
                     Command::SetLineCol { line, col } => {
@@ -316,7 +313,9 @@ pub fn KeyflowEditor(
 fn chord_at(text: &str, at: usize) -> std::ops::Range<usize> {
     let ends = |c: char| c.is_whitespace() || c == '|';
     let at = at.min(text.len());
-    let start = text[..at].rfind(ends).map_or(0, |space| space + text[space..].chars().next().map_or(1, char::len_utf8));
+    let start = text[..at]
+        .rfind(ends)
+        .map_or(0, |space| space + text[space..].chars().next().map_or(1, char::len_utf8));
     let end = text[at..].find(ends).map_or(text.len(), |space| at + space);
     start..end
 }

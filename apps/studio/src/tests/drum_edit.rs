@@ -34,7 +34,13 @@ fn an_edit_an_agent_asks_for_is_the_windows_own_step_to_undo() {
     room.pump();
     let mut group = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
     group.tracks = vec![GroupTrack::new(TrackId(900), [ClassLabel::new("Kick")])];
-    run(&studio, TrackAction::AddTrack { track: Track::new(TrackId(900), "Kick In") }).expect("a track");
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(900), "Kick In"),
+        },
+    )
+    .expect("a track");
     run(&studio, EditingAction::AddEditGroup { group }).expect("a kit");
     let events = {
         let studio = studio.clone();

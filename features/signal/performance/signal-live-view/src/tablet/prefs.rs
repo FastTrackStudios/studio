@@ -21,7 +21,12 @@ pub struct ViewPrefs {
 
 impl Default for ViewPrefs {
     fn default() -> Self {
-        Self { switches_collapsed: true, strip_shown: true, details_shown: false, program_shown: false }
+        Self {
+            switches_collapsed: true,
+            strip_shown: true,
+            details_shown: false,
+            program_shown: false,
+        }
     }
 }
 
@@ -39,7 +44,10 @@ impl ViewPrefs {
     /// As the app keeps it.
     #[must_use]
     pub fn to_json(self) -> String {
-        let fields: serde_json::Map<String, serde_json::Value> = FIELDS.iter().map(|(name, get, _)| ((*name).to_owned(), get(&self).into())).collect();
+        let fields: serde_json::Map<String, serde_json::Value> = FIELDS
+            .iter()
+            .map(|(name, get, _)| ((*name).to_owned(), get(&self).into()))
+            .collect();
         serde_json::Value::Object(fields).to_string()
     }
 
@@ -71,11 +79,26 @@ mod tests {
 
     #[test]
     fn the_choices_round_trip_and_anything_unread_is_the_default() {
-        let normal = ViewPrefs { switches_collapsed: false, ..ViewPrefs::default() };
+        let normal = ViewPrefs {
+            switches_collapsed: false,
+            ..ViewPrefs::default()
+        };
         assert_eq!(ViewPrefs::from_json(&normal.to_json()), normal);
-        let all = ViewPrefs { switches_collapsed: false, strip_shown: false, details_shown: true, program_shown: true };
+        let all = ViewPrefs {
+            switches_collapsed: false,
+            strip_shown: false,
+            details_shown: true,
+            program_shown: true,
+        };
         assert_eq!(ViewPrefs::from_json(&all.to_json()), all);
-        assert_eq!(ViewPrefs::from_json("{\"strip_shown\": false}"), ViewPrefs { strip_shown: false, ..ViewPrefs::default() }, "one kept, the rest default");
+        assert_eq!(
+            ViewPrefs::from_json("{\"strip_shown\": false}"),
+            ViewPrefs {
+                strip_shown: false,
+                ..ViewPrefs::default()
+            },
+            "one kept, the rest default"
+        );
         assert_eq!(ViewPrefs::from_json(""), ViewPrefs::default());
         assert_eq!(ViewPrefs::from_json("{\"other\": 1}"), ViewPrefs::default());
         assert_eq!(ViewPrefs::from_json("{\"switches_collapsed\": \"no\"}"), ViewPrefs::default());

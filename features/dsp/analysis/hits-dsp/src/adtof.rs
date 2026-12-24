@@ -5,20 +5,11 @@ use ort::{session::Session, value::Tensor};
 
 use crate::gate::{Gate, gate};
 use crate::models::{ModelManifest, resolve_cached_model};
-use crate::registry::{
-    DetectedHit, DetectorInfo, DetectorInput, DetectorOutput, HitDetector, PieceSummary,
-};
+use crate::registry::{DetectedHit, DetectorInfo, DetectorInput, DetectorOutput, HitDetector, PieceSummary};
 use crate::{attack_peak, attack_start, db, samples, seconds};
 
 const CLASSES: [&str; 5] = ["kick", "snare", "toms", "hihat", "cymbals"];
-const CLOSE_MICS: [(&str, usize); 6] = [
-    ("kick", 0),
-    ("snare", 1),
-    ("t1", 2),
-    ("t2", 2),
-    ("t3", 2),
-    ("t4", 2),
-];
+const CLOSE_MICS: [(&str, usize); 6] = [("kick", 0), ("snare", 1), ("t1", 2), ("t2", 2), ("t3", 2), ("t4", 2)];
 
 #[derive(Clone, Copy)]
 enum Timing {
@@ -35,13 +26,7 @@ pub(crate) struct AdtofDetector {
 
 impl AdtofDetector {
     pub(crate) fn variants() -> [Self; 4] {
-        [
-            Timing::Raw,
-            Timing::Bus,
-            Timing::Overheads,
-            Timing::CloseMics,
-        ]
-        .map(|timing| Self {
+        [Timing::Raw, Timing::Bus, Timing::Overheads, Timing::CloseMics].map(|timing| Self {
             timing,
             session: Mutex::new(None),
         })
@@ -58,12 +43,8 @@ impl AdtofDetector {
         let mut session = self.session.lock().map_err(|e| e.to_string())?;
         if session.is_none() {
             let manifest = ModelManifest::from_json_str(include_str!("../models.json"))?;
-            let spec = manifest
-                .find("adtof-frame-rnn")
-                .ok_or("ADTOF missing from model manifest")?;
-            *session = Some(crate::onnx::load_session(resolve_cached_model(
-                spec, None,
-            )?)?);
+            let spec = manifest.find("adtof-frame-rnn").ok_or("ADTOF missing from model manifest")?;
+            *session = Some(crate::onnx::load_session(resolve_cached_model(spec, None)?)?);
         }
         let input = Tensor::from_array(([1, audio.len()], audio)).map_err(|e| e.to_string())?;
         let outputs = session
@@ -100,15 +81,14 @@ impl HitDetector for AdtofDetector {
             Timing::Raw => ("fts.hits.adtof-onnx-raw", "ADTOF Frame RNN (raw)"),
             Timing::Bus => ("fts.hits.adtof-onnx", "ADTOF Frame RNN (bus snap)"),
             Timing::Overheads => ("fts.hits.adtof-onnx-ohs", "ADTOF Frame RNN (overhead snap)"),
-            Timing::CloseMics => (
-                "fts.hits.adtof-onnx-close",
-                "ADTOF Frame RNN (close mic gates)",
-            ),
+            Timing::CloseMics => ("fts.hits.adtof-onnx-close", "ADTOF Frame RNN (close mic gates)"),
         };
         DetectorInfo {
             id: id.into(),
             name: name.into(),
-            description: "Five-class drum transcription from a mono drum_bus, or independent hit detection on named kick, snare, and tom tracks.".into(),
+            description:
+                "Five-class drum transcription from a mono drum_bus, or independent hit detection on named kick, snare, and tom tracks."
+                    .into(),
             supports_triggers: false,
             supports_multi_mic_bleed: matches!(self.timing, Timing::CloseMics),
             supports_beats: false,
@@ -146,9 +126,7 @@ impl HitDetector for AdtofDetector {
                 output.hits.append(&mut single.hits);
                 output.pieces.append(&mut single.pieces);
             }
-            output
-                .hits
-                .sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
+            output.hits.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
             return Ok(output);
         }
         let solo = if close_only {
@@ -173,9 +151,7 @@ impl HitDetector for AdtofDetector {
             return Ok(output);
         }
         let mut audio = crate::onnx::resample_mono(source, rate, 44_100.0);
-        let peak = audio
-            .iter()
-            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let peak = audio.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
         if peak == 0.0 {
             return Ok(output);
         }
@@ -216,8 +192,7 @@ impl HitDetector for AdtofDetector {
                 let mut at = nominal;
                 let mut piece = solo.map_or(name, |(piece, _, _)| piece);
                 if matches!(self.timing, Timing::CloseMics) && class < 3 {
-                    let Some((close_name, close_signal, candidate)) =
-                        nearest_gate(&close_mics, class, nominal, samples(0.025, rate))
+                    let Some((close_name, close_signal, candidate)) = nearest_gate(&close_mics, class, nominal, samples(0.025, rate))
                     else {
                         continue;
                     };
@@ -261,20 +236,11 @@ impl HitDetector for AdtofDetector {
 
 fn peaks(values: &[f32], class: usize) -> impl Iterator<Item = (usize, f32)> {
     let column = values.get(class..).unwrap_or_default();
-    column
-        .iter()
-        .step_by(5)
-        .copied()
-        .enumerate()
-        .filter(move |&(i, v)| {
-            let prev = i
-                .checked_sub(1)
-                .and_then(|j| column.get(j * 5))
-                .copied()
-                .unwrap_or(0.0);
-            let next = column.get((i + 1) * 5).copied().unwrap_or(0.0);
-            v >= [0.22, 0.24, 0.32, 0.22, 0.30][class] && v > prev && v >= next
-        })
+    column.iter().step_by(5).copied().enumerate().filter(move |&(i, v)| {
+        let prev = i.checked_sub(1).and_then(|j| column.get(j * 5)).copied().unwrap_or(0.0);
+        let next = column.get((i + 1) * 5).copied().unwrap_or(0.0);
+        v >= [0.22, 0.24, 0.32, 0.22, 0.30][class] && v > prev && v >= next
+    })
 }
 
 fn nearest_gate<'a>(
@@ -289,9 +255,7 @@ fn nearest_gate<'a>(
             let split = gates.partition_point(|at| *at < nominal);
             let start = split.saturating_sub(1);
             let end = (split + 1).min(gates.len());
-            gates[start..end]
-                .iter()
-                .map(move |&at| (*name, *signal, at))
+            gates[start..end].iter().map(move |&at| (*name, *signal, at))
         })
         .filter(|(_, _, at)| at.abs_diff(nominal) <= window)
         .min_by_key(|(_, _, at)| at.abs_diff(nominal))
@@ -344,10 +308,7 @@ impl HitDetector for AdtofDspDetector {
             return Err("ADTOF + Kit Fusion requires at least one close mic".into());
         }
 
-        let mut output = crate::registry::KitFusionDetector.try_detect(&DetectorInput {
-            pieces: &pieces,
-            ..*input
-        })?;
+        let mut output = crate::registry::KitFusionDetector.try_detect(&DetectorInput { pieces: &pieces, ..*input })?;
         let neural = self.neural.try_detect(input)?;
         for (index, mut hit) in neural.hits.into_iter().enumerate() {
             if !matches!(hit.piece.as_str(), "kick" | "snare") {
@@ -369,9 +330,11 @@ impl HitDetector for AdtofDspDetector {
             }
             let at = attack_start(piece.mic, input.sample_rate, nominal);
             hit.at = seconds(at, input.sample_rate);
-            if output.hits.iter().any(|existing| {
-                existing.piece == hit.piece && (existing.at - hit.at).abs() <= 0.020
-            }) {
+            if output
+                .hits
+                .iter()
+                .any(|existing| existing.piece == hit.piece && (existing.at - hit.at).abs() <= 0.020)
+            {
                 continue;
             }
             hit.id = format!("adtof:{}#{index}", hit.piece);
@@ -382,9 +345,7 @@ impl HitDetector for AdtofDspDetector {
             }
             output.hits.push(hit);
         }
-        output
-            .hits
-            .sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
+        output.hits.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
         output.detector_id = self.info().id;
         Ok(output)
     }

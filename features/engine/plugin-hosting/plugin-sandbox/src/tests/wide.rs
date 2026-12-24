@@ -96,7 +96,13 @@ fn a_main_wider_than_a_pair_crosses_the_region_on_its_main_pairs() {
         })
     };
     let watch = Arc::new(Watch::default());
-    let mut processor = SandboxedProcessor::new(region, ports, Latencies { now: 0, most: 0 }, Duration::from_secs(5), Arc::clone(&watch));
+    let mut processor = SandboxedProcessor::new(
+        region,
+        ports,
+        Latencies { now: 0, most: 0 },
+        Duration::from_secs(5),
+        Arc::clone(&watch),
+    );
     let mut rig = Rig::new(
         &processor,
         &Format {
@@ -113,7 +119,10 @@ fn a_main_wider_than_a_pair_crosses_the_region_on_its_main_pairs() {
             input.channel_mut(0).fill(first);
             input.channel_mut(1).fill(first + 0.1);
         }
-        rig.run(&mut processor, &Block::new(n * u64::from(FRAMES), FRAMES, SampleRate::constant(48_000)));
+        rig.run(
+            &mut processor,
+            &Block::new(n * u64::from(FRAMES), FRAMES, SampleRate::constant(48_000)),
+        );
         let side = |port: usize, side: usize| rig.output::<Audio>(port).unwrap().channel(side)[FRAMES as usize - 1];
         [side(0, 0), side(0, 1), side(1, 0), side(1, 1)]
     };

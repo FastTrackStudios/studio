@@ -39,7 +39,8 @@ fn faces_folder() {
 fn shot(run: &mut Run, name: &str) {
     let Some(folder) = std::env::var_os("SIGNAL_SHOTS") else { return };
     let now = run.now();
-    run.window.settle_until_quiet(now, Duration::from_millis(300), Duration::from_secs(3));
+    run.window
+        .settle_until_quiet(now, Duration::from_millis(300), Duration::from_secs(3));
     let picture = run.window.pixels();
     headless_window::write_png(&Path::new(&folder).join(name), &picture).expect("a picture");
 }
@@ -57,13 +58,17 @@ fn into_the_rig_at(root: &Path, size: (u32, u32)) -> Run {
     let mut run = Run::open(host, size);
     // Signal opens into the rig screen; a rig not yet playing is loaded
     // from the profile.
-    run.until("the rig screen", Duration::from_secs(30), |run| run.has("[data-signal-live=screen]") || run.has("[data-side-tab=Profile]"));
+    run.until("the rig screen", Duration::from_secs(30), |run| {
+        run.has("[data-signal-live=screen]") || run.has("[data-side-tab=Profile]")
+    });
     if !run.has("[data-signal-live=screen]") {
         run.tap("[data-side-tab=Profile]");
         run.until("the profile", Duration::from_secs(30), |run| run.has("[data-signal-load-badge]"));
         run.tap("[data-signal-load-badge]");
     }
-    run.until("the rig playing", Duration::from_secs(30), |run| run.has("[data-signal-live=screen]"));
+    run.until("the rig playing", Duration::from_secs(30), |run| {
+        run.has("[data-signal-live=screen]")
+    });
     // A rig with a chart opens on it: the routing grid is a tap away.
     run.tap("[data-foot=routing]");
     run.until("the routing grid", Duration::from_secs(30), |run| run.has("object[data-rev]"));
@@ -75,7 +80,11 @@ fn into_the_rig_at(root: &Path, size: (u32, u32)) -> Run {
 /// Taps the routing grid, point by point, until the FX row is on block `id`.
 /// An empty slot tapped on the way is filled: undone, and the grid back.
 fn pick(run: &mut Run, id: &str) {
-    let (x, y, w, h) = run.window.find("object[data-rev]").or_else(|| run.window.find("[data-rev]")).expect("the routing grid");
+    let (x, y, w, h) = run
+        .window
+        .find("object[data-rev]")
+        .or_else(|| run.window.find("[data-rev]"))
+        .expect("the routing grid");
     let wanted = format!("[data-fx-block={id}]");
     // The grid knows where its blocks are once it has been painted.
     let _ = run.window.pixels();
@@ -109,7 +118,12 @@ fn pick(run: &mut Run, id: &str) {
 }
 
 fn values(run: &Run) -> String {
-    run.window.tree().elements.iter().find_map(|e| e.attr("data-fx-values").map(str::to_owned)).unwrap_or_default()
+    run.window
+        .tree()
+        .elements
+        .iter()
+        .find_map(|e| e.attr("data-fx-values").map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// Drags across the face, a grid of starts, until the block's values change.
@@ -148,16 +162,19 @@ fn blocks_open_as_their_faces_and_a_hand_on_a_face_changes_the_patch() {
     run.step = "the delay";
     pick(&mut run, "delay");
     // Its panel (#1501): the Pro, on the tape machine the profile names.
-    run.until("the delay's Pro", Duration::from_secs(20), |run| run.has("[data-face=\"fts.delay.pro\"]") && run.has("[data-algorithm=tape]"));
+    run.until("the delay's Pro", Duration::from_secs(20), |run| {
+        run.has("[data-face=\"fts.delay.pro\"]") && run.has("[data-algorithm=tape]")
+    });
     shot(&mut run, "delay-open.png");
     let (before, after) = drag_until_it_changes(&mut run);
     assert_ne!(before, after, "a control of the delay face moved a parameter of the block");
     shot(&mut run, "delay-edited.png");
 
-
     run.step = "the reverb";
     pick(&mut run, "verb");
-    run.until("the reverb's Pro", Duration::from_secs(20), |run| run.has("[data-face=\"fts.reverb.pro\"]"));
+    run.until("the reverb's Pro", Duration::from_secs(20), |run| {
+        run.has("[data-face=\"fts.reverb.pro\"]")
+    });
     shot(&mut run, "reverb-open.png");
     let (before, after) = drag_until_it_changes(&mut run);
     assert_ne!(before, after, "a control of the reverb face moved a parameter of the block");
@@ -174,17 +191,30 @@ fn the_compressor_opens_as_its_pro_and_switches_to_its_la2a_face_on_an_ipad() {
         let mut run = into_the_rig_at(root.path(), size);
         run.step = "the compressor";
         pick(&mut run, "comp");
-        run.until("the compressor's Pro", Duration::from_secs(20), |run| run.has("[data-face=\"fts.comp.pro\"]"));
+        run.until("the compressor's Pro", Duration::from_secs(20), |run| {
+            run.has("[data-face=\"fts.comp.pro\"]")
+        });
         shot(&mut run, &format!("{name}-comp-pro.png"));
         // Too small in the row: over the whole window, then back.
         run.tap("[data-panel-expand=false]");
-        run.until("the Pro over the window", Duration::from_secs(10), |run| run.has("[data-expanded=true]"));
+        run.until("the Pro over the window", Duration::from_secs(10), |run| {
+            run.has("[data-expanded=true]")
+        });
         shot(&mut run, &format!("{name}-comp-pro-expanded.png"));
         run.tap("[data-panel-expand=true]");
-        run.until("the Pro in its row", Duration::from_secs(10), |run| run.has("[data-expanded=false]"));
+        run.until("the Pro in its row", Duration::from_secs(10), |run| {
+            run.has("[data-expanded=false]")
+        });
         run.tap("[data-view=\"fts.comp.la2a-gray\"]");
-        run.until("the LA-2A's face", Duration::from_secs(20), |run| run.has("[data-face=\"fts.comp.la2a-gray\"]"));
-        let algorithm = run.window.tree().elements.iter().find_map(|e| e.attr("data-algorithm").map(str::to_owned));
+        run.until("the LA-2A's face", Duration::from_secs(20), |run| {
+            run.has("[data-face=\"fts.comp.la2a-gray\"]")
+        });
+        let algorithm = run
+            .window
+            .tree()
+            .elements
+            .iter()
+            .find_map(|e| e.attr("data-algorithm").map(str::to_owned));
         assert_eq!(algorithm.as_deref(), Some("la2a"), "the LA-2A selected with its face");
         shot(&mut run, &format!("{name}-comp-la2a.png"));
     }

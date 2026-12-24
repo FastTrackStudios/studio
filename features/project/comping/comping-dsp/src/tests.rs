@@ -9,13 +9,29 @@ fn close(a: f64, b: f64) -> bool {
 #[test]
 fn phrases_cut_each_section_into_bars_and_clip_to_the_span() {
     let sections = [
-        Section { start: 0.0, end: 16.0, bars: 8 },
-        Section { start: 16.0, end: 22.0, bars: 3 },
-        Section { start: 30.0, end: 40.0, bars: 4 },
+        Section {
+            start: 0.0,
+            end: 16.0,
+            bars: 8,
+        },
+        Section {
+            start: 16.0,
+            end: 22.0,
+            bars: 3,
+        },
+        Section {
+            start: 30.0,
+            end: 40.0,
+            bars: 4,
+        },
     ];
     let got = phrases(&sections, (2.0, 20.0), 4.0);
     assert_eq!(got, [(2.0, 8.0), (8.0, 16.0), (16.0, 20.0)], "8 bars: two phrases; 3 bars: one");
-    assert_eq!(phrases(&sections, (0.0, 16.02), 0.0).len(), 8, "a bar at least, and a sliver is nothing");
+    assert_eq!(
+        phrases(&sections, (0.0, 16.02), 0.0).len(),
+        8,
+        "a bar at least, and a sliver is nothing"
+    );
 }
 
 #[test]
@@ -26,26 +42,46 @@ fn a_seam_goes_just_before_the_earliest_hit_near_it() {
     let cleared = clear_of_hits(&[(0.0, 1.0), (1.0, 2.0), (2.5, 3.0)], &attacks);
     assert!(close(cleared[0].1, 0.96) && close(cleared[1].0, 0.96));
     assert_eq!(cleared[2], (2.5, 3.0), "phrases that don't meet keep their edges");
-    assert!(close(clear_of_hits(&[(0.99, 1.0), (1.0, 2.0)], &attacks)[0].1, 0.991), "never back past the phrase's start");
+    assert!(
+        close(clear_of_hits(&[(0.99, 1.0), (1.0, 2.0)], &attacks)[0].1, 0.991),
+        "never back past the phrase's start"
+    );
 }
 
 #[test]
 fn the_main_take_stays_unless_an_alike_take_is_clearly_better() {
     let take = |take, score, similar| Judged { take, score, similar };
     let judged = [take("2", 0.9, 0.9), take("1", 0.7, 1.0), take("3", 0.99, 0.5)];
-    assert_eq!(stay_or_leave(&judged, Some("1")).unwrap().take, "1", "0.2 better isn't clearly better; 3 is another part");
+    assert_eq!(
+        stay_or_leave(&judged, Some("1")).unwrap().take,
+        "1",
+        "0.2 better isn't clearly better; 3 is another part"
+    );
     let better = [take("2", 0.96, 0.85), take("1", 0.7, 1.0)];
     assert_eq!(stay_or_leave(&better, Some("1")).unwrap().take, "2");
     assert_eq!(stay_or_leave(&judged, None).unwrap().take, "2", "no main take: the best");
-    assert_eq!(stay_or_leave(&judged, Some("9")).unwrap().take, "2", "the main take silent there: the best");
+    assert_eq!(
+        stay_or_leave(&judged, Some("9")).unwrap().take,
+        "2",
+        "the main take silent there: the best"
+    );
     assert_eq!(stay_or_leave(&[], Some("1")), None);
 }
 
 #[test]
 fn seams_are_where_meeting_areas_change_lane() {
     let (a, b) = (LaneId(1), LaneId(2));
-    let areas = [Area::new(0.0, 4.0, a), Area::new(4.01, 8.0, b), Area::new(8.0, 9.0, b), Area::new(10.0, 12.0, a)];
-    assert_eq!(seams(&areas, (0.0, 20.0)), [(4.01, a, b)], "a gap isn't a seam; the same lane isn't");
+    let areas = [
+        Area::new(0.0, 4.0, a),
+        Area::new(4.01, 8.0, b),
+        Area::new(8.0, 9.0, b),
+        Area::new(10.0, 12.0, a),
+    ];
+    assert_eq!(
+        seams(&areas, (0.0, 20.0)),
+        [(4.01, a, b)],
+        "a gap isn't a seam; the same lane isn't"
+    );
     assert!(seams(&areas, (5.0, 20.0)).is_empty());
 }
 
@@ -68,11 +104,14 @@ fn a_seam_moves_within_reach_apart_from_its_neighbours_and_out_of_what_is_held()
         })
         .unwrap();
     assert_eq!(held(&[(1.0, 2.0)], &holds), [(1.0, 2.0), (5.0, 6.0)]);
-    assert_eq!(holds.kept()[0], Kept {
-        start: 5.0,
-        end: 6.0,
-        take: "2".into()
-    });
+    assert_eq!(
+        holds.kept()[0],
+        Kept {
+            start: 5.0,
+            end: 6.0,
+            take: "2".into()
+        }
+    );
 }
 
 #[test]

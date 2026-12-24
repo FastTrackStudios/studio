@@ -14,7 +14,9 @@ use ignition_link::{DESK, DeskHost, DeskLink, Heard, Status};
 use launcher_model::busk::{Busk, BuskPress, Hold};
 
 fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
 /// The lights machine: its relay on a free port and its own peer.
@@ -50,10 +52,18 @@ fn a_press_on_the_phone_plays_on_the_lights_machine_and_comes_back() {
     let (mut host, mut busk) = (DeskHost::new(own), Busk::default());
     let link = crate::lights_link(&relay.addr().to_string(), 42, &pass.to_lowercase()).expect("a link");
     let mut phone = DeskLink::new(link.carrier());
-    until("the phone has the busk and a round trip", &mut host, &mut busk, &mut phone, |phone| phone.busk().is_some() && matches!(phone.status(now()), Status::Up { .. }));
+    until(
+        "the phone has the busk and a round trip",
+        &mut host,
+        &mut busk,
+        &mut phone,
+        |phone| phone.busk().is_some() && matches!(phone.status(now()), Status::Up { .. }),
+    );
     assert!(link.trouble().is_none());
     phone.press(BuskPress::Hold(Hold::BlueOut)).expect("sent");
-    until("blue out came back", &mut host, &mut busk, &mut phone, |phone| phone.busk().is_some_and(|b| b.hold == Some(Hold::BlueOut)));
+    until("blue out came back", &mut host, &mut busk, &mut phone, |phone| {
+        phone.busk().is_some_and(|b| b.hold == Some(Hold::BlueOut))
+    });
     assert_eq!(busk.hold, Some(Hold::BlueOut), "the lights machine's busk is the one that changed");
 }
 
@@ -87,5 +97,11 @@ fn a_phone_cut_off_rejoins_and_the_lights_machine_runs_on() {
     busk.press(BuskPress::Hold(Hold::BlackOut));
     let link = crate::lights_link(&relay.addr().to_string(), 42, &pass).expect("back");
     let mut phone = DeskLink::new(link.carrier());
-    until("the phone back with what happened while it was gone", &mut host, &mut busk, &mut phone, |phone| phone.busk().is_some_and(|b| b.hold == Some(Hold::BlackOut)));
+    until(
+        "the phone back with what happened while it was gone",
+        &mut host,
+        &mut busk,
+        &mut phone,
+        |phone| phone.busk().is_some_and(|b| b.hold == Some(Hold::BlackOut)),
+    );
 }

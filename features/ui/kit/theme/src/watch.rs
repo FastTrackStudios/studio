@@ -76,10 +76,7 @@ mod tests {
         std::fs::remove_file(s.0.join("t/b.frame")).expect("remove");
         assert!(w.changed());
         // A rewrite moves the mtime (set it, as a fast rewrite may not).
-        let f = std::fs::File::options()
-            .write(true)
-            .open(s.0.join("t/a.frame"))
-            .expect("open");
+        let f = std::fs::File::options().write(true).open(s.0.join("t/a.frame")).expect("open");
         f.set_modified(SystemTime::UNIX_EPOCH).expect("mtime");
         assert!(w.changed());
         assert_eq!(w.files(), vec![s.0.join("t/a.frame")]);

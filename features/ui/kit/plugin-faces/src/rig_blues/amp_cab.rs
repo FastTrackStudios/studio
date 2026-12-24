@@ -44,29 +44,18 @@ pub fn cab_sized(cab_w: f64, cab_h: f64) -> Face {
             color: "#1d1c1c".into(),
             scale: 1.0,
         };
-        spec.grille = Material::GrilleCloth {
-            cloth: Cloth::Black,
-        };
+        spec.grille = Material::GrilleCloth { cloth: Cloth::Black };
         spec.face_frac = 0.0;
         spec.piping = Some("#b9babc".into());
         spec.corners = Some("black".into());
         spec.handle = Handle::None;
         let c = cabinet::cabinet(b, root, "Cabinet", &spec);
-        let (gw, gh) = b
-            .scene
-            .node(c.grille)
-            .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+        let (gw, gh) = b.scene.node(c.grille).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
         // Two speakers side by side behind the cloth, a mic on each.
         let s = (gw / 2.0).min(gh) * 0.96;
         for (i, left) in [(0_u8, true), (1, false)] {
             let cx = gw * (0.25 + 0.5 * f64::from(i));
-            let mut spk = draw::frame(
-                &format!("Speaker {}", i + 1),
-                cx - s / 2.0,
-                (gh - s) / 2.0,
-                s,
-                s,
-            );
+            let mut spk = draw::frame(&format!("Speaker {}", i + 1), cx - s / 2.0, (gh - s) / 2.0, s, s);
             spk.clips_content = false;
             let spk = b.add(c.grille, spk);
             let r = s * 0.4;
@@ -89,11 +78,7 @@ pub fn cab_sized(cab_w: f64, cab_h: f64) -> Face {
             );
             b.add(
                 spk,
-                draw::stroked(
-                    draw::circle("rim", s / 2.0, s / 2.0, r, draw::solid("#00000000")),
-                    "#ffffff16",
-                    2.0,
-                ),
+                draw::stroked(draw::circle("rim", s / 2.0, s / 2.0, r, draw::solid("#00000000")), "#ffffff16", 2.0),
             );
             studio_cab::mic_handle(b, spk, i + 1, left, (s, s));
         }
@@ -110,20 +95,8 @@ pub fn cab_sized(cab_w: f64, cab_h: f64) -> Face {
             3.0,
         );
         let plate = b.add(c.grille, draw::with_effects(plate, light::stand(2.0, 1.0)));
-        let slab = Lettering::family(family::PLAYFAIR_DISPLAY)
-            .weight(900.0)
-            .italic();
-        set(
-            b,
-            plate,
-            "OPEN ROOM",
-            70.0,
-            13.0,
-            14.0,
-            "#0e0e0e",
-            &slab,
-            0.02,
-        );
+        let slab = Lettering::family(family::PLAYFAIR_DISPLAY).weight(900.0).italic();
+        set(b, plate, "OPEN ROOM", 70.0, 13.0, 14.0, "#0e0e0e", &slab, 0.02);
     });
     let params = studio_cab::cab().params;
     Face {
@@ -165,10 +138,7 @@ pub fn gate() -> Face {
                     .find(|c| b.scene.node(*c).is_some_and(|c| c.name == "lid"))
             })
             .expect("lid");
-        let (lw, lh) = b
-            .scene
-            .node(lid)
-            .map_or((W, PEDAL_H), |n| (n.size.width, n.size.height));
+        let (lw, lh) = b.scene.node(lid).map_or((W, PEDAL_H), |n| (n.size.width, n.size.height));
         let k = Place::new("Threshold")
             .legend(" ")
             .size(52.0)
@@ -176,17 +146,7 @@ pub fn gate() -> Face {
             .options(&["touch=44", "ticks=none"])
             .bind(ui::bind("gate/threshold"));
         place::centred_at(b, lid, "knob.3d", &k, lw / 2.0, lh * 0.16);
-        parts::print(
-            b,
-            lid,
-            "THRESHOLD",
-            lw / 2.0,
-            lh * 0.29,
-            6.5,
-            INK,
-            700.0,
-            0.08,
-        );
+        parts::print(b, lid, "THRESHOLD", lw / 2.0, lh * 0.29, 6.5, INK, 700.0, 0.08);
         parts::print(b, lid, "FAST", lw / 2.0, lh * 0.36, 6.0, INK, 600.0, 0.06);
         parts::toggle(b, lid, "gate/release", "Release", 12.0, lw / 2.0, lh * 0.42);
         parts::print(b, lid, "SLOW", lw / 2.0, lh * 0.48, 6.0, INK, 600.0, 0.06);
@@ -201,26 +161,10 @@ pub fn gate() -> Face {
             &Lettering::family(family::MICHROMA),
             0.1,
         );
-        parts::stomp(
-            b,
-            lid,
-            "gate/on",
-            "Bypass",
-            24.0,
-            lw * 0.56,
-            lh * 0.8,
-            "#38e060",
-            true,
-        );
+        parts::stomp(b, lid, "gate/on", "Bypass", 24.0, lw * 0.56, lh * 0.8, "#38e060", true);
     });
     let params = vec![
-        ui::param(
-            "gate/threshold",
-            "Threshold",
-            Range::linear(-90.0, 0.0, Unit::Db),
-            -60.0,
-        )
-        .featured(),
+        ui::param("gate/threshold", "Threshold", Range::linear(-90.0, 0.0, Unit::Db), -60.0).featured(),
         ui::choice("gate/release", "Release", &["Slow", "Fast"], 1),
         ui::toggle("gate/on", "Bypass", true).featured(),
     ];
@@ -235,12 +179,7 @@ pub fn gate() -> Face {
 
 /// The mixing rail under the cab: each mic's level and pan, the room
 /// send and level, phase, laid out in `rows` rows. Returns the rail frame.
-pub fn cab_rail(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w): (f64, f64, f64),
-    rows: usize,
-) -> NodeId {
+pub fn cab_rail(b: &mut Builder<'_>, parent: NodeId, (x, y, w): (f64, f64, f64), rows: usize) -> NodeId {
     const INK: &str = "#e8e6e1";
     const ROW_H: f64 = 108.0;
     let items: [(&str, &str, bool); 7] = [
@@ -272,10 +211,7 @@ pub fn cab_rail(
                 .bind(ui::bind(addr));
             place::centred_at(b, rail, "knob.3d", &p, cx, cy);
         } else {
-            let p = Place::new(*name)
-                .size(26.0)
-                .variant("red")
-                .bind(ui::bind(addr));
+            let p = Place::new(*name).size(26.0).variant("red").bind(ui::bind(addr));
             place::centred_at(b, rail, "switch.mini_slide", &p, cx, cy);
         }
         parts::print(b, rail, name, cx, cy + 46.0, ls, INK, 650.0, 0.08);

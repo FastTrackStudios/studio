@@ -13,15 +13,21 @@ fn main() {
     // With `--trace <file.json>`, every span kept and written for Perfetto
     // (warnings still printed); else the telemetry every app starts with.
     let traced = value(&args, "--trace").map(|to| {
+        use tracing_subscriber::Layer as _;
         use tracing_subscriber::layer::SubscriberExt as _;
         use tracing_subscriber::util::SubscriberInitExt as _;
-        use tracing_subscriber::Layer as _;
         let (layer, written) = studio::trace::trace(std::path::PathBuf::from(to));
-        let printed = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(tracing_subscriber::filter::LevelFilter::WARN);
+        let printed = tracing_subscriber::fmt::layer()
+            .with_writer(std::io::stderr)
+            .with_filter(tracing_subscriber::filter::LevelFilter::WARN);
         tracing_subscriber::registry().with(layer).with(printed).init();
         written
     });
-    let _telemetry = if traced.is_none() { Some(telemetry::setup::init("golden-bench")) } else { None };
+    let _telemetry = if traced.is_none() {
+        Some(telemetry::setup::init("golden-bench"))
+    } else {
+        None
+    };
     if let Err(why) = run(&args) {
         eprintln!("golden-bench: {why}");
         drop(traced);
@@ -31,7 +37,10 @@ fn main() {
 }
 
 fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -61,7 +70,12 @@ fn run(args: &[String]) -> Result<(), String> {
         let lines: Vec<String> = run
             .frames
             .iter()
-            .map(|(set, step, f)| format!("{set}\t{step}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}", f.total, f.tick, f.input, f.work, f.resolve, f.encode, f.gpu))
+            .map(|(set, step, f)| {
+                format!(
+                    "{set}\t{step}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
+                    f.total, f.tick, f.input, f.work, f.resolve, f.encode, f.gpu
+                )
+            })
             .collect();
         std::fs::write(path, lines.join("\n")).map_err(|why| format!("{path}: {why}"))?;
     }

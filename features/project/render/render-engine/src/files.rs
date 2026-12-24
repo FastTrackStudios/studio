@@ -32,13 +32,20 @@ fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f3
     let chunk = 1024;
     let mut resampler = FftFixedIn::<f64>::new(from as usize, to as usize, chunk, 2, 2).map_err(|why| failed(why.to_string()))?;
     let delay = resampler.output_delay();
-    let (left, right): (Vec<f64>, Vec<f64>) = samples.as_chunks::<2>().0.iter().map(|f| (f64::from(f[0]), f64::from(f[1]))).unzip();
+    let (left, right): (Vec<f64>, Vec<f64>) = samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|f| (f64::from(f[0]), f64::from(f[1])))
+        .unzip();
     let mut out: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
     let mut at = 0;
     // Fed past the end with silence, until the delay and the length are out.
     while out[0].len() < frames + delay {
         let take = |side: &[f64]| -> Vec<f64> { (at..at + chunk).map(|i| side.get(i).copied().unwrap_or(0.0)).collect() };
-        let made = resampler.process(&[take(&left), take(&right)], None).map_err(|why| failed(why.to_string()))?;
+        let made = resampler
+            .process(&[take(&left), take(&right)], None)
+            .map_err(|why| failed(why.to_string()))?;
         out[0].extend(&made[0]);
         out[1].extend(&made[1]);
         at += chunk;
@@ -63,7 +70,14 @@ fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work:
 /// One planned file rendered at the mix's rate, interleaved stereo: its
 /// range, then its tail (to its end, or until `until_db` holds for
 /// [`TAIL_QUIET_MS`]).
-pub fn rendered(mix: &dyn Mixdown, hears: &Hears, file: &PlannedFile, tail_s: f64, until_db: Option<f64>, work: &mut Work<'_>) -> Result<Vec<f32>, ListenError> {
+pub fn rendered(
+    mix: &dyn Mixdown,
+    hears: &Hears,
+    file: &PlannedFile,
+    tail_s: f64,
+    until_db: Option<f64>,
+    work: &mut Work<'_>,
+) -> Result<Vec<f32>, ListenError> {
     let rate = mix.rate();
     let total = file.frames(rate);
     let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
@@ -138,7 +152,11 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         },
         sample_rate: format.sample_rate,
         bits_per_sample: bits,
-        sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+        sample_format: if float {
+            hound::SampleFormat::Float
+        } else {
+            hound::SampleFormat::Int
+        },
     };
     let written = (|| -> Result<(), hound::Error> {
         let mut writer = hound::WavWriter::create(&part, spec)?;
@@ -153,7 +171,10 @@ pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenE
         }
         writer.finalize()
     })();
-    match written.map_err(|why| why.to_string()).and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string())) {
+    match written
+        .map_err(|why| why.to_string())
+        .and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string()))
+    {
         Ok(()) => Ok(()),
         Err(why) => {
             let _ = std::fs::remove_file(&part);
@@ -172,7 +193,10 @@ pub fn read_float(path: &Path) -> Result<Vec<f32>, ListenError> {
         why: format!("{}: {why}", path.display()),
     };
     let reader = hound::WavReader::open(path).map_err(|why| failed(why.to_string()))?;
-    reader.into_samples::<f32>().collect::<Result<_, _>>().map_err(|why| failed(why.to_string()))
+    reader
+        .into_samples::<f32>()
+        .collect::<Result<_, _>>()
+        .map_err(|why| failed(why.to_string()))
 }
 
 /// How many frames a one-pass render plays between reading its taps.
@@ -188,11 +212,20 @@ pub const TAPPED_CHUNK: usize = 48_000;
 /// # Errors
 ///
 /// The mix or the disk failing.
-pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u64, paths: &[PathBuf], master: Option<&Path>) -> Result<bool, ListenError> {
+pub fn tapped(
+    mix: &dyn Mixdown,
+    points: &[render::Point],
+    from: f64,
+    frames: u64,
+    paths: &[PathBuf],
+    master: Option<&Path>,
+) -> Result<bool, ListenError> {
     // A mix that can't tap them (a point inside Signal, a mix with no
     // taps) has each rendered alone.
     let upto = from + frames as f64 / f64::from(mix.rate());
-    let Ok(mut mixing) = mix.start_tapped(points, from, upto, TAPPED_CHUNK) else { return Ok(false) };
+    let Ok(mut mixing) = mix.start_tapped(points, from, upto, TAPPED_CHUNK) else {
+        return Ok(false);
+    };
     let failed = |path: &Path, why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
     };

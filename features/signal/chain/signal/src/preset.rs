@@ -179,7 +179,10 @@ impl PresetAction {
     pub fn loads(&self) -> bool {
         matches!(
             self,
-            PresetAction::LoadBlockPreset { .. } | PresetAction::LoadModulePreset { .. } | PresetAction::LoadLayerPreset { .. } | PresetAction::LoadChainPreset { .. }
+            PresetAction::LoadBlockPreset { .. }
+                | PresetAction::LoadModulePreset { .. }
+                | PresetAction::LoadLayerPreset { .. }
+                | PresetAction::LoadChainPreset { .. }
         )
     }
 }
@@ -291,7 +294,9 @@ impl Presets {
         let mut presets = self.clone();
         let mut chain = chain.clone();
         match action {
-            PresetAction::SaveBlockPreset { id, name, layer, block, .. } => {
+            PresetAction::SaveBlockPreset {
+                id, name, layer, block, ..
+            } => {
                 presets.fresh(id, name)?;
                 let saved = chain
                     .layer(layer)
@@ -307,9 +312,13 @@ impl Presets {
                     block: saved.clone(),
                 });
             }
-            PresetAction::SaveModulePreset { id, name, layer, module, .. } => {
+            PresetAction::SaveModulePreset {
+                id, name, layer, module, ..
+            } => {
                 presets.fresh(id, name)?;
-                let from = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
+                let from = chain
+                    .layer(layer)
+                    .ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
                 let saved = from.module(module).ok_or_else(|| SignalError::NoSuchModule {
                     layer: layer.clone(),
                     module: module.clone(),
@@ -323,7 +332,9 @@ impl Presets {
             }
             PresetAction::SaveLayerPreset { id, name, layer, .. } => {
                 presets.fresh(id, name)?;
-                let saved = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
+                let saved = chain
+                    .layer(layer)
+                    .ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
                 presets.layers.push(LayerPreset {
                     id: id.clone(),
                     name: name.clone(),
@@ -370,7 +381,10 @@ impl Presets {
                 for block in &saved.blocks {
                     let id = alloc::format!("{module}.{}", block.id);
                     if target.block(&id).is_some() {
-                        return Err(SignalError::BlockExists { layer: layer.clone(), block: id });
+                        return Err(SignalError::BlockExists {
+                            layer: layer.clone(),
+                            block: id,
+                        });
                     }
                     blocks.push(Block {
                         id,
@@ -427,15 +441,13 @@ impl Presets {
                     .ok_or_else(|| SignalError::NoSuchPreset { id: id.0.clone() })?;
                 *renamed.1 = name.clone();
             }
-            PresetAction::DeletePreset { id } => {
-                match presets.level(id) {
-                    Some(Level::Block) => presets.blocks.retain(|p| p.id != *id),
-                    Some(Level::Module) => presets.modules.retain(|p| p.id != *id),
-                    Some(Level::Layer) => presets.layers.retain(|p| p.id != *id),
-                    Some(Level::Chain) => presets.chains.retain(|p| p.id != *id),
-                    None => return Err(SignalError::NoSuchPreset { id: id.0.clone() }),
-                }
-            }
+            PresetAction::DeletePreset { id } => match presets.level(id) {
+                Some(Level::Block) => presets.blocks.retain(|p| p.id != *id),
+                Some(Level::Module) => presets.modules.retain(|p| p.id != *id),
+                Some(Level::Layer) => presets.layers.retain(|p| p.id != *id),
+                Some(Level::Chain) => presets.chains.retain(|p| p.id != *id),
+                None => return Err(SignalError::NoSuchPreset { id: id.0.clone() }),
+            },
         }
         Ok((presets, chain))
     }

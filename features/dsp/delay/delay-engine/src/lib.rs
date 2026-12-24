@@ -36,8 +36,8 @@ use audio::Audio;
 use delay::filters::{BANDS, Band, Routing, Shape};
 use delay::{DelayStyle, MAX_TIME_MS, MIN_TIME_MS, PARAMETER_COUNT, PLACED_TAPS, Repeat, id, numbered, place};
 use delay_dsp::DelayChain;
-use delay_dsp::{loop_fx, pattern};
 use delay_dsp::taps::Placed;
+use delay_dsp::{loop_fx, pattern};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::playable;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
@@ -180,11 +180,19 @@ pub fn places() -> Vec<(usize, String)> {
             id::FILTER_SLOPE,
             id::FILTER_PAN,
         ];
-        all.extend(ids.iter().zip(place::FILTERS + band * place::FILTER..).map(|(id, at)| (at, numbered(id, band + 1))));
+        all.extend(
+            ids.iter()
+                .zip(place::FILTERS + band * place::FILTER..)
+                .map(|(id, at)| (at, numbered(id, band + 1))),
+        );
     }
     for tap in 0..PLACED_TAPS {
         let ids = [id::TAP_ON, id::TAP_TIME, id::TAP_LEVEL, id::TAP_PAN];
-        all.extend(ids.iter().zip(place::TAPS + 3 + tap * place::TAP..).map(|(id, at)| (at, numbered(id, tap + 1))));
+        all.extend(
+            ids.iter()
+                .zip(place::TAPS + 3 + tap * place::TAP..)
+                .map(|(id, at)| (at, numbered(id, tap + 1))),
+        );
     }
     all
 }
@@ -219,12 +227,23 @@ fn in_loop(values: &Values) -> loop_fx::Settings {
         routing,
         auto_mute: v[place::FILTER_ROUTING + 1] >= 0.5,
         cross: v[place::SIDES + side::CROSS],
-        invert: [v[place::SIDES + side::INVERT_LEFT] >= 0.5, v[place::SIDES + side::INVERT_RIGHT] >= 0.5],
+        invert: [
+            v[place::SIDES + side::INVERT_LEFT] >= 0.5,
+            v[place::SIDES + side::INVERT_RIGHT] >= 0.5,
+        ],
         ping_pong: v[place::SIDES + side::STEREO] >= 0.5,
         pushed: v[place::SIDES + side::BOOST] > 0.0,
-        diffusion: if place_of(colour::DIFFUSION_PLACE) { v[place::COLOUR + colour::DIFFUSION] } else { 0.0 },
+        diffusion: if place_of(colour::DIFFUSION_PLACE) {
+            v[place::COLOUR + colour::DIFFUSION]
+        } else {
+            0.0
+        },
         diffusion_size: v[place::COLOUR + colour::DIFFUSION_SIZE],
-        pitch: if place_of(colour::PITCH_PLACE) { v[place::COLOUR + colour::PITCH] } else { 0.0 },
+        pitch: if place_of(colour::PITCH_PLACE) {
+            v[place::COLOUR + colour::PITCH]
+        } else {
+            0.0
+        },
     }
 }
 
@@ -266,7 +285,11 @@ fn times(values: &Values, tempo: Option<f64>) -> [f64; 2] {
     let sync = v[TIME_SYNC] >= 0.5;
     let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
     // Link mirrors the left time onto the right, note value included.
-    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo) };
+    let right = if v[LINK] >= 0.5 {
+        left
+    } else {
+        time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
+    };
     [left, right]
 }
 
@@ -317,7 +340,13 @@ pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tem
     chain.width = v[place::SIDES + side::WIDTH];
     chain.freeze = v[place::COLOUR + colour::FREEZE] >= 0.5;
     chain.time_jumps = v[place::COLOUR + colour::TIME_CHANGE] >= 0.5;
-    let after = |place: usize, amount: usize| if v[place::COLOUR + place] >= 0.5 { v[place::COLOUR + amount] } else { 0.0 };
+    let after = |place: usize, amount: usize| {
+        if v[place::COLOUR + place] >= 0.5 {
+            v[place::COLOUR + amount]
+        } else {
+            0.0
+        }
+    };
     chain.after = (
         after(colour::DIFFUSION_PLACE, colour::DIFFUSION),
         v[place::COLOUR + colour::DIFFUSION_SIZE],
@@ -390,7 +419,13 @@ pub fn repeats(values: &Values, tempo: Option<f64>, until_ms: f64, most: usize) 
     let bounces = loops.ping_pong && style != DelayStyle::Reverb;
     let one_tap = matches!(
         style,
-        DelayStyle::Tape | DelayStyle::Clean | DelayStyle::Bbd | DelayStyle::LoFi | DelayStyle::Shimmer | DelayStyle::Pitch | DelayStyle::Filter
+        DelayStyle::Tape
+            | DelayStyle::Clean
+            | DelayStyle::Bbd
+            | DelayStyle::LoFi
+            | DelayStyle::Shimmer
+            | DelayStyle::Pitch
+            | DelayStyle::Filter
     );
     // One machine for both sides plays the left's time.
     let split = field && loops.sides_differ();
@@ -470,7 +505,11 @@ pub struct Delay {
 /// going round over and over in one block) play at the last one's tempo.
 const RUNS: usize = 64;
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 impl Delay {
     /// A delay at `rate`, for blocks of up to `max_frames`, its parameters
@@ -545,7 +584,12 @@ impl DelayController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), DelayError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(DelayError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(DelayError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -656,7 +700,9 @@ impl Processor for DelayProcessor {
                 self.playing = values;
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -678,7 +724,11 @@ impl Processor for DelayProcessor {
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);
@@ -693,13 +743,16 @@ impl Processor for DelayProcessor {
             let from = (run.offset as usize).max(at).min(frames);
             let end = end.max(from).min(frames);
             if from > at {
-                self.chain.process_heard(&mut self.left[at..from], &mut self.right[at..from], |wet| seen.wet(wet));
+                self.chain
+                    .process_heard(&mut self.left[at..from], &mut self.right[at..from], |wet| seen.wet(wet));
             }
-            self.chain.process_heard(&mut self.left[from..end], &mut self.right[from..end], |wet| seen.wet(wet));
+            self.chain
+                .process_heard(&mut self.left[from..end], &mut self.right[from..end], |wet| seen.wet(wet));
             at = end;
         }
         if at < frames {
-            self.chain.process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
+            self.chain
+                .process_heard(&mut self.left[at..frames], &mut self.right[at..frames], |wet| seen.wet(wet));
         }
         seen.end();
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {

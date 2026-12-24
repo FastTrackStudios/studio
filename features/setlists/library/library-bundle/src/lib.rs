@@ -16,9 +16,18 @@ use setlist::SetlistStore;
 
 /// The songs of the made-up library, each with its chart (lyrics in two).
 pub const MADE_UP: [(&str, &str); 3] = [
-    ("Steady Ground", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
-    ("Paper Boats", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
-    ("Harbor Lights", include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+    (
+        "Steady Ground",
+        include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf"),
+    ),
+    (
+        "Paper Boats",
+        include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"),
+    ),
+    (
+        "Harbor Lights",
+        include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"),
+    ),
 ];
 
 /// The made-up setlist's name.
@@ -34,7 +43,10 @@ pub struct Folders {
 impl Folders {
     /// `Songs/` and `Setlists/` in `root` (the app's Documents on a phone).
     pub fn in_root(root: &Path) -> Folders {
-        Folders { songs: root.join("Songs"), setlists: root.join("Setlists") }
+        Folders {
+            songs: root.join("Songs"),
+            setlists: root.join("Setlists"),
+        }
     }
 }
 
@@ -121,7 +133,10 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
         return Ok(Refreshed::default());
     }
     let mut done = Refreshed::default();
-    let given = Record { bundle: Some(version.0), files: files.iter().map(|(relative, _, print)| (relative.clone(), *print)).collect() };
+    let given = Record {
+        bundle: Some(version.0),
+        files: files.iter().map(|(relative, _, print)| (relative.clone(), *print)).collect(),
+    };
     for (relative, from, print) in &files {
         let to = destination(folders, relative);
         let now = fingerprint(&to).ok();
@@ -142,7 +157,9 @@ pub fn refresh_bundled(folders: &Folders, bundled: &Path, stamp: &str) -> Result
         let at = destination(folders, relative);
         let result = match fingerprint(&at).ok() {
             None => Ok(()),
-            Some(now) if now == *had => std::fs::remove_file(&at).map_err(|why| format!("{}: {why}", at.display())).map(|()| done.removed += 1),
+            Some(now) if now == *had => std::fs::remove_file(&at)
+                .map_err(|why| format!("{}: {why}", at.display()))
+                .map(|()| done.removed += 1),
             Some(_) => keep_users(&at, stamp).map(|()| done.kept_user += 1),
         };
         match result {
@@ -191,7 +208,11 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
 /// removed while empty (a song the factory dropped: its `Proxies/`,
 /// `Ignition/` and folder).
 fn remove_empty_folders(removed: &Path, folders: &Folders) {
-    let stops = [folders.songs.as_path(), folders.setlists.as_path(), folders.songs.parent().unwrap_or(&folders.songs)];
+    let stops = [
+        folders.songs.as_path(),
+        folders.setlists.as_path(),
+        folders.songs.parent().unwrap_or(&folders.songs),
+    ];
     let mut at = removed.parent();
     while let Some(folder) = at {
         if stops.contains(&folder) || std::fs::remove_dir(folder).is_err() {
@@ -295,7 +316,9 @@ impl Record {
     /// The record in `file`; an empty one when there's none (a new install,
     /// or an app before records copied the library).
     fn read(file: &Path) -> Record {
-        let Ok(text) = std::fs::read_to_string(file) else { return Record::default() };
+        let Ok(text) = std::fs::read_to_string(file) else {
+            return Record::default();
+        };
         let mut record = Record::default();
         for line in text.lines() {
             if let Some(hex) = line.strip_prefix("bundle ") {
@@ -356,7 +379,12 @@ pub fn give_made_up(folders: &Folders, today: i64, store: &dyn SetlistStore) -> 
         .collect();
     let file = folders.setlists.join(format!("{MADE_UP_SET}.setlist"));
     std::fs::write(&file, set).map_err(|why| format!("{}: {why}", file.display()))?;
-    let id = store.setlists().setlists().find(|set| set.name == MADE_UP_SET).map(|set| set.id.clone()).ok_or("the made-up setlist didn't read")?;
+    let id = store
+        .setlists()
+        .setlists()
+        .find(|set| set.name == MADE_UP_SET)
+        .map(|set| set.id.clone())
+        .ok_or("the made-up setlist didn't read")?;
     let details = setlist::Details {
         kind: setlist::Kind::Service,
         date: Some(launcher_model::date_of(today + 5)),
@@ -366,7 +394,9 @@ pub fn give_made_up(folders: &Folders, today: i64, store: &dyn SetlistStore) -> 
         notes: "Bring the capo for Paper Boats.".into(),
         ..setlist::Details::default()
     };
-    store.execute(setlist::SetlistAction::SetDetails { setlist: id, details }).map_err(|why| why.to_string())?;
+    store
+        .execute(setlist::SetlistAction::SetDetails { setlist: id, details })
+        .map_err(|why| why.to_string())?;
     Ok(true)
 }
 
@@ -383,7 +413,9 @@ pub fn charted(text: &str, title: &str) -> Result<ProjectState, String> {
         next
     };
     let applied = chart_apply::apply(text, title, &ProjectState::default(), &mut fresh).map_err(|why| format!("{title}: {why:?}"))?;
-    ProjectState::default().apply_all(&applied.actions).map_err(|why| format!("{title}: {why:?}"))
+    ProjectState::default()
+        .apply_all(&applied.actions)
+        .map_err(|why| format!("{title}: {why:?}"))
 }
 
 /// The setlist called `name`, if `store` has one.
@@ -402,15 +434,28 @@ mod tests {
         // The store over the folders, as it reads the setlist just written.
         let store = setlist_fake::MemoryStore::new();
         let id = setlist::SetlistId("sunday".into());
-        store.execute(setlist::SetlistAction::CreateSetlist { id: id.clone(), name: MADE_UP_SET.into(), details: setlist::Details::default() }).unwrap();
+        store
+            .execute(setlist::SetlistAction::CreateSetlist {
+                id: id.clone(),
+                name: MADE_UP_SET.into(),
+                details: setlist::Details::default(),
+            })
+            .unwrap();
         assert!(give_made_up(&folders, 20_000, &store).unwrap(), "an empty folder is given it");
-        assert!(!give_made_up(&folders, 20_000, &store).unwrap(), "a folder with setlists keeps its own");
+        assert!(
+            !give_made_up(&folders, 20_000, &store).unwrap(),
+            "a folder with setlists keeps its own"
+        );
         for (song, _) in MADE_UP {
             assert!(session_file(&folders.songs.join(song)).unwrap().is_file(), "{song}");
         }
         assert!(folders.setlists.join(format!("{MADE_UP_SET}.setlist")).is_file());
         assert_eq!(setlist_named(&store, MADE_UP_SET), Some(id.clone()));
-        let dated = store.setlists().setlists().find(|set| set.id == id).map(|set| set.details.venue.clone());
+        let dated = store
+            .setlists()
+            .setlists()
+            .find(|set| set.id == id)
+            .map(|set| set.details.venue.clone());
         assert_eq!(dated.as_deref(), Some("Chapel"), "its details set through the store");
     }
 }
@@ -430,7 +475,11 @@ mod bundled_tests {
         for (song, session) in songs {
             std::fs::create_dir_all(at.join(format!("Songs/{song}/Ignition"))).expect("made");
             std::fs::write(at.join(format!("Songs/{song}/{song}.session")), session).expect("written");
-            std::fs::write(at.join(format!("Songs/{song}/Ignition/Recital 2026.ignition")), format!("show of {song}")).expect("written");
+            std::fs::write(
+                at.join(format!("Songs/{song}/Ignition/Recital 2026.ignition")),
+                format!("show of {song}"),
+            )
+            .expect("written");
             set.push_str(&format!("../Songs/{song}\n"));
         }
         std::fs::write(at.join("Setlists/Recital.setlist"), set).expect("written");
@@ -464,9 +513,16 @@ mod bundled_tests {
         assert_eq!(read(folders.songs.join("Fire/Proxies/1.m4a")), "aac");
         assert_eq!(read(folders.songs.join("Fire/Ignition/Recital 2026.ignition")), "show of Fire");
         assert_eq!(read(folders.setlists.join("Recital.setlist")), "../Songs/Fire\n");
-        assert_eq!(refresh_bundled(&folders, built.path(), STAMP), Ok(Refreshed::default()), "this factory given already: nothing");
+        assert_eq!(
+            refresh_bundled(&folders, built.path(), STAMP),
+            Ok(Refreshed::default()),
+            "this factory given already: nothing"
+        );
         let none = Folders::in_root(&built.path().join("none"));
-        assert_eq!(refresh_bundled(&none, &built.path().join("no bundle"), STAMP), Ok(Refreshed::default()));
+        assert_eq!(
+            refresh_bundled(&none, &built.path().join("no bundle"), STAMP),
+            Ok(Refreshed::default())
+        );
     }
 
     #[test]
@@ -475,9 +531,20 @@ mod bundled_tests {
         let (built, _root, folders) = phone();
         bundle(built.path(), &[("Fire", "lighting embedded"), ("Hey!", "lighting embedded")], None);
         refresh_bundled(&folders, built.path(), STAMP).expect("given");
-        bundle(built.path(), &[("Fire", "light-show \"Recital 2026\" v2"), ("Hey!", "light-show \"Recital 2026\" v2")], Some(b"aac"));
+        bundle(
+            built.path(),
+            &[
+                ("Fire", "light-show \"Recital 2026\" v2"),
+                ("Hey!", "light-show \"Recital 2026\" v2"),
+            ],
+            Some(b"aac"),
+        );
         let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
-        assert_eq!(counts(&done), (1, 2, 0, 0), "the proxy new, both sessions updated; the shows and setlist the same");
+        assert_eq!(
+            counts(&done),
+            (1, 2, 0, 0),
+            "the proxy new, both sessions updated; the shows and setlist the same"
+        );
         assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "light-show \"Recital 2026\" v2");
         assert_eq!(read(folders.songs.join("Hey!/Ignition/Recital 2026.ignition")), "show of Hey!");
     }
@@ -489,7 +556,11 @@ mod bundled_tests {
         refresh_bundled(&folders, built.path(), STAMP).expect("given");
         bundle(built.path(), &[("Hey!", "v1")], None);
         let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
-        assert_eq!(counts(&done), (0, 1, 0, 3), "Fire's session, show and proxy removed; the setlist updated");
+        assert_eq!(
+            counts(&done),
+            (0, 1, 0, 3),
+            "Fire's session, show and proxy removed; the setlist updated"
+        );
         assert!(!folders.songs.join("Fire").exists(), "Fire's folder gone");
         assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "v1");
     }
@@ -504,7 +575,11 @@ mod bundled_tests {
         let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
         assert_eq!(counts(&done), (0, 0, 1, 0));
         assert_eq!(read(folders.songs.join("Fire/Fire.session")), "v2", "the factory's");
-        assert_eq!(read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))), "my edit", "the phone's kept");
+        assert_eq!(
+            read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))),
+            "my edit",
+            "the phone's kept"
+        );
         // An edit to a factory file with no record (an older build's copy):
         // the same.
         let (built, _root, folders) = phone();
@@ -513,7 +588,10 @@ mod bundled_tests {
         bundle(built.path(), &[("Fire", "v2")], None);
         let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
         assert_eq!(counts(&done), (2, 0, 1, 0), "the show and the setlist copied");
-        assert_eq!(read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))), "an older build's");
+        assert_eq!(
+            read(folders.songs.join(format!("Fire/Fire.session.user-{STAMP}"))),
+            "an older build's"
+        );
     }
 
     #[test]
@@ -546,10 +624,17 @@ mod bundled_tests {
         std::fs::write(folders.songs.join("Fire/Fire.session"), "v2").expect("written");
         let record = std::fs::read_to_string(root.path().join(".bundled")).expect("the old record");
         let done = refresh_bundled(&folders, built.path(), STAMP).expect("given");
-        assert_eq!(counts(&done), (0, 1, 0, 0), "Hey!'s session; Fire's already done, the rest unchanged");
+        assert_eq!(
+            counts(&done),
+            (0, 1, 0, 0),
+            "Hey!'s session; Fire's already done, the rest unchanged"
+        );
         assert_eq!(read(folders.songs.join("Hey!/Hey!.session")), "v2");
         assert_ne!(read(root.path().join(".bundled")), record, "the record written once done");
-        assert!(!folders.songs.join(format!("Fire/Fire.session.user-{STAMP}")).exists(), "Fire's new copy isn't taken for the phone's edit");
+        assert!(
+            !folders.songs.join(format!("Fire/Fire.session.user-{STAMP}")).exists(),
+            "Fire's new copy isn't taken for the phone's edit"
+        );
     }
 
     #[test]
@@ -590,6 +675,10 @@ mod bundled_tests {
         bundle(built.path(), &[("Fire", "light-show \"Recital 2026\"")], None);
         let folders = Folders::in_root(root.path());
         refresh_bundled(&folders, built.path(), STAMP).expect("given");
-        assert_eq!(read(folders.songs.join("Fire/Ignition/Recital 2026.ignition")), "show of Fire", "the show's file, given to the phone's folder");
+        assert_eq!(
+            read(folders.songs.join("Fire/Ignition/Recital 2026.ignition")),
+            "show of Fire",
+            "the show's file, given to the phone's folder"
+        );
     }
 }

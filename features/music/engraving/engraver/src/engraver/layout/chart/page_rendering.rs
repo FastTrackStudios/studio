@@ -383,7 +383,9 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     // long for the line at that size is set smaller, to reach edge to edge.
     let quoted_title = metadata.title.as_ref().map(|t| format!("\u{201c}{t}\u{201d}"));
     // The bold is about a twelfth wider than the upright it is measured by.
-    let title_width = quoted_title.as_deref().map_or(0.0, |title| super::lyric_lane::upright().horizontal_advance(title, TITLE_SIZE) * 1.08);
+    let title_width = quoted_title.as_deref().map_or(0.0, |title| {
+        super::lyric_lane::upright().horizontal_advance(title, TITLE_SIZE) * 1.08
+    });
     let title_font_size = TITLE_SIZE * ((right_x - left_x) / title_width.max(1.0)).min(1.0);
     let title_y = frame_top_y + header_top_padding + title_font_size;
 
@@ -549,12 +551,17 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         // end). The snippet moves up for it, as far as the title above
         // allows; the music is pushed down only for what is left.
         let size = count_in_renderer::render_count_in_snippet(&snippet_config, kurbo::Point::new(snippet_x, natural_y));
-        let block_bottom = if tempo.is_some() { tempo_y + tempo_font_size } else { version_y + small_font_size };
+        let block_bottom = if tempo.is_some() {
+            tempo_y + tempo_font_size
+        } else {
+            version_y + small_font_size
+        };
         let must_end_by = block_bottom + HEADER_BOTTOM_PADDING - COUNT_IN_CLEARANCE;
         let overflow = natural_y + size.ink_bottom - must_end_by;
         let mut snippet_y = natural_y;
         if overflow > 0.0 {
-            let under_title = metadata.title.is_some() && snippet_x < center_x + title_half + gap && snippet_x + size.width + gap > center_x - title_half;
+            let under_title =
+                metadata.title.is_some() && snippet_x < center_x + title_half + gap && snippet_x + size.width + gap > center_x - title_half;
             let ceiling = match (under_title, has_subtitle_meta) {
                 (true, true) => title_y + 0.22 * title_font_size + subtitle_font_size_ref + 3.0,
                 (true, false) => title_y + 0.22 * title_font_size + 2.0,
@@ -777,17 +784,22 @@ mod tests {
                 .any(|command| matches!(command, PaintCommand::Glyph { codepoint: '\u{ecb7}', .. }))
                 || node.children.iter().any(has_dotted_tempo)
         }
-        assert!(
-            has_dotted_tempo(&root),
-            "a 6/8 header tempo is printed in dotted quarters"
-        );
+        assert!(has_dotted_tempo(&root), "a 6/8 header tempo is printed in dotted quarters");
     }
 
     /// The title's size, and how wide it prints, on a page `page_width` wide.
     fn title(title: &str, page_width: f64) -> (f64, f64) {
-        let metadata = crate::metadata::SongMetadata { title: Some(title.to_owned()), ..Default::default() };
+        let metadata = crate::metadata::SongMetadata {
+            title: Some(title.to_owned()),
+            ..Default::default()
+        };
         let mut root = SceneNode::anonymous_group();
-        let margins = PageMargins { top: 40.0, right: 40.0, bottom: 40.0, left: 40.0 };
+        let margins = PageMargins {
+            top: 40.0,
+            right: 40.0,
+            bottom: 40.0,
+            left: 40.0,
+        };
         let _ = add_title_header_with_count_in(TitleHeaderParams {
             root: &mut root,
             page_x: 0.0,
@@ -801,8 +813,20 @@ mod tests {
             count_in: None,
         });
         let commands = root.children.iter().flat_map(|node| &node.commands);
-        let size = commands.filter_map(|command| if let PaintCommand::Text { text, font_size, .. } = command { text.contains(title).then_some(*font_size) } else { None }).next().unwrap();
-        let bold = crate::fonts::ChartFontBundle::shared().unwrap().text_outline(&format!("“{title}”"), "FreeSans", size, false).1;
+        let size = commands
+            .filter_map(|command| {
+                if let PaintCommand::Text { text, font_size, .. } = command {
+                    text.contains(title).then_some(*font_size)
+                } else {
+                    None
+                }
+            })
+            .next()
+            .unwrap();
+        let bold = crate::fonts::ChartFontBundle::shared()
+            .unwrap()
+            .text_outline(&format!("“{title}”"), "FreeSans", size, false)
+            .1;
         (size, bold)
     }
 
@@ -811,10 +835,19 @@ mod tests {
         let long = "Everything I Meant to Say on Sunday (Live Arrangement in Two Parts)";
         for page_width in [595.0, 390.0] {
             let (size, wide) = title(long, page_width);
-            assert!(size < TITLE_SIZE && wide <= page_width - 80.0, "{size} pt, {wide} wide of {page_width}");
-            assert!(wide > (page_width - 80.0) * 0.85, "no smaller than it has to be: {wide} of {page_width}");
+            assert!(
+                size < TITLE_SIZE && wide <= page_width - 80.0,
+                "{size} pt, {wide} wide of {page_width}"
+            );
+            assert!(
+                wide > (page_width - 80.0) * 0.85,
+                "no smaller than it has to be: {wide} of {page_width}"
+            );
         }
-        assert!((title("Paper Boats", 595.0).0 - TITLE_SIZE).abs() < 0.001, "one that fits is as it was");
+        assert!(
+            (title("Paper Boats", 595.0).0 - TITLE_SIZE).abs() < 0.001,
+            "one that fits is as it was"
+        );
     }
 
     /// The header's height with and without a count-in, for one page width.
@@ -877,7 +910,10 @@ mod tests {
     #[test]
     fn count_in_snippet_under_the_title_pushes_down_only_what_cannot_move() {
         let (base, with_count_in) = header_heights(800.0);
-        assert!(with_count_in > base, "the title leaves too little room above: {base:.1} vs {with_count_in:.1}");
+        assert!(
+            with_count_in > base,
+            "the title leaves too little room above: {base:.1} vs {with_count_in:.1}"
+        );
         assert!(
             with_count_in - base < 45.4,
             "less than the whole overflow of the old place: base={base:.1}, with_count_in={with_count_in:.1}"

@@ -40,8 +40,8 @@
 //! and forgetting a new dependency shows up as a wrong id the moment two
 //! states differ.
 
-use crate::theme::{Color, Theme};
 use crate::theme::look::{shadow, sheen, token};
+use crate::theme::{Color, Theme};
 use dioxus::prelude::*;
 
 pub use crate::art::mixer_controls::{FxChain, Interaction, Monitoring, RecordArm, Solo};
@@ -158,13 +158,7 @@ pub(crate) struct Ink {
 /// the user actually opened, and taking the default there put the track
 /// panel's buttons in a grey the rest of the window had moved away from.
 /// So the palette is a parameter.
-pub(crate) fn ink_in(
-    c: &crate::theme::Chrome,
-    lit: Option<Color>,
-    at: Interaction,
-    sinks: bool,
-    hover: f32,
-) -> Ink {
+pub(crate) fn ink_in(c: &crate::theme::Chrome, lit: Option<Color>, at: Interaction, sinks: bool, hover: f32) -> Ink {
     // Unlit controls take the neutral control grey, not a shade of the
     // surface ladder: deriving it from `surface_raised` made every mute,
     // solo and FX button blue-cast and far darker than the art it stands
@@ -903,11 +897,7 @@ pub fn FxControl(props: FxControlProps) -> Element {
     // label half runs 77 to 57 normally and 67 to 49 bypassed, a flat
     // 0.87 on both ends. Changing only the text left the button reading
     // as active with odd lettering.
-    let dull = if props.chain == FxChain::Bypassed {
-        0.87f32
-    } else {
-        1.0
-    };
+    let dull = if props.chain == FxChain::Bypassed { 0.87f32 } else { 1.0 };
     let plate_top = lift(k.face.shade(0.07), dull - 1.0).css();
     let plate_bot = lift(k.face.shade(-0.10), dull - 1.0).css();
 
@@ -918,10 +908,7 @@ pub fn FxControl(props: FxControlProps) -> Element {
     // `split` as well as the box: widen moves it for Label and Whole but
     // not Toggle, so two parts can share (w, h, widen) with different
     // outlines.
-    let clip_id = vary(
-        "fxpill",
-        &[&format!("{}x{}x{}x{}", p.w, p.h, widen, p.split)],
-    );
+    let clip_id = vary("fxpill", &[&format!("{}x{}x{}x{}", p.w, p.h, widen, p.split)]);
     let (fill, alpha) = if p.scrim {
         (shadow(), 0.35)
     } else {
@@ -977,13 +964,7 @@ pub fn FxControl(props: FxControlProps) -> Element {
     // toggle's natural 18 — so a widened toggle carries the lamp along with
     // half the slack rather than leaving it against the seam.
     let (tx, ty) = (
-        p.split
-            + p.h * 0.364
-            + if props.part == FxPart::Toggle {
-                widen * 0.5
-            } else {
-                0.0
-            },
+        p.split + p.h * 0.364 + if props.part == FxPart::Toggle { widen * 0.5 } else { 0.0 },
         body_y + body_h * 0.5,
     );
     // Measured: a 4px pill and an 8x8 plus with 2px arms, in both
@@ -1178,10 +1159,7 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
         props.state,
         RecordArm::On | RecordArm::NoRecord | RecordArm::AutoOn | RecordArm::AutoNoRecord
     );
-    let auto = matches!(
-        props.state,
-        RecordArm::Auto | RecordArm::AutoOn | RecordArm::AutoNoRecord
-    );
+    let auto = matches!(props.state, RecordArm::Auto | RecordArm::AutoOn | RecordArm::AutoNoRecord);
     let barred = matches!(props.state, RecordArm::NoRecord | RecordArm::AutoNoRecord);
 
     let (vw, vh) = props.art.source;
@@ -1248,11 +1226,7 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
     // Neutral when unarmed — the source ring is #a6a6a6, which is
     // `hardware_mark`. It was `text_dim`, a blue-grey that made a disarmed
     // track look faintly lit.
-    let ring = if armed {
-        t.signal.rec
-    } else {
-        t.chrome.hardware_mark
-    };
+    let ring = if armed { t.signal.rec } else { t.chrome.hardware_mark };
     // The two families ramp completely differently, and the source is the
     // authority on both. The mixer's housing lifts a little and sinks a
     // little. The track panel's bare ring does not sink at all — its
@@ -1301,11 +1275,7 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
     // The ring's colours vary with state and the masks' geometry with the
     // cell, so all three ids are derived from what they draw.
     let ring_id = vary("recring", &[&ring_hi.css(), &ring.css()]);
-    let ring_paint = if flat {
-        ring.css()
-    } else {
-        format!("url(#{ring_id})")
-    };
+    let ring_paint = if flat { ring.css() } else { format!("url(#{ring_id})") };
     let auto_id = vary("recauto", &[&format!("{vw}x{vh}")]);
     // With a housing, the hole is that housing showing through — #262626
     // in the source, the same colour as the surround, so it is painted
@@ -1560,23 +1530,11 @@ pub fn RoutingButton(props: RoutingProps) -> Element {
     // identical. This drew the whole button at 40% instead, which dimmed
     // things the source leaves alone and left the one thing it does dim
     // fully blue.
-    let out = if props.disabled {
-        dim
-    } else {
-        (t.chrome.accent, 1.0)
-    };
-    let send = if props.has_sends {
-        (t.signal.meter_warn, 1.0)
-    } else {
-        dim
-    };
+    let out = if props.disabled { dim } else { (t.chrome.accent, 1.0) };
+    let send = if props.has_sends { (t.signal.meter_warn, 1.0) } else { dim };
     // `meter_danger`, not `rec`: the source uses a brighter #ff5260 for a
     // lit lane than the #e23b53 of the record ring.
-    let recv = if props.has_receives {
-        (t.signal.meter_danger, 1.0)
-    } else {
-        dim
-    };
+    let recv = if props.has_receives { (t.signal.meter_danger, 1.0) } else { dim };
 
     // Traced lane geometry, per family. The mixer runs three 11x4 bars
     // down a 23x32 cell at y=6, 13, 20; the track panel runs three 4x10
@@ -1601,11 +1559,7 @@ pub fn RoutingButton(props: RoutingProps) -> Element {
     } else {
         (vw * 11.0 / 23.0, vh * 4.0 / 32.0)
     };
-    let cross = if horizontal {
-        (vh - bar_h) / 2.0
-    } else {
-        (vw - bar_w) / 2.0
-    };
+    let cross = if horizontal { (vh - bar_h) / 2.0 } else { (vw - bar_w) / 2.0 };
     let r = bar_w.min(bar_h) / 2.0;
     let edge = vh * 0.03;
     let (panel, panel_alpha) = if horizontal {
@@ -1754,10 +1708,7 @@ pub fn InputMonitorIndicator(props: MonitoringProps) -> Element {
         Monitoring::On => (mark.shade(lift), None),
         // #ff5260 exactly — `signal.rec` is a different red.
         Monitoring::Auto => (t.signal.meter_danger.shade(lift * 0.45), None),
-        Monitoring::Off => (
-            mark.shade(dim + lift * 0.8),
-            Some(mark.shade(if horizontal { 0.20 } else { lift })),
-        ),
+        Monitoring::Off => (mark.shade(dim + lift * 0.8), Some(mark.shade(if horizontal { 0.20 } else { lift }))),
     };
 
     let arc = |r: f32| {
@@ -1880,30 +1831,18 @@ pub struct PanProps {
 #[component]
 pub fn PanningKnob(props: PanProps) -> Element {
     let t = crate::theme::use_palette();
-    let (vw, vh) = if props.large {
-        (28.0f32, 29.0f32)
-    } else {
-        (24.0f32, 25.0f32)
-    };
+    let (vw, vh) = if props.large { (28.0f32, 29.0f32) } else { (24.0f32, 25.0f32) };
     let (cx, cy, r) = if props.large {
         (14.0f32, 14.05f32, 11.22f32)
     } else {
         (12.0f32, 12.08f32, 9.37f32)
     };
-    let (cap_cy, cap_r) = if props.large {
-        (14.05f32, 4.80f32)
-    } else {
-        (12.05f32, 4.06f32)
-    };
+    let (cap_cy, cap_r) = if props.large { (14.05f32, 4.80f32) } else { (12.05f32, 4.06f32) };
 
     // At rest the cap is dead centre — the knob shows pan by *sliding* it
     // across, not by pointing at a rim, so centre has to read as centre.
     let pos = props.position.clamp(-1.0, 1.0);
-    let dx = if props.indicator {
-        0.0
-    } else {
-        pos * (r - cap_r - 1.0)
-    };
+    let dx = if props.indicator { 0.0 } else { pos * (r - cap_r - 1.0) };
     // The pointer sweeps 135° each way from straight up, which is the
     // throw REAPER gives a pan control. Measured off a rendered knob: two
     // pixels wide on a 24-pixel body, running from just inside the rim
@@ -2361,11 +2300,7 @@ pub fn EnvelopeButton(props: EnvelopeProps) -> Element {
     // a darker box sitting on the grey, which is what made the button look
     // like a hole in the column. Same split the FX pill makes between the
     // two families, for the same reason.
-    let plate = if props.scrim {
-        if lit { 0.35 } else { 0.25 }
-    } else {
-        0.0
-    };
+    let plate = if props.scrim { if lit { 0.35 } else { 0.25 } } else { 0.0 };
     let glyph = if lit { 1.0 } else { 0.73 };
     // Down half a pixel when there is no letter to make room for.
     let dy = if lit { 0.0 } else { 0.6 };
@@ -2551,11 +2486,7 @@ pub fn RecordModeButton(props: RecordModeProps) -> Element {
     };
     // +1 draws the bracket on the right and the arrow flying into it;
     // -1 mirrors both.
-    let dir = if matches!(props.mode, RecordMode::Input) {
-        1.0f32
-    } else {
-        -1.0
-    };
+    let dir = if matches!(props.mode, RecordMode::Input) { 1.0f32 } else { -1.0 };
     let spine = cx + dir * 5.5;
     let arm = cx + dir * 1.0;
     let tip = cx + dir * 1.5;
@@ -2659,14 +2590,15 @@ pub fn FolderCompactButton(props: FolderCompactProps) -> Element {
     let wash: [(&str, String, f32); 3] = if hovered {
         [("0", sheen(), 0.275), ("0.40", sheen(), 0.200), ("1", sheen(), 0.149)]
     } else {
-        [("0", sheen(), 0.149), ("0.55", token("hardware").css(), 0.043), ("1", shadow(), 0.008)]
+        [
+            ("0", sheen(), 0.149),
+            ("0.55", token("hardware").css(), 0.043),
+            ("1", shadow(), 0.008),
+        ]
     };
     // Two washes, so a hovered button beside a resting one is two ids —
     // keyed on every stop, not just the first, per vary()'s contract.
-    let wash_key: String = wash
-        .iter()
-        .map(|(at, hex, a)| format!("{at}{hex}{a}"))
-        .collect();
+    let wash_key: String = wash.iter().map(|(at, hex, a)| format!("{at}{hex}{a}")).collect();
     let wash_id = vary("fcompwash", &[&wash_key]);
 
     // Traced: down-triangle, ramp, right-triangle, all in the same box.
@@ -2935,7 +2867,12 @@ struct Bevel {
 impl Bevel {
     /// A lit plate in `centre`: rims lighter (the top more), edge darker.
     fn of(centre: Color) -> Bevel {
-        Bevel { rim: centre.shade(0.3), rim_bot: centre.shade(-0.06), edge: centre.shade(-0.2), centre }
+        Bevel {
+            rim: centre.shade(0.3),
+            rim_bot: centre.shade(-0.06),
+            edge: centre.shade(-0.2),
+            centre,
+        }
     }
 }
 
@@ -2982,14 +2919,8 @@ pub fn TransportButton(props: TransportProps) -> Element {
     // that bevel as the top of the face and running #3b3b3b to #2e2e2e,
     // four times the actual fall.
     let (face_top, face_bot) = match () {
-        _ if repeat => (
-            t.chrome.hardware.shade(-0.40),
-            t.chrome.hardware.shade(-0.54),
-        ),
-        _ => (
-            t.chrome.hardware.shade(-0.21),
-            t.chrome.hardware.shade(-0.26),
-        ),
+        _ if repeat => (t.chrome.hardware.shade(-0.40), t.chrome.hardware.shade(-0.54)),
+        _ => (t.chrome.hardware.shade(-0.21), t.chrome.hardware.shade(-0.26)),
     };
     // Hover *adds*, it does not scale: 50/47 goes to 70/67, twenty levels
     // on both ends, where a proportional lift moves the top three times
@@ -3025,11 +2956,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
     // group was the obvious way to do it and resvg dropped the group,
     // plate and all; building the radius into each shape renders.
     let cap = if end_cap { 3.5f32 } else { 0.0 };
-    let open_left = lit.is_some()
-        && matches!(
-            props.glyph,
-            TransportGlyph::RecordItem | TransportGlyph::RecordLoop
-        );
+    let open_left = lit.is_some() && matches!(props.glyph, TransportGlyph::RecordItem | TransportGlyph::RecordLoop);
     let plate = |x: f32, y: f32, h: f32| {
         // Inset on the right by as much as on the left, which the first
         // version forgot: every layer ran to the full width and each one
@@ -3061,14 +2988,8 @@ pub fn TransportButton(props: TransportProps) -> Element {
 
     // The glyph reads against whatever is behind it.
     let ink = match (props.glyph, props.on) {
-        (
-            TransportGlyph::Record | TransportGlyph::RecordItem | TransportGlyph::RecordLoop,
-            false,
-        ) => t.signal.rec.shade(-0.10),
-        (
-            TransportGlyph::Record | TransportGlyph::RecordItem | TransportGlyph::RecordLoop,
-            true,
-        ) => t.chrome.hardware_mark.shade(0.94),
+        (TransportGlyph::Record | TransportGlyph::RecordItem | TransportGlyph::RecordLoop, false) => t.signal.rec.shade(-0.10),
+        (TransportGlyph::Record | TransportGlyph::RecordItem | TransportGlyph::RecordLoop, true) => t.chrome.hardware_mark.shade(0.94),
         (TransportGlyph::Repeat, true) => token("transport.button_on"),
         (_, true) => t.chrome.hardware_edge,
         (_, false) => t.chrome.hardware_mark.shade(0.32),
@@ -3105,11 +3026,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
     // of `#7ed5fa` down each side of a lit button and this covered them.
     let plate_face = plate(2.0, 3.0, vh - 6.0);
 
-    let (cx, cy) = if repeat {
-        (vw * 0.5 + 0.5, vh * 0.5)
-    } else {
-        (vw * 0.5, vh * 0.5)
-    };
+    let (cx, cy) = if repeat { (vw * 0.5 + 0.5, vh * 0.5) } else { (vw * 0.5, vh * 0.5) };
     let d = match props.glyph {
         // 8x8, dead centre.
         TransportGlyph::Stop => format!("M {} {} h 8 v 8 h -8 z", cx - 4.0, cy - 4.0),
@@ -3121,14 +3038,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
             cx + 1.0,
             cy - 4.0
         ),
-        TransportGlyph::Play => format!(
-            "M {} {} V {} L {} {} Z",
-            cx - 4.0,
-            cy - 5.0,
-            cy + 5.0,
-            cx + 4.5,
-            cy
-        ),
+        TransportGlyph::Play => format!("M {} {} V {} L {} {} Z", cx - 4.0, cy - 5.0, cy + 5.0, cx + 4.5, cy),
         // A triangle running into a bar, and its mirror.
         TransportGlyph::End | TransportGlyph::Next => format!(
             "M {} {} V {} L {} {} Z M {} {} h 2.5 v 10 h -2.5 z",
@@ -3156,12 +3066,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
         // 8 by 4 bar through the middle. Read off the lit variant, where
         // the white separates from the red cleanly — the band came out
         // twice its width and the bar half its height.
-        TransportGlyph::RecordItem => format!(
-            "{} M {} {} h 8 v 4 h -8 z",
-            ring(cx, cy, 8.0, 6.0),
-            cx - 4.0,
-            cy - 2.0
-        ),
+        TransportGlyph::RecordItem => format!("{} M {} {} h 8 v 4 h -8 z", ring(cx, cy, 8.0, 6.0), cx - 4.0, cy - 2.0),
         // The brackets have a top arm only, and it is chamfered rather
         // than square: a one-pixel stem twelve rows tall with a triangle
         // at its head running down and inward. Drawn with arms top *and*
@@ -4160,9 +4065,7 @@ pub fn EnvcpPlate(props: EnvcpPlateProps) -> Element {
         // midpoint lands on the measured extreme rather than eyeballed —
         // eyeballing put the peak a pixel and a bit left and cost more
         // than every other error in this glyph combined.
-        EnvcpGlyph::ParamMod => {
-            "M 8.1 12.6 C 10.4 5.4 14 5.4 14.7 11 C 15.4 16.6 20.13 16.07 21.9 9.4"
-        }
+        EnvcpGlyph::ParamMod => "M 8.1 12.6 C 10.4 5.4 14 5.4 14.7 11 C 15.4 16.6 20.13 16.07 21.9 9.4",
     };
 
     rsx! {
@@ -4353,11 +4256,7 @@ pub fn EnvcpArmButton(props: EnvcpArmProps) -> Element {
     // The glow moves with hover (`bump`), so a hovered armed button beside
     // a resting one is two gradients.
     let arm_id = vary("envarm", &[&glow.css(), &body.css(), &sink.css()]);
-    let body_fill = if props.armed {
-        format!("url(#{arm_id})")
-    } else {
-        flat.css()
-    };
+    let body_fill = if props.armed { format!("url(#{arm_id})") } else { flat.css() };
 
     rsx! {
         svg {
@@ -4521,10 +4420,7 @@ pub fn Meter(props: MeterProps) -> Element {
     // deliberate departure, REAPER leaves its bare — but the track panel's
     // meter is a bare strip against the panel and a trough there is a pair
     // of black bars where REAPER has nothing at rest.
-    let well = props
-        .well
-        .clone()
-        .unwrap_or_else(|| t.chrome.hardware.shade(-0.72).css());
+    let well = props.well.clone().unwrap_or_else(|| t.chrome.hardware.shade(-0.72).css());
 
     rsx! {
         svg {
@@ -4691,17 +4587,17 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
         (0.000, g(-0.514).css(), 0.745), // #222222
         (0.029, g(-0.514).css(), 0.745), // #222222
         (0.088, g(-0.100).css(), 0.757), // #3f3f3f
-        (0.147, g(0.000).css(), 0.765), // #464646
-        (0.206, g(0.022).css(), 0.749), // #4a4a4a
-        (0.265, g(0.092).css(), 0.757), // #575757
-        (0.324, g(0.168).css(), 0.769), // #656565
-        (0.382, g(0.276).css(), 0.804), // #797979
-        (0.618, g(0.151).css(), 0.773), // #626262
-        (0.676, g(0.119).css(), 0.757), // #5c5c5c
-        (0.735, g(0.114).css(), 0.765), // #5b5b5b
-        (0.794, g(0.097).css(), 0.773), // #585858
-        (0.853, g(0.103).css(), 0.804), // #595959
-        (0.912, g(0.076).css(), 0.816), // #545454
+        (0.147, g(0.000).css(), 0.765),  // #464646
+        (0.206, g(0.022).css(), 0.749),  // #4a4a4a
+        (0.265, g(0.092).css(), 0.757),  // #575757
+        (0.324, g(0.168).css(), 0.769),  // #656565
+        (0.382, g(0.276).css(), 0.804),  // #797979
+        (0.618, g(0.151).css(), 0.773),  // #626262
+        (0.676, g(0.119).css(), 0.757),  // #5c5c5c
+        (0.735, g(0.114).css(), 0.765),  // #5b5b5b
+        (0.794, g(0.097).css(), 0.773),  // #585858
+        (0.853, g(0.103).css(), 0.804),  // #595959
+        (0.912, g(0.076).css(), 0.816),  // #545454
         (0.971, g(-0.514).css(), 0.745), // #222222
         (1.000, g(-0.514).css(), 0.745), // #222222
     ];
@@ -5089,9 +4985,7 @@ pub fn FixedLanesButton(props: FixedLanesProps) -> Element {
         let lit = t.signal.solo.shade(lift).css();
         (lit.clone(), lit, 1.0f32)
     } else {
-        let ink = t.chrome.hardware.shade(0.32)
-            .shade(lift)
-            .css();
+        let ink = t.chrome.hardware.shade(0.32).shade(lift).css();
         (ink.clone(), ink, 0.40)
     };
 

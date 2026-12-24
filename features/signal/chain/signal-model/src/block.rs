@@ -368,11 +368,7 @@ mod tests {
         for &bt in ALL_BLOCK_TYPES {
             let name = bt.variant_name();
             let parsed = BlockType::from_variant_name(name);
-            assert_eq!(
-                parsed,
-                Some(bt),
-                "variant_name round-trip failed for {name:?}"
-            );
+            assert_eq!(parsed, Some(bt), "variant_name round-trip failed for {name:?}");
         }
     }
 
@@ -380,11 +376,7 @@ mod tests {
     fn block_type_storage_keys_unique() {
         let mut seen = std::collections::HashSet::new();
         for &bt in ALL_BLOCK_TYPES {
-            assert!(
-                seen.insert(bt.as_str()),
-                "duplicate storage key: {}",
-                bt.as_str()
-            );
+            assert!(seen.insert(bt.as_str()), "duplicate storage key: {}", bt.as_str());
         }
     }
 
@@ -402,12 +394,7 @@ mod tests {
             let c = bt.color();
             assert!(c.bg.starts_with('#'), "bad bg for {:?}: {}", bt, c.bg);
             assert!(c.fg.starts_with('#'), "bad fg for {:?}: {}", bt, c.fg);
-            assert!(
-                c.border.starts_with('#'),
-                "bad border for {:?}: {}",
-                bt,
-                c.border
-            );
+            assert!(c.border.starts_with('#'), "bad border for {:?}: {}", bt, c.border);
         }
     }
 

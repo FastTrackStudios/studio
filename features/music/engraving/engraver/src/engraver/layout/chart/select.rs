@@ -196,7 +196,8 @@ pub fn selectables(layout: &ChartLayoutResult) -> Vec<Selectable> {
     let mut bars = std::collections::HashMap::new();
     let mut beats = std::collections::HashMap::<usize, usize>::new();
     for b in bar_beats() {
-        bars.entry(place(&Rect::new(b.measure_x0, b.staff_y, b.measure_x1, b.staff_y + b.staff_height))).or_insert(b.measure);
+        bars.entry(place(&Rect::new(b.measure_x0, b.staff_y, b.measure_x1, b.staff_y + b.staff_height)))
+            .or_insert(b.measure);
         *beats.entry(b.measure).or_default() += 1;
     }
     placed

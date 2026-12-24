@@ -41,11 +41,7 @@ impl StyleSheet for VintageTheme {
             fill_color,
             pointer_color: Self::CREAM.to_string(),
             modulation_color: Self::MOD_GREEN.to_string(),
-            center_color: if bipolar {
-                Some(Self::BROWN_MED.to_string())
-            } else {
-                None
-            },
+            center_color: if bipolar { Some(Self::BROWN_MED.to_string()) } else { None },
             stroke_width: 4.0,
             pointer_width: 2.5,
             svg_texture: None,

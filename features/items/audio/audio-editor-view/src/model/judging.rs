@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use audio_editor::{Camera, Extent, Quantise};
-use editing::{Accepted, EditGroup, EditQuery, EditRequest, EditingAction, Event, EventId, EventMark, Judged, Origin, Spot, SpotKind, Where};
+use editing::{
+    Accepted, EditGroup, EditQuery, EditRequest, EditingAction, Event, EventId, EventMark, Judged, Origin, Spot, SpotKind, Where,
+};
 
 use super::quantise::patch;
 
@@ -24,7 +26,13 @@ const LONGEST: f64 = 2.0;
 /// How the group's edit stands against the bar's lines.
 #[must_use]
 pub fn query(group: &EditGroup, quantise: &Quantise) -> Option<EditQuery> {
-    (!group.events.is_empty()).then(|| EditQuery::Judge { group: group.id, place: Where::everywhere(), settings: patch(quantise), kinds: Vec::new(), limit: Some(MOST) })
+    (!group.events.is_empty()).then(|| EditQuery::Judge {
+        group: group.id,
+        place: Where::everywhere(),
+        settings: patch(quantise),
+        kinds: Vec::new(),
+        limit: Some(MOST),
+    })
 }
 
 /// Which place this is, whatever its number in the list.
@@ -39,8 +47,16 @@ pub struct Place {
 #[must_use]
 pub fn place_of(spot: &Spot) -> Place {
     // One with a hit is that hit wherever it goes.
-    let at = if spot.event.is_some() { 0 } else { (spot.at * 100.0).round() as i64 };
-    Place { kind: spot.kind, event: spot.event.clone(), at }
+    let at = if spot.event.is_some() {
+        0
+    } else {
+        (spot.at * 100.0).round() as i64
+    };
+    Place {
+        kind: spot.kind,
+        event: spot.event.clone(),
+        at,
+    }
 }
 
 /// The places left to hear, the worst first: those accepted taken out,
@@ -48,7 +64,11 @@ pub fn place_of(spot: &Spot) -> Place {
 /// reasons kept once, for the worse.
 #[must_use]
 pub fn left(judged: &Judged, group: &EditGroup, accepted: &BTreeSet<Place>) -> Vec<Spot> {
-    let decided = |id: &EventId| group.event(id).is_none_or(|event| event.origin != Origin::Auto || event.placed.is_some());
+    let decided = |id: &EventId| {
+        group
+            .event(id)
+            .is_none_or(|event| event.origin != Origin::Auto || event.placed.is_some())
+    };
     let mut seen = BTreeSet::new();
     let mut left: Vec<Spot> = judged
         .spots
@@ -59,7 +79,15 @@ pub fn left(judged: &Judged, group: &EditGroup, accepted: &BTreeSet<Place>) -> V
         .cloned()
         .collect();
     // Past a point the engine calls them all as bad: then the further off.
-    left.sort_by(|a, b| b.weight.total_cmp(&a.weight).then_with(|| if a.kind == b.kind { badness(b).total_cmp(&badness(a)) } else { a.kind.cmp(&b.kind) }));
+    left.sort_by(|a, b| {
+        b.weight.total_cmp(&a.weight).then_with(|| {
+            if a.kind == b.kind {
+                badness(b).total_cmp(&badness(a))
+            } else {
+                a.kind.cmp(&b.kind)
+            }
+        })
+    });
     left
 }
 
@@ -77,11 +105,19 @@ fn badness(spot: &Spot) -> f64 {
 #[must_use]
 pub fn step(spots: &[Spot], now: Option<(&Place, usize)>, forward: bool) -> Option<usize> {
     let last = spots.len().checked_sub(1)?;
-    let Some((place, row)) = now else { return Some(if forward { 0 } else { last }) };
+    let Some((place, row)) = now else {
+        return Some(if forward { 0 } else { last });
+    };
     Some(match (spots.iter().position(|spot| place_of(spot) == *place), forward) {
         (Some(at), true) if at == last => 0,
         (Some(at), true) => at + 1,
-        (None, true) => if row > last { 0 } else { row },
+        (None, true) => {
+            if row > last {
+                0
+            } else {
+                row
+            }
+        }
         (Some(0), false) => last,
         (Some(at), false) => at - 1,
         (None, false) => row.checked_sub(1).unwrap_or(last).min(last),
@@ -115,7 +151,11 @@ pub fn round(at: f64) -> (f64, f64) {
 #[must_use]
 pub fn looked_at(camera: Camera, at: f64, extent: &Extent) -> Camera {
     let (from, to) = camera.shown(extent.width);
-    if to - from > WIDEST { camera.spanning(at - SPAN / 2.0, at + SPAN / 2.0, extent) } else { camera.centred(at, extent) }
+    if to - from > WIDEST {
+        camera.spanning(at - SPAN / 2.0, at + SPAN / 2.0, extent)
+    } else {
+        camera.centred(at, extent)
+    }
 }
 
 /// Accepted: its hit locked, so no search or quantise takes it further. A
@@ -123,8 +163,22 @@ pub fn looked_at(camera: Camera, at: f64, extent: &Extent) -> Camera {
 #[must_use]
 pub fn accepted(group: &EditGroup, spot: &Spot) -> Vec<EditingAction> {
     vec![match &spot.event {
-        Some(event) => EditingAction::MarkEvents { id: group.id, ids: vec![event.clone()], mark: EventMark { approve: Some(true), ..EventMark::default() } },
-        None => EditingAction::AcceptPlaces { id: group.id, places: vec![Accepted { kind: spot.kind, at: spot.at }], again: false },
+        Some(event) => EditingAction::MarkEvents {
+            id: group.id,
+            ids: vec![event.clone()],
+            mark: EventMark {
+                approve: Some(true),
+                ..EventMark::default()
+            },
+        },
+        None => EditingAction::AcceptPlaces {
+            id: group.id,
+            places: vec![Accepted {
+                kind: spot.kind,
+                at: spot.at,
+            }],
+            again: false,
+        },
     }]
 }
 
@@ -143,12 +197,22 @@ pub fn put_back(group: &EditGroup, spot: &Spot, lead: f64, plays: impl Fn(&Event
     let reaches: Vec<(f64, f64)> = group.events.iter().map(reach).collect();
     let own = spot.event.as_ref().and_then(|id| group.event(id)).map(reach);
     // The next moment after `at`.
-    let next = |at: f64| reaches.iter().map(|(from, _)| *from).filter(|from| *from > at + MOMENT).fold(at + LONGEST, f64::min);
+    let next = |at: f64| {
+        reaches
+            .iter()
+            .map(|(from, _)| *from)
+            .filter(|from| *from > at + MOMENT)
+            .fold(at + LONGEST, f64::min)
+    };
     let (mut from, mut to) = match own {
         Some((from, to)) => (from, next(to)),
         // No hit of its own: from the hit it follows.
         None => {
-            let before = reaches.iter().map(|(from, _)| *from).filter(|from| *from <= spot.at + MOMENT).fold(spot.at - LONGEST, f64::max);
+            let before = reaches
+                .iter()
+                .map(|(from, _)| *from)
+                .filter(|from| *from <= spot.at + MOMENT)
+                .fold(spot.at - LONGEST, f64::max);
             (before, next(spot.at))
         }
     };
@@ -158,14 +222,24 @@ pub fn put_back(group: &EditGroup, spot: &Spot, lead: f64, plays: impl Fn(&Event
         to = to.max(next(*b));
     }
     let from = (from - lead).max(0.0);
-    EditRequest::Revert { group: group.id, place: Where::span(from, (to - lead).max(from + MOMENT)), hold: true, keep_manual: false }
+    EditRequest::Revert {
+        group: group.id,
+        place: Where::span(from, (to - lead).max(from + MOMENT)),
+        hold: true,
+        keep_manual: false,
+    }
 }
 
 /// The hit sent to the other line it could belong on.
 #[must_use]
 pub fn other_line(group: &EditGroup, spot: &Spot) -> Option<EditRequest> {
     let (event, seconds) = (spot.event.clone()?, spot.other?);
-    Some(EditRequest::Place { group: group.id, ids: vec![event], to: editing::Shift::To { seconds }, snap: false })
+    Some(EditRequest::Place {
+        group: group.id,
+        ids: vec![event],
+        to: editing::Shift::To { seconds },
+        snap: false,
+    })
 }
 
 #[cfg(test)]
@@ -174,7 +248,18 @@ mod tests {
     use editing::{ClassLabel, EditGroupId, Preset};
 
     fn spot(kind: SpotKind, event: Option<&str>, at: f64, amount: f64) -> Spot {
-        Spot { kind, at, count: String::new(), event: event.map(|id| EventId(id.into())), class: None, track: None, amount, weight: 0.5, other: None, why: String::new() }
+        Spot {
+            kind,
+            at,
+            count: String::new(),
+            event: event.map(|id| EventId(id.into())),
+            class: None,
+            track: None,
+            amount,
+            weight: 0.5,
+            other: None,
+            why: String::new(),
+        }
     }
 
     fn group() -> EditGroup {
@@ -187,25 +272,52 @@ mod tests {
 
     #[test]
     fn whats_accepted_is_gone_and_a_hit_is_listed_once() {
-        let judged = Judged { spots: vec![spot(SpotKind::Off, Some("a"), 1.0, 20.0), spot(SpotKind::Gap, None, 3.0, 9.0), spot(SpotKind::Unsure, Some("a"), 1.0, 0.4)], ..Judged::default() };
+        let judged = Judged {
+            spots: vec![
+                spot(SpotKind::Off, Some("a"), 1.0, 20.0),
+                spot(SpotKind::Gap, None, 3.0, 9.0),
+                spot(SpotKind::Unsure, Some("a"), 1.0, 0.4),
+            ],
+            ..Judged::default()
+        };
         assert_eq!(left(&judged, &group(), &BTreeSet::new()).len(), 2);
         let gap = place_of(&judged.spots[1]);
-        assert_eq!(left(&judged, &group(), &BTreeSet::from([gap])).iter().map(|spot| spot.kind).collect::<Vec<_>>(), [SpotKind::Off]);
+        assert_eq!(
+            left(&judged, &group(), &BTreeSet::from([gap]))
+                .iter()
+                .map(|spot| spot.kind)
+                .collect::<Vec<_>>(),
+            [SpotKind::Off]
+        );
     }
 
     /// Kept with the song, so it's still gone when the editor opens again.
     #[test]
     fn a_gap_accepted_is_kept_on_the_group_and_gone_from_the_list() {
-        let judged = Judged { spots: vec![spot(SpotKind::Gap, None, 3.0, 9.0), spot(SpotKind::Gap, None, 5.0, 9.0)], ..Judged::default() };
+        let judged = Judged {
+            spots: vec![spot(SpotKind::Gap, None, 3.0, 9.0), spot(SpotKind::Gap, None, 5.0, 9.0)],
+            ..Judged::default()
+        };
         let mut group = group();
-        let [EditingAction::AcceptPlaces { places, again: false, .. }] = &accepted(&group, &judged.spots[0])[..] else { panic!("a gap has no hit to lock") };
+        let [EditingAction::AcceptPlaces { places, again: false, .. }] = &accepted(&group, &judged.spots[0])[..] else {
+            panic!("a gap has no hit to lock")
+        };
         group.accepted.extend(places);
-        assert_eq!(left(&judged, &group, &BTreeSet::new()).iter().map(|spot| spot.at).collect::<Vec<_>>(), [5.0]);
+        assert_eq!(
+            left(&judged, &group, &BTreeSet::new())
+                .iter()
+                .map(|spot| spot.at)
+                .collect::<Vec<_>>(),
+            [5.0]
+        );
     }
 
     #[test]
     fn a_hit_locked_since_is_out_of_the_list_before_its_judged_again() {
-        let judged = Judged { spots: vec![spot(SpotKind::Off, Some("a"), 1.0, 20.0), spot(SpotKind::Off, Some("b"), 1.5, 9.0)], ..Judged::default() };
+        let judged = Judged {
+            spots: vec![spot(SpotKind::Off, Some("a"), 1.0, 20.0), spot(SpotKind::Off, Some("b"), 1.5, 9.0)],
+            ..Judged::default()
+        };
         let mut group = group();
         group.events[0].origin = Origin::Approved;
         assert_eq!(left(&judged, &group, &BTreeSet::new()).len(), 1);
@@ -215,7 +327,11 @@ mod tests {
 
     #[test]
     fn next_goes_down_the_list_and_takes_the_row_of_one_thats_gone() {
-        let spots = [spot(SpotKind::Off, Some("a"), 1.0, 20.0), spot(SpotKind::Off, Some("b"), 1.5, 15.0), spot(SpotKind::Gap, None, 3.0, 9.0)];
+        let spots = [
+            spot(SpotKind::Off, Some("a"), 1.0, 20.0),
+            spot(SpotKind::Off, Some("b"), 1.5, 15.0),
+            spot(SpotKind::Gap, None, 3.0, 9.0),
+        ];
         let place = |n: usize| place_of(&spots[n]);
         assert_eq!(step(&spots, None, true), Some(0));
         assert_eq!(step(&spots, None, false), Some(2));
@@ -223,7 +339,11 @@ mod tests {
         assert_eq!(step(&spots, Some((&place(2), 2)), true), Some(0));
         assert_eq!(step(&spots, Some((&place(0), 0)), false), Some(2));
         let gone = place_of(&spot(SpotKind::Off, Some("z"), 1.2, 18.0));
-        assert_eq!(step(&spots, Some((&gone, 1)), true), Some(1), "accepted: the next moved up into its row");
+        assert_eq!(
+            step(&spots, Some((&gone, 1)), true),
+            Some(1),
+            "accepted: the next moved up into its row"
+        );
         assert_eq!(step(&spots, Some((&gone, 3)), true), Some(0));
         assert_eq!(step(&[], None, true), None);
     }
@@ -253,17 +373,26 @@ mod tests {
     fn no_hit_is_put_back_by_half() {
         // "b" was moved from 1.5 to past where "c" was, "c" further on: the
         // stretch takes in both, on either side of the move.
-        let plays = |event: &Event| Some(match event.id.0.as_str() {
-            "b" => 2.3,
-            "c" => 2.6,
-            _ => event.at,
-        });
+        let plays = |event: &Event| {
+            Some(match event.id.0.as_str() {
+                "b" => 2.3,
+                "c" => 2.6,
+                _ => event.at,
+            })
+        };
         for at in ["b", "c"] {
-            let EditRequest::Revert { place, .. } = put_back(&group(), &spot(SpotKind::Off, Some(at), 2.3, 20.0), 0.005, plays) else { panic!("put back") };
+            let EditRequest::Revert { place, .. } = put_back(&group(), &spot(SpotKind::Off, Some(at), 2.3, 20.0), 0.005, plays) else {
+                panic!("put back")
+            };
             let (from, to) = (place.spans[0].from, place.spans[0].to);
             for event in &group().events {
                 let inside = |t: f64| (from..to).contains(&t);
-                assert_eq!(inside(event.at), inside(plays(event).unwrap()), "{at}: {} in {from}..{to}", event.id.0);
+                assert_eq!(
+                    inside(event.at),
+                    inside(plays(event).unwrap()),
+                    "{at}: {} in {from}..{to}",
+                    event.id.0
+                );
             }
         }
     }

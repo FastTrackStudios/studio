@@ -24,7 +24,10 @@ fn main() -> std::process::ExitCode {
     #[cfg(feature = "agent")]
     // `signal do <action> [field=value…] [--json '{…}']`: one action run on
     // the running Signal (the window answers `signal_live.*`).
-    if std::env::args().nth(1).is_some_and(|first| first == "mcp" || first == "--headless" || first == "do") {
+    if std::env::args()
+        .nth(1)
+        .is_some_and(|first| first == "mcp" || first == "--headless" || first == "do")
+    {
         return studio::launch::main_as(studio::launch::Product::Signal);
     }
     app::main()

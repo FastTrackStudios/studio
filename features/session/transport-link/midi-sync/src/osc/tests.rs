@@ -132,11 +132,20 @@ fn it_seeks_then_locks_rides_a_dropout_and_holds_when_stopped_or_lost() {
 
 #[test]
 fn commands_read_back_as_sent_and_nothing_else_is_one() {
-    for command in [Command::Play, Command::Stop, Command::Seek { beats: 8_777.0 }, Command::PlayAt { beats: 4_108.25 }] {
+    for command in [
+        Command::Play,
+        Command::Stop,
+        Command::Seek { beats: 8_777.0 },
+        Command::PlayAt { beats: 4_108.25 },
+    ] {
         assert_eq!(parse_command(&encode_command(command)), Some(command), "{command:?}");
     }
     assert_eq!(&encode_command(Command::Stop)[..], b"/studio/command\0,s\0\0stop\0\0\0\0");
-    assert_eq!(parse_command(&encode(&at(1.0, 2.0, true))), None, "a transport message isn't a command");
+    assert_eq!(
+        parse_command(&encode(&at(1.0, 2.0, true))),
+        None,
+        "a transport message isn't a command"
+    );
     let mut wrong = encode_command(Command::Seek { beats: 1.0 });
     wrong[17] = b's';
     wrong[18] = 0;
@@ -151,7 +160,13 @@ fn the_place_is_the_line_through_the_rounded_beats() {
     let mut follower = OscFollower::new();
     let bpm = 122.0;
     let exact = |ms: f64| 8_800.0 + ms / 60_000.0 * bpm;
-    let sent = |ms: f64, beats: f64| Transport { stamp_ms: ms, beats: f64::from(beats as f32), playing: true, bpm, signature: (4, 4) };
+    let sent = |ms: f64, beats: f64| Transport {
+        stamp_ms: ms,
+        beats: f64::from(beats as f32),
+        playing: true,
+        bpm,
+        signature: (4, 4),
+    };
     let mut worst: f64 = 0.0;
     for n in 0..200u64 {
         let ms = 1_000.0 + n as f64 * 5.0;
@@ -174,7 +189,10 @@ fn a_hello_reads_back_as_sent() {
     // As Studio Link's osc.py reads it: the address, ",si", the host, a 32-bit int.
     assert_eq!(&hello[..20], b"/studio/hello\0\0\0,si\0");
     assert_eq!(parse_hello(&hello), Some(("192.168.1.128".to_string(), 9000)));
-    assert_eq!(parse_hello(&encode_hello("battleship.local", 65_535)), Some(("battleship.local".to_string(), 65_535)));
+    assert_eq!(
+        parse_hello(&encode_hello("battleship.local", 65_535)),
+        Some(("battleship.local".to_string(), 65_535))
+    );
     assert_eq!(parse_hello(&encode_hello(" ", 9000)), None, "no host");
     assert_eq!(parse_hello(&encode_hello("battleship", 0)), None, "no port");
     assert_eq!(parse_hello(&encode_ping()), None);

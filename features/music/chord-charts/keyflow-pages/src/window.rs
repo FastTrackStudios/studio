@@ -8,19 +8,19 @@ use app_frame::frame::{Frame, use_strip};
 use app_frame::look::{DIM, FAINT, Grounds, INK, RIM};
 use app_frame::song::{Asks, NoteValue, Song, SongDisplay};
 use app_frame::tabs::{NewTab, TabFace};
-use app_shell::Theme;
-use app_shell::ui::{Destination, PrimaryAction};
 use app_frame::title::{TitleDrag, TitleSpace};
 use app_frame::transport::{Presses, Shown, TransportPill};
+use app_shell::Theme;
+use app_shell::ui::{Destination, PrimaryAction};
 use chart::ChartAction;
 use dioxus::prelude::*;
 use notation_view::{EngravedPage, PageState};
 
 use crate::actions::{Action, SpaceId};
 use crate::chart::OpenChart;
-use crate::parts::{self, ACCENT, ACCENT_TEXT, ON_ACCENT};
 use crate::home::PhoneHome;
 use crate::navigation::{self, Tab};
+use crate::parts::{self, ACCENT, ACCENT_TEXT, ON_ACCENT};
 use crate::phone::{PhoneColumn, PhoneTop, Playing};
 use crate::state::{Entry, Keyflow, Problems};
 use crate::theory::shown;
@@ -187,7 +187,11 @@ pub fn KeyflowWindow(
     let only = keyflow.chart_only();
     let foot = (phone && !only).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
-    let sides = if phone { "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);" } else { "" };
+    let sides = if phone {
+        "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);"
+    } else {
+        ""
+    };
     rsx! {
         div {
             "data-keyflow-window": "{space.id()}",
@@ -291,7 +295,10 @@ impl Foot {
     fn of(keyflow: Keyflow, space: SpaceId, playing: bool) -> Foot {
         let has_sound = keyflow.player.read().is_some();
         Foot {
-            destinations: Tab::ALL.into_iter().map(|tab| Destination::new(tab.id(), tab.label(), tab.icon())).collect(),
+            destinations: Tab::ALL
+                .into_iter()
+                .map(|tab| Destination::new(tab.id(), tab.label(), tab.icon()))
+                .collect(),
             lit: navigation::lit(space, (keyflow.sheet)()),
             round: navigation::round(space, playing, has_sound).map(|round| {
                 let action = round.action();
@@ -331,7 +338,8 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
     // In a browser the keys it keeps have second ones (`Action::web_key`).
-    let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift)) || keyflow.key_down(&name, ctrl, alt, shift);
+    let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift))
+        || keyflow.key_down(&name, ctrl, alt, shift);
     tracing::debug!(keyflow.key = %name, keyflow.code = ?event.code(), ctrl, alt, shift, ran, "keyflow: a key");
     ran
 }
@@ -402,7 +410,11 @@ fn ControlBar() -> Element {
     let page = keyflow.last_page.read().clone();
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
     // A chart with nothing written yet reads as a new chart would: 4/4.
-    let meter = if page.meter.0 == 0 || page.meter.1 == 0 { (4, 4) } else { page.meter };
+    let meter = if page.meter.0 == 0 || page.meter.1 == 0 {
+        (4, 4)
+    } else {
+        page.meter
+    };
     let song = Song {
         bpm: page.tempo.unwrap_or(120.0),
         // The chart's written tempo is its own: a double click keeps it.
@@ -422,7 +434,8 @@ fn ControlBar() -> Element {
     let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
     let pen_out = (keyflow.pen)().is_some();
     let pen_glyph = rsx! { path { d: "M3 13l.9-3.4L11 2.5l2.5 2.5-7.1 7.1z", fill: "none", stroke: ink(pen_out), stroke_width: "1.4", stroke_linejoin: "round" } };
-    let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
+    let text_glyph =
+        rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     let titled = |action: Action| action.tip(&action.label());
     rsx! {
@@ -618,7 +631,11 @@ fn MixPill() -> Element {
     let has = (keyflow.has_reference)();
     let knob = (1.0 - mix) * TRACK;
     let title = if has {
-        format!("Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)", mix * 100.0, (1.0 - mix) * 100.0)
+        format!(
+            "Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)",
+            mix * 100.0,
+            (1.0 - mix) * 100.0
+        )
     } else {
         "No reference recording to mix with: a session's reference track, or the chart's \\media".to_owned()
     };
@@ -758,7 +775,8 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
     ("Escape", "Out of note input"),
 ];
 
-const HELP_HEADING: &str = "grid-column:1 / -1; padding:12px 0 4px; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;";
+const HELP_HEADING: &str =
+    "grid-column:1 / -1; padding:12px 0 4px; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;";
 
 /// A line of the `?` sheet.
 #[component]

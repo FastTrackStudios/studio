@@ -24,11 +24,7 @@ pub fn Toggle(param_ptr: ParamPtr, #[props(default)] label: Option<&'static str>
     let track_bg = if on { t.accent } else { t.toggle_off };
     let thumb_x = if on { "18px" } else { "2px" };
     let track_shadow = if on {
-        format!(
-            "{SUBTLE}, 0 0 8px {GLOW}",
-            SUBTLE = t.shadow_subtle,
-            GLOW = t.accent_glow,
-        )
+        format!("{SUBTLE}, 0 0 8px {GLOW}", SUBTLE = t.shadow_subtle, GLOW = t.accent_glow,)
     } else {
         t.shadow_inset.to_string()
     };

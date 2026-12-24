@@ -18,8 +18,8 @@ use dsp_core::num;
 
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::allpass::Allpass;
-use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::loop_eq::{self, LoopEq};
+use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
@@ -111,8 +111,7 @@ impl Tank {
 
 /// The round trip through both tanks, s: their delays and allpasses at
 /// their reference rate.
-const LOOP_SECONDS: f64 =
-    (617.0 + 439.0 + 4597.0 + 1559.0 + 887.0 + 3823.0 + 773.0 + 521.0 + 4357.0 + 1801.0 + 1019.0 + 3467.0) / 29_761.0;
+const LOOP_SECONDS: f64 = (617.0 + 439.0 + 4597.0 + 1559.0 + 887.0 + 3823.0 + 773.0 + 521.0 + 4357.0 + 1801.0 + 1019.0 + 3467.0) / 29_761.0;
 
 pub struct PlateProgenitor {
     // Input bandwidth
@@ -335,7 +334,9 @@ impl ReverbAlgorithm for PlateProgenitor {
         let a_lp = self.tank_a.hf_damping.tick(a_d1);
         // Bass control: blend between full signal and HP-filtered
         let a_hp_part = a_d1 - self.tank_a.bass_split.tick(a_d1); // highpassed
-        let a_damped = self.decay_eq.tick((a_lp * self.bass_mult + a_hp_part * (1.0 - self.bass_mult)) * self.decay, 0);
+        let a_damped = self
+            .decay_eq
+            .tick((a_lp * self.bass_mult + a_hp_part * (1.0 - self.bass_mult)) * self.decay, 0);
 
         // AP3 (modulated) → AP4 → Delay2
         let a3 = self.tank_a.ap3.tick(a_damped);
@@ -350,7 +351,9 @@ impl ReverbAlgorithm for PlateProgenitor {
 
         let b_lp = self.tank_b.hf_damping.tick(b_d1);
         let b_hp_part = b_d1 - self.tank_b.bass_split.tick(b_d1);
-        let b_damped = self.decay_eq.tick((b_lp * self.bass_mult + b_hp_part * (1.0 - self.bass_mult)) * self.decay, 1);
+        let b_damped = self
+            .decay_eq
+            .tick((b_lp * self.bass_mult + b_hp_part * (1.0 - self.bass_mult)) * self.decay, 1);
 
         let b3 = self.tank_b.ap3.tick(b_damped);
         let b4 = self.tank_b.ap4.tick(b3);

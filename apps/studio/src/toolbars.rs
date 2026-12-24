@@ -167,7 +167,10 @@ pub const MODE_SETS: [ModeSet; 2] = [
 /// The name of the toolbar `slot` shows in `mode`, if it shows one.
 #[must_use]
 pub fn shown(slot: Slot, mode: WindowMode) -> Option<&'static str> {
-    let own = MODE_SETS.iter().find(|set| set.mode == mode).and_then(|set| set.shows.iter().find(|(each, _)| *each == slot));
+    let own = MODE_SETS
+        .iter()
+        .find(|set| set.mode == mode)
+        .and_then(|set| set.shows.iter().find(|(each, _)| *each == slot));
     match own {
         Some((_, name)) => *name,
         None => DEFAULT_SET.iter().find(|(each, _)| *each == slot).map(|(_, name)| *name),
@@ -222,7 +225,10 @@ pub const LENGTHS: [f64; 8] = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 8.0, 16.0];
 #[must_use]
 pub fn step_length(measures: f64, up: bool) -> f64 {
     if up {
-        LENGTHS.into_iter().find(|each| *each > measures + 1e-9).unwrap_or(LENGTHS[LENGTHS.len() - 1])
+        LENGTHS
+            .into_iter()
+            .find(|each| *each > measures + 1e-9)
+            .unwrap_or(LENGTHS[LENGTHS.len() - 1])
     } else {
         LENGTHS.into_iter().rev().find(|each| *each < measures - 1e-9).unwrap_or(LENGTHS[0])
     }
@@ -328,7 +334,12 @@ fn kit_icon(tracks: NewTracks) -> &'static [u8] {
 #[component]
 fn KitButton(tracks: NewTracks, screen: crate::screen::ScreenHandle) -> Element {
     let screen = screen.0;
-    let src = use_hook(move || format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(kit_icon(tracks))));
+    let src = use_hook(move || {
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(kit_icon(tracks))
+        )
+    });
     let label = tracks.label();
     rsx! {
         document::Style { ".fts-kit:hover {{ background: {HOVER}; }}" }
@@ -612,19 +623,29 @@ mod tests {
 
     #[test]
     fn the_top_toolbar_shows_or_hides_the_automation() {
-        assert_eq!(toolbar(Slot::Top, WindowMode::Edit).map(|toolbar| toolbar.items), Some(vec![Item::Widget(Widget::Automation)]));
+        assert_eq!(
+            toolbar(Slot::Top, WindowMode::Edit).map(|toolbar| toolbar.items),
+            Some(vec![Item::Widget(Widget::Automation)])
+        );
     }
 
     #[test]
     fn the_tcp_toolbar_offers_a_new_track_under_the_last() {
-        assert_eq!(toolbar(Slot::Tcp, WindowMode::Mix).map(|toolbar| toolbar.items), Some(vec![Item::Widget(Widget::NewTrackBelow)]));
+        assert_eq!(
+            toolbar(Slot::Tcp, WindowMode::Mix).map(|toolbar| toolbar.items),
+            Some(vec![Item::Widget(Widget::NewTrackBelow)])
+        );
     }
 
     #[test]
     fn the_track_toolbar_shows_the_mode_first_and_opens_the_global_tracks_at_its_right() {
         for mode in WindowMode::ALL {
             let items = toolbar(Slot::Track, mode).expect("every mode has the track toolbar").items;
-            assert_eq!(items.first(), Some(&Item::Widget(Widget::Mode)), "{mode:?}: the mode, where it's changed");
+            assert_eq!(
+                items.first(),
+                Some(&Item::Widget(Widget::Mode)),
+                "{mode:?}: the mode, where it's changed"
+            );
             assert!(items.contains(&Item::Widget(Widget::AddTrack)));
             assert_eq!(items.last(), Some(&Item::Widget(Widget::GlobalTracks)));
             assert!(items.contains(&Item::Spacer), "the global tracks' button at the right");
@@ -652,7 +673,10 @@ mod tests {
     #[test]
     fn record_shows_the_pre_and_post_roll_across_the_top_and_the_rest_the_arrangements() {
         let top = toolbar(Slot::Top, WindowMode::Record).expect("a top toolbar").items;
-        assert!(top.contains(&Item::Widget(Widget::PreRoll)) && top.contains(&Item::Widget(Widget::PostRoll)), "{top:?}");
+        assert!(
+            top.contains(&Item::Widget(Widget::PreRoll)) && top.contains(&Item::Widget(Widget::PostRoll)),
+            "{top:?}"
+        );
         for mode in WindowMode::ALL.into_iter().filter(|mode| *mode != WindowMode::Record) {
             assert_eq!(shown(Slot::Top, mode), Some("Arrange"), "{mode:?}");
         }
@@ -708,11 +732,18 @@ mod tests {
         use recording::RecordingAction as R;
         let none = recording::RecordingSettings::default();
         assert_eq!(turned(Roll::Pre, &none), [R::SetPreRollOn { on: true }, R::SetCountIn { on: true }]);
-        let on = turned(Roll::Pre, &none).iter().try_fold(none, |settings, action| settings.apply(action)).unwrap();
+        let on = turned(Roll::Pre, &none)
+            .iter()
+            .try_fold(none, |settings, action| settings.apply(action))
+            .unwrap();
         assert!(on.pre_roll.on && on.pre_roll.count_in && on.pre_roll.measures == 1.0, "{on:?}");
         assert_eq!(turned(Roll::Pre, &on), [R::SetPreRollOn { on: false }]);
         assert_eq!(turned(Roll::Post, &none), [R::SetPostRollOn { on: true }]);
-        assert_eq!(stepped(Roll::Post, &none, true), R::SetPostRoll { measures: 2.0 }, "from a bar when none is set");
+        assert_eq!(
+            stepped(Roll::Post, &none, true),
+            R::SetPostRoll { measures: 2.0 },
+            "from a bar when none is set"
+        );
         assert_eq!(stepped(Roll::Pre, &on, false), R::SetPreRoll { measures: 0.5 });
     }
 

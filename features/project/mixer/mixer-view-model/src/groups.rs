@@ -176,7 +176,14 @@ fn group_rows(project: &ProjectState, id: GroupId, group: &Group, track: TrackId
     rows.push(Row::Sub("Moves together".into(), links.collect()));
     if group.linked.contains(&Family::Volume) {
         let on = balances(group);
-        rows.push(pick("Balance the volumes", on, GroupAction::PutGroup { id, group: balanced(group, !on) }));
+        rows.push(pick(
+            "Balance the volumes",
+            on,
+            GroupAction::PutGroup {
+                id,
+                group: balanced(group, !on),
+            },
+        ));
     }
     rows.extend([
         Row::Separator,
@@ -234,7 +241,11 @@ pub fn new_group(project: &ProjectState, tracks: &[TrackId]) -> Option<GroupActi
 
 /// Whether every member's volume makes room for the others'.
 fn balances(group: &Group) -> bool {
-    !group.members.is_empty() && group.members.values().all(|member| member.modifiers.contains(&Modifier::VolumeBalance))
+    !group.members.is_empty()
+        && group
+            .members
+            .values()
+            .all(|member| member.modifiers.contains(&Modifier::VolumeBalance))
 }
 
 /// `group` with its members' volumes balancing each other, or moving
@@ -255,9 +266,17 @@ fn balanced(group: &Group, on: bool) -> Group {
 /// much between them. Only the volumes are linked.
 #[must_use]
 pub fn new_balance(project: &ProjectState, tracks: &[TrackId]) -> Option<GroupAction> {
-    let Some(GroupAction::PutGroup { id, group }) = new_group(project, tracks) else { return None };
-    let group = Group { linked: [Family::Volume].into(), ..group };
-    Some(GroupAction::PutGroup { id, group: balanced(&group, true) })
+    let Some(GroupAction::PutGroup { id, group }) = new_group(project, tracks) else {
+        return None;
+    };
+    let group = Group {
+        linked: [Family::Volume].into(),
+        ..group
+    };
+    Some(GroupAction::PutGroup {
+        id,
+        group: balanced(&group, true),
+    })
 }
 
 /// A VCA `lead` turns up and down over `tracks`, in one action.

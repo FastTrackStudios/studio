@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use fixture::Attribute;
 use crate::matricks::{FromTo, GridFrom};
 use crate::{Fixture, Frame, FrameValue, Library, Loaded, Matricks};
+use fixture::Attribute;
 
 fn line(n: usize) -> Vec<Fixture<'static>> {
     (0..n)

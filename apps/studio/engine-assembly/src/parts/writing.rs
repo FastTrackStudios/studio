@@ -19,8 +19,8 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
 use automation_writer::{AutomationWriter, Written};
+use automation_writing::{Effect, Transport as Moved, Writer as _, WritingAction};
 use parameters::{Address, Holder, ParameterId, strip};
 use strip_fader::{Held, Hold};
 
@@ -95,7 +95,9 @@ impl Writing {
 
     /// Every block a window changed that isn't kept yet, forgotten here.
     pub(crate) fn take_unkept(&self) -> Vec<u64> {
-        std::mem::take(&mut *self.unkept.lock().unwrap_or_else(PoisonError::into_inner)).into_keys().collect()
+        std::mem::take(&mut *self.unkept.lock().unwrap_or_else(PoisonError::into_inner))
+            .into_keys()
+            .collect()
     }
 
     /// The blocks to keep now: each changed whose gesture `ended`, or
@@ -123,9 +125,18 @@ impl Writing {
     /// Who writes a pass on `address`: the window whose hand it was, while
     /// it collects; else none (the engine itself).
     fn writes(&self, address: &Address, now: std::time::Instant) -> Option<session::Author> {
-        let by = self.hands.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|(held, _)| held == address)?.1;
+        let by = self
+            .hands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(held, _)| held == address)?
+            .1;
         let collecting = self.collecting.lock().unwrap_or_else(PoisonError::into_inner);
-        collecting.iter().any(|(who, at)| *who == by && now.duration_since(*at) < COLLECTED_WITHIN).then_some(by)
+        collecting
+            .iter()
+            .any(|(who, at)| *who == by && now.duration_since(*at) < COLLECTED_WITHIN)
+            .then_some(by)
     }
 
     /// `instance`'s editor opened (`true`) or closed: whether its changes
@@ -248,7 +259,9 @@ fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, asked: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        let actions::Action::AutomationWriting(action) = action else { unreachable!("routed here by `run`") };
+        let actions::Action::AutomationWriting(action) = action else {
+            unreachable!("routed here by `run`")
+        };
         self.hear_transport();
         let now = |at: Option<f64>| at.unwrap_or_else(|| self.playhead());
         let writer = &self.writing.writer;
@@ -298,7 +311,11 @@ impl Engine {
         self.hear_transport();
         let at = self.playhead();
         let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let changed = if shown.is_empty() { Vec::new() } else { self.editors_changes(&shown) };
+        let changed = if shown.is_empty() {
+            Vec::new()
+        } else {
+            self.editors_changes(&shown)
+        };
         if !changed.is_empty() {
             self.follow_writer();
         }
@@ -311,11 +328,17 @@ impl Engine {
         let now = std::time::Instant::now();
         for (block, changes) in &changed {
             let own = changes.iter().any(|change| match change {
-                plugin_host::ParameterChange::Value { parameter, .. } => !written.contains(&Address::new(Holder::Slot(*block), parameter.clone())),
+                plugin_host::ParameterChange::Value { parameter, .. } => {
+                    !written.contains(&Address::new(Holder::Slot(*block), parameter.clone()))
+                }
                 _ => false,
             });
             if own {
-                self.writing.unkept.lock().unwrap_or_else(PoisonError::into_inner).insert(*block, now);
+                self.writing
+                    .unkept
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(*block, now);
             }
         }
         for (block, changes) in changed {
@@ -341,16 +364,22 @@ impl Engine {
     }
 
     /// What each block whose instance is in `shown` changed by its editor.
-    fn editors_changes(&self, shown: &std::collections::BTreeSet<plugin_host::InstanceId>) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
+    fn editors_changes(
+        &self,
+        shown: &std::collections::BTreeSet<plugin_host::InstanceId>,
+    ) -> Vec<(u64, Vec<plugin_host::ParameterChange>)> {
         use plugin_host::PluginHost as _;
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(hosting) = mix.hosting.as_deref() else { return Vec::new() };
         mix.effects
             .iter()
             .filter_map(|(effect, node)| match (effect, node.instance) {
-                (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => {
-                    hosting.host.changes(instance).ok().filter(|changes| !changes.is_empty()).map(|changes| (*block, changes))
-                }
+                (project_graph::Effect::Block(block), Some(instance)) if shown.contains(&instance) => hosting
+                    .host
+                    .changes(instance)
+                    .ok()
+                    .filter(|changes| !changes.is_empty())
+                    .map(|changes| (*block, changes)),
                 _ => None,
             })
             .collect()
@@ -363,9 +392,16 @@ impl Engine {
     pub(crate) fn hear_transport(&self) {
         use transport::Transport as _;
         let (state, clock) = (self.transport.sent(), self.transport.now());
-        let before = self.writing.heard.lock().unwrap_or_else(PoisonError::into_inner).replace((state, clock));
+        let before = self
+            .writing
+            .heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace((state, clock));
         let (before, from) = before.unwrap_or((transport::TransportState { playing: false, ..state }, clock));
-        let Some((moved, at)) = moved(&before, from, &state, clock) else { return };
+        let Some((moved, at)) = moved(&before, from, &state, clock) else {
+            return;
+        };
         if moved == Moved::Play {
             self.follow_writer();
         }
@@ -381,12 +417,17 @@ impl Engine {
         let mut automation = state.automation.clone();
         for envelope in self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
             // Refused when the document has one there by now, which is written instead.
-            if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope { envelope: envelope.clone() }) {
+            if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope {
+                envelope: envelope.clone(),
+            }) {
                 automation = with;
             }
         }
-        let modes: Vec<(Address, automation::Mode)> =
-            automation.envelopes().iter().map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target))).collect();
+        let modes: Vec<(Address, automation::Mode)> = automation
+            .envelopes()
+            .iter()
+            .map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target)))
+            .collect();
         self.writing.writer.follow(automation, modes);
     }
 
@@ -396,7 +437,9 @@ impl Engine {
     fn make_ready(&self, address: &Address) {
         let state = self.project.state();
         let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
-        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write) || state.automation.on(address).is_some() {
+        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write)
+            || state.automation.on(address).is_some()
+        {
             return;
         }
         let Some(value) = own_value(&state, address) else { return };
@@ -407,19 +450,36 @@ impl Engine {
             envelope.points = vec![curve::Point::new(0.0, value)];
             return;
         }
-        let last = state.automation.envelopes().iter().map(|envelope| envelope.id.0).chain(made.keys().map(|id| id.0)).max().unwrap_or(0);
+        let last = state
+            .automation
+            .envelopes()
+            .iter()
+            .map(|envelope| envelope.id.0)
+            .chain(made.keys().map(|id| id.0))
+            .max()
+            .unwrap_or(0);
         let id = automation::EnvelopeId(last + 1);
-        let envelope = automation::Envelope { points: vec![curve::Point::new(0.0, value)], armed: true, visible: true, ..automation::Envelope::new(id, address.clone()) };
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, value)],
+            armed: true,
+            visible: true,
+            ..automation::Envelope::new(id, address.clone())
+        };
         made.insert(id, envelope);
     }
 
     /// A finished pass, in the document: with the envelope it's the first
     /// of, when that isn't there yet, as one step.
     fn keep_pass(&self, action: automation::AutomationAction) -> Result<(), actions::Refusal> {
-        let automation::AutomationAction::WritePoints { id, points } = action else { return Ok(self.project.execute(action.into())?) };
+        let automation::AutomationAction::WritePoints { id, points } = action else {
+            return Ok(self.project.execute(action.into())?);
+        };
         let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         let state = self.project.state();
-        let target = made.as_ref().map(|envelope| envelope.target.clone()).or_else(|| Some(state.automation.get(id)?.target.clone()));
+        let target = made
+            .as_ref()
+            .map(|envelope| envelope.target.clone())
+            .or_else(|| Some(state.automation.get(id)?.target.clone()));
         let step = match made {
             None => vec![automation::AutomationAction::WritePoints { id, points }.into()],
             Some(mut envelope) => match state.automation.on(&envelope.target) {
@@ -427,17 +487,26 @@ impl Engine {
                 Some(there) => vec![automation::AutomationAction::WritePoints { id: there.id, points }.into()],
                 None => {
                     if state.automation.get(id).is_some() {
-                        envelope.id = automation::EnvelopeId(state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1);
+                        envelope.id = automation::EnvelopeId(
+                            state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1,
+                        );
                     }
                     let id = envelope.id;
-                    vec![automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()]
+                    vec![
+                        automation::AutomationAction::AddEnvelope { envelope }.into(),
+                        automation::AutomationAction::WritePoints { id, points }.into(),
+                    ]
                 }
             },
         };
         let now = std::time::Instant::now();
         match target.and_then(|target| self.writing.writes(&target, now)) {
             Some(by) => {
-                self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).push(Pass { by, step, since: now });
+                self.writing
+                    .passes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(Pass { by, step, since: now });
                 Ok(())
             }
             None => Ok(self.project.execute_all(step)?),
@@ -462,8 +531,9 @@ impl Engine {
 
     /// The passes left for a window that stopped asking, written here.
     fn write_uncollected(&self, now: std::time::Instant) {
-        let (late, rest): (Vec<Pass>, Vec<Pass>) =
-            std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner)).into_iter().partition(|pass| now.duration_since(pass.since) >= COLLECTED_WITHIN);
+        let (late, rest): (Vec<Pass>, Vec<Pass>) = std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner))
+            .into_iter()
+            .partition(|pass| now.duration_since(pass.since) >= COLLECTED_WITHIN);
         self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).extend(rest);
         for pass in late {
             // A refused write is the project's own refusal, reported there.
@@ -492,7 +562,11 @@ impl Engine {
                 FaderOf::Master => mixer::StripId::MASTER,
                 FaderOf::Send(_) => return Ok(()),
             };
-            let action = if which == 0 { mixer::MixerAction::SetVolume { id: strip, gain: value } } else { mixer::MixerAction::SetPan { id: strip, pan: value } };
+            let action = if which == 0 {
+                mixer::MixerAction::SetVolume { id: strip, gain: value }
+            } else {
+                mixer::MixerAction::SetPan { id: strip, pan: value }
+            };
             return Ok(self.project.execute(project::ProjectAction::Mixer(action))?);
         }
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -514,7 +588,13 @@ impl Engine {
             Effect::Hold(value) => Held::Value(value),
             Effect::Trim(by) => Held::Trim(by),
             Effect::Release => Held::Free,
-            Effect::SetControl(_) | Effect::StartPass | Effect::Record(_) | Effect::RecordHeld | Effect::RecordReturn | Effect::EndPass { .. } | Effect::Punch(_) => {
+            Effect::SetControl(_)
+            | Effect::StartPass
+            | Effect::Record(_)
+            | Effect::RecordHeld
+            | Effect::RecordReturn
+            | Effect::EndPass { .. }
+            | Effect::Punch(_) => {
                 return Ok(());
             }
         };
@@ -536,8 +616,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Mode};
-    use automation_writing::{Transport, Writer as _, Writing};
     use automation_writer::{AutomationWriter, Written};
+    use automation_writing::{Transport, Writer as _, Writing};
     use parameters::{Address, Holder, Normalized, ParameterId};
     use plugin_host::ParameterChange;
 
@@ -549,20 +629,52 @@ mod tests {
     fn a_plug_ins_own_knob_writes_its_envelope() {
         let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
         let writer = AutomationWriter::new(Writing::default());
-        let envelope = Envelope { points: vec![curve::Point::new(0.0, 0.5)], armed: true, ..Envelope::new(EnvelopeId(1), gain.clone()) };
+        let envelope = Envelope {
+            points: vec![curve::Point::new(0.0, 0.5)],
+            armed: true,
+            ..Envelope::new(EnvelopeId(1), gain.clone())
+        };
         writer.follow(Automation::from_envelopes([envelope]), [(gain.clone(), Mode::Touch)]);
         writer.transport(Transport::Play, 0.0);
         let mut editing = BTreeMap::new();
-        let value = |v: f64| ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(v) };
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Begin { parameter: ParameterId::Number(0) }, value(0.6)], 1.0);
+        let value = |v: f64| ParameterChange::Value {
+            parameter: ParameterId::Number(0),
+            value: Normalized::new(v),
+        };
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![
+                ParameterChange::Begin {
+                    parameter: ParameterId::Number(0),
+                },
+                value(0.6),
+            ],
+            1.0,
+        );
         editor_changes(&writer, &mut editing, 10, vec![value(0.8)], 1.5);
         assert_eq!(writer.writing(), std::slice::from_ref(&gain), "held at its editor");
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::End { parameter: ParameterId::Number(0) }], 2.0);
-        let actions: Vec<AutomationAction> = writer.take().into_iter().filter_map(|w| match w {
-            Written::Action(action) => Some(action),
-            Written::Engine { .. } => None,
-        }).collect();
-        let [AutomationAction::WritePoints { id, points }] = actions.as_slice() else { panic!("{actions:?}") };
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![ParameterChange::End {
+                parameter: ParameterId::Number(0),
+            }],
+            2.0,
+        );
+        let actions: Vec<AutomationAction> = writer
+            .take()
+            .into_iter()
+            .filter_map(|w| match w {
+                Written::Action(action) => Some(action),
+                Written::Engine { .. } => None,
+            })
+            .collect();
+        let [AutomationAction::WritePoints { id, points }] = actions.as_slice() else {
+            panic!("{actions:?}")
+        };
         assert_eq!(*id, EnvelopeId(1));
         assert!(points.iter().any(|p| p.at == 1.5 && (p.value - 0.8).abs() < 1e-12), "{points:?}");
         assert!(editing.is_empty());
@@ -575,7 +687,16 @@ mod tests {
         let gain = Address::new(Holder::Slot(10), ParameterId::Number(0));
         let writer = AutomationWriter::new(Writing::default());
         let mut editing = BTreeMap::new();
-        editor_changes(&writer, &mut editing, 10, vec![ParameterChange::Value { parameter: ParameterId::Number(0), value: Normalized::new(0.3) }], 1.0);
+        editor_changes(
+            &writer,
+            &mut editing,
+            10,
+            vec![ParameterChange::Value {
+                parameter: ParameterId::Number(0),
+                value: Normalized::new(0.3),
+            }],
+            1.0,
+        );
         assert_eq!(writer.writing(), [gain]);
         writer.expire(1.6);
         assert!(writer.writing().is_empty());

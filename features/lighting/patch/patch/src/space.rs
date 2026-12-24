@@ -57,4 +57,3 @@ pub struct DmxAddress {
     /// `start + footprint_len - 1` per its `ChannelMap`.
     pub start_channel: u16,
 }
-

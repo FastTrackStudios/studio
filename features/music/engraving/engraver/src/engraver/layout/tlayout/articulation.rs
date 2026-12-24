@@ -388,7 +388,12 @@ fn layout_articulation_at(
     // The glyph starts at its left edge, and stands on its baseline above a
     // note or hangs from it below.
     let baseline = if above { bbox.y1 } else { bbox.y0 };
-    let commands = vec![PaintCommand::glyph(glyph, Point::new(bbox.x0, baseline), spatium * config.scale, Color::BLACK)];
+    let commands = vec![PaintCommand::glyph(
+        glyph,
+        Point::new(bbox.x0, baseline),
+        spatium * config.scale,
+        Color::BLACK,
+    )];
 
     // Create scene node
     let mut scene = SceneNode::group(SemanticId::new(ElementType::Articulation, input.id));

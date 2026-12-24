@@ -102,24 +102,42 @@ pub async fn open(url: &str, me: PeerId, pass: &str) -> Result<(WebCarrier, Sock
     let close = {
         let (first, carrier_slot) = (first.clone(), carrier_slot.clone());
         Closure::<dyn FnMut(CloseEvent)>::new(move |event: CloseEvent| {
-            let why = if event.reason().is_empty() { "the connection closed".to_owned() } else { event.reason() };
+            let why = if event.reason().is_empty() {
+                "the connection closed".to_owned()
+            } else {
+                event.reason()
+            };
             match carrier_slot.borrow().as_ref() {
                 Some(carrier) => carrier.closed(&why),
                 None => {
-                    first.borrow_mut().get_or_insert(Err(format!("{why} (is Signal serving its rig there?)")));
+                    first
+                        .borrow_mut()
+                        .get_or_insert(Err(format!("{why} (is Signal serving its rig there?)")));
                 }
             }
         })
     };
     socket.set_onmessage(Some(message.as_ref().unchecked_ref()));
     socket.set_onclose(Some(close.as_ref().unchecked_ref()));
-    let hello = serde_json::to_string(&Hello { peer: me.0, pass: pass.to_owned() }).map_err(|why| why.to_string())?;
+    let hello = serde_json::to_string(&Hello {
+        peer: me.0,
+        pass: pass.to_owned(),
+    })
+    .map_err(|why| why.to_string())?;
     let started = Date::now();
     let mut said_hello = false;
     loop {
         if let Some(said) = first.borrow_mut().take() {
             let carrier = said?;
-            return Ok((carrier.clone(), Socket { socket, carrier, _message: message, _close: close }));
+            return Ok((
+                carrier.clone(),
+                Socket {
+                    socket,
+                    carrier,
+                    _message: message,
+                    _close: close,
+                },
+            ));
         }
         if !said_hello && socket.ready_state() == WebSocket::OPEN {
             socket.send_with_str(&hello).map_err(|why| format!("{why:?}"))?;
