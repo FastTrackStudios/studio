@@ -5,7 +5,7 @@ use std::time::Duration;
 use dioxus::prelude::{ReadableExt, VirtualDom, WritableExt};
 use headless_window::Headless;
 
-use crate::made_up::{Asked, MadeUp, MadeUpProps, Moving, State};
+use super::made_up::{Asked, MadeUp, MadeUpProps, Moving, State};
 
 const FRAMES: u32 = 120;
 
@@ -15,7 +15,7 @@ fn middle_and_worst(mut all: Vec<Duration>) -> (f64, f64) {
     (ms(all[all.len() / 2]), ms(all[all.len() * 95 / 100]))
 }
 
-/// `cargo test -p ignition-pages --test integration frame_times -- --ignored --nocapture`
+/// `cargo test -p ignition-pages --lib frame_times -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, for PERF.md"]
 fn frame_times() {

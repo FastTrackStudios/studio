@@ -1,0 +1,249 @@
+//! The chart's right-click menu, as MuseScore's: what can be done to what's
+//! selected, at the pointer. A right press selects what's under it first
+//! ([`notation_view::EngravedPage`]'s `onmenu`), so every row here acts on
+//! the selection, by the same action its key runs.
+
+use app_frame::look::{DIM, INK, PILL, RIM};
+use chart::{Articulation, ChartViewAction as V};
+use dioxus::prelude::*;
+use notation_view::PageState;
+use notation_view::gesture::Selected;
+
+use crate::actions::Action;
+use crate::state::Keyflow;
+
+/// What a row runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Runs {
+    /// One of the window's actions.
+    Window(Action),
+    /// One of the page's that the window has no action for: its name here,
+    /// and its key.
+    Page { view: V, id: &'static str, key: &'static str },
+}
+
+/// A row of the menu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Row {
+    pub label: &'static str,
+    pub runs: Runs,
+}
+
+impl Row {
+    const fn window(label: &'static str, action: Action) -> Row {
+        Row {
+            label,
+            runs: Runs::Window(action),
+        }
+    }
+
+    const fn page(label: &'static str, view: V, id: &'static str, key: &'static str) -> Row {
+        Row {
+            label,
+            runs: Runs::Page { view, id, key },
+        }
+    }
+
+    /// Its name, as a script finds it.
+    fn id(self) -> String {
+        match self.runs {
+            Runs::Window(action) => action.id(),
+            Runs::Page { id, .. } => id.to_owned(),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self.runs {
+            Runs::Window(action) => action.key_here(),
+            Runs::Page { key, .. } => key,
+        }
+    }
+}
+
+/// The menu's rows for what `page` has selected, in groups with a line
+/// between: only those that do something to it.
+#[must_use]
+pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
+    let in_a_bar = page.selected.bar().is_some();
+    let one_bar = matches!(page.selected, Selected::Bar(_) | Selected::Beat { .. });
+    // Notes picked themselves, not a bar with its notes.
+    let noted = page.notes.is_some();
+    let alone = noted && matches!(page.selected, Selected::Beat { .. });
+    // A rest can't be tied, marked or respelled.
+    let pitched = page.notes.is_some_and(|common| !common.rests);
+    let groups = [
+        vec![
+            (alone, Row::window("Cut", Action::CutNotes)),
+            (in_a_bar, Row::window("Copy", Action::CopyBars)),
+            (in_a_bar, Row::window("Paste", Action::PasteBars)),
+            (
+                in_a_bar,
+                Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
+            ),
+            (
+                in_a_bar,
+                Row::page("Paste at double length", V::ChartPasteDouble, "notes.paste-double", "Ctrl+Shift+W"),
+            ),
+            (noted, Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X")),
+        ],
+        vec![
+            (one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete")),
+            (
+                alone,
+                Row::page("Delete and close up", V::ChartRemoveBar, "notes.close-up", "Ctrl+Delete"),
+            ),
+        ],
+        vec![
+            (pitched, Row::window("Tie", Action::Tie)),
+            (pitched, Row::window("Slur", Action::Slur)),
+            // On a bar these mark its first chord, not its notes.
+            (pitched && alone, Row::window("Accent", Action::Articulate(Articulation::Accent))),
+            (
+                pitched && alone,
+                Row::window("Staccato", Action::Articulate(Articulation::Staccato)),
+            ),
+        ],
+        vec![(pitched, Row::page("Respell", V::RespellNote, "notes.respell", "J"))],
+        vec![
+            (one_bar, Row::window("Add chord", Action::TypeChord)),
+            (one_bar, Row::window("Words", Action::Words)),
+        ],
+        vec![
+            (in_a_bar, Row::window("Add a bar after", Action::AddBar)),
+            // On notes that key closes up what is left of their bar.
+            (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
+        ],
+        vec![
+            (
+                true,
+                Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
+            ),
+            (alone, Row::page("Select similar", V::SelectSimilar, "notes.select-similar", "")),
+            (
+                alone,
+                Row::page(
+                    "Select similar in these bars",
+                    V::SelectSimilarInRange,
+                    "notes.select-similar-in-range",
+                    "",
+                ),
+            ),
+        ],
+    ];
+    let fitting = |group: Vec<(bool, Row)>| group.into_iter().filter_map(|(fits, row)| fits.then_some(row)).collect::<Vec<_>>();
+    groups.into_iter().map(fitting).filter(|group| !group.is_empty()).collect()
+}
+
+/// The menu's width, a row's height, a line's with its margins, and the
+/// box's padding and edge on one side, px.
+const WIDTH: f64 = 236.0;
+const ROW: f64 = 24.0;
+const LINE: f64 = 9.0;
+const EDGE: f64 = 5.0;
+
+/// How tall the menu of `groups` is, px.
+fn height(groups: &[Vec<Row>]) -> f64 {
+    let rows: usize = groups.iter().map(Vec::len).sum();
+    rows as f64 * ROW + groups.len().saturating_sub(1) as f64 * LINE + 2.0 * EDGE
+}
+
+/// Where a menu `size` asked for at `at` goes to be whole in a window of
+/// `room`: moved left or up as far as it must, never past the top left.
+fn placed(at: (f64, f64), size: (f64, f64), room: Option<(f64, f64)>) -> (f64, f64) {
+    let Some(room) = room else { return at };
+    (at.0.min(room.0 - size.0).max(0.0), at.1.min(room.1 - size.1).max(0.0))
+}
+
+/// The menu opened at `at`, the window's px.
+pub(crate) fn open(keyflow: Keyflow, at: (f64, f64)) {
+    let mut menu = keyflow.menu;
+    menu.set(Some(at));
+}
+
+/// The menu gone, and the keyboard the page's again.
+fn close(keyflow: Keyflow) {
+    let mut menu = keyflow.menu;
+    menu.set(None);
+    keyflow.page_takes_keys();
+}
+
+/// A key pressed in the window: an open menu closes. True when that was all
+/// it was for (Escape); any other key then does what it always does.
+pub(crate) fn key_down(keyflow: Keyflow, name: &str) -> bool {
+    if keyflow.menu.peek().is_none() {
+        return false;
+    }
+    close(keyflow);
+    name == "Escape"
+}
+
+/// A row pressed: what it runs run, as its key would.
+fn choose(keyflow: Keyflow, runs: Runs) {
+    match runs {
+        Runs::Window(action) => keyflow.run(action),
+        Runs::Page { view, .. } => {
+            let refused = keyflow.keys().run(view).err();
+            let mut said = keyflow.said;
+            said.set(refused);
+        }
+    }
+    close(keyflow);
+}
+
+/// The menu, while it's open, over a layer that takes the press outside it.
+#[component]
+pub fn ChartMenu() -> Element {
+    let keyflow: Keyflow = use_context();
+    let Some(at) = (keyflow.menu)() else {
+        return rsx! {};
+    };
+    let groups = rows(&keyflow.page.read());
+    let (left, top) = placed(at, (WIDTH, height(&groups)), (keyflow.viewport)());
+    rsx! {
+        div {
+            "data-chart-menu-outside": "",
+            style: "position:absolute; inset:0; z-index:48;",
+            onclick: move |_| close(keyflow),
+            oncontextmenu: move |event: MouseEvent| {
+                event.prevent_default();
+                close(keyflow);
+            },
+        }
+        div {
+            "data-chart-menu": "",
+            style: "position:absolute; left:{left}px; top:{top}px; z-index:49; width:{WIDTH}px; \
+                    max-height:100%; overflow-y:auto; box-sizing:border-box; \
+                    padding:{EDGE - 1.0}px; border:1px solid {RIM}; border-radius:8px; background:{PILL}; color:{INK}; font-size:12px; \
+                    box-shadow:0 10px 28px rgba(0,0,0,0.45); cursor:default;",
+            oncontextmenu: move |event: MouseEvent| event.prevent_default(),
+            for (n, group) in groups.into_iter().enumerate() {
+                div { key: "{n}",
+                    if n > 0 {
+                        div { style: "height:1px; margin:4px 6px; background:{RIM};" }
+                    }
+                    for row in group {
+                        MenuRow { key: "{row.id()}", row }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A row: its label at the left, its key at the right.
+#[component]
+fn MenuRow(row: Row) -> Element {
+    let keyflow: Keyflow = use_context();
+    rsx! {
+        div {
+            "data-menu-row": "{row.id()}",
+            role: "button",
+            aria_label: "{row.label}",
+            style: "box-sizing:border-box; height:{ROW}px; padding:0 8px; border-radius:5px; display:flex; align-items:center; \
+                    justify-content:space-between; gap:12px; white-space:nowrap;",
+            onclick: move |_| choose(keyflow, row.runs),
+            span { "{row.label}" }
+            span { style: "color:{DIM}; font-size:11px;", "{row.key()}" }
+        }
+    }
+}

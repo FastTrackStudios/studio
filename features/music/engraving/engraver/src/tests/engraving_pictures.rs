@@ -5,7 +5,7 @@
 #![cfg(feature = "paint")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::golden::{assert_golden, page_one};
+use super::golden::{assert_golden, page_one, phone_page};
 use crate::renderer::ChartView;
 
 fn picture(name: &str, part: f64, source: &str) {
@@ -134,6 +134,34 @@ fn accents_stand_under_their_chords() {
         "Accents - Test\n#D 120bpm 4/4\n\n[Hits] 2\n>F_4 >F_4 r8 >F_8 >C_4 | C_8 >G_4. >F_2\n\n\
          VS 2\nF_2. C_4 ~ | C_8 G_4. F_2\n\nBR 4\nG | Em // >'D // | G | A\n\nPRE 2\n>'G / >'G / >'G / >'G / | C\n",
     );
+}
+
+/// A made-up chart with what a phone's page has to find room for: a header
+/// with a count-in, a direction over a section's first bar, words under
+/// stems, and a cue beside a dynamic.
+const ON_A_PHONE: &str = "Paper Lantern (Number Chart) - Test Band\nbAb 72bpm 6/8\n\nCount 1\n\nVS 8\n1 . 4/1 1\n6m 5 4 4\n\n\
+     CH 8\ndyn f\n^\"Lift\" 4 5 6m 1/3\n4 5 1_4. 1_4. 5'\n[lyrics lrc]\n@1 Over @3 and again\n@5 under @6 now @7 on\n\n\
+     VS 8\n1 5/7 6m 4\n2m7 5sus 1 1\n\n\
+     BR 4\n@bells \"Bells melody\"\ndyn mp@2\n4_8t 5_8t 6m_8t 4_8 4_4. 2m7 s2. 5sus\n\nCH 4\n4 5 6m 1\n";
+
+fn phone(name: &str, page: u32, size: (f64, f64)) {
+    let chart = keyflow_lang::text::chart::parse_chart(ON_A_PHONE).expect("the chart parses");
+    assert_golden(&format!("engraving/{name}"), &phone_page(&chart, page, size, 1.8));
+}
+
+/// Upright: the header is three rows, a section stands as far from words
+/// over it as from plain bars, and a dynamic clears the cue under it.
+#[test]
+fn a_phone_s_page_is_full_of_music() {
+    phone("phone-upright", 0, (460.0, 820.0));
+}
+
+/// On its side: the title's block is a third of the page, and the next page
+/// holds a chorus and the verse after it.
+#[test]
+fn a_phone_on_its_side_loses_no_page_to_the_header() {
+    phone("phone-sideways", 0, (970.0, 260.0));
+    phone("phone-sideways-next", 1, (970.0, 260.0));
 }
 
 /// A beam written by hand (`[` to `]`) replaces the meter's own; `[]` is a

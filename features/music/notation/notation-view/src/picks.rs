@@ -8,7 +8,8 @@
 //! in. [`Editing::selected`] follows it: the beat of its first note, or, for
 //! a bar pressed, that bar, whose notes are then the picks.
 
-use chart::{Articulation, ChartAction, ChartPage, ChartViewAction};
+use chart::{Articulation, ChartAction, ChartPage, ChartViewAction, NoteMark};
+use keyflow_lang::edit::close_up::{close_up, whole_bars};
 use keyflow_lang::edit::music::{Event, MARKS};
 use keyflow_lang::edit::notes::{self, Change, Phrase, Pick};
 use keyflow_lang::edit::{Duration, EventKind, Mode, Outcome, Pos, Score, Target, Value};
@@ -26,6 +27,9 @@ const NEAR: f64 = 4.0;
 pub enum Drag {
     /// The notes moved this many staff steps up, each `step` pixels.
     Notes { by: i32, step: f64 },
+    /// The notes selected carried so that the one pressed, at `from`, is at
+    /// `to`: copied there with Ctrl held. `line` is where that is drawn.
+    Carry { from: Pos, to: Pos, copy: bool, line: Rect },
     /// A box drawn, and what's in it selected.
     Box(Rect),
 }
@@ -296,6 +300,34 @@ impl Context {
         out.refused.or_else(|| notes::describe(&score, &picks))
     }
 
+    /// The notes selected carried to another place, or copied there, as one
+    /// edit ([`Drag::Carry`]).
+    pub fn carry(&mut self, from: Pos, to: Pos, copy: bool) -> Option<ChartAction> {
+        let out = self.edit(|picks, score| notes::carry(score, picks, from, to, copy));
+        if out.is_some() {
+            let picks = self.input.state.picks.clone();
+            self.choose(picks);
+        }
+        out
+    }
+
+    /// Where the pointer at `at` would put the note pressed, by the grid of
+    /// its own length, and a line over the staff there: note input's shadow,
+    /// asked in Normal mode, and at any height.
+    pub fn place_under(&self, geometry: &Geometry, note: Pick, at: Point) -> Option<(Pos, Rect)> {
+        let model = self.model.as_deref()?;
+        let (to, x, staff) = crate::shadow::place(geometry, model, &entering(&self.input, Some(model), note), at)?;
+        Some((
+            to,
+            Rect {
+                x: x - 1.0,
+                y: staff.y - staff.h / 2.0,
+                w: 2.0,
+                h: 2.0 * staff.h,
+            },
+        ))
+    }
+
     /// `change` done to the notes selected, as one edit.
     pub fn change(&mut self, change: Change) -> Option<ChartAction> {
         self.edit(|picks, score| notes::change(score, picks, change))
@@ -433,6 +465,12 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
     if let Some(done) = clipboard(context, action) {
         return Some(done);
     }
+    if crate::similar::run(context, action).is_some() {
+        return Some(None);
+    }
+    if let Some(done) = crate::regroup::run(context, action) {
+        return Some(done);
+    }
     if context.input.mode().is_input() || context.editing.typing.is_some() || context.input.state.picks.is_empty() {
         return None;
     }
@@ -479,6 +517,8 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             }
             // A note's name: note input begins here with it, as MuseScore's.
             A::ChartLetter { .. } => return Some(enter(context, &model, first, action)),
+            // Whole bars are the bar's own to take out.
+            A::ChartRemoveBar if !whole_bars(score, picks) => return Some(context.edit(|picks, score| close_up(score, picks))),
             _ => {}
         }
     } else if notes_of.is_empty() {
@@ -514,7 +554,16 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         A::ToggleTie => Change::Tie,
         A::ToggleSlur => Change::Slur,
         A::ToggleBeam => Change::Beam,
+        A::SetVoice { voice } => Change::Voice(voice.checked_sub(1)?),
+        A::ExchangeVoices => Change::ExchangeVoices,
         A::ToggleTenuto => Change::Mark(mark("tenuto")?),
+        A::ToggleNoteMark { mark: NoteMark::Cross } => Change::Mark(mark("cross")?),
+        A::ToggleNoteMark { mark: NoteMark::Ghost } => Change::Mark(mark("ghost")?),
+        A::ToggleNoteMark { mark: NoteMark::Tremolo } => Change::Tremolo,
+        A::ToggleNoteMark {
+            mark: NoteMark::Staccatissimo,
+        } => Change::Mark(mark("staccatissimo")?),
+        A::ToggleNoteMark { mark: NoteMark::Fall } => Change::Mark(mark("fall")?),
         // The band's stop is a chord's.
         A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
         A::ChartDelete | A::EnterRest => Change::Delete,

@@ -76,6 +76,9 @@ pub enum Change {
     Delete,
     /// Given an articulation ([`MARKS`]), or rid of it when all have it.
     Mark(u8),
+    /// A tremolo of one stroke through the stem more than they all have:
+    /// one, two, three, then none.
+    Tremolo,
     /// Each made this many notes in its time, the first it and the others
     /// rests (Ctrl+2–9).
     Tuplet(u8),
@@ -85,6 +88,16 @@ pub enum Change {
     /// One beam over those of a bar, a note alone left by itself; written
     /// already, the meter's own again.
     Beam,
+    /// Rhythmic slashes as long, or slashes made notes (/).
+    Slashes,
+    /// Their bars' values split with ties where the meter groups its beats.
+    Regroup,
+    /// Held through the rests after them, up to the next note (Alt+W).
+    Extend,
+    /// Moved to this voice, 0 to 3, where they are (Ctrl+Alt+1–4).
+    Voice(u8),
+    /// Voices 1 and 2 exchanged in their bars.
+    ExchangeVoices,
 }
 
 /// An event's address: voice, bar, index in the bar.
@@ -394,14 +407,20 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Tie => tie(score, picks),
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
+        Change::Tremolo => tremolo(score, picks),
         Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
         Change::Beam => beam(score, picks),
+        Change::Slashes => super::slashes::toggle(score, picks),
+        Change::Regroup => super::regroup::regroup(score, picks),
+        Change::Extend => super::regroup::extend(score, picks),
+        Change::Voice(voice) => super::voices::move_to(score, picks, voice),
+        Change::ExchangeVoices => super::voices::exchange(score, picks),
     }
 }
 
 /// Why `voice`'s line in `bar` takes no edit, if it does not.
-fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
+pub(super) fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
     if let Some(why) = score.read_only.get(bar).and_then(Option::as_ref) {
         return Err(format!("Bar {} is read-only: {why}", bar + 1));
     }
@@ -458,7 +477,7 @@ pub struct Common {
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
-    pub marks: u8,
+    pub marks: u16,
     /// The bar and beat the first of them starts in, and the last ends in,
     /// from 1.
     pub over: [(u32, u8); 2],
@@ -923,6 +942,63 @@ pub fn paste(score: &mut Score, picks: &mut Vec<Pick>, voice: u8, at: Pos, phras
     }
 }
 
+/// `picks` taken from where they are, or copied (`keep`), and written as much
+/// later or earlier as `to` is from `held`, one of them: a phrase dragged.
+pub fn carry(score: &mut Score, picks: &mut Vec<Pick>, held: Pos, to: Pos, keep: bool) -> Outcome {
+    let Some(first) = picks.iter().min_by_key(|p| p.pos()).copied() else {
+        return Outcome::default();
+    };
+    let by = ticks_to(score, first.voice, to) - ticks_to(score, first.voice, held);
+    let Some(at) = pos_at(score, first.voice, ticks_to(score, first.voice, first.pos()) + by) else {
+        return Outcome::refuse("There is no room before the first bar");
+    };
+    let phrase = match copy(score, picks) {
+        Ok(phrase) => phrase,
+        Err(why) => return Outcome::refuse(why),
+    };
+    let (was, own) = (score.clone(), picks.clone());
+    let taken = if keep {
+        Outcome::default()
+    } else {
+        change(score, picks, Change::Delete)
+    };
+    let mut out = if taken.refused.is_some() {
+        taken.clone()
+    } else {
+        paste(score, picks, first.voice, at, &phrase)
+    };
+    // Refused, or cut short: a phrase is moved whole or not at all.
+    if out.refused.is_some() {
+        (*score, *picks) = (was, own);
+        out.changed.clear();
+        return out;
+    }
+    out.changed.extend(taken.changed);
+    out.changed.sort_unstable();
+    out.changed.dedup();
+    out
+}
+
+/// How far into the chart `at` is, in ticks.
+pub(super) fn ticks_to(score: &Score, voice: u8, at: Pos) -> i64 {
+    let before: u32 = score.voice_bars(voice).iter().take(at.bar).map(|bar| bar.length).sum();
+    i64::from(before + at.tick)
+}
+
+/// The place `ticks` into the chart; none before it. Past its end is the
+/// bar after the last.
+pub(super) fn pos_at(score: &Score, voice: u8, ticks: i64) -> Option<Pos> {
+    let mut tick = u32::try_from(ticks).ok()?;
+    let bars = score.voice_bars(voice);
+    for (bar, line) in bars.iter().enumerate() {
+        if tick < line.length {
+            return Some(Pos { bar, tick });
+        }
+        tick -= line.length;
+    }
+    Some(Pos { bar: bars.len(), tick: 0 })
+}
+
 /// `picks` written again right after themselves, and selected there (R).
 pub fn repeat(score: &mut Score, picks: &mut Vec<Pick>) -> Outcome {
     let end = picks.iter().map(|p| reach(score, *p)).max().unwrap_or_default();
@@ -1188,7 +1264,7 @@ fn tie(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
 }
 
 /// The events picked made rests, a note of a chord taken out of it.
-fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
+pub(super) fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
     let mut changed = silence_tuplets(score, picks);
     for address in addresses(score, picks) {
         let (voice, bar, i) = address;
@@ -1291,17 +1367,48 @@ fn divide(score: &mut Score, picks: &[Pick], notes: u8) -> Result<Outcome, Strin
     Ok(Outcome::bars(changed.into_iter().collect()))
 }
 
-/// The notes picked given articulation `mark`, or rid of it.
-fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
-    let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
+/// Where the notes picked are, rests left out; an error when all are rests,
+/// which take no `mark`.
+fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address>, String> {
     let notes: Vec<Address> = addresses(score, picks)
         .into_iter()
         .filter(|a| at(score, *a).pitch().is_some())
         .collect();
     if notes.is_empty() {
-        return Err(format!("A rest takes no {name}"));
+        return Err(format!("A rest takes no {mark}"));
     }
-    let bit = 1 << mark;
+    Ok(notes)
+}
+
+/// The notes picked given a tremolo of one stroke more than they all have,
+/// or rid of it after three.
+fn tremolo(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let notes = marked_notes(score, picks, "tremolo")?;
+    let strokes: Vec<u16> = ["tremolo1", "tremolo2", "tremolo3"]
+        .iter()
+        .filter_map(|name| MARKS.iter().position(|mark| mark == name))
+        .map(|i| 1 << i)
+        .collect();
+    let every = strokes.iter().fold(0u16, |all, bit| all | bit);
+    let had = notes.iter().map(|a| at(score, *a).marks).reduce(|a, b| a & b).unwrap_or(0);
+    let next = match strokes.iter().rposition(|bit| had & bit != 0) {
+        Some(i) => strokes.get(i + 1).copied().unwrap_or(0),
+        None => strokes[0],
+    };
+    for (voice, bar, i) in &notes {
+        let event = &mut score.line_mut(*voice)[*bar].events[*i];
+        event.marks = (event.marks & !every) | next;
+    }
+    Ok(Outcome::bars(
+        notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect(),
+    ))
+}
+
+/// The notes picked given articulation `mark`, or rid of it.
+fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
+    let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
+    let notes = marked_notes(score, picks, name)?;
+    let bit = 1u16 << mark;
     let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
     for (voice, bar, i) in &notes {
         let event = &mut score.line_mut(*voice)[*bar].events[*i];

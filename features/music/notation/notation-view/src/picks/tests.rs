@@ -347,6 +347,47 @@ fn escape_in_a_drag_puts_it_all_back() {
 }
 
 #[test]
+fn notes_dragged_sideways_go_to_another_place_or_are_copied_there() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    // The second of them dragged to bar 2: the first goes before it.
+    let there = |page: &Page, id: &str| page.on(id);
+    let (from, to) = (there(&page, "note:1.0.96.0"), there(&page, "rest:2.0.0"));
+    page.down(from, PLAIN);
+    page.send(&Input::Move {
+        at: Point { x: to.x, y: from.y },
+        held: PLAIN,
+    });
+    assert!(
+        matches!(page.context.borrow().dragging, Some(Drag::Carry { copy: false, .. })),
+        "{:?}",
+        page.context.borrow().dragging
+    );
+    assert_eq!(page.up(Point { x: to.x, y: from.y }), 1, "one edit");
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192"),
+        "over what was there"
+    );
+    assert_eq!(page.picked(), ["1.288", "2.0"]);
+    // With Ctrl held, a copy.
+    let (from, to) = (there(&page, "note:2.0.0.0"), there(&page, "rest:3.0.0"));
+    page.click("note:2.0.0.0", PLAIN);
+    page.down(from, PLAIN);
+    let held = tool::Held { ctrl: true, ..PLAIN };
+    page.send(&Input::Move {
+        at: Point { x: to.x, y: from.y },
+        held,
+    });
+    assert_eq!(page.up(Point { x: to.x, y: from.y }), 1);
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("D4:96 r:96 r:192", "D4:96 r:96 r:192")
+    );
+}
+
+#[test]
 fn a_box_takes_what_it_goes_round() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:44 A:44 B:44 C:44"]);
     page.drag(Point { x: 80.0, y: 20.0 }, Point { x: 420.0, y: 260.0 });
@@ -574,6 +615,47 @@ fn a_slur_and_an_accent_go_on_the_notes_selected() {
     let line = page.model().score.bars[0].to_melody();
     assert_eq!(line.matches("->").count(), 3, "{line}");
     assert!(line.contains('(') && line.contains(')'), "{line}");
+}
+
+#[test]
+fn a_drum_note_s_marks_go_on_the_notes_selected_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    let line = |page: &Page| page.model().score.bars[0].to_melody();
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    for mark in [NoteMark::Cross, NoteMark::Ghost, NoteMark::Tremolo] {
+        assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+    }
+    assert_eq!(line(&page), "m{ C:44-x-ghost-trem1 D:44-x-ghost-trem1 E:44 F:44 }");
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Ghost });
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Tremolo });
+    assert_eq!(line(&page), "m{ C:44-x-trem2 D:44-x-trem2 E:44 F:44 }");
+}
+
+#[test]
+fn a_fall_and_a_staccatissimo_go_on_a_note_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.96.0", PLAIN);
+    for (mark, written) in [(NoteMark::Fall, "D:44-fall"), (NoteMark::Staccatissimo, "D:44-!")] {
+        for on in [true, false] {
+            assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+            let line = page.model().score.bars[0].to_melody();
+            assert_eq!(line.contains(written), on, "{line}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_delete_on_part_of_a_bar_closes_up_and_on_a_whole_one_removes_it() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::ChartRemoveBar), 1);
+    assert_eq!(page.bar(1), "C4:96 E4:96 F4:96 G4:96");
+    assert_eq!(page.picked(), ["1.96"], "the note now there");
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    let out = tools::run(&mut page.context.borrow_mut(), ChartViewAction::ChartRemoveBar);
+    assert_eq!(out, Some(ChartAction::RemoveBar { bar: 1 }));
 }
 
 #[test]
