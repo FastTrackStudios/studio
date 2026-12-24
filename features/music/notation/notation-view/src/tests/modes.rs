@@ -45,7 +45,7 @@ fn bar_one(text: &str) -> String {
 #[test]
 fn y_then_a_letter_enters_a_melody_note() {
     let before = bar_one(&lead_sheet());
-    let after = bar_one(&typed(&["n", "y", "g"]));
+    let after = bar_one(&typed(&["n", "g"]));
     assert_ne!(before, after);
     assert!(after.contains("m{ G:"), "{after}");
 }
@@ -53,21 +53,21 @@ fn y_then_a_letter_enters_a_melody_note() {
 #[test]
 fn notes_clips_change_the_melody_as_they_say() {
     let line = |keys: &[&str]| bar_one(&typed(keys));
-    assert!(line(&["n", "y", "c", "t"]).contains('~'), "a tie: {}", line(&["n", "y", "c", "t"]));
-    assert!(line(&["n", "y", "+", "f"]).contains("F#"), "a sharp: {}", line(&["n", "y", "+", "f"]));
-    let up = line(&["n", "y", "e", "ArrowUp"]);
+    assert!(line(&["n", "c", "t"]).contains('~'), "a tie: {}", line(&["n", "c", "t"]));
+    assert!(line(&["n", "+", "f"]).contains("F#"), "a sharp: {}", line(&["n", "+", "f"]));
+    let up = line(&["n", "e", "ArrowUp"]);
     assert!(up.contains("m{ F:"), "E a semitone up is F: {up}");
-    let octave = line(&["n", "y", "g", "^ArrowUp"]);
-    assert_ne!(octave, line(&["n", "y", "g"]), "an octave up changes the G: {octave}");
-    let triplet = line(&["n", "y", "^3", "c", "d", "e"]);
+    let octave = line(&["n", "g", "^ArrowUp"]);
+    assert_ne!(octave, line(&["n", "g"]), "an octave up changes the G: {octave}");
+    let triplet = line(&["n", "^3", "c", "d", "e"]);
     assert!(triplet.contains('t'), "a triplet: {triplet}");
-    let chord = line(&["n", "y", "c", "+E"]);
-    assert_ne!(chord, line(&["n", "y", "c"]), "E added to the C: {chord}");
-    let respelt = line(&["n", "y", "+", "c", "j"]);
+    let chord = line(&["n", "c", "+E"]);
+    assert_ne!(chord, line(&["n", "c"]), "E added to the C: {chord}");
+    let respelt = line(&["n", "+", "c", "j"]);
     assert!(respelt.contains("Db"), "C# respelt: {respelt}");
-    let longer = line(&["n", "y", "c", "w"]);
-    assert_ne!(longer, line(&["n", "y", "c"]), "twice as long: {longer}");
-    let voice = line(&["n", "y", "%2", "c"]);
+    let longer = line(&["n", "c", "w"]);
+    assert_ne!(longer, line(&["n", "c"]), "twice as long: {longer}");
+    let voice = line(&["n", "%2", "c"]);
     assert!(voice.matches("m{").count() > bar_one(&lead_sheet()).matches("m{").count(), "a second voice: {voice}");
 }
 
@@ -84,4 +84,17 @@ fn alt_up_on_a_selected_chord_steps_its_quality() {
     let [ChartAction::SetChartText { text: written }] = actions.as_slice() else { panic!("{actions:?}") };
     let bar_nine = |t: &str| chart_editing::page_of(t, &tempo_map::TempoMap::constant(92.0, tempo_map::TimeSignature { numerator: 4, denominator: 4 }), "x").unwrap().bar(9).map(|b| format!("{:?}", b.slots)).unwrap();
     assert_ne!(bar_nine(written), bar_nine(&text), "bar 9's Bm7 stepped");
+}
+
+#[test]
+fn notes_entered_past_the_end_get_bars_of_their_own() {
+    // The chart's last bar, then four quarters and a whole note after it.
+    let bars = |text: &str| Model::read(text).expect("reads").score.bars.len();
+    let before = bars(&lead_sheet());
+    let text = typed(&["n", "^End", "7", "c", "5", "d", "e", "f", "g", "7", "c"]);
+    let model = Model::read(&text).expect("reads");
+    assert_eq!(model.score.bars.len(), before + 2, "{text}");
+    let line = |bar: usize| model.score.bars[bar].to_melody();
+    assert!(line(before).starts_with("m{ D:"), "{}", line(before));
+    assert!(line(before + 1).starts_with("m{ C:"), "{}", line(before + 1));
 }

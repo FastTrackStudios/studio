@@ -32,6 +32,7 @@ pub mod engraving;
 pub mod gesture;
 pub mod keys;
 pub mod modes;
+pub mod picks;
 pub mod pictures;
 pub mod playing;
 pub mod shadow;
@@ -65,11 +66,14 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
     ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
+    ("the note on beat {beat} of bar {bar}", "[data-kind=note][data-bar={bar}][data-beat={beat}]"),
+    ("the rest on beat {beat} of bar {bar}", "[data-kind=rest][data-bar={bar}][data-beat={beat}]"),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
     ("the beat playing", "[data-overlay=notation-beat]"),
     ("the note about to be entered", "[data-overlay=notation-shadow]"),
+    ("the box being dragged", "[data-overlay=notation-box]"),
 ];
 
 /// The status line's height, pixels.
@@ -180,6 +184,8 @@ pub struct PageState {
     pub input: keyflow_lang::edit::InputState,
     /// Normal mode's selection.
     pub selected: gesture::Selected,
+    /// What the notes and rests selected have in common, when some are.
+    pub notes: Option<keyflow_lang::edit::notes::Common>,
     /// What the status line says.
     pub status: String,
     /// What the pointer is over on the chart.
@@ -452,6 +458,8 @@ pub fn EngravedPage(
     // by itself, the page not drawn again; here, what a key or an edit
     // changed about it.
     let mut shadow = use_signal(|| None::<shadow::Shadow>);
+    // The box being dragged, moved by the pointer alone as the shadow is.
+    let mut lasso = use_signal(|| None::<Rect>);
     let showing = {
         let context = tools.context.borrow();
         context.pointer.and_then(|at| context.shadow(&geometry, at))
@@ -464,6 +472,7 @@ pub fn EngravedPage(
     let state = PageState {
         input: tools.context.borrow().input.state.clone(),
         selected,
+        notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
     };
@@ -509,6 +518,7 @@ pub fn EngravedPage(
             let mut context = choosing.context.borrow_mut();
             if context.editing.selected != selected {
                 context.editing = gesture::Editing { selected, typing: None };
+                context.pick_bars();
             }
         }
         let mut moved = moved;
@@ -571,18 +581,36 @@ pub fn EngravedPage(
     // What's selected, ours and everyone else's, drawn again as itself in
     // the selecter's colour: a page's overlay each, made again only when a
     // selection, a colour or the engraving changes.
+    // The notes selected, and how far up a drag has them.
+    let (picked, dragged) = {
+        let context = tools.context.borrow();
+        let up = match context.dragging {
+            Some(picks::Drag::Notes { by, step }) => f64::from(by) * step,
+            _ => 0.0,
+        };
+        let noted = !whole_pages && (context.has_notes() || up != 0.0);
+        let picked = context.model.as_ref().filter(|_| noted).map(|model| picks::drawn(&geometry, &model.score, &context.input.state.picks).iter().map(|anchor| anchor.id.to_string()).collect::<Vec<_>>());
+        (picked, up)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let _ = &picked;
     #[cfg(not(target_arch = "wasm32"))]
     let marked: Vec<Option<Picture>> = match &shown {
         Some(shown) => {
-            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages { gesture::Selected::Nothing } else { selected }, None)];
-            wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
+            // Notes selected are drawn themselves, not their beat; a drag
+            // draws only them, where it has them.
+            let noted = picked.is_some();
+            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages || noted { gesture::Selected::Nothing } else { selected }, None)];
+            if dragged == 0.0 {
+                wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
+            }
             // In note input what is selected is the note at the input's place.
             let entered = match tools.context.borrow().input.state.selected {
                 Some(at) if input.is_input() && !whole_pages => {
                     let (bar, tick) = modes::place(at);
                     gesture::written_at(&geometry, bar, f64::from(tick))
                 }
-                _ => Vec::new(),
+                _ => picked.unwrap_or_default(),
             };
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
@@ -616,20 +644,26 @@ pub fn EngravedPage(
     let now = playing::playing(&page, &geometry, playhead);
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
     let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
-        Some(top) if whole_pages => *top as i64,
-        _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
+        Some(top) if whole_pages => (*top as i64, 0),
+        _ => (now.bar_rect.y as i64, now.bar_rect.h as i64),
     });
+    // A button held on the page: it doesn't scroll away from under a press
+    // (which selects, and seeks) or a drag, and what is pressed is in view.
+    let held_down = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     // Which page turn is the latest: only it may finish what the browser didn't.
     let turns = use_signal(|| 0_u32);
+    let still = held_down.clone();
     use_effect(use_reactive!(|follow| {
-        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
+        let (Some((y, tall)), Some(data)) = (follow.filter(|_| !still.get()), scroller.peek().clone()) else { return };
         spawn(async move {
             if whole_pages {
                 turn_to(data, y as f64, turns).await;
                 return;
             }
-            // A view that can't scroll stays where it is.
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+            // A view that can't say how tall it is, or can't scroll, stays where it is.
+            let Ok(view) = data.get_client_rect().await else { return };
+            let to = brought_in((y as f64, (y + tall) as f64), view.size.height);
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, to), ScrollBehavior::Instant).await;
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
@@ -650,19 +684,20 @@ pub fn EngravedPage(
     // The view's own height too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
     let view_height = pane().map(|(_, height)| height.round() as i64);
+    let still = held_down.clone();
     use_effect(use_reactive!(|(editing_at, view_height)| {
         let _ = view_height;
-        let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
+        let (Some((top, bottom)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
-            let (shown_top, shown_bottom) = (offset.y, offset.y + view.size.height);
-            // In view (a margin for the chord symbols over it): stays put.
-            if (top as f64) - 60.0 >= shown_top && (bottom as f64) + 40.0 <= shown_bottom {
+            let span = (top as f64, bottom as f64);
+            if in_view(span, offset.y, view.size.height) {
                 return;
             }
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, (top as f64 - 120.0).max(0.0)), ScrollBehavior::Instant).await;
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, brought_in(span, view.size.height)), ScrollBehavior::Instant).await;
         });
     }));
+    let (holding, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down);
     rsx! {
         div {
             "data-engraved-page": "{mode}",
@@ -776,7 +811,7 @@ pub fn EngravedPage(
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
                             if let Some(picture) = picture {
-                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                             }
                         }
                     }
@@ -800,6 +835,7 @@ pub fn EngravedPage(
                     }
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
+                    Lasso { lasso }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
                         Anchors { anchors: shown.anchors.clone() }
@@ -822,6 +858,7 @@ pub fn EngravedPage(
                             if ontap.is_some() {
                                 return;
                             }
+                            holding.set(true);
                             pressing.0.arm();
                             focus();
                             let c = event.element_coordinates();
@@ -862,19 +899,41 @@ pub fn EngravedPage(
                             if let Some(onpoint) = onpoint {
                                 onpoint.call(gesture::pointer_at(&pointing, Point { x: c.x, y: c.y }));
                             }
-                            let before = hovering.0.context.borrow().hovered;
-                            let _ = hovering.0.host.borrow_mut().input(&hovering.1, &Raw::Move { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) }); // hover changes nothing
-                            let (hovered, under) = {
+                            let drawn = |context: &Context| {
+                                let by = match context.dragging {
+                                    Some(picks::Drag::Notes { by, .. }) => by,
+                                    _ => 0,
+                                };
+                                (context.hovered, by, context.input.state.picks.clone())
+                            };
+                            let before = drawn(&hovering.0.context.borrow());
+                            let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            if event.held_buttons().is_empty() {
+                                moving.set(false);
+                            }
+                            // Let go off the page: the drag ended there.
+                            let let_go = event.held_buttons().is_empty() && hovering.0.context.borrow().dragging.is_some();
+                            let effects = hovering.0.host.borrow_mut().input(&hovering.1, &if let_go { Raw::Up { at, held } } else { Raw::Move { at, held } });
+                            if !effects.commit.is_empty() {
+                                apply(effects.commit);
+                            }
+                            let boxed = match hovering.0.context.borrow().dragging {
+                                Some(picks::Drag::Box(rect)) => Some(rect),
+                                _ => None,
+                            };
+                            if *lasso.peek() != boxed {
+                                lasso.set(boxed);
+                            }
+                            let (now, under) = {
                                 let mut context = hovering.0.context.borrow_mut();
-                                let at = Point { x: c.x, y: c.y };
                                 context.pointer = Some(at);
-                                (context.hovered, context.shadow(&hovering.1, at))
+                                (drawn(&context), context.shadow(&hovering.1, at))
                             };
                             // Set only as it lands somewhere else.
                             if *shadow.peek() != under {
                                 shadow.set(under);
                             }
-                            if hovered != before {
+                            if now != before {
                                 *moved.write() += 1;
                             }
                         },
@@ -908,10 +967,14 @@ pub fn EngravedPage(
                         },
                         onmouseup: move |event: MouseEvent| {
                             event.stop_propagation();
+                            letting_go.set(false);
                             if ontap.is_some() {
                                 return;
                             }
                             let c = event.element_coordinates();
+                            if lasso.peek().is_some() {
+                                lasso.set(None);
+                            }
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
                         },
@@ -921,6 +984,21 @@ pub fn EngravedPage(
             }
         }
     }
+}
+
+/// Whether what's between `top` and `bottom` is seen in a view `height` tall
+/// scrolled to `at`, with room over it for its chord symbols: less of it in
+/// a view that hasn't much (a phone on its side with a sheet open).
+fn in_view((top, bottom): (f64, f64), at: f64, height: f64) -> bool {
+    let spare = (height - (bottom - top)).max(0.0);
+    top - (spare / 3.0).min(60.0) >= at && bottom + (spare / 3.0).min(40.0) <= at + height
+}
+
+/// Where a view `height` tall scrolls to show what's between `top` and
+/// `bottom`: a little under its top, or in the middle of a short one.
+fn brought_in((top, bottom): (f64, f64), height: f64) -> f64 {
+    let spare = (height - (bottom - top)).max(0.0);
+    (top - (spare / 2.0).min(120.0)).max(0.0)
 }
 
 /// How long the browser has to start moving to a page, milliseconds.
@@ -1279,6 +1357,21 @@ fn Pointer(at: (f64, f64), someone: Someone) -> Element {
                         font:600 11px system-ui, sans-serif; white-space:nowrap;",
                 "{someone.name}"
             }
+        }
+    }
+}
+
+/// The box being dragged round notes, in the look's accent.
+#[component]
+fn Lasso(lasso: Signal<Option<Rect>>) -> Element {
+    let look = ::theme::current::use_look();
+    let Some(Rect { x, y, w, h }) = lasso() else { return rsx! {} };
+    let colour = look.chrome.accent.css();
+    rsx! {
+        div {
+            "data-overlay": "notation-box",
+            style: "position:absolute; left:{x}px; top:{y}px; width:{w}px; height:{h}px; pointer-events:none; box-sizing:border-box; border:1px solid {colour};",
+            div { style: "width:100%; height:100%; background:{colour}; opacity:0.12;" }
         }
     }
 }

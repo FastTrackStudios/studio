@@ -1,7 +1,7 @@
 //! Where a quantize sends each event: moment by moment (the events struck
 //! together, within the solve's 15 ms), the moment's lead (the settings'
-//! lead class, else its loudest) put on its line and the rest moved with
-//! it. Which line: the settings in force there (a plan step's, else the
+//! lead class, else its loudest, of those that have a line) put on its
+//! line and the rest moved with it. Which line: the settings in force there (a plan step's, else the
 //! request's over the group's), a grid zone's own grid, the tempo map's
 //! beats. A protect zone is never moved; a fill zone as the settings'
 //! `fills` say. A class to lock runs its events each to the line after
@@ -97,13 +97,22 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
             _ => {}
         }
         let grid = zone.filter(|z| z.kind == ZoneKind::Grid).and_then(|z| z.grid).unwrap_or(settings.grid);
+        let line = |s: &Stroke| event(&s.id).and_then(|e| asked.lines.of(song, &settings, grid, e));
         let hand = event(&lead.id).and_then(|e| e.placed).filter(|_| asked.keep_manual);
+        // The loudest may have no line of its own (it rides a quieter drum
+        // struck with it, or has no written note): the loudest that has.
+        let lead = if hand.is_some() || lock_lines.contains_key(&lead.id) || line(lead).is_some() {
+            lead
+        } else {
+            moment.iter().copied().filter(|s| line(s).is_some()).max_by(|a, b| a.peak_db.total_cmp(&b.peak_db)).unwrap_or(lead)
+        };
+        let at = lead.recorded;
         let goes = if let Some(placed) = hand {
             placed
         } else if let Some(locked) = lock_lines.get(&lead.id) {
             *locked
         } else {
-            let Some(line) = event(&lead.id).and_then(|e| asked.lines.of(song, &settings, grid, e)) else {
+            let Some(line) = line(lead) else {
                 // No written note near: the player's own, left as played.
                 continue;
             };
