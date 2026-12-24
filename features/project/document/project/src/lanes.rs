@@ -514,7 +514,8 @@ fn touched_comp(action: &CompingAction) -> Option<CompId> {
 }
 
 /// The actions that build `comping` for `owner` from nothing: its lanes in
-/// order, its comps area by area, its record lane, then its choice.
+/// order, its comps area by area, its record lane, its choice, then the lane
+/// auditioned over it.
 pub(crate) fn building_actions(owner: Owner, comping: &Comping) -> Vec<LaneAction> {
     let mut actions: Vec<CompingAction> = Vec::new();
     actions.extend(comping.lanes().iter().map(|lane| CompingAction::AddLane {
@@ -533,15 +534,19 @@ pub(crate) fn building_actions(owner: Owner, comping: &Comping) -> Vec<LaneActio
             lane: comping.record_lane(),
         });
     }
-    if !(comping.active().is_none() && comping.comps().is_empty()) {
-        actions.push(choose(comping.active()));
+    if !(comping.choice().is_none() && comping.comps().is_empty()) {
+        actions.push(choose(comping.choice()));
+    }
+    if let Some(lane) = comping.auditioned() {
+        actions.push(CompingAction::AuditionLane { lane: Some(lane) });
     }
     actions.into_iter().map(|action| LaneAction { owner, action }).collect()
 }
 
-/// The undo step's name for a comping action.
-pub(crate) fn undo_name(action: &CompingAction) -> &'static str {
-    match action {
+/// The undo step's name for a comping action; none for one that is no step.
+pub(crate) fn undo_name(action: &CompingAction) -> Option<&'static str> {
+    Some(match action {
+        CompingAction::AuditionLane { .. } => return None,
         CompingAction::AddLane { .. } => "Add lane",
         CompingAction::RemoveLane { .. } => "Remove lane",
         CompingAction::RenameLane { .. } => "Rename lane",
@@ -560,5 +565,5 @@ pub(crate) fn undo_name(action: &CompingAction) -> &'static str {
         CompingAction::SplitCompArea { .. } | CompingAction::JoinCompAreas { .. } => "Edit comp",
         CompingAction::RemoveCompArea { .. } | CompingAction::ClearComp { .. } => "Remove comp area",
         CompingAction::SetCompAreaFades { .. } => "Comp crossfade",
-    }
+    })
 }

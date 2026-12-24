@@ -81,6 +81,7 @@ pub(crate) fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Pie
         Rc::new(Recording::new(
             audio.source.clone(),
             audio.channels,
+            item.loop_source,
             sounds.peaks.clone(),
             sounds.samples.clone(),
         ))

@@ -563,9 +563,25 @@ impl Plan {
             if self.state.comping(owner).record_lane() != want.record_lane() {
                 self.lanes(owner, CompingAction::SetRecordLane { lane: want.record_lane() });
             }
-            if self.state.comping(owner).active() != want.active() {
-                self.lanes(owner, choose(want.active()));
-            }
+            self.choice(owner, &want);
+        }
+    }
+
+    /// What `owner` plays: the target's choice, and its audition over it. A
+    /// target read from text says only what plays, so an audition playing
+    /// that already stays one.
+    fn choice(&mut self, owner: Owner, want: &Comping) {
+        let now = self.state.comping(owner);
+        let same = now.choice() == want.choice() && now.auditioned() == want.auditioned();
+        if same || want.auditioned().is_none() && now.active() == want.active() {
+            return;
+        }
+        // Choosing ends an audition: the target's comes after.
+        if now.choice() != want.choice() || want.auditioned().is_none() {
+            self.lanes(owner, choose(want.choice()));
+        }
+        if let Some(lane) = want.auditioned() {
+            self.lanes(owner, CompingAction::AuditionLane { lane: Some(lane) });
         }
     }
 
@@ -604,11 +620,9 @@ impl Plan {
                 if want.record_lane().is_some() {
                     again.push(CompingAction::SetRecordLane { lane: want.record_lane() });
                 }
-                again.push(choose(want.active()));
                 self.lanes_attempt(owner, again, |_| true);
-            } else if now.active() != want.active() {
-                self.lanes(owner, choose(want.active()));
             }
+            self.choice(owner, &want);
         }
     }
 

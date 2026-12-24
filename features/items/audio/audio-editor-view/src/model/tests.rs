@@ -16,7 +16,7 @@ use track::{Track, TrackId};
 use super::hits::{self, Mark, Picked};
 use super::pointer::{Act, Hand, Row, Scene, Slice, geometry, wheeled};
 use super::touch::{Fingers, Touched};
-use super::{look, playing, shown};
+use super::{look, playing, shown, shown::turned_to, sounding};
 use crate::Edit;
 
 fn audio(id: u64, track: u64, position: f64, length: f64) -> Item {
@@ -127,8 +127,8 @@ fn an_edit_group_opens_whole_with_the_drums_it_says() {
     );
 }
 
-#[test]
-fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
+/// A kick recorded on lane 1 and edited on lane 2, `chosen` the lane it plays.
+fn cut(chosen: LaneId) -> ProjectState {
     let (source, edit) = (LaneId(1), LaneId(2));
     let project = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
     let lane = |action| {
@@ -154,7 +154,7 @@ fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
             add(edit, "Edit"),
             on(audio(10, 1, 0.0, 10.0), source),
             on(audio(20, 1, 0.5, 4.0), edit),
-            lane(CompingAction::PlayLane { lane: edit }),
+            lane(CompingAction::PlayLane { lane: chosen }),
         ])
         .expect("builds");
     let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
@@ -163,8 +163,36 @@ fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
         ..editing::GroupTrack::new(TrackId(1), [])
     }];
     project.editing = editing::Editing::from_groups([group]);
+    project
+}
+
+#[test]
+fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
+    let project = cut(LaneId(2));
     let ids = |side| playing(&project, TrackId(1), side).iter().map(|item| item.id.0).collect::<Vec<_>>();
     assert_eq!((ids(Side::Playing), ids(Side::Recorded)), (vec![20], vec![10]));
+}
+
+/// The switch is an audition: heard, no undo step, and the song is as it
+/// was once switched back.
+#[test]
+fn switching_sides_is_no_undo_step_and_switching_back_leaves_no_trace() {
+    let id = editing::EditGroupId(1);
+    let turned = |project: &ProjectState, side| {
+        let lanes = turned_to(project, project.editing.group(id).expect("the kit"), side);
+        let actions: Vec<_> = lanes.into_iter().map(project::ProjectAction::from).collect();
+        assert!(actions.iter().all(|action| action.undo() == project::Undo::Unstepped));
+        project.apply_all(&actions).expect("heard")
+    };
+    let edited = cut(LaneId(2));
+    let recorded = turned(&edited, Side::Recorded);
+    assert_eq!(sounding(&recorded, Some(id)), Side::Recorded);
+    assert_eq!(turned(&recorded, Side::Playing), edited);
+    // The recording chosen in the song itself: the edit is heard over it.
+    let chosen = cut(LaneId(1));
+    let heard = turned(&chosen, Side::Playing);
+    assert_eq!((sounding(&chosen, Some(id)), sounding(&heard, Some(id))), (Side::Recorded, Side::Playing));
+    assert_eq!(playing(&heard, TrackId(1), Side::Playing).iter().map(|item| item.id.0).collect::<Vec<_>>(), [20]);
 }
 
 // ── the pointer ─────────────────────────────────────────────────────────

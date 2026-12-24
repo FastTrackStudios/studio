@@ -180,6 +180,10 @@ pub struct Comping {
     comps: Vec<Comp>,
     #[serde(default)]
     active: Option<Choice>,
+    /// The lane heard instead of the choice, while someone compares. Apart
+    /// from the choice, so undoing an edit that made one still can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auditioned: Option<LaneId>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -192,11 +196,16 @@ struct Description {
     comps: Vec<Comp>,
     #[serde(default)]
     active: Option<Choice>,
+    #[serde(default)]
+    auditioned: Option<LaneId>,
 }
 
 impl From<Description> for Comping {
     fn from(description: Description) -> Comping {
-        Comping::from_parts(description.lanes, description.record, description.comps, description.active)
+        let mut comping = Comping::from_parts(description.lanes, description.record, description.comps, description.active);
+        // One naming a lane that isn't there is cleared, as a choice is.
+        comping.audition(description.auditioned.filter(|lane| comping.lane(*lane).is_some()));
+        comping
     }
 }
 
@@ -262,13 +271,36 @@ impl Comping {
         self.comps.iter().find(|comp| comp.id == id)
     }
 
+    /// What plays: the lane auditioned, else the choice.
     pub fn active(&self) -> Option<Choice> {
+        self.auditioned.map(Choice::Lane).or(self.active)
+    }
+
+    /// What's chosen, whatever is auditioned over it.
+    pub fn choice(&self) -> Option<Choice> {
         self.active
     }
 
-    /// The active comp, if a comp is the choice.
+    /// The lane heard instead of the choice, if one is.
+    pub fn auditioned(&self) -> Option<LaneId> {
+        self.auditioned
+    }
+
+    /// Choose what plays: an audition ends.
+    fn choose(&mut self, choice: Option<Choice>) {
+        self.active = choice;
+        self.auditioned = None;
+    }
+
+    /// Hear `lane` instead of the choice; the chosen lane, or none, is the
+    /// choice again.
+    fn audition(&mut self, lane: Option<LaneId>) {
+        self.auditioned = lane.filter(|lane| self.active != Some(Choice::Lane(*lane)));
+    }
+
+    /// The active comp, if a comp is what plays.
     pub fn active_comp(&self) -> Option<&Comp> {
-        match self.active? {
+        match self.active()? {
             Choice::Comp(id) => self.comp(id),
             Choice::Lane(_) => None,
         }
@@ -304,7 +336,7 @@ impl Comping {
     /// is one unbounded segment; a comp is its areas, in time order; no
     /// choice is nothing.
     pub fn segments(&self) -> Vec<Segment> {
-        match self.active {
+        match self.active() {
             None => Vec::new(),
             Some(Choice::Lane(lane)) => alloc::vec![Segment {
                 start: f64::NEG_INFINITY,
@@ -373,6 +405,9 @@ impl Comping {
                 if next.active == Some(Choice::Lane(*id)) {
                     next.active = None;
                 }
+                if next.auditioned == Some(*id) {
+                    next.auditioned = None;
+                }
             }
             CompingAction::RenameLane { id, name } => {
                 let at = self.lane_index(*id).ok_or(CompingError::NoSuchLane { id: *id })?;
@@ -397,14 +432,20 @@ impl Comping {
             }
             CompingAction::PlayLane { lane } => {
                 self.lane_exists(*lane)?;
-                next.active = Some(Choice::Lane(*lane));
+                next.choose(Some(Choice::Lane(*lane)));
+            }
+            CompingAction::AuditionLane { lane } => {
+                if let Some(lane) = lane {
+                    self.lane_exists(*lane)?;
+                }
+                next.audition(*lane);
             }
             CompingAction::PlayNextLane { back } => {
                 if self.lanes.is_empty() {
                     return Err(CompingError::NoLanes);
                 }
                 let count = self.lanes.len();
-                let at = match self.active {
+                let at = match self.active() {
                     Some(Choice::Lane(lane)) => self.lane_index(lane),
                     _ => None,
                 };
@@ -414,14 +455,14 @@ impl Comping {
                     (Some(at), false) => (at + 1) % count,
                     (Some(at), true) => (at + count - 1) % count,
                 };
-                next.active = Some(Choice::Lane(next.lanes[next_at].id));
+                next.choose(Some(Choice::Lane(self.lanes[next_at].id)));
             }
             CompingAction::CreateComp { id, name } => {
                 if self.comp(*id).is_some() {
                     return Err(CompingError::CompExists { id: *id });
                 }
                 next.comps.push(Comp::new(*id, name.clone()));
-                next.active = Some(Choice::Comp(*id));
+                next.choose(Some(Choice::Comp(*id)));
             }
             CompingAction::DuplicateComp { id, new_id, name } => {
                 let original = self.comp(*id).ok_or(CompingError::NoSuchComp { id: *id })?;
@@ -433,7 +474,7 @@ impl Comping {
                     name: name.clone(),
                     areas: original.areas.clone(),
                 });
-                next.active = Some(Choice::Comp(*new_id));
+                next.choose(Some(Choice::Comp(*new_id)));
             }
             CompingAction::RenameComp { id, name } => next.comp_mut(*id)?.name.clone_from(name),
             CompingAction::MoveComp { id, to } => {
@@ -458,7 +499,7 @@ impl Comping {
                 if let Some(id) = id {
                     next.comp_mut(*id)?;
                 }
-                next.active = id.map(Choice::Comp);
+                next.choose(id.map(Choice::Comp));
             }
             CompingAction::AddCompArea { comp, area } => {
                 self.lane_exists(area.lane)?;
@@ -673,6 +714,13 @@ pub enum CompingAction {
     },
     /// Let one lane sound throughout: choose a take.
     PlayLane { lane: LaneId },
+    /// Hear one lane instead of what's chosen, to compare (none: what's
+    /// chosen again). Everyone hears it, but it's no undo step and what was
+    /// undone can still be redone. Choosing a lane or a comp ends it.
+    AuditionLane {
+        #[serde(default)]
+        lane: Option<LaneId>,
+    },
     /// Choose the next lane down (or, `back`, up), round the end.
     PlayNextLane {
         #[serde(default)]

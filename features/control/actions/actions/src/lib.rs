@@ -1339,6 +1339,7 @@ actions! {
         MoveComp "move_comp" Changes,
         SetRecordLane "set_record_lane" Changes,
         PlayLane "play_lane" Changes,
+        AuditionLane "audition_lane" Changes,
         PlayNextLane "play_next_lane" Changes,
         CreateComp "create_comp" Changes,
         DuplicateComp "duplicate_comp" Changes,

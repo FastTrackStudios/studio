@@ -14,6 +14,7 @@
 //! was, to the sample.
 
 mod judging;
+mod pattern;
 
 use super::support;
 

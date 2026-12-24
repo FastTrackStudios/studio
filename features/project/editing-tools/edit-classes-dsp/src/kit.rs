@@ -5,7 +5,7 @@
 use editing::{ClassLabel, EditGroup, EditGroupId, GroupTrack, Preset, kit_kind_of};
 use track::{TrackId, Tracks};
 
-use crate::{class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, score_group};
+use crate::{presets, class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, score_group};
 
 /// `track`'s folders, nearest first, up to `top` (left out).
 fn folders<'a>(tracks: &'a Tracks, track: TrackId, top: TrackId) -> Vec<&'a str> {
@@ -55,6 +55,18 @@ pub fn kit_folder(preset: &Preset, tracks: &Tracks) -> Option<TrackId> {
         .map(|(id, _)| id)
 }
 
+/// What `folder` (a track on its own as well) is edited as: a drum kit when
+/// it's named one or has a kick, a snare or a tom in it, else percussion.
+#[must_use]
+pub fn preset_of(tracks: &Tracks, folder: TrackId) -> Preset {
+    let (drums, percussion) = (presets::drums(), presets::percussion());
+    let within = || tracks.all().iter().filter(|t| t.id == folder || is_under(tracks, t.id, folder));
+    let named = |preset: &Preset, name: &str| class_of_name(preset, name).is_some_and(|class| class.detects);
+    // A clap is a snare's in a kit, its own instrument out of one.
+    let kit = tracks.get(folder).is_some_and(|t| is_group_folder(&drums, &t.name)) || within().any(|t| named(&drums, &t.name) && !named(&percussion, &t.name));
+    if kit { drums } else { percussion }
+}
+
 /// The edit group of everything under `folder`: its tracks that hold
 /// anything (`holds`) and aren't folders, with their classes, keys and
 /// kinds. Its lanes aren't set up.
@@ -64,7 +76,8 @@ pub fn group_of_folder(id: EditGroupId, preset: Preset, tracks: &Tracks, folder:
     let members = tracks
         .all()
         .iter()
-        .filter(|t| is_under(tracks, t.id, folder) && !is_folder(t.id) && holds(t.id))
+        .filter(|t| t.id == folder || is_under(tracks, t.id, folder) && !is_folder(t.id))
+        .filter(|t| holds(t.id))
         .map(|t| {
             let class = class_of_track(&preset, &t.name, &folders(tracks, t.id, folder)).filter(|_| !is_parked_name(&preset, &t.name));
             GroupTrack {

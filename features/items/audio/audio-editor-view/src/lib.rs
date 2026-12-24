@@ -18,6 +18,7 @@ mod drawn;
 mod heads;
 mod judge;
 pub mod model;
+mod overview;
 mod recording;
 mod remote;
 mod samples;

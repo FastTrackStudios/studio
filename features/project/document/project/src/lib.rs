@@ -519,6 +519,9 @@ pub enum Undo {
     Step(&'static str),
     /// Moves through the history itself.
     History,
+    /// Changes only what's heard for now: no step, and redo stays. In a
+    /// batch or a group with steps it's part of theirs.
+    Unstepped,
 }
 
 /// Why a project action was refused: its own contract's reason, or the
