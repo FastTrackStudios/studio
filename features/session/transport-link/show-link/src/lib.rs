@@ -25,7 +25,7 @@
 //! spawns; each side is polled by its app's clock. A follower that loses
 //! the host carries on where it was told last (playing on), never stops.
 
-use carrier::{CarrierRef, Carrier as _, Event, PeerId, To};
+use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
 use serde::Serialize;
 use show_follow::{Ask, Cue, SEEK_AFTER, ToFollower, ToHost, Wanted};
 
@@ -62,7 +62,13 @@ impl ShowHost {
     #[must_use]
     pub fn new(carrier: CarrierRef) -> ShowHost {
         let followers = carrier.peers().len();
-        ShowHost { carrier, followers, last: None, sent_at: f64::NEG_INFINITY, fresh: followers > 0 }
+        ShowHost {
+            carrier,
+            followers,
+            last: None,
+            sent_at: f64::NEG_INFINITY,
+            fresh: followers > 0,
+        }
     }
 
     /// The followers joined now.
@@ -156,7 +162,13 @@ impl ShowLink {
     /// The follower on `carrier`.
     #[must_use]
     pub fn new(carrier: CarrierRef) -> ShowLink {
-        ShowLink { carrier, cue: None, samples: Vec::new(), heard_at: None, pinged_at: f64::NEG_INFINITY }
+        ShowLink {
+            carrier,
+            cue: None,
+            samples: Vec::new(),
+            heard_at: None,
+            pinged_at: f64::NEG_INFINITY,
+        }
     }
 
     fn there(&self) -> bool {
@@ -206,7 +218,10 @@ impl ShowLink {
     /// round trip; zero until one is heard.
     #[must_use]
     pub fn offset(&self) -> f64 {
-        self.samples.iter().min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |(_, offset)| *offset)
+        self.samples
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(0.0, |(_, offset)| *offset)
     }
 
     /// The last cue, as the host sent it.
@@ -221,7 +236,11 @@ impl ShowLink {
     #[must_use]
     pub fn wanted(&self, now: f64) -> Option<Wanted> {
         let cue = self.cue.as_ref()?;
-        Some(Wanted { entry: cue.entry, seconds: cue.position.at(now + self.offset()), playing: cue.position.playing })
+        Some(Wanted {
+            entry: cue.entry,
+            seconds: cue.position.at(now + self.offset()),
+            playing: cue.position.playing,
+        })
     }
 
     /// The section the coordinator said is playing, by name, as of its
@@ -246,7 +265,9 @@ impl ShowLink {
         if !self.there() || quiet >= LOST_MS {
             return Status::Lost { quiet_ms: quiet };
         }
-        Status::Up { rtt_ms: self.samples.last().map_or(0.0, |(rtt, _)| *rtt) }
+        Status::Up {
+            rtt_ms: self.samples.last().map_or(0.0, |(rtt, _)| *rtt),
+        }
     }
 }
 

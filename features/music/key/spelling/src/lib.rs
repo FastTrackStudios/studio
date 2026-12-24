@@ -152,10 +152,11 @@ impl Spelling {
     /// The plain name of a pitch: with a sharp, or a flat.
     pub fn plain(pitch: u8, sharps: bool) -> Spelling {
         let pc = pitch % 12;
-        let letter = Letter::ALL
-            .into_iter()
-            .find(|l| l.natural() == i32::from(pc))
-            .or_else(|| Letter::ALL.into_iter().find(|l| l.natural() == i32::from(pc) + if sharps { -1 } else { 1 }));
+        let letter = Letter::ALL.into_iter().find(|l| l.natural() == i32::from(pc)).or_else(|| {
+            Letter::ALL
+                .into_iter()
+                .find(|l| l.natural() == i32::from(pc) + if sharps { -1 } else { 1 })
+        });
         Spelling::on_letter(letter.unwrap_or(Letter::C), pc)
     }
 
@@ -222,7 +223,9 @@ impl Spelling {
     /// Every spelling a page can show: seven letters, each with a double
     /// flat to a double sharp.
     pub fn all() -> impl Iterator<Item = Spelling> {
-        Letter::ALL.into_iter().flat_map(|letter| (-2..=2).map(move |a| Spelling::new(letter, a)))
+        Letter::ALL
+            .into_iter()
+            .flat_map(|letter| (-2..=2).map(move |a| Spelling::new(letter, a)))
     }
 }
 
@@ -281,7 +284,11 @@ impl Interval {
         const STEPS: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
         let up = semitones.abs();
         let steps = STEPS[(up % 12) as usize] + 7 * (up / 12);
-        if semitones < 0 { Interval::new(-steps, semitones) } else { Interval::new(steps, semitones) }
+        if semitones < 0 {
+            Interval::new(-steps, semitones)
+        } else {
+            Interval::new(steps, semitones)
+        }
     }
 
     /// From `from` up to `to`, within an octave.
@@ -392,7 +399,11 @@ impl KeySignature {
         let spelt = match (raised, lowered) {
             (Some(up), Some(down)) => {
                 let (u, d) = (up.accidental.abs(), down.accidental.abs());
-                if u < d || (u == d && (raised_degree || self.sharps() > 0)) { up } else { down }
+                if u < d || (u == d && (raised_degree || self.sharps() > 0)) {
+                    up
+                } else {
+                    down
+                }
             }
             (Some(one), None) | (None, Some(one)) => one,
             (None, None) => Spelling::plain(pc, self.sharps() > 0),
@@ -411,7 +422,11 @@ impl KeySignature {
     pub fn fewest(tonic: u8, minor: bool) -> KeySignature {
         let flats = KeySignature::new(Spelling::plain(tonic, false), minor);
         let sharps = KeySignature::new(Spelling::plain(tonic, true), minor);
-        if flats.sharps().abs() < sharps.sharps().abs() { flats } else { sharps }
+        if flats.sharps().abs() < sharps.sharps().abs() {
+            flats
+        } else {
+            sharps
+        }
     }
 
     /// Its name as a chart writes it: `Eb`, `C#m`.

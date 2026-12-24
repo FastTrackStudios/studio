@@ -755,7 +755,8 @@ fn collect_measures(score: &ScorePartwise) -> Vec<Measure> {
 
     for (first, bars) in long_rests {
         // Only bars that do rest: a score may say so over bars it plays in.
-        let rests = |bar: &Measure| bar.chords.is_empty() && bar.melodies.iter().all(|melody| melody.notes.iter().all(|note| note.pitch == "r"));
+        let rests =
+            |bar: &Measure| bar.chords.is_empty() && bar.melodies.iter().all(|melody| melody.notes.iter().all(|note| note.pitch == "r"));
         let Some(run) = out.get_mut(first..first + bars).filter(|run| bars > 1 && run.iter().all(rests)) else {
             continue;
         };

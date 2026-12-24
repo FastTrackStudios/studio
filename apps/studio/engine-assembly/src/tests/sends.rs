@@ -6,13 +6,13 @@
 //! click as MIDI on track 1, so no media is needed.
 
 use super::studio_parts;
+use crate::{Config, Engine, Output};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use mixer::{MixerAction, StripId};
 use project::{Project, ProjectAction};
 use routing::{RoutingAction, Send, SendId, Tap};
-use crate::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -26,26 +26,46 @@ fn engine() -> Engine {
         block_frames: 512,
         ..Config::default()
     };
-    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens")
+    studio_parts::start(Config {
+        transport: super::already_playing(&config),
+        ..config
+    })
+    .expect("the offline output always opens")
 }
 
 /// Track 1 holding the click as MIDI: a click on frame 0 (and 24,000).
 fn click_track(engine: &Engine) {
     let mut content = MidiItem::new();
     for beat in 0..2 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
     engine
         .project
-        .execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Click") }.into(), ItemAction::AddItem { item }.into()])
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Click"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
         .unwrap();
 }
 
 /// An empty track: a bus.
 fn bus(engine: &Engine, id: u64) {
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(id), "Bus") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), "Bus"),
+            }
+            .into(),
+        )
+        .unwrap();
 }
 
 fn act(engine: &Engine, action: ProjectAction) {
@@ -57,7 +77,13 @@ fn send(engine: &Engine, send: Send) {
 }
 
 fn parent_send_off(engine: &Engine, track: u64) {
-    act(engine, ProjectAction::Routing(RoutingAction::SetParentSend { track: TrackId(track), on: false }));
+    act(
+        engine,
+        ProjectAction::Routing(RoutingAction::SetParentSend {
+            track: TrackId(track),
+            on: false,
+        }),
+    );
 }
 
 fn add(engine: &Engine, track: u64, block: signal::Block) {
@@ -83,7 +109,10 @@ fn dry() -> Vec<f32> {
 }
 
 fn to_bus(id: u64, tap: Tap) -> Send {
-    Send { tap, ..Send::to_track(SendId(id), TrackId(1), TrackId(2)) }
+    Send {
+        tap,
+        ..Send::to_track(SendId(id), TrackId(1), TrackId(2))
+    }
 }
 
 /// −6 dB as a gain.
@@ -101,7 +130,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -115,15 +148,31 @@ fn a_send_at_minus_6_db_into_a_bus_adds_exactly_that() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { gain: minus_6_db(), ..to_bus(1, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            gain: minus_6_db(),
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
     let gain = mixer::Mix::of(minus_6_db(), 0.0).left;
     let expected: Vec<f32> = dry.iter().map(|s| s * gain).collect();
     assert_eq!(play(&engine), expected);
     // With the parent send on too, the master hears both.
-    act(&engine, ProjectAction::Routing(RoutingAction::SetParentSend { track: TrackId(1), on: true }));
+    act(
+        &engine,
+        ProjectAction::Routing(RoutingAction::SetParentSend {
+            track: TrackId(1),
+            on: true,
+        }),
+    );
     let both = play(&engine);
     for (k, (heard, dry)) in both.iter().zip(&dry).enumerate() {
-        assert!((heard - (dry + dry * gain)).abs() < 1e-6, "frame {k}: {heard} against {}", dry + dry * gain);
+        assert!(
+            (heard - (dry + dry * gain)).abs() < 1e-6,
+            "frame {k}: {heard} against {}",
+            dry + dry * gain
+        );
     }
 }
 
@@ -134,11 +183,23 @@ fn a_muted_send_adds_nothing_and_a_panned_one_follows_the_balance_law() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { muted: true, ..to_bus(1, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            muted: true,
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
     assert!(play(&engine).iter().all(|s| *s == 0.0), "muted: silence");
     act(&engine, ProjectAction::Routing(RoutingAction::RemoveSend { id: SendId(1) }));
     // Panned half right: the left side 6 dB-ish down (1 − 0.5), by the balance law.
-    send(&engine, Send { pan: 0.5, ..to_bus(2, Tap::PostFader) });
+    send(
+        &engine,
+        Send {
+            pan: 0.5,
+            ..to_bus(2, Tap::PostFader)
+        },
+    );
     let left = mixer::Mix::of(1.0, 0.5).left;
     assert_eq!(left, 0.5);
     assert_eq!(play(&engine), dry.iter().map(|s| s * left).collect::<Vec<_>>());
@@ -153,7 +214,13 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
         let engine = engine();
         click_track(&engine);
         add(&engine, 1, effect_block(10, "fts:delay", "fts:delay"));
-        act(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: 0.25 }));
+        act(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(TrackId(1)),
+                gain: 0.25,
+            }),
+        );
         bus(&engine, 2);
         parent_send_off(&engine, 1);
         send(&engine, to_bus(1, tap));
@@ -162,9 +229,16 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
     let (pre_fx, pre_fader, post_fader) = (tapped(Tap::PreFx), tapped(Tap::PreFader), tapped(Tap::PostFader));
     assert_eq!(pre_fx, dry, "before the delay and the fader: the click itself");
     assert_ne!(pre_fader, dry, "after the delay: its repeat");
-    assert!(pre_fader[11_000..14_000].iter().any(|s| s.abs() > 1e-3), "the delay's repeat, an eighth on");
+    assert!(
+        pre_fader[11_000..14_000].iter().any(|s| s.abs() > 1e-3),
+        "the delay's repeat, an eighth on"
+    );
     let quarter = mixer::Mix::of(0.25, 0.0).left;
-    assert_eq!(post_fader, pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(), "after the fader: 12 dB down");
+    assert_eq!(
+        post_fader,
+        pre_fader.iter().map(|s| s * quarter).collect::<Vec<_>>(),
+        "after the fader: 12 dB down"
+    );
 }
 
 /// A VCA over the click turned down by half: a post-fader send is half as
@@ -181,11 +255,33 @@ fn a_post_fader_send_follows_its_tracks_vca_and_a_pre_fader_one_does_not() {
         parent_send_off(&engine, 1);
         send(&engine, to_bus(1, tap));
         let members = [(TrackId(3), Member::new(Role::Lead)), (TrackId(1), Member::new(Role::Follow))].into();
-        let vca = Group { linked: [Family::Vca].into(), members, ..Group::new("VCA") };
-        act(&engine, GroupAction::PutGroup { id: GroupId(1), group: vca }.into());
-        act(&engine, mixer::MixerAction::SetVolume { id: TrackId(3).into(), gain: 0.5 }.into());
+        let vca = Group {
+            linked: [Family::Vca].into(),
+            members,
+            ..Group::new("VCA")
+        };
+        act(
+            &engine,
+            GroupAction::PutGroup {
+                id: GroupId(1),
+                group: vca,
+            }
+            .into(),
+        );
+        act(
+            &engine,
+            mixer::MixerAction::SetVolume {
+                id: TrackId(3).into(),
+                gain: 0.5,
+            }
+            .into(),
+        );
         for (k, (heard, dry)) in play(&engine).iter().zip(&dry).enumerate() {
-            assert!((heard - dry * gain).abs() < 1e-6, "{tap:?}, frame {k}: {heard} against {}", dry * gain);
+            assert!(
+                (heard - dry * gain).abs() < 1e-6,
+                "{tap:?}, frame {k}: {heard} against {}",
+                dry * gain
+            );
         }
     }
 }
@@ -197,8 +293,20 @@ fn a_bus_sums_two_sends() {
     click_track(&engine);
     bus(&engine, 2);
     parent_send_off(&engine, 1);
-    send(&engine, Send { gain: 0.5, ..to_bus(1, Tap::PostFader) });
-    send(&engine, Send { gain: 0.25, ..to_bus(2, Tap::PreFx) });
+    send(
+        &engine,
+        Send {
+            gain: 0.5,
+            ..to_bus(1, Tap::PostFader)
+        },
+    );
+    send(
+        &engine,
+        Send {
+            gain: 0.25,
+            ..to_bus(2, Tap::PreFx)
+        },
+    );
     for (k, (heard, dry)) in play(&engine).iter().zip(&dry).enumerate() {
         assert!((heard - dry * 0.75).abs() < 1e-6, "frame {k}");
     }
@@ -215,7 +323,9 @@ fn a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late() {
     let value = |index: usize, plain: f64| (index.to_string(), parameters[index].normalize(plain).get());
     let bluebox = saturation::profiles::profile_index("bluebox").unwrap() as f64;
     let saturator = signal::Block {
-        params: [value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)].into_iter().collect(),
+        params: [value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)]
+            .into_iter()
+            .collect(),
         ..effect_block(10, "fts:saturation", "fts:saturation")
     };
     let alone = {
@@ -257,39 +367,102 @@ fn a_point_is_what_its_track_puts_out_however_its_folder_reaches_the_master() {
     let dry = dry();
     let engine = engine();
     bus(&engine, 2);
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(3), "Folder"),
+            }
+            .into(),
+        )
+        .unwrap();
     let mut content = MidiItem::new();
     for beat in 0..2 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
-    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
-    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    let click = Track {
+        parent: Some(TrackId(3)),
+        ..Track::new(TrackId(1), "Click")
+    };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: click }.into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
     parent_send_off(&engine, 3);
     // First, a key: the folder into a ducked track's channels 3 and 4 (the
     // Coco mix's vocal folder keys eight tracks before its send to its bus).
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(4), "Ducked") }.into()).unwrap();
-    let key = routing::Destination::Track { track: TrackId(4), channels: routing::Channels { start: 2, count: 2 } };
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(4), "Ducked"),
+            }
+            .into(),
+        )
+        .unwrap();
+    let key = routing::Destination::Track {
+        track: TrackId(4),
+        channels: routing::Channels { start: 2, count: 2 },
+    };
     send(&engine, Send::new(SendId(0), TrackId(3), key));
-    send(&engine, Send { gain: minus_6_db(), ..Send::to_track(SendId(1), TrackId(3), TrackId(2)) });
+    send(
+        &engine,
+        Send {
+            gain: minus_6_db(),
+            ..Send::to_track(SendId(1), TrackId(3), TrackId(2))
+        },
+    );
     // Another sound, keying the folder (so the solo has it feed) and sent
     // into the bus on the click's way: none of it is the click's point.
     let mut other = MidiItem::new();
     other.notes.insert(NoteId(10), Note::new(Q / 2, TRIGGER_LENGTH, click::BEAT, 127));
     let mut other = other.item(ItemId(2), TrackId(5), 0.0, 1.0);
     MidiRole::Click.write_into(&mut other.data);
-    engine.project.execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(5), "Other") }.into(), ItemAction::AddItem { item: other }.into()]).unwrap();
-    let key_folder = routing::Destination::Track { track: TrackId(3), channels: routing::Channels { start: 2, count: 2 } };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(5), "Other"),
+            }
+            .into(),
+            ItemAction::AddItem { item: other }.into(),
+        ])
+        .unwrap();
+    let key_folder = routing::Destination::Track {
+        track: TrackId(3),
+        channels: routing::Channels { start: 2, count: 2 },
+    };
     send(&engine, Send::new(SendId(5), TrackId(5), key_folder));
     send(&engine, Send::to_track(SendId(6), TrackId(5), TrackId(2)));
-    act(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.5 }));
-    let trim = parameters::Address::new(parameters::Holder::Track(2), parameters::ParameterId::Name(parameters::strip::TRIM_VOLUME.into()));
-    let envelope = Envelope { points: vec![curve::Point::new(0.0, 0.25)], ..Envelope::new(EnvelopeId(1), trim) };
+    act(
+        &engine,
+        ProjectAction::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(2)),
+            gain: 0.5,
+        }),
+    );
+    let trim = parameters::Address::new(
+        parameters::Holder::Track(2),
+        parameters::ParameterId::Name(parameters::strip::TRIM_VOLUME.into()),
+    );
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 0.25)],
+        ..Envelope::new(EnvelopeId(1), trim)
+    };
     act(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     // Played, the click comes out of the bus well down.
     let heard = play(&engine);
-    assert!(heard.iter().zip(&dry).any(|(heard, dry)| (heard - dry).abs() > 0.05), "the route changes the click as played");
+    assert!(
+        heard.iter().zip(&dry).any(|(heard, dry)| (heard - dry).abs() > 0.05),
+        "the route changes the click as played"
+    );
     let folder = tempfile::tempdir().unwrap();
     let files = engine
         .listening
@@ -318,15 +491,34 @@ fn a_point_is_heard_when_its_folder_goes_nowhere() {
     use render::Listening as _;
     let dry = dry();
     let engine = engine();
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(3), "Folder"),
+            }
+            .into(),
+        )
+        .unwrap();
     let mut content = MidiItem::new();
     for beat in 0..2 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
-    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
-    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    let click = Track {
+        parent: Some(TrackId(3)),
+        ..Track::new(TrackId(1), "Click")
+    };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: click }.into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
     parent_send_off(&engine, 3);
     let folder = tempfile::tempdir().unwrap();
     let files = engine
@@ -355,18 +547,45 @@ fn a_muted_folder_silences_the_sends_of_what_is_in_it() {
     let dry = dry();
     let engine = engine();
     bus(&engine, 2);
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(3), "Folder"),
+            }
+            .into(),
+        )
+        .unwrap();
     let mut content = MidiItem::new();
     for beat in 0..2 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
     MidiRole::Click.write_into(&mut item.data);
-    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
-    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    let click = Track {
+        parent: Some(TrackId(3)),
+        ..Track::new(TrackId(1), "Click")
+    };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: click }.into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
     parent_send_off(&engine, 1);
     send(&engine, to_bus(1, Tap::PreFader));
-    let mute = |muted| act(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(3)), muted }));
+    let mute = |muted| {
+        act(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(TrackId(3)),
+                muted,
+            }),
+        )
+    };
     let same = |heard: &[f32], said: &str| {
         for (k, (heard, dry)) in heard.iter().zip(&dry).enumerate() {
             assert!((heard - dry).abs() < 1e-6, "{said}, frame {k}: {heard} against {dry}");
@@ -374,7 +593,10 @@ fn a_muted_folder_silences_the_sends_of_what_is_in_it() {
     };
     same(&play(&engine), "open");
     mute(true);
-    assert!(play(&engine).iter().all(|sample| *sample == 0.0), "the folder muted, nothing goes round it");
+    assert!(
+        play(&engine).iter().all(|sample| *sample == 0.0),
+        "the folder muted, nothing goes round it"
+    );
     mute(false);
     same(&play(&engine), "opened again");
 }

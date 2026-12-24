@@ -81,7 +81,11 @@ pub fn from_rpp_finding(text: &str, folder: &Path, there: &dyn Fn(&Path) -> bool
 
 /// Every take's media file named by its absolute path, `folder` before a relative one.
 fn media_in_place(file: &mut rpp::ReaperProject, folder: &Path, there: &dyn Fn(&Path) -> bool) {
-    let items = file.tracks.iter_mut().flat_map(|track| track.items.iter_mut()).chain(file.items.iter_mut());
+    let items = file
+        .tracks
+        .iter_mut()
+        .flat_map(|track| track.items.iter_mut())
+        .chain(file.items.iter_mut());
     for source in items.flat_map(|item| item.takes.iter_mut()).filter_map(|take| take.source.as_mut()) {
         if source.file_path.is_empty() {
             continue;
@@ -112,7 +116,8 @@ fn file_counts(file: &rpp::ReaperProject) -> Counts {
         tempo_points: file.tempo_envelope.as_ref().map_or(1, |tempo| tempo.points.len().max(1)),
         markers: file.markers_regions.markers.len(),
         regions: file.markers_regions.regions.len(),
-        effects: file.tracks.iter().map(|track| chain(&track.fx_chain)).sum::<usize>() + file.fx_chains.iter().map(|chain| chain.nodes.len()).sum::<usize>(),
+        effects: file.tracks.iter().map(|track| chain(&track.fx_chain)).sum::<usize>()
+            + file.fx_chains.iter().map(|chain| chain.nodes.len()).sum::<usize>(),
     }
 }
 
@@ -124,6 +129,11 @@ pub fn counts(project: &ProjectState) -> Counts {
         tempo_points: project.tempo.points().len(),
         markers: project.marks.markers().len(),
         regions: project.marks.regions().len(),
-        effects: project.effects.chains().iter().map(|chain| chain.chain.lanes.iter().map(|layer| layer.blocks.len()).sum::<usize>()).sum(),
+        effects: project
+            .effects
+            .chains()
+            .iter()
+            .map(|chain| chain.chain.lanes.iter().map(|layer| layer.blocks.len()).sum::<usize>())
+            .sum(),
     }
 }

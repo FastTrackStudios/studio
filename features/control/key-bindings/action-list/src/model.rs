@@ -48,7 +48,11 @@ pub fn rows(catalog: &[Catalogued], keymap: &[Binding], yours: &[Binding]) -> Ve
             name: entry.name.clone(),
             bindable: entry.bindable,
             effect: entry.effect.clone(),
-            shortcuts: keymap.iter().filter(|binding| binding.run.name == entry.name).map(|binding| shortcut(binding, yours)).collect(),
+            shortcuts: keymap
+                .iter()
+                .filter(|binding| binding.run.name == entry.name)
+                .map(|binding| shortcut(binding, yours))
+                .collect(),
         })
         .collect()
 }
@@ -59,7 +63,9 @@ fn shortcut(binding: &Binding, yours: &[Binding]) -> Shortcut {
         keys: binding.keys.clone(),
         context: binding.context.clone(),
         args: args(&binding.run),
-        yours: yours.iter().any(|mine| mine.keys == binding.keys && mine.context == binding.context),
+        yours: yours
+            .iter()
+            .any(|mine| mine.keys == binding.keys && mine.context == binding.context),
     }
 }
 
@@ -100,7 +106,16 @@ pub fn filtered<'a>(rows: &'a [ActionRow], showing: &Showing) -> Vec<&'a ActionR
         .filter(|row| showing.everything || row.bindable || !row.shortcuts.is_empty())
         .filter(|row| !showing.bound_only || !row.shortcuts.is_empty())
         .filter(|row| {
-            let said = format!("{} {}", row.name, row.shortcuts.iter().map(|shortcut| shortcut.keys.to_string()).collect::<Vec<_>>().join(" ")).to_lowercase();
+            let said = format!(
+                "{} {}",
+                row.name,
+                row.shortcuts
+                    .iter()
+                    .map(|shortcut| shortcut.keys.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+            .to_lowercase();
             words.iter().all(|word| said.contains(word.as_str()))
         })
         .collect()
@@ -116,7 +131,12 @@ pub fn pressed(key: &str, held: Modifiers) -> Option<Keys> {
 /// The modifier keys a mouse binding can hold, every combination, none first.
 pub const HELD: [Modifiers; 8] = {
     const fn held(ctrl: bool, shift: bool, alt: bool) -> Modifiers {
-        Modifiers { ctrl, alt, shift, meta: false }
+        Modifiers {
+            ctrl,
+            alt,
+            shift,
+            meta: false,
+        }
     }
     [
         held(false, false, false),
@@ -133,7 +153,11 @@ pub const HELD: [Modifiers; 8] = {
 /// Keys held, in words: `Ctrl+Shift`, or `No keys`.
 #[must_use]
 pub fn held_words(held: Modifiers) -> String {
-    let words: Vec<&str> = [(held.ctrl || held.meta, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")].into_iter().filter(|(on, _)| *on).map(|(_, word)| word).collect();
+    let words: Vec<&str> = [(held.ctrl || held.meta, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, word)| word)
+        .collect();
     if words.is_empty() { "No keys".to_owned() } else { words.join("+") }
 }
 
@@ -160,7 +184,10 @@ pub fn mouse_places(places: &[(String, Vec<String>)], bound: &[MouseBinding], yo
             held: HELD
                 .iter()
                 .map(|held| {
-                    let does = bound.iter().find(|binding| binding.place == *place && binding.held == *held).map(|binding| binding.does.clone());
+                    let does = bound
+                        .iter()
+                        .find(|binding| binding.place == *place && binding.held == *held)
+                        .map(|binding| binding.does.clone());
                     let mine = yours.iter().any(|binding| binding.place == *place && binding.held == *held);
                     (*held, does, mine)
                 })
@@ -175,7 +202,10 @@ pub fn mouse_places(places: &[(String, Vec<String>)], bound: &[MouseBinding], yo
 pub fn words(name: &str) -> String {
     let last = name.rsplit('.').next().unwrap_or(name).replace('_', " ");
     let mut chars = last.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// What a gesture on the list asks for: each the `key_bindings.*` action
@@ -183,13 +213,31 @@ pub fn words(name: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     /// Run the action, as its keys would.
-    Run { name: String },
-    Bind { binding: Binding },
-    Unbind { keys: Keys, context: Context },
-    Reset { keys: Keys, context: Context },
-    BindMouse { binding: MouseBinding },
-    UnbindMouse { place: String, held: Modifiers },
-    ResetMouse { place: String, held: Modifiers },
+    Run {
+        name: String,
+    },
+    Bind {
+        binding: Binding,
+    },
+    Unbind {
+        keys: Keys,
+        context: Context,
+    },
+    Reset {
+        keys: Keys,
+        context: Context,
+    },
+    BindMouse {
+        binding: MouseBinding,
+    },
+    UnbindMouse {
+        place: String,
+        held: Modifiers,
+    },
+    ResetMouse {
+        place: String,
+        held: Modifiers,
+    },
     /// Every change of yours undone, keys and mouse.
     ResetAll,
 }
@@ -198,6 +246,14 @@ impl Ask {
     /// The keys `keys` bound to `name` in every context, as your change.
     #[must_use]
     pub fn bind(name: &str, keys: Keys) -> Ask {
-        Ask::Bind { binding: Binding { keys, context: Context::Global, run: Call::new(name), description: None, release: None } }
+        Ask::Bind {
+            binding: Binding {
+                keys,
+                context: Context::Global,
+                run: Call::new(name),
+                description: None,
+                release: None,
+            },
+        }
     }
 }

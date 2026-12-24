@@ -238,7 +238,11 @@ pub fn LoadingView(
 /// opened inside a running Studio). Nothing while `progress` is none.
 /// `app` and `brief` as [`LoadingView`]'s.
 #[component]
-pub fn LoadingOver(progress: Signal<Option<Progress>>, #[props(default = "Studio")] app: &'static str, #[props(default)] brief: bool) -> Element {
+pub fn LoadingOver(
+    progress: Signal<Option<Progress>>,
+    #[props(default = "Studio")] app: &'static str,
+    #[props(default)] brief: bool,
+) -> Element {
     if progress.read().is_none() {
         return rsx! {};
     }

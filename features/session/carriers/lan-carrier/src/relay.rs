@@ -22,7 +22,10 @@ use std::{
 use carrier::{PeerId, Refusal};
 
 use crate::pass::Pass;
-use crate::wire::{ACCEPT, CHALLENGE, DATA, DOOR, Door, EVERYONE, HELLO, JOINED, LEFT, MAX_MESSAGE, PING, PROVE, REFUSE, Seal, Way, nonce, proves, read_frame, refusal_code, write_frame};
+use crate::wire::{
+    ACCEPT, CHALLENGE, DATA, DOOR, Door, EVERYONE, HELLO, JOINED, LEFT, MAX_MESSAGE, PING, PROVE, REFUSE, Seal, Way, nonce, proves,
+    read_frame, refusal_code, write_frame,
+};
 use crate::{PING_EVERY, SILENCE, Traffic, WRITE_WAIT, guard};
 
 /// One peer let in: its id, which connection it is, how to write to it.
@@ -117,7 +120,9 @@ impl Relay {
                 }
                 let (table, traffic) = (serving.clone(), traffic.clone());
                 let serial = serials.fetch_add(1, Ordering::Relaxed);
-                let _ = thread::Builder::new().name("lan peer".into()).spawn(move || serve(stream, serial, key, &table, &traffic));
+                let _ = thread::Builder::new()
+                    .name("lan peer".into())
+                    .spawn(move || serve(stream, serial, key, &table, &traffic));
             }
         })?;
         let (pinging, stopped) = (table.clone(), stopping.clone());
@@ -151,7 +156,11 @@ impl Drop for Relay {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::Release);
         // The listener waits in accept: one knock wakes it to stop.
-        let knock = if self.addr.ip().is_unspecified() { SocketAddr::new(IpAddr::from([127, 0, 0, 1]), self.addr.port()) } else { self.addr };
+        let knock = if self.addr.ip().is_unspecified() {
+            SocketAddr::new(IpAddr::from([127, 0, 0, 1]), self.addr.port())
+        } else {
+            self.addr
+        };
         drop(TcpStream::connect_timeout(&knock, Duration::from_millis(200)));
         for joined in guard(&self.table).iter() {
             let _ = joined.stream.shutdown(Shutdown::Both);
@@ -187,7 +196,9 @@ fn serve(stream: TcpStream, serial: u64, key: [u8; 32], table: &Table, traffic: 
     let _ = stream.set_nodelay(true);
     let _ = stream.set_write_timeout(Some(WRITE_WAIT));
     let _ = stream.set_read_timeout(Some(DOOR_WAIT));
-    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else { return };
+    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else {
+        return;
+    };
     let mut newcomer = stream;
     let Some((me, session)) = door(&mut newcomer, &mut reader, key) else {
         let _ = newcomer.shutdown(Shutdown::Both);
@@ -219,14 +230,23 @@ fn serve(stream: TcpStream, serial: u64, key: [u8; 32], table: &Table, traffic: 
             let _ = write_frame(&mut newcomer, Some(&mut to_peer), JOINED, joined.peer.0, 0, &[]);
         }
         let Ok(stream) = newcomer.try_clone() else { return };
-        table.push(Joined { peer: me, serial, stream, seal: to_peer });
+        table.push(Joined {
+            peer: me,
+            serial,
+            stream,
+            seal: to_peer,
+        });
     }
     let _ = newcomer.set_read_timeout(Some(SILENCE));
     while let Ok(frame) = read_frame(&mut reader, Some(&mut from_peer), MAX_MESSAGE) {
         if frame.kind == DATA {
             let mut table = guard(table);
             for joined in table.iter_mut() {
-                let wanted = if frame.b == EVERYONE { joined.peer != me } else { joined.peer.0 == frame.b };
+                let wanted = if frame.b == EVERYONE {
+                    joined.peer != me
+                } else {
+                    joined.peer.0 == frame.b
+                };
                 if wanted {
                     traffic.wrote();
                     if write_frame(&mut joined.stream, Some(&mut joined.seal), DATA, me.0, frame.b, &frame.payload).is_err() {

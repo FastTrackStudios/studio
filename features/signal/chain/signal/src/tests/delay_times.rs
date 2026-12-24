@@ -15,7 +15,10 @@ const NEW_NUMBERED: [(&str, f64); 3] = [("3", 1.0), ("4", 0.45), ("5", 0.45)];
 
 #[track_caller]
 fn times(block: &Block, want: [(&str, f64); 3]) {
-    let has: Vec<(&str, f64)> = want.iter().map(|(key, _)| (*key, block.params.get(*key).copied().unwrap_or(f64::NAN))).collect();
+    let has: Vec<(&str, f64)> = want
+        .iter()
+        .map(|(key, _)| (*key, block.params.get(*key).copied().unwrap_or(f64::NAN)))
+        .collect();
     assert_eq!(has, want, "{:?}", block.params);
 }
 
@@ -25,18 +28,30 @@ fn read(json: &str) -> Block {
 
 #[test]
 fn an_old_block_that_leaves_its_times_out_keeps_them() {
-    times(&read(r#"{"id": "dly", "kind": {"signal": "delay"}, "params": {"time_l": 420.0}}"#), OLD);
-    times(&read(r#"{"id": "7", "kind": {"signal": "delay"}, "params": {"1": 0.4}}"#), OLD_NUMBERED);
+    times(
+        &read(r#"{"id": "dly", "kind": {"signal": "delay"}, "params": {"time_l": 420.0}}"#),
+        OLD,
+    );
+    times(
+        &read(r#"{"id": "7", "kind": {"signal": "delay"}, "params": {"1": 0.4}}"#),
+        OLD_NUMBERED,
+    );
     times(&read(r#"{"id": "7", "kind": {"signal": "delay"}}"#), OLD_NUMBERED);
     times(&read(r#"{"id": "dly", "kind": {"signal": "delay"}}"#), OLD);
     // Synced with its note left out: a dotted eighth, as it played.
-    times(&read(r#"{"id": "dly", "kind": {"signal": "delay"}, "params": {"time_sync": 1.0}}"#), [("time_sync", 1.0), ("div_l", 10.0), ("div_r", 10.0)]);
+    times(
+        &read(r#"{"id": "dly", "kind": {"signal": "delay"}, "params": {"time_sync": 1.0}}"#),
+        [("time_sync", 1.0), ("div_l", 10.0), ("div_r", 10.0)],
+    );
 }
 
 #[test]
 fn what_a_block_says_is_never_changed_and_no_other_block_is_touched() {
     let said = [("time_sync", 1.0), ("div_l", 6.0), ("div_r", 12.0)];
-    times(&read(r#"{"id": "d", "kind": {"signal": "delay"}, "params": {"time_sync": 1.0, "div_l": 6.0, "div_r": 12.0}}"#), said);
+    times(
+        &read(r#"{"id": "d", "kind": {"signal": "delay"}, "params": {"time_sync": 1.0, "div_l": 6.0, "div_r": 12.0}}"#),
+        said,
+    );
     for other in [
         r#"{"id": "7", "kind": {"signal": "reverb"}}"#,
         r#"{"id": "7", "kind": {"plugin": {"format": "clap", "id": "delay", "name": "delay"}}}"#,
@@ -45,7 +60,10 @@ fn what_a_block_says_is_never_changed_and_no_other_block_is_touched() {
         r#"{"id": "d", "kind": {"signal": "delay"}, "algorithm": "tape"}"#,
     ] {
         let block = read(other);
-        assert!(!block.params.contains_key("time_sync") && !block.params.contains_key("3"), "{other}");
+        assert!(
+            !block.params.contains_key("time_sync") && !block.params.contains_key("3"),
+            "{other}"
+        );
     }
 }
 
@@ -57,8 +75,10 @@ fn an_old_instance_and_an_old_preset_keep_their_times() {
     )
     .expect("an old state");
     times(&state.chain.lanes[0].blocks[0], OLD);
-    let preset: BlockPreset =
-        serde_json::from_str(r#"{"id": "p", "name": "Slap", "block": {"id": "dly", "kind": {"signal": "delay"}, "params": {"time_l": 110.0}}}"#).expect("a preset");
+    let preset: BlockPreset = serde_json::from_str(
+        r#"{"id": "p", "name": "Slap", "block": {"id": "dly", "kind": {"signal": "delay"}, "params": {"time_l": 110.0}}}"#,
+    )
+    .expect("a preset");
     times(&preset.block, OLD);
 }
 
@@ -74,22 +94,51 @@ fn a_saved_delay_always_says_its_times() {
 #[test]
 fn a_new_delay_opens_on_the_songs_eighth_however_it_is_added() {
     let chain = Chain::serial("Vocal", vec![]);
-    let add = ChainAction::AddBlock { layer: MAIN.into(), block: Block::signal("7", "delay"), at: None };
+    let add = ChainAction::AddBlock {
+        layer: MAIN.into(),
+        block: Block::signal("7", "delay"),
+        at: None,
+    };
     times(&chain.apply(&add).expect("added").lanes[0].blocks[0], NEW_NUMBERED);
     // As an agent sends it: the block's JSON is new, not saved.
-    let add: ChainAction =
-        serde_json::from_str(r#"{"action": "add_block", "layer": "Main", "block": {"id": "echo", "kind": {"signal": "delay"}, "params": {"mix": 0.2}}}"#).expect("reads");
+    let add: ChainAction = serde_json::from_str(
+        r#"{"action": "add_block", "layer": "Main", "block": {"id": "echo", "kind": {"signal": "delay"}, "params": {"mix": 0.2}}}"#,
+    )
+    .expect("reads");
     let added = chain.apply(&add).expect("added");
     times(&added.lanes[0].blocks[0], NEW);
-    let mut other = chain.apply(&ChainAction::AddBlock { layer: MAIN.into(), block: Block::signal("7", "eq"), at: None }).expect("added");
+    let mut other = chain
+        .apply(&ChainAction::AddBlock {
+            layer: MAIN.into(),
+            block: Block::signal("7", "eq"),
+            at: None,
+        })
+        .expect("added");
     other = other
-        .apply(&ChainAction::ReplaceBlock { layer: MAIN.into(), block: "7".into(), kind: BlockKind::Signal("delay".into()), name: "".into(), state: None })
+        .apply(&ChainAction::ReplaceBlock {
+            layer: MAIN.into(),
+            block: "7".into(),
+            kind: BlockKind::Signal("delay".into()),
+            name: "".into(),
+            state: None,
+        })
         .expect("replaced");
     times(&other.lanes[0].blocks[0], NEW_NUMBERED);
     // Let go of, the value is today's default, and still said.
     let reset = added
-        .apply(&ChainAction::SetBlockParameter { layer: MAIN.into(), block: "echo".into(), parameter: "time_sync".into(), value: 0.0 })
-        .and_then(|c| c.apply(&ChainAction::ResetBlockParameter { layer: MAIN.into(), block: "echo".into(), parameter: "time_sync".into() }))
+        .apply(&ChainAction::SetBlockParameter {
+            layer: MAIN.into(),
+            block: "echo".into(),
+            parameter: "time_sync".into(),
+            value: 0.0,
+        })
+        .and_then(|c| {
+            c.apply(&ChainAction::ResetBlockParameter {
+                layer: MAIN.into(),
+                block: "echo".into(),
+                parameter: "time_sync".into(),
+            })
+        })
         .expect("reset");
     times(&reset.lanes[0].blocks[0], NEW);
 }

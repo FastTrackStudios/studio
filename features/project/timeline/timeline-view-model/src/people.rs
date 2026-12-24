@@ -50,7 +50,10 @@ impl Someone {
     /// pointer moving redraws only the pointers.
     #[must_use]
     pub fn without_pointer(&self) -> Someone {
-        Someone { pointer: None, ..self.clone() }
+        Someone {
+            pointer: None,
+            ..self.clone()
+        }
     }
 }
 
@@ -96,7 +99,10 @@ pub struct RazorShown {
 /// first; none when either isn't there.
 #[must_use]
 pub fn between(order: &[TrackId], a: Option<TrackId>, b: Option<TrackId>) -> Vec<TrackId> {
-    let (Some(a), Some(b)) = (a.and_then(|a| order.iter().position(|t| *t == a)), b.and_then(|b| order.iter().position(|t| *t == b))) else {
+    let (Some(a), Some(b)) = (
+        a.and_then(|a| order.iter().position(|t| *t == a)),
+        b.and_then(|b| order.iter().position(|t| *t == b)),
+    ) else {
         return Vec::new();
     };
     order[a.min(b)..=a.max(b)].to_vec()
@@ -118,12 +124,30 @@ pub fn razors(order: &[TrackId], someone: &Someone) -> Vec<RazorShown> {
         .iter()
         .map(|area| {
             let by = moving.unwrap_or(0.0);
-            RazorShown { track: area.track, range: Range { start: area.range.start + by, end: area.range.end + by }, drawing: moving.is_some() }
+            RazorShown {
+                track: area.track,
+                range: Range {
+                    start: area.range.start + by,
+                    end: area.range.end + by,
+                },
+                drawing: moving.is_some(),
+            }
         })
         .collect();
     if let Some(Gesture::Razor { from, to }) = &someone.gesture {
-        let range = Range { start: from.seconds.min(to.seconds), end: from.seconds.max(to.seconds) };
-        shown.extend(between(order, from.track, to.track.or(from.track)).into_iter().map(|track| RazorShown { track, range, drawing: true }));
+        let range = Range {
+            start: from.seconds.min(to.seconds),
+            end: from.seconds.max(to.seconds),
+        };
+        shown.extend(
+            between(order, from.track, to.track.or(from.track))
+                .into_iter()
+                .map(|track| RazorShown {
+                    track,
+                    range,
+                    drawing: true,
+                }),
+        );
     }
     shown
 }
@@ -155,7 +179,11 @@ mod tests {
     const ORDER: &[TrackId] = &[GUITAR, BASS];
 
     fn spot(seconds: f64, track: TrackId) -> Spot {
-        Spot { seconds, track: Some(track), down: 0.5 }
+        Spot {
+            seconds,
+            track: Some(track),
+            down: 0.5,
+        }
     }
 
     #[test]
@@ -168,7 +196,10 @@ mod tests {
 
     #[test]
     fn idle_after_a_minute_of_nothing() {
-        let mut sam = Someone { idle_seconds: 59.0, ..Someone::default() };
+        let mut sam = Someone {
+            idle_seconds: 59.0,
+            ..Someone::default()
+        };
         assert!(sam.active());
         sam.idle_seconds = 61.0;
         assert!(!sam.active());
@@ -176,19 +207,53 @@ mod tests {
 
     #[test]
     fn razor_areas_being_drawn_cross_every_track_between_the_corners_and_moved_ones_follow_the_drag() {
-        let drawing = Someone { gesture: Some(Gesture::Razor { from: spot(4.0, GUITAR), to: spot(2.0, BASS) }), ..Someone::default() };
+        let drawing = Someone {
+            gesture: Some(Gesture::Razor {
+                from: spot(4.0, GUITAR),
+                to: spot(2.0, BASS),
+            }),
+            ..Someone::default()
+        };
         assert_eq!(
             razors(ORDER, &drawing),
             vec![
-                RazorShown { track: GUITAR, range: Range { start: 2.0, end: 4.0 }, drawing: true },
-                RazorShown { track: BASS, range: Range { start: 2.0, end: 4.0 }, drawing: true }
+                RazorShown {
+                    track: GUITAR,
+                    range: Range { start: 2.0, end: 4.0 },
+                    drawing: true
+                },
+                RazorShown {
+                    track: BASS,
+                    range: Range { start: 2.0, end: 4.0 },
+                    drawing: true
+                }
             ]
         );
-        let mut moving = Someone { gesture: Some(Gesture::MoveRazor { by: 1.5, copy: false }), ..Someone::default() };
-        moving.presence.razor = vec![RazorArea { track: BASS, range: Range { start: 1.0, end: 2.0 } }];
-        assert_eq!(razors(ORDER, &moving), vec![RazorShown { track: BASS, range: Range { start: 2.5, end: 3.5 }, drawing: true }]);
+        let mut moving = Someone {
+            gesture: Some(Gesture::MoveRazor { by: 1.5, copy: false }),
+            ..Someone::default()
+        };
+        moving.presence.razor = vec![RazorArea {
+            track: BASS,
+            range: Range { start: 1.0, end: 2.0 },
+        }];
+        assert_eq!(
+            razors(ORDER, &moving),
+            vec![RazorShown {
+                track: BASS,
+                range: Range { start: 2.5, end: 3.5 },
+                drawing: true
+            }]
+        );
         moving.gesture = None;
-        assert_eq!(razors(ORDER, &moving), vec![RazorShown { track: BASS, range: Range { start: 1.0, end: 2.0 }, drawing: false }]);
+        assert_eq!(
+            razors(ORDER, &moving),
+            vec![RazorShown {
+                track: BASS,
+                range: Range { start: 1.0, end: 2.0 },
+                drawing: false
+            }]
+        );
     }
 
     #[test]
@@ -196,7 +261,9 @@ mod tests {
         let mut sam = Someone::default();
         sam.presence.time_selection = Some(Range { start: 1.0, end: 2.0 });
         assert_eq!(time_selection(&sam), Some((Range { start: 1.0, end: 2.0 }, false)));
-        sam.gesture = Some(Gesture::Time { range: Range { start: 5.0, end: 6.0 } });
+        sam.gesture = Some(Gesture::Time {
+            range: Range { start: 5.0, end: 6.0 },
+        });
         assert_eq!(time_selection(&sam), Some((Range { start: 5.0, end: 6.0 }, true)));
     }
 }

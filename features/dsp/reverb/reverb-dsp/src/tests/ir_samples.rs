@@ -13,19 +13,21 @@
 
 use std::path::PathBuf;
 
-use dsp_core::audio::{AudioConfig, Processor};
-use dsp_core::num;
+use crate::ReverbChain;
 use crate::ir::asset::IrAsset;
 use crate::ir::engine::IrEngine;
 use crate::ir::prepared::PreparedIrPair;
 use crate::ir::transforms::IrTransforms;
+use dsp_core::audio::{AudioConfig, Processor};
+use dsp_core::num;
 use reverb::AlgorithmType;
-use crate::ReverbChain;
 
 const SR: f64 = 48000.0;
 
 fn ir_dir() -> PathBuf {
-    std::env::var_os("FTS_IR_SAMPLES").map(PathBuf::from).expect("these tests need FTS_IR_SAMPLES: a folder of IR WAVs (assets.txt)")
+    std::env::var_os("FTS_IR_SAMPLES")
+        .map(PathBuf::from)
+        .expect("these tests need FTS_IR_SAMPLES: a folder of IR WAVs (assets.txt)")
 }
 
 fn list_wavs() -> Vec<PathBuf> {

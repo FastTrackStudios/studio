@@ -180,7 +180,12 @@ pub(crate) fn read_frame(reader: &mut impl Read, seal: Option<&mut Seal>, max: u
         bytes.copy_from_slice(&body[at..at + 8]);
         u64::from_le_bytes(bytes)
     };
-    Ok(Frame { kind: body[0], a: word(1), b: word(9), payload: body[HEADER..].to_vec() })
+    Ok(Frame {
+        kind: body[0],
+        a: word(1),
+        b: word(9),
+        payload: body[HEADER..].to_vec(),
+    })
 }
 
 /// A refusal as the wire carries it, and back.
@@ -216,7 +221,10 @@ mod tests {
         let mut wire = Vec::new();
         write_frame(&mut wire, Some(&mut out), DATA, 1, 2, b"hello").expect("written");
         let frame = read_frame(&mut wire.as_slice(), Some(&mut back), 64).expect("read");
-        assert_eq!((frame.kind, frame.a, frame.b, frame.payload.as_slice()), (DATA, 1, 2, &b"hello"[..]));
+        assert_eq!(
+            (frame.kind, frame.a, frame.b, frame.payload.as_slice()),
+            (DATA, 1, 2, &b"hello"[..])
+        );
     }
 
     #[test]
@@ -227,10 +235,16 @@ mod tests {
         let mut changed = wire.clone();
         let last = changed.len() - 20;
         changed[last] ^= 1;
-        assert!(read_frame(&mut changed.as_slice(), Some(&mut Seal::new([7; 32], Way::ToPeer)), 64).is_err(), "changed");
+        assert!(
+            read_frame(&mut changed.as_slice(), Some(&mut Seal::new([7; 32], Way::ToPeer)), 64).is_err(),
+            "changed"
+        );
         read_frame(&mut wire.as_slice(), Some(&mut back), 64).expect("the first time");
         assert!(read_frame(&mut wire.as_slice(), Some(&mut back), 64).is_err(), "played again");
-        assert!(read_frame(&mut wire.as_slice(), Some(&mut Seal::new([7; 32], Way::ToRelay)), 64).is_err(), "the other way");
+        assert!(
+            read_frame(&mut wire.as_slice(), Some(&mut Seal::new([7; 32], Way::ToRelay)), 64).is_err(),
+            "the other way"
+        );
     }
 
     #[test]
@@ -240,7 +254,10 @@ mod tests {
         let wrong = Door::new([8; 32], nc, ns);
         assert!(proves(right.relay_proof().as_bytes(), &right.relay_proof()));
         assert!(!proves(wrong.relay_proof().as_bytes(), &right.relay_proof()));
-        assert!(!proves(right.peer_proof(1).as_bytes(), &right.peer_proof(2)), "another peer's proof");
+        assert!(
+            !proves(right.peer_proof(1).as_bytes(), &right.peer_proof(2)),
+            "another peer's proof"
+        );
         assert_ne!(right.session(), wrong.session());
     }
 }

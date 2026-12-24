@@ -68,7 +68,8 @@ pub const SOUND_OUT: &str = "out";
 /// first two on ports of their own, each a pair, input and output alike:
 /// `main2` is channels 3 and 4, `main3` 5 and 6, …
 pub const MAIN_PAIRS: [&str; 15] = [
-    "main2", "main3", "main4", "main5", "main6", "main7", "main8", "main9", "main10", "main11", "main12", "main13", "main14", "main15", "main16",
+    "main2", "main3", "main4", "main5", "main6", "main7", "main8", "main9", "main10", "main11", "main12", "main13", "main14", "main15",
+    "main16",
 ];
 
 /// How many pairs past its first a port of `channels` channels carries.
@@ -83,8 +84,16 @@ pub fn pairs_past_the_first(channels: u16) -> usize {
 #[must_use]
 pub fn with_main_pairs(ports: &[Port], of: &Ports) -> alloc::vec::Vec<Port> {
     let mut all = ports.to_vec();
-    let main_in = of.main_input().and_then(|at| of.audio_in.get(at)).map_or(0, |port| pairs_past_the_first(port.channels));
-    let main_out = of.audio_out.iter().find(|port| port.main).or(of.audio_out.first()).map_or(0, |port| pairs_past_the_first(port.channels));
+    let main_in = of
+        .main_input()
+        .and_then(|at| of.audio_in.get(at))
+        .map_or(0, |port| pairs_past_the_first(port.channels));
+    let main_out = of
+        .audio_out
+        .iter()
+        .find(|port| port.main)
+        .or(of.audio_out.first())
+        .map_or(0, |port| pairs_past_the_first(port.channels));
     all.extend(MAIN_PAIRS[..main_in].iter().map(|name| Port::input::<Audio>(name)));
     all.extend(MAIN_PAIRS[..main_out].iter().map(|name| Port::output::<Audio>(name)));
     all
@@ -95,7 +104,12 @@ pub fn with_main_pairs(ports: &[Port], of: &Ports) -> alloc::vec::Vec<Port> {
 /// has them. Channel `c` of its main is side `c % 2` of the pair `c / 2`.
 #[must_use]
 pub fn main_pair_ports(ports: &[Port], direction: Direction) -> alloc::vec::Vec<usize> {
-    let at = |name: &str| ports.iter().filter(|port| port.direction == direction).position(|port| port.name == name);
+    let at = |name: &str| {
+        ports
+            .iter()
+            .filter(|port| port.direction == direction)
+            .position(|port| port.name == name)
+    };
     let first = if direction == Direction::Input { SOUND_IN } else { SOUND_OUT };
     let Some(head) = at(first) else { return alloc::vec::Vec::new() };
     core::iter::once(head).chain(MAIN_PAIRS.iter().map_while(|name| at(name))).collect()
@@ -306,17 +320,36 @@ mod tests {
             metronome: false,
             rate: 1.0,
             fraction: 0.0,
-            meter: transport::Meter { numerator: 6, denominator: 8 },
-            looping: Some(transport::LoopRange { start: Samples(48_000), end: Samples(144_000) }),
+            meter: transport::Meter {
+                numerator: 6,
+                denominator: 8,
+            },
+            looping: Some(transport::LoopRange {
+                start: Samples(48_000),
+                end: Samples(144_000),
+            }),
         };
         let position = song_position(&run, 48_000.0);
         assert_eq!(position.seconds(), 2.0);
         assert_eq!(position.beats(), 3.0);
         assert!(position.playing);
-        let six_eight = TimeSignature { numerator: 6, denominator: 8 };
-        assert_eq!(position.meter, Some(Meter { signature: six_eight, origin: 0.0 }));
+        let six_eight = TimeSignature {
+            numerator: 6,
+            denominator: 8,
+        };
+        assert_eq!(
+            position.meter,
+            Some(Meter {
+                signature: six_eight,
+                origin: 0.0
+            })
+        );
         // One to three seconds at 90 bpm: quarter notes 1.5 to 4.5.
         assert_eq!(position.looping, Some(LoopRange { start: 1.5, end: 4.5 }));
-        assert_eq!(position.bar().map(|bar| (bar.number, bar.start)), Some((1, 3.0)), "6/8 bars are 3 quarters");
+        assert_eq!(
+            position.bar().map(|bar| (bar.number, bar.start)),
+            Some((1, 3.0)),
+            "6/8 bars are 3 quarters"
+        );
     }
 }

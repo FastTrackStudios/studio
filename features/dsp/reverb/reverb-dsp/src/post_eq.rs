@@ -198,7 +198,10 @@ struct Running {
 impl Running {
     #[inline]
     fn filter(&mut self, x: f64, channel: usize) -> f64 {
-        self.sections.iter_mut().take(self.used).fold(x, |x, section| section.tick(x, channel))
+        self.sections
+            .iter_mut()
+            .take(self.used)
+            .fold(x, |x, section| section.tick(x, channel))
     }
 }
 

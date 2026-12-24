@@ -34,7 +34,9 @@ pub(super) fn tempo_change_at(chart: &Chart, section: &crate::chart::types::Char
     chart
         .tempo_changes
         .iter()
-        .rfind(|change| change.section_index == section_idx && usize::try_from(change.position.total_duration.measure).ok() == Some(measure_idx))
+        .rfind(|change| {
+            change.section_index == section_idx && usize::try_from(change.position.total_duration.measure).ok() == Some(measure_idx)
+        })
         .map(|change| change.to_tempo.bpm)
 }
 

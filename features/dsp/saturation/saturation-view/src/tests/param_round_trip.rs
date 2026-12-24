@@ -82,12 +82,10 @@ use plugin_core::fx::saturate::{MAX_STAGES, SatParams};
 /// origin/main's `SatParams`. A saved single-circuit session must land in
 /// stage 1 bit-for-bit, so this list never changes.
 fn pre_stack_ids() -> Vec<String> {
-    let mut ids: Vec<String> = [
-        "profile", "drive", "q_point", "sag", "tilt", "mix", "output", "chara", "charb",
-    ]
-    .iter()
-    .map(ToString::to_string)
-    .collect();
+    let mut ids: Vec<String> = ["profile", "drive", "q_point", "sag", "tilt", "mix", "output", "chara", "charb"]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     for band in 1..=6 {
         for id in ["eshape", "efreq", "egain", "eq"] {
             ids.push(format!("{id}_{band}"));
@@ -104,11 +102,7 @@ fn stage1_ids() -> Vec<String> {
 }
 
 fn ids(params: &SatParams) -> Vec<String> {
-    params
-        .param_map()
-        .into_iter()
-        .map(|(id, _, _)| id)
-        .collect()
+    params.param_map().into_iter().map(|(id, _, _)| id).collect()
 }
 
 #[test]
@@ -119,11 +113,7 @@ fn stage_one_keeps_the_pre_stack_ids() {
     assert_eq!(all[..stage1.len()], stage1[..], "stage 1's ids moved");
     // And nothing else in the tree is unprefixed under a pre-stack name.
     for id in pre_stack_ids() {
-        assert_eq!(
-            all.iter().filter(|x| **x == id).count(),
-            1,
-            "{id} appears more than once"
-        );
+        assert_eq!(all.iter().filter(|x| **x == id).count(), 1, "{id} appears more than once");
     }
 }
 
@@ -165,16 +155,8 @@ fn persist_keys_keep_their_names() {
     *params.editor_form.write() = "responsive".to_string();
     *params.focused_stage.write() = "0".to_string();
     let keys: Vec<String> = params.serialize_fields().into_keys().collect();
-    for key in [
-        "profile_id",
-        "editor_form",
-        "focused_stage",
-        "s2_profile_id",
-    ] {
-        assert!(
-            keys.iter().any(|k| k == key),
-            "missing persist key {key}: {keys:?}"
-        );
+    for key in ["profile_id", "editor_form", "focused_stage", "s2_profile_id"] {
+        assert!(keys.iter().any(|k| k == key), "missing persist key {key}: {keys:?}");
     }
 }
 

@@ -229,7 +229,14 @@ pub enum Crossfade {
 }
 
 /// The crossfades the control offers.
-pub const CROSSFADES: [Crossfade; 6] = [Crossfade::Snap, Crossfade::Seconds(0.5), Crossfade::Seconds(1.0), Crossfade::Seconds(2.0), Crossfade::Seconds(4.0), Crossfade::Beats(4.0)];
+pub const CROSSFADES: [Crossfade; 6] = [
+    Crossfade::Snap,
+    Crossfade::Seconds(0.5),
+    Crossfade::Seconds(1.0),
+    Crossfade::Seconds(2.0),
+    Crossfade::Seconds(4.0),
+    Crossfade::Beats(4.0),
+];
 
 impl Crossfade {
     #[must_use]
@@ -253,7 +260,11 @@ pub struct Masters {
 
 impl Default for Masters {
     fn default() -> Self {
-        Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 }
+        Masters {
+            intensity: 1.0,
+            fx_size: 1.0,
+            fx_speed: 1.0,
+        }
     }
 }
 
@@ -363,7 +374,11 @@ pub struct Ending {
 
 impl Default for Ending {
     fn default() -> Self {
-        Ending { hit: 2.0, dark: 4.0, fade: 4.0 }
+        Ending {
+            hit: 2.0,
+            dark: 4.0,
+            fade: 4.0,
+        }
     }
 }
 
@@ -590,7 +605,10 @@ pub enum BuskPress {
     /// Walk-in, blue or black out; pressed again, the stage comes back.
     Hold(Hold),
     /// A state press, landing as GO MODE says, `at` now.
-    Change { change: Change, at: f64 },
+    Change {
+        change: Change,
+        at: f64,
+    },
     /// GO MODE's next mode.
     GoMode,
     /// GO MODE set.
@@ -599,7 +617,9 @@ pub enum BuskPress {
     View(View),
     /// BLIND: the next hit of `palette` (after the one auditioned) shown
     /// on the stage view alone.
-    Audition { palette: Vec<Tagged> },
+    Audition {
+        palette: Vec<Tagged>,
+    },
     Crossfade(Crossfade),
     /// A master moved: intensity and size 0 to 1, speed ¼ to 4.
     Master(Master, f32),
@@ -610,9 +630,15 @@ pub enum BuskPress {
     /// Changes landed now, whatever GO MODE says (AUTO firing its look).
     Land(Vec<Change>),
     /// A hit down (`Some`: the one picked) or let go.
-    Hit { item: Option<Tagged>, at: f64 },
+    Hit {
+        item: Option<Tagged>,
+        at: f64,
+    },
     /// A build fired (it runs over the length set, or on the fader).
-    Build { item: FxItem, at: f64 },
+    Build {
+        item: FxItem,
+        at: f64,
+    },
     /// The build's fader: firing, it takes the build by hand.
     BuildFader(f32),
     /// The length the next build runs over, bars; none: the fader's.
@@ -622,16 +648,29 @@ pub enum BuskPress {
     /// A fill held (`Some`) or let go.
     Fill(Option<FxItem>),
     /// STOP held (`Some`: the stop effect picked) or let go.
-    Stop { item: Option<Tagged>, at: f64 },
+    Stop {
+        item: Option<Tagged>,
+        at: f64,
+    },
     /// STOP GROOVE held or let go.
-    Groove { down: bool, at: f64 },
+    Groove {
+        down: bool,
+        at: f64,
+    },
     /// How long STOP GROOVE rings, beats for two thirds of its fall.
     GrooveBeats(f64),
     /// The ending pressed: the swell it plays held, and the final hit it
     /// fires when it's a press again.
-    EndingDown { swell: Option<FxItem>, final_hit: Option<Tagged>, at: f64 },
+    EndingDown {
+        swell: Option<FxItem>,
+        final_hit: Option<Tagged>,
+        at: f64,
+    },
     /// The ending let go, with the final hit a tap fires.
-    EndingUp { final_hit: Option<Tagged>, at: f64 },
+    EndingUp {
+        final_hit: Option<Tagged>,
+        at: f64,
+    },
     /// How big the swell is, 0 to 1.
     Swell(f32),
     /// NEXT COLOUR (a [`Change::NextColour`] landing) waits for the next
@@ -662,31 +701,55 @@ pub enum BuskPress {
 pub enum Drive {
     /// The stage held: the saved look of the hold's name, else one made
     /// from the desk, fading up over `fade` seconds.
-    Hold { hold: Hold, fade: f32 },
+    Hold {
+        hold: Hold,
+        fade: f32,
+    },
     /// The saved look `look` at the `energy` and `focus` faders, its
     /// columns fading in over `fade` seconds.
-    Look { look: String, energy: f32, focus: f32, fade: f32 },
+    Look {
+        look: String,
+        energy: f32,
+        focus: f32,
+        fade: f32,
+    },
     /// No look and no hold: every column given back.
     Release,
     /// A hold let go: its columns alone given back (to the show, or to
     /// whatever the busk held under it), the show seen again.
-    HoldOff { hold: Hold },
+    HoldOff {
+        hold: Hold,
+    },
     /// The talking light laid over the stage (`true`), at its own level
     /// whatever the energy and focus, or taken off it (`false`). On, it
     /// goes back over the stage after every drive that replaces the stage
     /// ([`Drive::replaces_stage`]).
     Talking(bool),
     /// A hit, a fill: down, or let go.
-    Hit { item: FxItem, down: bool },
-    Fill { item: FxItem, down: bool },
+    Hit {
+        item: FxItem,
+        down: bool,
+    },
+    Fill {
+        item: FxItem,
+        down: bool,
+    },
     /// A build at `strength` (0 to 1); fired at its first.
-    Build { item: FxItem, strength: f32 },
-    BuildEnd { item: FxItem },
+    Build {
+        item: FxItem,
+        strength: f32,
+    },
+    BuildEnd {
+        item: FxItem,
+    },
     /// The stage frozen with its intensity at a level; none: let go.
     Freeze(Option<f32>),
     /// Colour `colour` of preset `preset` in the scheme's first slot, the
     /// next in the second, and on.
-    Colour { preset: usize, colour: usize },
+    Colour {
+        preset: usize,
+        colour: usize,
+    },
     /// Every running effect's speed times this.
     Speed(f32),
     /// The Macros page's presses, landed.
@@ -786,7 +849,11 @@ impl Busk {
                 out.push(Drive::View(view));
             }
             BuskPress::Audition { palette } => {
-                let after = self.audition.as_ref().and_then(|now| palette.iter().position(|each| each.item == *now)).map_or(0, |at| at + 1);
+                let after = self
+                    .audition
+                    .as_ref()
+                    .and_then(|now| palette.iter().position(|each| each.item == *now))
+                    .map_or(0, |at| at + 1);
                 if let Some(next) = palette.get(after % palette.len().max(1)) {
                     self.audition = Some(next.item.clone());
                     out.push(Drive::Audition(next.item.clone()));
@@ -864,7 +931,12 @@ impl Busk {
             }
             BuskPress::Build { item, at } => {
                 out.extend(self.end_build(false));
-                let build = Build { item: item.clone(), strength: 0.0, length: self.build_length, started: at };
+                let build = Build {
+                    item: item.clone(),
+                    strength: 0.0,
+                    length: self.build_length,
+                    started: at,
+                };
                 out.push(Drive::Build { item, strength: 0.0 });
                 self.build = Some(build);
             }
@@ -873,7 +945,10 @@ impl Busk {
                 if let Some(build) = &mut self.build {
                     build.length = None;
                     build.strength = value;
-                    out.push(Drive::Build { item: build.item.clone(), strength: value });
+                    out.push(Drive::Build {
+                        item: build.item.clone(),
+                        strength: value,
+                    });
                 }
             }
             BuskPress::BuildLength(bars) => self.build_length = bars.filter(|bars| *bars > 0.0),
@@ -915,7 +990,8 @@ impl Busk {
                 if self.ending_tail.take().is_some() {
                     // Pressed again within the window: the end called off,
                     // a final hit, the swell going on.
-                    self.due.retain(|(_, drive)| !matches!(drive, Drive::BuildEnd { .. } | Drive::Hold { .. }));
+                    self.due
+                        .retain(|(_, drive)| !matches!(drive, Drive::BuildEnd { .. } | Drive::Hold { .. }));
                     if let Some(ending) = &mut self.ending {
                         ending.since = at;
                         ending.chained = true;
@@ -925,9 +1001,17 @@ impl Busk {
                     out.extend(self.final_hit(final_hit, at));
                 } else {
                     if let Some(item) = &swell {
-                        out.push(Drive::Build { item: item.clone(), strength: SWELL_START });
+                        out.push(Drive::Build {
+                            item: item.clone(),
+                            strength: SWELL_START,
+                        });
                     }
-                    self.ending = Some(EndingHeld { since: at, swell, strength: SWELL_START, chained: false });
+                    self.ending = Some(EndingHeld {
+                        since: at,
+                        swell,
+                        strength: SWELL_START,
+                        chained: false,
+                    });
                 }
             }
             BuskPress::EndingUp { final_hit, at } => {
@@ -938,7 +1022,11 @@ impl Busk {
                 // plays when the walk-in after it is let go.
                 let pending = std::mem::take(&mut self.pending);
                 self.pending_at = None;
-                out.extend(self.land(pending, false).into_iter().filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release)));
+                out.extend(
+                    self.land(pending, false)
+                        .into_iter()
+                        .filter(|drive| !matches!(drive, Drive::Look { .. } | Drive::Release)),
+                );
                 let Some(ending) = &self.ending else { return out };
                 let beat = self.beat_ms();
                 let times = self.ending_times;
@@ -954,8 +1042,20 @@ impl Busk {
                         out.push(hit(&tagged.item, true));
                         self.schedule(dark, hit(&tagged.item, false));
                     }
-                    self.schedule(dark, Drive::Hold { hold: Hold::BlackOut, fade: 0.0 });
-                    self.schedule(dark + times.dark * beat, Drive::Hold { hold: Hold::WalkIn, fade: (times.fade * beat / 1000.0) as f32 });
+                    self.schedule(
+                        dark,
+                        Drive::Hold {
+                            hold: Hold::BlackOut,
+                            fade: 0.0,
+                        },
+                    );
+                    self.schedule(
+                        dark + times.dark * beat,
+                        Drive::Hold {
+                            hold: Hold::WalkIn,
+                            fade: (times.fade * beat / 1000.0) as f32,
+                        },
+                    );
                 } else {
                     // Let go after a hold: the end, unless pressed again.
                     let end = at + ENDING_CHAIN_MS;
@@ -963,15 +1063,30 @@ impl Busk {
                     if let Some(item) = ending.swell.clone() {
                         self.schedule(end, Drive::BuildEnd { item });
                     }
-                    self.schedule(end, Drive::Hold { hold: Hold::BlackOut, fade: 0.0 });
-                    self.schedule(end + times.dark * beat, Drive::Hold { hold: Hold::WalkIn, fade: (times.fade * beat / 1000.0) as f32 });
+                    self.schedule(
+                        end,
+                        Drive::Hold {
+                            hold: Hold::BlackOut,
+                            fade: 0.0,
+                        },
+                    );
+                    self.schedule(
+                        end + times.dark * beat,
+                        Drive::Hold {
+                            hold: Hold::WalkIn,
+                            fade: (times.fade * beat / 1000.0) as f32,
+                        },
+                    );
                 }
             }
             BuskPress::Swell(strength) => {
                 if let Some(ending) = &mut self.ending {
                     ending.strength = strength.clamp(0.0, 1.0);
                     if let Some(item) = &ending.swell {
-                        out.push(Drive::Build { item: item.clone(), strength: ending.strength });
+                        out.push(Drive::Build {
+                            item: item.clone(),
+                            strength: ending.strength,
+                        });
                     }
                 }
             }
@@ -1003,7 +1118,10 @@ impl Busk {
             let strength = build.strength_at(now, self.bpm);
             if (strength - build.strength).abs() >= 0.01 || strength >= 1.0 {
                 build.strength = strength;
-                out.push(Drive::Build { item: build.item.clone(), strength });
+                out.push(Drive::Build {
+                    item: build.item.clone(),
+                    strength,
+                });
             }
             if strength >= 1.0 {
                 out.extend(self.end_build(true));
@@ -1121,7 +1239,8 @@ impl Busk {
         let Some(item) = self.stop.take() else { return Vec::new() };
         let mut out = Vec::new();
         let pending = self.due.iter().any(|(_, drive)| *drive == hit(&item, false));
-        self.due.retain(|(_, drive)| *drive != hit(&item, false) && *drive != Drive::Freeze(Some(STOP_LOW)));
+        self.due
+            .retain(|(_, drive)| *drive != hit(&item, false) && *drive != Drive::Freeze(Some(STOP_LOW)));
         if pending {
             out.push(hit(&item, false));
         }
@@ -1132,7 +1251,10 @@ impl Busk {
     fn next_colour(&mut self) -> Vec<Drive> {
         self.colour_waiting = false;
         self.colour += 1;
-        vec![Drive::Colour { preset: self.preset, colour: self.colour }]
+        vec![Drive::Colour {
+            preset: self.preset,
+            colour: self.colour,
+        }]
     }
 
     /// Back to the look: the saved look at the energy and focus now, or
@@ -1143,7 +1265,12 @@ impl Busk {
             return Vec::new();
         }
         match &self.look {
-            Some(look) => vec![Drive::Look { look: look.clone(), energy: self.energy, focus: self.focus, fade: self.fade_seconds() }],
+            Some(look) => vec![Drive::Look {
+                look: look.clone(),
+                energy: self.energy,
+                focus: self.focus,
+                fade: self.fade_seconds(),
+            }],
             None if release => vec![Drive::Release],
             None => Vec::new(),
         }
@@ -1187,7 +1314,10 @@ impl Busk {
             if back.preset != self.preset || back.colour != self.colour {
                 self.preset = back.preset;
                 self.colour = back.colour;
-                out.push(Drive::Colour { preset: back.preset, colour: back.colour });
+                out.push(Drive::Colour {
+                    preset: back.preset,
+                    colour: back.colour,
+                });
             }
         }
         if let Some(look) = changes.look {
@@ -1244,7 +1374,14 @@ impl Busk {
     /// The state committed now.
     #[must_use]
     pub fn committed(&self) -> Committed {
-        Committed { look: self.look.clone(), energy: self.energy, focus: self.focus, preset: self.preset, colour: self.colour, leads: self.leads.clone() }
+        Committed {
+            look: self.look.clone(),
+            energy: self.energy,
+            focus: self.focus,
+            preset: self.preset,
+            colour: self.colour,
+            leads: self.leads.clone(),
+        }
     }
 
     /// The crossfade, seconds.

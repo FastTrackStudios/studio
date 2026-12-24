@@ -13,20 +13,45 @@ use crate::pointer::{Act, MixerTool, Scene, Spot, spot};
 
 fn scene() -> Rc<RefCell<Scene>> {
     let strips = super::project_strips();
-    Rc::new(RefCell::new(Scene { strips, ..Scene::default() }))
+    Rc::new(RefCell::new(Scene {
+        strips,
+        ..Scene::default()
+    }))
 }
 
 fn press(tool: &mut MixerTool, area: &str, y: f64, held: Held, clicks: u8) -> Out<Act> {
     let anchors = vec![format!("strip:1@{area}"), "strip:1".to_owned()];
-    tool.input(&tool::Geometry::default(), &Input::Press { at: Point { x: 10.0, y }, mark: None, anchors, held, button: tool::Button::Left, clicks })
+    tool.input(
+        &tool::Geometry::default(),
+        &Input::Press {
+            at: Point { x: 10.0, y },
+            mark: None,
+            anchors,
+            held,
+            button: tool::Button::Left,
+            clicks,
+        },
+    )
 }
 
 fn moved(tool: &mut MixerTool, y: f64, held: Held) -> Out<Act> {
-    tool.input(&tool::Geometry::default(), &Input::Move { at: Point { x: 10.0, y }, held })
+    tool.input(
+        &tool::Geometry::default(),
+        &Input::Move {
+            at: Point { x: 10.0, y },
+            held,
+        },
+    )
 }
 
 fn let_go(tool: &mut MixerTool, y: f64, held: Held) -> Out<Act> {
-    tool.input(&tool::Geometry::default(), &Input::Release { at: Point { x: 10.0, y }, held })
+    tool.input(
+        &tool::Geometry::default(),
+        &Input::Release {
+            at: Point { x: 10.0, y },
+            held,
+        },
+    )
 }
 
 const SHIFT: Held = Held { shift: true, ..Held::NONE };
@@ -43,7 +68,13 @@ fn set_value(out: &Out<Act>) -> f64 {
 
 #[test]
 fn a_press_names_its_strip_and_hit_area_by_the_anchors_under_it() {
-    assert_eq!(spot(&["strip:7@solo-safe".into(), "strip:7".into()]), Some(Spot::Area { guid: "7".into(), control: Control::SoloSafe }));
+    assert_eq!(
+        spot(&["strip:7@solo-safe".into(), "strip:7".into()]),
+        Some(Spot::Area {
+            guid: "7".into(),
+            control: Control::SoloSafe
+        })
+    );
     assert_eq!(spot(&["step:7".into()]), Some(Spot::Step { guid: "7".into() }));
     assert_eq!(spot(&["strip:7".into()]), Some(Spot::Strip { guid: "7".into() }));
     assert_eq!(spot(&["lane:1".into()]), None);
@@ -52,10 +83,28 @@ fn a_press_names_its_strip_and_hit_area_by_the_anchors_under_it() {
 #[test]
 fn a_right_press_anywhere_on_a_strip_opens_all_it_has() {
     let mut tool = MixerTool::new(scene());
-    for on in [vec!["strip:1@fader".to_owned(), "strip:1".to_owned()], vec!["strip:1".to_owned()], vec!["step:1".to_owned()]] {
-        let input = Input::Press { at: Point { x: 10.0, y: 5.0 }, mark: None, anchors: on.clone(), held: Held::NONE, button: tool::Button::Right, clicks: 1 };
+    for on in [
+        vec!["strip:1@fader".to_owned(), "strip:1".to_owned()],
+        vec!["strip:1".to_owned()],
+        vec!["step:1".to_owned()],
+    ] {
+        let input = Input::Press {
+            at: Point { x: 10.0, y: 5.0 },
+            mark: None,
+            anchors: on.clone(),
+            held: Held::NONE,
+            button: tool::Button::Right,
+            clicks: 1,
+        };
         let out = tool.input(&tool::Geometry::default(), &input);
-        assert_eq!(out, Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Strip }]), "{on:?}");
+        assert_eq!(
+            out,
+            Out::Commit(vec![Act::Open {
+                guid: "1".into(),
+                menu: Menu::Strip
+            }]),
+            "{on:?}"
+        );
         assert_eq!(moved(&mut tool, 40.0, Held::NONE), Out::Nothing, "nothing held");
     }
 }
@@ -64,7 +113,10 @@ fn a_right_press_anywhere_on_a_strip_opens_all_it_has() {
 fn a_button_is_one_edit_on_the_press() {
     let mut tool = MixerTool::new(scene());
     let out = press(&mut tool, "mute", 0.0, Held::NONE, 1);
-    assert!(matches!(out, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(Edit::Project(_))])), "{out:?}");
+    assert!(
+        matches!(out, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(Edit::Project(_))])),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -76,7 +128,10 @@ fn a_fader_dragged_previews_and_lets_go_as_one_edit_and_shift_is_ten_times_finer
     let at_rest = set_value(&moved(&mut tool, 100.0, Held::NONE));
     assert!(plain > fine && fine > at_rest, "up raises it, Shift less: {plain} {fine} {at_rest}");
     let done = let_go(&mut tool, 70.0, Held::NONE);
-    assert!(matches!(done, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Set { drag: Drag::Volume, guid, .. }] if guid == "1")), "{done:?}");
+    assert!(
+        matches!(done, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Set { drag: Drag::Volume, guid, .. }] if guid == "1")),
+        "{done:?}"
+    );
     assert_eq!(moved(&mut tool, 10.0, Held::NONE), Out::Nothing, "let go: nothing held");
 }
 
@@ -97,7 +152,10 @@ fn alt_drags_and_presses_a_strip_without_its_group() {
     press(&mut tool, "fader", 100.0, Held::NONE, 1);
     assert!(!alone(&let_go(&mut tool, 70.0, alt)), "begun with its group, it ends so");
     let mute = press(&mut tool, "mute", 0.0, alt, 1);
-    assert!(matches!(mute, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::EditAlone(_)])), "{mute:?}");
+    assert!(
+        matches!(mute, Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::EditAlone(_)])),
+        "{mute:?}"
+    );
 }
 
 #[test]
@@ -105,18 +163,36 @@ fn a_double_click_resets_and_the_mouse_map_decides_it() {
     let scene = scene();
     let mut tool = MixerTool::new(scene.clone());
     let reset = press(&mut tool, "pan", 0.0, Held::NONE, 2);
-    let centre = Edit::from(MixerAction::SetPan { id: StripId::Track(TrackId(1)), pan: 0.0 });
+    let centre = Edit::from(MixerAction::SetPan {
+        id: StripId::Track(TrackId(1)),
+        pan: 0.0,
+    });
     assert_eq!(reset, Out::Commit(vec![Act::Edit(centre)]));
     // Unbound by a person: nothing.
-    let unbind = key_bindings::MouseBinding { place: "mixer.pan.double_click".into(), held: key_bindings::Modifiers::default(), does: key_bindings::UNBOUND.into() };
+    let unbind = key_bindings::MouseBinding {
+        place: "mixer.pan.double_click".into(),
+        held: key_bindings::Modifiers::default(),
+        does: key_bindings::UNBOUND.into(),
+    };
     let values = scene.borrow().values.clone().with(&[unbind]).0;
     scene.borrow_mut().values = values;
     assert_eq!(press(&mut tool, "pan", 0.0, Held::NONE, 2), Out::Nothing);
     // And a drag rebound away from Shift is no longer fine.
-    let fine_on_ctrl = key_bindings::MouseBinding { place: "mixer.fader".into(), held: key_bindings::Modifiers { shift: true, ..Default::default() }, does: key_bindings::UNBOUND.into() };
+    let fine_on_ctrl = key_bindings::MouseBinding {
+        place: "mixer.fader".into(),
+        held: key_bindings::Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        does: key_bindings::UNBOUND.into(),
+    };
     let values = scene.borrow().values.clone().with(&[fine_on_ctrl]).0;
     scene.borrow_mut().values = values;
-    assert_eq!(press(&mut tool, "fader", 100.0, SHIFT, 1), Out::Nothing, "Shift-drag on the fader binds nothing now");
+    assert_eq!(
+        press(&mut tool, "fader", 100.0, SHIFT, 1),
+        Out::Nothing,
+        "Shift-drag on the fader binds nothing now"
+    );
 }
 
 /// A value typed over a control: Alt-double-click on the fader (the
@@ -130,11 +206,29 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
     assert_eq!(press(&mut tool, "fader", 50.0, alt, 2), typed(Entry::Volume));
     assert_eq!(press(&mut tool, "pan", 10.0, alt, 2), typed(Entry::Pan));
     assert_eq!(press(&mut tool, "readout", 10.0, Held::NONE, 1), typed(Entry::Volume));
-    assert!(matches!(press(&mut tool, "fader", 50.0, Held::NONE, 2), Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(_)])), "a plain double click resets");
-    let enter = |tool: &mut MixerTool| tool.input(&tool::Geometry::default(), &Input::Key { name: "Enter".into(), held: Held::NONE });
+    assert!(
+        matches!(press(&mut tool, "fader", 50.0, Held::NONE, 2), Out::Commit(ref acts) if matches!(acts.as_slice(), [Act::Edit(_)])),
+        "a plain double click resets"
+    );
+    let enter = |tool: &mut MixerTool| {
+        tool.input(
+            &tool::Geometry::default(),
+            &Input::Key {
+                name: "Enter".into(),
+                held: Held::NONE,
+            },
+        )
+    };
     assert_eq!(enter(&mut tool), Out::Pass, "over nothing: not the mixer's key");
     let over = |tool: &mut MixerTool, area: &str| {
-        tool.input(&tool::Geometry::default(), &Input::Hover { at: Point { x: 10.0, y: 10.0 }, mark: None, anchors: vec![format!("strip:1@{area}"), "strip:1".into()] })
+        tool.input(
+            &tool::Geometry::default(),
+            &Input::Hover {
+                at: Point { x: 10.0, y: 10.0 },
+                mark: None,
+                anchors: vec![format!("strip:1@{area}"), "strip:1".into()],
+            },
+        )
     };
     over(&mut tool, "pan");
     assert_eq!(enter(&mut tool), typed(Entry::Pan));
@@ -145,17 +239,48 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
 #[test]
 fn a_press_on_the_sends_or_the_groups_opens_the_strips_list() {
     let mut tool = MixerTool::new(scene());
-    assert_eq!(press(&mut tool, "group", 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Group }]));
-    assert_eq!(press(&mut tool, "sends", 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Sends }]));
-    for (control, menu) in [("output", Menu::Output), ("pan-mode", Menu::PanMode), ("automation", Menu::Automation), ("fx", Menu::Fx)] {
-        assert_eq!(press(&mut tool, control, 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu }]), "{control}");
+    assert_eq!(
+        press(&mut tool, "group", 0.0, Held::NONE, 1),
+        Out::Commit(vec![Act::Open {
+            guid: "1".into(),
+            menu: Menu::Group
+        }])
+    );
+    assert_eq!(
+        press(&mut tool, "sends", 0.0, Held::NONE, 1),
+        Out::Commit(vec![Act::Open {
+            guid: "1".into(),
+            menu: Menu::Sends
+        }])
+    );
+    for (control, menu) in [
+        ("output", Menu::Output),
+        ("pan-mode", Menu::PanMode),
+        ("automation", Menu::Automation),
+        ("fx", Menu::Fx),
+    ] {
+        assert_eq!(
+            press(&mut tool, control, 0.0, Held::NONE, 1),
+            Out::Commit(vec![Act::Open { guid: "1".into(), menu }]),
+            "{control}"
+        );
     }
 }
 
 #[test]
 fn a_folders_step_folds_it() {
     let mut tool = MixerTool::new(scene());
-    let out = tool.input(&tool::Geometry::default(), &Input::Press { at: Point { x: 0.0, y: 0.0 }, mark: None, anchors: vec!["step:1".into()], held: Held::NONE, button: tool::Button::Left, clicks: 1 });
+    let out = tool.input(
+        &tool::Geometry::default(),
+        &Input::Press {
+            at: Point { x: 0.0, y: 0.0 },
+            mark: None,
+            anchors: vec!["step:1".into()],
+            held: Held::NONE,
+            button: tool::Button::Left,
+            clicks: 1,
+        },
+    );
     assert_eq!(out, Out::Commit(vec![Act::Fold { guid: "1".into() }]));
 }
 
@@ -173,12 +298,25 @@ impl tool_conformance::Rig for FaderRig {
     fn start(&self) -> Vec<Input> {
         let anchors = vec!["strip:1@fader".to_owned()];
         vec![
-            Input::Press { at: Point { x: 10.0, y: 100.0 }, mark: None, anchors, held: Held::NONE, button: tool::Button::Left, clicks: 1 },
-            Input::Move { at: Point { x: 10.0, y: 80.0 }, held: Held::NONE },
+            Input::Press {
+                at: Point { x: 10.0, y: 100.0 },
+                mark: None,
+                anchors,
+                held: Held::NONE,
+                button: tool::Button::Left,
+                clicks: 1,
+            },
+            Input::Move {
+                at: Point { x: 10.0, y: 80.0 },
+                held: Held::NONE,
+            },
         ]
     }
     fn finish(&self) -> Input {
-        Input::Release { at: Point { x: 10.0, y: 80.0 }, held: Held::NONE }
+        Input::Release {
+            at: Point { x: 10.0, y: 80.0 },
+            held: Held::NONE,
+        }
     }
 }
 

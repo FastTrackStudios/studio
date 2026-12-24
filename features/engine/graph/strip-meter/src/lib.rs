@@ -96,7 +96,13 @@ impl StripMeter {
     /// The loudness meter is made here, not on the audio thread.
     #[must_use]
     pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(false, Pair::default(), 0, Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])), false)
+        StripMeter::pair(
+            false,
+            Pair::default(),
+            0,
+            Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])),
+            false,
+        )
     }
 }
 
@@ -130,7 +136,12 @@ impl StripMeterController {
             correlation: self.correlation().0,
             loudness: (self.metered() == 1).then(|| {
                 let (loud, gated) = (self.loud(), self.gated());
-                Loudness { momentary: loud.0, short_term: loud.1, integrated: gated.0, true_peak: gated.1 }
+                Loudness {
+                    momentary: loud.0,
+                    short_term: loud.1,
+                    integrated: gated.0,
+                    true_peak: gated.1,
+                }
             }),
         }
     }
@@ -204,13 +215,15 @@ impl Processor for StripMeterProcessor {
             }
         }
         let aside = *self.aside.read();
-        if aside && !self.was_aside
+        if aside
+            && !self.was_aside
             && let Some(meters) = self.loudness.as_mut()
         {
             meters[1].reset();
         }
         self.was_aside = aside;
-        self.correlation.set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
+        self.correlation
+            .set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
         if let (Some(meter), Some(input)) = (self.loudness.as_mut().map(|meters| &mut meters[usize::from(aside)]), input)
             && input.channels() > 0
         {

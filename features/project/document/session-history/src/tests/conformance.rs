@@ -1,8 +1,8 @@
 //! The project's and the tracks' promises, kept by the session: in memory,
 //! and kept in a folder's history as it goes.
 
-use project::{Project, ProjectAction, ProjectError, ProjectState};
 use crate::SessionHistory;
+use project::{Project, ProjectAction, ProjectError, ProjectState};
 use track::{TrackAction, TrackError, TrackList, Tracks};
 
 /// A session in a folder of its own, removed when it's dropped.

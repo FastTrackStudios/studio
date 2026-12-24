@@ -43,7 +43,11 @@ pub fn transport_of(ask: Ask) -> Vec<TransportAction> {
         Ask::Play => vec![TransportAction::Play],
         // Stop stays where the playhead is: the app's own Play/Pause.
         Ask::Pause => vec![TransportAction::Stop],
-        Ask::Loop { start, end } => vec![TransportAction::SetLoopRange { start, end }, TransportAction::SetLooping { on: true }, TransportAction::Seek { seconds: start }],
+        Ask::Loop { start, end } => vec![
+            TransportAction::SetLoopRange { start, end },
+            TransportAction::SetLooping { on: true },
+            TransportAction::Seek { seconds: start },
+        ],
         Ask::Unloop => vec![TransportAction::SetLooping { on: false }],
     }
 }
@@ -58,14 +62,27 @@ pub fn IgnitionArrangement() -> Element {
     let arrangement = use_memo(move || {
         // Made again when a waveform's peaks arrive.
         let _ = peaks_version();
-        let peaks = |source: &str| stores.as_ref().and_then(|(store, _)| media::PeakStore::peaks(&**store, media::MediaId(source.to_owned())));
+        let peaks = |source: &str| {
+            stores
+                .as_ref()
+                .and_then(|(store, _)| media::PeakStore::peaks(&**store, media::MediaId(source.to_owned())))
+        };
         Rc::new(arrangement_of(&project.read(), &peaks))
     });
     let position = use_memo(move || f64::from(playhead()));
     let shown = *transport.read();
-    let following = !matches!(crate::link_mode::mode(&screen.link.read()), crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached);
+    let following = !matches!(
+        crate::link_mode::mode(&screen.link.read()),
+        crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached
+    );
     let offset = *screen.link_offset.read();
-    let words = following.then(|| if offset.abs() < 0.05 { "in sync".to_owned() } else { format!("{offset:+.0} ms") });
+    let words = following.then(|| {
+        if offset.abs() < 0.05 {
+            "in sync".to_owned()
+        } else {
+            format!("{offset:+.0} ms")
+        }
+    });
     let asking = screen.clone();
     let keyed = screen.clone();
     rsx! {
@@ -103,7 +120,11 @@ mod tests {
     fn a_loop_marks_the_range_turns_looping_on_and_starts_it() {
         assert_eq!(
             transport_of(Ask::Loop { start: 8.0, end: 24.0 }),
-            [TransportAction::SetLoopRange { start: 8.0, end: 24.0 }, TransportAction::SetLooping { on: true }, TransportAction::Seek { seconds: 8.0 }]
+            [
+                TransportAction::SetLoopRange { start: 8.0, end: 24.0 },
+                TransportAction::SetLooping { on: true },
+                TransportAction::Seek { seconds: 8.0 }
+            ]
         );
         assert_eq!(transport_of(Ask::Seek(-2.0)), [TransportAction::Seek { seconds: 0.0 }]);
         assert_eq!(transport_of(Ask::Unloop), [TransportAction::SetLooping { on: false }]);

@@ -76,7 +76,12 @@ impl OpenRigs {
     pub fn add_beside(&mut self, name: &str) -> TabId {
         let id = TabId(self.next);
         self.next += 1;
-        self.rigs.push(OpenRig { id, name: name.to_owned(), unsaved: false, pinned: false });
+        self.rigs.push(OpenRig {
+            id,
+            name: name.to_owned(),
+            unsaved: false,
+            pinned: false,
+        });
         self.active.get_or_insert(id);
         id
     }

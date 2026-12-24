@@ -94,13 +94,9 @@ impl Preset {
     /// The text a search query is matched against.
     fn haystack(&self) -> String {
         let mut s = self.name.to_lowercase();
-        for extra in [
-            self.category.as_deref(),
-            self.author.as_deref(),
-            self.origin.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
+        for extra in [self.category.as_deref(), self.author.as_deref(), self.origin.as_deref()]
+            .into_iter()
+            .flatten()
         {
             s.push(' ');
             s.push_str(&extra.to_lowercase());
@@ -256,19 +252,13 @@ impl PresetBrowser {
     /// [`Self::select`] without borrowing the browser for the whole render.
     #[must_use]
     pub fn visible(&self) -> Vec<usize> {
-        let mut out: Vec<usize> = (0..self.presets.len())
-            .filter(|&i| self.matches(&self.presets[i]))
-            .collect();
+        let mut out: Vec<usize> = (0..self.presets.len()).filter(|&i| self.matches(&self.presets[i])).collect();
         match self.sort {
             SortMode::Library => {}
             SortMode::Name => out.sort_by_key(|&i| self.presets[i].name.to_lowercase()),
             SortMode::Category => out.sort_by_key(|&i| {
                 (
-                    self.presets[i]
-                        .category
-                        .clone()
-                        .unwrap_or_default()
-                        .to_lowercase(),
+                    self.presets[i].category.clone().unwrap_or_default().to_lowercase(),
                     self.presets[i].name.to_lowercase(),
                 )
             }),
@@ -314,10 +304,7 @@ impl PresetBrowser {
         if visible.is_empty() {
             return None;
         }
-        let next = match self
-            .selected
-            .and_then(|s| visible.iter().position(|&i| i == s))
-        {
+        let next = match self.selected.and_then(|s| visible.iter().position(|&i| i == s)) {
             Some(pos) => {
                 let target = pos as isize + delta;
                 target.clamp(0, visible.len() as isize - 1) as usize

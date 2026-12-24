@@ -73,13 +73,20 @@ pub const MASTER_RHYTHM: &str = "Master Rhythm";
 /// the master rhythm chart alone. No chart at all: nothing.
 pub fn charts_for<S: AsRef<str>>(song: &Song, entry_key: Option<Key>, seats: &[S]) -> Vec<ChartFor> {
     let concert_key = entry_key.or(song.key);
-    let theirs: Vec<&PartChart> = song.parts.iter().filter(|part| seats.iter().any(|seat| seat.as_ref() == part.seat)).collect();
+    let theirs: Vec<&PartChart> = song
+        .parts
+        .iter()
+        .filter(|part| seats.iter().any(|seat| seat.as_ref() == part.seat))
+        .collect();
     let master = song
         .chart
         .as_ref()
         .filter(|_| !replaces_master(&theirs, seats))
         .map(|chart| master_rhythm(chart, concert_key));
-    master.into_iter().chain(theirs.into_iter().map(|part| part_chart(part, concert_key))).collect()
+    master
+        .into_iter()
+        .chain(theirs.into_iter().map(|part| part_chart(part, concert_key)))
+        .collect()
 }
 
 /// Whether `parts` leave the master rhythm chart out for someone on

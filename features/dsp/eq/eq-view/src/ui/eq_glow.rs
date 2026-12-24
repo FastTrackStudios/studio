@@ -88,12 +88,7 @@ impl GlowStyle {
     /// The row the shader reads.
     #[must_use]
     pub fn pack(self) -> [f32; 4] {
-        [
-            self.node_glow,
-            self.spectrum_glow,
-            self.hue_spread,
-            self.bloom,
-        ]
+        [self.node_glow, self.spectrum_glow, self.hue_spread, self.bloom]
     }
 }
 

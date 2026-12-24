@@ -26,7 +26,10 @@ fn edit_cursor() {
 
 #[test]
 fn edit_cursor_is_refused_off_the_timeline() {
-    assert!(matches!(apply(SetEditCursor { at: f64::INFINITY }), Err(TimelineError::NotATime { .. })));
+    assert!(matches!(
+        apply(SetEditCursor { at: f64::INFINITY }),
+        Err(TimelineError::NotATime { .. })
+    ));
 }
 
 #[test]
@@ -35,7 +38,10 @@ fn time_selection_puts_the_cursor_at_its_start_and_clears() {
         range: Some(range(4.0, 8.0)),
     })
     .unwrap();
-    assert_eq!((selected.presence.time_selection, selected.presence.edit_cursor), (Some(range(4.0, 8.0)), 4.0));
+    assert_eq!(
+        (selected.presence.time_selection, selected.presence.edit_cursor),
+        (Some(range(4.0, 8.0)), 4.0)
+    );
     let cleared = after(&selected, SetTimeSelection { range: None });
     assert_eq!((cleared.presence.time_selection, cleared.presence.edit_cursor), (None, 4.0));
     assert_eq!(
@@ -120,7 +126,10 @@ fn items_marks_and_clearing() {
             how: Pick::Add,
         },
     );
-    assert_eq!((both.presence.items.clone(), both.presence.marks.clone()), (vec![ItemId(5)], vec![MarkId(7)]));
+    assert_eq!(
+        (both.presence.items.clone(), both.presence.marks.clone()),
+        (vec![ItemId(5)], vec![MarkId(7)])
+    );
     let cleared = after(&both, ClearSelection);
     assert!(cleared.presence.items.is_empty() && cleared.presence.marks.is_empty() && cleared.presence.tracks.is_empty());
 }
@@ -132,10 +141,20 @@ fn zoom_and_zoom_around_a_point() {
     let scrolled = apply(ScrollTo { at: 10.0 }).unwrap();
     let x = scrolled.view.x_of(14.0);
     let zoomed = after(&scrolled, ZoomAround { factor: 2.0, at: 14.0 });
-    assert_eq!((zoomed.view.zoom, zoomed.view.x_of(14.0)), (200.0, x), "14 s stays under the pointer");
+    assert_eq!(
+        (zoomed.view.zoom, zoomed.view.x_of(14.0)),
+        (200.0, x),
+        "14 s stays under the pointer"
+    );
     assert_eq!(zoomed.view.time_at(x), 14.0);
-    assert_eq!(apply(ZoomAround { factor: 1e9, at: 0.0 }), Err(TimelineError::ZoomOutOfRange { zoom: 1e11 }));
-    assert!(matches!(apply(ZoomAround { factor: 2.0, at: f64::NAN }), Err(TimelineError::NotATime { .. })));
+    assert_eq!(
+        apply(ZoomAround { factor: 1e9, at: 0.0 }),
+        Err(TimelineError::ZoomOutOfRange { zoom: 1e11 })
+    );
+    assert!(matches!(
+        apply(ZoomAround { factor: 2.0, at: f64::NAN }),
+        Err(TimelineError::NotATime { .. })
+    ));
 }
 
 #[test]
@@ -151,7 +170,10 @@ fn the_rows_zoom() {
     assert_eq!(View::default().rows, 1.0, "the look's height");
     assert_eq!(apply(SetRows { rows: 2.5 }).unwrap().view.rows, 2.5);
     assert_eq!(apply(SetRows { rows: 0.1 }), Err(TimelineError::RowsOutOfRange { rows: 0.1 }));
-    assert!(matches!(apply(SetRows { rows: f64::NAN }), Err(TimelineError::RowsOutOfRange { .. })));
+    assert!(matches!(
+        apply(SetRows { rows: f64::NAN }),
+        Err(TimelineError::RowsOutOfRange { .. })
+    ));
     assert!(!SetRows { rows: 2.0 }.is_presence(), "one window's view");
 }
 
@@ -159,7 +181,17 @@ fn the_rows_zoom() {
 fn fold_and_unfold() {
     let folded = apply(FoldTrack { track: t(1), folded: true }).unwrap();
     assert!(folded.view.is_folded(t(1)));
-    assert!(!after(&folded, FoldTrack { track: t(1), folded: false }).view.is_folded(t(1)));
+    assert!(
+        !after(
+            &folded,
+            FoldTrack {
+                track: t(1),
+                folded: false
+            }
+        )
+        .view
+        .is_folded(t(1))
+    );
 }
 
 #[test]
@@ -210,7 +242,10 @@ fn prune_forgets_what_is_gone() {
         timeline = after(&timeline, action);
     }
     let pruned = timeline.prune(|id| id == t(1), |id| id == ItemId(6), |_| true);
-    assert_eq!((pruned.presence.tracks.clone(), pruned.presence.items.clone()), (vec![t(1)], vec![ItemId(6)]));
+    assert_eq!(
+        (pruned.presence.tracks.clone(), pruned.presence.items.clone()),
+        (vec![t(1)], vec![ItemId(6)])
+    );
     assert!(pruned.view.folded.is_empty() && pruned.view.heights.is_empty());
 }
 
@@ -220,7 +255,10 @@ fn json_round_trips() {
         range: Some(range(1.0, 2.0)),
     })
     .unwrap();
-    assert_eq!(serde_json::from_str::<Timeline>(&serde_json::to_string(&timeline).unwrap()).unwrap(), timeline);
+    assert_eq!(
+        serde_json::from_str::<Timeline>(&serde_json::to_string(&timeline).unwrap()).unwrap(),
+        timeline
+    );
     let action: TimelineAction = serde_json::from_str(r#"{"action": "select_tracks", "tracks": [3]}"#).unwrap();
     assert_eq!(
         action,
@@ -236,35 +274,74 @@ fn show_and_hide_a_track_s_lanes() {
     let shown = apply(ShowLanes { track: t(1), shown: true }).unwrap();
     assert_eq!(shown.view.lanes_shown, [t(1)]);
     assert!(after(&shown, ShowLanes { track: t(1), shown: false }).view.lanes_shown.is_empty());
-    assert!(shown.prune(|_| false, |_| true, |_| true).view.lanes_shown.is_empty(), "forgotten with its track");
+    assert!(
+        shown.prune(|_| false, |_| true, |_| true).view.lanes_shown.is_empty(),
+        "forgotten with its track"
+    );
 }
 
 fn area(track: u64, start: f64, end: f64) -> crate::RazorArea {
-    crate::RazorArea { track: track::TrackId(track), range: Range { start, end } }
+    crate::RazorArea {
+        track: track::TrackId(track),
+        range: Range { start, end },
+    }
 }
 
 #[test]
 fn a_razor_area_replaces_the_others_and_an_added_one_joins_them() {
-    let made = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 2.0)], how: Pick::Only }).unwrap();
-    let added = made.apply(&TimelineAction::SetRazor { areas: vec![area(2, 3.0, 4.0)], how: Pick::Add }).unwrap();
+    let made = Timeline::default()
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(1, 1.0, 2.0)],
+            how: Pick::Only,
+        })
+        .unwrap();
+    let added = made
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(2, 3.0, 4.0)],
+            how: Pick::Add,
+        })
+        .unwrap();
     assert_eq!(added.presence.razor, [area(1, 1.0, 2.0), area(2, 3.0, 4.0)]);
-    let replaced = added.apply(&TimelineAction::SetRazor { areas: vec![area(3, 0.0, 1.0)], how: Pick::Only }).unwrap();
+    let replaced = added
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(3, 0.0, 1.0)],
+            how: Pick::Only,
+        })
+        .unwrap();
     assert_eq!(replaced.presence.razor, [area(3, 0.0, 1.0)]);
     assert!(replaced.apply(&TimelineAction::ClearRazor).unwrap().presence.razor.is_empty());
 }
 
 #[test]
 fn overlapping_razor_areas_on_a_track_become_one() {
-    let one = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 3.0)], how: Pick::Only }).unwrap();
-    let two = one.apply(&TimelineAction::SetRazor { areas: vec![area(1, 2.0, 5.0), area(2, 2.0, 5.0)], how: Pick::Add }).unwrap();
+    let one = Timeline::default()
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(1, 1.0, 3.0)],
+            how: Pick::Only,
+        })
+        .unwrap();
+    let two = one
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(1, 2.0, 5.0), area(2, 2.0, 5.0)],
+            how: Pick::Add,
+        })
+        .unwrap();
     assert_eq!(two.presence.razor, [area(1, 1.0, 5.0), area(2, 2.0, 5.0)]);
 }
 
 #[test]
 fn an_empty_razor_area_is_refused_and_a_gone_tracks_areas_go() {
-    let refused = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 2.0, 2.0)], how: Pick::Only });
+    let refused = Timeline::default().apply(&TimelineAction::SetRazor {
+        areas: vec![area(1, 2.0, 2.0)],
+        how: Pick::Only,
+    });
     assert_eq!(refused, Err(TimelineError::EmptyRange { start: 2.0, end: 2.0 }));
-    let made = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 2.0), area(2, 1.0, 2.0)], how: Pick::Only }).unwrap();
+    let made = Timeline::default()
+        .apply(&TimelineAction::SetRazor {
+            areas: vec![area(1, 1.0, 2.0), area(2, 1.0, 2.0)],
+            how: Pick::Only,
+        })
+        .unwrap();
     let pruned = made.prune(|track| track != track::TrackId(1), |_| true, |_| true);
     assert_eq!(pruned.presence.razor, [area(2, 1.0, 2.0)]);
 }
@@ -276,20 +353,42 @@ fn an_empty_razor_area_is_refused_and_a_gone_tracks_areas_go() {
 fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
     let actions = [
         SetEditCursor { at: 1.0 },
-        SetTimeSelection { range: Some(range(1.0, 2.0)) },
-        MarkLoopRange { range: Some(range(1.0, 3.0)) },
-        SelectTracks { tracks: vec![t(1)], how: Pick::Only },
-        SelectItems { items: vec![ItemId(1)], how: Pick::Only },
-        SetRazor { areas: vec![RazorArea { track: t(1), range: range(1.0, 2.0) }], how: Pick::Only },
+        SetTimeSelection {
+            range: Some(range(1.0, 2.0)),
+        },
+        MarkLoopRange {
+            range: Some(range(1.0, 3.0)),
+        },
+        SelectTracks {
+            tracks: vec![t(1)],
+            how: Pick::Only,
+        },
+        SelectItems {
+            items: vec![ItemId(1)],
+            how: Pick::Only,
+        },
+        SetRazor {
+            areas: vec![RazorArea {
+                track: t(1),
+                range: range(1.0, 2.0),
+            }],
+            how: Pick::Only,
+        },
         ClearRazor,
-        SelectMarks { marks: vec![MarkId(1)], how: Pick::Only },
+        SelectMarks {
+            marks: vec![MarkId(1)],
+            how: Pick::Only,
+        },
         ClearSelection,
         SetZoom { zoom: 50.0 },
         ZoomAround { factor: 2.0, at: 1.0 },
         ScrollTo { at: 3.0 },
         ScrollTracks { top: 10.0 },
         FoldTrack { track: t(1), folded: true },
-        SetTrackHeight { track: t(1), height: Some(80) },
+        SetTrackHeight {
+            track: t(1),
+            height: Some(80),
+        },
         ShowLanes { track: t(1), shown: true },
         SetSnap { on: false },
         SetFollow { on: true },
@@ -297,8 +396,19 @@ fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
     ];
     // Something to change: a selection and a razor area to clear.
     let start = Timeline::default()
-        .apply(&SelectItems { items: vec![ItemId(2)], how: Pick::Only })
-        .and_then(|timeline| timeline.apply(&SetRazor { areas: vec![RazorArea { track: t(2), range: range(0.0, 1.0) }], how: Pick::Only }))
+        .apply(&SelectItems {
+            items: vec![ItemId(2)],
+            how: Pick::Only,
+        })
+        .and_then(|timeline| {
+            timeline.apply(&SetRazor {
+                areas: vec![RazorArea {
+                    track: t(2),
+                    range: range(0.0, 1.0),
+                }],
+                how: Pick::Only,
+            })
+        })
         .unwrap();
     for action in actions {
         let after = start.apply(&action).unwrap_or_else(|why| panic!("{action:?}: {why}"));

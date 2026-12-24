@@ -57,7 +57,9 @@ pub fn library_root() -> PathBuf {
 
 /// Today, in days since 1970 (UTC, as Home says it).
 pub fn today_days() -> i64 {
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
     ms.div_euclid(86_400_000)
 }
 
@@ -120,7 +122,9 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
         flush();
     }
     let folders = library_bundle::Folders::in_root(&root);
-    let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let resources = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
     // The show the app was built with (`just bundle-ios`'s LIBRARY), first:
     // given on first launch, and made current when a newer build brings more.
     if let Some(bundled) = resources.as_deref().map(|folder| folder.join("library")) {
@@ -153,7 +157,10 @@ pub fn started(exporting: bool, flush: impl FnOnce()) {
     // Where the launch asked to open: its setlist found by name now the
     // library is there.
     if let Some(opening) = OPENING.get().filter(|opening| **opening != opening::Opening::default()) {
-        let setlist = opening.setlist.as_deref().and_then(|name| library_bundle::setlist_named(&store, name));
+        let setlist = opening
+            .setlist
+            .as_deref()
+            .and_then(|name| library_bundle::setlist_named(&store, name));
         let _ = STARTING.set(opening.at(setlist));
     }
     frames::watch();
@@ -198,7 +205,11 @@ pub const FOOT_LOW: f64 = 8.0;
 /// desktop run), the launcher's own (14 over the edge, the dots 12 under
 /// the pill).
 pub fn foot_vars(bottom_inset: f64) -> String {
-    if bottom_inset <= 0.0 { "--ln-dots-room: 12px;".to_owned() } else { format!("--ln-foot-low: {FOOT_LOW}px; --ln-dots-room: {FOOT_LOW}px;") }
+    if bottom_inset <= 0.0 {
+        "--ln-dots-room: 12px;".to_owned()
+    } else {
+        format!("--ln-foot-low: {FOOT_LOW}px; --ln-dots-room: {FOOT_LOW}px;")
+    }
 }
 
 /// The window as a phone shows it: its width and scale kept for the stage,

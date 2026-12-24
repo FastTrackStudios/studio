@@ -1,7 +1,7 @@
 //! Every press of the planning pages, as the action it sends (or none).
 
-use setlist::{Date, Details, Entry, EntryId, Piece, Setlist, SetlistAction, SetlistId, Setlists, Transition};
 use crate::model::{self, OpenIn, RowKind};
+use setlist::{Date, Details, Entry, EntryId, Piece, Setlist, SetlistAction, SetlistId, Setlists, Transition};
 use song::{Library, Placed, RelativePath, Song, SongId};
 use song_key::Key;
 

@@ -22,8 +22,8 @@
 
 use crate::chain::TriggerChain;
 use crate::detector::TriggerDetector;
-use drum_trigger::VelocityCurve;
 use crate::velocity::VelocityMapper;
+use drum_trigger::VelocityCurve;
 use dsp_core::audio::{AudioConfig, Processor};
 
 const SR: f64 = 48_000.0;

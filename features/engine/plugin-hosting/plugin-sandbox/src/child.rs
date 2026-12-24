@@ -15,8 +15,8 @@ use std::{
     thread::JoinHandle,
 };
 
-use plugin_audio::PluginSound;
 use clap_extensions::{ExtError, host::HostActions};
+use plugin_audio::PluginSound;
 use plugin_host::{
     Descriptor, InstanceAction, InstanceId, PluginError, PluginHost as _, PluginHostRef, PluginId, TimelineFeed as _, TimelineFeedRef,
 };
@@ -306,7 +306,11 @@ fn sound(opened: &Opened, loaded: &mut Loaded, region: &Path, rate: f32) -> Answ
 /// `action`, acting on `instance`.
 fn for_instance(action: InstanceAction, instance: InstanceId) -> InstanceAction {
     match action {
-        InstanceAction::Activate { rate, max_frames, .. } => InstanceAction::Activate { instance, rate, max_frames },
+        InstanceAction::Activate { rate, max_frames, .. } => InstanceAction::Activate {
+            instance,
+            rate,
+            max_frames,
+        },
         InstanceAction::Deactivate { .. } => InstanceAction::Deactivate { instance },
         InstanceAction::StartProcessing { .. } => InstanceAction::StartProcessing { instance },
         InstanceAction::StopProcessing { .. } => InstanceAction::StopProcessing { instance },

@@ -14,8 +14,8 @@
 //!    song plays). **Stand-in (M1)**: the song's own cooked show replaces
 //!    it once the session's lighting items are cooked in the browser.
 
-use stage_3d::recording::Recording;
 use stage_3d::DmxUniverses;
+use stage_3d::recording::Recording;
 
 /// How long a remote's last frame keeps the stage its own, ms.
 pub const REMOTE_HOLDS_MS: f64 = 2000.0;
@@ -77,7 +77,11 @@ impl Feed {
     /// A feed drawing into `stage`, with `recording` for the song's show.
     #[must_use]
     pub fn new(stage: DmxUniverses, recording: Option<Recording>) -> Feed {
-        Feed { stage, recording, ..Feed::default() }
+        Feed {
+            stage,
+            recording,
+            ..Feed::default()
+        }
     }
 
     /// A remote's message arrived at `now` (ms): its frames are taken.
@@ -122,7 +126,11 @@ impl Feed {
 
 impl std::fmt::Debug for Feed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Feed").field("engine", &self.engine.is_some()).field("remote_at", &self.remote_at).field("recording", &self.recording.is_some()).finish_non_exhaustive()
+        f.debug_struct("Feed")
+            .field("engine", &self.engine.is_some())
+            .field("remote_at", &self.remote_at)
+            .field("recording", &self.recording.is_some())
+            .finish_non_exhaustive()
     }
 }
 
@@ -164,7 +172,11 @@ mod tests {
     }
 
     fn first(stage: &DmxUniverses) -> Option<u8> {
-        stage.snapshot().into_iter().find(|(universe, _)| *universe == 1).and_then(|(_, levels)| levels.first().copied())
+        stage
+            .snapshot()
+            .into_iter()
+            .find(|(universe, _)| *universe == 1)
+            .and_then(|(_, levels)| levels.first().copied())
     }
 
     #[test]

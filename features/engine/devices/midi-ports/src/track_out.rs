@@ -61,7 +61,9 @@ impl Processor for TrackOut {
         while let Ok(sending) = self.changes.pop() {
             self.sending = sending;
         }
-        let (Some(slot), Some(midi)) = (self.sending.slot, inputs.get::<Midi>(0)) else { return };
+        let (Some(slot), Some(midi)) = (self.sending.slot, inputs.get::<Midi>(0)) else {
+            return;
+        };
         for event in midi.iter() {
             let _ = self.to.push(ToPort {
                 slot,
@@ -78,10 +80,24 @@ mod tests {
     #[test]
     fn a_channel_message_is_moved_to_the_channel_and_anything_else_is_left() {
         let on_1 = MidiEvent::note_on(7, 0, 60, 100);
-        let to_10 = Sending { slot: Some(0), channel: Some(10) };
+        let to_10 = Sending {
+            slot: Some(0),
+            channel: Some(10),
+        };
         assert_eq!(to_10.moved(on_1), MidiEvent::note_on(7, 9, 60, 100));
-        assert_eq!(Sending { slot: Some(0), channel: None }.moved(on_1), on_1, "its own channel");
-        let clock = MidiEvent { offset: 0, bytes: [0xf8, 0, 0] };
+        assert_eq!(
+            Sending {
+                slot: Some(0),
+                channel: None
+            }
+            .moved(on_1),
+            on_1,
+            "its own channel"
+        );
+        let clock = MidiEvent {
+            offset: 0,
+            bytes: [0xf8, 0, 0],
+        };
         assert_eq!(to_10.moved(clock), clock, "a system message has no channel");
     }
 
@@ -91,7 +107,11 @@ mod tests {
     fn a_block_s_messages_go_to_the_slot_it_is_told() {
         let (to, mut sent) = RingBuffer::new(16);
         let (mut node, mut tell) = track_out(to, Sending::default());
-        let format = processor::Format { max_frames: 480, channels: 2, events: 64 };
+        let format = processor::Format {
+            max_frames: 480,
+            channels: 2,
+            events: 64,
+        };
         let mut rig = processor::Rig::new(&node, &format);
         let block = Block::new(0, 480, time::SampleRate::constant(48_000));
         let play = |rig: &mut processor::Rig, node: &mut TrackOut| {
@@ -101,9 +121,21 @@ mod tests {
         };
         play(&mut rig, &mut node);
         assert!(sent.pop().is_err(), "nowhere to go: dropped");
-        assert!(tell.push(Sending { slot: Some(3), channel: Some(2) }).is_ok());
+        assert!(
+            tell.push(Sending {
+                slot: Some(3),
+                channel: Some(2)
+            })
+            .is_ok()
+        );
         play(&mut rig, &mut node);
-        assert_eq!(sent.pop(), Ok(ToPort { slot: 3, event: MidiEvent::note_on(12, 1, 60, 100) }));
+        assert_eq!(
+            sent.pop(),
+            Ok(ToPort {
+                slot: 3,
+                event: MidiEvent::note_on(12, 1, 60, 100)
+            })
+        );
         assert!(sent.pop().is_err(), "once");
     }
 }

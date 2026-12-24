@@ -75,8 +75,16 @@ fn first_frame_from(rate: FrameRate, seconds: f64) -> i64 {
 /// in `items`, stacked by the track list `tracks` (top first).
 pub fn edit_list(title: &str, items: &[Item], tracks: &[TrackId], rate: FrameRate) -> EditList {
     let video: Vec<(&Item, VideoItem)> = items.iter().filter_map(|item| Some((item, VideoItem::of(item)?))).collect();
-    let left_out = video.iter().filter(|(_, video)| video.info.is_none()).map(|(item, _)| item.id).collect();
-    let placed: Vec<&Item> = video.iter().filter(|(_, video)| video.info.is_some()).map(|(item, _)| *item).collect();
+    let left_out = video
+        .iter()
+        .filter(|(_, video)| video.info.is_none())
+        .map(|(item, _)| item.id)
+        .collect();
+    let placed: Vec<&Item> = video
+        .iter()
+        .filter(|(_, video)| video.info.is_some())
+        .map(|(item, _)| *item)
+        .collect();
     // The top item only changes where an item starts or ends.
     let mut edges: Vec<i64> = placed
         .iter()
@@ -91,7 +99,10 @@ pub fn edit_list(title: &str, items: &[Item], tracks: &[TrackId], rate: FrameRat
         let Some(top) = showing_at(placed.iter().copied(), tracks, rate.seconds(from)).first().copied() else {
             continue;
         };
-        if let Some(last) = clips.last_mut().filter(|last| last.item == top.id && last.record_out == from as u64) {
+        if let Some(last) = clips
+            .last_mut()
+            .filter(|last| last.item == top.id && last.record_out == from as u64)
+        {
             last.record_out = to as u64;
             continue;
         }
@@ -105,8 +116,16 @@ pub fn edit_list(title: &str, items: &[Item], tracks: &[TrackId], rate: FrameRat
         clip.source_out = clip.source_in + round(seconds * info.rate.fps() * item.rate) as u64;
         let starts = clip.record_in as i64 == first_frame_from(rate, item.position);
         let ends = clip.record_out as i64 == first_frame_from(rate, item.end());
-        clip.fade_in = if starts { round(rate.frames_in(item.fade_in.seconds)) as u64 } else { 0 };
-        clip.fade_out = if ends { round(rate.frames_in(item.fade_out.seconds)) as u64 } else { 0 };
+        clip.fade_in = if starts {
+            round(rate.frames_in(item.fade_in.seconds)) as u64
+        } else {
+            0
+        };
+        clip.fade_out = if ends {
+            round(rate.frames_in(item.fade_out.seconds)) as u64
+        } else {
+            0
+        };
         clip.fade_to = video.fade_to;
         clip.sound = video.audio.is_some_and(|audio| items.iter().any(|item| item.id == audio));
     }
@@ -173,18 +192,46 @@ pub fn cmx3600(list: &EditList, record_start: u64) -> String {
     for clip in &list.clips {
         let src = |frames: u64| timecode(frames, clip.source_rate.timecode_base());
         // Source frames played over `frames` project frames.
-        let source_frames = |frames: u64| ((clip.source_out - clip.source_in) * frames).checked_div(clip.record_out - clip.record_in).unwrap_or(0);
+        let source_frames = |frames: u64| {
+            ((clip.source_out - clip.source_in) * frames)
+                .checked_div(clip.record_out - clip.record_in)
+                .unwrap_or(0)
+        };
         let cut_at = clip.record_out - clip.fade_out;
         let source_cut = clip.source_out - source_frames(clip.fade_out);
         let channel = if clip.sound { "B" } else { "V" };
         out.push('\n');
         number += 1;
         if clip.fade_in > 0 {
-            event(&mut out, number, BLACK, channel, "C", (src(0), src(0)), (rec(clip.record_in), rec(clip.record_in)));
+            event(
+                &mut out,
+                number,
+                BLACK,
+                channel,
+                "C",
+                (src(0), src(0)),
+                (rec(clip.record_in), rec(clip.record_in)),
+            );
             let transition = format!("D {:03}", clip.fade_in);
-            event(&mut out, number, REEL, channel, &transition, (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
+            event(
+                &mut out,
+                number,
+                REEL,
+                channel,
+                &transition,
+                (src(clip.source_in), src(source_cut)),
+                (rec(clip.record_in), rec(cut_at)),
+            );
         } else {
-            event(&mut out, number, REEL, channel, "C", (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
+            event(
+                &mut out,
+                number,
+                REEL,
+                channel,
+                "C",
+                (src(clip.source_in), src(source_cut)),
+                (rec(clip.record_in), rec(cut_at)),
+            );
         }
         if clip.rate != 1.0 {
             let fps = clip.source_rate.fps() * clip.rate;
@@ -194,9 +241,25 @@ pub fn cmx3600(list: &EditList, record_start: u64) -> String {
         if clip.fade_out > 0 {
             number += 1;
             out.push('\n');
-            event(&mut out, number, REEL, channel, "C", (src(source_cut), src(source_cut)), (rec(cut_at), rec(cut_at)));
+            event(
+                &mut out,
+                number,
+                REEL,
+                channel,
+                "C",
+                (src(source_cut), src(source_cut)),
+                (rec(cut_at), rec(cut_at)),
+            );
             let transition = format!("D {:03}", clip.fade_out);
-            event(&mut out, number, BLACK, channel, &transition, (src(0), src(clip.fade_out)), (rec(cut_at), rec(clip.record_out)));
+            event(
+                &mut out,
+                number,
+                BLACK,
+                channel,
+                &transition,
+                (src(0), src(clip.fade_out)),
+                (rec(cut_at), rec(clip.record_out)),
+            );
             let _ = writeln!(out, "* FROM CLIP NAME: {}", clip.source.0);
             let _ = writeln!(out, "* TO CLIP NAME: BLACK");
         }

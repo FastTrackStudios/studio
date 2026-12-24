@@ -30,14 +30,27 @@ pub fn text(project: &ProjectState, chords: &[Chord]) -> String {
             let start = SONG.0 + bar as f64 * BAR;
             let (from, to) = (beats(start), beats(start + BAR));
             // Close position from the root, under middle C.
-            chord.intervals().map(move |interval| Heard { start: from, end: to, pitch: 48 + chord.root + interval, velocity: 90 })
+            chord.intervals().map(move |interval| Heard {
+                start: from,
+                end: to,
+                pitch: 48 + chord.root + interval,
+                velocity: 90,
+            })
         })
         .collect();
-    let song = Song { title: TITLE, regions: project.marks.regions(), tempo: &project.tempo, key: project.key.key(), notes: &notes };
+    let song = Song {
+        title: TITLE,
+        regions: project.marks.regions(),
+        tempo: &project.tempo,
+        key: project.key.key(),
+        notes: &notes,
+    };
     chart_reader::generated_marked(&song, project.marks.markers()).summary.text
 }
 
 /// [`text`] as the song's chart: one action.
 pub fn action(project: &ProjectState, chords: &[Chord]) -> ProjectAction {
-    ProjectAction::SongChart(SongChartAction::SetChart { text: text(project, chords) })
+    ProjectAction::SongChart(SongChartAction::SetChart {
+        text: text(project, chords),
+    })
 }

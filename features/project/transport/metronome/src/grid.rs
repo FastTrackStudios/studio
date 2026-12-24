@@ -175,7 +175,11 @@ impl Grid {
 
     /// The song's first click, on frame 0.
     fn start(&self) -> Place {
-        if self.clicks.is_empty() { Place::Steady(0) } else { Place::Listed(0) }
+        if self.clicks.is_empty() {
+            Place::Steady(0)
+        } else {
+            Place::Listed(0)
+        }
     }
 
     /// The first click starting at or after `frame`; `None` for a grid

@@ -10,7 +10,13 @@
 //! and read again ([`watch`] does the same for every change another
 //! device makes), so an edit is never written over one not seen.
 
-#![cfg_attr(not(feature = "session-pages"), allow(dead_code, reason = "saving to Drive is the Session views' (the only pages that edit): without them nothing is saved"))]
+#![cfg_attr(
+    not(feature = "session-pages"),
+    allow(
+        dead_code,
+        reason = "saving to Drive is the Session views' (the only pages that edit): without them nothing is saved"
+    )
+)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +39,10 @@ pub const STUDIO: &str = "Studio";
 
 /// The store's folders: `Songs/` and `Setlists/` of the org's Studio folder.
 pub fn folders() -> studio_web_assembly::Folders {
-    studio_web_assembly::Folders { songs: PathBuf::from(ROOT).join("Songs"), setlists: PathBuf::from(ROOT).join("Setlists") }
+    studio_web_assembly::Folders {
+        songs: PathBuf::from(ROOT).join("Songs"),
+        setlists: PathBuf::from(ROOT).join("Setlists"),
+    }
 }
 
 /// A store path's place in the Drive tree.
@@ -94,10 +103,17 @@ pub async fn open(drive: AnyDrive, org: OrgId, progress: Progress) -> Result<Lib
     // (a real one holds sample libraries of millions of files).
     let folder = |name: &str| DocPath::new(&format!("{STUDIO}/{name}")).expect("a folder of Studio is a path");
     progress("Listing setlists…".into());
-    let mut listed = walk(&list, folder("Setlists"), false, |n| progress(format!("Listing setlists… {n} folders"))).await?;
+    let mut listed = walk(&list, folder("Setlists"), false, |n| {
+        progress(format!("Listing setlists… {n} folders"))
+    })
+    .await?;
     progress("Listing songs…".into());
     listed.extend(walk(&list, folder("Songs"), true, |n| progress(format!("Listing songs… {n} folders"))).await?);
-    let wanted: Vec<DocPath> = listed.iter().filter(|entry| read_first(&entry.path)).map(|entry| entry.path.clone()).collect();
+    let wanted: Vec<DocPath> = listed
+        .iter()
+        .filter(|entry| read_first(&entry.path))
+        .map(|entry| entry.path.clone())
+        .collect();
     let total = wanted.len();
     progress(format!("Reading setlists… 0/{total}"));
     let mut reads = futures_util::stream::iter(wanted.into_iter().map(|path| {
@@ -111,9 +127,17 @@ pub async fn open(drive: AnyDrive, org: OrgId, progress: Progress) -> Result<Lib
         progress(format!("Reading setlists… {}/{total}", read.len()));
     }
     drop(reads);
-    let hashes: BTreeMap<DocPath, String> = listed.iter().filter_map(|entry| Some((entry.path.clone(), entry.hash.clone()?))).collect();
-    let saved: BTreeMap<PathBuf, String> = read.iter().filter_map(|(path, text)| Some((store_path(path)?, text.clone()))).collect();
-    let files = listed.iter().filter_map(|entry| Some((store_path(&entry.path)?, read.remove(&entry.path))));
+    let hashes: BTreeMap<DocPath, String> = listed
+        .iter()
+        .filter_map(|entry| Some((entry.path.clone(), entry.hash.clone()?)))
+        .collect();
+    let saved: BTreeMap<PathBuf, String> = read
+        .iter()
+        .filter_map(|(path, text)| Some((store_path(path)?, text.clone())))
+        .collect();
+    let files = listed
+        .iter()
+        .filter_map(|entry| Some((store_path(&entry.path)?, read.remove(&entry.path))));
     let store = studio_web_assembly::store(folders(), studio_web_assembly::MemoryFiles::new(files));
     Ok(Library {
         drive,
@@ -158,7 +182,10 @@ pub async fn save(library: &Library) -> Result<Saved, DriveError> {
     for (path, doc, text) in changed {
         let base = library.hashes.borrow().get(&doc).cloned();
         library.writing.borrow_mut().insert(doc.clone());
-        let wrote = library.drive.write(&library.org, &doc, text.clone().into_bytes(), base.as_deref()).await;
+        let wrote = library
+            .drive
+            .write(&library.org, &doc, text.clone().into_bytes(), base.as_deref())
+            .await;
         library.writing.borrow_mut().remove(&doc);
         match wrote {
             Ok(hash) => {
@@ -202,7 +229,11 @@ async fn reread(library: &Library, doc: &DocPath) -> Result<(), DriveError> {
     // Its hash as listed: the next write is made over this version.
     if let Some((folder, _)) = doc.as_str().rsplit_once('/')
         && let Ok(listing) = library.drive.list(&library.org, DocPath::new(folder).as_ref()).await
-        && let Some(hash) = listing.entries.into_iter().find(|entry| &entry.path == doc).and_then(|entry| entry.hash)
+        && let Some(hash) = listing
+            .entries
+            .into_iter()
+            .find(|entry| &entry.path == doc)
+            .and_then(|entry| entry.hash)
     {
         library.hashes.borrow_mut().insert(doc.clone(), hash);
     }
@@ -214,7 +245,13 @@ async fn reread(library: &Library, doc: &DocPath) -> Result<(), DriveError> {
 /// then `changed` called. This page's own writes aren't told.
 pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscription> {
     let changed: Rc<dyn Fn()> = Rc::new(changed);
-    let mut folders: BTreeSet<DocPath> = library.store.files().listed().iter().filter_map(|(path, _)| doc_path(path.parent()?)).collect();
+    let mut folders: BTreeSet<DocPath> = library
+        .store
+        .files()
+        .listed()
+        .iter()
+        .filter_map(|(path, _)| doc_path(path.parent()?))
+        .collect();
     folders.extend(DocPath::new("Studio/Setlists"));
     folders
         .into_iter()
@@ -234,7 +271,8 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
                     }
                     // A setlist's or song's file is read now (a new one too); one
                     // not read yet (a session not opened) when it's opened.
-                    let read = read_first(&change.path) || store_path(&change.path).is_some_and(|path| library.store.files().read(&path).is_ok());
+                    let read =
+                        read_first(&change.path) || store_path(&change.path).is_some_and(|path| library.store.files().read(&path).is_ok());
                     if let Some(hash) = change.hash.clone() {
                         library.hashes.borrow_mut().insert(change.path.clone(), hash);
                     }
@@ -274,8 +312,16 @@ pub async fn fetch_sessions(library: &Library, order: &RunningOrder) {
             _ => None,
         })
         .collect();
-    fetch_files(library, sessions.iter().filter(|file| unread(&library.store, file)).cloned().collect()).await;
-    let shows = sessions.iter().filter_map(|session| named_show(&library.store, session)).filter(|file| unread(&library.store, file)).collect();
+    fetch_files(
+        library,
+        sessions.iter().filter(|file| unread(&library.store, file)).cloned().collect(),
+    )
+    .await;
+    let shows = sessions
+        .iter()
+        .filter_map(|session| named_show(&library.store, session))
+        .filter(|file| unread(&library.store, file))
+        .collect();
     fetch_files(library, shows).await;
 }
 
@@ -314,7 +360,11 @@ pub fn home(store: &Store, today: setlist::Date) -> Launcher {
     let library = store.library();
     let setlists = launcher_model::setlist_cards(&all);
     let root = folders().songs.display().to_string();
-    let sessions = if library.is_empty() { sessions(store) } else { launcher_model::library_sessions(&library, &all, &root, |_| 0, |_| None) };
+    let sessions = if library.is_empty() {
+        sessions(store)
+    } else {
+        launcher_model::library_sessions(&library, &all, &root, |_| 0, |_| None)
+    };
     let records = launcher_model::record_cards(&setlists, &all, &library, |_| None);
     let shows = launcher_model::show_cards(&all, &setlists, |_| None);
     Launcher {
@@ -362,9 +412,15 @@ fn lights_of(store: &Store, order: &RunningOrder) -> Vec<(setlist::EntryId, laun
         .songs()
         .into_iter()
         .filter_map(|row| {
-            let RowKind::Song { folder: Some(folder), .. } = &row.what else { return None };
-            let lights = named.iter().find(|(entry, _)| *entry == row.entry).map(|(_, lights)| lights.clone());
-            let lights = lights.unwrap_or_else(|| listed_show(store, Path::new(folder)).map_or(SongLights::Dark, |name| SongLights::Show { name }));
+            let RowKind::Song { folder: Some(folder), .. } = &row.what else {
+                return None;
+            };
+            let lights = named
+                .iter()
+                .find(|(entry, _)| *entry == row.entry)
+                .map(|(_, lights)| lights.clone());
+            let lights =
+                lights.unwrap_or_else(|| listed_show(store, Path::new(folder)).map_or(SongLights::Dark, |name| SongLights::Show { name }));
             Some((row.entry, lights))
         })
         .collect()
@@ -390,11 +446,20 @@ fn listed_show(store: &Store, folder: &Path) -> Option<String> {
 pub fn song_show(library: &Library, folder: &Path) -> Option<SongShow> {
     let session = session_file(&library.store, folder)?;
     // The session's own word when it is here, else the show listed in the song's `Ignition/`.
-    let named = library.store.files().read(&session).ok().and_then(|text| session_text::light_show::chosen(&text.lines().take(16).collect::<Vec<_>>().join("\n")).0);
+    let named = library
+        .store
+        .files()
+        .read(&session)
+        .ok()
+        .and_then(|text| session_text::light_show::chosen(&text.lines().take(16).collect::<Vec<_>>().join("\n")).0);
     let name = named.or_else(|| listed_show(&library.store, folder))?;
     let file = session_text::light_show::file(folder, &name);
     library.store.files().is_file(&file).then_some(())?;
-    Some(SongShow { name, session: doc_path(&session)?, file: doc_path(&file)? })
+    Some(SongShow {
+        name,
+        session: doc_path(&session)?,
+        file: doc_path(&file)?,
+    })
 }
 
 /// A song's show: its name, and where its session and its show file are in Drive.
@@ -435,19 +500,30 @@ impl launcher_home::files::SongFiles for InMemory<'_> {
 pub fn setlist_named(store: &Store, name: &str) -> Option<SetlistId> {
     let sets = store.setlists();
     // By name first (`?setlist=Sunday Morning`), then by id (`/setlists/<id>`).
-    sets.setlists().find(|set| set.name == name).or_else(|| sets.setlists().find(|set| set.id.0 == name)).map(|set| set.id.clone())
+    sets.setlists()
+        .find(|set| set.name == name)
+        .or_else(|| sets.setlists().find(|set| set.id.0 == name))
+        .map(|set| set.id.clone())
 }
 
 /// The setlist whose file is `path` (what a share link opens).
 pub fn setlist_at(store: &Store, path: &DocPath) -> Option<SetlistId> {
     let loaded = store.load();
     let wanted = store_path(path)?;
-    loaded.setlist_files.iter().find(|(_, file)| file.path == wanted).map(|(id, _)| id.clone())
+    loaded
+        .setlist_files
+        .iter()
+        .find(|(_, file)| file.path == wanted)
+        .map(|(id, _)| id.clone())
 }
 
 /// The setlist a share link opens: the first `.setlist` among its files.
 pub fn shared_setlist(store: &Store, shared: &drive_access::Shared) -> Option<SetlistId> {
-    shared.files.iter().filter(|file| file.path.as_str().ends_with(".setlist")).find_map(|file| setlist_at(store, &file.path))
+    shared
+        .files
+        .iter()
+        .filter(|file| file.path.as_str().ends_with(".setlist"))
+        .find_map(|file| setlist_at(store, &file.path))
 }
 
 /// A song of a set as Chart and Lyrics show it (`launcher_home`'s).
@@ -481,7 +557,9 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
         .iter()
         .filter_map(|section| {
             let plays = section.bars.iter().flat_map(|bar| bar.plays.iter());
-            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| (start.min(*s), end.max(*e)));
+            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| {
+                (start.min(*s), end.max(*e))
+            });
             (start < end).then(|| (section.name.clone(), start, end, None))
         })
         .collect();
@@ -493,7 +571,13 @@ pub fn section_starts(page: &chart::ChartPage) -> Vec<f64> {
     let mut starts: Vec<f64> = page
         .sections
         .iter()
-        .filter_map(|section| section.bars.iter().flat_map(|bar| bar.plays.iter().map(|(start, _)| *start)).reduce(f64::min))
+        .filter_map(|section| {
+            section
+                .bars
+                .iter()
+                .flat_map(|bar| bar.plays.iter().map(|(start, _)| *start))
+                .reduce(f64::min)
+        })
         .collect();
     starts.sort_by(f64::total_cmp);
     starts
@@ -503,7 +587,13 @@ pub fn section_starts(page: &chart::ChartPage) -> Vec<f64> {
 /// section's start, or the one before when `at` is within a second of it).
 pub fn section_step(starts: &[f64], at: f64, by: isize) -> Option<f64> {
     let current = starts.iter().rposition(|start| *start <= at + 1e-6)?;
-    let current = if by < 0 && at - starts[current] < 1.0 { current } else if by < 0 { current + 1 } else { current };
+    let current = if by < 0 && at - starts[current] < 1.0 {
+        current
+    } else if by < 0 {
+        current + 1
+    } else {
+        current
+    };
     let to = current.checked_add_signed(by)?;
     starts.get(to).copied()
 }
@@ -536,10 +626,20 @@ mod tests {
         let org = crate::fixture::org();
         let library = pollster::block_on(open(AnyDrive::Fake(drive.clone()), org.clone(), Rc::new(|_| {}))).unwrap();
         let id = setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
-        assert_eq!(pollster::block_on(save(&library)).unwrap(), Saved::default(), "nothing changed, nothing written");
+        assert_eq!(
+            pollster::block_on(save(&library)).unwrap(),
+            Saved::default(),
+            "nothing changed, nothing written"
+        );
         let mut details = library.store.resolve(id.clone()).unwrap().setlist.details.clone();
         details.venue = "Main hall".into();
-        library.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details: details.clone() }).unwrap();
+        library
+            .store
+            .execute(setlist::SetlistAction::SetDetails {
+                setlist: id.clone(),
+                details: details.clone(),
+            })
+            .unwrap();
         let saved = pollster::block_on(save(&library)).unwrap();
         assert!(saved.written >= 1 && saved.conflicts.is_empty(), "{saved:?}");
         // Drive has it: a fresh page reads the new venue.
@@ -547,13 +647,33 @@ mod tests {
         assert_eq!(fresh.store.resolve(id.clone()).unwrap().setlist.details.venue, "Main hall");
         // Another device changes it; this page, not yet told, edits its old copy.
         details.venue = "Chapel".into();
-        fresh.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details: details.clone() }).unwrap();
+        fresh
+            .store
+            .execute(setlist::SetlistAction::SetDetails {
+                setlist: id.clone(),
+                details: details.clone(),
+            })
+            .unwrap();
         pollster::block_on(save(&fresh)).unwrap();
         details.venue = "Garden".into();
-        library.store.execute(setlist::SetlistAction::SetDetails { setlist: id.clone(), details }).unwrap();
+        library
+            .store
+            .execute(setlist::SetlistAction::SetDetails {
+                setlist: id.clone(),
+                details,
+            })
+            .unwrap();
         let refused = pollster::block_on(save(&library)).unwrap();
-        assert_eq!((refused.written, refused.conflicts.len()), (0, 1), "not written over a version it didn't see");
-        assert_eq!(library.store.resolve(id).unwrap().setlist.details.venue, "Chapel", "read again: Drive's version");
+        assert_eq!(
+            (refused.written, refused.conflicts.len()),
+            (0, 1),
+            "not written over a version it didn't see"
+        );
+        assert_eq!(
+            library.store.resolve(id).unwrap().setlist.details.venue,
+            "Chapel",
+            "read again: Drive's version"
+        );
     }
 
     #[test]

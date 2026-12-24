@@ -44,10 +44,7 @@ const PLATE_H: f64 = 116.0;
 /// What's on top.
 enum Handle {
     /// A flat strap lying between two brackets in the tolex's colour.
-    Strap {
-        bracket: &'static str,
-        strap: &'static str,
-    },
+    Strap { bracket: &'static str, strap: &'static str },
     /// A chrome bar on two posts.
     Bar,
 }
@@ -127,29 +124,11 @@ fn handle(b: &mut Builder<'_>, root: NodeId, h: &Handle) {
                     5.0,
                 );
                 b.add(root, draw::with_effects(br, light::stand(2.5, 0.9)));
-                b.add(
-                    root,
-                    draw::rect(
-                        "bracket seam",
-                        x + 6.0,
-                        13.5,
-                        52.0,
-                        1.0,
-                        draw::solid("#ffffff55"),
-                    ),
-                );
+                b.add(root, draw::rect("bracket seam", x + 6.0, 13.5, 52.0, 1.0, draw::solid("#ffffff55")));
             }
         }
         Handle::Bar => {
-            let chrome = draw::linear(
-                180.0,
-                &[
-                    (0.0, "#ffffff"),
-                    (0.35, "#c9ccd0"),
-                    (0.55, "#7d8187"),
-                    (1.0, "#e4e6e9"),
-                ],
-            );
+            let chrome = draw::linear(180.0, &[(0.0, "#ffffff"), (0.35, "#c9ccd0"), (0.55, "#7d8187"), (1.0, "#e4e6e9")]);
             for x in [x0 + 20.0, x1 - 20.0] {
                 let post = draw::rounded(
                     draw::rect(
@@ -158,10 +137,7 @@ fn handle(b: &mut Builder<'_>, root: NodeId, h: &Handle) {
                         2.0,
                         14.0,
                         BOX_Y + 2.0,
-                        draw::linear(
-                            90.0,
-                            &[(0.0, "#8c9096"), (0.4, "#ffffff"), (1.0, "#6c7076")],
-                        ),
+                        draw::linear(90.0, &[(0.0, "#8c9096"), (0.4, "#ffffff"), (1.0, "#6c7076")]),
                     ),
                     3.0,
                 );
@@ -169,14 +145,7 @@ fn handle(b: &mut Builder<'_>, root: NodeId, h: &Handle) {
                 b.add(
                     root,
                     draw::rounded(
-                        draw::rect(
-                            "post base",
-                            x - 12.0,
-                            BOX_Y - 4.0,
-                            24.0,
-                            6.0,
-                            draw::solid("#b8bbc0"),
-                        ),
+                        draw::rect("post base", x - 12.0, BOX_Y - 4.0, 24.0, 6.0, draw::solid("#b8bbc0")),
                         2.0,
                     ),
                 );
@@ -192,10 +161,7 @@ fn handle(b: &mut Builder<'_>, root: NodeId, h: &Handle) {
             );
             b.add(
                 root,
-                draw::with_effects(
-                    draw::path("handle bar", 0.0, 0.0, W, H, d, chrome),
-                    light::stand(2.5, 0.8),
-                ),
+                draw::with_effects(draw::path("handle bar", 0.0, 0.0, W, H, d, chrome), light::stand(2.5, 0.8)),
             );
         }
     }
@@ -221,10 +187,7 @@ fn feet(b: &mut Builder<'_>, root: NodeId, (color, flare): (&str, bool)) {
             ],
         );
         let foot = draw::path("foot", 0.0, 0.0, W, H, draw::polygon(&pts), paint);
-        b.add(
-            root,
-            draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 4.0)]),
-        );
+        b.add(root, draw::with_effects(foot, vec![draw::drop_shadow("#00000080", 0.0, 3.0, 4.0)]));
     }
 }
 
@@ -234,24 +197,12 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
     feet(b, root, look.feet);
     handle(b, root, &look.handle);
     let r = 26.0;
-    let shadow = draw::rounded(
-        draw::rect("box shadow", 0.0, BOX_Y, W, BOX_H, draw::solid(look.tolex)),
-        r,
-    );
+    let shadow = draw::rounded(draw::rect("box shadow", 0.0, BOX_Y, W, BOX_H, draw::solid(look.tolex)), r);
     b.add(root, draw::with_effects(shadow, light::stand(14.0, 1.0)));
     let mut bx = draw::frame("Head", 0.0, BOX_Y, W, BOX_H);
     bx.corner_radii = CornerRadii::uniform(r);
     let tolex = b.add(root, bx);
-    parts::covering(
-        b,
-        tolex,
-        (0.0, 0.0, W, BOX_H),
-        r,
-        look.tolex,
-        Relief::Leather,
-        0.8,
-        1.0,
-    );
+    parts::covering(b, tolex, (0.0, 0.0, W, BOX_H), r, look.tolex, Relief::Leather, 0.8, 1.0);
     // The covering rolling round the box's edges: lit top-left, shaded bottom-right.
     for n in light::edge("box edge", (0.0, 0.0, W, BOX_H), r, 16.0, 1.1, true) {
         b.add(tolex, n);
@@ -305,17 +256,7 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
     };
     let plate = b.add(tolex, plate);
     // The plate's top edge catching the light, its lower edge in shadow.
-    b.add(
-        plate,
-        draw::rect(
-            "plate lit edge",
-            0.0,
-            0.0,
-            IW,
-            1.5,
-            draw::solid("#ffffff66"),
-        ),
-    );
+    b.add(plate, draw::rect("plate lit edge", 0.0, 0.0, IW, 1.5, draw::solid("#ffffff66")));
     b.add(
         plate,
         draw::rect(
@@ -359,10 +300,7 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
         plate,
         ui::line_node(
             "cable sheen",
-            &cable
-                .iter()
-                .map(|(x, y)| (x - 1.5, y - 1.0))
-                .collect::<Vec<_>>(),
+            &cable.iter().map(|(x, y)| (x - 1.5, y - 1.0)).collect::<Vec<_>>(),
             1.6,
             &ui::blend(look.cable, "#ffffff", 0.35),
         ),
@@ -376,10 +314,7 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
             IW,
             PLATE_H,
             draw::regular(jx, jy, 15.0, 6, 0.0),
-            draw::linear(
-                150.0,
-                &[(0.0, "#f4f4f2"), (0.5, "#9a9b99"), (1.0, "#e0e0de")],
-            ),
+            draw::linear(150.0, &[(0.0, "#f4f4f2"), (0.5, "#9a9b99"), (1.0, "#e0e0de")]),
         ),
     );
     b.add(
@@ -392,26 +327,13 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
             draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#ffffff"), (1.0, "#6e6f71")]),
         ),
     );
-    b.add(
-        plate,
-        draw::circle("plug tip", jx, jy, 4.0, draw::solid(look.cable)),
-    );
+    b.add(plate, draw::circle("plug tip", jx, jy, 4.0, draw::solid(look.cable)));
 
     for c in ctls {
         match c {
             Ctl::Knob(id, legend, x) => {
                 parts::print(b, plate, legend, *x, 25.0, 7.5, look.ink, 700.0, 0.3);
-                knob(
-                    b,
-                    plate,
-                    &look.cap,
-                    &format!("{ns}/{id}"),
-                    legend,
-                    look.knob_d,
-                    *x,
-                    71.0,
-                    look.ink,
-                );
+                knob(b, plate, &look.cap, &format!("{ns}/{id}"), legend, look.knob_d, *x, 71.0, look.ink);
             }
             Ctl::Channel(id, x) => {
                 parts::print(b, plate, "CH1", *x, 50.0, 6.0, look.ink, 700.0, 0.12);
@@ -439,10 +361,7 @@ fn head(b: &mut Builder<'_>, root: NodeId, ns: &str, look: &Look, art_kind: &Art
 /// The power button and its pilot: a small dark push-button, and a white
 /// bar that lights while the amp is on.
 fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64, dark: &str) {
-    let root = b.add(
-        parent,
-        draw::frame("Power", cx - 22.0, cy - 22.0, 100.0, 44.0),
-    );
+    let root = b.add(parent, draw::frame("Power", cx - 22.0, cy - 22.0, 100.0, 44.0));
     b.add(
         root,
         draw::with_effects(
@@ -455,30 +374,12 @@ fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64, dark
         22.0,
         22.0,
         8.0,
-        draw::radial_at(
-            0.38,
-            0.3,
-            0.9,
-            &[(0.0, "#6a6a6e"), (0.6, dark), (1.0, "#000000")],
-        ),
+        draw::radial_at(0.38, 0.3, 0.9, &[(0.0, "#6a6a6e"), (0.6, dark), (1.0, "#000000")]),
     );
+    b.add(root, draw::with_effects(btn, vec![draw::drop_shadow("#00000099", 0.0, 1.5, 2.0)]));
     b.add(
         root,
-        draw::with_effects(btn, vec![draw::drop_shadow("#00000099", 0.0, 1.5, 2.0)]),
-    );
-    b.add(
-        root,
-        draw::rounded(
-            draw::rect(
-                "pilot slot",
-                70.0,
-                19.0,
-                24.0,
-                6.0,
-                draw::solid("#00000040"),
-            ),
-            3.0,
-        ),
+        draw::rounded(draw::rect("pilot slot", 70.0, 19.0, 24.0, 6.0, draw::solid("#00000040")), 3.0),
     );
     let bar = draw::rounded(
         draw::rect(
@@ -493,19 +394,13 @@ fn power(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64, dark
     );
     let bar = draw::with_effects(bar, vec![draw::drop_shadow("#ffffffcc", 0.0, 0.0, 5.0)]);
     let bar = b.add(root, draw::emissive(bar, draw::hex("#f4f6ff"), 0.5, 6.0));
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, bar.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, bar.0);
     c.binding = Some(ui::bind(addr));
     b.controls.insert(root, c);
 }
 
 fn dials(ns: &str, ids: &[(&str, &str, f64)]) -> Vec<ParamInfo> {
-    let mut v: Vec<ParamInfo> = ids
-        .iter()
-        .map(|(id, name, d)| parts::dial10(ns, id, name, *d))
-        .collect();
+    let mut v: Vec<ParamInfo> = ids.iter().map(|(id, name, d)| parts::dial10(ns, id, name, *d)).collect();
     if let Some(first) = v.first_mut() {
         *first = first.clone().featured();
     }
@@ -539,11 +434,7 @@ pub fn flame_lead() -> Face {
             ("master", "MASTER"),
             ("output", "OUTPUT"),
         ];
-        let ctls: Vec<Ctl> = names
-            .iter()
-            .zip(XS)
-            .map(|((id, l), x)| Ctl::Knob(id, l, x))
-            .collect();
+        let ctls: Vec<Ctl> = names.iter().zip(XS).map(|((id, l), x)| Ctl::Knob(id, l, x)).collect();
         head(b, root, NS, &look, &Art::Glass, &ctls);
     });
     let mut params = dials(
@@ -639,11 +530,7 @@ pub fn bloom_acoustic() -> Face {
             ("blend", "BLEND"),
             ("output", "OUTPUT"),
         ];
-        let ctls: Vec<Ctl> = names
-            .iter()
-            .zip(XS)
-            .map(|((id, l), x)| Ctl::Knob(id, l, x))
-            .collect();
+        let ctls: Vec<Ctl> = names.iter().zip(XS).map(|((id, l), x)| Ctl::Knob(id, l, x)).collect();
         head(b, root, NS, &look, &Art::Floral, &ctls);
     });
     let mut params = dials(

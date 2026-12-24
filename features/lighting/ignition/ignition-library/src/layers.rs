@@ -61,8 +61,14 @@ impl Inventory {
     /// The inventory of these files (path, text), at `version`.
     #[must_use]
     pub fn of<'a>(version: &str, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Inventory {
-        let items = files.into_iter().filter_map(|(path, text)| Some((item_id(path)?, fingerprint(text)))).collect();
-        Inventory { version: version.to_owned(), items }
+        let items = files
+            .into_iter()
+            .filter_map(|(path, text)| Some((item_id(path)?, fingerprint(text))))
+            .collect();
+        Inventory {
+            version: version.to_owned(),
+            items,
+        }
     }
 }
 
@@ -86,7 +92,11 @@ impl Update {
 /// From the factory last seen to the factory installed now.
 #[must_use]
 pub fn update(seen: &Inventory, now: &Inventory) -> Update {
-    let mut out = Update { from: seen.version.clone(), to: now.version.clone(), ..Update::default() };
+    let mut out = Update {
+        from: seen.version.clone(),
+        to: now.version.clone(),
+        ..Update::default()
+    };
     for (id, print) in &now.items {
         match seen.items.get(id) {
             None => out.added.push(id.clone()),

@@ -47,7 +47,12 @@ impl Writer {
                 move || write_all(&store, &queue, &failed)
             })
             .expect("a thread for the history file starts");
-        Writer { store, jobs: Some(jobs), thread: Some(thread), failed }
+        Writer {
+            store,
+            jobs: Some(jobs),
+            thread: Some(thread),
+            failed,
+        }
     }
 
     /// Queue `write`, done after every write queued before it. A failure

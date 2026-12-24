@@ -26,7 +26,12 @@ fn clap_and_vst3_are_read_out_of_process_into_one_list() {
         (Format::Vst3, vec![test_plugins::vst3().folder.clone()]),
     ]);
     let (clap, vst3) = (catalog.scan(Format::Clap), catalog.scan(Format::Vst3));
-    assert!(clap.failed.is_empty() && vst3.failed.is_empty(), "{:?} {:?}", clap.failed, vst3.failed);
+    assert!(
+        clap.failed.is_empty() && vst3.failed.is_empty(),
+        "{:?} {:?}",
+        clap.failed,
+        vst3.failed
+    );
     let ids: Vec<String> = clap.found.iter().chain(&vst3.found).map(|plugin| plugin.id.to_string()).collect();
     for wanted in [
         format!("clap:{}", test_plugins::GAIN_DELAY),
@@ -40,11 +45,17 @@ fn clap_and_vst3_are_read_out_of_process_into_one_list() {
 #[test]
 #[ignore = "integration: a real sandboxed plug-in child process (sandboxed-plugin) and the test plug-ins, built in this workspace"]
 fn a_plugin_that_crashes_its_read_is_reported_and_the_scan_goes_on() {
-    let catalog = catalog(vec![(Format::Clap, vec![test_plugins::bundles().crashing.clone(), test_plugins::bundles().good.clone()])]);
+    let catalog = catalog(vec![(
+        Format::Clap,
+        vec![test_plugins::bundles().crashing.clone(), test_plugins::bundles().good.clone()],
+    )]);
     let report = catalog.scan(Format::Clap);
     assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
     assert!(report.failed[0].path.contains("Crash"), "{:?}", report.failed);
-    assert!(report.found.iter().any(|plugin| plugin.id.id == test_plugins::GAIN_DELAY), "the rest was read");
+    assert!(
+        report.found.iter().any(|plugin| plugin.id.id == test_plugins::GAIN_DELAY),
+        "the rest was read"
+    );
 }
 
 #[test]

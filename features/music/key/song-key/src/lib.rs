@@ -45,11 +45,19 @@ pub struct Key {
 
 impl Key {
     pub const fn major(root: u8) -> Key {
-        Key { root, minor: false, sharps: false }
+        Key {
+            root,
+            minor: false,
+            sharps: false,
+        }
     }
 
     pub const fn minor(root: u8) -> Key {
-        Key { root, minor: true, sharps: false }
+        Key {
+            root,
+            minor: true,
+            sharps: false,
+        }
     }
 
     /// The root `name` names (`C`, `Eb`, `F#`, `bb`), as a pitch class, and
@@ -160,7 +168,12 @@ impl SongKey {
     /// The key at `at` seconds: the last change at or before it (before
     /// the first, the first's).
     pub fn key_at(&self, at: f64) -> Option<Key> {
-        self.changes.iter().rev().find(|change| change.at <= at).or(self.changes.first()).map(|change| change.key)
+        self.changes
+            .iter()
+            .rev()
+            .find(|change| change.at <= at)
+            .or(self.changes.first())
+            .map(|change| change.key)
     }
 
     fn at(&self, at: f64) -> Option<usize> {
@@ -203,7 +216,11 @@ impl SongKey {
 }
 
 fn check_root(root: u8) -> Result<(), SongKeyError> {
-    if root < 12 { Ok(()) } else { Err(SongKeyError::NoSuchRoot { root }) }
+    if root < 12 {
+        Ok(())
+    } else {
+        Err(SongKeyError::NoSuchRoot { root })
+    }
 }
 
 /// The interval from root `from` to root `to` (pitch classes), the nearer
@@ -338,9 +355,8 @@ pub fn plan<Id: Clone + PartialEq>(tracks: &[PlanTrack<Id>]) -> KeyChangePlan<Id
         left_alone: Vec::new(),
     };
     for track in tracks.iter().filter(|t| !t.is_folder) {
-        let unpitched = MARKUP_TRACKS.contains(&lower(&track.name).as_str())
-            || in_percussion_folder(tracks, track)
-            || name_is_unpitched(&track.name);
+        let unpitched =
+            MARKUP_TRACKS.contains(&lower(&track.name).as_str()) || in_percussion_folder(tracks, track) || name_is_unpitched(&track.name);
         if unpitched { &mut out.left_alone } else { &mut out.pitched }.push(track.id.clone());
     }
     out

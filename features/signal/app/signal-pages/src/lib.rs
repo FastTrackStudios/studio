@@ -17,18 +17,18 @@
 //!   per platform by `signal-assembly`.
 
 mod app;
+pub mod chart_pane;
 mod home;
 mod host;
-pub mod chart_pane;
-mod setlist_side;
-pub mod song_strip;
-mod window;
-mod splash;
 pub mod mode;
 pub mod navigation;
 pub mod new_rig;
 pub mod open_rigs;
+mod setlist_side;
 pub mod song_rig;
+pub mod song_strip;
+mod splash;
+mod window;
 
 pub use app::{MODE_BAR, ShownPlaying, SignalApp, SignalAppProps, starts_at};
 pub use host::{AutoNow, Began, HostRef, RigCard, RigNow, SignalHost, SongSection, Tick, Transport};

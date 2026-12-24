@@ -97,13 +97,20 @@ impl OutputChoice {
     /// `AudioDevice::open`, with `DeviceError::Unsupported`).
     pub fn apply(&self, action: &OutputAction) -> OutputChoice {
         match action {
-            OutputAction::ChooseOutput { output_device, sample_rate, buffer_size } => OutputChoice {
+            OutputAction::ChooseOutput {
+                output_device,
+                sample_rate,
+                buffer_size,
+            } => OutputChoice {
                 output_device: output_device.clone().unwrap_or_else(|| self.output_device.clone()),
                 sample_rate: sample_rate.unwrap_or(self.sample_rate),
                 buffer_size: buffer_size.unwrap_or(self.buffer_size),
                 ..self.clone()
             },
-            OutputAction::ChooseInput { input_device } => OutputChoice { input_device: input_device.clone(), ..self.clone() },
+            OutputAction::ChooseInput { input_device } => OutputChoice {
+                input_device: input_device.clone(),
+                ..self.clone()
+            },
             OutputAction::SetReferenceMonitor { on, outputs, master } => OutputChoice {
                 reference_monitor: ReferenceMonitor {
                     on: on.unwrap_or(self.reference_monitor.on),
@@ -167,33 +174,80 @@ mod tests {
             sample_rate: Some(48_000),
             buffer_size: None,
         });
-        assert_eq!(chosen, OutputChoice { output_device: "Scarlett".to_string(), sample_rate: 48_000, buffer_size: 0, ..OutputChoice::default() });
-        let smaller = chosen.apply(&OutputAction::ChooseOutput { output_device: None, sample_rate: None, buffer_size: Some(128) });
-        assert_eq!((smaller.output_device.as_str(), smaller.sample_rate, smaller.buffer_size), ("Scarlett", 48_000, 128));
+        assert_eq!(
+            chosen,
+            OutputChoice {
+                output_device: "Scarlett".to_string(),
+                sample_rate: 48_000,
+                buffer_size: 0,
+                ..OutputChoice::default()
+            }
+        );
+        let smaller = chosen.apply(&OutputAction::ChooseOutput {
+            output_device: None,
+            sample_rate: None,
+            buffer_size: Some(128),
+        });
+        assert_eq!(
+            (smaller.output_device.as_str(), smaller.sample_rate, smaller.buffer_size),
+            ("Scarlett", 48_000, 128)
+        );
     }
 
     #[test]
     fn the_reference_monitor_is_on_by_default_and_turned_off_moved_and_put_back() {
         let choice = OutputChoice::default();
         assert_eq!(choice.reference_monitor, ReferenceMonitor { on: true, outputs: None });
-        let off = choice.apply(&OutputAction::SetReferenceMonitor { on: Some(false), outputs: None, master: false });
+        let off = choice.apply(&OutputAction::SetReferenceMonitor {
+            on: Some(false),
+            outputs: None,
+            master: false,
+        });
         assert!(!off.reference_monitor.on);
-        let moved = off.apply(&OutputAction::SetReferenceMonitor { on: Some(true), outputs: Some(3), master: false });
-        assert_eq!(moved.reference_monitor, ReferenceMonitor { on: true, outputs: Some(3) });
-        let kept = moved.apply(&OutputAction::ChooseOutput { output_device: Some("MiniFuse".to_string()), sample_rate: None, buffer_size: None });
+        let moved = off.apply(&OutputAction::SetReferenceMonitor {
+            on: Some(true),
+            outputs: Some(3),
+            master: false,
+        });
+        assert_eq!(
+            moved.reference_monitor,
+            ReferenceMonitor {
+                on: true,
+                outputs: Some(3)
+            }
+        );
+        let kept = moved.apply(&OutputAction::ChooseOutput {
+            output_device: Some("MiniFuse".to_string()),
+            sample_rate: None,
+            buffer_size: None,
+        });
         assert_eq!(kept.reference_monitor, moved.reference_monitor, "another device keeps the monitor");
-        let back = kept.apply(&OutputAction::SetReferenceMonitor { on: None, outputs: None, master: true });
+        let back = kept.apply(&OutputAction::SetReferenceMonitor {
+            on: None,
+            outputs: None,
+            master: true,
+        });
         assert_eq!(back.reference_monitor, ReferenceMonitor { on: true, outputs: None });
         // Settings kept before the monitor read with it on.
         let old: OutputChoice = serde_json::from_str(r#"{"output_device": "MiniFuse", "sample_rate": 48000}"#).unwrap();
         assert!(old.reference_monitor.on);
         let action: OutputAction = serde_json::from_str(r#"{"action": "set_reference_monitor", "on": false}"#).unwrap();
-        assert_eq!(action, OutputAction::SetReferenceMonitor { on: Some(false), outputs: None, master: false });
+        assert_eq!(
+            action,
+            OutputAction::SetReferenceMonitor {
+                on: Some(false),
+                outputs: None,
+                master: false
+            }
+        );
     }
 
     #[test]
     fn a_choice_names_a_device_by_part_of_its_name() {
-        let choice = OutputChoice { output_device: "scarlett".to_string(), ..OutputChoice::default() };
+        let choice = OutputChoice {
+            output_device: "scarlett".to_string(),
+            ..OutputChoice::default()
+        };
         assert!(choice.names("Focusrite Scarlett 2i2"));
         assert!(!choice.names("Built-in Output"));
         assert!(OutputChoice::default().names("anything"), "none named: the default, any");
@@ -201,25 +255,65 @@ mod tests {
 
     #[test]
     fn the_system_default_is_chosen_outright_and_none_chosen_is_not_it() {
-        let named = OutputChoice { output_device: "MiniFuse".to_string(), ..OutputChoice::default() };
-        let system = named.apply(&OutputAction::ChooseOutput { output_device: Some(SYSTEM_DEFAULT.to_string()), sample_rate: None, buffer_size: None });
+        let named = OutputChoice {
+            output_device: "MiniFuse".to_string(),
+            ..OutputChoice::default()
+        };
+        let system = named.apply(&OutputAction::ChooseOutput {
+            output_device: Some(SYSTEM_DEFAULT.to_string()),
+            sample_rate: None,
+            buffer_size: None,
+        });
         assert!(system.is_system_default() && system.names("MacBook Pro Speakers"));
-        assert!(OutputChoice { output_device: " Default ".to_string(), ..OutputChoice::default() }.is_system_default());
+        assert!(
+            OutputChoice {
+                output_device: " Default ".to_string(),
+                ..OutputChoice::default()
+            }
+            .is_system_default()
+        );
         assert!(!OutputChoice::default().is_system_default(), "none chosen keeps what's open");
         assert!(!named.is_system_default());
     }
 
     #[test]
     fn choose_input_names_the_input_and_keeps_the_output() {
-        let output = OutputChoice { output_device: "Galaxy 32".to_string(), buffer_size: 128, ..OutputChoice::default() };
-        let chosen = output.apply(&OutputAction::ChooseInput { input_device: "Studio Inputs".to_string() });
-        assert_eq!(chosen, OutputChoice { input_device: "Studio Inputs".to_string(), ..output.clone() });
-        let kept = chosen.apply(&OutputAction::ChooseOutput { output_device: Some("Apollo".to_string()), sample_rate: None, buffer_size: None });
+        let output = OutputChoice {
+            output_device: "Galaxy 32".to_string(),
+            buffer_size: 128,
+            ..OutputChoice::default()
+        };
+        let chosen = output.apply(&OutputAction::ChooseInput {
+            input_device: "Studio Inputs".to_string(),
+        });
+        assert_eq!(
+            chosen,
+            OutputChoice {
+                input_device: "Studio Inputs".to_string(),
+                ..output.clone()
+            }
+        );
+        let kept = chosen.apply(&OutputAction::ChooseOutput {
+            output_device: Some("Apollo".to_string()),
+            sample_rate: None,
+            buffer_size: None,
+        });
         assert_eq!(kept.input_device, "Studio Inputs", "another output keeps the input");
         assert!(!chosen.input_is_system_default() && !OutputChoice::default().input_is_system_default());
-        assert!(chosen.apply(&OutputAction::ChooseInput { input_device: SYSTEM_DEFAULT.to_string() }).input_is_system_default());
+        assert!(
+            chosen
+                .apply(&OutputAction::ChooseInput {
+                    input_device: SYSTEM_DEFAULT.to_string()
+                })
+                .input_is_system_default()
+        );
         let action: OutputAction = serde_json::from_str(r#"{"action": "choose_input", "input_device": "Galaxy32"}"#).unwrap();
-        assert_eq!(action, OutputAction::ChooseInput { input_device: "Galaxy32".to_string() });
+        assert_eq!(
+            action,
+            OutputAction::ChooseInput {
+                input_device: "Galaxy32".to_string()
+            }
+        );
         let old: OutputChoice = serde_json::from_str(r#"{"output_device": "MiniFuse"}"#).unwrap();
         assert_eq!(old.input_device, "", "settings kept before it read with none chosen");
     }
@@ -227,7 +321,14 @@ mod tests {
     #[test]
     fn the_action_reads_as_json() {
         let action: OutputAction = serde_json::from_str(r#"{"action": "choose_output", "sample_rate": 48000}"#).unwrap();
-        assert_eq!(action, OutputAction::ChooseOutput { output_device: None, sample_rate: Some(48_000), buffer_size: None });
+        assert_eq!(
+            action,
+            OutputAction::ChooseOutput {
+                output_device: None,
+                sample_rate: Some(48_000),
+                buffer_size: None
+            }
+        );
         assert!(output_action_schema().as_object().is_some());
     }
 }

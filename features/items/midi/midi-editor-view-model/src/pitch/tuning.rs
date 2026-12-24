@@ -55,8 +55,7 @@ pub const JUST_5_LIMIT: Temperament = Temperament {
     name: "5-limit Just",
     description: "Chromatic 5-limit ratio set",
     offsets: [
-        0.0, 11.731, 3.910, 15.641, -13.686, -1.955, -9.776, 1.955, 13.686, -15.641, 17.596,
-        -11.731,
+        0.0, 11.731, 3.910, 15.641, -13.686, -1.955, -9.776, 1.955, 13.686, -15.641, 17.596, -11.731,
     ],
 };
 
@@ -66,9 +65,7 @@ pub const JUST_5_LIMIT: Temperament = Temperament {
 pub const MEANTONE: Temperament = Temperament {
     name: "1/4-comma Meantone",
     description: "Pure major thirds",
-    offsets: [
-        0.0, -24.0, -6.8, 10.3, -13.7, 3.4, -20.5, -3.4, -27.4, -10.3, 6.8, -17.1,
-    ],
+    offsets: [0.0, -24.0, -6.8, 10.3, -13.7, 3.4, -20.5, -3.4, -27.4, -10.3, 6.8, -17.1],
 };
 
 /// Maqam Rast as a practical 24-EDO approximation — the third and
@@ -84,9 +81,7 @@ pub const RAST: Temperament = Temperament {
     // Rast is C D E♭↑ F G A B♭↑ C — the half-flats sit on the major
     // third (4 semitones) and the major seventh (11), not on the minor
     // degrees.
-    offsets: [
-        0.0, 0.0, 0.0, 0.0, -50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -50.0,
-    ],
+    offsets: [0.0, 0.0, 0.0, 0.0, -50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -50.0],
 };
 
 /// Maqam Bayati — half-flat second.
@@ -111,14 +106,7 @@ pub fn by_name(name: &str) -> Option<&'static Temperament> {
     PRESETS.iter().copied().find(|t| t.name == name)
 }
 
-pub const PRESETS: [&Temperament; 6] = [
-    &EQUAL,
-    &PYTHAGOREAN,
-    &JUST_5_LIMIT,
-    &MEANTONE,
-    &RAST,
-    &BAYATI,
-];
+pub const PRESETS: [&Temperament; 6] = [&EQUAL, &PYTHAGOREAN, &JUST_5_LIMIT, &MEANTONE, &RAST, &BAYATI];
 
 /// Active tuning context for the editor.
 #[derive(Clone, Debug, PartialEq)]
@@ -182,11 +170,7 @@ impl Tuning {
             let cents = self.cents(row);
             let tuned = row as f64 + cents / 100.0;
             if (tuned - pitch).abs() <= radius {
-                out.push(SnapTarget {
-                    pitch: tuned,
-                    row,
-                    cents,
-                });
+                out.push(SnapTarget { pitch: tuned, row, cents });
             }
             // With `snap_12tet` the plain semitone is offered as well,
             // so a tuned session can still land on ordinary centers.
@@ -219,9 +203,7 @@ impl Tuning {
     }
 }
 
-const NAMES: [&str; 12] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
+const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 /// `C4` for MIDI 60.
 pub fn note_name(midi: i32) -> String {

@@ -31,8 +31,14 @@ fn a_selector_matches_names_as_the_old_backends_did() {
     assert!(PortSelector::NameContains(String::new()).matches(name));
     assert!(!PortSelector::NameContains("launchpad".into()).matches(name));
     assert!(PortSelector::Id(PortId(name.into())).matches(name));
-    assert!(!PortSelector::Id(PortId("Keystation".into())).matches(name), "an id is the whole name");
-    assert!(!PortSelector::Virtual(name.into()).matches(name), "a virtual port is made, not found");
+    assert!(
+        !PortSelector::Id(PortId("Keystation".into())).matches(name),
+        "an id is the whole name"
+    );
+    assert!(
+        !PortSelector::Virtual(name.into()).matches(name),
+        "a virtual port is made, not found"
+    );
 }
 
 #[test]
@@ -45,7 +51,10 @@ fn select_chooses_ports_of_one_direction() {
     assert_eq!(ids(PortSelector::All, Direction::Input), ["hw:1,0", "hw:3,0"]);
     assert_eq!(ids(PortSelector::NameContains("launch".into()), Direction::Input), ["hw:3,0"]);
     assert_eq!(ids(PortSelector::Id("hw:2,0".into()), Direction::Output), ["hw:2,0"]);
-    assert_eq!(ids(PortSelector::Id("hw:2,0".into()), Direction::Input), std::vec::Vec::<String>::new());
+    assert_eq!(
+        ids(PortSelector::Id("hw:2,0".into()), Direction::Input),
+        std::vec::Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -93,7 +102,12 @@ fn each_action_sets_what_it_says() {
                 channels: Channels::only(10)?,
             })
         })
-        .and_then(|s| s.apply(&MidiDeviceAction::MapInputChannel { port: port.clone(), to: Some(1) }))
+        .and_then(|s| {
+            s.apply(&MidiDeviceAction::MapInputChannel {
+                port: port.clone(),
+                to: Some(1),
+            })
+        })
         .and_then(|s| {
             s.apply(&MidiDeviceAction::SetInputSync {
                 port: port.clone(),
@@ -151,7 +165,10 @@ fn a_port_not_plugged_in_can_be_set_ahead() {
 fn a_bad_channel_or_the_wrong_direction_is_refused() {
     let port = keys().id;
     assert_eq!(
-        plugged().apply(&MidiDeviceAction::MapInputChannel { port: port.clone(), to: Some(17) }),
+        plugged().apply(&MidiDeviceAction::MapInputChannel {
+            port: port.clone(),
+            to: Some(17)
+        }),
         Err(MidiDeviceError::BadChannel { channel: 17 })
     );
     assert_eq!(Channels::only(0), Err(MidiDeviceError::BadChannel { channel: 0 }));
@@ -190,9 +207,18 @@ fn an_input_lets_through_its_channels_mapped_and_its_sync_only_when_followed() {
     assert_eq!(input.pass(drum), Some(MidiEvent::note_on(3, 0, 36, 100)), "moved to channel 1");
     assert_eq!(input.pass(piano), None, "channel 1 isn't let through");
 
-    let clock = MidiEvent { offset: 0, bytes: [0xf8, 0, 0] };
-    let start = MidiEvent { offset: 0, bytes: [0xfa, 0, 0] };
-    let sensing = MidiEvent { offset: 0, bytes: [0xfe, 0, 0] };
+    let clock = MidiEvent {
+        offset: 0,
+        bytes: [0xf8, 0, 0],
+    };
+    let start = MidiEvent {
+        offset: 0,
+        bytes: [0xfa, 0, 0],
+    };
+    let sensing = MidiEvent {
+        offset: 0,
+        bytes: [0xfe, 0, 0],
+    };
     assert_eq!((input.pass(clock), input.pass(start)), (None, None));
     assert_eq!(input.pass(sensing), Some(sensing));
     input.clock = true;
@@ -210,7 +236,12 @@ fn every_channel_message_is_moved_to_the_mapped_channel() {
         ..InputSettings::default()
     };
     for status in 0x80..=0xef_u8 {
-        let passed = input.pass(MidiEvent { offset: 0, bytes: [status, 1, 2] }).unwrap();
+        let passed = input
+            .pass(MidiEvent {
+                offset: 0,
+                bytes: [status, 1, 2],
+            })
+            .unwrap();
         assert_eq!(passed.bytes, [(status & 0xf0) | 0x0f, 1, 2]);
     }
 }
@@ -219,7 +250,10 @@ fn every_channel_message_is_moved_to_the_mapped_channel() {
 fn a_message_is_sent_only_to_a_plugged_in_output_that_is_on() {
     let out = synth().id;
     let state = plugged();
-    assert_eq!(state.check_send(&out, &[0x90, 60, 100]), Err(MidiDeviceError::Disabled { port: out.clone() }));
+    assert_eq!(
+        state.check_send(&out, &[0x90, 60, 100]),
+        Err(MidiDeviceError::Disabled { port: out.clone() })
+    );
     let state = state
         .apply(&MidiDeviceAction::EnableOutput {
             port: out.clone(),
@@ -227,9 +261,15 @@ fn a_message_is_sent_only_to_a_plugged_in_output_that_is_on() {
         })
         .unwrap();
     assert_eq!(state.check_send(&out, &[0x90, 60, 100]), Ok(()));
-    assert!(matches!(state.check_send(&out, &[60, 100]), Err(MidiDeviceError::NotAMessage { .. })));
+    assert!(matches!(
+        state.check_send(&out, &[60, 100]),
+        Err(MidiDeviceError::NotAMessage { .. })
+    ));
     assert!(matches!(state.check_send(&out, &[]), Err(MidiDeviceError::NotAMessage { .. })));
-    assert!(matches!(state.check_send(&keys().id, &[0x90]), Err(MidiDeviceError::WrongDirection { .. })));
+    assert!(matches!(
+        state.check_send(&keys().id, &[0x90]),
+        Err(MidiDeviceError::WrongDirection { .. })
+    ));
     assert!(matches!(
         state.check_send(&"gone".into(), &[0x90]),
         Err(MidiDeviceError::NoSuchPort { .. })
@@ -246,13 +286,24 @@ fn the_state_reads_back_as_itself() {
 #[test]
 fn a_virtual_note_is_checked_and_changes_no_setting() {
     let state = plugged();
-    let note = |note: u8, velocity: u8, channel: u8, on: bool| state.apply(&MidiDeviceAction::VirtualNote { note, velocity, channel, on });
+    let note = |note: u8, velocity: u8, channel: u8, on: bool| {
+        state.apply(&MidiDeviceAction::VirtualNote {
+            note,
+            velocity,
+            channel,
+            on,
+        })
+    };
     assert_eq!(note(60, 100, 1, true), Ok(state.clone()), "a note plays and the settings stay");
     assert_eq!(note(60, 0, 16, false), Ok(state.clone()), "a note off may have no velocity");
     assert_eq!(note(60, 100, 17, true), Err(MidiDeviceError::BadChannel { channel: 17 }));
     assert_eq!(note(128, 100, 1, true), Err(MidiDeviceError::BadNote { value: 128 }));
     assert_eq!(note(60, 128, 1, true), Err(MidiDeviceError::BadNote { value: 128 }));
-    assert_eq!(note(60, 0, 1, true), Err(MidiDeviceError::BadNote { value: 0 }), "a note on with no velocity is a note off: say off");
+    assert_eq!(
+        note(60, 0, 1, true),
+        Err(MidiDeviceError::BadNote { value: 0 }),
+        "a note on with no velocity is a note off: say off"
+    );
     assert_eq!(note_message(60, 100, 1, true), [0x90, 60, 100]);
     assert_eq!(note_message(60, 64, 10, false), [0x89, 60, 64]);
 }
@@ -260,7 +311,15 @@ fn a_virtual_note_is_checked_and_changes_no_setting() {
 #[test]
 fn a_virtual_note_reads_with_its_defaults() {
     let read: MidiDeviceAction = serde_json::from_str(r#"{"action": "virtual_note", "note": 60, "on": true}"#).unwrap();
-    assert_eq!(read, MidiDeviceAction::VirtualNote { note: 60, velocity: 100, channel: 1, on: true });
+    assert_eq!(
+        read,
+        MidiDeviceAction::VirtualNote {
+            note: 60,
+            velocity: 100,
+            channel: 1,
+            on: true
+        }
+    );
 }
 
 #[test]
@@ -271,9 +330,17 @@ fn devices_are_numbered_without_the_virtual_keyboard() {
         .plugged(synth())
         .plugged(PortInfo::input("hw:3,0", "Launchpad"));
     let named = |n| state.device(Direction::Input, n).map(|port| port.name.clone());
-    assert_eq!(named(0).as_deref(), Some("Keystation 61 MIDI 1"), "the keyboard listed first isn't device 0");
+    assert_eq!(
+        named(0).as_deref(),
+        Some("Keystation 61 MIDI 1"),
+        "the keyboard listed first isn't device 0"
+    );
     assert_eq!(named(1).as_deref(), Some("Launchpad"));
     assert_eq!(named(2), None);
     assert_eq!(state.device(Direction::Output, 0).map(|port| port.id.0.as_str()), Some("hw:2,0"));
-    assert!(state.port(&PortId(VIRTUAL_KEYBOARD.into())).is_some_and(PortInfo::is_virtual_keyboard));
+    assert!(
+        state
+            .port(&PortId(VIRTUAL_KEYBOARD.into()))
+            .is_some_and(PortInfo::is_virtual_keyboard)
+    );
 }

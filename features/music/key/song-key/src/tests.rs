@@ -6,8 +6,14 @@ use super::{SongKeyAction::*, *};
 /// E♭ major from 0, C minor from 60.
 fn song() -> SongKey {
     SongKey::from_changes([
-        KeyChange { at: 60.0, key: Key::minor(0) },
-        KeyChange { at: 0.0, key: Key::major(3) },
+        KeyChange {
+            at: 60.0,
+            key: Key::minor(0),
+        },
+        KeyChange {
+            at: 0.0,
+            key: Key::major(3),
+        },
     ])
 }
 
@@ -23,12 +29,30 @@ fn changes_are_in_time_order_and_the_first_is_the_songs_key() {
 #[test]
 fn a_merged_list_drops_what_isnt_a_key_change() {
     let song = SongKey::from_changes([
-        KeyChange { at: f64::NAN, key: Key::major(0) },
-        KeyChange { at: 1.0, key: Key::major(12) },
-        KeyChange { at: 2.0, key: Key::major(2) },
-        KeyChange { at: 2.0, key: Key::major(4) },
+        KeyChange {
+            at: f64::NAN,
+            key: Key::major(0),
+        },
+        KeyChange {
+            at: 1.0,
+            key: Key::major(12),
+        },
+        KeyChange {
+            at: 2.0,
+            key: Key::major(2),
+        },
+        KeyChange {
+            at: 2.0,
+            key: Key::major(4),
+        },
     ]);
-    assert_eq!(song.changes(), [KeyChange { at: 2.0, key: Key::major(2) }]);
+    assert_eq!(
+        song.changes(),
+        [KeyChange {
+            at: 2.0,
+            key: Key::major(2)
+        }]
+    );
 }
 
 #[test]
@@ -46,15 +70,37 @@ fn roots_parse_and_spell() {
     assert_eq!(Key::parse_root("f#"), Some((6, true)));
     assert_eq!(Key::parse_root("Cb"), Some((11, false)));
     assert_eq!(Key::parse_root("H"), None);
-    assert_eq!(Key { root: 6, minor: false, sharps: true }.root_name(), "F#");
+    assert_eq!(
+        Key {
+            root: 6,
+            minor: false,
+            sharps: true
+        }
+        .root_name(),
+        "F#"
+    );
     assert_eq!(Key::major(6).root_name(), "Gb");
 }
 
 #[test]
 fn set_key_change_adds_or_replaces() {
-    let added = song().apply(&SetKeyChange { change: KeyChange { at: 30.0, key: Key::major(5) } }).unwrap();
+    let added = song()
+        .apply(&SetKeyChange {
+            change: KeyChange {
+                at: 30.0,
+                key: Key::major(5),
+            },
+        })
+        .unwrap();
     assert_eq!(added.changes().len(), 3);
-    let replaced = song().apply(&SetKeyChange { change: KeyChange { at: 60.0, key: Key::major(5) } }).unwrap();
+    let replaced = song()
+        .apply(&SetKeyChange {
+            change: KeyChange {
+                at: 60.0,
+                key: Key::major(5),
+            },
+        })
+        .unwrap();
     assert_eq!(replaced.key_at(60.0), Some(Key::major(5)));
     assert_eq!(replaced.changes().len(), 2);
 }
@@ -62,11 +108,21 @@ fn set_key_change_adds_or_replaces() {
 #[test]
 fn set_key_change_is_refused_off_the_ruler_or_past_b() {
     assert!(matches!(
-        song().apply(&SetKeyChange { change: KeyChange { at: f64::INFINITY, key: Key::major(0) } }),
+        song().apply(&SetKeyChange {
+            change: KeyChange {
+                at: f64::INFINITY,
+                key: Key::major(0)
+            }
+        }),
         Err(SongKeyError::NotATime { .. })
     ));
     assert_eq!(
-        song().apply(&SetKeyChange { change: KeyChange { at: 1.0, key: Key::major(12) } }),
+        song().apply(&SetKeyChange {
+            change: KeyChange {
+                at: 1.0,
+                key: Key::major(12)
+            }
+        }),
         Err(SongKeyError::NoSuchRoot { root: 12 })
     );
 }
@@ -74,7 +130,10 @@ fn set_key_change_is_refused_off_the_ruler_or_past_b() {
 #[test]
 fn remove_key_change() {
     assert_eq!(song().apply(&RemoveKeyChange { at: 60.0 }).unwrap().changes().len(), 1);
-    assert_eq!(song().apply(&RemoveKeyChange { at: 5.0 }), Err(SongKeyError::NoKeyChangeAt { at: 5.0 }));
+    assert_eq!(
+        song().apply(&RemoveKeyChange { at: 5.0 }),
+        Err(SongKeyError::NoKeyChangeAt { at: 5.0 })
+    );
 }
 
 #[test]
@@ -84,18 +143,40 @@ fn change_song_key_moves_every_change_and_keeps_each_mode() {
     let keys: Vec<Key> = moved.changes().iter().map(|c| c.key).collect();
     assert_eq!(
         keys,
-        [Key { root: 2, minor: false, sharps: true }, Key { root: 11, minor: true, sharps: true }]
+        [
+            Key {
+                root: 2,
+                minor: false,
+                sharps: true
+            },
+            Key {
+                root: 11,
+                minor: true,
+                sharps: true
+            }
+        ]
     );
 }
 
 #[test]
 fn change_song_key_is_refused_without_a_key_or_past_b() {
-    assert_eq!(SongKey::default().apply(&ChangeSongKey { root: 2, sharps: false }), Err(SongKeyError::NoKey));
-    assert_eq!(song().apply(&ChangeSongKey { root: 13, sharps: false }), Err(SongKeyError::NoSuchRoot { root: 13 }));
+    assert_eq!(
+        SongKey::default().apply(&ChangeSongKey { root: 2, sharps: false }),
+        Err(SongKeyError::NoKey)
+    );
+    assert_eq!(
+        song().apply(&ChangeSongKey { root: 13, sharps: false }),
+        Err(SongKeyError::NoSuchRoot { root: 13 })
+    );
 }
 
 fn track(id: u32, name: &str, parent: Option<u32>, is_folder: bool) -> PlanTrack<u32> {
-    PlanTrack { id, name: name.to_string(), parent, is_folder }
+    PlanTrack {
+        id,
+        name: name.to_string(),
+        parent,
+        is_folder,
+    }
 }
 
 #[test]
@@ -132,10 +213,24 @@ fn actions_read_as_json_and_errors_say_why() {
 fn root_names_are_the_spelling_rules_plain_names() {
     for root in 0..12u8 {
         for sharps in [false, true] {
-            let key = Key { root, minor: false, sharps };
+            let key = Key {
+                root,
+                minor: false,
+                sharps,
+            };
             assert_eq!(key.root_name(), spelling::Spelling::plain(root, sharps).to_string());
             assert_eq!(key.tonic().pitch_class(), root);
         }
     }
-    assert_eq!(Key { root: 3, minor: true, sharps: false }.signature().sharps(), -6, "Ebm: six flats");
+    assert_eq!(
+        Key {
+            root: 3,
+            minor: true,
+            sharps: false
+        }
+        .signature()
+        .sharps(),
+        -6,
+        "Ebm: six flats"
+    );
 }

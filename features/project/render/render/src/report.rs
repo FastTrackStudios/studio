@@ -51,7 +51,11 @@ impl Meter {
     /// Nothing heard yet, on `channels` channels.
     #[must_use]
     pub fn silent(channels: usize) -> Meter {
-        Meter { level_db: alloc::vec![crate::SILENCE; channels], hold_db: alloc::vec![crate::SILENCE; channels], clipped: false }
+        Meter {
+            level_db: alloc::vec![crate::SILENCE; channels],
+            hold_db: alloc::vec![crate::SILENCE; channels],
+            clipped: false,
+        }
     }
 }
 
@@ -170,7 +174,10 @@ impl RenderReport {
     pub fn with_series_of(mut self, keep: Option<usize>) -> RenderReport {
         for (n, file) in self.files.iter_mut().enumerate() {
             if Some(n) != keep {
-                file.series = Series { slice_s: file.series.slice_s, ..Series::default() };
+                file.series = Series {
+                    slice_s: file.series.slice_s,
+                    ..Series::default()
+                };
             }
         }
         self
@@ -203,7 +210,11 @@ impl RenderReport {
 /// Seconds as `m:ss`.
 #[must_use]
 pub fn clock(seconds: f64) -> String {
-    let whole = if seconds.is_finite() && seconds > 0.0 { (seconds + 0.5) as u64 } else { 0 };
+    let whole = if seconds.is_finite() && seconds > 0.0 {
+        (seconds + 0.5) as u64
+    } else {
+        0
+    };
     format!("{}:{:02}", whole / 60, whole % 60)
 }
 
