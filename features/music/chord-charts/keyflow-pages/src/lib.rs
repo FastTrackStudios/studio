@@ -33,6 +33,7 @@ pub mod menu;
 pub mod naming;
 pub mod navigation;
 pub mod notes;
+mod now;
 pub mod palette;
 pub mod parts;
 pub mod phone;

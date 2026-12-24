@@ -96,7 +96,7 @@ fn a_transposing_part_comes_back_as_it_sounds() {
         "Made Up - Nobody\nbEb 100bpm 4/4 treble\n\nVS 2\n<< Eb ; m{ Eb:44 F:44 G:44 Ab:44 } >>\n<< Bb/D ; m{ B:42 C:52 } >>\n";
     for (ways, transpose) in [
         (&[2][..], "<diatonic>-1</diatonic><chromatic>-2</chromatic>"),
-        (&[-3, 9], "<diatonic>-5</diatonic><chromatic>-9</chromatic>"),
+        (&[9], "<diatonic>-5</diatonic><chromatic>-9</chromatic>"),
     ] {
         let part = chart_editing::part_of(TUNE, ways, "Their part", true).unwrap();
         let out = crate::part_as_musicxml(

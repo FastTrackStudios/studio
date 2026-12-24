@@ -10,6 +10,7 @@ pub mod offline;
 pub mod paper;
 pub mod playback;
 pub mod site;
+pub mod stopped;
 pub mod unwritten;
 
 use keyflow_pages::state::Entry;

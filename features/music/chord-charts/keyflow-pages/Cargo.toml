@@ -34,6 +34,7 @@ keyflow-import.workspace = true
 # The chart saved for other programs: MusicXML and MIDI.
 keyflow-export.workspace = true
 tempo-map.workspace = true
+time.workspace = true
 chord-chart.workspace = true
 # A song's chart: opened from its session as typed data, edited there.
 project.workspace = true

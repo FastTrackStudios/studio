@@ -12279,6 +12279,7 @@ dependencies = [
  "song-chart",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tracing",
  "track",
  "web-time",

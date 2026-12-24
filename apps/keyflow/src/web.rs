@@ -20,6 +20,7 @@ use keyflow_web_assembly::site::{Ready, Start};
 
 /// The page's `main`.
 pub fn main() {
+    keyflow_web_assembly::stopped::start_again();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&format!("keyflow panicked: {info}").into());
     }));

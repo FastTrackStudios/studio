@@ -413,7 +413,15 @@ const UNDER_POINTER: &str = "
 #[component]
 fn ControlBar() -> Element {
     let keyflow: Keyflow = use_context();
-    let page = keyflow.last_page.read().clone();
+    // While it plays, here or in the session it's joined to, what's in force there.
+    let now = use_memo(move || {
+        let page = keyflow.last_page.read();
+        match (keyflow.playhead)() {
+            at if at >= 0.0 => crate::now::Now::at(&keyflow.chart.read(), &page, at),
+            _ => crate::now::Now::opening(&page),
+        }
+    });
+    let page = now();
     let run = move |action: Action| EventHandler::new(move |()| keyflow.run(action));
     // A chart with nothing written yet reads as a new chart would: 4/4.
     let meter = if page.meter.0 == 0 || page.meter.1 == 0 {
