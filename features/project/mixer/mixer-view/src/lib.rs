@@ -15,7 +15,6 @@
 // The kit, under the paths this code was written against (`crate::art`,
 // `crate::theme`, `crate::core`, `crate::prelude`).
 use audio_controls::core;
-use strip_art::theme;
 
 pub mod components;
 pub mod controls;
@@ -26,6 +25,8 @@ mod prelude {
 }
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
+pub use components::rack::InsertsHost;
+pub use components::touch::{RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;
 
 /// What the mixer draws with: the pages it asks a pack for and the fields
@@ -46,7 +47,7 @@ const FIELDS: &[&str] = &[
     "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
     "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
     "ui.pressed", "meter.rms_left", "meter.rms_right", "track.width", "track.pan_mode", "track.pan_left", "track.pan_right",
-    "track.solo_safe", "track.icon", "track.trim", "track.trim_label", "track.output", "track.notes", "track.has_notes", "folder.tint",
+    "track.solo_safe", "track.icon", "track.trim", "track.trim_label", "track.output", "track.automation", "track.notes", "track.has_notes", "folder.tint",
     "folder.level", "track.group", "track.vca",
 ];
 

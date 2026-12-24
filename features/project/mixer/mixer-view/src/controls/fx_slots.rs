@@ -1,4 +1,5 @@
-//! The FX insert slots above a mixer strip, and the embedded-GUI seam.
+//! The embedded-GUI seam: an insert's own controls, shown in the strip under
+//! its row (`components::rack`).
 //!
 //! REAPER's MCP grows an FX list above the strip, and since REAPER 6 a
 //! plugin can *embed* a small GUI right in its slot. Ours works the same
@@ -14,9 +15,7 @@
 //! [`EmbeddedFxGuis`] maps a plugin-name fragment to a plain
 //! `fn(EmbeddedFx) -> Element`, the app that owns the plugin GUI crates
 //! registers its providers at startup, and a slot whose plugin matches a
-//! provider can expand and render it. No provider, no expansion — the
-//! slot is a name and a bypass lamp, which is what REAPER shows for a
-//! plugin that does not embed.
+//! provider can expand and render it. No provider: nothing is drawn there.
 //!
 //! Parameter traffic is the provider's business: a real plugin GUI talks
 //! to its FX over whatever wire it already has (the fx params RPC, the
@@ -73,116 +72,4 @@ pub fn use_embedded_fx_guis() -> EmbeddedFxGuis {
         Some(registry) => registry,
         None => provide_context(EmbeddedFxGuis::default()),
     })
-}
-
-/// The height an expanded slot gives its embedded GUI.
-pub const EMBED_H: f32 = 96.0;
-/// One slot row.
-const SLOT_H: f32 = 15.0;
-
-/// The insert stack above one strip.
-///
-/// Rows top to bottom in chain order, each a name and a bypass lamp; the
-/// expanded slot (clicked, or seeded by the `expanded` prop) grows
-/// [`EMBED_H`] and renders its plugin's embedded GUI when the registry
-/// has one.
-#[component]
-pub fn FxSlotStack(
-    fx: Vec<Fx>,
-    width: f32,
-    /// The initially expanded FX, by guid.
-    #[props(default)]
-    expanded: Option<String>,
-) -> Element {
-    let t = crate::theme::use_palette();
-    let registry = use_embedded_fx_guis();
-    let mut expanded = use_signal(move || expanded);
-
-    let bg = t.chrome.surface_sunken.shade(-0.05).css();
-    let rule = t.chrome.surface_sunken.shade(-0.22).css();
-    let ink = t.chrome.text.shade(0.1).css();
-    let dim = t.chrome.text_faint.css();
-    let on = t.chrome.accent.css();
-    let off = t.signal.meter_danger.css();
-    let well = t.chrome.surface_sunken.shade(-0.12).css();
-
-    rsx! {
-        div {
-            style: "width:{width}px; flex:0 0 auto; display:flex; flex-direction:column; \
-                    background:{bg}; border-bottom:1px solid {rule}; \
-                    overflow:hidden;",
-            for f in fx.iter() {
-                {
-                    let guid = f.guid.clone();
-                    let is_open = expanded.read().as_deref() == Some(f.guid.as_str());
-                    let provider = registry.provider_for(&f.plugin_name);
-                    let can_embed = provider.is_some();
-                    let lamp = if f.enabled { on.clone() } else { off.clone() };
-                    let name_ink = if f.enabled { ink.clone() } else { dim.clone() };
-                    rsx! {
-                        div {
-                            key: "{f.guid}",
-                            // The row: lamp, name.
-                            div {
-                                "data-fx-slot": "{f.guid}",
-                                "data-fx-slot-named": "{f.name}",
-                                style: "height:{SLOT_H}px; display:flex; \
-                                        align-items:center; gap:4px; padding:0 5px; \
-                                        border-bottom:1px solid {rule}; \
-                                        cursor:pointer;",
-                                onclick: move |_| {
-                                    let mut open = expanded.write();
-                                    *open = if open.as_deref() == Some(guid.as_str()) {
-                                        None
-                                    } else {
-                                        Some(guid.clone())
-                                    };
-                                },
-                                div {
-                                    style: "flex:0 0 auto; width:5px; height:5px; \
-                                            border-radius:50%; background:{lamp};",
-                                }
-                                div {
-                                    style: "flex:1 1 auto; min-width:0; font-size:8px; \
-                                            color:{name_ink}; white-space:nowrap; \
-                                            overflow:hidden; text-overflow:ellipsis; \
-                                            font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                                    "{f.name}"
-                                }
-                                if can_embed {
-                                    // The affordance that a GUI is behind
-                                    // the row.
-                                    div {
-                                        style: "flex:0 0 auto; font-size:7px; color:{dim};",
-                                        if is_open { "▾" } else { "▸" }
-                                    }
-                                }
-                            }
-                            // The embedded GUI's cell.
-                            if is_open {
-                                match provider {
-                                    Some(render) => {
-                                        render(EmbeddedFx {
-                                            fx: f.clone(),
-                                            width,
-                                            height: EMBED_H,
-                                        })
-                                    }
-                                    None => rsx! {
-                                        div {
-                                            style: "height:{EMBED_H * 0.4}px; display:flex; \
-                                                    align-items:center; justify-content:center; \
-                                                    background:{well}; font-size:8px; color:{dim}; \
-                                                    font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                                            "no embedded GUI"
-                                        }
-                                    },
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

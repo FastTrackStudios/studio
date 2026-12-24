@@ -129,6 +129,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Together(actions)) => out.extend(actions.into_iter().filter_map(named)),
             Asked::Edit(Edit::Timeline(action)) => out.push(action.into()),
             Asked::Edit(Edit::Transport(action)) => out.push(action.into()),
+            Asked::Edit(Edit::Preset(action)) => out.push(Action::Presets(action)),
             // No command asks the engine to listen to the audio.
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),

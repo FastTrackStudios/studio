@@ -21,6 +21,8 @@ parameters.workspace = true
 dioxus.workspace = true
 # The mixer strip's FX slots: their embedded faces (strip.rs).
 mixer-view.workspace = true
+# An effect's name, as the strip says it (window.rs).
+mixer-view-model.workspace = true
 # The built-in processors' parameters, each from its contract (builtin.rs).
 eq.workspace = true
 comp.workspace = true

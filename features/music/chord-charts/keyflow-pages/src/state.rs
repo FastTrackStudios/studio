@@ -996,6 +996,7 @@ impl Keyflow {
                 .chain(library.iter().map(|entry| entry.from.clone()))
                 .filter(|from| !from.is_empty())
                 .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
+                .or_else(|| self.supply.peek().as_ref().and_then(|supply| supply.folder.clone()))
                 .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
         };
         let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
