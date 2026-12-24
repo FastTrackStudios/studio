@@ -618,18 +618,28 @@ impl Item {
         }
     }
 
+    /// Whether it plays its content backwards, from its end: only a recording
+    /// does. Players of notes and pictures read them forwards whatever it says.
+    pub fn backwards(&self) -> bool {
+        self.reversed && self.kind == "audio"
+    }
+
     /// Where timeline time `at` is in the item's content, in seconds: the
     /// clock its comping counts in. One that plays backwards has its content's
     /// start, `offset`, at its end.
     pub fn content_time(&self, at: f64) -> f64 {
-        let into = if self.reversed { self.end() - at } else { at - self.position };
+        let into = if self.backwards() { self.end() - at } else { at - self.position };
         self.offset + into * self.rate
     }
 
     /// Where content time `at` is on the timeline.
     pub fn timeline_time(&self, at: f64) -> f64 {
         let into = (at - self.offset) / self.rate;
-        if self.reversed { self.end() - into } else { self.position + into }
+        if self.backwards() {
+            self.end() - into
+        } else {
+            self.position + into
+        }
     }
 
     /// Where content from `start` to `end` is on the timeline, earliest first.
@@ -644,7 +654,7 @@ impl Item {
     pub fn room(&self) -> (f64, f64) {
         let first = self.takes.iter().map(|take| take.offset).fold(self.offset, f64::min);
         let room = first / self.rate;
-        if self.reversed {
+        if self.backwards() {
             (f64::INFINITY, room)
         } else {
             (room, f64::INFINITY)
@@ -656,7 +666,11 @@ impl Item {
     /// markers and where it snaps. The rule every cut goes by; its fades are
     /// the caller's.
     pub fn cut_to(&mut self, start: f64, end: f64) {
-        let by = if self.reversed { self.end() - end } else { start - self.position } * self.rate;
+        let by = if self.backwards() {
+            self.end() - end
+        } else {
+            start - self.position
+        } * self.rate;
         self.shift_content(by);
         for marker in &mut self.stretch_markers {
             marker.position -= by;

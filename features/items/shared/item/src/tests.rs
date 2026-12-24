@@ -1368,3 +1368,22 @@ fn an_item_is_pulled_out_as_far_as_its_content_starts_at_its_end_when_backwards(
     assert_eq!(trim(10.0, 16.5), Err(ItemError::BeforeItsContent { id: id(1) }));
     assert_eq!(trim(5.0, 14.0).expect("no start there").all()[0].offset, 2.0);
 }
+
+#[test]
+fn notes_and_pictures_are_cut_forwards_whatever_they_say() {
+    let notes = Item {
+        kind: "midi".to_string(),
+        reversed: true,
+        ..faded()
+    };
+    assert!(!notes.backwards());
+    let all = Items::from_items([notes]);
+    let split = all
+        .apply(&SplitItem {
+            id: id(1),
+            at: 11.0,
+            new_id: id(2),
+        })
+        .expect("splits");
+    assert_eq!([split.all()[0].offset, split.all()[1].offset], [2.0, 3.0]);
+}

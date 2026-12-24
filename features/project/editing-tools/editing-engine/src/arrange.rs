@@ -739,7 +739,7 @@ fn sliced(
         let made = Item {
             id,
             group,
-            position: piece.to.0 + from - piece.from.0,
+            position: piece.to.0 + (from - piece.from.0),
             offset: cut.offset.max(0.0),
             fade_in: if n == 0 { whole.fade_in } else { fade(piece.fade_in) },
             fade_out: if n == last { whole.fade_out } else { fade(piece.fade_out) },
@@ -769,7 +769,12 @@ fn stretched(to: &mut Edited, item: &Item, markers: &[tightening::Marker], span:
     to.split(middle, span.1)?;
     let Some(whole) = to.item(middle) else { return Ok(()) };
     for marker in markers {
-        let position = whole.content_time(marker.position) - whole.offset;
+        let into = if whole.backwards() {
+            whole.end() - marker.position
+        } else {
+            marker.position - whole.position
+        };
+        let position = into * whole.rate;
         to.make(ItemAction::AddStretchMarker {
             id: middle,
             marker: StretchMarker::new(position, whole.content_time(marker.source)),

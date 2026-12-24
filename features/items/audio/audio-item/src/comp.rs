@@ -83,7 +83,7 @@ pub fn take_pieces(item: &Item, takes: Option<&Comping>) -> Vec<Item> {
         let (start, end) = reach(&segment);
         let (start, end) = item.timeline_span(start, end);
         // Backwards, the segment's end is heard first.
-        let (first, last) = if item.reversed {
+        let (first, last) = if item.backwards() {
             (segment.fade_out, segment.fade_in)
         } else {
             (segment.fade_in, segment.fade_out)
