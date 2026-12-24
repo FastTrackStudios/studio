@@ -376,6 +376,8 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// What that file holds that the project doesn't, in words.
+    not_imported: Mutex<Arc<Vec<String>>>,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -1016,6 +1018,7 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        not_imported: Mutex::default(),
         media,
         loading: feed,
         streamed,

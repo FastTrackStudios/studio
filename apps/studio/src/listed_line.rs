@@ -1,0 +1,65 @@
+//! A line under the window's bars that says something about the open song,
+//! its list under it when it's clicked.
+
+use dioxus::prelude::*;
+
+/// `says` (nothing: no line), and `rows`. Closed, it's gone until its rows
+/// are others.
+#[component]
+pub fn ListedLine(name: &'static str, says: Option<String>, rows: Vec<String>) -> Element {
+    let mut closed = use_signal(Vec::new);
+    let mut listing = use_signal(|| false);
+    let Some(says) = says.filter(|_| *closed.read() != rows) else {
+        return rsx! {};
+    };
+    let shown = rows.clone();
+    rsx! {
+        div {
+            "data-testid": name,
+            style: "flex:0 0 auto; display:flex; flex-direction:column; border-bottom:1px solid #2e2e33; background:#18181b;",
+            div { style: "min-height:40px; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:13px;",
+                div { style: "flex:0 0 auto; width:8px; height:8px; border-radius:4px; background:#f59e0b;" }
+                div {
+                    "data-testid": "{name}-says",
+                    style: "flex:1 1 0; min-width:0; min-height:40px; display:flex; align-items:center; cursor:pointer;",
+                    onclick: move |_| listing.toggle(),
+                    "{says}"
+                }
+                div {
+                    "data-testid": "{name}-close",
+                    title: "Close",
+                    style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
+                    onclick: move |_| closed.set(rows.clone()),
+                    "×"
+                }
+            }
+            if listing() {
+                div { style: "max-height:180px; overflow-y:auto; padding:0 30px 10px; font-size:12px; line-height:20px; color:#a1a1aa;",
+                    for (at, row) in shown.into_iter().enumerate() {
+                        div { key: "{at}", style: "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", title: "{row}", "{row}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How a song imported differs from its file.
+#[component]
+pub fn NotImportedHere() -> Element {
+    let screen: crate::screen::Screen = use_context();
+    let rows = (screen.not_imported)();
+    rsx! {
+        ListedLine { name: "not-imported", says: differs(rows.len()), rows: rows.to_vec() }
+    }
+}
+
+/// What its line says of `count` differences.
+#[must_use]
+pub fn differs(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 thing differs from the REAPER project".to_owned()),
+        n => Some(format!("{n} things differ from the REAPER project")),
+    }
+}

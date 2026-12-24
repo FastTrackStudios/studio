@@ -1473,6 +1473,9 @@ fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), St
                 path.display(),
                 not_carried.len()
             );
+            for entry in &not_carried {
+                eprintln!("studio:   {}", entry.said);
+            }
         }
         Err(why @ studio_engine::OpenError::OldSession { .. }) => {
             return Err(format!("{why}; or run Studio again with `--import-to <new session folder>`"));

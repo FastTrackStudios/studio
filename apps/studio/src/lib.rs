@@ -81,6 +81,7 @@ pub mod lights_busk;
 pub mod lights_link;
 pub mod lights_sync;
 pub mod link_mode;
+pub mod listed_line;
 pub mod live;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
