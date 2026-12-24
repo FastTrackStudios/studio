@@ -26,6 +26,18 @@ fn ties_and_slurs_cross_barlines() {
     );
 }
 
+/// A slur inside another keeps its own two ends, and the outer arches over
+/// it: in one bar, and with both begun in the bar before.
+#[test]
+fn a_slur_inside_another_is_two_arcs() {
+    picture(
+        "slurs-inside-slurs",
+        0.3,
+        "Slurs - Test\n#C 96bpm 4/4 treble\n\nVS 3\n\
+         << C ; m{ (C:54 (D:54 E:54) F:54) } >>\n<< F ; m{ (A:44 C:54 (D:54 C:54 } >>\n<< G ; m{ B:44) A:44 G:42) } >>\n",
+    );
+}
+
 /// A hairpin is one wedge from its first beat to its last, over barlines.
 #[test]
 fn a_hairpin_is_one_wedge() {

@@ -63,7 +63,7 @@ impl Row {
 /// What there is to paste.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Copied {
-    /// Bars, by the window's Copy.
+    /// Bars or their chords, by the window's Copy.
     pub bars: bool,
     /// Notes, by the page's.
     pub notes: bool,
@@ -81,7 +81,7 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
     // A rest can't be tied, marked or respelled.
     let pitched = page.notes.is_some_and(|common| !common.rests);
     let groups = [
-        clipboard_rows(in_a_bar, alone, noted, copied),
+        clipboard_rows(page, alone, copied),
         vec![
             (one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete")),
             (
@@ -133,13 +133,17 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
     groups.into_iter().map(fitting).filter(|group| !group.is_empty()).collect()
 }
 
-/// Cut, Copy and the pastes of what was `copied`: notes only at half or
-/// double their length, or swapped.
-fn clipboard_rows(in_a_bar: bool, alone: bool, noted: bool, copied: Copied) -> Vec<(bool, Row)> {
+/// Cut, Copy and the pastes of what was `copied`, for what `page` has
+/// selected (`alone`: notes, not a bar): notes only at half or double their
+/// length, or swapped.
+fn clipboard_rows(page: &PageState, alone: bool, copied: Copied) -> Vec<(bool, Row)> {
+    let in_a_bar = page.selected.bar().is_some();
+    let bars = matches!(page.selected, Selected::Bar(_) | Selected::Bars { .. });
     let stretched = in_a_bar && copied.notes;
     vec![
         (alone, Row::window("Cut", Action::CutNotes)),
         (in_a_bar, Row::window("Copy", Action::CopyBars)),
+        (bars, Row::window("Copy the chords only", Action::CopyChords)),
         (in_a_bar && (copied.bars || copied.notes), Row::window("Paste", Action::PasteBars)),
         (
             stretched,
@@ -150,7 +154,7 @@ fn clipboard_rows(in_a_bar: bool, alone: bool, noted: bool, copied: Copied) -> V
             Row::page("Paste at double length", V::ChartPasteDouble, "notes.paste-double", "Ctrl+Shift+W"),
         ),
         (
-            noted && copied.notes,
+            page.notes.is_some() && copied.notes,
             Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X"),
         ),
     ]

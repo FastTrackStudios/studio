@@ -269,8 +269,10 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         [&["Cut", "Copy"][..], &TAKE_OUT, &ON_A_NOTE].concat(),
         "a rest has no tie, and nothing copied no paste"
     );
+    const CHORDS: &str = "Copy the chords only";
     let bar = [
         "Copy",
+        CHORDS,
         "Delete",
         "Add chord",
         "Words",
@@ -278,11 +280,12 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Remove the bar",
         "Select whole chart",
     ];
-    assert_eq!(labels(beat, None, false), bar, "a beat with no note picked");
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
+    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
-        [&["Copy"][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
+        [&["Copy", CHORDS][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
         "several bars have no one beat"
     );
     assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
@@ -483,6 +486,29 @@ mod window {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
         assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");
+    }
+
+    #[test]
+    fn chords_copied_alone_are_pasted_as_chords_in_one_step() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        window.settle(50.0);
+        let keyflow = state();
+        let was = window.in_runtime(|| keyflow.chart.peek().revision);
+        window.in_runtime(|| {
+            keyflow.select(Selected::Bar(2));
+            keyflow.run(Action::CopyChords);
+            keyflow.select(Selected::Bar(1));
+            keyflow.run(Action::PasteBars);
+        });
+        window.settle(100.0);
+        let pasted = text_of(&mut window);
+        assert!(
+            !pasted.contains("G C") && pasted.contains("Em"),
+            "bar 2's C over bar 1's G:\n{pasted}"
+        );
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
     #[test]
