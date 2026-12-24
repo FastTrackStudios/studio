@@ -9,7 +9,7 @@ use project::ProjectState;
 use routing::{RoutingAction, Send, SendId};
 use track::TrackId;
 
-use crate::icon::{Icon, I};
+use crate::icon::{I, Icon};
 use crate::{Strip, Touch};
 
 /// Sideways this far before a press is a drag: less is a scroll's or a tap's.
@@ -73,7 +73,12 @@ pub fn rows(project: &ProjectState, group: Option<TrackId>, bus: Option<TrackId>
             let row = row_of(strip);
             let Some(bus) = bus else { return row };
             let send = project.routing.sends_from(track).find(|send| send.to_track_id() == Some(bus));
-            Row { gain: send.map_or(0.0, |send| send.gain), muted: send.is_some_and(|send| send.muted), send: send.map(|send| send.id), ..row }
+            Row {
+                gain: send.map_or(0.0, |send| send.gain),
+                muted: send.is_some_and(|send| send.muted),
+                send: send.map(|send| send.id),
+                ..row
+            }
         })
         .collect()
 }
@@ -81,7 +86,10 @@ pub fn rows(project: &ProjectState, group: Option<TrackId>, bus: Option<TrackId>
 /// The buses others send to, by name.
 pub fn buses(project: &ProjectState) -> Vec<(TrackId, String)> {
     let tracks = project.tracks.all().iter();
-    tracks.filter(|track| project.routing.receives(track.id).next().is_some()).map(|track| (track.id, track.name.clone())).collect()
+    tracks
+        .filter(|track| project.routing.receives(track.id).next().is_some())
+        .map(|track| (track.id, track.name.clone()))
+        .collect()
 }
 
 /// `row` to `gain`: its fader, or its send into `bus` (made if there's none).
@@ -90,7 +98,13 @@ pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f
         (Some(_), Some(id), _) => RoutingAction::SetSendLevel { id, gain }.into(),
         (Some(bus), None, Some(from)) => {
             let id = SendId(project.routing.sends().iter().map(|send| send.id.0).max().unwrap_or(0) + 1);
-            RoutingAction::AddSend { send: Send { gain, ..Send::to_track(id, from, bus) } }.into()
+            RoutingAction::AddSend {
+                send: Send {
+                    gain,
+                    ..Send::to_track(id, from, bus)
+                },
+            }
+            .into()
         }
         _ => gesture::set_volume(row.id, gain),
     }
@@ -100,12 +114,24 @@ fn mute(row: &Row, bus: bool) -> Option<Asked> {
     match (bus, row.send) {
         (true, Some(id)) => Some(RoutingAction::SetSendMute { id, muted: !row.muted }.into()),
         (true, None) => None,
-        (false, _) => Some(Asked::Project(MixerAction::SetMute { id: row.id, muted: !row.muted }.into())),
+        (false, _) => Some(Asked::Project(
+            MixerAction::SetMute {
+                id: row.id,
+                muted: !row.muted,
+            }
+            .into(),
+        )),
     }
 }
 
 fn solo(row: &Row) -> Option<Asked> {
-    Some(Asked::Project(MixerAction::SetSolo { id: track_of(row.id)?, soloed: !row.soloed }.into()))
+    Some(Asked::Project(
+        MixerAction::SetSolo {
+            id: track_of(row.id)?,
+            soloed: !row.soloed,
+        }
+        .into(),
+    ))
 }
 
 /// Where a fader held at `from` (0 to 1) is, dragged `by` px along `width`.
@@ -116,7 +142,11 @@ pub fn dragged(from: f64, by: f64, width: f64) -> f64 {
 /// How far along its row a meter reaches, 0 to 1.
 pub fn meter(levels: &Levels) -> f64 {
     let peak = f64::from(levels.hold_left.max(levels.hold_right));
-    if peak <= 0.0 { 0.0 } else { (1.0 - 20.0 * peak.log10() / METER_FLOOR).clamp(0.0, 1.0) }
+    if peak <= 0.0 {
+        0.0
+    } else {
+        (1.0 - 20.0 * peak.log10() / METER_FLOOR).clamp(0.0, 1.0)
+    }
 }
 
 /// A finger on a fader.
@@ -143,24 +173,47 @@ struct Hand {
 pub fn MixerPage(width: f64, wide: bool) -> Element {
     let touch = use_context::<Touch>();
     let mut group = use_signal(|| None::<TrackId>);
-    let hand = Hand { held: use_signal(|| None), pressed: use_signal(|| None), bus: use_signal(|| None) };
+    let hand = Hand {
+        held: use_signal(|| None),
+        pressed: use_signal(|| None),
+        bus: use_signal(|| None),
+    };
     use_context_provider(|| hand);
     let Hand { mut held, mut bus, .. } = hand;
     let listed = use_memo(move || buses(&touch.project.read()));
     // A bus or a group taken away (undone, or by someone else) is left.
     let here = use_memo(move || {
         let project = touch.project.read();
-        (group().filter(|id| project.tracks.get(*id).is_some()), bus().filter(|id| project.tracks.get(*id).is_some()))
+        (
+            group().filter(|id| project.tracks.get(*id).is_some()),
+            bus().filter(|id| project.tracks.get(*id).is_some()),
+        )
     });
     let top = use_memo(move || rows(&touch.project.read(), None, here().1));
-    let inside = use_memo(move || here().0.map(|id| rows(&touch.project.read(), Some(id), here().1)).unwrap_or_default());
-    let name = use_memo(move || here().0.and_then(|id| touch.project.read().tracks.get(id).map(|track| track.name.clone())));
+    let inside = use_memo(move || {
+        here()
+            .0
+            .map(|id| rows(&touch.project.read(), Some(id), here().1))
+            .unwrap_or_default()
+    });
+    let name = use_memo(move || {
+        here()
+            .0
+            .and_then(|id| touch.project.read().tracks.get(id).map(|track| track.name.clone()))
+    });
     let above = move || here().0.and_then(|id| touch.project.peek().tracks.get(id)?.parent);
     let foot = use_memo(move || {
         let project = touch.project.read();
         match here().1 {
-            Some(bus) => strips(&project, None).iter().find(|strip| strip.id == StripId::Track(bus)).map(row_of),
-            None => Some(Row { name: "Master".to_owned(), colour: "#2e9bff".to_owned(), ..row_of(&master(&project)) }),
+            Some(bus) => strips(&project, None)
+                .iter()
+                .find(|strip| strip.id == StripId::Track(bus))
+                .map(row_of),
+            None => Some(Row {
+                name: "Master".to_owned(),
+                colour: "#2e9bff".to_owned(),
+                ..row_of(&master(&project))
+            }),
         }
     });
     let keys = if wide { 56.0 } else { 48.0 };
@@ -263,15 +316,28 @@ fn Rows(rows: Vec<Row>, open: Option<TrackId>, width: f64, on_into: EventHandler
 /// One strip: its fader, Mute and Solo. `own`: its own level though a bus
 /// is mixed (the bus's at the foot).
 #[component]
-fn FaderRow(row: Row, width: f64, #[props(default)] open: bool, #[props(default)] own: bool, #[props(default)] on_into: Option<EventHandler<TrackId>>) -> Element {
+fn FaderRow(
+    row: Row,
+    width: f64,
+    #[props(default)] open: bool,
+    #[props(default)] own: bool,
+    #[props(default)] on_into: Option<EventHandler<TrackId>>,
+) -> Element {
     let touch = use_context::<Touch>();
-    let Hand { mut held, mut pressed, bus } = use_context();
+    let Hand {
+        mut held,
+        mut pressed,
+        bus,
+    } = use_context();
     let into = if own { None } else { bus() };
     let at = fader::position(row.gain);
     let id = row.id;
     let level = use_memo(use_reactive!(|id| {
         let levels = touch.levels.read();
-        levels.iter().find(|(strip, _)| *strip == id).map(|(_, levels)| ((meter(levels) * 200.0).round() / 200.0, levels.clipped()))
+        levels
+            .iter()
+            .find(|(strip, _)| *strip == id)
+            .map(|(_, levels)| ((meter(levels) * 200.0).round() / 200.0, levels.clipped()))
     }));
     let enter = on_into.filter(|_| row.folder).zip(track_of(id));
     let asked = move |edit: Option<Asked>| {

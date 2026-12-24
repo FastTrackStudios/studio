@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use dioxus::prelude::*;
 use dioxus::html::geometry::PixelsVector2D;
+use dioxus::prelude::*;
 use marker::Marker;
 use mixer_view_model::strips;
 use project::ProjectState;
@@ -14,7 +14,7 @@ use time::Seconds;
 use track::TrackId;
 use transport::TransportAction;
 
-use crate::icon::{Icon, I};
+use crate::icon::{I, Icon};
 use crate::{Strip, Touch, play};
 
 /// A lane's height, px.
@@ -55,20 +55,31 @@ fn groups(project: &ProjectState) -> BTreeSet<TrackId> {
 
 /// The groups shut as the page opens: all of a big song's, none of a small one's.
 pub fn shut_at_first(project: &ProjectState) -> BTreeSet<TrackId> {
-    if project.tracks.len() > SHUT_OVER { groups(project) } else { BTreeSet::new() }
+    if project.tracks.len() > SHUT_OVER {
+        groups(project)
+    } else {
+        BTreeSet::new()
+    }
 }
 
 /// The lanes, the tracks in a shut group drawn as that group's.
 pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
     let folders = groups(project);
-    let hidden = |track: TrackId| shut.iter().any(|folder| project.tracks.is_within(track, *folder) && track != *folder);
+    let hidden = |track: TrackId| {
+        shut.iter()
+            .any(|folder| project.tracks.is_within(track, *folder) && track != *folder)
+    };
     let blocks = |track: TrackId, colour: Option<u32>| {
-        project.items.on(track).map(move |item| Block {
-            start: item.position,
-            length: item.length,
-            colour: format!("#{:06x}", item.color.or(colour).unwrap_or(0x4d_6f94) & 0xff_ffff),
-            muted: item.muted,
-        }).collect::<Vec<_>>()
+        project
+            .items
+            .on(track)
+            .map(move |item| Block {
+                start: item.position,
+                length: item.length,
+                colour: format!("#{:06x}", item.color.or(colour).unwrap_or(0x4d_6f94) & 0xff_ffff),
+                muted: item.muted,
+            })
+            .collect::<Vec<_>>()
     };
     let mut lanes: Vec<Lane> = Vec::new();
     for strip in strips(project, None).iter().filter(|strip| !strip.hidden_in_arrangement) {
@@ -81,7 +92,13 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
             }
             continue;
         }
-        lanes.push(Lane { track, name: strip.name.clone(), depth: strip.depth, shut: folders.contains(&track).then(|| shut.contains(&track)), blocks: here });
+        lanes.push(Lane {
+            track,
+            name: strip.name.clone(),
+            depth: strip.depth,
+            shut: folders.contains(&track).then(|| shut.contains(&track)),
+            blocks: here,
+        });
     }
     lanes
 }
@@ -89,7 +106,11 @@ pub fn lanes(project: &ProjectState, shut: &BTreeSet<TrackId>) -> Vec<Lane> {
 /// The blocks to draw with `from` to `to` seconds in sight at `zoom` px a
 /// second: only those, and those that would touch on screen as one.
 pub fn in_sight(blocks: &[Block], from: f64, to: f64, zoom: f64) -> Vec<Block> {
-    let mut seen: Vec<Block> = blocks.iter().filter(|block| block.start < to && block.start + block.length > from).cloned().collect();
+    let mut seen: Vec<Block> = blocks
+        .iter()
+        .filter(|block| block.start < to && block.start + block.length > from)
+        .cloned()
+        .collect();
     seen.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut drawn: Vec<Block> = Vec::new();
     for block in seen {
@@ -109,14 +130,26 @@ pub fn in_sight(blocks: &[Block], from: f64, to: f64, zoom: f64) -> Vec<Block> {
 pub fn ticks(project: &ProjectState, from: f64, to: f64, zoom: f64) -> Vec<(i32, f64)> {
     let tempo = &project.tempo;
     let first = tempo.bar_at(Seconds(from.max(0.0))).bar;
-    let at = |bar: i32| tempo.seconds_at_bar(tempo_map::BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+    let at = |bar: i32| {
+        tempo
+            .seconds_at_bar(tempo_map::BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0
+    };
     let bar = (at(first + 1) - at(first)).max(1e-3) * zoom;
     let mut every = 1;
     while f64::from(every) * bar < TICK && every < 1024 {
         every *= 2;
     }
     let start = (first - 1).div_euclid(every) * every + 1;
-    (0..).map(|n| start + n * every).map(|bar| (bar, at(bar))).take_while(|(_, seconds)| *seconds < to).collect()
+    (0..)
+        .map(|n| start + n * every)
+        .map(|bar| (bar, at(bar)))
+        .take_while(|(_, seconds)| *seconds < to)
+        .collect()
 }
 
 /// `zoom` times `by`, within what the page shows; `least` fits the song.

@@ -18,20 +18,38 @@ pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Option<Project
     Some(match action {
         ProjectAction::Mixer(action) => match *action {
             MixerAction::SetVolume { id, .. } => MixerAction::SetVolume { id, gain: strip(id).gain },
-            MixerAction::SetMute { id, .. } => MixerAction::SetMute { id, muted: strip(id).muted },
-            MixerAction::SetSolo { id, .. } => MixerAction::SetSolo { id, soloed: project.mixer.strip(id).soloed },
-            MixerAction::SetRecordArm { id, .. } => MixerAction::SetRecordArm { id, armed: project.mixer.strip(id).armed },
+            MixerAction::SetMute { id, .. } => MixerAction::SetMute {
+                id,
+                muted: strip(id).muted,
+            },
+            MixerAction::SetSolo { id, .. } => MixerAction::SetSolo {
+                id,
+                soloed: project.mixer.strip(id).soloed,
+            },
+            MixerAction::SetRecordArm { id, .. } => MixerAction::SetRecordArm {
+                id,
+                armed: project.mixer.strip(id).armed,
+            },
             _ => return None,
         }
         .into(),
         ProjectAction::Routing(action) => match action {
             RoutingAction::AddSend { send } => RoutingAction::RemoveSend { id: send.id },
-            RoutingAction::SetSendLevel { id, .. } => RoutingAction::SetSendLevel { id: *id, gain: project.routing.send(*id)?.gain },
-            RoutingAction::SetSendMute { id, .. } => RoutingAction::SetSendMute { id: *id, muted: project.routing.send(*id)?.muted },
+            RoutingAction::SetSendLevel { id, .. } => RoutingAction::SetSendLevel {
+                id: *id,
+                gain: project.routing.send(*id)?.gain,
+            },
+            RoutingAction::SetSendMute { id, .. } => RoutingAction::SetSendMute {
+                id: *id,
+                muted: project.routing.send(*id)?.muted,
+            },
             _ => return None,
         }
         .into(),
-        ProjectAction::Lanes(LaneAction { owner, action: CompingAction::PlayLane { .. } }) => {
+        ProjectAction::Lanes(LaneAction {
+            owner,
+            action: CompingAction::PlayLane { .. },
+        }) => {
             let action = match project.compings.get(*owner)?.active() {
                 Some(Choice::Lane(lane)) => CompingAction::PlayLane { lane },
                 Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },
@@ -69,7 +87,9 @@ impl History {
     pub fn did(&mut self, before: &ProjectState, action: &ProjectAction) {
         let Some(back) = inverse(before, action) else { return };
         self.undone.clear();
-        if self.held == Some(true) && let Some(step) = self.done.last_mut() {
+        if self.held == Some(true)
+            && let Some(step) = self.done.last_mut()
+        {
             // The same thing moved further: only where it ends matters.
             if step.again.last().is_some_and(|last| same_thing(last, action)) {
                 step.again.pop();
@@ -79,7 +99,10 @@ impl History {
             step.again.push(action.clone());
             return;
         }
-        self.done.push(Step { back: vec![back], again: vec![action.clone()] });
+        self.done.push(Step {
+            back: vec![back],
+            again: vec![action.clone()],
+        });
         if self.held.is_some() {
             self.held = Some(true);
         }
@@ -88,7 +111,11 @@ impl History {
     /// What undoes the last step (`back`), or makes the last undone again;
     /// nothing when there's none.
     pub fn step(&mut self, back: bool) -> Vec<ProjectAction> {
-        let (from, to) = if back { (&mut self.done, &mut self.undone) } else { (&mut self.undone, &mut self.done) };
+        let (from, to) = if back {
+            (&mut self.done, &mut self.undone)
+        } else {
+            (&mut self.undone, &mut self.done)
+        };
         let Some(step) = from.pop() else { return Vec::new() };
         let actions = if back { step.back.clone() } else { step.again.clone() };
         to.push(step);
@@ -100,7 +127,10 @@ impl History {
 fn same_thing(a: &ProjectAction, b: &ProjectAction) -> bool {
     match (a, b) {
         (ProjectAction::Mixer(MixerAction::SetVolume { id: a, .. }), ProjectAction::Mixer(MixerAction::SetVolume { id: b, .. })) => a == b,
-        (ProjectAction::Routing(RoutingAction::SetSendLevel { id: a, .. }), ProjectAction::Routing(RoutingAction::SetSendLevel { id: b, .. })) => a == b,
+        (
+            ProjectAction::Routing(RoutingAction::SetSendLevel { id: a, .. }),
+            ProjectAction::Routing(RoutingAction::SetSendLevel { id: b, .. }),
+        ) => a == b,
         _ => false,
     }
 }

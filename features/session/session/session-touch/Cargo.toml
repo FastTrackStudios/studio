@@ -29,4 +29,6 @@ song-key.workspace = true
 transport.workspace = true
 
 [dev-dependencies]
-dioxus-ssr.workspace = true
+# The pages drawn and touched, over the fixtures' band.
+headless-window.workspace = true
+view-fixtures.workspace = true

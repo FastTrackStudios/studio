@@ -10,7 +10,7 @@ use project::{ProjectAction, ProjectState};
 use track::TrackId;
 use transport::TransportAction;
 
-use crate::icon::{Icon, I};
+use crate::icon::{I, Icon};
 use crate::{Strip, Touch, play};
 
 /// A track to record on, and what's been taken.
@@ -41,19 +41,32 @@ pub fn armables(project: &ProjectState) -> Vec<Armable> {
         .filter(|strip| !strip.is_folder)
         .filter_map(|strip| {
             let StripId::Track(track) = strip.id else { return None };
-            Some(Armable { track, name: strip.name, input: record_input_name(strip.record_input), armed: strip.armed, takes: takes(project, track) })
+            Some(Armable {
+                track,
+                name: strip.name,
+                input: record_input_name(strip.record_input),
+                armed: strip.armed,
+                takes: takes(project, track),
+            })
         })
         .collect()
 }
 
 fn takes(project: &ProjectState, track: TrackId) -> Vec<Take> {
-    let Some(comping) = project.compings.get(Owner::Track(track)) else { return Vec::new() };
+    let Some(comping) = project.compings.get(Owner::Track(track)) else {
+        return Vec::new();
+    };
     let active = comping.active();
     let lanes = comping.lanes().iter().map(|lane| {
         let on_it = || project.items.on(track).filter(|item| item.lane == Some(lane.id));
         let start = on_it().map(|item| item.position).fold(f64::INFINITY, f64::min);
         let end = on_it().map(|item| item.position + item.length).fold(0.0, f64::max);
-        Take { lane: lane.id, name: lane.name.clone(), seconds: (end - start).max(0.0), on: active == Some(Choice::Lane(lane.id)) }
+        Take {
+            lane: lane.id,
+            name: lane.name.clone(),
+            seconds: (end - start).max(0.0),
+            on: active == Some(Choice::Lane(lane.id)),
+        }
     });
     let mut takes: Vec<Take> = lanes.collect();
     takes.reverse();
@@ -62,7 +75,10 @@ fn takes(project: &ProjectState, track: TrackId) -> Vec<Take> {
 
 /// `take` of `track` heard.
 pub fn choose(track: TrackId, take: LaneId) -> ProjectAction {
-    ProjectAction::Lanes(LaneAction { owner: Owner::Track(track), action: CompingAction::PlayLane { lane: take } })
+    ProjectAction::Lanes(LaneAction {
+        owner: Owner::Track(track),
+        action: CompingAction::PlayLane { lane: take },
+    })
 }
 
 #[component]

@@ -21,7 +21,7 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
-use icon::{Icon, I};
+use icon::{I, Icon};
 
 const STYLE: &str = include_str!("../assets/touch.css");
 
@@ -156,3 +156,5 @@ fn Strip() -> Element {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window;

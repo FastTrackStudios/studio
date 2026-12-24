@@ -8,7 +8,7 @@ use tempo_map::TempoMap;
 use time::Seconds;
 use transport::TransportAction;
 
-use crate::icon::{Icon, I};
+use crate::icon::{I, Icon};
 use crate::{Choosing, Touch};
 
 /// Within this of a section's start, Back goes to the one before.
@@ -63,7 +63,10 @@ pub fn use_place() -> Place {
         bar: use_memo(move || bar(&touch.project.read().tempo, at())),
         beat: use_memo(move || {
             let tempo = &touch.project.read().tempo;
-            (tempo.bar_at(Seconds(at() + ON_THE_LINE)).beat, tempo.signature_at(Seconds(at())).numerator)
+            (
+                tempo.bar_at(Seconds(at() + ON_THE_LINE)).beat,
+                tempo.signature_at(Seconds(at())).numerator,
+            )
         }),
         left: use_memo(move || bars_left(&touch.project.read().tempo, &song.read(), at())),
         clock: use_memo(move || {
@@ -78,8 +81,16 @@ pub fn use_place() -> Place {
 pub fn now(song: &Song, seconds: f64) -> Now {
     let section = current(song, seconds);
     match section.and_then(|n| song.sections.get(n)) {
-        Some(on) => Now { section, name: on.name.clone(), colour: on.colour.clone() },
-        None => Now { section: None, name: "–".to_owned(), colour: "#4b5563".to_owned() },
+        Some(on) => Now {
+            section,
+            name: on.name.clone(),
+            colour: on.colour.clone(),
+        },
+        None => Now {
+            section: None,
+            name: "–".to_owned(),
+            colour: "#4b5563".to_owned(),
+        },
     }
 }
 
@@ -90,7 +101,9 @@ fn bar(tempo: &TempoMap, seconds: f64) -> String {
 
 /// Bars from the one playing to the section's end, this one counted.
 pub fn bars_left(tempo: &TempoMap, song: &Song, seconds: f64) -> i32 {
-    current(song, seconds).and_then(|n| song.sections.get(n)).map_or(0, |on| bars_between(tempo, seconds, on.end))
+    current(song, seconds)
+        .and_then(|n| song.sections.get(n))
+        .map_or(0, |on| bars_between(tempo, seconds, on.end))
 }
 
 /// The bars `from` to `to` touch.
@@ -114,7 +127,11 @@ pub fn facts(project: &ProjectState, seconds: f64) -> Facts {
             let root = key.root_name().replace('b', "♭").replace('#', "♯");
             if key.minor { format!("{root}m") } else { root }
         }),
-        tempo: if (bpm - bpm.round()).abs() < 0.05 { format!("{bpm:.0}") } else { format!("{bpm:.1}") },
+        tempo: if (bpm - bpm.round()).abs() < 0.05 {
+            format!("{bpm:.0}")
+        } else {
+            format!("{bpm:.1}")
+        },
         meter: format!("{}/{}", meter.numerator, meter.denominator),
     }
 }
@@ -127,7 +144,10 @@ pub fn back(song: &Song, seconds: f64) -> f64 {
 
 /// Where Forward goes: the next section's start, if there is one.
 pub fn forward(song: &Song, seconds: f64) -> Option<f64> {
-    song.sections.iter().map(|section| section.start).find(|start| *start > seconds + ON_THE_LINE)
+    song.sections
+        .iter()
+        .map(|section| section.start)
+        .find(|start| *start > seconds + ON_THE_LINE)
 }
 
 /// What the loop button asks: this section (the song, between two) round
@@ -136,21 +156,38 @@ pub fn loop_press(song: &Song, seconds: f64, looping: bool) -> Vec<TransportActi
     if looping {
         return vec![TransportAction::SetLooping { on: false }];
     }
-    let (start, end) = current(song, seconds).and_then(|n| song.sections.get(n)).map_or((song.start, song.end), |on| (on.start, on.end));
-    vec![TransportAction::SetLoopRange { start, end }, TransportAction::SetLooping { on: true }]
+    let (start, end) = current(song, seconds)
+        .and_then(|n| song.sections.get(n))
+        .map_or((song.start, song.end), |on| (on.start, on.end));
+    vec![
+        TransportAction::SetLoopRange { start, end },
+        TransportAction::SetLooping { on: true },
+    ]
 }
 
 /// Play, or stop where it is.
 pub fn toggle(touch: Touch) {
-    let action = if *touch.playing.peek() { TransportAction::Stop } else { TransportAction::Play };
+    let action = if *touch.playing.peek() {
+        TransportAction::Stop
+    } else {
+        TransportAction::Play
+    };
     touch.run.call(action.into());
 }
 
 /// To section `n`; the loop, if it's on, goes with it.
 pub fn jump(touch: Touch, song: &Song, n: usize) {
     let Some(seconds) = seek_to_section(song, n) else { return };
-    if *touch.looping.peek() && let Some(section) = song.sections.get(n) {
-        touch.run.call(TransportAction::SetLoopRange { start: section.start, end: section.end }.into());
+    if *touch.looping.peek()
+        && let Some(section) = song.sections.get(n)
+    {
+        touch.run.call(
+            TransportAction::SetLoopRange {
+                start: section.start,
+                end: section.end,
+            }
+            .into(),
+        );
     }
     touch.run.call(TransportAction::Seek { seconds }.into());
 }
@@ -211,9 +248,15 @@ fn Sections() -> Element {
     let on = use_memo(move || place.now.read().section);
     // The section now, kept in the middle of the list.
     use_effect(move || {
-        let Some(row) = on().and_then(|on| rows.peek().get(&on).cloned()) else { return };
+        let Some(row) = on().and_then(|on| rows.peek().get(&on).cloned()) else {
+            return;
+        };
         spawn(async move {
-            let middle = ScrollToOptions { behavior: ScrollBehavior::Smooth, vertical: ScrollLogicalPosition::Center, horizontal: ScrollLogicalPosition::Nearest };
+            let middle = ScrollToOptions {
+                behavior: ScrollBehavior::Smooth,
+                vertical: ScrollLogicalPosition::Center,
+                horizontal: ScrollLogicalPosition::Nearest,
+            };
             let _ = row.scroll_to_with_options(middle).await;
         });
     });
