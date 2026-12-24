@@ -1688,6 +1688,7 @@ actions! {
         ChartPasteHalf "chart_paste_half" Changes,
         ChartPasteDouble "chart_paste_double" Changes,
         ChartSwap "chart_swap" Changes,
+        EnterPitch "enter_pitch" Changes,
         ToggleSlur "toggle_slur" Changes,
         ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,

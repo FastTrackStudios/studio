@@ -225,6 +225,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartDelete => Some(Op::Delete),
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
+        A::EnterPitch { note, add } => (note <= 127).then_some(Op::Midi { note, add }),
         // Normal mode's, whatever the mode: the selection's.
         A::SelectWholeChart
         | A::ChartCopy
@@ -346,6 +347,13 @@ mod tests {
         // Without Alt a digit's key is what it types.
         assert_eq!(named("#", "Digit3", SHIFT), "#");
         assert_eq!(named("a", "KeyA", ALT), "a");
+    }
+
+    #[test]
+    fn a_midi_key_is_entered_in_note_input_and_is_nothing_in_normal_mode() {
+        let key = A::EnterPitch { note: 60, add: true };
+        assert_eq!(op_for(key, Mode::NoteName), Some(Op::Midi { note: 60, add: true }));
+        assert_eq!(op_for(key, Mode::Normal), None);
     }
 
     #[test]
