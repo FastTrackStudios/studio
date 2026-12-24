@@ -210,6 +210,9 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// Notes and chords heard as they are entered, changed or pressed, or not;
+    /// heard at first.
+    HearNotes,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -582,6 +585,7 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::HearNotes,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -677,6 +681,7 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -782,6 +787,7 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -868,6 +874,7 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -989,6 +996,7 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::HearNotes
             | Action::Play
             | Action::Stop
             | Action::ChartOnly
@@ -1070,6 +1078,7 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("e", true, true, _) => Some(Action::HearNotes),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),

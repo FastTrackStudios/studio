@@ -39,7 +39,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use audio_item_player::{AudioItemPlayer, AudioItemPlayerController};
-use chain::{Chain, MAX_FRAMES, PIANO, Peaks};
+use chain::{Chain, MAX_FRAMES, PIANO, Peaks, Strikes};
 use item::Song;
 use keyflow_playback::{Follow, Recording};
 use media::Decoded;
@@ -146,6 +146,7 @@ pub struct KeyflowEngine {
     references: AudioItemPlayerController,
     metronome: metronome::MetronomeController,
     mix: Arc<Mix>,
+    strikes: Arc<Strikes>,
     /// The recordings landed, by the page's id for them.
     media: HashMap<String, Arc<Decoded>>,
     landing: Option<Landing>,
@@ -184,6 +185,7 @@ impl KeyflowEngine {
         );
         Ok(KeyflowEngine {
             rate,
+            strikes: chain.strikes(),
             chain,
             transport,
             items,
@@ -361,6 +363,12 @@ impl KeyflowEngine {
     /// 1 the piano alone, both full in the middle.
     pub fn mix(&self, piano: f32) {
         self.mix.set(piano);
+    }
+
+    /// `pitches` heard for a moment, beside the chart; nothing comes of it
+    /// while the chart plays.
+    pub fn strike(&self, pitches: &[u8]) {
+        self.strikes.strike(pitches);
     }
 
     /// Render the next `frames` frames (at most [`MAX_FRAMES`]), left in

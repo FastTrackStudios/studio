@@ -678,6 +678,15 @@ async function plays(origin, size) {
 
     // The press.
     const started = Date.now();
+    // A chord pressed on the page is heard only once the sound is open: it opens and fetches nothing.
+    if (!phone) {
+      check(at("a chord symbol is pressed before the first Play"), await press('[data-kind="chord"][data-bar="1"]'));
+      await wait(500);
+      check(at("a chord pressed before the first Play fetches nothing of the sound"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null);
+      // As it opened: a bar selected is where Play would start.
+      await page("Page.navigate", { url: `${origin}/?fixture` });
+      check(at("the chart is engraved again"), await until(`document.querySelector("[data-anchor]")`, 40000));
+    }
     check(at("Play is pressed"), await press(playButton));
     let loading = false;
     let sounded = null;
@@ -719,6 +728,12 @@ async function plays(origin, size) {
     // A meter that is still being read: it reports every few blocks, whether or not it plays.
     check(at("the engine's meter reports on, stopped"), ((await engineState(evaluate))?.levels.reports ?? 0) > heard);
     await shot("stopped");
+    if (!phone) {
+      await wait(2000);
+      await evaluate(`globalThis.keyflowEngine.levels(true)`);
+      check(at("a chord symbol is pressed, stopped"), await press('[data-kind="chord"][data-bar="1"]'));
+      check(at("the chord pressed is heard, and nothing plays"), (await until(`globalThis.keyflowEngine.levels().piano > 0.01`, 3000)) && (await evaluate(`globalThis.keyflowEngine.position() === null`)), JSON.stringify((await engineState(evaluate))?.levels));
+    }
     // Again: it plays on, with no second start.
     check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
     await press(stopButton);
