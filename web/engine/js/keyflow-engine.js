@@ -65,6 +65,8 @@ export class KeyflowEngine {
     this.loadPiano = null;
     // A press of Play while the piano loads: its chart starts when the piano is in.
     this.held = null;
+    // Charts on their way to the worklet, not answered yet: Play waits for them too.
+    this.following = 0;
     globalThis.keyflowEngine = this;
     this.said('opening');
     // A tab shown again, a call over: a context the system stopped goes on
@@ -141,7 +143,7 @@ export class KeyflowEngine {
     this.piano = 'ready';
     this.readyAt = performance.now();
     if (this.held) await this.settled();
-    this.release();
+    if (!this.following) this.release();
   }
 
   /**
@@ -210,7 +212,12 @@ export class KeyflowEngine {
     const named = new Set(JSON.parse(json).references.map((recording) => recording.media));
     for (const id of this.recordings.keys()) if (!named.has(id)) this.recordings.delete(id);
     const ref = ++this.ref;
+    this.following += 1;
     const answer = await this.ask({ type: 'follow', ref, json: encoder.encode(json) }, ref);
+    // Play pressed meanwhile waits for the samples its notes needed.
+    if (answer.decoded && this.held) await this.settled();
+    this.following -= 1;
+    if (!this.following && this.piano !== 'loading') this.release();
     if (!answer.ok) return void this.recordings.set('chart', `The chart couldn't be played: ${decoder.decode(answer.bytes)}`);
     // Another chart followed meanwhile: its own answer says what it wants.
     if (this.followed !== json) return;
@@ -286,8 +293,9 @@ export class KeyflowEngine {
       this.land(id);
     }
     const play = { ref: this.intent.ref, seconds };
-    // Held already: the piano is in, its clock settling.
-    if (this.piano === 'loading' || this.held) this.held = play;
+    // Held already: the piano is in, its clock settling; or a chart is on its
+    // way, its notes' samples being decoded.
+    if (this.piano === 'loading' || this.held || this.following) this.held = play;
     else this.node.port.postMessage({ type: 'play', ...play });
   }
 
