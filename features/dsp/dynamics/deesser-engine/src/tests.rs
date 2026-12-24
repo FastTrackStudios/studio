@@ -58,7 +58,7 @@ fn delay_waits_for_graph_and_processing_with_meters_allocates_nothing() {
 /// Two seconds after a click it is halfway along the trace, at any block
 /// size, and the meters beside it have come down.
 #[test]
-fn the_trace_keeps_time_at_any_block_size() {
+fn the_trace_keeps_time_at_any_block_size_and_allocates_nothing() {
     for frames in [64_u32, 256, 2_048] {
         let rate = SampleRate::constant(48_000);
         let (control, mut p) = Deesser::new(rate);
