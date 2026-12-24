@@ -232,6 +232,14 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // remembered one at the start, one chosen in the chooser): a fresh one
     // (`round`) each time, lifting by itself once the rig is in.
     let mut round = use_signal(|| rig.peek().loading_round(Began::Opening, 0));
+    // The last one that's done: lifted, or its rig came in behind Home. A
+    // tab gone back to never shows it again.
+    let mut lifted = use_signal(|| 0);
+    use_effect(move || {
+        if on_home() && !rig.read().loading() {
+            lifted.set(*round.peek());
+        }
+    });
     // Each song's sections (the cue sheet's), read with the set.
     let sections = use_memo({
         let host = host.clone();
@@ -553,8 +561,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         rsx! { {screen.clone()} }
     };
     let splash = rsx! {
-        if round() > 0 && !on_home() {
-            crate::splash::Splash { key: "{round}", ready: !rig().loading() }
+        if round() > lifted() && !on_home() {
+            crate::splash::Splash { key: "{round}", ready: !rig().loading(), ongone: move |()| lifted.set(round()) }
         }
     };
     let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
