@@ -19,6 +19,7 @@
 extern crate alloc;
 
 pub mod comp;
+pub mod warp;
 
 use alloc::{
     string::{String, ToString},

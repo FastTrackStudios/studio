@@ -14,6 +14,7 @@ kind = "ui"
 song-base.workspace = true
 # Their media's peaks.
 media.workspace = true
+audio-item.workspace = true
 # The lane, and the waveform the canvas draws from the peaks.
 timeline-lanes.workspace = true
 arrangement-canvas.workspace = true

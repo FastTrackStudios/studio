@@ -134,6 +134,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 media: None,
                 offset: crate::Seconds(0.0),
                 rate: 1.0,
+                warp: None,
                 fade_in: 0.0,
                 fade_out: 0.0,
                 lane: None,

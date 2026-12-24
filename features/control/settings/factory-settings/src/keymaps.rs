@@ -10,6 +10,7 @@ pub const NAME: &str = "Studio";
 /// The factory's keymap files, by name: `profile.styx` lists the sections
 /// in the order they're read.
 pub const STUDIO: &[(&str, &str)] = &[
+    ("audio.styx", include_str!("../keymaps/studio/audio.styx")),
     ("chart.styx", include_str!("../keymaps/studio/chart.styx")),
     ("editing.styx", include_str!("../keymaps/studio/editing.styx")),
     ("midi.styx", include_str!("../keymaps/studio/midi.styx")),
@@ -94,7 +95,7 @@ mod tests {
         let unserved: Vec<String> = profile
             .bindings
             .iter()
-            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name))
+            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name) && audio_editor::AudioKey::named(&binding.run.name).is_none())
             .map(|binding| format!("{} → {}", binding.keys, binding.run.name))
             .collect();
         assert!(unserved.is_empty(), "keys that run nothing: {unserved:#?}");
@@ -138,6 +139,18 @@ mod tests {
         assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
         assert_eq!(run("#"), Some(Command::MidiSpellSharps));
         assert_eq!(run("<escape>"), Some(Command::MidiSelectNone));
+    }
+
+    #[test]
+    fn the_audio_editors_keys_are_its_own_context_s() {
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().profile(NAME)], Some(NAME.into()));
+        let run = |keys_: &str| match keys.lookup(&Context::Custom("audio".into()), &Keys::parse(keys_).expect("keys")) {
+            key_bindings::Lookup::Run(binding) => Some(binding.run.name.clone()),
+            _ => None,
+        };
+        assert_eq!(run("f").as_deref(), Some("audio_editor.fit_all"));
+        assert_eq!(run("=").as_deref(), Some("audio_editor.zoom_in"));
+        assert_eq!(run("<minus>").as_deref(), Some("audio_editor.zoom_out"), "the editor's, not the arrangement's zoom");
     }
 
     #[test]
