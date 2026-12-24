@@ -1042,6 +1042,7 @@ actions! {
         SplitAtCursor "split_at_cursor" Changes,
         SwapCompArea "swap_comp_area" Changes,
         FlattenComp "flatten_comp" Changes,
+        RateTake "rate_take" Changes,
         MuteSelectedItems "mute_selected_items" Changes,
         SoloSelectedTracks "solo_selected_tracks" Changes,
         MuteSelectedTracks "mute_selected_tracks" Changes,
