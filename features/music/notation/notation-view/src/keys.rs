@@ -222,6 +222,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ChartPasteDouble
         | A::ChartSwap
         | A::ToggleSlur
+        | A::ToggleBeam
         | A::ToggleTenuto
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
