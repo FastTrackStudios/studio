@@ -67,6 +67,8 @@ pub const MAX_DECAY_RATE: f64 = 4.0;
 pub const MIN_GATE_HOLD_MS: f64 = 10.0;
 pub const MAX_GATE_HOLD_MS: f64 = 4000.0;
 pub const GATE_HOLD_DEFAULT_MS: f64 = 250.0;
+/// The most the reverb's own level goes up or down, dB.
+pub const MAX_WET_GAIN_DB: f64 = 36.0;
 /// The note value the gate's hold starts at (a quarter).
 pub const GATE_DEFAULT_NOTE: u32 = 6;
 
@@ -128,6 +130,8 @@ pub mod id {
     pub const GATE_HOLD: &str = "gate_hold";
     pub const GATE_SYNC: &str = "gate_sync";
     pub const GATE_NOTE: &str = "gate_div";
+    /// How loud the reverb itself is, whatever the mix.
+    pub const WET_GAIN: &str = "wet_gain";
 }
 
 /// Stage `stage`'s (0 is the first) id for parameter `id`: the first's are
@@ -197,7 +201,7 @@ fn band_q(id_base: &str, name: &str, i: usize) -> Parameter {
 /// before [`id::DECAY_RATE_ALL`] and what follows it.
 pub const FIRST_PARAMETER_COUNT: usize = 21 + 4 * POST_EQ_BANDS + 4 * DECAY_BANDS + 3;
 /// How many parameters one stage has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = FIRST_PARAMETER_COUNT + 1 + 2 * DECAY_BANDS + 3 * POST_EQ_BANDS + 6;
+pub const PARAMETER_COUNT: usize = FIRST_PARAMETER_COUNT + 1 + 2 * DECAY_BANDS + 3 * POST_EQ_BANDS + 7;
 
 /// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -281,6 +285,7 @@ fn more_parameters() -> Vec<Parameter> {
             .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::toggle(id::GATE_SYNC, "Gate Sync", false),
         note(id::GATE_NOTE, "Gate Div", GATE_DEFAULT_NOTE),
+        Parameter::new(id::WET_GAIN, "Wet Level", Unit::Decibels, -MAX_WET_GAIN_DB, MAX_WET_GAIN_DB, 0.0),
     ]);
     all
 }

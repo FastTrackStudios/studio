@@ -503,7 +503,8 @@ pub(crate) fn chain(
 ) -> (effect_chains::OwnedChain, Vec<Envelope>) {
     let mut slots = Vec::new();
     let mut envelopes = Vec::new();
-    // Blocks played as Studio's own (a Pro-Q as the Studio EQ), and their values by name.
+    // Blocks played as Studio's own (a Pro-Q as the Studio EQ, REAPER's own
+    // effects), and their values by name.
     let mut named = Vec::new();
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
@@ -526,6 +527,23 @@ pub(crate) fn chain(
             result.ok()
         });
         let native = values.is_some();
+        // REAPER's own effects, which only REAPER loads, as Studio's: always.
+        let stock = crate::cockos::Stock::of(plugin).and_then(|stock| {
+            let converted = stock.convert(plugin);
+            let (kept, near) = match &converted {
+                Ok(converted) => (None, converted.near.clone()),
+                Err(why) => (Some((*why).to_owned()), None),
+            };
+            if kept.is_some() || near.is_some() {
+                notes.add(place, What::StockEffect { slot: id.0, name: plugin.name.clone(), kept, near });
+            }
+            Some((stock, converted.ok()?))
+        });
+        let default_name = match &stock {
+            Some((stock, _)) => stock.shown(),
+            None if native => "Studio EQ",
+            None => &plugin.name,
+        };
         // A CLAP whose pin overrides feed its sidechain from channels 3 and
         // up hears a key whatever it is (the Coco mix's BGVs folder: a CLAP
         // Pro-Q 4 keyed by the lead vocal), not only when it's replaced.
@@ -541,6 +559,11 @@ pub(crate) fn chain(
             }
             named.push((id, values));
             (EffectId::new("fts:eq"), None)
+        } else if let Some((stock, converted)) = stock {
+            // Converted, it hears no key: one that does stays REAPER's.
+            routed = false;
+            named.push((id, converted.values));
+            (EffectId::new(stock.effect()), Some(converted.state))
         } else {
             (effect, slot_state(plugin))
         };
@@ -558,7 +581,6 @@ pub(crate) fn chain(
                 },
             ));
         }
-        let default_name = if native { "Studio EQ" } else { &plugin.name };
         // REAPER's bypass envelope on the FX (`<n>:bypass`), playing: it
         // decides when the FX is bypassed, over its bypass button.
         let bypass_automated = plugin.param_envelopes.iter().any(|envelope| envelope.active && is_bypass(&envelope.param));
@@ -649,7 +671,7 @@ pub(crate) fn chain(
 /// REAPER's own bypass of an FX, as its envelope names it (`951:bypass`:
 /// past the plug-in's parameters, named `bypass`): the slot's bypass, not
 /// a parameter of its effect.
-fn is_bypass(param: &rpp::types::fx_chain::FxParamRef) -> bool {
+pub(crate) fn is_bypass(param: &rpp::types::fx_chain::FxParamRef) -> bool {
     param.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("bypass"))
 }
 

@@ -45,10 +45,11 @@ fn every_parameter_stays_in_its_place() {
         (118, "gate_hold"),
         (119, "gate_sync"),
         (120, "gate_div"),
+        (121, "wet_gain"),
     ] {
         assert_eq!(position(id), Some(at), "{id}");
     }
-    assert_eq!((FIRST_PARAMETER_COUNT, PARAMETER_COUNT), (80, 121));
+    assert_eq!((FIRST_PARAMETER_COUNT, PARAMETER_COUNT), (80, 122));
 }
 
 #[test]

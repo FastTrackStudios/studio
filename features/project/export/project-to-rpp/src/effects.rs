@@ -22,6 +22,10 @@
 //! - **an Audio Unit:** `<AU "name" "maker: name" "" 0 0 0>` and its lines
 //!   as REAPER wrote them (it finds the unit by its name: AULowpass with its
 //!   type, subtype and maker numbers zeroed plays alike).
+//! - **one of REAPER's own effects the import plays as Studio's** (ReaEQ,
+//!   ReaComp, ReaVerbate): the block REAPER wrote, which its slot keeps
+//!   ([`rpp::original`]), while its values are the ones it was converted to.
+//!   Once one is changed it is Studio's own.
 //!
 //! Each of those proved with REAPER rendering what it saved and what this
 //! wrote from it: alike, sample for sample, every plug-in changing the
@@ -61,6 +65,7 @@ use base64::Engine as _;
 use automation::{Envelope, EnvelopeTime, ParameterRange, SLOT_BYPASS, Target};
 use effect_chains::{Owner, old::Slot};
 use project::ProjectState;
+use rpp::original::Original;
 use track::TrackId;
 
 /// REAPER's base64 line width in a plug-in's block.
@@ -247,6 +252,14 @@ fn au_block(slot: &Slot, id: &str) -> Option<String> {
     Some(text)
 }
 
+/// A slot's block as REAPER wrote it, of an effect of REAPER's played as
+/// Studio's own (one still as it was converted: [`pinned_slots`]).
+fn original_block(slot: &Slot) -> Option<String> {
+    let original = Original::parse(slot.state.as_deref()?)?;
+    let custom = if slot.name == original.shown { "" } else { &slot.name };
+    Some(original.block(custom)?.iter().map(|line| format!("      {line}\n")).collect())
+}
+
 /// Whether slot `slot`'s plug-in is one whose parameters' envelopes are
 /// written: a VST3, VST2, CLAP or Audio Unit.
 fn normalised(slot: &Slot) -> bool {
@@ -309,6 +322,8 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
     let effect = slot.effect.0.as_str();
     let (format, id) = effect.split_once(':')?;
     let plugin = match format {
+        // Its pins are in the block it was read from.
+        "fts" => Some(original_block(slot)),
         "vst3" => Some(vst3_block(slot, id, pins)),
         "vst" => Some(vst2_block(slot, id, pins)),
         "clap" => Some(clap_block(slot, id, pins)),
@@ -351,7 +366,8 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
 /// A chain's slots and each one's pins: a block keyed through its pins (a
 /// sidechain on the track's channels 3 and up, as the import reads one) is
 /// that plug-in on those pins, its key with them. A key with no pins is
-/// refused, as everything else a slot can't hold.
+/// refused, as everything else a slot can't hold. An effect of REAPER's
+/// played as Studio's own is its original while its values are untouched.
 fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::Pins>>), effect_chains::slots::MappingError> {
     let mut plain = chain.clone();
     let mut pins = Vec::new();
@@ -360,6 +376,13 @@ fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::
             block.key = None;
         }
         pins.push(block.pins.take());
+        if let Some(original) = block.state.as_deref().and_then(Original::parse) {
+            if original.untouched(&block.params) {
+                block.params.clear();
+            } else {
+                block.state = None;
+            }
+        }
     }
     Ok((effect_chains::slots::slots_of(&plain)?, pins))
 }
