@@ -113,6 +113,13 @@ fn a_subtitle_is_written_as_its_own_directive_with_the_title() {
 }
 
 #[test]
+fn a_chart_retitled_keeps_its_subtitle_its_artist_and_its_bars() {
+    let chart = "; mine\nFire (Nights Out) - The Band\n#D 120bpm 4/4\n\nVS 1\nG\n";
+    assert_eq!(crate::retitled(chart, "Fire copy").expect("retitled"), chart.replace("Fire (", "Fire copy ("));
+    assert_eq!(crate::retitled(CHART, " "), Err(ChartRefusal::NoName));
+}
+
+#[test]
 fn a_section_renamed_with_a_note_keeps_its_kind_and_count() {
     let noted = edited(CHART, ChartAction::NameSection { section: 2, name: "Chorus (band in)".into() });
     assert!(noted.contains("\nCH 2 (band in)\n"), "{noted}");

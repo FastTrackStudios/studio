@@ -59,8 +59,8 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
-    /// Whether a new chart's name is being asked for ([`crate::naming`]).
-    pub naming: Signal<bool>,
+    /// The chart whose name is being asked for ([`crate::naming`]), if one is.
+    pub naming: Signal<Option<crate::naming::Naming>>,
     /// The window's size as last measured, logical px; none before the
     /// first measure. How it's arranged follows it ([`crate::arrangement`]).
     pub viewport: Signal<Option<(f64, f64)>>,
@@ -238,7 +238,7 @@ impl Keyflow {
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
-            naming: Signal::new(false),
+            naming: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),
@@ -406,9 +406,17 @@ impl Keyflow {
                 Action::Stop => self.stop(),
                 // Made once it has a name ([`Keyflow::new_chart`]).
                 Action::NewChart => {
-                    self.naming.set(true);
+                    self.naming.set(Some(crate::naming::Naming::New));
                     None
                 }
+                // Kept once it has a name ([`Keyflow::copy_chart`]).
+                Action::CopyChart => match self.copy_blocked() {
+                    None => {
+                        self.naming.set(Some(crate::naming::Naming::Copy));
+                        None
+                    }
+                    why => why,
+                },
                 Action::Print | Action::SaveFile => self.hand_out(action),
                 Action::Undo => self.history(project::HistoryAction::Undo),
                 Action::Redo => self.history(project::HistoryAction::Redo),

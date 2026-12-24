@@ -232,6 +232,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::NewChart
         | Action::Print
         | Action::SaveFile
+        | Action::CopyChart
         | Action::Transpose(_)
         | Action::AddSection(_)
         | Action::Undo

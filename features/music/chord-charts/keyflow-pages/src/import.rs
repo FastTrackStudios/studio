@@ -16,7 +16,7 @@ use keyflow_import::{ACCEPT, Format};
 use crate::chart::OpenChart;
 use crate::parts::ACCENT;
 use crate::state::{Entry, Keyflow};
-use crate::supply::Brought;
+use crate::supply::{Brought, Taken};
 
 /// The most files one pick or drop brings in.
 pub const MOST_FILES: usize = 100;
@@ -100,16 +100,39 @@ impl Keyflow {
             title: read.title.clone(),
             text: read.text.clone(),
         };
+        let crate::supply::Taken { entry, lost, notes: kept } = self.keep(&brought)?;
+        let mut notes = read.notes;
+        if entry.title != read.title {
+            notes.push(format!(
+                "A song called “{}” was already there: this one is “{}”, and nothing was overwritten",
+                read.title, entry.title
+            ));
+        }
+        notes.extend(kept);
+        let mut losses = read.losses;
+        losses.extend(lost);
+        Ok(Came {
+            file: name.to_owned(),
+            title: entry.title,
+            from: entry.from,
+            losses,
+            notes,
+        })
+    }
+
+    /// `brought` kept as a chart of its own the way a new one is: named by a
+    /// name nothing has, saved by itself, listed in the library, not opened.
+    fn keep(self, brought: &Brought) -> Result<Taken, String> {
         let take = self.supply.peek().as_ref().and_then(|supply| supply.take.clone());
         let taken = match take {
-            Some(take) => (take.0)(&self.library.peek(), &brought)?,
-            None => crate::supply::Taken {
+            Some(take) => (take.0)(&self.library.peek(), brought)?,
+            None => Taken {
                 entry: self.place_beside(&brought.title, &|_| brought.text.clone())?,
                 lost: Vec::new(),
                 notes: Vec::new(),
             },
         };
-        let entry = taken.entry;
+        let entry = &taken.entry;
         if let Some(saved) = self.saved {
             saved.call(OpenChart {
                 revision: 1,
@@ -131,23 +154,41 @@ impl Keyflow {
         };
         let mut library = self.library;
         library.write().push(listed);
-        let mut notes = read.notes;
-        if entry.title != read.title {
-            notes.push(format!(
-                "A song called “{}” was already there: this one is “{}”, and nothing was overwritten",
-                read.title, entry.title
-            ));
+        Ok(taken)
+    }
+
+    /// Why the open chart can't be copied, if it can't.
+    pub(crate) fn copy_blocked(self) -> Option<String> {
+        let blocked = self.supply.peek().as_ref().is_some_and(|supply| supply.import_blocked.is_some());
+        blocked.then(|| "A copy can't be kept here yet: sign in, or try again once your songs are listed".to_owned())
+    }
+
+    /// The open chart kept again as a chart of its own called `name`, and
+    /// opened; the one it's a copy of stays as it is. What a copy leaves
+    /// behind (the song's recording, what its chart can't hold) is said.
+    ///
+    /// # Errors
+    ///
+    /// The chart doesn't read as it is, or there is nowhere to keep it.
+    pub fn copy_chart(self, name: &str) -> Result<(), String> {
+        if let Some(why) = self.copy_blocked() {
+            return Err(why);
         }
-        notes.extend(taken.notes);
-        let mut losses = read.losses;
-        losses.extend(taken.lost);
-        Ok(Came {
-            file: name.to_owned(),
-            title: entry.title,
-            from: entry.from,
-            losses,
-            notes,
-        })
+        let (text, plays) = {
+            let chart = self.chart.peek();
+            let plays = crate::playback::heard(&chart).is_ok_and(|heard| !heard.references.is_empty());
+            (chart_editing::retitled(&chart.text, name).map_err(|why| why.to_string())?, plays)
+        };
+        let taken = self.keep(&Brought { title: name.to_owned(), text })?;
+        self.open(&taken.entry);
+        let mut said = vec![format!("Copied as {}", taken.entry.title)];
+        if plays {
+            said.push("the recording stays with the song it was copied from".to_owned());
+        }
+        said.extend(taken.lost.into_iter().map(|lost| format!("not copied: {lost}")));
+        let mut note = self.note;
+        note.set(Some(said.join("; ")));
+        Ok(())
     }
 
     /// The files picked or dropped, read one at a time and reported on Home.
