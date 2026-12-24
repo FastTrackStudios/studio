@@ -8,10 +8,10 @@
 use super::studio_parts;
 use std::path::{Path, PathBuf};
 
+use crate::{Config, Engine, EngineAction, Output};
 use setlist::{Details, EntryId, Hearing, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
 use setlist_files::Folders;
 use song::SongId;
-use crate::{Config, Engine, EngineAction, Output};
 use time::SampleRate;
 use transport::TransportAction;
 
@@ -51,7 +51,9 @@ fn engine() -> Engine {
         ..Config::default()
     })
     .unwrap();
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
     engine
 }
 
@@ -94,7 +96,11 @@ fn session_text(folder: &Path) -> String {
 
 /// The one setlist file under `folder`, as text.
 fn setlist_text(folder: &Path) -> String {
-    let file = std::fs::read_dir(folder).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "setlist"));
+    let file = std::fs::read_dir(folder)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "setlist"));
     std::fs::read_to_string(file.expect("a setlist file")).unwrap()
 }
 
@@ -146,26 +152,54 @@ fn reference_mode_hears_only_the_references_loads_nothing_else_and_changes_no_so
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("rehearsal".into());
     store
-        .execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Rehearsal".into(), details: Details::default() })
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Rehearsal".into(),
+            details: Details::default(),
+        })
         .unwrap();
     for n in 1..=2 {
         store
-            .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(format!("song-{n}")), ""), at: None })
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
             .unwrap();
     }
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
-    assert_eq!(wait_ready(&engine).loaded, 4, "as each session says: both files of both songs made ready");
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id.clone(),
+            from: None,
+        })
+        .unwrap();
+    assert_eq!(
+        wait_ready(&engine).loaded,
+        4,
+        "as each session says: both files of both songs made ready"
+    );
     let stems = song_1(&engine, &performer);
     assert!(stems != 0.0, "the drums are heard");
 
     // Reference mode: the reference alone, heard though the session mutes it.
     engine.hear(Hearing::Reference).unwrap();
-    assert_eq!((engine.hearing(), performer.performance().unwrap().hearing), (Hearing::Reference, Hearing::Reference));
-    assert_eq!(wait_ready(&engine).loaded, 2, "made ready again: each song's reference file, nothing else");
+    assert_eq!(
+        (engine.hearing(), performer.performance().unwrap().hearing),
+        (Hearing::Reference, Hearing::Reference)
+    );
+    assert_eq!(
+        wait_ready(&engine).loaded,
+        2,
+        "made ready again: each song's reference file, nothing else"
+    );
     let by_reference = song_1(&engine, &performer);
     assert!(by_reference != 0.0, "the reference is heard");
-    assert_eq!(by_reference / stems, reference(1) / drums(1), "the reference alone, the drums left out");
+    assert_eq!(
+        by_reference / stems,
+        reference(1) / drums(1),
+        "the reference alone, the drums left out"
+    );
     // Saved with the setlist.
     let setlist = setlist_text(&folders.setlists);
     assert!(setlist.contains("\nhear reference\n"), "{setlist}");
@@ -182,7 +216,11 @@ fn reference_mode_hears_only_the_references_loads_nothing_else_and_changes_no_so
     let handover = SONG as usize;
     let (before, after) = (left(&samples, handover - 1), left(&samples, handover));
     assert!(before != 0.0 && after != 0.0, "both sound: {before}, {after}");
-    assert_eq!(after / before, reference(2) / reference(1), "song 2's reference from its first frame");
+    assert_eq!(
+        after / before,
+        reference(2) / reference(1),
+        "song 2's reference from its first frame"
+    );
     performer.perform(PerformAction::StopSetlist).unwrap();
 
     // Off: the drums again, no song changed, and saved so.
@@ -213,9 +251,19 @@ fn reference_mode_without_a_setlist_is_the_engine_s_and_the_next_setlist_opens_i
     engine.open_setlists(folders.clone());
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("solo".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Solo".into(), details: Details::default() }).unwrap();
     store
-        .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId("song-1".into()), ""), at: None })
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Solo".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    store
+        .execute(SetlistAction::AddEntry {
+            setlist: id.clone(),
+            piece: Piece::song(SongId("song-1".into()), ""),
+            at: None,
+        })
         .unwrap();
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();

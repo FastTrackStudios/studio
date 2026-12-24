@@ -15,13 +15,13 @@ use web_time::Instant;
 
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
+use engraver::layout::PageMargins;
 use engraver::layout::chart::lyric_lane::SungWord;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
-use engraver::scene::metadata_keys;
-use keyflow_lang::edit::{ChordBar, Pos, Slot};
-use engraver::layout::PageMargins;
 use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
+use engraver::scene::metadata_keys;
 use engraver::style::MStyle;
+use keyflow_lang::edit::{ChordBar, Pos, Slot};
 
 use tool::{Anchor, Geometry, Rect, Value};
 
@@ -101,7 +101,9 @@ impl Room {
         if zoom >= SMALLEST_PAGE {
             Room::Page { zoom }
         } else {
-            Room::Reflow { width: (width / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }
+            Room::Reflow {
+                width: (width / SCALE).max(LayoutMode::MIN_DIMENSION_PT),
+            }
         }
     }
 
@@ -119,7 +121,12 @@ impl Room {
     /// view but for [`COLUMN_MARGIN`].
     pub fn for_view(width: f64) -> (Room, f64) {
         match Room::for_width(width - 2.0 * VIEW_MARGIN) {
-            Room::Reflow { .. } => (Room::Reflow { width: ((width - 2.0 * COLUMN_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }, COLUMN_MARGIN),
+            Room::Reflow { .. } => (
+                Room::Reflow {
+                    width: ((width - 2.0 * COLUMN_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT),
+                },
+                COLUMN_MARGIN,
+            ),
             page => (page, VIEW_MARGIN),
         }
     }
@@ -147,8 +154,18 @@ pub fn standing_zoom(full: &Engraved, width: f64, height: f64, margin: f64) -> f
 /// bar's row, what's drawn over it (the chords, the section's badge) and
 /// the words under it.
 fn first_line(geometry: &Geometry, page: &Page) -> f64 {
-    let on_page: Vec<&Anchor> = geometry.anchors.iter().filter(|a| a.rect.y >= page.top && a.rect.y < page.top + page.height).collect();
-    let Some(first) = on_page.iter().filter(|a| a.kind == "bar").min_by(|a, b| a.rect.y.total_cmp(&b.rect.y)) else { return 0.0 };
+    let on_page: Vec<&Anchor> = geometry
+        .anchors
+        .iter()
+        .filter(|a| a.rect.y >= page.top && a.rect.y < page.top + page.height)
+        .collect();
+    let Some(first) = on_page
+        .iter()
+        .filter(|a| a.kind == "bar")
+        .min_by(|a, b| a.rect.y.total_cmp(&b.rect.y))
+    else {
+        return 0.0;
+    };
     let row = first.rect.y + first.rect.h;
     let of_the_line = |a: &&&Anchor| matches!(a.kind.as_str(), "bar" | "chord" | "section" | "measure-number") && a.rect.y < row;
     let bottom = on_page.iter().filter(of_the_line).map(|a| a.rect.y + a.rect.h).fold(row, f64::max);
@@ -221,7 +238,10 @@ fn pieces(drawn: Vec<String>) -> Vec<Piece> {
             let drawing = hasher.finish();
             let times = seen.entry(drawing).or_default();
             *times += 1;
-            Piece { key: format!("{drawing:x}-{times}"), svg }
+            Piece {
+                key: format!("{drawing:x}-{times}"),
+                svg,
+            }
         })
         .collect()
 }
@@ -265,7 +285,11 @@ pub struct Engraved {
 
 impl std::fmt::Debug for Engraved {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Engraved").field("pages", &self.pages.len()).field("geometry", &self.geometry.revision).field("millis", &self.millis).finish_non_exhaustive()
+        f.debug_struct("Engraved")
+            .field("pages", &self.pages.len())
+            .field("geometry", &self.geometry.revision)
+            .field("millis", &self.millis)
+            .finish_non_exhaustive()
     }
 }
 
@@ -309,14 +333,23 @@ pub fn last_took() -> std::time::Duration {
 /// The text doesn't read as a chart, or the fonts didn't load.
 pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String> {
     let (mode, config, scale) = match room {
-        Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
+        Room::Page { zoom } => (
+            LayoutMode::paginated_a4(),
+            ChartLayoutConfig::master_rhythm().with_page_offsets(true),
+            SCALE * zoom,
+        ),
         Room::Reflow { width } | Room::Paged { width, .. } => {
             // The master rhythm chart, the same as the page, in a column:
             // the same four bars a line from edge to edge, each section named
             // over its first line instead of in a margin.
             let laid = laid_width(room, width);
             let mut config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
-            config.margins = PageMargins { top: 6.0, right: 8.0, bottom: 24.0, left: 8.0 };
+            config.margins = PageMargins {
+                top: 6.0,
+                right: 8.0,
+                bottom: 24.0,
+                left: 8.0,
+            };
             // A line with nothing between it and the next sits close to it: a
             // screen this size is scrolled, and more of the song shows.
             config.tight_system_spacing = true;
@@ -325,7 +358,11 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             // Placed below, fitted to the room's width.
             (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
         }
-        Room::Snippet { width } => (LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT)), ChartLayoutConfig::snippet().with_page_offsets(true), SCALE),
+        Room::Snippet { width } => (
+            LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT)),
+            ChartLayoutConfig::snippet().with_page_offsets(true),
+            SCALE,
+        ),
     };
     let started = Instant::now();
     let mut chart = keyflow_lang::text::chart::read_document(text)?;
@@ -356,10 +393,21 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
         .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
     let gap = if let Room::Paged { .. } = room { COLUMN_GAP } else { PAGE_GAP };
-    let drawings = writer.pages(&layout.scene, sheets.iter().map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()));
+    let drawings = writer.pages(
+        &layout.scene,
+        sheets
+            .iter()
+            .map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()),
+    );
     for (page, drawn) in sheets.into_iter().zip(drawings) {
         let (width, height) = (page.width * scale, page.height * scale);
-        pages.push(std::sync::Arc::new(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) }));
+        pages.push(std::sync::Arc::new(Page {
+            top,
+            width,
+            height,
+            pieces: pieces(drawn),
+            area: (page.x_offset, page.y_offset, page.width, page.height),
+        }));
         top += height + gap;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - gap).max(0.0));
@@ -368,11 +416,34 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         view: "keyflow".into(),
         revision,
         size,
-        visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
-        anchors: anchors(&layout, room, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale, &mut paths),
+        visible: Rect {
+            x: 0.0,
+            y: 0.0,
+            w: size.0,
+            h: size.1,
+        },
+        anchors: anchors(
+            &layout,
+            room,
+            &pages,
+            text,
+            &chord_lines(&chart),
+            &sections_of(&chart),
+            scale,
+            &mut paths,
+        ),
         axes: Vec::new(),
     };
-    let words = words(&layout, &geometry, &paths, &Placing { sheets: self::sheets(&layout, room), pages: &pages, scale });
+    let words = words(
+        &layout,
+        &geometry,
+        &paths,
+        &Placing {
+            sheets: self::sheets(&layout, room),
+            pages: &pages,
+            scale,
+        },
+    );
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
     #[cfg(not(target_arch = "wasm32"))]
@@ -405,13 +476,19 @@ pub fn highlight(engraved: &Engraved, ids: &[&str], color: peniko::Color) -> Opt
     // A chord every one of whose heads is chosen is drawn whole, with its
     // stem and flag; else only the heads.
     let whole = |path: &[usize]| {
-        let above = (1..path.len()).rev().find(|n| node_at(&engraved.scene, &path[..*n]).is_some_and(|(node, _)| node.metadata.contains_key(metadata_keys::TICK)))?;
+        let above = (1..path.len())
+            .rev()
+            .find(|n| node_at(&engraved.scene, &path[..*n]).is_some_and(|(node, _)| node.metadata.contains_key(metadata_keys::TICK)))?;
         let (node, _) = node_at(&engraved.scene, &path[..above])?;
         let mut heads = Vec::new();
         heads_in(node, &mut path[..above].to_vec(), &mut heads);
         (!heads.is_empty() && heads.iter().all(|head| chosen.contains(head.as_slice()))).then_some(above)
     };
-    let drawn: std::collections::BTreeSet<&[usize]> = ids.iter().filter_map(|id| engraved.paths.get(*id)).map(|path| &path[..whole(path).unwrap_or(path.len())]).collect();
+    let drawn: std::collections::BTreeSet<&[usize]> = ids
+        .iter()
+        .filter_map(|id| engraved.paths.get(*id))
+        .map(|path| &path[..whole(path).unwrap_or(path.len())])
+        .collect();
     for path in drawn {
         if let Some((node, parent)) = node_at(&engraved.scene, path) {
             notes_in(node, &mut notes);
@@ -456,7 +533,12 @@ fn heads_in(node: &engraver::scene::SceneNode, path: &mut Vec<usize>, heads: &mu
 
 /// Each beam under `node` (placed by `parent`) all of whose notes are in
 /// `notes`, added to `root` where it's drawn.
-fn beams_of(node: &engraver::scene::SceneNode, parent: kurbo::Affine, notes: &std::collections::HashSet<u64>, root: &mut engraver::scene::SceneNode) {
+fn beams_of(
+    node: &engraver::scene::SceneNode,
+    parent: kurbo::Affine,
+    notes: &std::collections::HashSet<u64>,
+    root: &mut engraver::scene::SceneNode,
+) {
     if let Some(beamed) = node.metadata.get(metadata_keys::BEAMED) {
         let mut joined = beamed.split(',').map(|id| id.parse::<u64>().ok());
         if joined.all(|id| id.is_some_and(|id| notes.contains(&id))) {
@@ -491,7 +573,11 @@ fn column_page(room: Room) -> Option<f64> {
 /// The width a column `width` points of `room` is laid out at, points.
 fn laid_width(room: Room, width: f64) -> f64 {
     let least = width.max(READING_WIDTH);
-    if let Room::Paged { height, .. } = room { least.max(width * PAGE_HOLDS / height) } else { least }
+    if let Room::Paged { height, .. } = room {
+        least.max(width * PAGE_HOLDS / height)
+    } else {
+        least
+    }
 }
 
 /// The layout's pages, or for a continuous layout (no pages) one sheet as
@@ -500,7 +586,12 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
     if let Room::Snippet { .. } = room {
         // Laid out on a tall scratch page and cropped to its music: the
         // result's own size, not the scratch page's.
-        return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width: layout.total_width, height: layout.total_height }];
+        return vec![Sheet {
+            x_offset: 0.0,
+            y_offset: 0.0,
+            width: layout.total_width,
+            height: layout.total_height,
+        }];
     }
     if layout.pages.is_empty() {
         // As wide as the music really is: a dense bar the engraver can't
@@ -514,11 +605,32 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
             let ink = bounds.map_or(height, |b| b.y1);
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a page count, at least one")]
             let count = (ink / page).ceil().max(1.0) as u32;
-            return (0..count).map(|n| Sheet { x_offset: 0.0, y_offset: f64::from(n) * page, width, height: page }).collect();
+            return (0..count)
+                .map(|n| Sheet {
+                    x_offset: 0.0,
+                    y_offset: f64::from(n) * page,
+                    width,
+                    height: page,
+                })
+                .collect();
         }
-        return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width, height: height.max(LayoutMode::MIN_DIMENSION_PT) }];
+        return vec![Sheet {
+            x_offset: 0.0,
+            y_offset: 0.0,
+            width,
+            height: height.max(LayoutMode::MIN_DIMENSION_PT),
+        }];
     }
-    layout.pages.iter().map(|p| Sheet { x_offset: p.x_offset, y_offset: p.y_offset, width: p.width, height: p.height }).collect()
+    layout
+        .pages
+        .iter()
+        .map(|p| Sheet {
+            x_offset: p.x_offset,
+            y_offset: p.y_offset,
+            width: p.width,
+            height: p.height,
+        })
+        .collect()
 }
 
 /// Scene coordinates (points, pages offset) to the view's pixels.
@@ -542,7 +654,12 @@ impl Placing<'_> {
         let n = self.page_of((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let (page, placed) = (&self.sheets[n], &self.pages[n]);
         let scale = self.scale;
-        Rect { x: (x0 - page.x_offset) * scale, y: placed.top + (y0 - page.y_offset) * scale, w: (x1 - x0) * scale, h: (y1 - y0) * scale }
+        Rect {
+            x: (x0 - page.x_offset) * scale,
+            y: placed.top + (y0 - page.y_offset) * scale,
+            w: (x1 - x0) * scale,
+            h: (y1 - y0) * scale,
+        }
     }
 }
 
@@ -554,7 +671,10 @@ impl Placing<'_> {
 /// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
 /// Other marks are numbered in reading order (`cue:3`), which an edit that
 /// adds one before them renumbers (#945 gives them notation ids).
-#[expect(clippy::too_many_arguments, reason = "the layout and what it's read against; `paths` is filled beside the anchors")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the layout and what it's read against; `paths` is filled beside the anchors"
+)]
 fn anchors(
     layout: &ChartLayoutResult,
     room: Room,
@@ -565,14 +685,23 @@ fn anchors(
     scale: f64,
     paths: &mut std::collections::HashMap<String, Vec<usize>>,
 ) -> Vec<Anchor> {
-    let placing = Placing { sheets: sheets(layout, room), pages, scale };
+    let placing = Placing {
+        sheets: sheets(layout, room),
+        pages,
+        scale,
+    };
     let mut out: Vec<Anchor> = pages
         .iter()
         .enumerate()
         .map(|(n, page)| Anchor {
             id: format!("page:{}", n + 1).into(),
             kind: "page".into(),
-            rect: Rect { x: 0.0, y: page.top, w: page.width, h: page.height },
+            rect: Rect {
+                x: 0.0,
+                y: page.top,
+                w: page.width,
+                h: page.height,
+            },
             parent: None,
             fields: vec![("number".into(), Value::Num((n + 1) as f64))],
         })
@@ -637,7 +766,10 @@ fn anchors(
         {
             match drawn_note(layout, path, element.bounds, &placing, &bars) {
                 Drawn::Head(head) => {
-                    heads.push(Head { voice: element.voice.unwrap_or(0), ..head });
+                    heads.push(Head {
+                        voice: element.voice.unwrap_or(0),
+                        ..head
+                    });
                     continue;
                 }
                 Drawn::Inside => continue,
@@ -647,7 +779,13 @@ fn anchors(
         let rect = placing.rect(element.bounds.x0, element.bounds.y0, element.bounds.x1, element.bounds.y1);
         let bar = bar_under(&bars, &rect);
         let kind = element.kind.name();
-        let written = element.span.as_ref().and_then(|span| text.get(span.start..span.start + span.len)).unwrap_or("").trim().to_owned();
+        let written = element
+            .span
+            .as_ref()
+            .and_then(|span| text.get(span.start..span.start + span.len))
+            .unwrap_or("")
+            .trim()
+            .to_owned();
         let (id, mut fields) = match (element.kind, bar) {
             (Kind::Chord, Some(drawn_in)) => {
                 // Where the chart writes it: the bar it's drawn over, and
@@ -656,15 +794,22 @@ fn anchors(
                 // comes from where it is). A pushed chord drawn in the bar
                 // before (a spillback) is the next bar's first. A node with
                 // neither mark is placed by where it is drawn.
-                let node = element.node.as_deref().and_then(|path| node_at(&layout.scene, path)).map(|(node, _)| node);
+                let node = element
+                    .node
+                    .as_deref()
+                    .and_then(|path| node_at(&layout.scene, path))
+                    .map(|(node, _)| node);
                 let spillback = node.is_some_and(|node| node.metadata.get("spillback").is_some_and(|v| v == "true"));
-                let nth = node.and_then(|node| node.get_json_metadata::<chord_chart::ChartPosition>(metadata_keys::CHART_POSITION)).map(|at| at.beat as usize);
+                let nth = node
+                    .and_then(|node| node.get_json_metadata::<chord_chart::ChartPosition>(metadata_keys::CHART_POSITION))
+                    .map(|at| at.beat as usize);
                 let by_chart = match (spillback, nth) {
                     (true, _) => Some((drawn_in + 1, 0, true)),
                     (false, Some(nth)) => written_by_chart(lines, drawn_in - 1, nth),
                     (false, None) => None,
                 };
-                let (bar, tick, pushed) = by_chart.unwrap_or_else(|| written_place(&bars, drawn_in, tick_under(&slots, drawn_in, rect.x), &written));
+                let (bar, tick, pushed) =
+                    by_chart.unwrap_or_else(|| written_place(&bars, drawn_in, tick_under(&slots, drawn_in, rect.x), &written));
                 let unit = unit_of(&bars, bar);
                 (
                     format!("chord:{bar}.{tick}"),
@@ -681,7 +826,12 @@ fn anchors(
             (Kind::MeasureNumber, _) => {
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                (format!("{kind}:{n}"), first_bar_right_of(&bars, &rect).map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
+                (
+                    format!("{kind}:{n}"),
+                    first_bar_right_of(&bars, &rect)
+                        .map(|bar| vec![("bar".into(), Value::Num(bar as f64))])
+                        .unwrap_or_default(),
+                )
             }
             // A section's label (its badge, its note) sits left of the
             // section's first bar: that bar's section is the label's.
@@ -690,7 +840,11 @@ fn anchors(
                 let section = first.and_then(|bar| sections.get(bar - 1)).copied().unwrap_or(0);
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                let id = if made.contains(&format!("section:{section}")) { format!("section:{section}.{n}") } else { format!("section:{section}") };
+                let id = if made.contains(&format!("section:{section}")) {
+                    format!("section:{section}.{n}")
+                } else {
+                    format!("section:{section}")
+                };
                 let mut fields = vec![("section".into(), Value::Num(f64::from(section)))];
                 if let Some(bar) = first {
                     fields.push(("bar".into(), Value::Num(bar as f64)));
@@ -700,7 +854,10 @@ fn anchors(
             _ => {
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                (format!("{kind}:{n}"), bar.map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
+                (
+                    format!("{kind}:{n}"),
+                    bar.map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default(),
+                )
             }
         };
         if !made.insert(id.clone()) {
@@ -713,11 +870,21 @@ fn anchors(
         if !written.is_empty() {
             fields.push(("written".into(), Value::Text(written.into())));
         }
-        let parent = fields.iter().find(|(name, _)| name == "bar").and_then(|(_, v)| if let Value::Num(n) = v { Some(*n as usize) } else { None }).or(bar);
+        let parent = fields
+            .iter()
+            .find(|(name, _)| name == "bar")
+            .and_then(|(_, v)| if let Value::Num(n) = v { Some(*n as usize) } else { None })
+            .or(bar);
         if let Some(path) = &element.node {
             paths.insert(id.clone(), path.clone());
         }
-        out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}").into()), fields });
+        out.push(Anchor {
+            id: id.into(),
+            kind: kind.into(),
+            rect,
+            parent: parent.map(|bar| format!("bar:{bar}").into()),
+            fields,
+        });
     }
     // The noteheads and rests, those of one chord from its lowest up: each
     // is named by its place in the music (`note:5.0.240.1`, bar, voice, tick
@@ -728,9 +895,20 @@ fn anchors(
     for head in heads {
         nth = if (head.bar, head.voice, head.tick) == at { nth + 1 } else { 0 };
         at = (head.bar, head.voice, head.tick);
-        let Head { bar, voice, tick, line, rect, path } = head;
+        let Head {
+            bar,
+            voice,
+            tick,
+            line,
+            rect,
+            path,
+        } = head;
         let kind = if line.is_some() { "note" } else { "rest" };
-        let id = if line.is_some() { format!("note:{bar}.{voice}.{tick}.{nth}") } else { format!("rest:{bar}.{voice}.{tick}") };
+        let id = if line.is_some() {
+            format!("note:{bar}.{voice}.{tick}.{nth}")
+        } else {
+            format!("rest:{bar}.{voice}.{tick}")
+        };
         if !made.insert(id.clone()) {
             continue;
         }
@@ -746,25 +924,48 @@ fn anchors(
             fields.push(("nth".into(), Value::Num(f64::from(nth))));
         }
         paths.insert(id.clone(), path);
-        out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: Some(format!("bar:{bar}").into()), fields });
+        out.push(Anchor {
+            id: id.into(),
+            kind: kind.into(),
+            rect,
+            parent: Some(format!("bar:{bar}").into()),
+            fields,
+        });
     }
     out
 }
 
 /// Every word of the lyrics `layout` drew, where it is and when it's sung.
-fn words(layout: &ChartLayoutResult, geometry: &Geometry, paths: &std::collections::HashMap<String, Vec<usize>>, placing: &Placing<'_>) -> Vec<Word> {
+fn words(
+    layout: &ChartLayoutResult,
+    geometry: &Geometry,
+    paths: &std::collections::HashMap<String, Vec<usize>>,
+    placing: &Placing<'_>,
+) -> Vec<Word> {
     let bars: Vec<Anchor> = geometry.of_kind("bar").cloned().collect();
     let mut out = Vec::new();
     for lane in geometry.of_kind(Kind::Lyrics.name()) {
-        let Some((node, parent)) = paths.get(lane.id.as_ref()).and_then(|path| node_at(&layout.scene, path)) else { continue };
-        let Some(sung) = node.get_json_metadata::<Vec<SungWord>>(metadata_keys::SUNG) else { continue };
+        let Some((node, parent)) = paths.get(lane.id.as_ref()).and_then(|path| node_at(&layout.scene, path)) else {
+            continue;
+        };
+        let Some(sung) = node.get_json_metadata::<Vec<SungWord>>(metadata_keys::SUNG) else {
+            continue;
+        };
         let at = parent * node.transform;
         for word in sung {
             let [x0, y0, x1, y1] = word.at;
             let (from, to) = (at * kurbo::Point::new(x0, y0), at * kurbo::Point::new(x1, y1));
             let beat = at * kurbo::Point::new(word.sung_x, y0);
-            let Some(bar) = bar_under(&bars, &placing.rect(beat.x + 0.1, from.y, beat.x + 0.1, to.y)) else { continue };
-            out.push(Word { bar: bar as u32, beat: word.beat, line: word.line, held: word.held, rect: placing.rect(from.x, from.y, to.x, to.y) });
+            let Some(bar) = bar_under(&bars, &placing.rect(beat.x + 0.1, from.y, beat.x + 0.1, to.y)) else {
+                continue;
+            };
+            out.push(Word {
+                bar: bar as u32,
+                beat: word.beat,
+                line: word.line,
+                held: word.held,
+                rect: placing.rect(from.x, from.y, to.x, to.y),
+            });
         }
     }
     out
@@ -796,47 +997,80 @@ enum Drawn {
 /// bar is the one whose staff it stands on, however far above or below the
 /// staff its ledger lines put it.
 fn drawn_note(layout: &ChartLayoutResult, path: &[usize], ink: kurbo::Rect, placing: &Placing, bars: &[Anchor]) -> Drawn {
-    let Some((node, parent)) = node_at(&layout.scene, path) else { return Drawn::Other };
-    let ticks = |path: &[usize]| node_at(&layout.scene, path).and_then(|(node, _)| node.metadata.get(metadata_keys::TICK)?.parse::<i32>().ok());
+    let Some((node, parent)) = node_at(&layout.scene, path) else {
+        return Drawn::Other;
+    };
+    let ticks =
+        |path: &[usize]| node_at(&layout.scene, path).and_then(|(node, _)| node.metadata.get(metadata_keys::TICK)?.parse::<i32>().ok());
     let above = || (1..path.len()).rev().find_map(|n| ticks(&path[..n]));
     let origin = parent * node.transform;
     let on_staff = |x: f64| {
         let at = origin * kurbo::Point::new(x, 0.0);
         bar_under(bars, &placing.rect(at.x, at.y, at.x, at.y))
     };
-    let head: Option<Vec<f64>> = node.metadata.get(metadata_keys::HEAD).and_then(|at| at.split(',').map(|n| n.parse().ok()).collect());
+    let head: Option<Vec<f64>> = node
+        .metadata
+        .get(metadata_keys::HEAD)
+        .and_then(|at| at.split(',').map(|n| n.parse().ok()).collect());
     if let Some([x, width, space]) = head.as_deref().and_then(|at| <[f64; 3]>::try_from(at).ok()) {
         let line = node.metadata.get("pitch-line").and_then(|line| line.parse::<i32>().ok());
-        let (Some(line), Some(tick), Some(bar)) = (line, above(), on_staff(x + width / 2.0)) else { return Drawn::Other };
+        let (Some(line), Some(tick), Some(bar)) = (line, above(), on_staff(x + width / 2.0)) else {
+            return Drawn::Other;
+        };
         // A head is a space high, around its line.
         let half = space / 2.0;
         let y = -f64::from(line) * half;
         let at = origin.transform_rect_bbox(kurbo::Rect::new(x, y - half, x + width, y + half));
-        return Drawn::Head(Head { bar, voice: 0, tick, line: Some(line), rect: placing.rect(at.x0, at.y0, at.x1, at.y1), path: path.to_vec() });
+        return Drawn::Head(Head {
+            bar,
+            voice: 0,
+            tick,
+            line: Some(line),
+            rect: placing.rect(at.x0, at.y0, at.x1, at.y1),
+            path: path.to_vec(),
+        });
     }
     if holds_a_head(node) {
         return Drawn::Inside;
     }
-    let is_rest = |node: &engraver::scene::SceneNode| node.id.as_ref().is_some_and(|id| id.element_type == engraver::scene::id::ElementType::Rest);
+    let is_rest = |node: &engraver::scene::SceneNode| {
+        node.id
+            .as_ref()
+            .is_some_and(|id| id.element_type == engraver::scene::id::ElementType::Rest)
+    };
     if !is_rest(node) {
         return Drawn::Other;
     }
     let Some(tick) = ticks(path) else {
         return if above().is_some() { Drawn::Inside } else { Drawn::Other };
     };
-    let Some(bar) = on_staff(ink.center().x - origin.translation().x) else { return Drawn::Other };
-    Drawn::Head(Head { bar, voice: 0, tick, line: None, rect: placing.rect(ink.x0, ink.y0, ink.x1, ink.y1), path: path.to_vec() })
+    let Some(bar) = on_staff(ink.center().x - origin.translation().x) else {
+        return Drawn::Other;
+    };
+    Drawn::Head(Head {
+        bar,
+        voice: 0,
+        tick,
+        line: None,
+        rect: placing.rect(ink.x0, ink.y0, ink.x1, ink.y1),
+        path: path.to_vec(),
+    })
 }
 
 /// Whether a notehead is drawn inside `node`.
 fn holds_a_head(node: &engraver::scene::SceneNode) -> bool {
-    node.children.iter().any(|child| child.metadata.contains_key(metadata_keys::HEAD) || holds_a_head(child))
+    node.children
+        .iter()
+        .any(|child| child.metadata.contains_key(metadata_keys::HEAD) || holds_a_head(child))
 }
 
 /// Each drawn bar's section, from 1 (the chart page's sections: the
 /// count-in and the end aren't drawn), from the first bar.
 fn sections_of(chart: &chord_chart::Chart) -> Vec<u32> {
-    keyflow_lang::edit::sections(chart).enumerate().flat_map(|(n, section)| std::iter::repeat_n(n as u32 + 1, section.measures().len())).collect()
+    keyflow_lang::edit::sections(chart)
+        .enumerate()
+        .flat_map(|(n, section)| std::iter::repeat_n(n as u32 + 1, section.measures().len()))
+        .collect()
 }
 
 /// The bar the box `rect` is left of on its line: the first bar whose box
@@ -861,7 +1095,12 @@ fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
 fn chord_lines(chart: &chord_chart::Chart) -> Vec<(ChordBar, usize)> {
     keyflow_lang::edit::bars(chart)
         .into_iter()
-        .map(|bar| (ChordBar::from_measure(bar), bar.chords.len() - keyflow_lang::edit::chords::written(bar).len()))
+        .map(|bar| {
+            (
+                ChordBar::from_measure(bar),
+                bar.chords.len() - keyflow_lang::edit::chords::written(bar).len(),
+            )
+        })
         .collect()
 }
 
@@ -871,10 +1110,15 @@ fn chord_lines(chart: &chord_chart::Chart) -> Vec<(ChordBar, usize)> {
 fn written_by_chart(lines: &[(ChordBar, usize)], measure: usize, nth: usize) -> Option<(usize, i32, bool)> {
     let (line, unwritten) = lines.get(measure)?;
     let starts = line.starts();
-    let (at, token) = line.events.iter().enumerate().filter_map(|(i, e)| match &e.slot {
-        Slot::Chord(token) => Some((starts[i], token)),
-        _ => None,
-    }).nth(nth.checked_sub(*unwritten)?)?;
+    let (at, token) = line
+        .events
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| match &e.slot {
+            Slot::Chord(token) => Some((starts[i], token)),
+            _ => None,
+        })
+        .nth(nth.checked_sub(*unwritten)?)?;
     // keyflow's ticks as the engraver's.
     let tick = crate::modes::place(Pos { bar: measure, tick: at }).1;
     Some((measure + 1, tick, token.trim_start_matches(['>', '.', '!']).starts_with('\'')))
@@ -901,7 +1145,11 @@ fn written_place(anchors: &[Anchor], bar: usize, tick: i32, written: &str) -> (u
     });
     let after = format!("bar:{}", bar + 1);
     let next = anchors.iter().any(|a| a.id == after);
-    if at >= length && next { (bar + 1, at - length, true) } else { (bar, at, true) }
+    if at >= length && next {
+        (bar + 1, at - length, true)
+    } else {
+        (bar, at, true)
+    }
 }
 
 /// The beat (from 1, fractional between beats) `tick` is on, in a meter
@@ -915,14 +1163,25 @@ fn beat_of(tick: i32, unit: u8) -> f64 {
 fn unit_of(bars: &[Anchor], bar: usize) -> f64 {
     let is = |a: &&Anchor| a.num("number") as usize == bar;
     // Drawn in order from the first, so nearly always just there.
-    bars.get(bar.wrapping_sub(1)).filter(is).or_else(|| bars.iter().find(is)).map_or(4.0, |a| a.num("unit"))
+    bars.get(bar.wrapping_sub(1))
+        .filter(is)
+        .or_else(|| bars.iter().find(is))
+        .map_or(4.0, |a| a.num("unit"))
 }
 
 /// The bar whose box the middle of `rect` is over, else the nearest bar of
 /// the same system (a chord symbol sits above its staff).
 fn bar_under(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    let gap = |r: &Rect| if cy < r.y { r.y - cy } else if cy > r.y + r.h { cy - r.y - r.h } else { 0.0 };
+    let gap = |r: &Rect| {
+        if cy < r.y {
+            r.y - cy
+        } else if cy > r.y + r.h {
+            cy - r.y - r.h
+        } else {
+            0.0
+        }
+    };
     anchors
         .iter()
         .filter(|a| cx >= a.rect.x && cx < a.rect.x + a.rect.w)
@@ -944,7 +1203,10 @@ const LINE_REACH: f64 = 56.0;
 /// The tick of bar `bar`'s last beat slot starting at or before `x` (a
 /// symbol starts at its beat), else its first.
 fn tick_under(slots: &std::collections::HashMap<String, Vec<Anchor>>, bar: usize, x: f64) -> i32 {
-    let slots: Vec<&Anchor> = slots.get(&format!("bar:{bar}")).map(|slots| slots.iter().collect()).unwrap_or_default();
+    let slots: Vec<&Anchor> = slots
+        .get(&format!("bar:{bar}"))
+        .map(|slots| slots.iter().collect())
+        .unwrap_or_default();
     slots
         .iter()
         .filter(|a| a.rect.x <= x + 2.0)

@@ -40,8 +40,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 pub use self::arrangement::{Arrangement, ArrangementAction, ArrangementError, ItemStyle, Page, PageAt, PageFrame, SpanAsk};
+pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 
 /// A stretch of the song in seconds, from `start` up to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,12 +62,23 @@ impl Range {
     fn check(&self) -> Result<(), TimelineError> {
         check_time(self.start)?;
         check_time(self.end)?;
-        if self.end > self.start { Ok(()) } else { Err(TimelineError::EmptyRange { start: self.start, end: self.end }) }
+        if self.end > self.start {
+            Ok(())
+        } else {
+            Err(TimelineError::EmptyRange {
+                start: self.start,
+                end: self.end,
+            })
+        }
     }
 }
 
 fn check_time(at: f64) -> Result<(), TimelineError> {
-    if at.is_finite() { Ok(()) } else { Err(TimelineError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(TimelineError::NotATime { at })
+    }
 }
 
 /// What one person is doing in the arrangement.
@@ -111,7 +122,10 @@ fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
     areas.retain(|other| {
         let touches = other.track == merged.track && other.range.start <= merged.range.end && merged.range.start <= other.range.end;
         if touches {
-            merged.range = Range { start: merged.range.start.min(other.range.start), end: merged.range.end.max(other.range.end) };
+            merged.range = Range {
+                start: merged.range.start.min(other.range.start),
+                end: merged.range.end.max(other.range.end),
+            };
         }
         !touches
     });
@@ -435,7 +449,11 @@ impl Timeline {
 }
 
 fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
-    if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) { Ok(()) } else { Err(TimelineError::ZoomOutOfRange { zoom }) }
+    if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) {
+        Ok(())
+    } else {
+        Err(TimelineError::ZoomOutOfRange { zoom })
+    }
 }
 
 /// Everything anyone can do to their presence and their window's view.
@@ -522,9 +540,7 @@ pub enum TimelineAction {
     SetConcertPitch { on: bool },
     /// Show every track's automation (its envelope lanes and its button for
     /// them), or hide it all.
-    ShowAllAutomation {
-        on: bool,
-    },
+    ShowAllAutomation { on: bool },
 }
 
 impl TimelineAction {

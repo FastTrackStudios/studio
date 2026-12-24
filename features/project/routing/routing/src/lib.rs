@@ -230,11 +230,19 @@ impl Send {
 }
 
 fn check_gain(gain: f64) -> Result<(), RoutingError> {
-    if (0.0..=MAX_GAIN).contains(&gain) { Ok(()) } else { Err(RoutingError::GainOutOfRange { gain }) }
+    if (0.0..=MAX_GAIN).contains(&gain) {
+        Ok(())
+    } else {
+        Err(RoutingError::GainOutOfRange { gain })
+    }
 }
 
 fn check_pan(pan: f64) -> Result<(), RoutingError> {
-    if (-1.0..=1.0).contains(&pan) { Ok(()) } else { Err(RoutingError::PanOutOfRange { pan }) }
+    if (-1.0..=1.0).contains(&pan) {
+        Ok(())
+    } else {
+        Err(RoutingError::PanOutOfRange { pan })
+    }
 }
 
 /// Every send, and which tracks don't go to their parent.
@@ -254,7 +262,11 @@ impl Routing {
     /// holds, against `tracks`: a send naming a track that isn't there, a
     /// repeated id, a value out of range, or a send that would close a
     /// loop with those kept before it, is dropped. Nothing else is refused.
-    pub fn from_parts(sends: impl IntoIterator<Item = Send>, parent_send_off: impl IntoIterator<Item = TrackId>, tracks: &Tracks) -> Routing {
+    pub fn from_parts(
+        sends: impl IntoIterator<Item = Send>,
+        parent_send_off: impl IntoIterator<Item = TrackId>,
+        tracks: &Tracks,
+    ) -> Routing {
         let mut routing = Routing::default();
         for track in parent_send_off {
             if tracks.get(track).is_some() && !routing.parent_send_off.contains(&track) {

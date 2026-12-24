@@ -22,7 +22,15 @@ fn frame_times() {
     println!("| page | size | playing | 19 in 20 | with a light changing | 19 in 20 |");
     for size in [(402, 874), (1194, 834), (1920, 1080)] {
         for words in ["", "show", "tab=show,at=40,show", "tab=looks", "tab=groups", "tab=fx", "tab=rig"] {
-            let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state: State { size, words: words.to_owned() } });
+            let vdom = VirtualDom::new_with_props(
+                MadeUp,
+                MadeUpProps {
+                    state: State {
+                        size,
+                        words: words.to_owned(),
+                    },
+                },
+            );
             let moving = Moving::default();
             vdom.provide_root_context(Asked::default());
             vdom.provide_root_context(moving.clone());
@@ -59,7 +67,10 @@ fn frame_times() {
                 assert_ne!(window.tree().snapshot(), before, "a minute on, another cue is live");
             }
             let page = if words.is_empty() { "busk" } else { words };
-            println!("| {page} | {}x{} | {:.2} ms | {:.2} ms | {:.2} ms | {:.2} ms |", size.0, size.1, playing.0, playing.1, changing.0, changing.1);
+            println!(
+                "| {page} | {}x{} | {:.2} ms | {:.2} ms | {:.2} ms | {:.2} ms |",
+                size.0, size.1, playing.0, playing.1, changing.0, changing.1
+            );
         }
     }
 }

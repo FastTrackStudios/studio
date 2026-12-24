@@ -49,13 +49,12 @@ mod de;
 mod version;
 
 pub use config::{
-    ArchConfig, ContainerConfig, FILM_KEYS, FilmConfig, GatingMode, Head1x1Config, Layer1x1Config,
-    LayerArrayConfig, LayerConfig, LstmConfig, PostStackHeadConfig, SequentialConfig, Submodel,
-    WaveNetConfig, activation_from_json, film_site,
+    ArchConfig, ContainerConfig, FILM_KEYS, FilmConfig, GatingMode, Head1x1Config, Layer1x1Config, LayerArrayConfig, LayerConfig,
+    LstmConfig, PostStackHeadConfig, SequentialConfig, Submodel, WaveNetConfig, activation_from_json, film_site,
 };
 pub use version::{
-    EARLIEST_SUPPORTED_NAM_FILE_VERSION, LATEST_FULLY_SUPPORTED_NAM_FILE_VERSION, Supported,
-    is_version_supported, parse_version, verify_version,
+    EARLIEST_SUPPORTED_NAM_FILE_VERSION, LATEST_FULLY_SUPPORTED_NAM_FILE_VERSION, Supported, is_version_supported, parse_version,
+    verify_version,
 };
 
 use crate::error::{Error, Result};
@@ -191,10 +190,7 @@ pub fn load_file<P: AsRef<Path>>(path: P) -> Result<NamFile> {
     let text = std::fs::read_to_string(path)?;
     parse_json(&text).map_err(|e| match e {
         Error::Schema(m) => Error::Schema(format!("Invalid .nam file [{}]: {m}", path.display())),
-        Error::Json(m) => Error::Json(format!(
-            "Could not parse .nam file [{}]: {m}",
-            path.display()
-        )),
+        Error::Json(m) => Error::Json(format!("Could not parse .nam file [{}]: {m}", path.display())),
         other => other,
     })
 }
@@ -285,10 +281,7 @@ fn parse_weights(v: &Value) -> Result<Vec<f32>> {
     let mut out = Vec::with_capacity(arr.len());
     for (i, e) in arr.iter().enumerate() {
         let Value::Number(n) = e else {
-            return Err(Error::Schema(format!(
-                "weights[{i}]: expected a number, found {}",
-                de::kind(e)
-            )));
+            return Err(Error::Schema(format!("weights[{i}]: expected a number, found {}", de::kind(e))));
         };
         out.push(if let Some(x) = n.as_i64() {
             x as f32

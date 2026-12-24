@@ -22,7 +22,11 @@ pub fn slice_seconds(length_s: f64) -> f64 {
 
 /// Decibels of an amplitude, the floor for nothing.
 fn db(level: f64) -> f64 {
-    if level > 0.0 && level.is_finite() { (20.0 * level.log10()).max(SILENCE) } else { SILENCE }
+    if level > 0.0 && level.is_finite() {
+        (20.0 * level.log10()).max(SILENCE)
+    } else {
+        SILENCE
+    }
 }
 
 /// A reading, or the floor where there's nothing to read.
@@ -50,7 +54,10 @@ impl Slicer {
             frames_per_slice: ((slice_s * f64::from(rate)) as usize).max(1),
             in_slice: 0,
             current: vec![[f32::MIN, f32::MAX]; channels.max(1)],
-            series: Series { slice_s, ..Series::default() },
+            series: Series {
+                slice_s,
+                ..Series::default()
+            },
         }
     }
 
@@ -77,7 +84,9 @@ impl Slicer {
         if self.current.iter().any(|side| side[0] > 1.0 || side[1] < -1.0) {
             self.series.clipped.push(index);
         }
-        self.series.peaks.push(std::mem::replace(&mut self.current, vec![[f32::MIN, f32::MAX]; self.channels]));
+        self.series
+            .peaks
+            .push(std::mem::replace(&mut self.current, vec![[f32::MIN, f32::MAX]; self.channels]));
         self.in_slice = 0;
     }
 
@@ -116,8 +125,16 @@ pub fn meter_after(meter: &Meter, block: &[f32], channels: usize) -> Meter {
         }
     }
     let level_db: Vec<f64> = highest.iter().map(|level| db(f64::from(*level))).collect();
-    let hold_db = level_db.iter().enumerate().map(|(n, now)| meter.hold_db.get(n).copied().unwrap_or(SILENCE).max(*now)).collect();
-    Meter { level_db, hold_db, clipped: meter.clipped || highest.iter().any(|level| *level > 1.0) }
+    let hold_db = level_db
+        .iter()
+        .enumerate()
+        .map(|(n, now)| meter.hold_db.get(n).copied().unwrap_or(SILENCE).max(*now))
+        .collect();
+    Meter {
+        level_db,
+        hold_db,
+        clipped: meter.clipped || highest.iter().any(|level| *level > 1.0),
+    }
 }
 
 /// The loudness range's low end, LUFS: the 10th percentile of the
@@ -149,7 +166,10 @@ pub fn file_stats(samples: &[f32], channels: usize, rate: u32) -> (Series, FileS
     let mut series = slicer.finish();
 
     // A mono file is one channel to BS.1770: its other side silent.
-    let (left, right): (Vec<f32>, Vec<f32>) = samples.chunks_exact(channels).map(|frame| (frame[0], if channels > 1 { frame[1] } else { 0.0 })).unzip();
+    let (left, right): (Vec<f32>, Vec<f32>) = samples
+        .chunks_exact(channels)
+        .map(|frame| (frame[0], if channels > 1 { frame[1] } else { 0.0 }))
+        .unzip();
     let mut meter = LoudnessMeter::new();
     meter.update(f64::from(rate));
     let per_slice = ((slice_s * f64::from(rate)) as usize).max(1);
@@ -222,7 +242,11 @@ mod tests {
     #[test]
     fn a_minus_23_dbfs_1_khz_sine_reads_minus_23_lufs_everywhere() {
         let (series, stats) = file_stats(&stereo(20.0, sine(1000.0, -23.0)), 2, RATE);
-        for (name, lufs) in [("max M", stats.max_momentary_lufs), ("max S", stats.max_short_term_lufs), ("I", stats.integrated_lufs)] {
+        for (name, lufs) in [
+            ("max M", stats.max_momentary_lufs),
+            ("max S", stats.max_short_term_lufs),
+            ("I", stats.integrated_lufs),
+        ] {
             assert!((lufs + 23.0).abs() <= 0.1, "{name}: {lufs}");
         }
         assert!(stats.range_lu.abs() <= 0.1, "a steady tone has no range: {}", stats.range_lu);
@@ -230,7 +254,11 @@ mod tests {
         assert_eq!(stats.clips, 0);
         assert_eq!(series.peaks.len(), 1000, "a thousand slices of 20 ms");
         assert_eq!(series.momentary.len(), 1000);
-        assert!((series.short_term[999] + 23.0).abs() <= 0.1, "the last slice's short-term: {}", series.short_term[999]);
+        assert!(
+            (series.short_term[999] + 23.0).abs() <= 0.1,
+            "the last slice's short-term: {}",
+            series.short_term[999]
+        );
     }
 
     /// EBU Tech 3341 case 2: −33 dBFS is −33.0 LUFS.
@@ -249,7 +277,11 @@ mod tests {
         let half = 20 * RATE as usize;
         let (_, stats) = file_stats(&stereo(40.0, |n| if n < half { loud(n) } else { quiet(n) }), 2, RATE);
         assert!((stats.range_lu - 10.0).abs() <= 1.0, "{}", stats.range_lu);
-        assert!((stats.range_low_lufs + 30.0).abs() <= 1.0, "it starts at the quiet part: {}", stats.range_low_lufs);
+        assert!(
+            (stats.range_low_lufs + 30.0).abs() <= 1.0,
+            "it starts at the quiet part: {}",
+            stats.range_low_lufs
+        );
         assert!((stats.max_momentary_lufs + 20.0).abs() <= 0.1 && (stats.max_short_term_lufs + 20.0).abs() <= 0.1);
     }
 
@@ -263,8 +295,15 @@ mod tests {
         assert!((stats.peak_dbfs - 6.0).abs() < 0.01, "{}", stats.peak_dbfs);
         assert_eq!(stats.clips, over);
         assert!(over > 0);
-        assert!(stats.true_peak_dbtp >= stats.peak_dbfs - 0.01, "the true peak is at least the sample peak");
-        assert_eq!(series.clipped.len(), series.peaks.len(), "a 100 Hz cycle is 10 ms: every slice holds a crest");
+        assert!(
+            stats.true_peak_dbtp >= stats.peak_dbfs - 0.01,
+            "the true peak is at least the sample peak"
+        );
+        assert_eq!(
+            series.clipped.len(),
+            series.peaks.len(),
+            "a 100 Hz cycle is 10 ms: every slice holds a crest"
+        );
     }
 
     /// A mono file is one channel: a −23 dBFS 1 kHz sine is 3 dB quieter
@@ -299,7 +338,10 @@ mod tests {
     #[test]
     fn the_meter_holds_its_highest_and_remembers_a_clip() {
         let loud = meter_after(&Meter::silent(2), &[0.5, 0.25, 1.5, 0.0], 2);
-        assert!((loud.level_db[0] - 3.52).abs() < 0.01 && (loud.level_db[1] + 12.04).abs() < 0.01, "{loud:?}");
+        assert!(
+            (loud.level_db[0] - 3.52).abs() < 0.01 && (loud.level_db[1] + 12.04).abs() < 0.01,
+            "{loud:?}"
+        );
         assert!(loud.clipped);
         let quiet = meter_after(&loud, &[0.1, 0.1], 2);
         assert!((quiet.level_db[0] + 20.0).abs() < 0.01);

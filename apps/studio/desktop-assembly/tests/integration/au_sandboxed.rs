@@ -24,8 +24,14 @@ fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry(
 
     /// This process's children running `sandboxed-plugin serve`.
     fn sandboxed_children() -> Vec<u32> {
-        let listed = Command::new("pgrep").args(["-P", &std::process::id().to_string(), "-f", "sandboxed-plugin serve"]).output().unwrap();
-        String::from_utf8_lossy(&listed.stdout).lines().filter_map(|line| line.trim().parse().ok()).collect()
+        let listed = Command::new("pgrep")
+            .args(["-P", &std::process::id().to_string(), "-f", "sandboxed-plugin serve"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
     }
 
     // The helper beside the tests, where Studio looks for it.
@@ -41,7 +47,12 @@ fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry(
     assert_eq!(children.len(), 1, "a mix sandboxes it: one child for it");
     // Fully wet: what comes out is the delay's alone (its echo, a second on).
     let parameters = host.parameters(instance).unwrap();
-    let mix = parameters.iter().find(|parameter| parameter.name.to_lowercase().contains("dry")).expect("a dry/wet mix").id.clone();
+    let mix = parameters
+        .iter()
+        .find(|parameter| parameter.name.to_lowercase().contains("dry"))
+        .expect("a dry/wet mix")
+        .id
+        .clone();
     host.set_value(instance, mix, Normalized::new(1.0)).unwrap();
     host.execute(InstanceAction::Activate {
         instance,
@@ -79,7 +90,13 @@ fn an_au_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry(
         }
         assert!(n < 2_000, "its sound never came back from its child (last heard {heard})");
     }
-    assert!(Command::new("kill").args(["-9", &children[0].to_string()]).status().unwrap().success());
+    assert!(
+        Command::new("kill")
+            .args(["-9", &children[0].to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
     let started = Instant::now();
     while !matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Crashed { .. }) {
         block(n);

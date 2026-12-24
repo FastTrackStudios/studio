@@ -65,9 +65,7 @@ impl Stem {
     #[must_use]
     pub fn peak_between(&self, from: f64, to: f64) -> f32 {
         let (a, b) = blocks(from, to, self.peak.len());
-        self.peak
-            .get(a..b)
-            .map_or(0.0, |s| s.iter().copied().fold(0.0_f32, f32::max))
+        self.peak.get(a..b).map_or(0.0, |s| s.iter().copied().fold(0.0_f32, f32::max))
     }
 
     /// The RMS level from `from` to `to`, seconds (linear).
@@ -92,8 +90,7 @@ impl Stem {
         let scale = f64::from(RATE) / HOP as f64;
         let a = ((from.max(0.0) * scale) as usize).min(env.len());
         let b = ((to.max(0.0) * scale).ceil() as usize).clamp(a, env.len());
-        env.get(a..b)
-            .map_or(0.0, |s| s.iter().copied().fold(0.0_f32, f32::max))
+        env.get(a..b).map_or(0.0, |s| s.iter().copied().fold(0.0_f32, f32::max))
     }
 }
 
@@ -167,18 +164,14 @@ pub struct KitHit {
 ///
 /// A folder that cannot be read.
 pub fn find_stems(folder: &Path) -> Result<BTreeMap<String, PathBuf>, AudioError> {
-    let entries =
-        std::fs::read_dir(folder).map_err(|e| AudioError(format!("{}: {e}", folder.display())))?;
+    let entries = std::fs::read_dir(folder).map_err(|e| AudioError(format!("{}: {e}", folder.display())))?;
     let mut stems = BTreeMap::new();
     for entry in entries.flatten() {
         let path = entry.path();
         let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let Some(stem) = file
-            .strip_suffix(".wav")
-            .or_else(|| file.strip_suffix(".WAV"))
-        else {
+        let Some(stem) = file.strip_suffix(".wav").or_else(|| file.strip_suffix(".WAV")) else {
             continue;
         };
         let Some(stem) = stem.strip_suffix(')') else {
@@ -242,17 +235,11 @@ fn measure(name: &str, path: &Path) -> Result<Stem, AudioError> {
 pub fn extract(folder: &Path) -> Result<Features, AudioError> {
     let paths = find_stems(folder)?;
     if paths.is_empty() {
-        return Err(AudioError(format!(
-            "{}: no stems (`<song> (<Name>).wav`)",
-            folder.display()
-        )));
+        return Err(AudioError(format!("{}: no stems (`<song> (<Name>).wav`)", folder.display())));
     }
     let duration = match paths.get("Mix") {
         Some(mix) => audio::duration(mix)?,
-        None => paths
-            .values()
-            .filter_map(|p| audio::duration(p).ok())
-            .fold(0.0_f64, f64::max),
+        None => paths.values().filter_map(|p| audio::duration(p).ok()).fold(0.0_f64, f64::max),
     };
     // One stem at a time: each spectrogram is some 100 MB, and the work
     // inside a stem already uses every core.

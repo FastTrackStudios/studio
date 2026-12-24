@@ -28,17 +28,9 @@ pub fn faces() -> Vec<Face> {
 /// A slope glyph: a low cut rising to a flat top, or a flat top falling.
 fn slope(b: &mut Builder<'_>, p: NodeId, (cx, cy): (f64, f64), low: bool, color: &str) {
     let pts = if low {
-        vec![
-            (cx - 7.0, cy + 4.0),
-            (cx - 3.0, cy - 1.0),
-            (cx + 7.0, cy - 1.0),
-        ]
+        vec![(cx - 7.0, cy + 4.0), (cx - 3.0, cy - 1.0), (cx + 7.0, cy - 1.0)]
     } else {
-        vec![
-            (cx - 7.0, cy - 1.0),
-            (cx + 3.0, cy - 1.0),
-            (cx + 7.0, cy + 4.0),
-        ]
+        vec![(cx - 7.0, cy - 1.0), (cx + 3.0, cy - 1.0), (cx + 7.0, cy + 4.0)]
     };
     rk::line(b, p, &pts, 1.4, color);
 }
@@ -50,9 +42,7 @@ fn delay_2() -> Face {
     let a = |s: &str| format!("mrdl2/{s}");
     const INK: &str = "#f3f6f7";
     let scene = canvas("Delay 2", |b, root| {
-        let e = Enclosure::new("bigbox", "#5e7f89", "satin")
-            .base("#1f2022")
-            .radius(11.0);
+        let e = Enclosure::new("bigbox", "#5e7f89", "satin").base("#1f2022").radius(11.0);
         let p = rk::pedal_body(b, root, &e);
         let (w, h) = e.size();
         common::brushing(b, p, (8.0, 3.0, w - 16.0, 268.0), 0xde12);
@@ -63,23 +53,14 @@ fn delay_2() -> Face {
             let k = pre::place(b, p, &knob, &a(addr), (x, 64.0));
             legend(b, k, name, (x, 28.0), lbl);
         }
-        for (addr, name, x, dots) in [
-            ("sync", "SYNC", 124.0, 3),
-            ("pingpong", "PING-PONG", 280.0, 2),
-        ] {
+        for (addr, name, x, dots) in [("sync", "SYNC", 124.0, 3), ("pingpong", "PING-PONG", 280.0, 2)] {
             let t = pre::toggle(b, p, name, &a(addr), (x, 34.0));
             legend(b, t, name, (x, 9.0), lbl);
             for i in 0..dots {
                 let dx = (f64::from(i) - f64::from(dots - 1) / 2.0) * 13.0;
                 b.add(
                     p,
-                    frame::surface::kit::draw::circle(
-                        "dot",
-                        x + dx,
-                        51.0,
-                        1.3,
-                        frame::surface::kit::draw::solid(INK),
-                    ),
+                    frame::surface::kit::draw::circle("dot", x + dx, 51.0, 1.3, frame::surface::kit::draw::solid(INK)),
                 );
             }
         }
@@ -159,36 +140,11 @@ fn delay_2() -> Face {
         }
         common::arrows(b, p, (w, h), 186.0, 20.0, INK);
         // The two stomps, their LEDs inboard of them.
-        let on = common::stomp(
-            b,
-            p,
-            "Engage",
-            &a("on"),
-            (54.0, 240.0),
-            38.0,
-            (40.0, 2.0),
-            false,
-        );
+        let on = common::stomp(b, p, "Engage", &a("on"), (54.0, 240.0), 38.0, (40.0, 2.0), false);
         legend(b, on, "ENGAGE", (54.0, 206.0), lbl);
-        let tap = common::stomp(
-            b,
-            p,
-            "Tap Tempo",
-            &a("tap"),
-            (350.0, 240.0),
-            38.0,
-            (-40.0, 2.0),
-            true,
-        );
+        let tap = common::stomp(b, p, "Tap Tempo", &a("tap"), (350.0, 240.0), 38.0, (-40.0, 2.0), true);
         legend(b, tap, "TAP TEMPO", (350.0, 206.0), lbl);
-        rk::letter_fit(
-            b,
-            p,
-            "DELAY-2",
-            (w / 2.0, 214.0),
-            104.0,
-            Letter::new(18.0, 380.0, INK),
-        );
+        rk::letter_fit(b, p, "DELAY-2", (w / 2.0, 214.0), 104.0, Letter::new(18.0, 380.0, INK));
         common::vdc(b, p, (w, h), (w / 2.0, 250.0), INK);
     });
     let params = vec![

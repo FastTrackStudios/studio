@@ -48,7 +48,11 @@ pub fn SessionsView(
     let mut search = use_signal(String::new);
 
     let tagged = |card: &SessionCard, tag: &str| card.tags.iter().any(|t| t == tag);
-    let listed: Vec<(usize, &SessionCard)> = sessions.iter().enumerate().filter(|(n, _)| here.get(*n).copied().unwrap_or(true)).collect();
+    let listed: Vec<(usize, &SessionCard)> = sessions
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| here.get(*n).copied().unwrap_or(true))
+        .collect();
     let counts = (
         listed.len(),
         listed.iter().filter(|(_, c)| tagged(c, "live")).count(),
@@ -252,7 +256,11 @@ fn SessionRow(at: usize, card: SessionCard, today: Option<Date>, phone: bool, on
     };
     let artist = card.artist.clone().unwrap_or_default();
     let sets = card.sets.join(", ");
-    let under = [artist.as_str(), length.as_str(), sets.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let under = [artist.as_str(), length.as_str(), sets.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     rsx! {
         button { class: "ss-row", "data-home-session": "{card.title}", onclick: move |_| on_press.call(Press::Session(at)),
             span { class: "ss-art",

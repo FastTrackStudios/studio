@@ -234,7 +234,8 @@ impl Lineup {
             }
         }
         let positions = &self.positions;
-        self.players.retain(|player| positions.iter().any(|position| position.has(&player.person)));
+        self.players
+            .retain(|player| positions.iter().any(|position| position.has(&player.person)));
     }
 
     /// Whether it holds what it may, or the first thing that doesn't.

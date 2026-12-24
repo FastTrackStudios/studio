@@ -61,7 +61,11 @@ pub const DETENT_PX: f64 = 6.0;
 
 /// The keys held, as the plug-in's maps hold them (Cmd is Ctrl).
 fn held(mods: Modifiers) -> Held {
-    Held { ctrl: mods.ctrl() || mods.meta(), shift: mods.shift(), alt: mods.alt() }
+    Held {
+        ctrl: mods.ctrl() || mods.meta(),
+        shift: mods.shift(),
+        alt: mods.alt(),
+    }
 }
 
 /// The plug-in's bindings, where its editor provides them.
@@ -169,13 +173,7 @@ pub fn press(
 }
 
 /// Vertical-axis shorthand for [`press`] (knobs, levers drawn vertically).
-pub fn press_vertical(
-    evt: &MouseEvent,
-    drag: &mut Signal<DragState>,
-    handle: &ParamHandle,
-    control: Control,
-    sensitivity: f64,
-) -> Press {
+pub fn press_vertical(evt: &MouseEvent, drag: &mut Signal<DragState>, handle: &ParamHandle, control: Control, sensitivity: f64) -> Press {
     press(evt, drag, handle, control, DragAxis::Vertical, sensitivity)
 }
 
@@ -254,7 +252,12 @@ pub enum KeyOutcome {
 pub fn key(evt: &KeyboardEvent, handle: &ParamHandle) -> KeyOutcome {
     let input = shared().unwrap_or_else(|| SharedInput::new(PluginInput::factory(Offered::new("plugin"))));
     let mods = evt.modifiers();
-    let held = key_bindings::Modifiers { ctrl: mods.ctrl(), alt: mods.alt(), shift: mods.shift(), meta: mods.meta() };
+    let held = key_bindings::Modifiers {
+        ctrl: mods.ctrl(),
+        alt: mods.alt(),
+        shift: mods.shift(),
+        meta: mods.meta(),
+    };
     let KeyDown::Run(call) = input.key_down(&controls::context(), &evt.key().to_string(), held) else {
         return KeyOutcome::Unhandled;
     };
@@ -422,9 +425,7 @@ pub fn parse_typed_at(handle: &ParamHandle, text: &str, tempo: Option<f64>) -> O
         candidates.push(numeric.replace(',', "."));
     }
 
-    candidates
-        .iter()
-        .find_map(|c| handle.string_to_normalized(c))
+    candidates.iter().find_map(|c| handle.string_to_normalized(c))
 }
 
 /// `1k`, `2.5k`, `1khz`, `1 khz` → Hz.
@@ -469,21 +470,13 @@ pub fn note_name_to_hz(text: &str) -> Option<f32> {
         return None;
     }
     // Octave, then optional +/- cents.
-    let split = rest
-        .char_indices()
-        .skip(1)
-        .find(|(_, c)| *c == '+' || *c == '-')
-        .map(|(i, _)| i);
+    let split = rest.char_indices().skip(1).find(|(_, c)| *c == '+' || *c == '-').map(|(i, _)| i);
     let (oct_s, cents_s) = match split {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest.as_str(), ""),
     };
     let octave: i32 = oct_s.trim().parse().ok()?;
-    let cents: f32 = if cents_s.is_empty() {
-        0.0
-    } else {
-        cents_s.trim().parse().ok()?
-    };
+    let cents: f32 = if cents_s.is_empty() { 0.0 } else { cents_s.trim().parse().ok()? };
     let midi = (octave + 1) * 12 + semis;
     let hz = 440.0 * 2f32.powf((midi as f32 - 69.0 + cents / 100.0) / 12.0);
     Some(hz)
@@ -511,6 +504,9 @@ mod typed_tests {
 
     #[test]
     fn kilohertz_reads_as_hertz() {
-        assert_eq!((parse_khz("1k"), parse_khz("2.5 khz"), parse_khz("440")), (Some(1000.0), Some(2500.0), None));
+        assert_eq!(
+            (parse_khz("1k"), parse_khz("2.5 khz"), parse_khz("440")),
+            (Some(1000.0), Some(2500.0), None)
+        );
     }
 }

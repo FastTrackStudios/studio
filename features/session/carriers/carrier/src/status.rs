@@ -36,7 +36,11 @@ impl ConnectionStatus {
         match self.connection.apply(action) {
             Ok(connection) => ConnectionStatus {
                 peers: if connection == self.connection { self.peers } else { 0 },
-                invite: if connection == Connection::Sharing { self.invite.clone() } else { None },
+                invite: if connection == Connection::Sharing {
+                    self.invite.clone()
+                } else {
+                    None
+                },
                 connection,
                 last_error: None,
             },
@@ -67,8 +71,13 @@ mod tests {
 
     #[test]
     fn a_failed_connect_is_kept_until_one_succeeds() {
-        let failed = ConnectionStatus::default().after(&ConnectionAction::Connect { invite: Invite(" ".to_string()) });
-        assert_eq!((failed.connection.clone(), failed.last_error.clone()), (Connection::Alone, Some(CarrierError::NoInvite)));
+        let failed = ConnectionStatus::default().after(&ConnectionAction::Connect {
+            invite: Invite(" ".to_string()),
+        });
+        assert_eq!(
+            (failed.connection.clone(), failed.last_error.clone()),
+            (Connection::Alone, Some(CarrierError::NoInvite))
+        );
         let shared = failed.after(&ConnectionAction::Share);
         assert_eq!((shared.connection, shared.last_error), (Connection::Sharing, None));
     }

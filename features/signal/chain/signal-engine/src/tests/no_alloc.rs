@@ -64,7 +64,12 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
             // real-time side, so an unbounded stream only slows the test.
             while !done.load(Ordering::Relaxed) && sent < 2_000 {
                 let value = (sent % 12) as f32 - 6.0;
-                let change = Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(value) };
+                let change = Command::Param {
+                    lane: 0,
+                    block: 0,
+                    param: 2,
+                    change: ParamChange::Set(value),
+                };
                 if controller.send(change).is_ok() {
                     sent += 1;
                 }
@@ -93,7 +98,10 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
             if n % 3 == 0
                 && let Some(midi) = rig.input::<Midi>(1)
             {
-                midi.push(MidiEvent { offset: 40, bytes: [0xB0, 1, (n % 128) as u8] });
+                midi.push(MidiEvent {
+                    offset: 40,
+                    bytes: [0xB0, 1, (n % 128) as u8],
+                });
             }
             rig.run(&mut processor, &block);
             peak = rig
@@ -151,7 +159,10 @@ fn play_while(graph: Graph, change: impl FnOnce(&mut Commands<'_>) + Send, mut a
         },
     );
     let (done, stopped) = (AtomicBool::new(false), AtomicBool::new(false));
-    let mut commands = Commands { controller, stopped: &stopped };
+    let mut commands = Commands {
+        controller,
+        stopped: &stopped,
+    };
     thread::scope(|scope| {
         // Dropped however this side ends, before the scope waits.
         let playing = Over(&stopped);
@@ -198,7 +209,12 @@ fn a_playing_side_that_panics_ends_the_test_that_counts_its_allocations() {
             |commands| {
                 // Far more than the queue holds.
                 for _ in 0..4 * signal_dsp::engine::COMMAND_CAPACITY {
-                    commands.send(Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(1.0) });
+                    commands.send(Command::Param {
+                        lane: 0,
+                        block: 0,
+                        param: 2,
+                        change: ParamChange::Set(1.0),
+                    });
                 }
             },
             |played| assert!(played < 2, "made to fail"),
@@ -218,19 +234,35 @@ fn swapping_each_block_of_the_chain_while_it_plays_allocates_nothing() {
         max_block: FRAMES as usize,
         host: &NoHost,
     };
-    let build = |spec: &signal::Block| Box::new(BuiltinFactory.build(spec, &context).expect("a block of Signal's own builds").backend);
+    let build = |spec: &signal::Block| {
+        Box::new(
+            BuiltinFactory
+                .build(spec, &context)
+                .expect("a block of Signal's own builds")
+                .backend,
+        )
+    };
     let swap = |commands: &mut Commands<'_>| {
         for round in 0..40_u32 {
             for (block, spec) in preset.lanes[0].blocks.iter().enumerate() {
                 let change = ParamChange::Set((round % 12) as f32 - 6.0);
-                commands.send(Command::Param { lane: 0, block, param: 2, change });
+                commands.send(Command::Param {
+                    lane: 0,
+                    block,
+                    param: 2,
+                    change,
+                });
                 let backend = build(spec);
                 commands.send(Command::SwapBackend { lane: 0, block, backend });
             }
         }
         // A place there is no block at: handed back, not dropped there.
         let backend = build(&preset.lanes[0].blocks[0]);
-        commands.send(Command::SwapBackend { lane: 9, block: 9, backend });
+        commands.send(Command::SwapBackend {
+            lane: 9,
+            block: 9,
+            backend,
+        });
     };
     assert!(play_while(chain(), swap, |_| {}) > 0.0, "it played");
 }
@@ -242,8 +274,16 @@ fn placing_a_pieces_hits_while_it_plays_allocates_nothing() {
     const OVERHEADS: &str = "Drums/Cymbals/OHs";
     const SNARE: &str = "Drums/Snare/Sum/Trig";
     let mut kit = drum_kit(&KitPieces::default());
-    let piece = kit.lanes.iter().position(|lane| lane.name == SNARE).expect("the kit's snare trigger") as u16;
-    let overheads = kit.lanes.iter_mut().find(|lane| lane.name == OVERHEADS).expect("the kit's overheads");
+    let piece = kit
+        .lanes
+        .iter()
+        .position(|lane| lane.name == SNARE)
+        .expect("the kit's snare trigger") as u16;
+    let overheads = kit
+        .lanes
+        .iter_mut()
+        .find(|lane| lane.name == OVERHEADS)
+        .expect("the kit's overheads");
     overheads.blocks.push(
         signal::Block::signal("snare_eq", "dyn_eq")
             .key(SNARE)
@@ -272,9 +312,15 @@ fn placing_a_pieces_hits_while_it_plays_allocates_nothing() {
             // A hit every 10 ms from the start of what is played, more or
             // fewer of them each time.
             let hits: Vec<(u64, f32)> = (0..500 + 20 * (round % 50)).map(|k| (k * 480 + round, 0.8)).collect();
-            commands.send(Command::PlannedHits { piece, hits: hits.into_boxed_slice() });
+            commands.send(Command::PlannedHits {
+                piece,
+                hits: hits.into_boxed_slice(),
+            });
             // A piece this chain doesn't listen to: handed back.
-            commands.send(Command::PlannedHits { piece: piece + 1, hits: Box::new([(0, 1.0)]) });
+            commands.send(Command::PlannedHits {
+                piece: piece + 1,
+                hits: Box::new([(0, 1.0)]),
+            });
             // Each list is taken before the next is sent.
             commands.taken();
         }
@@ -363,7 +409,11 @@ fn the_patches_rig_allocates_nothing_while_patches_are_switched_rebuilt_and_set(
         drop(over);
         (played, changer.join().expect("the control side finished"))
     });
-    assert!(swaps.load(Ordering::Relaxed) >= 100, "{} patches swapped in over {played} blocks", swaps.load(Ordering::Relaxed));
+    assert!(
+        swaps.load(Ordering::Relaxed) >= 100,
+        "{} patches swapped in over {played} blocks",
+        swaps.load(Ordering::Relaxed)
+    );
     assert!(switched > 0, "patches were switched meanwhile");
     assert!(control.blocks() >= played, "the rig counted its blocks");
 }

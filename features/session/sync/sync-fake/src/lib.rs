@@ -44,7 +44,13 @@ impl FakeDocument {
     /// Make an edit here holding `value`. Gives the update to send.
     pub fn edit(&self, value: u64) -> Update {
         let mut edits = self.edits();
-        let number = edits.iter().filter(|(peer, ..)| *peer == self.peer).map(|(_, number, _)| *number).max().unwrap_or(0) + 1;
+        let number = edits
+            .iter()
+            .filter(|(peer, ..)| *peer == self.peer)
+            .map(|(_, number, _)| *number)
+            .max()
+            .unwrap_or(0)
+            + 1;
         let edit = (self.peer, number, value);
         edits.insert(edit);
         encode_update(&[edit])
@@ -93,7 +99,9 @@ fn decode_update(update: &Update) -> Option<Vec<Edit>> {
         return None;
     }
     Some(
-        rest.as_chunks::<24>().0.iter()
+        rest.as_chunks::<24>()
+            .0
+            .iter()
             .map(|edit| {
                 let n = |at: usize| u64::from_le_bytes(edit[at..at + 8].try_into().expect("eight bytes"));
                 (n(0), n(8), n(16))
@@ -111,7 +119,9 @@ fn decode_version(version: &Version) -> Option<BTreeMap<u64, u64>> {
         return None;
     }
     Some(
-        rest.as_chunks::<16>().0.iter()
+        rest.as_chunks::<16>()
+            .0
+            .iter()
             .map(|pair| {
                 let n = |at: usize| u64::from_le_bytes(pair[at..at + 8].try_into().expect("eight bytes"));
                 (n(0), n(8))

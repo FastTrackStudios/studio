@@ -7,12 +7,12 @@
 //! silence and back, with and without the paths' preconditions (short
 //! delays, vintage reads, jitter) so the fallbacks are crossed too.
 
-use dsp_core::golden::signal::{noise, widen};
-use reverb::AlgorithmType;
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::algorithms;
 use crate::primitives::fdn::{Fdn, MixMatrix};
 use crate::primitives::modulated_allpass::ModulatedAllpass;
+use dsp_core::golden::signal::{noise, widen};
+use reverb::AlgorithmType;
 
 const SR: f64 = 48_000.0;
 /// Every block length the paths cut at, and around them.

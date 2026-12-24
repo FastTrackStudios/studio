@@ -83,7 +83,9 @@ pub fn record_with(root: &SceneNode, ink: Option<InkMap>, faces: &[(&str, std::s
 /// a page of music in a theme page's slot.
 pub fn paint_in(scene: &Scene, page: Rect, canvas: &mut dyn Canvas, slot: Rect, at: Affine) {
     canvas.push_clip(at, &slot.to_path(0.1));
-    let fit = Affine::translate(slot.origin().to_vec2()) * Affine::scale_non_uniform(slot.width() / page.width().max(1e-9), slot.height() / page.height().max(1e-9)) * Affine::translate(-page.origin().to_vec2());
+    let fit = Affine::translate(slot.origin().to_vec2())
+        * Affine::scale_non_uniform(slot.width() / page.width().max(1e-9), slot.height() / page.height().max(1e-9))
+        * Affine::translate(-page.origin().to_vec2());
     replay(scene, canvas, at * fit);
     canvas.pop();
 }
@@ -108,18 +110,30 @@ pub fn replay(scene: &Scene, canvas: &mut dyn Canvas, at: Affine) {
             RenderCommand::PopLayer => canvas.pop(),
             RenderCommand::GlyphRun(run) => {
                 let Some(brush) = brush(&run.brush) else { continue };
-                let Ok(font) = skrifa::FontRef::from_index(run.font_data.data.as_ref(), run.font_data.index) else { continue };
+                let Ok(font) = skrifa::FontRef::from_index(run.font_data.data.as_ref(), run.font_data.index) else {
+                    continue;
+                };
                 let glyph_at = run.glyph_transform.unwrap_or(Affine::IDENTITY);
                 for glyph in &run.glyphs {
                     if let Some(outline) = outline(&font, glyph.id, run.font_size) {
                         // Font outlines are y up; the run's space is y down.
-                        let placed = at * run.transform * Affine::translate((f64::from(glyph.x), f64::from(glyph.y))) * glyph_at * Affine::scale_non_uniform(1.0, -1.0);
+                        let placed = at
+                            * run.transform
+                            * Affine::translate((f64::from(glyph.x), f64::from(glyph.y)))
+                            * glyph_at
+                            * Affine::scale_non_uniform(1.0, -1.0);
                         canvas.fill(placed, Fill::NonZero, &brush, None, &outline);
                     }
                 }
             }
             // A soft shadow has no place on a page of music; drawn as its box.
-            RenderCommand::BoxShadow(shadow) => canvas.fill(at * shadow.transform, Fill::NonZero, &Brush::Solid(shadow.brush), None, &shadow.rect.to_path(0.1)),
+            RenderCommand::BoxShadow(shadow) => canvas.fill(
+                at * shadow.transform,
+                Fill::NonZero,
+                &Brush::Solid(shadow.brush),
+                None,
+                &shadow.rect.to_path(0.1),
+            ),
         }
     }
 }
@@ -138,7 +152,9 @@ fn brush(paint: &Paint) -> Option<Brush> {
 fn outline(font: &skrifa::FontRef<'_>, id: u32, size: f32) -> Option<BezPath> {
     let glyph = font.outline_glyphs().get(skrifa::GlyphId::new(id))?;
     let mut pen = Pen(BezPath::new());
-    glyph.draw(DrawSettings::unhinted(Size::new(size), LocationRef::default()), &mut pen).ok()?;
+    glyph
+        .draw(DrawSettings::unhinted(Size::new(size), LocationRef::default()), &mut pen)
+        .ok()?;
     Some(pen.0)
 }
 
@@ -155,7 +171,11 @@ impl OutlinePen for Pen {
         self.0.quad_to((f64::from(cx), f64::from(cy)), (f64::from(x), f64::from(y)));
     }
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.0.curve_to((f64::from(cx0), f64::from(cy0)), (f64::from(cx1), f64::from(cy1)), (f64::from(x), f64::from(y)));
+        self.0.curve_to(
+            (f64::from(cx0), f64::from(cy0)),
+            (f64::from(cx1), f64::from(cy1)),
+            (f64::from(x), f64::from(y)),
+        );
     }
     fn close(&mut self) {
         self.0.close_path();

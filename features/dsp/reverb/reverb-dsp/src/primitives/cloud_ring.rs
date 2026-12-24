@@ -455,15 +455,22 @@ impl CloudRing {
     /// edge loses. Call it after the time and the damping are set.
     pub fn set_decay_curve(&mut self, bands: &[DecayBand; DECAY_BANDS]) {
         let mut eqs = (core::mem::take(&mut self.outer_eq), core::mem::take(&mut self.inner_eq));
-        eqs.0.set(bands, self.sample_rate, |hz| loop_eq::loss_db(self.edge * self.edge_lp_gain(hz)));
-        eqs.1.set(bands, self.sample_rate, |hz| loop_eq::loss_db(self.edge_inner * self.edge_lp_gain(hz)));
+        eqs.0
+            .set(bands, self.sample_rate, |hz| loop_eq::loss_db(self.edge * self.edge_lp_gain(hz)));
+        eqs.1.set(bands, self.sample_rate, |hz| {
+            loop_eq::loss_db(self.edge_inner * self.edge_lp_gain(hz))
+        });
         (self.outer_eq, self.inner_eq) = eqs;
     }
 
     /// The edges' low-pass at `hz`.
     fn edge_lp_gain(&self, hz: f64) -> f64 {
         let [half, _] = &self.halves;
-        if self.edge_lp { half.lp1.response(loop_eq::unit_delay(hz, self.sample_rate)).norm() } else { 1.0 }
+        if self.edge_lp {
+            half.lp1.response(loop_eq::unit_delay(hz, self.sample_rate)).norm()
+        } else {
+            1.0
+        }
     }
 
     /// The decay-time setting whose edges have the gain these have at `hz`,
@@ -496,7 +503,11 @@ impl CloudRing {
 
     /// How much faster than its own the first pass is made to fall, 1/s.
     fn floor_tilt(&self) -> f64 {
-        if self.t60 < FLOOR_T60 { 1.0 / self.t60 - 1.0 / FLOOR_T60 } else { 0.0 }
+        if self.t60 < FLOOR_T60 {
+            1.0 / self.t60 - 1.0 / FLOOR_T60
+        } else {
+            0.0
+        }
     }
 
     fn update_gains(&mut self) {
@@ -594,7 +605,9 @@ impl CloudRing {
         for (channel, half, into, on) in [(0, &mut *a, into_a, a_on), (1, &mut *b, into_b, b_on)] {
             let y1 = half.first.tick(into);
             half.line1.write(flush(y1));
-            let y2 = half.second.tick(self.inner_eq.tick(edge(&mut half.lp1, on, self.edge_inner), channel));
+            let y2 = half
+                .second
+                .tick(self.inner_eq.tick(edge(&mut half.lp1, on, self.edge_inner), channel));
             half.line2.write(flush(y2 + x));
         }
         // `read(1)` is the sample just written: a delay of k is read(k + 1).

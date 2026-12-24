@@ -91,7 +91,8 @@ impl Selector<'_> {
 /// The patch's articulation whose id, label or alias is `name` (any case),
 /// or starts with it.
 fn named<'a>(spec: &'a LibrarySpec, name: &str) -> Option<&'a ArticulationSpec> {
-    let named = |candidate: &str| candidate.eq_ignore_ascii_case(name) || candidate.to_ascii_lowercase().starts_with(&name.to_ascii_lowercase());
+    let named =
+        |candidate: &str| candidate.eq_ignore_ascii_case(name) || candidate.to_ascii_lowercase().starts_with(&name.to_ascii_lowercase());
     spec.articulations
         .iter()
         .find(|a| named(&a.id) || named(&a.label) || a.aliases.iter().any(|alias| named(alias)))

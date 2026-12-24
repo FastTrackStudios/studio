@@ -270,12 +270,7 @@ impl DriftController {
 
     /// What to do, given this engine's latest snapshot and the leader's
     /// position, both stamped in the same clock, at `now_micros` in it.
-    pub fn step(
-        &mut self,
-        local: &AudioSnapshot,
-        leader: &Position,
-        now_micros: f64,
-    ) -> Correction {
+    pub fn step(&mut self, local: &AudioSnapshot, leader: &Position, now_micros: f64) -> Correction {
         let c = self.config;
         if now_micros - leader.host_micros > c.max_position_age_micros {
             self.last_drift = None;
@@ -296,9 +291,7 @@ impl DriftController {
             }
             (false, false) => {
                 self.last_drift = None;
-                if (local.playhead_seconds - leader.playhead_seconds).abs()
-                    > c.locate_threshold_seconds
-                {
+                if (local.playhead_seconds - leader.playhead_seconds).abs() > c.locate_threshold_seconds {
                     self.locate(leader, now_micros, false)
                 } else {
                     self.back_to(1.0)
@@ -334,15 +327,35 @@ impl DriftController {
         }
         self.measured_at = Some(at_micros);
         let pulling = drift.abs() > c.pull_from_seconds;
-        let convergence = if pulling { c.pull_convergence_seconds.min(c.convergence_seconds) } else { c.convergence_seconds };
-        let proportional = if drift.abs() < c.deadband_seconds { 0.0 } else { -drift / convergence };
-        let limit = if pulling { c.pull_rate_deviation.max(c.max_rate_deviation) } else { c.max_rate_deviation };
+        let convergence = if pulling {
+            c.pull_convergence_seconds.min(c.convergence_seconds)
+        } else {
+            c.convergence_seconds
+        };
+        let proportional = if drift.abs() < c.deadband_seconds {
+            0.0
+        } else {
+            -drift / convergence
+        };
+        let limit = if pulling {
+            c.pull_rate_deviation.max(c.max_rate_deviation)
+        } else {
+            c.max_rate_deviation
+        };
         let wanted = leader_playrate * (1.0 + (proportional + self.integral).clamp(-limit, limit));
         // Pulling, or back from beyond what's held: glides fast; held, slow.
         let fast = pulling || (self.rate - leader_playrate).abs() > c.max_rate_deviation * leader_playrate * 1.000_001;
-        let slew = if fast { c.pull_slew_per_second.max(c.rate_slew_per_second) } else { c.rate_slew_per_second };
+        let slew = if fast {
+            c.pull_slew_per_second.max(c.rate_slew_per_second)
+        } else {
+            c.rate_slew_per_second
+        };
         let step = slew * since;
-        let rate = if slew.is_finite() { self.rate + (wanted - self.rate).clamp(-step, step) } else { wanted };
+        let rate = if slew.is_finite() {
+            self.rate + (wanted - self.rate).clamp(-step, step)
+        } else {
+            wanted
+        };
         self.back_to(rate)
     }
 

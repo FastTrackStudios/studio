@@ -100,9 +100,22 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     let mix = sheet.view("mix_picture", reverb::id::MIX, "@same", (0.0, 1.0));
     let damp = sheet.view("damp_picture", reverb::id::DAMPING, "@same", (0.0, 1.0));
     // Sync is the decay mode's third choice (`DECAY_MODE_LABELS`).
-    let sync = reverb::DECAY_MODE_LABELS.iter().position(|l| *l == "Sync").expect("the decay has a Sync mode") as f64;
-    let decay = sheet.synced_view("decay_picture", reverb::id::DECAY_TIME, (0.0, reverb::MAX_DECAY_S), (reverb::id::DECAY_MODE, sync, reverb::id::DECAY_NOTE));
-    let predelay = sheet.synced_view("predelay_picture", reverb::id::PREDELAY, (0.0, 10_000.0), (reverb::id::PREDELAY_SYNC, 1.0, reverb::id::PREDELAY_NOTE));
+    let sync = reverb::DECAY_MODE_LABELS
+        .iter()
+        .position(|l| *l == "Sync")
+        .expect("the decay has a Sync mode") as f64;
+    let decay = sheet.synced_view(
+        "decay_picture",
+        reverb::id::DECAY_TIME,
+        (0.0, reverb::MAX_DECAY_S),
+        (reverb::id::DECAY_MODE, sync, reverb::id::DECAY_NOTE),
+    );
+    let predelay = sheet.synced_view(
+        "predelay_picture",
+        reverb::id::PREDELAY,
+        (0.0, 10_000.0),
+        (reverb::id::PREDELAY_SYNC, 1.0, reverb::id::PREDELAY_NOTE),
+    );
     let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = reverb::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
     let families = ["room", "hall", "plate", "spring", "ambient", "random", "special", "ir"];
@@ -126,14 +139,46 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     // The space's family where the shader can't draw it.
     use crate::marks::{Family, Mark};
     let marks = [
-        Family { name: "room", mark: Mark::Flutter, color: "#90e0ef" },
-        Family { name: "hall", mark: Mark::Swell, color: "#4cc9f0" },
-        Family { name: "plate", mark: Mark::Ring, color: "#e9c46a" },
-        Family { name: "spring", mark: Mark::Coil, color: "#f4a261" },
-        Family { name: "ambient", mark: Mark::Haze, color: "#b388ff" },
-        Family { name: "random", mark: Mark::Scatter, color: "#80ed99" },
-        Family { name: "special", mark: Mark::Cliff, color: "#ff8fab" },
-        Family { name: "convolution", mark: Mark::Spikes, color: "#ffd166" },
+        Family {
+            name: "room",
+            mark: Mark::Flutter,
+            color: "#90e0ef",
+        },
+        Family {
+            name: "hall",
+            mark: Mark::Swell,
+            color: "#4cc9f0",
+        },
+        Family {
+            name: "plate",
+            mark: Mark::Ring,
+            color: "#e9c46a",
+        },
+        Family {
+            name: "spring",
+            mark: Mark::Coil,
+            color: "#f4a261",
+        },
+        Family {
+            name: "ambient",
+            mark: Mark::Haze,
+            color: "#b388ff",
+        },
+        Family {
+            name: "random",
+            mark: Mark::Scatter,
+            color: "#80ed99",
+        },
+        Family {
+            name: "special",
+            mark: Mark::Cliff,
+            color: "#ff8fab",
+        },
+        Family {
+            name: "convolution",
+            mark: Mark::Spikes,
+            color: "#ffd166",
+        },
     ];
     crate::marks::family_marks(b, id, (w, h), PROFILE, &marks, &of);
 }
@@ -258,8 +303,20 @@ fn eq(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64
         },
     );
     // A space with no loop has no decay for the bands to change.
-    let without: Vec<f64> = (0_u32..).zip(reverb::profiles::PROFILES).filter(|(_, p)| !p.decay_bands()).map(|(at, _)| f64::from(at)).collect();
-    kit::veil(b, rate, (4.0, 0.0, rect.2 - 8.0, 284.0), PROFILE, &without, false, "This space takes no decay bands");
+    let without: Vec<f64> = (0_u32..)
+        .zip(reverb::profiles::PROFILES)
+        .filter(|(_, p)| !p.decay_bands())
+        .map(|(at, _)| f64::from(at))
+        .collect();
+    kit::veil(
+        b,
+        rate,
+        (4.0, 0.0, rect.2 - 8.0, 284.0),
+        PROFILE,
+        &without,
+        false,
+        "This space takes no decay bands",
+    );
     let post = kit::shown_when(b, s, "After the Tail", inner, EQ_PAGE, &[1.0]);
     bands(
         b,
@@ -313,7 +370,14 @@ fn bands(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, count: usize, w
         kit::knob(b, sheet, column, &id(band.q), "Q", (cw * 0.73, 200.0), 28.0);
         match band.more {
             More::Notch => {
-                kit::toggle(b, sheet, column, &id(reverb::id::DECAY_NOTCH), "NOTCH", (5.0, 254.0, cw - 10.0, 22.0));
+                kit::toggle(
+                    b,
+                    sheet,
+                    column,
+                    &id(reverb::id::DECAY_NOTCH),
+                    "NOTCH",
+                    (5.0, 254.0, cw - 10.0, 22.0),
+                );
             }
             More::SlopeAndPlace => {
                 let half = (cw - 14.0) / 2.0;

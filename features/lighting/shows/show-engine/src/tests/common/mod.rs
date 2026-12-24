@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::{ShowEngine, ShowEngineController, ShowEngineProcessor};
 use dmx::{DmxEvent, Universe};
 use dmx_encode::{OutputFrame, Universes, encode};
 use light_playback::{Class, Playbacks};
@@ -13,7 +14,6 @@ use processor::{Format, Rig};
 use show_cook::Stage;
 use show_cook::live::Lights;
 use show_cook::tick::Tick;
-use crate::{ShowEngine, ShowEngineController, ShowEngineProcessor};
 use song_map::{Bars, Section, SongMap};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Samples, Seconds};

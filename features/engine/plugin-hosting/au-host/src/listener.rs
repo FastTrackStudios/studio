@@ -32,7 +32,13 @@ const BEGIN_GESTURE: u32 = 1;
 const END_GESTURE: u32 = 2;
 
 type Listener = *mut c_void;
-type Proc = unsafe extern "C-unwind" fn(user: *mut c_void, object: *mut c_void, event: *const AudioUnitEvent, host_time: u64, value: AudioUnitParameterValue);
+type Proc = unsafe extern "C-unwind" fn(
+    user: *mut c_void,
+    object: *mut c_void,
+    event: *const AudioUnitEvent,
+    host_time: u64,
+    value: AudioUnitParameterValue,
+);
 
 #[link(name = "AudioToolbox", kind = "framework")]
 unsafe extern "C-unwind" {
@@ -50,7 +56,13 @@ unsafe extern "C-unwind" {
     #[cfg(test)]
     fn AUEventListenerNotify(listener: Listener, object: *mut c_void, event: *const AudioUnitEvent) -> i32;
     #[cfg(test)]
-    fn AUParameterSet(listener: Listener, object: *mut c_void, parameter: *const AudioUnitParameter, value: AudioUnitParameterValue, offset: u32) -> i32;
+    fn AUParameterSet(
+        listener: Listener,
+        object: *mut c_void,
+        parameter: *const AudioUnitParameter,
+        value: AudioUnitParameterValue,
+        offset: u32,
+    ) -> i32;
 }
 
 /// The run loop the listeners are called on: a thread's own, started the
@@ -165,11 +177,21 @@ impl Drop for Listening {
 }
 
 /// The listener's callback: one event heard.
-unsafe extern "C-unwind" fn heard_one(user: *mut c_void, _: *mut c_void, event: *const AudioUnitEvent, _: u64, value: AudioUnitParameterValue) {
+unsafe extern "C-unwind" fn heard_one(
+    user: *mut c_void,
+    _: *mut c_void,
+    event: *const AudioUnitEvent,
+    _: u64,
+    value: AudioUnitParameterValue,
+) {
     // SAFETY: the `Heard` given when the listener was made, alive until
     // it's disposed of; AudioToolbox's event for the call.
-    let (Some(heard), Some(event)) = (unsafe { user.cast::<Heard>().as_ref() }, unsafe { event.as_ref() }) else { return };
-    let Some((_, described)) = heard.parameters.iter().find(|(id, _)| *id == event.parameter.mParameterID) else { return };
+    let (Some(heard), Some(event)) = (unsafe { user.cast::<Heard>().as_ref() }, unsafe { event.as_ref() }) else {
+        return;
+    };
+    let Some((_, described)) = heard.parameters.iter().find(|(id, _)| *id == event.parameter.mParameterID) else {
+        return;
+    };
     let parameter: ParameterId = described.id.clone();
     let change = match event.kind {
         VALUE_CHANGE => ParameterChange::Value {

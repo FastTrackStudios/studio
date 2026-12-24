@@ -57,7 +57,17 @@ pub fn SongArrangement(
     // What the canvas paints, made again when the arrangement changes (a
     // signal, not a memo: what's painted has no equality). Never read here:
     // the canvas follows it itself.
-    let paint = move |look: &theme::look::Look, shown: &Arrangement| Rc::new(timeline_lanes::lanes(look, &shown.song, &shown.lanes, Layout { panel, ..Layout::default() }));
+    let paint = move |look: &theme::look::Look, shown: &Arrangement| {
+        Rc::new(timeline_lanes::lanes(
+            look,
+            &shown.song,
+            &shown.lanes,
+            Layout {
+                panel,
+                ..Layout::default()
+            },
+        ))
+    };
     let mut painted = {
         let look = look.clone();
         use_signal(move || paint(&look, &arrangement.peek()))
@@ -95,7 +105,9 @@ pub fn SongArrangement(
             return;
         }
         let held = event.modifiers();
-        let Some(chord) = crate::keys::chord(&event.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta()) else { return };
+        let Some(chord) = crate::keys::chord(&event.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta()) else {
+            return;
+        };
         let mut sequence = pending.peek().clone();
         sequence.push(chord);
         match keymap.pressed(&sequence) {

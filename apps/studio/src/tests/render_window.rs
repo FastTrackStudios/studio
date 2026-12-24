@@ -26,5 +26,8 @@ fn a_render_is_followed_and_its_checkboxes_say_what_happens_after() {
     let closed = close.after(&Ask::Close, None);
     assert!(!closed.open);
     let again = closed.opened();
-    assert!(again.close_when_done && again.back_when_done, "opened again, its boxes as they were");
+    assert!(
+        again.close_when_done && again.back_when_done,
+        "opened again, its boxes as they were"
+    );
 }

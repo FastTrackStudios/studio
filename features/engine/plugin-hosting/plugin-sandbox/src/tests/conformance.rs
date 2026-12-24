@@ -9,13 +9,13 @@ use std::{
     time::Duration,
 };
 
-use audio::Audio;
-use plugin_host::{AudioPort, Ports};
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
+use audio::Audio;
+use plugin_host::{AudioPort, Ports};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
 
@@ -46,7 +46,9 @@ impl Processor for Through {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for (channel, buffer) in out.channels_mut().enumerate() {
             buffer[..frames].copy_from_slice(&input.channel(channel)[..frames]);
         }
@@ -69,7 +71,13 @@ fn sandboxed() -> SandboxedProcessor {
         let mut served = Served::new(Box::new(Through), &opened);
         serve(&opened, &mut served, &AtomicBool::new(false));
     });
-    SandboxedProcessor::new(region, ports(), Latencies { now: 0, most: 0 }, Duration::from_secs(1), Arc::new(Watch::default()))
+    SandboxedProcessor::new(
+        region,
+        ports(),
+        Latencies { now: 0, most: 0 },
+        Duration::from_secs(1),
+        Arc::new(Watch::default()),
+    )
 }
 
 processor_conformance::suite!(sandboxed);

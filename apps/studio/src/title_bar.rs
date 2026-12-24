@@ -181,7 +181,12 @@ pub fn TitleLeft(screen: ScreenHandle) -> Element {
         EventHandler::new(move |()| toggling.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into()))
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
-    let (mixer, editor, browser, fx) = (shows("mixer"), shows("midi editor"), shows(key_bindings::command::BROWSER), shows("fx-row"));
+    let (mixer, editor, browser, fx) = (
+        shows("mixer"),
+        shows("midi editor"),
+        shows(key_bindings::command::BROWSER),
+        shows("fx-row"),
+    );
     let inspector = shows(key_bindings::command::INSPECTOR);
     let mixer_glyph = rsx! { path { d: "M4 2.5v11M8 2.5v11M12 2.5v11M2.5 9h3M6.5 5h3M10.5 10.5h3", fill: "none", stroke: ink(mixer), stroke_width: "1.4", stroke_linecap: "round" } };
     let browser_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(browser), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(browser), stroke_width: "1.4" } };
@@ -238,7 +243,8 @@ fn SongViews(screen: ScreenHandle) -> Element {
     let chart_ink = ink(chart);
     let chart_glyph = rsx! { rect { x: "3", y: "2", width: "10", height: "12", rx: "1.5", fill: "none", stroke: chart_ink, stroke_width: "1.3" } path { d: "M5.5 5.5h5M5.5 8h5M5.5 10.5h3", stroke: chart_ink, stroke_width: "1.2", stroke_linecap: "round" } };
     let lyrics_ink = ink(lyrics);
-    let lyrics_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: lyrics_ink, stroke_width: "1.3", stroke_linecap: "round" } };
+    let lyrics_glyph =
+        rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: lyrics_ink, stroke_width: "1.3", stroke_linecap: "round" } };
     let notes_ink = ink(notes);
     let notes_glyph = rsx! { path { d: "M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 8.5l1.5 1.5 3-3", fill: "none", stroke: notes_ink, stroke_width: "1.3", stroke_linejoin: "round", stroke_linecap: "round" } };
     rsx! {

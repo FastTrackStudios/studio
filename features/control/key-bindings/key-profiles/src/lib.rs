@@ -19,4 +19,4 @@ pub mod bridge;
 pub mod loader;
 pub mod proto;
 
-pub use loader::{Definitions,Profile, definitions_from, list_profiles, load_profile_dir, load_profile_from, profile_from_section_str};
+pub use loader::{Definitions, Profile, definitions_from, list_profiles, load_profile_dir, load_profile_from, profile_from_section_str};

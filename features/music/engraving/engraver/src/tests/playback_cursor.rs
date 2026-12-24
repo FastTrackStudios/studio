@@ -11,9 +11,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::golden::{assert_golden, differing};
+use crate::renderer::{ChartTheme, ChartView, PlayheadStyle, RenderConfig, points_to_px};
 use anyrender::ImageRenderer as _;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use crate::renderer::{ChartTheme, ChartView, PlayheadStyle, RenderConfig, points_to_px};
 use peniko::Color;
 
 /// Mixed durations, a tie, bars of rest, a repeat with two endings and a

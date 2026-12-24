@@ -12,9 +12,9 @@
 //! capability gate is computed keyflow-style (profile) and passed to the
 //! document side, which normally derives it from the library spec.
 
+use crate::document::{DocCc, DocNote, TrackDocument, stage1_annotations as doc_annotations};
 use keyflow_lang::orchestra::mirror::stage1_annotations as mirror_annotations;
 use keyflow_lang::orchestra::{Config, MidiNote, detect_profile, process_part};
-use crate::document::{DocCc, DocNote, TrackDocument, stage1_annotations as doc_annotations};
 
 /// The keyflow orchestral `.mxl` corpus, or `None` to SKIP.
 ///
@@ -48,10 +48,7 @@ fn corpus_files() -> Option<Vec<std::path::PathBuf>> {
 }
 
 /// keyflow engine channels are 1-based; documents are 0-based.
-fn to_document(
-    notes: &[MidiNote],
-    ccs: &[keyflow_lang::orchestra::engine::CcEvent],
-) -> TrackDocument {
+fn to_document(notes: &[MidiNote], ccs: &[keyflow_lang::orchestra::engine::CcEvent]) -> TrackDocument {
     TrackDocument {
         version: 1,
         seed: 0,

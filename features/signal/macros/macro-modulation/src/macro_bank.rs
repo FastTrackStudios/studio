@@ -75,11 +75,7 @@ impl MacroKnob {
     pub fn format_value(&self) -> String {
         if self.bipolar {
             let pct = ((self.value - 0.5) * 200.0).round() as i32;
-            if pct > 0 {
-                format!("+{pct}%")
-            } else {
-                format!("{pct}%")
-            }
+            if pct > 0 { format!("+{pct}%") } else { format!("{pct}%") }
         } else {
             format!("{:.0}%", self.value * 100.0)
         }
@@ -208,9 +204,7 @@ impl MacroBank {
     /// Get the selector knob (if configured).
     #[must_use]
     pub fn selector_knob(&self) -> Option<&MacroKnob> {
-        self.group_selector
-            .as_ref()
-            .and_then(|sel| self.get(&sel.knob_id))
+        self.group_selector.as_ref().and_then(|sel| self.get(&sel.knob_id))
     }
 
     /// Find the active group for a given selector value.
@@ -353,8 +347,7 @@ mod tests {
     fn compute_binding_with_response_curve() {
         let mut knob = MacroKnob::new("k1", "Drive");
         knob.set_value(0.5);
-        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0)
-            .with_curve(ResponseCurve::Power { exponent: 2.0 });
+        let binding = MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(ResponseCurve::Power { exponent: 2.0 });
         let result = knob.compute_binding_value(&binding);
         // 0.5^2 = 0.25, so result = 0.0 + (1.0 - 0.0) * 0.25 = 0.25
         assert!((result - 0.25).abs() < 1e-6);
@@ -385,9 +378,8 @@ mod tests {
     fn serde_round_trip() {
         let mut bank = MacroBank::new();
         let mut knob = MacroKnob::new("k1", "Drive");
-        knob.bindings.push(
-            MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut),
-        );
+        knob.bindings
+            .push(MacroBinding::from_ids("amp", "gain", 0.0, 1.0).with_curve(EasingCurve::CubicInOut));
         bank.add(knob);
         let json = serde_json::to_string(&bank).unwrap();
         let parsed: MacroBank = serde_json::from_str(&json).unwrap();
@@ -397,8 +389,7 @@ mod tests {
     #[test]
     fn serde_backward_compat_old_json_without_groups() {
         // Old serialized JSON only had "knobs" — no group_selector or groups
-        let old_json =
-            r#"{"knobs":[{"id":"k1","label":"Drive","value":0.5,"color":null,"bindings":[]}]}"#;
+        let old_json = r#"{"knobs":[{"id":"k1","label":"Drive","value":0.5,"color":null,"bindings":[]}]}"#;
         let bank: MacroBank = serde_json::from_str(old_json).unwrap();
         assert_eq!(bank.knobs.len(), 1);
         assert!(bank.group_selector.is_none());

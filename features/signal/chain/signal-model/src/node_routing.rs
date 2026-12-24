@@ -315,16 +315,8 @@ impl Zone {
 fn ramp(x: u8, lo: u8, hi: u8, xfade: u8) -> f32 {
     let (x, lo, hi, xf) = (f32::from(x), f32::from(lo), f32::from(hi), f32::from(xfade));
 
-    let rising = if xf == 0.0 {
-        f32::from(u8::from(x >= lo))
-    } else {
-        (x - lo) / xf
-    };
-    let falling = if xf == 0.0 {
-        f32::from(u8::from(x <= hi))
-    } else {
-        (hi - x) / xf
-    };
+    let rising = if xf == 0.0 { f32::from(u8::from(x >= lo)) } else { (x - lo) / xf };
+    let falling = if xf == 0.0 { f32::from(u8::from(x <= hi)) } else { (hi - x) / xf };
     rising.min(falling).clamp(0.0, 1.0)
 }
 
@@ -346,10 +338,7 @@ mod tests {
         // The worship keys rig's Rhodes lane: below middle C only.
         let under = Zone::keys(0, 59);
         assert!(under.note_gain(48, 100) > 0.99);
-        assert!(
-            under.note_gain(72, 100) < f32::EPSILON,
-            "silent above the split"
-        );
+        assert!(under.note_gain(72, 100) < f32::EPSILON, "silent above the split");
     }
 
     /// The point of a crossfade: a note in the overlap plays both neighbours
@@ -363,10 +352,7 @@ mod tests {
             ..Zone::full()
         };
         let edge = z.key_gain(66);
-        assert!(
-            edge > 0.0 && edge < 1.0,
-            "a note inside the fade is partial, got {edge}"
-        );
+        assert!(edge > 0.0 && edge < 1.0, "a note inside the fade is partial, got {edge}");
         assert!(z.key_gain(48) < f32::EPSILON, "and outside is silent");
     }
 

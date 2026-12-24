@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use sound_tags::{StructuredTag, TagSet};
 use facet::Facet;
+use sound_tags::{StructuredTag, TagSet};
 
 use crate::SamplerError;
 
@@ -297,10 +297,7 @@ impl LibrarySpec {
         if active {
             if !artic_id.starts_with("Sord") {
                 let mut sord_id = arrayvec::ArrayString::<64>::new();
-                if sord_id.try_push_str("Sord").is_ok()
-                    && sord_id.try_push_str(artic_id).is_ok()
-                    && self.articulation(&sord_id).is_some()
-                {
+                if sord_id.try_push_str("Sord").is_ok() && sord_id.try_push_str(artic_id).is_ok() && self.articulation(&sord_id).is_some() {
                     return Some(sord_id);
                 }
             }
@@ -2146,7 +2143,11 @@ pub fn default_amp_env(artic_id: &str, role: AmpEnvRole) -> Option<(&'static [En
 /// no copy.
 #[must_use]
 pub fn contains_ignore_ascii_case(text: &str, part: &str) -> bool {
-    part.is_empty() || text.as_bytes().windows(part.len()).any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
+    part.is_empty()
+        || text
+            .as_bytes()
+            .windows(part.len())
+            .any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
 }
 
 /// Read the `STINFO` sustain-loop tag from a FLAC's Vorbis comment:
@@ -3997,7 +3998,8 @@ impl LibrarySpec {
         let own = artic.and_then(|id| self.articulation(id)).and_then(|a| a.live.as_ref());
         let pick = |f: fn(&LiveSpec) -> Option<u32>| own.and_then(f).or_else(|| patch.and_then(f));
         LivePolicy {
-            transition_ms: pick(|l| l.transition_ms).unwrap_or_else(|| self.fastest_low_latency_ms().unwrap_or(LiveSpec::DEFAULT_TRANSITION_MS)),
+            transition_ms: pick(|l| l.transition_ms)
+                .unwrap_or_else(|| self.fastest_low_latency_ms().unwrap_or(LiveSpec::DEFAULT_TRANSITION_MS)),
             legato_interval_max: own
                 .and_then(|l| l.legato_interval_max)
                 .or_else(|| patch.and_then(|l| l.legato_interval_max))
@@ -4016,7 +4018,14 @@ impl LibrarySpec {
     /// shortest delay of `legato_engine.low_latency`'s zones.
     #[must_use]
     pub fn fastest_low_latency_ms(&self) -> Option<u32> {
-        self.legato_engine.as_ref()?.low_latency.as_ref()?.zones.iter().map(|z| z.delay_ms).min()
+        self.legato_engine
+            .as_ref()?
+            .low_latency
+            .as_ref()?
+            .zones
+            .iter()
+            .map(|z| z.delay_ms)
+            .min()
     }
 
     /// The latency the live version reports: the largest any articulation
@@ -5146,11 +5155,32 @@ mod tests {
     /// the lowercased copy did, for ids in any case, non-ASCII ones too.
     #[test]
     fn matching_ids_without_lowercasing_answers_as_lowercasing_did() {
-        let ids = ["Vibsus", "NVSus", "Nonvib Sus", "sord_nv", "SordVib", "Marcato Leg", "PORT", "Rel", "Kelvin\u{212a}", "nonv\u{130}b", "ÄnV", ""];
+        let ids = [
+            "Vibsus",
+            "NVSus",
+            "Nonvib Sus",
+            "sord_nv",
+            "SordVib",
+            "Marcato Leg",
+            "PORT",
+            "Rel",
+            "Kelvin\u{212a}",
+            "nonv\u{130}b",
+            "ÄnV",
+            "",
+        ];
         for id in ids {
             for part in ["nv", "nonvib", "rel", "port", "marc", "leg", "marcato", "mod", "legato"] {
-                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_lowercase().contains(part), "{id:?} {part:?}");
-                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_ascii_lowercase().contains(part), "{id:?} {part:?}");
+                assert_eq!(
+                    super::contains_ignore_ascii_case(id, part),
+                    id.to_lowercase().contains(part),
+                    "{id:?} {part:?}"
+                );
+                assert_eq!(
+                    super::contains_ignore_ascii_case(id, part),
+                    id.to_ascii_lowercase().contains(part),
+                    "{id:?} {part:?}"
+                );
             }
         }
     }
@@ -5388,7 +5418,10 @@ mod tests {
     fn the_live_version_resolves_per_articulation_with_its_defaults() {
         let bare = LibrarySpec::from_styx("name Bare\narticulations ( { id Leg, label Legato, kind @Legato, rr 1 } )\n").unwrap();
         let p = bare.live_policy(Some("Leg"));
-        assert_eq!((p.transition_ms, p.legato_interval_max, p.latency_ms), (LiveSpec::DEFAULT_TRANSITION_MS, 2, 0));
+        assert_eq!(
+            (p.transition_ms, p.legato_interval_max, p.latency_ms),
+            (LiveSpec::DEFAULT_TRANSITION_MS, 2, 0)
+        );
 
         let styx = "name Full\n\
             live_legato_interval_max 3\n\
@@ -5408,5 +5441,4 @@ mod tests {
         assert_eq!(leg.attack_trim_ms, 10, "the rest from the patch");
         assert_eq!(full.live_latency_ms(), 30);
     }
-
 }

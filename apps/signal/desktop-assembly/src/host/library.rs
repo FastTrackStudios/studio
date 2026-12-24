@@ -35,7 +35,10 @@ fn now_secs() -> u64 {
 }
 
 fn known(home: &Path) -> Known {
-    std::fs::read(home.join(RIGS)).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+    std::fs::read(home.join(RIGS))
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default()
 }
 
 fn know(home: &Path, change: impl FnOnce(&mut Known)) {
@@ -75,7 +78,11 @@ pub(super) fn names(home: &Path) -> Vec<String> {
 
 fn read(home: &Path, name: &str) -> Option<Profile> {
     let path = profile_path_in(home, name);
-    if path.is_file() { load_profile(path).ok() } else { STARTERS.contains(&name).then(|| starter_named(home, name)) }
+    if path.is_file() {
+        load_profile(path).ok()
+    } else {
+        STARTERS.contains(&name).then(|| starter_named(home, name))
+    }
 }
 
 /// The rigs, those opened last first, then by name.
@@ -87,7 +94,13 @@ pub(super) fn cards(home: &Path) -> Vec<RigCard> {
             let profile = read(home, &name);
             RigCard {
                 opened: opened.get(&name).copied(),
-                stacks: profile.map_or_else(Vec::new, |profile| profile.stacks.iter().map(|stack| (stack.name.clone(), stack.patches.len())).collect()),
+                stacks: profile.map_or_else(Vec::new, |profile| {
+                    profile
+                        .stacks
+                        .iter()
+                        .map(|stack| (stack.name.clone(), stack.patches.len()))
+                        .collect()
+                }),
                 name,
             }
         })
@@ -123,7 +136,9 @@ impl Desktop {
     /// A copy of rig `name`, as it's edited now. Its name.
     pub(super) fn copy_rig(&self, name: &str) -> Result<String, String> {
         let open = self.state.borrow().tabs.named(name).map(|open| open.copy.now());
-        let mut profile = open.or_else(|| read(&self.home, name)).ok_or_else(|| format!("{name} doesn't read"))?;
+        let mut profile = open
+            .or_else(|| read(&self.home, name))
+            .ok_or_else(|| format!("{name} doesn't read"))?;
         let taken = names(&self.home);
         profile.name = free_name(name, &taken.iter().map(String::as_str).collect::<Vec<_>>());
         save_profile(profile_path_in(&self.home, &profile.name), &profile).map_err(words)?;
@@ -176,7 +191,11 @@ impl Desktop {
         let mut sheet = super::read_sheet(&self.home);
         let mut named = false;
         for overrides in sheet.overrides.values_mut() {
-            if overrides.profile.as_deref().is_some_and(|profile| profile.eq_ignore_ascii_case(name)) {
+            if overrides
+                .profile
+                .as_deref()
+                .is_some_and(|profile| profile.eq_ignore_ascii_case(name))
+            {
                 overrides.profile = Some(to.clone());
                 named = true;
             }
@@ -209,7 +228,10 @@ impl Desktop {
         }
         let trash = self.home.join(TRASH);
         let at = now_secs();
-        let bin = (0..).map(|n| format!("{at}-{n}")).find(|bin| !trash.join(bin).exists()).unwrap_or_default();
+        let bin = (0..)
+            .map(|n| format!("{at}-{n}"))
+            .find(|bin| !trash.join(bin).exists())
+            .unwrap_or_default();
         let folder = trash.join(&bin);
         std::fs::create_dir_all(folder.join(CHANGES)).map_err(words)?;
         let file = format!("{name}.json");
@@ -234,7 +256,10 @@ impl Desktop {
         let (folder, name) = bin.split_once('/').ok_or_else(|| "It isn't in the trash".to_owned())?;
         let folder = self.home.join(TRASH).join(folder);
         let file = format!("{name}.json");
-        for (from, into) in [(folder.join(&file), profile_path_in(&self.home, name)), (folder.join(CHANGES).join(&file), kept_path(&self.home, name))] {
+        for (from, into) in [
+            (folder.join(&file), profile_path_in(&self.home, name)),
+            (folder.join(CHANGES).join(&file), kept_path(&self.home, name)),
+        ] {
             if into.exists() {
                 return Err(format!("There's a rig named {name} already"));
             }

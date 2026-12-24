@@ -37,13 +37,7 @@ pub enum ButtonStyle {
 impl ButtonStyle {
     /// Every button in the kit, so a test or a contact sheet can walk them
     /// all without anyone having to remember to add the new one.
-    pub const ALL: [ButtonStyle; 5] = [
-        Self::Console,
-        Self::Illuminated,
-        Self::PushIn,
-        Self::Square,
-        Self::Metal,
-    ];
+    pub const ALL: [ButtonStyle; 5] = [Self::Console, Self::Illuminated, Self::PushIn, Self::Square, Self::Metal];
 
     /// What this button is made of — see
     /// [`button_kit`](crate::hardware::button_kit).
@@ -84,10 +78,7 @@ pub fn PanelButton(
     #[props(default = 34.0)] w: f64,
     #[props(default = 46.0)] h: f64,
 ) -> Element {
-    let on = handle
-        .as_ref()
-        .map(|h| h.normalized() >= 0.5)
-        .unwrap_or(false);
+    let on = handle.as_ref().map(|h| h.normalized() >= 0.5).unwrap_or(false);
     let wired = handle.is_some();
     let spec = style.spec();
     // An empty `led` overrides the part: a panel can ask for an unlit one of
@@ -254,30 +245,19 @@ pub fn Lamp(
 
 /// Segment boundaries of a console output meter, in dB — the ladder the
 /// numbers are printed against.
-pub const METER_STEPS_DB: &[f64] = &[
-    0.0, -2.0, -4.0, -6.0, -8.0, -10.0, -15.0, -20.0, -30.0, -40.0,
-];
+pub const METER_STEPS_DB: &[f64] = &[0.0, -2.0, -4.0, -6.0, -8.0, -10.0, -15.0, -20.0, -30.0, -40.0];
 
 /// Which segments are lit at a given level, top segment first.
 ///
 /// A segment lights when the level reaches its bottom edge, which is what
 /// makes a ladder read as a bar rather than as a dot.
 pub fn lit_segments(level_db: f32) -> usize {
-    METER_STEPS_DB
-        .iter()
-        .rev()
-        .take_while(|edge| (level_db as f64) >= **edge)
-        .count()
+    METER_STEPS_DB.iter().rev().take_while(|edge| (level_db as f64) >= **edge).count()
 }
 
 /// A segmented LED level meter.
 #[component]
-pub fn LedMeter(
-    scale: f64,
-    level_db: f32,
-    #[props(default = 130.0)] h: f64,
-    #[props(default = 13.0)] w: f64,
-) -> Element {
+pub fn LedMeter(scale: f64, level_db: f32, #[props(default = 130.0)] h: f64, #[props(default = 13.0)] w: f64) -> Element {
     let lit = lit_segments(level_db);
     let count = METER_STEPS_DB.len();
     let seg_h = h / count as f64;

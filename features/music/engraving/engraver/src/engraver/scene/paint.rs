@@ -477,7 +477,13 @@ impl PaintCommand {
     #[must_use]
     pub fn estimated_bounds(&self) -> Option<Rect> {
         match self {
-            Self::Text { text, font_size, position, anchor, .. } => {
+            Self::Text {
+                text,
+                font_size,
+                position,
+                anchor,
+                ..
+            } => {
                 let w = text.chars().count() as f64 * font_size * 0.62;
                 let (x0, x1) = match anchor {
                     TextAnchor::Start => (position.x, position.x + w),
@@ -490,7 +496,12 @@ impl PaintCommand {
                 // SMuFL: font-size = size * 4 (1 em = 4 staff spaces),
                 // drawn baseline-left.
                 let em = size * 4.0;
-                Some(Rect::new(position.x, position.y - em * 0.9, position.x + em * 1.2, position.y + em * 0.3))
+                Some(Rect::new(
+                    position.x,
+                    position.y - em * 0.9,
+                    position.x + em * 1.2,
+                    position.y + em * 0.3,
+                ))
             }
             other => other.bounding_box(),
         }

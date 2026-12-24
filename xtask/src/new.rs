@@ -89,10 +89,14 @@ fn folder(kind: Kind, name: &str, feature: Option<&str>) -> Result<String, Strin
 /// `session-web-assembly` for `session` is `apps/session/web-assembly`.
 fn assembly_folder(name: &str, app: Option<&str>) -> Result<String, String> {
     let Some(app) = app.filter(|app| is_name(app)) else {
-        return Err(format!("an assembly lives in the app it wires: cargo xtask new assembly {name} <app>"));
+        return Err(format!(
+            "an assembly lives in the app it wires: cargo xtask new assembly {name} <app>"
+        ));
     };
     if !name.ends_with("assembly") {
-        return Err(format!("an assembly says it's one, and for which platform: `{app}-<platform>-assembly`, not `{name}`"));
+        return Err(format!(
+            "an assembly says it's one, and for which platform: `{app}-<platform>-assembly`, not `{name}`"
+        ));
     }
     let folder = name.strip_prefix(&format!("{app}-")).unwrap_or(name);
     Ok(format!("apps/{app}/{folder}"))
@@ -246,7 +250,10 @@ mod tests {
             "apps/session/web-assembly"
         );
         assert!(folder(Kind::Assembly, "session-web-assembly", None).is_err(), "it names its app");
-        assert!(folder(Kind::Assembly, "session-engine", Some("session")).is_err(), "and says it's an assembly");
+        assert!(
+            folder(Kind::Assembly, "session-engine", Some("session")).is_err(),
+            "and says it's an assembly"
+        );
         assert_eq!(folder(Kind::App, "engine", None).unwrap(), "apps/engine");
     }
 

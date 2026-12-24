@@ -328,12 +328,10 @@ const AMP: &[(&str, &str, Law)] = &[
     ("level", "output_db", Law::Same),
 ];
 
-const MACHINE: &[(&str, &str)] = &[
-    (
-        "style",
-        "the face is its machine: choose another face (or the Pro's Space) to change it",
-    ),
-];
+const MACHINE: &[(&str, &str)] = &[(
+    "style",
+    "the face is its machine: choose another face (or the Pro's Space) to change it",
+)];
 const ALGORITHM: &[(&str, &str)] = &[(
     "algorithm",
     "the face is its algorithm: choose another face (or the Pro's Space) to change it",
@@ -925,14 +923,34 @@ pub const HARDWARE: &[Hardware] = &[
         &[],
         "The studio doubler on the PSOLA engine: detune (to 30 cents), delay, width as the voices' spread, mix as the voices'. Its voices are the Pro's (two, a new unison's).",
     ),
-    amp("dumble-sss", "Dumble SSS", "20-amp-dumble-sss", amp_face!("The boutique clean head.")),
+    amp(
+        "dumble-sss",
+        "Dumble SSS",
+        "20-amp-dumble-sss",
+        amp_face!("The boutique clean head."),
+    ),
     amp("dumble-ods", "Dumble ODS", "21-amp-dumble-ods", amp_face!("The overdrive special.")),
-    amp("vibroverb", "'64 Vibroverb", "22-amp-vibroverb", amp_face!("The blackface Vibroverb.")),
+    amp(
+        "vibroverb",
+        "'64 Vibroverb",
+        "22-amp-vibroverb",
+        amp_face!("The blackface Vibroverb."),
+    ),
     amp("two-rock", "Two-Rock", "23-amp-tworock", amp_face!("The Two-Rock head.")),
-    amp("deluxe-reverb", "Deluxe Reverb", "24-amp-deluxe", amp_face!("The blackface Deluxe Reverb.")),
+    amp(
+        "deluxe-reverb",
+        "Deluxe Reverb",
+        "24-amp-deluxe",
+        amp_face!("The blackface Deluxe Reverb."),
+    ),
     amp("twin-reverb", "Twin Reverb", "25-amp-twin", amp_face!("The blackface Twin Reverb.")),
     amp("ac30", "Vox AC30", "26-amp-ac30", amp_face!("The AC30.")),
-    amp("trio", "Amp Trio", "27-amp-jm-trio", amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture.")),
+    amp(
+        "trio",
+        "Amp Trio",
+        "27-amp-jm-trio",
+        amp_face!("Three amps side by side (a Vibroverb, a Dumble and a Two-Rock), one blended capture."),
+    ),
     rig(
         "2x12",
         "2x12 Cabinet",
@@ -1046,7 +1064,13 @@ pub fn manifest(hardware: &Hardware, face: &Face) -> Result<String, String> {
     if !views.is_empty() {
         let _ = writeln!(out, "}}\n\nviews {{");
         for (address, param, (lo, hi)) in &views {
-            let _ = writeln!(out, "    {} {{ param {param}, range ({} {}) }}", quoted(address), number(*lo), number(*hi));
+            let _ = writeln!(
+                out,
+                "    {} {{ param {param}, range ({} {}) }}",
+                quoted(address),
+                number(*lo),
+                number(*hi)
+            );
         }
     }
     let _ = writeln!(out, "}}\n\nmeters {{");
