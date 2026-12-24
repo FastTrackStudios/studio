@@ -181,6 +181,12 @@ fn the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and
             entry: playback::EntryId(1),
         })
         .expect("the busk takes the wash");
+    // The window hears of its own lights: what the strip says of a strobe.
+    // (Not of its output: this engine has none, which it says as a refusal.)
+    let safety = harness.people[0]
+        .screen
+        .read_action(actions::Action::LightsRead(lights::LightsRead::Safety));
+    assert!(safety.is_some());
     let locked = |h: &Harness| h.people[0].screen.desk_live().columns.get(&wash).map(|state| state.locked);
     assert_eq!(locked(&harness), Some(false), "held, not locked, under All");
     link.press(BuskPress::SongCues(SongCues::Off)).expect("sent");

@@ -1748,12 +1748,27 @@ async function written(origin) {
     check(at("a chart opens"), (await ann.open()) && (await ann.until(ann.engraved, 40000)));
     if (!(await ann.evaluate(`!!document.querySelector("[data-editor-id]")`))) await ann.evaluate(`document.querySelector('[data-title-button="text"], [data-title-button="notes"]')?.click()`);
     await ann.until(`document.querySelector("[data-editor-id]")`);
+    const lost = [];
     // A bar selected on the page, then all of it typed over: the page picks other bars meanwhile.
     for (const bar of [3, 1, 2]) {
       await beat(bar);
       await write(chart);
       check(at(`typed whole with bar ${bar} selected`), (await text()) === chart, JSON.stringify(await text()));
     }
+    // Everything selected, then a key that leaves the selection: the next letter is typed there, and
+    // replaces nothing. After each bar, as the page picks others while the text is typed.
+    for (const [bar, key, code, ctrl, before] of [[3, "End", 35, 2, false], [1, "End", 35, 0, false], [2, "ArrowRight", 39, 0, false], [3, "ArrowDown", 40, 0, false], [1, "ArrowLeft", 37, 0, true], [2, "Home", 36, 2, true]]) {
+      await beat(bar);
+      await write(chart);
+      await held("a", 65, 2);
+      await held(key, code, ctrl);
+      await ann.page("Input.insertText", { text: "x" });
+      await nowait(150);
+      const got = await text();
+      if (got !== (before ? `x${chart}` : `${chart}x`)) lost.push(`${ctrl ? "Ctrl+" : ""}${key}, bar ${bar}: ${JSON.stringify(got)}`);
+    }
+    check(at("a key after Ctrl+A leaves the selection, and nothing is lost"), lost.length === 0, lost.join(" | "));
+    await write(chart);
     await held("a", 65, 2);
     await held("End", 35, 2);
     await ann.page("Input.insertText", { text: " Hm7" });

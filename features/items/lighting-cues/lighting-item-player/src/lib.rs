@@ -427,6 +427,8 @@ impl LightingSource {
             stopped: a.stopped + b.stopped,
             darkened: a.darkened + b.darkened,
             lit: a.lit + b.lit,
+            slowed: a.slowed + b.slowed,
+            slowed_to: a.slowed_to.max(b.slowed_to),
         };
         players
             .iter()

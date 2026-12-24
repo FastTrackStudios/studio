@@ -82,6 +82,14 @@ impl<T: Clone> Debounce<T> {
         }
     }
 
+    /// What waits of `song`, if anything does, changed as `amend` changes it.
+    pub fn amend(&self, song: &str, amend: impl FnOnce(&mut T)) {
+        let mut pending = self.pending.borrow_mut();
+        if let Some((_, value)) = pending.iter_mut().find(|(waiting, _)| waiting == song) {
+            amend(value);
+        }
+    }
+
     /// `song`'s latest, if it waits to be written.
     #[must_use]
     pub fn waiting(&self, song: &str) -> Option<T> {
@@ -90,6 +98,15 @@ impl<T: Clone> Debounce<T> {
             .iter()
             .find(|(waiting, _)| waiting == song)
             .map(|(_, value)| value.clone())
+    }
+
+    /// `song`'s latest that isn't written yet: what waits, else what is being written.
+    #[must_use]
+    pub fn latest(&self, song: &str) -> Option<T> {
+        self.waiting(song).or_else(|| {
+            let writing = self.writing.borrow();
+            writing.as_ref().filter(|(at, _)| at == song).map(|(_, value)| value.clone())
+        })
     }
 
     /// Whether `song` is being written now.

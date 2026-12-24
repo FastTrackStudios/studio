@@ -171,6 +171,9 @@ pub enum ChartViewAction {
     /// A cue typed for the selected bar (Ctrl+E): words for the band, or
     /// `@drums Fill` an instrument's.
     TypeCue,
+    /// How the selected chord is held typed, a fret for each string, the
+    /// shape its diagram has there to start from.
+    TypeFrets,
     /// A dynamic typed on the selected beat, or where the notes selected
     /// start (Ctrl+D): `mf`.
     TypeDynamic,
