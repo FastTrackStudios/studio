@@ -1058,6 +1058,8 @@ impl Engine {
             | Action::CompAnalysis(_)
             | Action::Edit(_)
             | Action::EditRead(_)
+            | Action::Arrange(_)
+            | Action::ArrangeRead(_)
             | Action::Watch(_)
             | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),

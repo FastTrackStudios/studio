@@ -452,9 +452,13 @@ pub struct Screen {
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
+    /// What was copied or cut last, for the next paste.
+    held_items: Rc<RefCell<Vec<item::Item>>>,
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
+    /// What the engine last said to the Clean Up window.
+    pub clean_up_said: Signal<clean_up_view::Said>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
@@ -647,6 +651,8 @@ impl Screen {
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            held_items: Rc::default(),
+            clean_up_said: Signal::new(clean_up_view::Said::default()),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
@@ -1082,7 +1088,7 @@ impl Screen {
         // An edit the engine works out (from a key, a menu): off this
         // thread, then this window's own step. A refusal is said when it's
         // known.
-        if let Action::Edit(_) = &action
+        if let Action::Edit(_) | Action::Arrange(_) = &action
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
@@ -1607,7 +1613,9 @@ impl Screen {
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
+            let mut held = self.held_items.borrow_mut();
             let now = timeline_view_model::commands::Now {
+                held: &held.clone(),
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1616,7 +1624,12 @@ impl Screen {
                 playhead: f64::from(*self.playhead.peek()),
                 loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            crate::keys::actions(timeline_view_model::commands::resolve(command, &now))
+            let copied = matches!(command, Command::CopyItems | Command::CutItems).then(|| timeline_view_model::by_hand::held(&now)).filter(|copied| !copied.is_empty());
+            let asked = timeline_view_model::commands::resolve(command, &now);
+            if let Some(copied) = copied {
+                *held = copied;
+            }
+            crate::keys::actions(asked)
         };
         // Nothing to do it to (no track past the last, nothing selected): nothing.
         if !actions.is_empty() {
@@ -1994,6 +2007,8 @@ impl Screen {
                 .map(|ask| match ask {
                     EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
                     EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+                    EngineAsk::Arrange(request) => (Action::Arrange(request), AskedFor::Done),
+                    EngineAsk::NextAttack { tracks, at, back } => (Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }), AskedFor::Cursor),
                     EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
                 })
                 .collect(),
@@ -2025,6 +2040,13 @@ impl Screen {
         self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), wanted);
     }
 
+    /// What an edit would do, worked out for the Clean Up window.
+    pub(crate) fn preview_clean_up(&self, number: u64, request: item_editing::ArrangeRequest) {
+        let Some(apart) = self.platform.studio.borrow().apart() else { return };
+        let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(query, AskedFor::CleanUp(number));
+    }
+
     /// The rides this window's hand finished, each written as its own step
     /// here: this person's undo takes it back.
     fn write_passes(&self) {
@@ -2041,7 +2063,7 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        let done = answers.iter().filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_))).count();
+        let done = answers.iter().filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_))).count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
@@ -2062,6 +2084,12 @@ impl Screen {
                 reads.write().judged = Some((number, said));
                 continue;
             }
+            if let AskedFor::CleanUp(number) = asked {
+                let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| serde_json::from_value(value.unwrap_or_default()).map(Rc::new).map_err(|why| why.to_string()));
+                let mut said = self.clean_up_said;
+                said.set(clean_up_view::Said { number, report: Some(report) });
+                continue;
+            }
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
@@ -2072,6 +2100,11 @@ impl Screen {
                         if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
                             self.run(edit);
                         }
+                    }
+                }
+                (Ok(Some(value)), AskedFor::Cursor) => {
+                    if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
+                        self.run(timeline::TimelineAction::SetEditCursor { at }.into());
                     }
                 }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
@@ -3455,6 +3488,7 @@ fn catalog() -> Catalog {
         // One effect's own window, opened from its row over a strip: which one is its panel's state.
         kind(EFFECT, "Effect", "FX", floating(220.0, 70.0, 920.0, 700.0), Chrome::Bare, |panel| rsx! { EffectPanelHere { panel } }),
         kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
+        kind(key_bindings::command::CLEAN_UP, "Clean Up", "TIDY", floating(180.0, 100.0, 620.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::CleanUpHere {} }),
         kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
     ])
 }
@@ -3969,6 +4003,10 @@ enum AskedFor {
     Done,
     /// The best comp proposed is made, of this editing group.
     BestComp(track::TrackId),
+    /// The Clean Up window shows what an edit would do, by its number.
+    CleanUp(u64),
+    /// The place found is where the edit cursor goes.
+    Cursor,
     /// The files found are played from where they are.
     MissingMedia,
     /// The audio editor draws what a quantise would do, by its number.

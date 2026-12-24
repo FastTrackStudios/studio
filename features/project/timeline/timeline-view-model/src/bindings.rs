@@ -43,6 +43,14 @@ pub enum Place {
     TakeLane,
     /// An item's fade handle: its top corner, where the fade ends.
     FadeHandle,
+    /// Anywhere along an item's fade.
+    Fade,
+    /// The line across a selected audio item at its own gain.
+    GainLine,
+    /// Where two items on a track overlap.
+    Crossfade,
+    /// Where two items on a track just touch.
+    Boundary,
 }
 
 /// What a drag does.
@@ -72,6 +80,18 @@ pub enum Does {
     Fade,
     /// Slip the item's content under it (the item stays).
     Slip,
+    /// Stretch the item to its edge: its content faster or slower, at its pitch.
+    Stretch,
+    /// Drag the item's own gain, up for louder (Shift: finely).
+    Gain,
+    /// Bend the fade's curve, up for louder.
+    FadeCurve,
+    /// Click: the fade's next shape.
+    NextFadeShape,
+    /// The crossfade: its middle moves both items' edges, an edge of it widens it.
+    Crossfade,
+    /// Move the edit point between two items: both their edges.
+    Roll,
 }
 
 /// One binding: a drag from `place` with exactly `held` does `does`.
@@ -122,7 +142,16 @@ impl Default for Bindings {
                 bind(RazorArea, Held::CTRL, Razor),
                 bind(RazorArea, Held::CTRL_SHIFT, RazorAdd),
                 bind(TakeLane, Held::NONE, Swipe),
-                bind(FadeHandle, Held::NONE, Fade),
+                bind(FadeHandle, Held::NONE, Does::Fade),
+                bind(FadeHandle, Held::ALT, FadeCurve),
+                bind(FadeHandle, Held::SHIFT, NextFadeShape),
+                bind(Place::Fade, Held::ALT, FadeCurve),
+                bind(Place::Fade, Held::SHIFT, NextFadeShape),
+                bind(ItemEdge, Held::ALT, Stretch),
+                bind(GainLine, Held::NONE, Gain),
+                bind(GainLine, Held::SHIFT, Gain),
+                bind(Place::Crossfade, Held::NONE, Does::Crossfade),
+                bind(Boundary, Held::CTRL, Roll),
                 bind(TakeLane, Held::ALT, SelectTime),
                 bind(TakeLane, Held::CTRL, Razor),
                 bind(TakeLane, Held::CTRL_SHIFT, RazorAdd),
@@ -136,7 +165,18 @@ impl Default for Bindings {
 
 impl Place {
     /// Every place, in the order the Action List shows them.
-    pub const ALL: [Place; 6] = [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::FadeHandle, Place::RazorArea, Place::TakeLane];
+    pub const ALL: [Place; 10] = [
+        Place::EmptyLane,
+        Place::Item,
+        Place::ItemEdge,
+        Place::FadeHandle,
+        Place::Fade,
+        Place::GainLine,
+        Place::Crossfade,
+        Place::Boundary,
+        Place::RazorArea,
+        Place::TakeLane,
+    ];
 
     /// Its name in the mouse map (`item_edge`).
     #[must_use]
@@ -148,6 +188,10 @@ impl Place {
             Place::RazorArea => "razor_area",
             Place::TakeLane => "take_lane",
             Place::FadeHandle => "fade_handle",
+            Place::Fade => "fade",
+            Place::GainLine => "gain_line",
+            Place::Crossfade => "crossfade",
+            Place::Boundary => "boundary",
         }
     }
 
@@ -166,8 +210,12 @@ impl Place {
         let own: &[Does] = match self {
             Place::EmptyLane => &[],
             Place::Item => &[MoveItem, CopyItem, Slip],
-            Place::ItemEdge => &[Trim, MoveItem, CopyItem, Slip],
-            Place::FadeHandle => &[Fade, Trim, MoveItem, CopyItem],
+            Place::ItemEdge => &[Trim, Stretch, MoveItem, CopyItem, Slip],
+            Place::FadeHandle => &[Fade, FadeCurve, NextFadeShape, Trim, MoveItem, CopyItem],
+            Place::Fade => &[FadeCurve, NextFadeShape, MoveItem, CopyItem, Slip],
+            Place::GainLine => &[Gain, MoveItem, CopyItem, Slip],
+            Place::Crossfade => &[Crossfade, Roll, MoveItem, CopyItem, Slip],
+            Place::Boundary => &[Roll, MoveItem, CopyItem, Slip],
             Place::RazorArea => &[MoveRazor],
             Place::TakeLane => &[Swipe],
         };
@@ -177,7 +225,7 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 12] = [
+    pub const ALL: [Does; 18] = [
         Does::Marquee,
         Does::MarqueeAdd,
         Does::SelectTime,
@@ -190,6 +238,12 @@ impl Does {
         Does::Swipe,
         Does::Fade,
         Does::Slip,
+        Does::Stretch,
+        Does::Gain,
+        Does::FadeCurve,
+        Does::NextFadeShape,
+        Does::Crossfade,
+        Does::Roll,
     ];
 
     /// Its name in the mouse map (`drag.move_item`).
@@ -208,6 +262,12 @@ impl Does {
             Does::Swipe => "drag.swipe",
             Does::Fade => "drag.fade",
             Does::Slip => "drag.slip",
+            Does::Stretch => "drag.stretch",
+            Does::Gain => "drag.gain",
+            Does::FadeCurve => "drag.fade_curve",
+            Does::NextFadeShape => "drag.next_fade_shape",
+            Does::Crossfade => "drag.crossfade",
+            Does::Roll => "drag.roll",
         }
     }
 
@@ -318,7 +378,10 @@ mod tests {
         assert_eq!(bindings.does(Place::EmptyLane, Held::CTRL_SHIFT), Some(Does::RazorAdd));
         assert_eq!(bindings.does(Place::RazorArea, Held::NONE), Some(Does::MoveRazor));
         assert_eq!(bindings.does(Place::Item, Held::ALT), Some(Does::CopyItem));
-        assert_eq!(bindings.does(Place::ItemEdge, Held::ALT), None, "nothing bound");
+        assert_eq!(bindings.does(Place::ItemEdge, Held::ALT), Some(Does::Stretch));
+        assert_eq!(bindings.does(Place::ItemEdge, Held::SHIFT), None, "nothing bound");
+        assert_eq!(bindings.does(Place::GainLine, Held::SHIFT), Some(Does::Gain));
+        assert_eq!(bindings.does(Place::Boundary, Held::CTRL), Some(Does::Roll));
         assert_eq!(bindings.does(Place::FadeHandle, Held::NONE), Some(Does::Fade));
         assert_eq!(bindings.does(Place::Item, Held::CTRL_ALT), Some(Does::Slip));
         for place in [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::RazorArea, Place::TakeLane] {

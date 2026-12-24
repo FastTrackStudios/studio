@@ -165,6 +165,11 @@ pub struct Scene {
     pub gesture: Option<Gesture>,
     /// The tool the press under way took up: presence.
     pub holding: Option<timeline::Tool>,
+    /// The cursor it shows, when its tool's own isn't right.
+    pub cursor: Option<&'static str>,
+    /// Every item the drag under way takes along, the one held first, as
+    /// letting go would leave them: this window's own, drawn as they go.
+    pub landings: Vec<drag::land::Landing>,
     /// How far the lanes are scrolled across, pixels (the surface's own,
     /// which can be ahead of the view's state), and the view's height.
     pub across: f64,
@@ -227,12 +232,27 @@ pub fn kinds(place: Place) -> &'static [&'static str] {
         Place::ItemEdge => &["item@start", "item@end"],
         Place::Item => &["item"],
         Place::EmptyLane => &["lane"],
+        Place::Fade => &["item@fade-in-area", "item@fade-out-area"],
+        Place::GainLine => &["item@gain"],
+        Place::Crossfade => &["item@crossfade"],
+        Place::Boundary => &["item@boundary"],
     }
 }
 
 /// The places, most particular first: the priority a drag's start is
 /// judged in ([`drag::press`]'s).
-const PRIORITY: [Place; 6] = [Place::RazorArea, Place::FadeHandle, Place::TakeLane, Place::ItemEdge, Place::Item, Place::EmptyLane];
+const PRIORITY: [Place; 10] = [
+    Place::RazorArea,
+    Place::FadeHandle,
+    Place::Crossfade,
+    Place::Boundary,
+    Place::GainLine,
+    Place::TakeLane,
+    Place::ItemEdge,
+    Place::Fade,
+    Place::Item,
+    Place::EmptyLane,
+];
 
 /// The lanes' drag's id.
 pub const DRAG: &str = "fts.drag";
@@ -265,6 +285,8 @@ pub fn profile(bindings: &Bindings) -> Profile {
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
             // Double-clicked, a folder or an item opens in its editor.
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            // The gain line double-clicked: 0 dB, before the item opens.
+            Pick { over: "item@gain".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: DRAG.to_owned() },
             Pick { over: "item".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
             Pick { over: "lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
             Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
@@ -295,25 +317,49 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     let (pointer, take) = pointer_at(geometry, at);
     let track = pointer.track?;
     let under = geometry.at(at);
+    let lanes = drag::lanes::TakeLanes::of(&scene.project, &scene.timeline);
+    let near = drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON);
+    let here = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| lanes.under(item, take, timeline::Range { start: pointer.seconds - near, end: pointer.seconds + near }));
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
-        under.iter().find_map(|anchor| kinds.iter().find(|(kind, _)| anchor.kind == *kind).and_then(|(_, edge)| Some((item_of_anchor(anchor)?, *edge))))
+        under.iter().find_map(|anchor| {
+            let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
+            item_of_anchor(anchor).filter(|item| here(*item)).map(|item| (item, edge))
+        })
     };
     let fade = first(&[("item@fade-in", drag::ItemEdge::Start), ("item@fade-out", drag::ItemEdge::End)]);
     let edge = first(&[("item@start", drag::ItemEdge::Start), ("item@end", drag::ItemEdge::End)]);
-    let body = under.iter().find(|anchor| anchor.kind == "item").and_then(|anchor| item_of_anchor(anchor));
-    let in_razor = under.iter().any(|anchor| anchor.kind == "razor");
-    let hit = fade.map(|(item, _)| item).or(edge.map(|(item, _)| item)).or(body).and_then(|item| scene.project.items.get(item));
-    let places = [
-        (Place::RazorArea, in_razor),
-        (Place::FadeHandle, fade.is_some()),
-        (Place::TakeLane, take.is_some()),
-        (Place::ItemEdge, edge.is_some()),
-        (Place::Item, body.is_some() && edge.is_none()),
-        (Place::EmptyLane, hit.is_none()),
-    ];
-    let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| scene.bindings.does(place, keys))?;
-    let swipe = take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane));
-    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer)
+    let body = item_under(scene, geometry, at).and_then(item_of_anchor);
+    let hit = fade.map(|(item, _)| item).or(edge.map(|(item, _)| item)).or(body);
+    let on_hit = |kind: &str| under.iter().any(|anchor| anchor.kind == kind && item_of_anchor(anchor) == hit);
+    let item = hit.and_then(|item| scene.project.items.get(item));
+    let here = drag::Under {
+        item,
+        edge: edge.map(|(_, edge)| edge),
+        fade: fade.map(|(_, edge)| edge),
+        faded: item.and_then(|item| drag::fade_over(item, pointer.seconds)),
+        join: item.and_then(|item| drag::joins::at(&scene.project, item, pointer.seconds, near)),
+        gain: edge.is_none() && on_hit("item@gain"),
+        across: hit.and_then(|item| down_box(geometry, item, at)).unwrap_or(pointer.across),
+        swipe: take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane)),
+        razor: under.iter().any(|anchor| anchor.kind == "razor"),
+    };
+    drag::grab(here.does(keys, &scene.bindings)?, &here, pointer)
+}
+
+/// The item's box under `at`, topmost first: of a track's take lanes put
+/// away, only what plays there. (A shut folder's span is no item's.)
+fn item_under<'a>(scene: &Scene, geometry: &'a Geometry, at: Point) -> Option<&'a tool::Anchor> {
+    let (pointer, take) = pointer_at(geometry, at);
+    let lanes = drag::lanes::TakeLanes::of(&scene.project, &scene.timeline);
+    let here = timeline::Range { start: pointer.seconds - 1e-6, end: pointer.seconds + 1e-6 };
+    let under = |anchor: &&tool::Anchor| item_of_anchor(anchor).and_then(|item| scene.project.items.get(item)).is_none_or(|item| lanes.under(item, take, here));
+    geometry.at(at).into_iter().filter(|anchor| anchor.kind == "item").find(under)
+}
+
+/// How far down `item`'s box `at` is (0 its top, 1 its foot, past them too).
+fn down_box(geometry: &Geometry, item: item::ItemId, at: Point) -> Option<f64> {
+    let rect = geometry.get(&format!("item:{}", crate::item_guid(item)))?.rect;
+    Some((at.y - rect.y) / rect.h.max(f64::EPSILON))
 }
 
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
@@ -321,14 +367,19 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
 pub struct Drag {
     scene: SceneRef,
     grab: Option<Grab>,
+    /// Where it was pressed, until the pointer has moved off it: a click.
+    still: Option<Point>,
     /// The last pointer, for a release the window gives no place for.
     last: Option<(PointerAt, Held)>,
 }
 
+/// How far a pressed pointer wanders and is still a click, pixels.
+const CLICK_PX: f64 = 2.0;
+
 impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
-        Drag { scene, grab: None, last: None }
+        Drag { scene, grab: None, still: None, last: None }
     }
 
     fn release_at(&self, at: PointerAt, held: Held) -> Vec<Edit> {
@@ -336,13 +387,105 @@ impl Drag {
         self.grab.map_or_else(Vec::new, |grab| drag::release(&scene.project, &scene.timeline, grab, self.snapped(grab, at, held), held, &scene.bindings))
     }
 
-    /// The pointer for `grab` on the grid, as the view snaps now: Ctrl held
-    /// drags free (a razor's own key is Ctrl: it snaps).
-    fn snapped(&self, grab: drag::Grab, at: PointerAt, held: Held) -> PointerAt {
+    /// The pointer for `grab` on the grid or a neighbour's edge, as the view
+    /// snaps now: Ctrl held drags free (a razor's own key, and an edit
+    /// point's, is Ctrl: they snap), and so does Shift an item or an edge.
+    fn snapped(&self, grab: Grab, at: PointerAt, held: Held) -> PointerAt {
         let scene = self.scene.borrow();
-        let bypass = held.ctrl && !matches!(grab, drag::Grab::Razor { .. } | drag::Grab::MoveRazor { .. });
+        let ctrl_is_its_own = matches!(grab, Grab::Razor { .. } | Grab::MoveRazor { .. } | Grab::Roll { .. });
+        let on_items = matches!(grab, Grab::Move { .. } | Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. });
+        let bypass = (held.ctrl && !ctrl_is_its_own) || (held.shift && on_items);
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), bypass);
-        crate::snapping::pointer(grab, at, snapping)
+        let gridded = crate::snapping::pointer(grab, at, snapping);
+        if snapping.step.is_none() {
+            return gridded;
+        }
+        let copy = scene.bindings.copies(held) || matches!(grab, Grab::Move { copy: true, .. });
+        drag::neighbours::pointer(&scene.project, &scene.timeline, grab, (at, gridded), scene.pixels_per_second, copy)
+    }
+
+    /// The pointer at `at`: down the box of the item held when that's what
+    /// its drag is measured on, wherever it's gone.
+    fn pointer(&self, geometry: &Geometry, at: Point) -> PointerAt {
+        let (pointer, _) = pointer_at(geometry, at);
+        let Some(item) = self.grab.and_then(|grab| grab.boxed()) else { return pointer };
+        let across = down_box(geometry, item, at).or(self.last.map(|(last, _)| last.across)).unwrap_or(pointer.across);
+        PointerAt { across, ..pointer }
+    }
+
+    fn press(&mut self, geometry: &Geometry, at: Point, keys: Held) {
+        let grab = taken(&self.scene.borrow(), geometry, at, keys);
+        self.grab = grab;
+        self.still = Some(at);
+        self.last = Some((self.pointer(geometry, at), keys));
+        let mut scene = self.scene.borrow_mut();
+        scene.holding = grab.as_ref().map(drag::tool_of);
+        scene.cursor = grab.and_then(|grab| grab.cursor());
+    }
+
+    /// A double-click on a gain line: 0 dB.
+    fn doubled(&self, geometry: &Geometry, at: Point) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else { return Out::Nothing };
+        let edits = drag::land::unity(&scene.project, &scene.timeline, item);
+        if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
+    }
+
+    fn drag_to(&mut self, geometry: &Geometry, at: Point, keys: Held) -> Out<Act> {
+        let Some(grab) = self.grab else { return Out::Nothing };
+        if self.still.is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX) {
+            return Out::Nothing;
+        }
+        self.still = None;
+        let pointer = self.pointer(geometry, at);
+        // Shift pressed or let go on the way: the gain goes on from here.
+        let grab = match self.last {
+            Some((last, was)) if was.shift != keys.shift => grab.held_again(last.across, was),
+            _ => grab,
+        };
+        self.grab = Some(grab);
+        self.last = Some((pointer, keys));
+        let snapped = self.snapped(grab, pointer, keys);
+        let (going, landings) = {
+            let scene = self.scene.borrow();
+            let landings = match grab {
+                Grab::NextFadeShape { .. } => Vec::new(),
+                _ => drag::land::land(&scene.project, &scene.timeline, grab, snapped, keys, &scene.bindings),
+            };
+            let going = landings.first().map(drag::land::Landing::gesture);
+            (going.or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)), landings)
+        };
+        let readout = landings.first().and_then(drag::land::Landing::readout);
+        let actions = acts(self.release_at(pointer, keys));
+        let mut scene = self.scene.borrow_mut();
+        (scene.gesture, scene.landings) = (going, landings);
+        Out::Preview { actions, readout }
+    }
+
+    fn let_go(&mut self, geometry: &Geometry, at: Point, keys: Held) -> Out<Act> {
+        let pressed = self.last;
+        // Pressed and let go in one place, it's a click, whatever was held.
+        let clicked_only = self.still.is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
+        let mut edits = if clicked_only && !matches!(self.grab, Some(Grab::NextFadeShape { .. })) { Vec::new() } else { self.release_at(self.pointer(geometry, at), keys) };
+        // The item under a click is selected (the add-to-selection keys add
+        // it), empty lane selects nothing (REAPER's `MM_CTX_TRACK_CLK`
+        // default). (Only after a press: a cancelled one is nothing.)
+        if edits.is_empty() && pressed.is_some() {
+            let scene = self.scene.borrow();
+            let add = keys == scene.bindings.add_to_selection;
+            let under = item_under(&scene, geometry, at).and_then(|anchor| anchor.id.strip_prefix("item:"));
+            edits.push(clicked(&scene, under, add));
+        }
+        self.done();
+        if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
+    }
+
+    /// Nothing held any more.
+    fn done(&mut self) {
+        (self.grab, self.still, self.last) = (None, None, None);
+        let mut scene = self.scene.borrow_mut();
+        (scene.gesture, scene.holding, scene.cursor) = (None, None, None);
+        scene.landings.clear();
     }
 }
 
@@ -359,67 +502,22 @@ impl Tool for Drag {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
+            Input::Press { at, clicks, .. } if *clicks >= 2 => self.doubled(geometry, *at),
             Input::Press { at, held: keys, .. } => {
-                let (pointer, _) = pointer_at(geometry, *at);
-                let keys = held(*keys);
-                let scene = self.scene.borrow();
-                self.grab = taken(&scene, geometry, *at, keys);
-                drop(scene);
-                self.last = Some((pointer, keys));
-                self.scene.borrow_mut().holding = self.grab.as_ref().map(drag::tool_of);
+                self.press(geometry, *at, held(*keys));
                 Out::Nothing
             }
-            Input::Move { at, held: keys } => {
-                let Some(grab) = self.grab else { return Out::Nothing };
-                // Over the ruler, the bands or the track panel: the lanes'
-                // gesture waits.
-                if at.y < 0.0 || at.x < 0.0 {
-                    return Out::Nothing;
-                }
-                let (pointer, _) = pointer_at(geometry, *at);
-                let keys = held(*keys);
-                self.last = Some((pointer, keys));
-                let going = {
-                    let snapped = self.snapped(grab, pointer, keys);
-                    let scene = self.scene.borrow();
-                    drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)
-                };
-                self.scene.borrow_mut().gesture = going;
-                Out::Preview { actions: acts(self.release_at(pointer, keys)), readout: None }
-            }
-            // Let go over the ruler, the bands or the track panel: the
-            // gesture is dropped.
+            // Over the ruler, the bands or the track panel the lanes'
+            // gesture waits, and let go there it's dropped.
+            Input::Move { at, .. } if at.y < 0.0 || at.x < 0.0 => Out::Nothing,
+            Input::Move { at, held: keys } => self.drag_to(geometry, *at, held(*keys)),
             Input::Release { at, .. } if at.y < 0.0 || at.x < 0.0 => {
-                self.grab = None;
-                self.last = None;
-                let mut scene = self.scene.borrow_mut();
-                (scene.gesture, scene.holding) = (None, None);
+                self.done();
                 Out::Nothing
             }
-            Input::Release { at, held: keys } => {
-                let (pointer, _) = pointer_at(geometry, *at);
-                let mut edits = self.release_at(pointer, held(*keys));
-                // Nothing dragged: a click. The item under it is selected
-                // (the add-to-selection keys add it), empty lane selects
-                // nothing (REAPER's `MM_CTX_TRACK_CLK` default).
-                // (Only after a press: a cancelled one is nothing.)
-                if edits.is_empty() && self.last.is_some() {
-                    let scene = self.scene.borrow();
-                    let add = held(*keys) == scene.bindings.add_to_selection;
-                    let under = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "item").and_then(|anchor| anchor.id.strip_prefix("item:"));
-                    edits.push(clicked(&scene, under, add));
-                }
-                self.grab = None;
-                self.last = None;
-                let mut scene = self.scene.borrow_mut();
-                (scene.gesture, scene.holding) = (None, None);
-                if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
-            }
+            Input::Release { at, held: keys } => self.let_go(geometry, *at, held(*keys)),
             Input::Cancel => {
-                self.grab = None;
-                self.last = None;
-                let mut scene = self.scene.borrow_mut();
-                (scene.gesture, scene.holding) = (None, None);
+                self.done();
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
@@ -435,6 +533,16 @@ fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
         return timeline::TimelineAction::SelectItems { items, how: if add { timeline::Pick::Toggle } else { timeline::Pick::Only } }.into();
     }
     let item = guid.and_then(crate::item_of);
+    // The rest of its group with it: all in, or all out.
+    let items = item.map(|item| drag::along::with_groups(&scene.project, &[item])).unwrap_or_default();
+    if let (Some(item), true) = (item, items.len() > 1) {
+        let how = match (add, scene.timeline.presence.items.contains(&item)) {
+            (false, _) => timeline::Pick::Only,
+            (true, false) => timeline::Pick::Add,
+            (true, true) => timeline::Pick::Remove,
+        };
+        return timeline::TimelineAction::SelectItems { items, how }.into();
+    }
     crate::gesture::select_item(item, add && item.is_some())
 }
 
@@ -1394,7 +1502,14 @@ impl Tool for Bands {
 /// The tool a press there with those keys takes up, as presence shows it.
 #[must_use]
 pub fn tool_of(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) -> timeline::Tool {
-    taken(scene, geometry, at, held(keys)).map_or(timeline::Tool::Pointer, |grab| drag::tool_of(&grab))
+    over(scene, geometry, at, keys).0
+}
+
+/// The tool a press there with those keys takes up, and the cursor over it
+/// when its tool's own isn't right.
+#[must_use]
+pub fn over(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) -> (timeline::Tool, Option<&'static str>) {
+    taken(scene, geometry, at, held(keys)).map_or((timeline::Tool::Pointer, None), |grab| (drag::tool_of(&grab), grab.cursor()))
 }
 
 #[cfg(test)]

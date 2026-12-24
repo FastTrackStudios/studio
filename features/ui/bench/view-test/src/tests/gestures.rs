@@ -58,7 +58,7 @@ fn s_goes_to_the_window_whose_split_cuts_the_selected_item_at_the_edit_cursor() 
     // nothing for it and the window runs the command.
     assert_eq!(view.key("s").applied(), [], "the view leaves s to the window");
     let (project, timeline) = (view.project(), view.timeline());
-    let now = timeline_view_model::commands::Now { project: &project, timeline: &timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None };
+    let now = timeline_view_model::commands::Now { held: &[], project: &project, timeline: &timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None };
     for asked in timeline_view_model::commands::resolve(key_bindings::Command::SplitAtCursor, &now) {
         let timeline_view_model::commands::Asked::Edit(edit) = asked else { panic!("a split is an edit: {asked:?}") };
         view.run(edit).expect("the split applies");

@@ -542,7 +542,7 @@ impl agent_socket::Host for Host {
         // An edit the engine works out is the window's to make (its undo
         // takes it back), on this thread rather than between its frames; a
         // read is of the same copy, so it sees the edit before it.
-        if let actions::Action::Edit(_) | actions::Action::EditRead(_) = &request.action {
+        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Arrange(_) | actions::Action::ArrangeRead(_) = &request.action {
             let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else { return unanswered() };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {

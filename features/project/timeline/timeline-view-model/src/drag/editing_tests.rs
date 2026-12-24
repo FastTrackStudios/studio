@@ -1,0 +1,321 @@
+//! Editing recorded parts by mouse: several items at once, take lanes,
+//! gain, fades, crossfades, stretching and snapping to neighbours.
+
+use audio_item::AudioItem;
+use comping::{Choice, Lane};
+use item::{Fade, FadeShape, Item, ItemAction};
+use project::ProjectAction;
+use timeline::Reshape;
+use track::{Track, TrackAction};
+
+use super::*;
+
+const VOX: TrackId = TrackId(1);
+const GTR: TrackId = TrackId(2);
+const BASS: TrackId = TrackId(3);
+const A: ItemId = ItemId(10);
+const B: ItemId = ItemId(11);
+const C: ItemId = ItemId(12);
+/// 100 pixels a second: an edge is grabbed within 0.06 s.
+const PPS: f64 = 100.0;
+
+fn audio(id: ItemId, track: TrackId, position: f64, length: f64) -> Item {
+    Item { offset: 5.0, ..AudioItem::new("take.wav").item(id, track, position, length) }
+}
+
+fn song(items: impl IntoIterator<Item = Item>) -> ProjectState {
+    let tracks = [(VOX, "Vox"), (GTR, "Gtr"), (BASS, "Bass")].map(|(id, name)| ProjectAction::from(TrackAction::AddTrack { track: Track::new(id, name) }));
+    let actions: Vec<ProjectAction> = tracks.into_iter().chain(items.into_iter().map(|item| ItemAction::AddItem { item }.into())).collect();
+    ProjectState::default().apply_all(&actions).expect("builds")
+}
+
+fn selecting(items: &[ItemId]) -> Timeline {
+    let mut timeline = Timeline::default();
+    timeline.presence.items = items.to_vec();
+    timeline
+}
+
+fn at(seconds: f64, track: TrackId) -> PointerAt {
+    PointerAt { seconds, track: Some(track), across: 0.6 }
+}
+
+fn down(across: f64, at: PointerAt) -> PointerAt {
+    PointerAt { across, ..at }
+}
+
+/// The song after a drag let go, which is one step or nothing.
+fn after(song: &ProjectState, timeline: &Timeline, (from, to): (PointerAt, PointerAt), held: Held) -> ProjectState {
+    let bindings = Bindings::default();
+    let grab = press(song, timeline, from, None, PPS, held, &bindings).expect("grabs");
+    let edits = release(song, timeline, grab, to, held, &bindings);
+    let going = land::land(song, timeline, grab, to, held, &bindings);
+    let done = match &edits[..] {
+        [] => song.clone(),
+        [Edit::Project(action)] => song.apply(action).expect("the contracts take it"),
+        [Edit::Together(actions)] => song.apply_all(actions).expect("the contracts take it"),
+        more => panic!("one step: {more:?}"),
+    };
+    // What's drawn on the way is what letting go does.
+    for landing in going.iter().filter(|landing| landing.how != Reshape::Copy) {
+        let item = done.items.get(landing.item).expect("still there");
+        assert!((item.position - landing.start).abs() < 1e-9 && (item.end() - landing.end).abs() < 1e-9 && item.track == landing.track, "{landing:?} {item:?}");
+    }
+    done
+}
+
+fn span(song: &ProjectState, id: ItemId) -> (f64, f64) {
+    let item = song.items.get(id).expect("there");
+    let round = |x: f64| (x * 1e6).round() / 1e6;
+    (round(item.position), round(item.end()))
+}
+
+fn fades(song: &ProjectState, id: ItemId) -> (f64, f64) {
+    let item = song.items.get(id).expect("there");
+    let round = |x: f64| (x * 1e6).round() / 1e6;
+    (round(item.fade_in.seconds), round(item.fade_out.seconds))
+}
+
+// ── several at once ──────────────────────────────────────────────────
+
+#[test]
+fn selected_items_move_together_keeping_time_and_tracks_apart() {
+    let song = song([audio(A, VOX, 2.0, 1.0), audio(B, VOX, 3.0, 1.0), audio(C, GTR, 4.0, 1.0)]);
+    let done = after(&song, &selecting(&[A, B, C]), (at(2.5, VOX), at(3.0, GTR)), Held::NONE);
+    assert_eq!([A, B, C].map(|id| (span(&done, id).0, done.items.get(id).unwrap().track)), [(2.5, GTR), (3.5, GTR), (4.5, BASS)]);
+    assert_eq!([A, B].map(|id| fades(&done, id)), [(0.0, 0.0); 2], "no crossfade with one another on the way");
+    let kept = after(&song, &selecting(&[A, B, C]), (at(3.5, VOX), at(0.0, BASS)), Held::NONE);
+    assert_eq!([A, C].map(|id| (span(&kept, id).0, kept.items.get(id).unwrap().track)), [(0.0, GTR), (2.0, BASS)], "as far as they all can go");
+}
+
+#[test]
+fn an_unselected_item_moves_alone_and_a_group_moves_whole() {
+    let grouped = |item: Item| Item { group: Some(7), ..item };
+    let song = song([grouped(audio(A, VOX, 2.0, 1.0)), grouped(audio(B, GTR, 2.0, 1.0)), audio(C, BASS, 2.0, 1.0)]);
+    let done = after(&song, &selecting(&[C]), (at(2.5, VOX), at(3.5, VOX)), Held::NONE);
+    assert_eq!([A, B, C].map(|id| span(&done, id).0), [3.0, 3.0, 2.0]);
+    let copied = after(&song, &selecting(&[]), (at(2.5, VOX), at(6.5, VOX)), Held::ALT);
+    let copies: Vec<&Item> = copied.items.all().iter().filter(|item| item.position == 6.0).collect();
+    assert_eq!(copies.iter().map(|item| (item.track, item.group)).collect::<Vec<_>>(), [(VOX, Some(8)), (GTR, Some(8))], "a group of their own");
+}
+
+#[test]
+fn several_moved_onto_another_crossfade_with_it() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, VOX, 4.0, 2.0), audio(C, VOX, 8.0, 2.0)]);
+    let done = after(&song, &selecting(&[A, B]), (at(2.5, VOX), at(5.0, VOX)), Held::NONE);
+    assert_eq!((fades(&done, A), fades(&done, B), fades(&done, C)), ((0.0, 0.0), (0.0, 0.5), (0.5, 0.0)));
+}
+
+#[test]
+fn a_trim_a_fade_and_a_slip_do_the_same_to_all() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, GTR, 2.0, 3.0)]);
+    let both = selecting(&[A, B]);
+    let trimmed = after(&song, &both, (at(4.0, VOX), at(3.5, VOX)), Held::NONE);
+    assert_eq!((span(&trimmed, A), span(&trimmed, B)), ((2.0, 3.5), (2.0, 4.5)));
+    let faded = after(&song, &both, (down(0.1, at(2.0, VOX)), at(2.5, VOX)), Held::NONE);
+    assert_eq!((fades(&faded, A), fades(&faded, B)), ((0.5, 0.0), (0.5, 0.0)));
+    let slipped = after(&song, &both, (at(3.0, VOX), at(3.25, VOX)), Held::CTRL_ALT);
+    assert_eq!([A, B].map(|id| slipped.items.get(id).unwrap().offset), [5.25, 5.25]);
+}
+
+#[test]
+fn a_trim_stops_where_the_content_starts_and_takes_the_fades_with_it() {
+    let song = song([Item { offset: 0.5, fade_out: Fade::linear(1.5), ..audio(A, VOX, 2.0, 2.0) }]);
+    let none = selecting(&[]);
+    assert_eq!(span(&after(&song, &none, (at(2.0, VOX), at(0.0, VOX)), Held::NONE), A), (1.5, 4.0));
+    let short = after(&song, &none, (at(4.0, VOX), at(3.0, VOX)), Held::NONE);
+    assert_eq!((span(&short, A), fades(&short, A)), ((2.0, 3.0), (0.0, 1.0)));
+}
+
+#[test]
+fn a_marquee_takes_whole_groups() {
+    let song = song([Item { group: Some(1), ..audio(A, VOX, 2.0, 1.0) }, Item { group: Some(1), ..audio(B, BASS, 2.0, 1.0) }, audio(C, GTR, 2.0, 1.0)]);
+    let bindings = Bindings::default();
+    let grab = press(&song, &Timeline::default(), at(5.0, VOX), None, PPS, Held::NONE, &bindings).expect("grabs");
+    let edits = release(&song, &Timeline::default(), grab, at(2.5, VOX), Held::NONE, &bindings);
+    assert_eq!(edits, [Edit::Timeline(TimelineAction::SelectItems { items: vec![A, B], how: Pick::Only })]);
+}
+
+// ── take lanes ───────────────────────────────────────────────────────
+
+/// Two takes on one track, the first playing.
+fn takes() -> ProjectState {
+    let on = |action| ProjectAction::from(LaneAction { owner: Owner::Track(VOX), action });
+    let lanes = [LaneId(1), LaneId(2)].map(|id| on(CompingAction::AddLane { lane: Lane::new(id, "Take"), at: None }));
+    let items = [(A, 1), (B, 2)].map(|(id, lane)| ItemAction::AddItem { item: Item { lane: Some(LaneId(lane)), ..audio(id, VOX, 2.0, 2.0) } }.into());
+    let actions: Vec<ProjectAction> = lanes.into_iter().chain(items).chain([on(CompingAction::SetActiveLane { id: LaneId(1) })]).collect();
+    song([]).apply_all(&actions).expect("builds")
+}
+
+fn held_item(song: &ProjectState, timeline: &Timeline, lane: Option<LaneId>) -> Option<ItemId> {
+    match press(song, timeline, at(3.0, VOX), lane, PPS, Held::CTRL_ALT, &Bindings::default()) {
+        Some(Grab::Slip { item, .. }) => Some(item),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_press_takes_the_lane_under_it_or_what_plays_never_a_hidden_take() {
+    let song = takes();
+    assert_eq!(song.comping(Owner::Track(VOX)).active(), Some(Choice::Lane(LaneId(1))));
+    let mut shown = Timeline::default();
+    shown.view.lanes_shown = vec![VOX];
+    assert_eq!(held_item(&song, &Timeline::default(), None), Some(A), "put away: what plays");
+    assert_eq!(held_item(&song, &shown, Some(LaneId(2))), Some(B));
+    assert_eq!(held_item(&song, &shown, None), Some(A), "over the head: what plays");
+}
+
+#[test]
+fn a_marquee_and_a_razor_leave_a_hidden_take_alone() {
+    let song = takes();
+    let bindings = Bindings::default();
+    let picked = |timeline: &Timeline, (from, to): (f64, f64)| {
+        let grab = Grab::Marquee { from: down(from, at(1.0, VOX)), add: false };
+        match &release(&song, timeline, grab, down(to, at(5.0, VOX)), Held::NONE, &bindings)[..] {
+            [Edit::Timeline(TimelineAction::SelectItems { items, .. })] => items.clone(),
+            other => panic!("a selection: {other:?}"),
+        }
+    };
+    assert_eq!(picked(&Timeline::default(), (0.0, 1.0)), [A]);
+    let mut shown = Timeline::default();
+    shown.view.lanes_shown = vec![VOX];
+    assert_eq!(picked(&shown, (0.9, 1.0)), [B], "its lane alone");
+    assert_eq!(picked(&shown, (0.0, 1.0)), [A, B]);
+    let mut razored = Timeline::default();
+    razored.presence.razor = vec![RazorArea { track: VOX, range: Range { start: 2.5, end: 3.0 } }];
+    let edits = move_razor(&song, &razored, 4.0, false);
+    let Some(Edit::Together(actions)) = edits.first() else { panic!("one step: {edits:?}") };
+    let done = song.apply_all(actions).expect("the contracts take it");
+    assert_eq!(span(&done, B), (2.0, 4.0), "whole, where it was");
+    assert_eq!(span(&done, A), (2.0, 2.5));
+}
+
+// ── gain ─────────────────────────────────────────────────────────────
+
+fn db(song: &ProjectState, id: ItemId) -> f64 {
+    (gain::of(song.items.get(id).expect("there")).expect("audio") * 1000.0).round() / 1000.0
+}
+
+#[test]
+fn the_gain_line_is_where_its_decibels_are_both_ways() {
+    for db in [24.0, 6.0, 0.0, -3.5, -20.0, -60.0] {
+        assert!((gain::at_line(gain::line(db)) - db).abs() < 1e-9, "{db}");
+    }
+    assert!(gain::line(6.0) < gain::line(0.0) && gain::line(0.0) < gain::line(-6.0), "up is louder");
+    assert_eq!((gain::said(-3.52), gain::said(0.01), gain::said(-60.0)), ("-3.5 dB".into(), "+0.0 dB".into(), "-inf dB".into()));
+}
+
+#[test]
+fn the_gain_line_dragged_changes_every_selected_item_by_the_same_decibels() {
+    let song = song([audio(A, VOX, 2.0, 2.0), audio(B, GTR, 2.0, 2.0)]);
+    let song = song.apply(&gain::set(&song, song.items.get(B).unwrap(), -6.0).unwrap()).unwrap();
+    let both = selecting(&[A, B]);
+    let (from, to) = (down(gain::line(0.0), at(3.0, VOX)), down(gain::line(-4.0), at(3.0, VOX)));
+    let done = after(&song, &both, (from, to), Held::NONE);
+    assert_eq!((db(&done, A), db(&done, B)), (-4.0, -10.0));
+    let fine = after(&song, &both, (from, to), Held::SHIFT);
+    assert!(db(&fine, A) < 0.0 && db(&fine, A) > -0.1, "a tenth as far: {}", db(&fine, A));
+    assert!(matches!(press(&song, &selecting(&[]), from, None, PPS, Held::NONE, &Bindings::default()), Some(Grab::Move { .. })), "no line on an item not selected");
+    let [Edit::Project(reset)] = &land::unity(&song, &selecting(&[]), B)[..] else { panic!("one action") };
+    assert_eq!(db(&song.apply(reset).unwrap(), B), 0.0);
+}
+
+#[test]
+fn shift_pressed_on_the_way_goes_on_from_where_the_gain_is() {
+    let grab = Grab::Gain { item: A, from: 0.3, line: 0.3 };
+    let Grab::Gain { from, line, .. } = grab.held_again(0.5, Held::NONE) else { panic!("still the gain") };
+    assert!((from - 0.5).abs() < 1e-9 && (line - 0.5).abs() < 1e-9);
+    assert!((land::gain_line((from, line), 0.6, Held::SHIFT) - 0.51).abs() < 1e-9);
+}
+
+// ── fades ────────────────────────────────────────────────────────────
+
+#[test]
+fn alt_bends_a_fade_and_shift_steps_its_shape() {
+    let song = song([Item { fade_in: Fade::linear(1.0), fade_out: Fade::linear(1.0), ..audio(A, VOX, 2.0, 4.0) }]);
+    let none = selecting(&[]);
+    let sounding = |song: &ProjectState| {
+        let item = song.items.get(A).unwrap();
+        let level = crate::level::Level::of(item, None);
+        (level.at(0.5, 4.0), level.at(3.5, 4.0))
+    };
+    let up = |seconds: f64| (down(0.6, at(seconds, VOX)), down(0.3, at(seconds, VOX)));
+    assert!(sounding(&after(&song, &none, up(2.5), Held::ALT)).0 > 0.5, "up is louder, going in");
+    assert!(sounding(&after(&song, &none, up(5.5), Held::ALT)).1 > 0.5, "and going out");
+    let stepped = after(&song, &none, (at(2.5, VOX), at(2.5, VOX)), Held::SHIFT);
+    assert_eq!(stepped.items.get(A).unwrap().fade_in.shape, FadeShape::FastStart);
+    let mut shape = FadeShape::Linear;
+    for _ in 0..8 {
+        shape = fades::next(shape).0;
+    }
+    assert_eq!(shape, FadeShape::Linear, "round to the first");
+}
+
+// ── crossfades and edit points ───────────────────────────────────────
+
+/// A and B overlapping from 4 to 5 s.
+fn crossfaded() -> ProjectState {
+    song([Item { fade_out: Fade::linear(1.0), ..audio(A, VOX, 2.0, 3.0) }, Item { fade_in: Fade::linear(1.0), ..audio(B, VOX, 4.0, 3.0) }])
+}
+
+#[test]
+fn a_crossfades_middle_moves_both_edges_and_its_edge_widens_it() {
+    let (song, none) = (crossfaded(), selecting(&[]));
+    let rolled = after(&song, &none, (at(4.5, VOX), at(5.0, VOX)), Held::NONE);
+    assert_eq!((span(&rolled, A), span(&rolled, B)), ((2.0, 5.5), (4.5, 7.0)));
+    assert_eq!((fades(&rolled, A), fades(&rolled, B)), ((0.0, 1.0), (1.0, 0.0)));
+    assert_eq!(rolled.items.get(B).unwrap().content_time(6.0), song.items.get(B).unwrap().content_time(6.0), "content stays in place");
+    let wider = after(&song, &none, (at(4.0, VOX), at(3.5, VOX)), Held::NONE);
+    assert_eq!((span(&wider, A), span(&wider, B), fades(&wider, A), fades(&wider, B)), ((2.0, 5.0), (3.5, 7.0), (0.0, 1.5), (1.5, 0.0)));
+    let narrower = after(&song, &none, (at(5.0, VOX), at(4.25, VOX)), Held::NONE);
+    assert_eq!((span(&narrower, A), fades(&narrower, A), fades(&narrower, B)), ((2.0, 4.25), (0.0, 0.25), (0.25, 0.0)));
+}
+
+#[test]
+fn a_crossfade_dragged_far_stops_where_its_items_do() {
+    let (song, none) = (crossfaded(), selecting(&[]));
+    for (from, to) in [(4.5, 60.0), (4.5, 0.0), (4.0, 0.0), (4.0, 60.0), (5.0, 60.0), (5.0, 0.0)] {
+        let done = after(&song, &none, (at(from, VOX), at(to, VOX)), Held::NONE);
+        assert!(done.items.get(A).unwrap().is_valid() && done.items.get(B).unwrap().is_valid(), "{from} to {to}");
+    }
+}
+
+#[test]
+fn ctrl_rolls_the_edit_point_of_two_items_that_touch_and_their_groups() {
+    let grouped = |group, item: Item| Item { group: Some(group), ..item };
+    let song = song([grouped(1, audio(A, VOX, 2.0, 2.0)), grouped(2, audio(B, VOX, 4.0, 2.0)), grouped(1, audio(C, GTR, 2.0, 2.0)), grouped(2, audio(ItemId(13), GTR, 4.0, 2.0))]);
+    let done = after(&song, &selecting(&[]), (at(4.0, VOX), at(4.5, VOX)), Held::CTRL);
+    assert_eq!([A, B, C, ItemId(13)].map(|id| span(&done, id)), [(2.0, 4.5), (4.5, 6.0), (2.0, 4.5), (4.5, 6.0)]);
+    assert!(matches!(press(&song, &selecting(&[]), at(4.0, VOX), None, PPS, Held::NONE, &Bindings::default()), Some(Grab::Trim { .. })), "without Ctrl it trims");
+}
+
+// ── stretch ──────────────────────────────────────────────────────────
+
+#[test]
+fn alt_on_an_edge_stretches_the_same_content_about_the_other() {
+    let song = song([Item { preserve_pitch: false, fade_in: Fade::linear(0.5), snap_offset: 1.9, ..audio(A, VOX, 2.0, 2.0) }]);
+    let none = selecting(&[]);
+    let longer = after(&song, &none, (at(4.0, VOX), at(6.0, VOX)), Held::ALT);
+    let item = longer.items.get(A).unwrap();
+    assert_eq!((span(&longer, A), item.rate, item.preserve_pitch, item.offset), ((2.0, 6.0), 0.5, true, 5.0));
+    assert_eq!(fades(&longer, A), (1.0, 0.0));
+    let shorter = after(&song, &none, (at(2.0, VOX), at(3.0, VOX)), Held::ALT);
+    assert_eq!((span(&shorter, A), shorter.items.get(A).unwrap().rate), ((3.0, 4.0), 2.0));
+}
+
+// ── snapping to neighbours ───────────────────────────────────────────
+
+#[test]
+fn an_edge_near_a_neighbours_or_the_edit_cursor_goes_to_it_before_the_grid() {
+    let song = song([audio(A, VOX, 2.0, 1.0), audio(B, VOX, 5.03, 1.0)]);
+    let mut timeline = selecting(&[]);
+    let grab = press(&song, &timeline, at(2.5, VOX), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+    let start = |timeline: &Timeline, seconds: f64, grid: f64| {
+        let landed = neighbours::pointer(&song, timeline, grab, (at(seconds, VOX), at(grid, VOX)), PPS, false);
+        ((landed.seconds - 0.5) * 1e6).round() / 1e6
+    };
+    assert_eq!(start(&timeline, 4.55, 4.75), 4.03, "its end on the neighbour's start (4.05 is 2 px off)");
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.25, "nothing near: the grid");
+    assert_eq!(start(&timeline, 2.48, 2.75), 2.25, "never back to where it was itself");
+    timeline.presence.edit_cursor = 3.17;
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.17, "the edit cursor, nearer than the grid");
+}

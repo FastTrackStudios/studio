@@ -30,6 +30,7 @@ use editing::{EditQuery, EditRequest, EditingAction, Judged, Previewed};
 use item::{ItemAction, ItemId};
 use project::lanes::LaneAction;
 
+pub use controls::{Number, Press};
 pub use remote::AudioRemote;
 pub use view::{AudioEditor, Stores};
 

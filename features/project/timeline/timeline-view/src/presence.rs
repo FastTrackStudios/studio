@@ -26,6 +26,7 @@ use timeline_view_model::people::{self, Someone};
 use track::TrackId;
 
 use timeline_lanes::painted;
+use timeline_view_model::drag::{gain, land::Landing};
 use crate::prelude::*;
 
 /// Where things are in the lanes, as this window draws them: what presence
@@ -42,6 +43,8 @@ pub(crate) struct Lanes {
     pub items: Shared<Vec<Placed>>,
     /// Each shut folder's spans: the items each was made from.
     pub spans: Shared<Vec<timeline_view_model::folds::Span>>,
+    /// The tracks whose take lanes show: an item there is on its lane.
+    pub banded: Vec<TrackId>,
     pub pixels_per_second: f32,
     /// The lanes' full size.
     pub width: f32,
@@ -87,6 +90,8 @@ pub(crate) struct Placed {
     pub end: f64,
     pub name: std::sync::Arc<str>,
     pub colour: Color,
+    /// An audio item's own gain, dB.
+    pub gain: Option<f64>,
 }
 
 impl Lanes {
@@ -252,6 +257,11 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
         {
             let values = me.clone().text("item.name", &item.name).color("item.color", item.colour);
             put("item", "selection.item", Place::Span { start: item.start, end: item.end, min: 2.0 }, (top + 1.0, height - 3.0), values, 8);
+            // Its gain line, to take hold of.
+            let wide = (item.end - item.start) * f64::from(lanes.pixels_per_second) >= gain::LEAST_PX.0;
+            if let Some(db) = item.gain.filter(|_| someone.is_me && wide && !lanes.banded.contains(&item.track)) {
+                put("gain", "marquee", Place::Span { start: item.start, end: item.end, min: 2.0 }, gain_line(db, (top, height)), me.clone(), 8);
+            }
         }
     }
     // A shut folder's span, when all it was made from is selected (old
@@ -314,6 +324,36 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     out
 }
 
+/// Where an item's gain line is drawn, in its track's row.
+fn gain_line(db: f64, (top, height): (f32, f32)) -> (f32, f32) {
+    (top + (height - 3.0) * gain::line(db) as f32, 2.0)
+}
+
+/// Everything this person's drag takes along, as letting go would leave it:
+/// each item's ghost, saying what its box doesn't show (its gain, its rate),
+/// and its gain line where it's dragged to.
+pub(crate) fn landing(look_at: &Lanes, me: &Someone, landings: &[Landing]) -> Vec<Shown> {
+    let person = person_values(me);
+    let mut out = Vec::new();
+    for landing in landings {
+        let (Some((top, height)), placed) = (look_at.row(landing.track), look_at.item(landing.item)) else { continue };
+        let name = landing.readout().unwrap_or_else(|| placed.map_or(String::new(), |placed| placed.name.to_string()));
+        let values = person
+            .clone()
+            .text("gesture.how", how_name(landing.how))
+            .text("item.name", &name)
+            .color("item.color", placed.map_or(Color::rgb(128, 128, 128), |placed| placed.colour))
+            .num("item.fade_in", landing.fade_in * f64::from(look_at.pixels_per_second))
+            .num("item.fade_out", landing.fade_out * f64::from(look_at.pixels_per_second));
+        let span = || Place::Span { start: landing.start, end: landing.end, min: 2.0 };
+        out.push(Shown { kind: "ghost", person: me.name.clone(), over: over("drag.ghost", values, span(), (top + 1.0, height - 3.0), 9) });
+        if let Some(db) = landing.gain.filter(|_| !look_at.banded.contains(&landing.track)) {
+            out.push(Shown { kind: "gain", person: me.name.clone(), over: over("marquee", person.clone(), span(), gain_line(db, (top, height)), 10) });
+        }
+    }
+    out
+}
+
 /// Someone else's pointer: the page drawn at its authored size with its tip
 /// at the pointer, the tool it holds and the track it's over its fields.
 pub(crate) fn pointer(look: &Look, lanes: &Lanes, someone: &Someone) -> Option<Shown> {
@@ -342,6 +382,9 @@ fn how_name(how: Reshape) -> &'static str {
         Reshape::Trim => "trim",
         Reshape::Fade => "fade",
         Reshape::Slip => "slip",
+        Reshape::Stretch => "stretch",
+        Reshape::Gain => "gain",
+        Reshape::Roll => "roll",
     }
 }
 
@@ -364,10 +407,13 @@ fn selected_guids(lanes: &Lanes, items: &[ItemId]) -> std::collections::HashSet<
 }
 
 #[component]
-pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, lanes: Lanes, overlay: arrangement_canvas::Overlay, selected: arrangement_canvas::Selected) -> Element {
+pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<Option<Gesture>>, landings: Signal<Vec<Landing>>, lanes: Lanes, overlay: arrangement_canvas::Overlay, selected: arrangement_canvas::Selected) -> Element {
     crate::Renders::count(|renders| &renders.selections);
     let look = use_look();
-    let me = Someone { gesture: mine(), is_me: true, ..me };
+    let mine = mine();
+    // An item dragged is drawn from the landings, with all that goes along.
+    let dragged = matches!(mine, Some(Gesture::Item { .. })) && !landings.read().is_empty();
+    let me = Someone { gesture: mine.filter(|_| !dragged), is_me: true, ..me };
     selected.set(selected_guids(&lanes, people::selected_items(&me)));
     // Each person's drawn as last time unless they, the lanes or the look
     // changed: one person's selection moving draws only theirs again.
@@ -389,6 +435,9 @@ pub(crate) fn Selections(people: Memo<Vec<Someone>>, me: Someone, mine: Signal<O
         now.insert(someone.key.clone(), (someone.clone(), drawn));
     }
     kept.people = now;
+    if dragged {
+        everyone.extend(landing(&lanes, &me, &landings.read()).into_iter().map(|shown| shown.over));
+    }
     overlay.set(0, everyone);
     rsx! {}
 }
@@ -425,13 +474,14 @@ mod tests {
     /// Three rows of 60 pixels at 100 pixels a second, a kick item and a
     /// bass item.
     fn lanes() -> Lanes {
-        let item = |id, track, start, end, name: &str| Placed { id: ItemId(id), track, start, end, name: name.into(), colour: Color::rgb(90, 90, 90) };
+        let item = |id, track, start, end, name: &str| Placed { id: ItemId(id), track, start, end, name: name.into(), colour: Color::rgb(90, 90, 90), gain: None };
         Lanes {
             rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],
             tracks: vec![(DRUMS, "Drums".into()), (KICK, "Kick".into()), (BASS, "Bass".into())],
             folders: vec![(KICK, DRUMS)],
             items: Shared::new(vec![item(10, KICK, 0.0, 4.0, "Kick In"), item(11, BASS, 2.0, 8.0, "Bass DI")]),
             spans: Shared::default(),
+            banded: Vec::new(),
             pixels_per_second: 100.0,
             width: 2_000.0,
             height: 180.0,
@@ -581,6 +631,15 @@ mod tests {
         let pointing = pointer(&look, &lanes, &sam()).expect("Sam's pointer");
         assert_eq!((pointing.over.width, pointing.over.height), (40.0, 40.0), "drawn at the pack's size");
         assert!(!svg(&look, &lanes, &pointing).contains("<path"), "a square, not FTS's arrow");
+    }
+
+    #[test]
+    fn a_drag_draws_every_item_it_takes_along_and_a_gain_says_its_decibels() {
+        let (lanes, me) = (lanes(), Someone { is_me: true, ..Someone::default() });
+        let going = |item, track, gain| Landing { item: ItemId(item), how: Reshape::Gain, track, start: 1.0, end: 5.0, fade_in: 0.0, fade_out: 0.0, gain, rate: None, actions: Vec::new() };
+        let all = landing(&lanes, &me, &[going(10, KICK, Some(-6.0)), going(11, BASS, None)]);
+        assert_eq!((of(&all, "ghost").len(), of(&all, "gain").len()), (2, 1));
+        assert!(svg(&Look::fts(), &lanes, of(&all, "ghost")[0]).contains("-6.0 dB"));
     }
 
     /// Someone idle is drawn faded: the data says idle, FTS's pages fade it.

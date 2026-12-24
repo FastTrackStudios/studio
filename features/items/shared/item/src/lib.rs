@@ -884,7 +884,7 @@ impl Items {
             Some(_) => ItemAction::AddItem { item: landed.clone() },
             None => ItemAction::MoveItem { id: *id, track: *track, position: *position },
         }];
-        for other in self.all().iter().filter(|other| other.id != landed.id && other.track == landed.track) {
+        for other in self.all().iter().filter(|other| other.id != landed.id && other.track == landed.track && other.lane == landed.lane) {
             let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
             if end <= start {
                 continue;

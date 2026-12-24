@@ -418,6 +418,8 @@ impl Action {
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
+            | Action::Arrange(_)
+            | Action::ArrangeRead(_)
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
@@ -615,6 +617,9 @@ pub enum Refusal {
     /// A computed edit's or a read's refusal.
     #[error(transparent)]
     Edit(editing::RequestError),
+    /// Editing items by hand.
+    #[error(transparent)]
+    Arrange(item_editing::ArrangeError),
     /// The project's own rule, undo and redo included.
     #[error(transparent)]
     Project(project::ProjectRefusal),
@@ -808,6 +813,7 @@ from_errors!(
     VideoItem(video_item::VideoItemError),
     LightingItem(lighting_item::LightingItemError),
     Edit(editing::RequestError),
+    Arrange(item_editing::ArrangeError),
     Session(session::SessionError),
     Sync(sync::SyncError),
     Connection(carrier::CarrierError),
@@ -956,6 +962,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "timebase",
         "editing",
         "edit",
+        "arrange",
         "fixture",
         "patch",
         "show",
@@ -1050,6 +1057,24 @@ actions! {
         ClearSelection "clear_selection" Changes,
         DeleteSelectedItems "delete_selected_items" Destroys,
         SplitAtCursor "split_at_cursor" Changes,
+        CopyItems "copy_items" Changes,
+        CutItems "cut_items" Changes,
+        PasteItems "paste_items" Changes,
+        DuplicateItems "duplicate_items" Changes,
+        NudgeItems "nudge_items" Changes,
+        SlipItems "slip_items" Changes,
+        TrimStartToCursor "trim_start_to_cursor" Changes,
+        TrimEndToCursor "trim_end_to_cursor" Changes,
+        FadeInToCursor "fade_in_to_cursor" Changes,
+        FadeOutFromCursor "fade_out_from_cursor" Changes,
+        CrossfadeItems "crossfade_items" Changes,
+        JoinItems "join_items" Changes,
+        CloseItemGaps "close_item_gaps" Changes,
+        RippleDelete "ripple_delete" Destroys,
+        ChangeItemGain "change_item_gain" Changes,
+        ReverseItems "reverse_items" Changes,
+        SplitAtAttacks "split_at_attacks" Changes,
+        NextAttack "next_attack" Changes,
         SwapCompArea "swap_comp_area" Changes,
         FlattenComp "flatten_comp" Changes,
         MuteSelectedItems "mute_selected_items" Changes,
@@ -1077,6 +1102,7 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleCleanUp "toggle_clean_up" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
@@ -1466,6 +1492,34 @@ actions! {
         KeyFromEvents "key_from_events" Changes,
         RenewIds "renew_ids" Changes,
         Bench "bench" Changes,
+    }
+    Arrange("arrange", item_editing::ArrangeRequest, item_editing::ArrangeRequest) {
+        SplitItems "split_items" Changes,
+        TrimItems "trim_items" Changes,
+        NudgeItems "nudge_items" Changes,
+        SlipItems "slip_items" Changes,
+        DuplicateItems "duplicate_items" Changes,
+        CopyItems "copy_items" Changes,
+        PasteItems "paste_items" Changes,
+        RemoveItems "remove_items" Destroys,
+        InsertTime "insert_time" Changes,
+        CrossfadeItems "crossfade_items" Changes,
+        FadeItems "fade_items" Changes,
+        JoinItems "join_items" Changes,
+        CloseGaps "close_gaps" Changes,
+        ChangeGain "change_gain" Changes,
+        SetGain "set_gain" Changes,
+        ReverseItems "reverse_items" Changes,
+        RestoreItems "restore_items" Changes,
+        NormalizeItems "normalize_items" Changes,
+        SplitAtAttacks "split_at_attacks" Changes,
+        StripSilence "strip_silence" Changes,
+        CleanUp "clean_up" Changes,
+        Tighten "tighten" Changes,
+    }
+    ArrangeRead("arrange_read", item_editing::ArrangeQuery, item_editing::ArrangeQuery) {
+        PreviewEdit "preview_edit" Reads,
+        NextAttack "next_attack" Reads,
     }
     EditRead("edit_read", editing::EditQuery, editing::EditQuery) {
         Events "events" Reads,

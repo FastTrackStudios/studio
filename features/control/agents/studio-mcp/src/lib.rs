@@ -289,7 +289,7 @@ pub const SETS: &[Set] = &[
     Set { name: "signal_automation", about: "A parameter changing at a bar: envelopes and their points", ops: &["automation"] },
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
-    Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "media_finding", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
+    Set { name: "edit", about: "Tracks, items, tempo, markers, editing recorded parts by hand and in bulk (arrange.*: split, trim, nudge, crossfade, strip silence, clean up breaths, tighten) and computed edits", ops: &["track", "item", "audio_item", "media_finding", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "arrange", "arrange_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
     Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },

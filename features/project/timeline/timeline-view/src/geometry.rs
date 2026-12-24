@@ -261,6 +261,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
     anchors.extend(kept(&mut kept_now.takes, takes_key, || takes(laid, pps, &row, &lane_name)).iter().cloned());
 
     // The items near what's on screen, each with its hit areas.
+    let mut joints: Vec<Joint> = Vec::new();
     let (mut items_now, mut targets_now) = (HashMap::new(), HashMap::new());
     // Each lane's track by its guid, worked out once (an item names its
     // track by guid).
@@ -334,10 +335,15 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             }
         };
         anchors.extend(made.iter().cloned());
+        if w >= TARGETS_MIN_PX {
+            anchors.extend(level_anchors(item, (x, y, w, h), selected, pps));
+            joints.push(Joint { track: id, lane: item.lane, start: item.position.as_seconds(), end: item.position.as_seconds() + item.length.as_seconds(), top: y, height: h, guid: item.guid.clone() });
+        }
         items_now.insert(item.id.0, (key, made));
     }
     kept_now.items = items_now;
     kept_now.targets = targets_now;
+    anchors.extend(joins(joints, pps));
     // This person's selection, razor areas and time selection.
     let selected: Vec<&Anchor> = anchors.iter().filter(|anchor| anchor.kind == "item" && anchor.flag("selected")).collect();
     if let Some(bounds) = selected.iter().map(|anchor| anchor.rect).reduce(|a, b| a.union(&b)) {
@@ -360,6 +366,57 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (pps, 1.0)] }],
     }
 }
+
+/// An item on screen, as it may meet the one beside it.
+struct Joint {
+    track: TrackId,
+    lane: Option<comping::LaneId>,
+    start: f64,
+    end: f64,
+    top: f64,
+    height: f64,
+    guid: Arc<str>,
+}
+
+/// Where items next to each other on a track and lane meet, each a hit area
+/// of the later one: a crossfade as wide as it is, an edit point as wide as
+/// an item's edge.
+fn joins(mut items: Vec<Joint>, pps: f64) -> Vec<Anchor> {
+    use timeline_view_model::drag::{EDGE_PX, joins::TOUCHING};
+    items.sort_by(|a, b| (a.track, a.lane).cmp(&(b.track, b.lane)).then(a.start.total_cmp(&b.start)));
+    let met = |pair: &[Joint]| {
+        let [before, after] = pair else { return None };
+        if (before.track, before.lane) != (after.track, after.lane) || after.start > before.end + TOUCHING || before.end >= after.end {
+            return None;
+        }
+        let overlap = before.end - after.start;
+        let (area, x, w) = if overlap > TOUCHING { ("crossfade", after.start * pps, overlap * pps) } else { ("boundary", after.start * pps - EDGE_PX, 2.0 * EDGE_PX) };
+        Some(Anchor::new(format!("item:{}@{area}", after.guid), format!("item@{area}"), rect(x, after.top, w, after.height)).inside(format!("item:{}", after.guid)))
+    };
+    items.windows(2).filter_map(met).collect()
+}
+
+/// An item's fades, each as wide as it is, and across a selected audio
+/// item its gain line.
+fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: bool, pps: f64) -> Vec<Anchor> {
+    use timeline_view_model::drag::{EDGE_PX, gain};
+    let id = Name::from(format!("item:{}", item.guid));
+    let area = |name: &str, at: Rect| Anchor::new(format!("{id}@{name}"), format!("item@{name}"), at).inside(&id);
+    let (into, out) = (item.fade_in * pps, item.fade_out * pps);
+    let line = selected && item.media.is_some() && w >= gain::LEAST_PX.0 && h >= gain::LEAST_PX.1;
+    let db = gain::to_db(item.level.gain);
+    [
+        (into >= 2.0).then(|| area("fade-in-area", rect(x, y, into, h))),
+        (out >= 2.0).then(|| area("fade-out-area", rect(x + w - out, y, out, h))),
+        line.then(|| area("gain", rect(x + EDGE_PX, y + h * gain::line(db) - GAIN_PX, w - 2.0 * EDGE_PX, 2.0 * GAIN_PX)).with("db", Value::Num(db))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// How close to its line, up or down, a press takes hold of an item's gain, pixels.
+const GAIN_PX: f64 = 3.0;
 
 /// The lanes, the ruler and its bars, the bands and what's on them.
 fn head(laid: &Laid<'_>, pps: f64, lane_name: &dyn Fn(TrackId) -> Name, name_of: &dyn Fn(TrackId) -> Name) -> Vec<Anchor> {

@@ -16,12 +16,23 @@ use comping::{Area, CompId, CompingAction, LaneId};
 use item::{ItemAction, ItemId};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use item::Item;
-use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, RazorArea, Range, Reshape, Spot, Timeline, TimelineAction, Tool, View};
+use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, RazorArea, Range, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
 
 use crate::Edit;
 use crate::bindings::{Bindings, Does, Held, Place};
 use crate::gesture::{PointerAt, ZOOM_RANGE};
+
+pub mod along;
+pub mod fades;
+pub mod gain;
+pub mod joins;
+pub mod land;
+pub mod lanes;
+pub mod neighbours;
+
+use joins::{Join, Part};
+use lanes::TakeLanes;
 
 /// How close to an item's edge a press trims it instead of moving it, in pixels.
 pub const EDGE_PX: f64 = 6.0;
@@ -60,7 +71,113 @@ pub enum Grab {
     Fade { item: ItemId, edge: ItemEdge },
     /// An item's content, grabbed at `from` seconds: it slips with the pointer.
     Slip { item: ItemId, from: f64 },
+    /// An item's edge: its content stretches to follow it, the other stays.
+    Stretch { item: ItemId, edge: ItemEdge },
+    /// An item's gain line, held `from` down its box (0 the top, 1 the
+    /// foot) when it was at `line`: the pointer's `across` is down that box.
+    Gain { item: ItemId, from: f64, line: f64 },
+    /// An item's fade, held `from` down its box when it bent by `curve` (as
+    /// it sounds): the pointer's `across` is down that box.
+    FadeCurve { item: ItemId, edge: ItemEdge, from: f64, curve: f64 },
+    /// An item's fade pressed: let go, it's the next shape.
+    NextFadeShape { item: ItemId, edge: ItemEdge },
+    /// Where two items meet, grabbed at `from` seconds.
+    Roll { join: Join, from: f64 },
 }
+
+impl Grab {
+    /// The item whose box the pointer's `across` is measured down, when
+    /// it's not its track's row.
+    #[must_use]
+    pub fn boxed(&self) -> Option<ItemId> {
+        match self {
+            Grab::Gain { item, .. } | Grab::FadeCurve { item, .. } => Some(*item),
+            _ => None,
+        }
+    }
+
+    /// Held again where the pointer is (`across`, with `held`), as Shift is
+    /// pressed or let go: the gain line goes on from where it was dragged.
+    #[must_use]
+    pub fn held_again(self, across: f64, held: Held) -> Grab {
+        match self {
+            Grab::Gain { item, from, line } => Grab::Gain { item, from: across, line: land::gain_line((from, line), across, held) },
+            other => other,
+        }
+    }
+
+    /// The cursor it shows, when its tool's own isn't right.
+    #[must_use]
+    pub fn cursor(&self) -> Option<&'static str> {
+        match self {
+            Grab::Gain { .. } | Grab::FadeCurve { .. } => Some("ns-resize"),
+            Grab::NextFadeShape { .. } => Some("pointer"),
+            Grab::Roll { .. } => Some("col-resize"),
+            _ => None,
+        }
+    }
+}
+
+/// What's under the pointer, as a drag can take hold of it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Under<'a> {
+    pub item: Option<&'a Item>,
+    /// The edge of it, or its fade's handle, the pointer is on.
+    pub edge: Option<ItemEdge>,
+    pub fade: Option<ItemEdge>,
+    /// The fade of it the pointer is over, anywhere along it.
+    pub faded: Option<ItemEdge>,
+    /// Where it meets the item beside it.
+    pub join: Option<Join>,
+    /// Whether the pointer is on its gain line.
+    pub gain: bool,
+    /// How far down its box the pointer is.
+    pub across: f64,
+    /// The take lane's track, comp and lane.
+    pub swipe: Option<(TrackId, CompId, LaneId)>,
+    /// Whether it's in one of this person's razor areas.
+    pub razor: bool,
+}
+
+impl Under<'_> {
+    /// What a drag from here with `held` does: of every place this is, the
+    /// most particular first, the first those keys do something on (a plain
+    /// drag on a take lane swipes; Ctrl+Alt there slips the take under it).
+    #[must_use]
+    pub fn does(&self, held: Held, bindings: &Bindings) -> Option<Does> {
+        let on_item = self.item.is_some();
+        let places = [
+            (Place::RazorArea, self.razor),
+            (Place::FadeHandle, self.fade.is_some()),
+            (Place::Crossfade, self.join.is_some_and(|join| !join.touches())),
+            (Place::Boundary, self.join.is_some_and(|join| join.touches())),
+            (Place::GainLine, self.gain),
+            (Place::TakeLane, self.swipe.is_some()),
+            (Place::ItemEdge, self.edge.is_some()),
+            (Place::Fade, self.faded.is_some()),
+            (Place::Item, on_item && self.edge.is_none()),
+            (Place::EmptyLane, !on_item),
+        ];
+        places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))
+    }
+}
+
+/// The fade of `item` that `at` seconds is in.
+#[must_use]
+pub fn fade_over(item: &Item, at: f64) -> Option<ItemEdge> {
+    let into = at - item.position;
+    let left = item.end() - at;
+    if (0.0..item.fade_in.seconds).contains(&into) {
+        Some(ItemEdge::Start)
+    } else if (0.0..item.fade_out.seconds).contains(&left) {
+        Some(ItemEdge::End)
+    } else {
+        None
+    }
+}
+
+/// How near its gain line, as a share of an item's height, a press takes it.
+const GAIN_ACROSS: f64 = 0.05;
 
 /// How far down a row an item's fade handles reach: its top quarter.
 pub const FADE_HANDLE_ACROSS: f64 = 0.25;
@@ -75,23 +192,15 @@ pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: Option<LaneId>, pixels_per_second: f64, held: Held, bindings: &Bindings) -> Option<Grab> {
     let track = at.track?;
     let in_razor = timeline.presence.razor.iter().any(|area| area.track == track && area.range.contains(at.seconds));
-    // A take lane is swiped into the comp that plays (or a new one, made
-    // when the swipe is let go, where the takes have none yet).
-    let swipe = lane.map(|lane| {
-        let comping = project.comping(Owner::Track(track));
-        let comp = comping
-            .active_comp()
-            .or_else(|| comping.comps().first())
-            .map_or_else(|| CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1), |comp| comp.id);
-        (comp, lane)
-    });
     let near = EDGE_PX / pixels_per_second.max(f64::EPSILON);
+    let lanes = TakeLanes::of(project, timeline);
     let hit = project
         .items
         .all()
         .iter()
         .rev()
-        .find(|item| item.track == track && at.seconds >= item.position - near && at.seconds <= item.end() + near);
+        .filter(|item| item.track == track && at.seconds >= item.position - near && at.seconds <= item.end() + near)
+        .find(|item| lanes.under(item, lane, Range { start: at.seconds - near, end: at.seconds + near }));
     let edge = hit.and_then(|item| {
         if (at.seconds - item.position).abs() <= near {
             Some(ItemEdge::Start)
@@ -112,36 +221,37 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             None
         }
     });
-    // Every place the pointer is over, the most particular first; the
-    // first the held keys do something on is the one (a plain drag on a
-    // take lane swipes; Ctrl+Alt there slips the take under it).
-    let places = [
-        (Place::RazorArea, in_razor),
-        (Place::FadeHandle, hit.is_some() && fade.is_some()),
-        (Place::TakeLane, swipe.is_some()),
-        (Place::ItemEdge, hit.is_some() && edge.is_some()),
-        (Place::Item, hit.is_some() && edge.is_none()),
-        (Place::EmptyLane, hit.is_none()),
-    ];
-    let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))?;
-    let swipe = swipe.map(|(comp, lane)| (track, comp, lane));
-    grab(does, hit, edge, fade, swipe, at)
+    let on_line = |item: &&Item| edge.is_none() && timeline.presence.items.contains(&item.id) && gain::of(item).is_some_and(|db| (at.across - gain::line(db)).abs() <= GAIN_ACROSS);
+    let under = Under {
+        item: hit,
+        edge,
+        fade,
+        faded: hit.and_then(|item| fade_over(item, at.seconds)),
+        join: hit.and_then(|item| joins::at(project, item, at.seconds, near)),
+        gain: hit.as_ref().is_some_and(on_line),
+        across: at.across,
+        swipe: lane.map(|lane| (track, swipe_comp(project, track), lane)),
+        razor: in_razor,
+    };
+    grab(under.does(held, bindings)?, &under, at)
 }
 
-/// What `does`, started at `at`, takes hold of: `hit` the item under it,
-/// `edge` and `fade` the edge or fade handle it's on, `swipe` the take
-/// lane's track, comp and lane. None when what `does` needs isn't there.
-/// ([`press`] decides those by its own pixel rules; a tool decides them by
-/// the hit areas the pack declares.)
+/// What `does`, started at `at` over `under`, takes hold of. None when what
+/// `does` needs isn't there. ([`press`] decides what's there by its own
+/// pixel rules; a tool decides it by the hit areas the pack declares.)
 #[must_use]
-pub fn grab(does: Does, hit: Option<&Item>, edge: Option<ItemEdge>, fade: Option<ItemEdge>, swipe: Option<(TrackId, CompId, LaneId)>, at: PointerAt) -> Option<Grab> {
+pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
+    let hit = under.item;
+    let from = under.across;
+    // The fade under the pointer, by its handle or anywhere along it.
+    let fade = under.fade.or(under.faded);
     Some(match does {
         Does::Marquee | Does::MarqueeAdd => Grab::Marquee { from: at, add: does == Does::MarqueeAdd },
         Does::Razor | Does::RazorAdd => Grab::Razor { from: at, add: does == Does::RazorAdd },
         Does::MoveRazor => Grab::MoveRazor { from: at.seconds },
         Does::SelectTime => Grab::Range { from: at.seconds },
         Does::Swipe => {
-            let (track, comp, lane) = swipe?;
+            let (track, comp, lane) = under.swipe?;
             Grab::Swipe { track, comp, lane, from: at.seconds }
         }
         Does::MoveItem | Does::CopyItem => {
@@ -150,10 +260,22 @@ pub fn grab(does: Does, hit: Option<&Item>, edge: Option<ItemEdge>, fade: Option
         }
         Does::Trim => {
             let item = hit?;
-            Grab::Trim { item: item.id, edge: edge?, start: item.position, end: item.end() }
+            Grab::Trim { item: item.id, edge: under.edge?, start: item.position, end: item.end() }
         }
-        Does::Fade => Grab::Fade { item: hit?.id, edge: fade? },
+        Does::Stretch => Grab::Stretch { item: hit?.id, edge: under.edge? },
+        Does::Fade => Grab::Fade { item: hit?.id, edge: under.fade? },
+        Does::FadeCurve => {
+            let (item, edge) = (hit?, fade?);
+            Grab::FadeCurve { item: item.id, edge, from, curve: fades::turned(edge, fades::at(item, edge).curve) }
+        }
+        Does::NextFadeShape => Grab::NextFadeShape { item: hit?.id, edge: fade? },
         Does::Slip => Grab::Slip { item: hit?.id, from: at.seconds },
+        Does::Gain => {
+            let item = hit?;
+            Grab::Gain { item: item.id, from, line: gain::line(gain::of(item)?) }
+        }
+        Does::Crossfade => Grab::Roll { join: under.join?, from: at.seconds },
+        Does::Roll => Grab::Roll { join: Join { part: Part::Middle, ..under.join? }, from: at.seconds },
     })
 }
 
@@ -173,12 +295,12 @@ pub fn swipe_comp(project: &ProjectState, track: TrackId) -> CompId {
 pub fn tool_of(grab: &Grab) -> Tool {
     match grab {
         Grab::Move { .. } => Tool::Move,
-        Grab::Trim { .. } => Tool::Trim,
+        Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. } => Tool::Trim,
         Grab::Range { .. } => Tool::Time,
         Grab::Swipe { .. } => Tool::Swipe,
         Grab::Marquee { .. } => Tool::Marquee,
         Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
-        Grab::Fade { .. } => Tool::Fade,
+        Grab::Fade { .. } | Grab::FadeCurve { .. } | Grab::NextFadeShape { .. } | Grab::Gain { .. } => Tool::Fade,
         Grab::Slip { .. } => Tool::Slip,
     }
 }
@@ -193,24 +315,6 @@ pub fn spot(at: PointerAt) -> Spot {
 /// click (nothing moved), or when letting go would do nothing.
 pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Option<Gesture> {
     match grab {
-        Grab::Move { item, track, position, offset, copy } => {
-            let original = project.items.get(item)?;
-            let start = (at.seconds - offset).max(0.0);
-            let onto = at.track.unwrap_or(track);
-            if start == position && onto == track {
-                return None;
-            }
-            let how = if copy || bindings.copies(held) { Reshape::Copy } else { Reshape::Move };
-            Some(item_gesture(original, how, onto, start, start + original.length, original.fade_in.seconds, original.fade_out.seconds))
-        }
-        Grab::Trim { item, edge, start, end } => {
-            let original = project.items.get(item)?;
-            let (start, end) = match edge {
-                ItemEdge::Start => (at.seconds.clamp(0.0, end - SHORTEST), end),
-                ItemEdge::End => (start, at.seconds.max(start + SHORTEST)),
-            };
-            Some(item_gesture(original, Reshape::Trim, original.track, start, end, original.fade_in.seconds, original.fade_out.seconds))
-        }
         Grab::Range { from } => stretch(from, at.seconds).map(|range| Gesture::Time { range }),
         Grab::Swipe { track, from, .. } => stretch(from, at.seconds).map(|range| Gesture::Swipe { track, range }),
         Grab::Marquee { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Marquee { from: spot(from), to: spot(at) }),
@@ -219,19 +323,10 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
             let by = at.seconds - from;
             (by != 0.0).then_some(Gesture::MoveRazor { by, copy: bindings.copies(held) })
         }
-        Grab::Slip { item, from } => {
-            let original = project.items.get(item)?;
-            (at.seconds != from).then(|| item_gesture(original, Reshape::Slip, original.track, original.position, original.end(), original.fade_in.seconds, original.fade_out.seconds))
-        }
-        Grab::Fade { item, edge } => {
-            let original = project.items.get(item)?;
-            let (fade_in, fade_out) = match edge {
-                ItemEdge::Start => ((at.seconds - original.position).clamp(0.0, original.length - original.fade_out.seconds), original.fade_out.seconds),
-                ItemEdge::End => (original.fade_in.seconds, (original.end() - at.seconds).clamp(0.0, original.length - original.fade_in.seconds)),
-            };
-            ((fade_in, fade_out) != (original.fade_in.seconds, original.fade_out.seconds))
-                .then(|| item_gesture(original, Reshape::Fade, original.track, original.position, original.end(), fade_in, fade_out))
-        }
+        // A press alone: nothing on its way.
+        Grab::NextFadeShape { .. } => None,
+        // The item held; what goes along with it is [`land::land`]'s.
+        _ => land::land(project, &Timeline::default(), grab, at, held, bindings).first().map(land::Landing::gesture),
     }
 }
 
@@ -247,37 +342,12 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
     }
 }
 
-fn item_gesture(item: &Item, how: Reshape, track: TrackId, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Gesture {
-    Gesture::Item { item: item.id, how, track, start, end, fade_in, fade_out }
-}
-
 /// What letting go of `grab` at `at`, with `held` keys, asks for: nothing
 /// when nothing changed (a click, which the view's click handlers answer);
 /// a gesture that touches several items is one [`Edit::Together`].
 pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Edit> {
     let one = |edit: Edit| vec![edit];
     match grab {
-        Grab::Move { item, track, position, offset, copy } => {
-            let to = (at.seconds - offset).max(0.0);
-            let onto = at.track.unwrap_or(track);
-            if to == position && onto == track {
-                return Vec::new();
-            }
-            if project.items.get(item).is_none() {
-                return Vec::new();
-            }
-            // One action, as `session do place_item` sends: the crossfades
-            // it makes are its rule's (`Items::placing`).
-            let copy = (copy || bindings.copies(held)).then(|| ItemId(next_item_id(project)));
-            one(ItemAction::PlaceItem { id: item, track: onto, position: to, copy }.into_edit())
-        }
-        Grab::Trim { item, edge, start, end } => {
-            let (start, end) = match edge {
-                ItemEdge::Start => (at.seconds.clamp(0.0, end - SHORTEST), end),
-                ItemEdge::End => (start, at.seconds.max(start + SHORTEST)),
-            };
-            one(ItemAction::TrimItem { id: item, start, end }.into_edit())
-        }
         Grab::Range { from } => stretch(from, at.seconds).map_or_else(Vec::new, |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into())),
         Grab::Swipe { track, comp, lane, from } => {
             let Some(Range { start, end }) = stretch(from, at.seconds) else { return Vec::new() };
@@ -292,14 +362,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
         }
         Grab::Marquee { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
-            let tracks = tracks_between(project, from.track, at.track.or(from.track));
-            let items: Vec<ItemId> = project
-                .items
-                .all()
-                .iter()
-                .filter(|item| tracks.contains(&item.track) && item.position < range.end && item.end() > range.start)
-                .map(|item| item.id)
-                .collect();
+            let items = marqueed(project, timeline, from, at, range);
             one(TimelineAction::SelectItems { items, how: if add { Pick::Add } else { Pick::Only } }.into())
         }
         Grab::Razor { from, add } => {
@@ -308,26 +371,31 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             one(TimelineAction::SetRazor { areas, how: if add { Pick::Add } else { Pick::Only } }.into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
-        Grab::Slip { item, from } => {
-            let by = at.seconds - from;
-            if by == 0.0 {
-                return Vec::new();
-            }
-            one(ItemAction::SlipItem { id: item, by }.into_edit())
-        }
-        Grab::Fade { item, edge } => {
-            let Some(item) = project.items.get(item) else { return Vec::new() };
-            // The fade stops at the other fade, and never goes below nothing.
-            let (fade_in, fade_out) = match edge {
-                ItemEdge::Start => ((at.seconds - item.position).clamp(0.0, item.length - item.fade_out.seconds), item.fade_out.seconds),
-                ItemEdge::End => (item.fade_in.seconds, (item.end() - at.seconds).clamp(0.0, item.length - item.fade_in.seconds)),
-            };
-            if (fade_in, fade_out) == (item.fade_in.seconds, item.fade_out.seconds) {
-                return Vec::new();
-            }
-            one(ItemAction::SetFades { id: item.id, fade_in, fade_out }.into_edit())
-        }
+        _ => land::edit(land::land(project, timeline, grab, at, held, bindings)),
     }
+}
+
+/// The items a marquee from `from` to `at`, across `range`, takes: those on
+/// the tracks and the lanes it crosses, and the rest of their groups.
+fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: PointerAt, range: Range) -> Vec<ItemId> {
+    let tracks = tracks_between(project, from.track, at.track.or(from.track));
+    // How far down each track's row it reaches: the first from its corner,
+    // the last to its own, those between whole.
+    let upward = tracks.first() != from.track.as_ref();
+    let (top, foot) = if upward { (at.across, from.across) } else { (from.across, at.across) };
+    let rows = |n: usize| match (n == 0, n + 1 == tracks.len()) {
+        (true, true) => (top.min(foot), top.max(foot)),
+        (true, false) => (top, 1.0),
+        (false, true) => (0.0, foot),
+        (false, false) => (0.0, 1.0),
+    };
+    let lanes = TakeLanes::of(project, timeline);
+    let crossed = |item: &&Item| {
+        let Some(n) = tracks.iter().position(|track| *track == item.track) else { return false };
+        item.position < range.end && item.end() > range.start && lanes.crossed(item, rows(n), range)
+    };
+    let items: Vec<ItemId> = project.items.all().iter().filter(crossed).map(|item| item.id).collect();
+    along::with_groups(project, &items)
 }
 
 /// What's in this person's razor areas, moved `by` seconds (or copied):
@@ -346,9 +414,10 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         id
     };
     let mut actions = Vec::new();
+    let lanes = TakeLanes::of(project, timeline);
     for area in areas {
         let Range { start, end } = area.range;
-        for item in project.items.all().iter().filter(|item| item.track == area.track && item.position < end && item.end() > start) {
+        for item in project.items.all().iter().filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range)) {
             let (from, to) = (item.position.max(start), item.end().min(end));
             if copy {
                 let piece = Item {
@@ -482,6 +551,7 @@ mod tests {
     use comping::Lane;
     use item::Item;
     use project::ProjectAction;
+    use timeline::Reshape;
     use track::{Track, TrackAction};
 
     use super::*;
@@ -780,3 +850,6 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod editing_tests;

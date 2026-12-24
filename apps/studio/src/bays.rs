@@ -250,3 +250,25 @@ pub(crate) fn TrackManagerHere() -> Element {
         track_manager::TrackManager { project, selected, execute }
     }
 }
+
+/// Clean Up, on this window's selection.
+#[component]
+pub(crate) fn CleanUpHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let on = timeline_view_model::by_hand::chosen(&project, &screen.timeline.read());
+    let said = (screen.clean_up_said)();
+    let (asking, applying, going, restoring) = (screen.clone(), screen.clone(), screen.clone(), screen.clone());
+    let run = |screen: &Screen, request| screen.run_action(Action::Arrange(request));
+    rsx! {
+        clean_up_view::CleanUp {
+            project,
+            on,
+            said,
+            ask: move |(number, request)| asking.preview_clean_up(number, request),
+            apply: move |request| run(&applying, request),
+            go: move |at: f64| going.run_actions(vec![timeline::TimelineAction::SetEditCursor { at }.into(), transport::TransportAction::Seek { seconds: at }.into()]),
+            restore: move |on| run(&restoring, item_editing::ArrangeRequest::RestoreItems { on, across: 60.0 }),
+        }
+    }
+}

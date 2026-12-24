@@ -1,0 +1,39 @@
+# Editing recorded parts
+
+Vocals, guitars, bass and keys, in the arrangement. (A drum kit is edited in the audio editor, whole.)
+
+An edit works on the selected items. With none selected it takes what plays on the selected tracks inside the time selection, or under the edit cursor. Items in a group, and tracks in an edit group, follow. Each edit is one undo step.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Ctrl/Cmd C, X, V, D | copy, cut, paste at the cursor, duplicate |
+| Shift ←/→ | nudge by the grid |
+| Ctrl ←/→ | nudge 1 ms |
+| Ctrl Shift ←/→ | nudge one sample |
+| Ctrl Alt ←/→ | slip the sound 1 ms inside the item |
+| `[` `]` | trim the start / end to the cursor |
+| `(` `)` | fade in to / out from the cursor |
+| F | crossfade the selected items |
+| G | join pieces of one recording |
+| Ctrl Delete | delete and close up |
+| Shift ↑/↓ | gain ±1 dB |
+| Alt R | reverse |
+| Tab, Shift Tab | to the next / previous note or word |
+| E | Clean Up |
+
+## Clean Up
+
+A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.
+
+Tighten follows the kick and snare's close mics, one lead part, or the grid. *Slice* cuts and moves notes (bass, guitars); *Stretch* sets stretch markers (doubled vocals).
+
+## For an agent
+
+`arrange` with one of its requests does the edit; `arrange_read` with `preview_edit` and the same request says what it would do, changing nothing. Every request is in the [action reference](../api/ACTIONS.md).
+
+## Not yet
+
+- Closing up moves items, not markers or automation.
+- Time can't be moved on a track where a comp plays: flatten the comp first.

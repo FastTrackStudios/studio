@@ -35,6 +35,8 @@ pub struct Now<'a> {
     pub playhead: f64,
     /// The transport's loop, seconds from the start.
     pub loop_range: Option<(f64, f64)>,
+    /// What was copied or cut last, for a paste.
+    pub held: &'a [item::Item],
 }
 
 /// One thing a command asks for, in order.
@@ -61,6 +63,9 @@ impl From<Edit> for Asked {
 /// What `command` asks for now, in order; empty when there's nothing to do
 /// it to (no track to step to, nothing selected to delete).
 pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
+    if let Some(asked) = crate::by_hand::resolve(command, now) {
+        return asked;
+    }
     let presence = &now.timeline.presence;
     let cursor = presence.edit_cursor;
     let edit = |edit: Edit| vec![Asked::Edit(edit)];
@@ -146,7 +151,26 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             asked
         }
         Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
-        Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
+        // `by_hand`'s, above.
+        Command::SplitAtCursor
+        | Command::CopyItems
+        | Command::CutItems
+        | Command::PasteItems
+        | Command::DuplicateItems
+        | Command::NudgeItems { .. }
+        | Command::SlipItems { .. }
+        | Command::TrimStartToCursor
+        | Command::TrimEndToCursor
+        | Command::FadeInToCursor
+        | Command::FadeOutFromCursor
+        | Command::CrossfadeItems
+        | Command::JoinItems
+        | Command::CloseItemGaps
+        | Command::RippleDelete
+        | Command::ChangeItemGain { .. }
+        | Command::ReverseItems
+        | Command::SplitAtAttacks
+        | Command::NextAttack { .. } => Vec::new(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
         Command::FlattenComp => together(flatten_comps(now.project, &presence.tracks)),
         Command::MuteSelectedItems => {
@@ -189,6 +213,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleMediaBay
         | Command::ToggleFxBay
         | Command::ToggleTrackManager
+        | Command::ToggleCleanUp
         | Command::OpenSettings
         | Command::OpenAudioSettings
         | Command::OpenRender
@@ -497,7 +522,7 @@ mod tests {
         let Some(Asked::Edit(Edit::Together(removed))) = asked(Command::DeleteSelectedItems, &project, &both).pop() else { panic!("one step") };
         assert_eq!(removed.len(), 2);
         assert!(asked(Command::DeleteSelectedItems, &project, &Timeline::default()).is_empty(), "nothing selected");
-        assert_eq!(asked(Command::SplitAtCursor, &project, &both).len(), 2, "both are under the cursor");
+        assert_eq!(asked(Command::SplitAtCursor, &project, &both).len(), 2, "one step for both, and the new halves selected");
         let Some(Asked::Edit(Edit::Together(muted))) = asked(Command::MuteSelectedItems, &project, &both).pop() else { panic!("one step") };
         assert_eq!(muted[0], ItemAction::SetItemMute { id: LOOP, muted: true }.into());
         let Some(Asked::Edit(Edit::Timeline(TimelineAction::SelectItems { items, .. }))) = asked(Command::SelectAllItems, &project, &Timeline::default()).pop() else {

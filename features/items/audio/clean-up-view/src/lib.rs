@@ -1,0 +1,329 @@
+//! **Clean Up**: the window that gets a recorded part ready to mix.
+//! Silence between phrases, breaths and clicks, timing against the drums or
+//! a lead, levels: a page each. What each would do is worked out as its
+//! settings change and listed; a press goes there to hear it, a switch
+//! leaves it alone; the button does the rest as one step.
+//!
+//! The window owns its settings; what's selected, what the engine answered
+//! and what the presses do are its host's.
+
+mod asks;
+
+use std::rc::Rc;
+
+use audio_editor_view::{Number, Press};
+use dioxus::prelude::*;
+use item_editing::{ArrangeRequest, Measure, Method, On, Report, Spot};
+use project::ProjectState;
+use track::TrackId;
+
+pub use asks::{Page, Settings};
+
+/// What the engine said a request would do, by the number it was asked with.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Said {
+    pub number: u64,
+    pub report: Option<Result<Rc<Report>, String>>,
+}
+
+/// The most spots listed: past it the count says the rest.
+const LISTED: usize = 400;
+
+#[component]
+pub fn CleanUp(
+    project: ProjectState,
+    /// What's selected.
+    on: On,
+    said: Said,
+    /// Work out what a request would do.
+    ask: EventHandler<(u64, ArrangeRequest)>,
+    apply: EventHandler<ArrangeRequest>,
+    /// Go there, to hear it.
+    go: EventHandler<f64>,
+    /// Put the selected items' found sounds and cuts back.
+    restore: EventHandler<On>,
+) -> Element {
+    let look = theme::current::use_look();
+    let chrome = &look.chrome;
+    let mut page = use_signal(|| Page::Silence);
+    let settings = use_signal(Settings::default);
+    let mut leave = use_signal(Vec::<f64>::new);
+    let mut asked = use_signal(|| (0_u64, None::<ArrangeRequest>));
+    // Shown without the places left out, so they stay listed to switch back.
+    let shown = settings.read().request(page(), on.clone(), &[]);
+    let wanted = shown.clone();
+    let nothing = on == On::default() || (on.items.is_empty() && on.tracks.is_empty());
+    // Asked again whenever the page, a setting or the selection changes it.
+    use_effect(use_reactive!(|(wanted, nothing)| {
+        if !nothing && asked.peek().1.as_ref() != Some(&wanted) {
+            let number = asked.peek().0 + 1;
+            asked.set((number, Some(wanted.clone())));
+            leave.set(Vec::new());
+            ask.call((number, wanted));
+        }
+    }));
+    let current = said.number == asked.read().0 && !nothing;
+    let report = said.report.as_ref().filter(|_| current);
+    let spots: Vec<Spot> = match report {
+        Some(Ok(report)) => report.spots.clone(),
+        _ => Vec::new(),
+    };
+    let doing = spots.iter().filter(|spot| !asks::left(&leave.read(), spot)).count();
+    let (count, warn) = match report {
+        _ if nothing => ("Nothing selected".to_owned(), false),
+        None => ("Listening…".to_owned(), false),
+        Some(Err(why)) => (why.clone(), true),
+        Some(Ok(report)) => (summed(report, page(), doing), false),
+    };
+    let ready = matches!(report, Some(Ok(_)));
+    let request = settings.read().request(page(), on.clone(), &leave.read());
+    // Only the pages whose edits can be told place by place.
+    let choosable = matches!(page(), Page::Breaths | Page::Tighten);
+    rsx! {
+        div {
+            "data-clean-up": "",
+            style: "width:100%; height:100%; display:flex; flex-direction:column; background:{chrome.surface.css()}; color:{chrome.text.css()}; font-size:12px;",
+            div { style: "flex:none; height:44px; padding:0 12px; display:flex; align-items:center; gap:4px; border-bottom:1px solid {chrome.border.css()};",
+                for one in Page::ALL {
+                    Press { key: "{one.name()}", name: "{one.name()}", word: "{one.name()}", on: page() == one, onpress: move |()| page.set(one) }
+                }
+                div { style: "flex:1;" }
+                Press { name: "Put Back", word: "Put Back", off: nothing, onpress: { let on = on.clone(); move |()| restore.call(on.clone()) } }
+            }
+            div { style: "flex:none; padding:12px; display:flex; flex-wrap:wrap; gap:10px 18px; border-bottom:1px solid {chrome.border.css()};",
+                PageSettings { page: page(), settings, project: project.clone() }
+            }
+            div { "data-found": "{spots.len()}", style: "flex:1; min-height:0; overflow-y:auto; padding:4px 0;",
+                for (n , spot) in spots.iter().take(LISTED).cloned().enumerate() {
+                    FoundRow {
+                        key: "{n}",
+                        place: asks::bar_and_beat(&project, spot.start),
+                        track: project.tracks.get(spot.track).map(|track| track.name.clone()).unwrap_or_default(),
+                        left: asks::left(&leave.read(), &spot),
+                        choosable,
+                        spot: spot.clone(),
+                        go,
+                        onswitch: move |()| {
+                            let at = asks::place(&spot);
+                            let mut leave = leave.write();
+                            match leave.iter().position(|left| (left - at).abs() < 0.001) {
+                                Some(n) => drop(leave.remove(n)),
+                                None => leave.push(at),
+                            }
+                        },
+                    }
+                }
+            }
+            div { style: "flex:none; height:48px; padding:0 12px; display:flex; align-items:center; gap:12px; border-top:1px solid {chrome.border.css()};",
+                span { "data-clean-up-says": "", style: "flex:1; color:{if warn { chrome.text_bright.css() } else { chrome.text_dim.css() }};", "{count}" }
+                Press { name: "{page().verb()}", word: "{page().verb()}", on: ready, off: !ready || (choosable && doing == 0), onpress: move |()| apply.call(request.clone()) }
+            }
+        }
+    }
+}
+
+/// What the report comes to, in a line.
+fn summed(report: &Report, page: Page, doing: usize) -> String {
+    match (&report.tightness, page) {
+        (Some(tight), _) => format!("{doing} of {} notes move · {:.1} ms off now, {:.1} ms after", tight.notes, tight.before_ms, tight.after_ms),
+        (None, Page::Silence) => format!("{} silences, {:.1} s", report.spots.len(), report.spots.iter().map(|spot| spot.end - spot.start).sum::<f64>()),
+        (None, Page::Level) => format!("{} items change", report.changed),
+        (None, _) => format!("{doing} of {} found", report.spots.len()),
+    }
+}
+
+/// One place found: press to go there, switch it off to leave it alone.
+#[component]
+fn FoundRow(place: String, track: String, left: bool, choosable: bool, spot: Spot, go: EventHandler<f64>, onswitch: EventHandler<()>) -> Element {
+    let look = theme::current::use_look();
+    let chrome = &look.chrome;
+    let ink = if left { chrome.text_dim.css() } else { chrome.text_bright.css() };
+    let faded = if left { "0.5" } else { "1" };
+    let lamp = if left { "transparent".to_owned() } else { chrome.accent.css() };
+    let start = spot.start;
+    // Unsure ones say so: they're the ones to hear.
+    let unsure = if spot.sure < 0.5 { "?" } else { "" };
+    rsx! {
+        div {
+            "data-found-row": "{spot.what}",
+            style: "height:30px; padding:0 12px; display:flex; align-items:center; gap:12px; color:{ink}; opacity:{faded}; cursor:pointer;",
+            onclick: move |_| go.call(start),
+            if choosable {
+                div {
+                    "data-found-switch": "{!left}",
+                    role: "switch",
+                    "aria-label": "{spot.what} at {place}",
+                    style: "flex:none; width:30px; height:30px; display:flex; align-items:center; justify-content:center;",
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        onswitch.call(());
+                    },
+                    div { style: "width:12px; height:12px; border-radius:3px; border:1px solid {chrome.accent.css()}; background:{lamp};" }
+                }
+            }
+            span { style: "flex:none; width:64px; font-variant-numeric:tabular-nums;", "{place}" }
+            span { style: "flex:none; width:70px; color:{chrome.text.css()};", "{spot.what}{unsure}" }
+            span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:{chrome.text_dim.css()};", "{track}" }
+            span { style: "flex:none; font-variant-numeric:tabular-nums;", "{asks::comes_to(&spot)}" }
+        }
+    }
+}
+
+/// A setting's name and what sets it.
+#[component]
+fn Row(name: &'static str, children: Element) -> Element {
+    let look = theme::current::use_look();
+    rsx! {
+        div { style: "display:flex; align-items:center; gap:8px; height:28px;",
+            span { style: "color:{look.chrome.text_dim.css()};", "{name}" }
+            {children}
+        }
+    }
+}
+
+#[component]
+fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectState) -> Element {
+    let now = settings.read().clone();
+    let number = |name: &'static str, value: f64, home: f64, range: (f64, f64), step: f64, unit: &'static str, set: fn(&mut Settings, f64)| {
+        rsx! {
+            Row { name,
+                Number { name: "{name}", value, home, range, per_px: step, step, unit, onset: move |to| set(&mut settings.write(), to) }
+            }
+        }
+    };
+    let home = Settings::default();
+    match page {
+        Page::Silence => rsx! {
+            Row { name: "Threshold",
+                Press { name: "Auto", word: "Auto", on: now.threshold_db.is_none(), onpress: move |()| {
+                    let mut settings = settings.write();
+                    settings.threshold_db = if settings.threshold_db.is_none() { Some(-48.0) } else { None };
+                } }
+                if let Some(db) = now.threshold_db {
+                    Number { name: "Threshold", value: db, home: -48.0, range: (-90.0, -6.0), per_px: 0.5, step: 0.5, unit: " dB", onset: move |to| settings.write().threshold_db = Some(to) }
+                }
+            }
+            {number("Shortest silence", now.least_ms, home.least_ms, (20.0, 5_000.0), 10.0, " ms", |settings, to| settings.least_ms = to)}
+            {number("Keep before", now.before_ms, home.before_ms, (0.0, 1_000.0), 1.0, " ms", |settings, to| settings.before_ms = to)}
+            {number("Keep after", now.after_ms, home.after_ms, (0.0, 2_000.0), 1.0, " ms", |settings, to| settings.after_ms = to)}
+        },
+        Page::Breaths => rsx! {
+            {number("Breaths", now.breaths_db, home.breaths_db, (asks::CUT, 0.0), 0.5, " dB", |settings, to| settings.breaths_db = to)}
+            {number("Clicks", now.clicks_db, home.clicks_db, (asks::CUT, 0.0), 0.5, " dB", |settings, to| settings.clicks_db = to)}
+            {number("Noise", now.noise_db, home.noise_db, (asks::CUT, 0.0), 0.5, " dB", |settings, to| settings.noise_db = to)}
+            {number("Sensitivity", now.sensitivity, home.sensitivity, (0.0, 100.0), 1.0, " %", |settings, to| settings.sensitivity = to)}
+        },
+        Page::Tighten => rsx! {
+            Row { name: "To",
+                Press { name: "Drums", word: "Drums", on: !now.follow.is_empty() && !now.lead, onpress: { let project = project.clone(); move |()| {
+                    let mut settings = settings.write();
+                    (settings.follow, settings.lead) = (kick_and_snare(&project), false);
+                } } }
+                Press { name: "Grid", word: "Grid", on: now.follow.is_empty(), onpress: move |()| settings.write().follow.clear() }
+                Follow { settings, project: project.clone() }
+            }
+            Row { name: "By",
+                Press { name: "Slice", word: "Slice", on: now.method == Method::Slice, onpress: move |()| settings.write().method = Method::Slice }
+                Press { name: "Stretch", word: "Stretch", on: now.method == Method::Stretch, onpress: move |()| settings.write().method = Method::Stretch }
+            }
+            {number("Strength", now.strength, home.strength, (0.0, 100.0), 1.0, " %", |settings, to| settings.strength = to)}
+            {number("Furthest", now.window_ms, home.window_ms, (5.0, 250.0), 1.0, " ms", |settings, to| settings.window_ms = to)}
+            {number("Sensitivity", now.sensitivity, home.sensitivity, (0.0, 100.0), 1.0, " %", |settings, to| settings.sensitivity = to)}
+        },
+        Page::Level => rsx! {
+            {number("Level", now.level_db, home.level_db, (-60.0, 0.0), 0.5, " dB", |settings, to| settings.level_db = to)}
+            Row { name: "By",
+                Press { name: "Average", word: "Average", on: now.by == Measure::Average, onpress: move |()| settings.write().by = Measure::Average }
+                Press { name: "Peak", word: "Peak", on: now.by == Measure::Peak, onpress: move |()| settings.write().by = Measure::Peak }
+            }
+            Press { name: "Keep their balance", word: "Keep their balance", on: now.together, onpress: move |()| {
+                let mut settings = settings.write();
+                settings.together = !settings.together;
+            } }
+        },
+    }
+}
+
+/// The track a part follows as its lead: stepped through with the arrows.
+#[component]
+fn Follow(mut settings: Signal<Settings>, project: ProjectState) -> Element {
+    let look = theme::current::use_look();
+    let parts = parts(&project);
+    let now = settings.read().clone();
+    let at = now.follow.first().filter(|_| now.lead).and_then(|lead| parts.iter().position(|(id, _)| id == lead));
+    let name = at.map_or_else(|| "Lead part".to_owned(), |at| parts[at].1.clone());
+    let tracks: Vec<TrackId> = parts.iter().map(|(id, _)| *id).collect();
+    let step = move |by: isize| {
+        if tracks.is_empty() {
+            return;
+        }
+        let next = at.map_or(0, |at| (at as isize + by).rem_euclid(tracks.len() as isize) as usize);
+        let mut settings = settings.write();
+        (settings.follow, settings.lead) = (vec![tracks[next]], true);
+    };
+    let (mut back, mut on) = (step.clone(), step.clone());
+    let mut pick = step;
+    rsx! {
+        Press { name: "Part before", word: "‹", onpress: move |()| back(-1) }
+        div { style: "min-width:120px; text-align:center; color:{look.chrome.text_bright.css()};",
+            Press { name: "Lead part", word: "{name}", on: now.lead, onpress: move |()| pick(0) }
+        }
+        Press { name: "Part after", word: "›", onpress: move |()| on(1) }
+    }
+}
+
+/// The tracks with something recorded on them, each named with its folder
+/// when the name alone says too little ("L / Main").
+fn parts(project: &ProjectState) -> Vec<(TrackId, String)> {
+    let named = |id: TrackId| project.tracks.get(id).map(|track| track.name.clone());
+    project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| project.items.on(track.id).any(|item| item.data.contains_key("source")))
+        .map(|track| {
+            let alone = project.tracks.all().iter().filter(|other| other.name == track.name).count() == 1;
+            let folder = track.parent.filter(|_| !alone).and_then(named).map(|folder| format!("{folder} / ")).unwrap_or_default();
+            (track.id, format!("{folder}{}", track.name))
+        })
+        .collect()
+}
+
+/// The kick's and the snare's close mics, by name: what a bass or a guitar
+/// follows. A trigger or a "Kick - Song" reference isn't one of them.
+fn kick_and_snare(project: &ProjectState) -> Vec<TrackId> {
+    let recorded = |id: TrackId| project.items.on(id).next().is_some();
+    let of = |drum: &str, mics: [&str; 2]| {
+        let drum = drum.to_lowercase();
+        project
+            .tracks
+            .all()
+            .iter()
+            .filter(|track| recorded(track.id))
+            .find(|track| {
+                let name = track.name.to_lowercase();
+                let folder = track.parent.and_then(|parent| project.tracks.get(parent)).map(|parent| parent.name.to_lowercase()).unwrap_or_default();
+                mics.iter().any(|mic| name == format!("{drum} {mic}") || (folder == drum && name == *mic)) || name == drum
+            })
+            .map(|track| track.id)
+    };
+    [of("Kick", ["in", "out"]), of("Snare", ["top", "bottom"])].into_iter().flatten().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use project::ProjectAction;
+    use track::{Track, TrackAction};
+
+    #[test]
+    fn the_drums_followed_are_the_close_mics_whatever_the_folders_are_called() {
+        let track = |id: u64, name: &str, parent: Option<u64>| ProjectAction::Track(TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(id), name) } });
+        let item = |id: u64| ProjectAction::Item(item::ItemAction::AddItem { item: audio_item::AudioItem::new("a.wav").item(item::ItemId(id), TrackId(id), 0.0, 1.0) });
+        let project = ProjectState::default()
+            .apply_all(&[track(1, "Kick - Song", None), track(2, "Kick", None), track(3, "In", Some(2)), track(4, "Snare", None), track(5, "Top", Some(4)), track(6, "In", None), item(1), item(3), item(5), item(6)])
+            .unwrap();
+        assert_eq!(kick_and_snare(&project), [TrackId(3), TrackId(5)]);
+        assert_eq!(parts(&project)[1].1, "Kick / In");
+    }
+}

@@ -27,6 +27,7 @@ pub mod builder;
 mod canvas;
 mod meter;
 mod geometry;
+mod levelled;
 mod presence;
 mod song_bands;
 mod score;

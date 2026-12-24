@@ -172,6 +172,7 @@ media-finding.workspace = true
 media-streaming.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true
+item-editing.workspace = true
 editing-engine.workspace = true
 # Renders and listens: the render contract's service, and the engine that does it.
 render.workspace = true

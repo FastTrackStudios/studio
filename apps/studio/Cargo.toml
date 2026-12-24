@@ -171,6 +171,8 @@ item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true
 editing.workspace = true
+item-editing.workspace = true
+clean-up-view.workspace = true
 # The screens.
 timeline-view.workspace = true
 # A track's input menu (track panel and mixer), REAPER's.

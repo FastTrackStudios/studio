@@ -37,6 +37,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_media_bay", "media bay", "data-media-bay"),
         ("command.toggle_fx_bay", "fx bay", "data-fx-bay"),
         ("command.toggle_track_manager", "track manager", "data-track-manager"),
+        ("command.toggle_clean_up", "clean up", "data-clean-up"),
         ("command.toggle_action_list", "action list", "data-action-list"),
     ] {
         assert_eq!(area_of(&mut window, kind), None, "{kind} isn't open at first");

@@ -16,6 +16,7 @@ mod chart;
 mod connect_ableton;
 mod device;
 mod device_hosts;
+mod arranging;
 mod editing;
 mod effects;
 mod plugin_scan;

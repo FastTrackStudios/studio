@@ -727,6 +727,8 @@ pub fn ArrangementView(
     let built = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<crate::builder::Built>)));
     // What this person is in the middle of (see `mine` below).
     let mine_signal = use_signal(|| None::<timeline::Gesture>);
+    // And every item it takes along (this window's own: presence is the one held).
+    let landings = use_signal(Vec::<timeline_view_model::drag::land::Landing>::new);
     // The last build asked for: what it was made from, and its number.
     let asked_for = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<(DerivedFrom, u64, u64)>)));
     if let Some(builder) = &builder
@@ -836,6 +838,7 @@ pub fn ArrangementView(
         folders: project.tracks.all().iter().filter_map(|track| Some((track.id, track.parent?))).collect(),
         items: derived.placed.clone(),
         spans: derived.spans.clone(),
+        banded: timeline_view_model::lanes_shown(&project, &view),
         pixels_per_second,
         width: 0.0,
         height: 0.0,
@@ -1474,11 +1477,11 @@ pub fn ArrangementView(
             let (Some(at), Some(geometry)) = (last_at.get(), drawn_geometry()) else { return };
             let held = evt.modifiers();
             let keys = ::tool::Held { ctrl: held.ctrl(), shift: held.shift(), alt: held.alt(), meta: held.meta() };
-            let (tool, holding) = {
+            let ((tool, own), holding) = {
                 let scene = scene.borrow();
-                (scene.holding.unwrap_or_else(|| timeline_view_model::tools::tool_of(&scene, &geometry, at, keys)), scene.holding.is_some())
+                (scene.holding.map_or_else(|| timeline_view_model::tools::over(&scene, &geometry, at, keys), |tool| (tool, scene.cursor)), scene.holding.is_some())
             };
-            let cursor = cursor_of(tool, holding);
+            let cursor = own.unwrap_or_else(|| cursor_of(tool, holding));
             let mut cursor_now = cursor_now;
             if *cursor_now.peek() != cursor {
                 cursor_now.set(cursor);
@@ -1686,18 +1689,23 @@ pub fn ArrangementView(
                 // The tool held (or a press here would take up), and
                 // what the gesture would do if let go now: presence,
                 // drawn here and sent to the others.
-                let (tool, going) = {
+                let ((tool, own), going) = {
                     let scene = scene.borrow();
                     match (scene.holding, at) {
-                        (Some(tool), _) => (tool, scene.gesture.clone()),
+                        (Some(tool), _) => ((tool, scene.cursor), scene.gesture.clone()),
                         // A gesture a tool that takes up no timeline
                         // tool is in the middle of (tracks dragged in
                         // the panel): drawn and sent the same.
-                        (None, _) if scene.gesture.is_some() => (timeline::Tool::Pointer, scene.gesture.clone()),
-                        (None, Some(at)) => (timeline_view_model::tools::tool_of(&scene, &geometry, at, keys), None),
-                        (None, None) => (timeline::Tool::Pointer, None),
+                        (None, _) if scene.gesture.is_some() => ((timeline::Tool::Pointer, None), scene.gesture.clone()),
+                        (None, Some(at)) => (timeline_view_model::tools::over(&scene, &geometry, at, keys), None),
+                        (None, None) => ((timeline::Tool::Pointer, None), None),
                     }
                 };
+                let mut landings = landings;
+                // (Kept once it's let go, until the build that has it: `Ghost`.)
+                if going.is_some() && *landings.peek() != scene.borrow().landings {
+                    landings.set(scene.borrow().landings.clone());
+                }
                 let changed = *mine.peek() != going;
                 if changed {
                     mine.set(going.clone());
@@ -1712,7 +1720,7 @@ pub fn ArrangementView(
                 if pressed && follows_edge(scene.borrow().holding) {
                     hold_at_edge((client_x, client_y), keys);
                 }
-                let cursor = cursor_of(tool, scene.borrow().holding.is_some());
+                let cursor = own.unwrap_or_else(|| cursor_of(tool, scene.borrow().holding.is_some()));
                 if *cursor_now.peek() != cursor {
                     cursor_now.set(cursor);
                 }
@@ -2285,6 +2293,7 @@ pub fn ArrangementView(
                         people: still,
                         me: me_now.clone(),
                         mine,
+                        landings,
                         lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                         selected: selected_items.clone(),
@@ -2780,6 +2789,7 @@ impl Derived {
                 end: item.end(),
                 name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
+                gain: timeline_view_model::drag::gain::of(item),
             })
             .collect();
         // By id: what presence finds a selected item by (`Lanes::item`).

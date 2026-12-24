@@ -1,5 +1,35 @@
 bindings (
     {keys "s", action "command.split_at_cursor", desc "Split items at cursor"}
+    {keys "<C-c>", action "command.copy_items", desc "Copy items"}
+    {keys "<D-c>", action "command.copy_items", desc "Copy items"}
+    {keys "<C-x>", action "command.cut_items", desc "Cut items"}
+    {keys "<D-x>", action "command.cut_items", desc "Cut items"}
+    {keys "<C-v>", action "command.paste_items", desc "Paste items at the edit cursor"}
+    {keys "<D-v>", action "command.paste_items", desc "Paste items at the edit cursor"}
+    {keys "<C-d>", action "command.duplicate_items", desc "Duplicate items"}
+    {keys "<D-d>", action "command.duplicate_items", desc "Duplicate items"}
+    {keys "<S-left>", action "command.nudge_items by=-1 step=grid", desc "Nudge items a grid step earlier"}
+    {keys "<S-right>", action "command.nudge_items by=1 step=grid", desc "Nudge items a grid step later"}
+    {keys "<C-left>", action "command.nudge_items by=-1 step=milliseconds", desc "Nudge items 1 ms earlier"}
+    {keys "<C-right>", action "command.nudge_items by=1 step=milliseconds", desc "Nudge items 1 ms later"}
+    {keys "<C-S-left>", action "command.nudge_items by=-1 step=samples", desc "Nudge items one sample earlier"}
+    {keys "<C-S-right>", action "command.nudge_items by=1 step=samples", desc "Nudge items one sample later"}
+    {keys "<C-A-left>", action "command.slip_items by=-1 step=milliseconds", desc "Slip the sound inside items 1 ms back"}
+    {keys "<C-A-right>", action "command.slip_items by=1 step=milliseconds", desc "Slip the sound inside items 1 ms on"}
+    {keys "[", action "command.trim_start_to_cursor", desc "Trim items' starts to the edit cursor"}
+    {keys "]", action "command.trim_end_to_cursor", desc "Trim items' ends to the edit cursor"}
+    {keys "(", action "command.fade_in_to_cursor", desc "Fade in up to the edit cursor"}
+    {keys ")", action "command.fade_out_from_cursor", desc "Fade out from the edit cursor"}
+    {keys "f", action "command.crossfade_items", desc "Crossfade the selected items"}
+    {keys "e", action "command.toggle_clean_up", desc "Clean Up: silence, breaths, timing, levels"}
+    {keys "g", action "command.join_items", desc "Join pieces of one recording"}
+    {keys "<C-delete>", action "command.ripple_delete", desc "Delete and close up"}
+    {keys "<C-backspace>", action "command.ripple_delete", desc "Delete and close up"}
+    {keys "<S-up>", action "command.change_item_gain db=1", desc "Items 1 dB louder"}
+    {keys "<S-down>", action "command.change_item_gain db=-1", desc "Items 1 dB quieter"}
+    {keys "<A-r>", action "command.reverse_items", desc "Reverse items"}
+    {keys "<tab>", action "command.next_attack", desc "To the next note or word"}
+    {keys "<S-tab>", action "command.next_attack back=true", desc "To the note or word before"}
     {keys "<A-down>", action "command.swap_comp_area back=false", desc "Comp: the area under the cursor from the next lane down"}
     {keys "<A-up>", action "command.swap_comp_area back=true", desc "Comp: the area under the cursor from the lane above"}
     {keys "d", action "command.delete_selected_items", desc "Delete selected items"}
