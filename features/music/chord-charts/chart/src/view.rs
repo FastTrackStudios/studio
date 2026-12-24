@@ -67,7 +67,8 @@ pub enum ChartViewAction {
     /// The note spelled the other way (J: C♯ for D♭).
     RespellNote,
     /// A digit (1 to 7): in note input the duration (1 a 64th, 5 a
-    /// quarter, 7 a whole); on a beat in Normal mode a chord by degree.
+    /// quarter, 7 a whole); in Normal mode the length of the notes selected,
+    /// a kick on a beat of slashes, or a chord by degree on an empty beat.
     ChartDigit { digit: u8 },
     /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected
     /// moved to it.
@@ -170,9 +171,9 @@ pub enum ChartViewAction {
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },
-    /// In note input, the selected chord written in beat slashes or in its
-    /// note value, whichever it isn't (/); of notes selected, rhythmic
-    /// slashes as long, and back.
+    /// The selected chord, or every chord of the bars selected, written in
+    /// beat slashes or in its note value, whichever it isn't (/); of notes
+    /// selected, rhythmic slashes as long, and back.
     ToggleSpelling,
     /// The bars of the notes selected with their values split, tied, where
     /// the meter groups its beats, sounding the same.

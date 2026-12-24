@@ -12,7 +12,12 @@ kind = "library"
 [features]
 # Only apps turn this on. Without it this crate is a list of names and
 # depends on nothing, so it builds anywhere, the browser included.
-setup = ["dep:tracing", "dep:tracing-subscriber", "dep:tracing-opentelemetry", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:thiserror"]
+setup = ["choice", "dep:tracing", "dep:tracing-subscriber", "dep:tracing-opentelemetry", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:thiserror"]
+
+# The person's choice alone (`privacy`: the file it's kept in, and what the
+# environment says over it), for the screens that show and change it. Needs
+# nothing but the standard library.
+choice = []
 
 [dependencies]
 tracing = { workspace = true, optional = true }

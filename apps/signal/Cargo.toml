@@ -39,6 +39,8 @@ phone = ["dep:library-bundle"]
 studio = { path = "../studio", default-features = false, optional = true }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# The first-run telemetry notice, and the settings switch.
+telemetry-view.workspace = true
 # The pages, and the desktop they run on.
 signal-pages.workspace = true
 signal-assembly.workspace = true

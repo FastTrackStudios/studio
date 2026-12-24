@@ -36,14 +36,20 @@ use std::{
 };
 
 use audio::{Audio, AudioBuffer};
-use processor::{Direction, Format, Inputs, Kind, Outputs, Port, Processor};
+use midi::{Midi, MidiEvent};
+use processor::{Direction, Event as _, Format, Inputs, Kind, Outputs, Port, Processor};
 use signal::{Chain, FADE_MS, HEARD_FRAMES, Patches, PatchesError, TAIL_SECONDS};
 use time::{Block, SampleRate};
 
 /// Below this a leaving patch is done ringing (about −100 dBFS).
 const QUIET: f32 = 1e-5;
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+/// The rig's MIDI goes to every block that listens (a pitch corrector's notes).
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Midi>("midi"),
+    Port::output::<Audio>("out"),
+];
 
 /// A block's values by key (`signal::Block::params`).
 pub type Values = BTreeMap<String, f64>;
@@ -67,6 +73,19 @@ pub struct Making {
     pub max_frames: u32,
 }
 
+/// The MIDI of the engine's block, of which a part is played: the part's
+/// first frame in it.
+#[derive(Clone, Copy)]
+struct Told<'a> {
+    midi: &'a [MidiEvent],
+    at: u32,
+}
+
+const ALL_NOTES_OFF: MidiEvent = MidiEvent {
+    offset: 0,
+    bytes: [0xb0, 123, 0],
+};
+
 /// One block of a patch, ready to run.
 struct Stage {
     processor: Box<dyn Processor>,
@@ -74,6 +93,10 @@ struct Stage {
     /// Its first audio input and output, among its inputs and its outputs.
     input: usize,
     output: usize,
+    /// Its MIDI input, among its inputs, when it has one.
+    midi: Option<usize>,
+    /// The engine's frame it has heard MIDI up to.
+    heard_to: u64,
     bypass: Arc<AtomicBool>,
 }
 
@@ -111,11 +134,23 @@ struct Lane {
 }
 
 /// `work` through every block of `stages` not bypassed. Real-time safe.
-fn run_stages(stages: &mut [Stage], block: &Block, work: &mut AudioBuffer) {
+fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, work: &mut AudioBuffer) {
     let frames = block.frames as usize;
     for stage in stages {
         if stage.bypass.load(Relaxed) {
             continue;
+        }
+        if let Some(heard) = stage.midi.and_then(|port| stage.buffers.input::<Midi>(port)) {
+            heard.clear();
+            // Bypassed or in another patch, it missed notes ending.
+            if block.start != stage.heard_to {
+                heard.push(ALL_NOTES_OFF);
+            }
+            stage.heard_to = block.start + u64::from(block.frames);
+            let part = told.at..told.at + block.frames;
+            for event in told.midi.iter().filter(|event| part.contains(&event.offset)) {
+                heard.push(event.at(event.offset - told.at));
+            }
         }
         if let Some(input) = stage.buffers.input::<Audio>(stage.input) {
             for (n, to) in input.channels_mut().enumerate() {
@@ -168,9 +203,9 @@ fn silence(buffer: &mut AudioBuffer, frames: usize) {
 impl Patch {
     /// `work` (the patch's input; its output after) through the patch.
     /// Real-time safe.
-    fn run(&mut self, block: &Block, work: &mut AudioBuffer) {
+    fn run(&mut self, block: &Block, told: Told<'_>, work: &mut AudioBuffer) {
         if let [lane] = self.lanes.as_mut_slice() {
-            run_stages(&mut lane.stages, block, work);
+            run_stages(&mut lane.stages, block, told, work);
             return;
         }
         let frames = block.frames as usize;
@@ -203,7 +238,7 @@ impl Patch {
                 }
             }
             let lane = &mut self.lanes[i];
-            run_stages(&mut lane.stages, block, &mut lane.work);
+            run_stages(&mut lane.stages, block, told, &mut lane.work);
             let gain = lane.gain;
             for s in 0..self.lanes[i].sends.len() {
                 let (to, send, pre) = self.lanes[i].sends[s];
@@ -549,14 +584,15 @@ fn build_stages(
             block: block.id.clone(),
             why,
         })?;
-        let first = |direction| {
+        let first = |direction, kind| {
             processor
                 .ports()
                 .iter()
                 .filter(|port| port.direction == direction)
-                .position(|port| port.kind == Kind::of::<Audio>())
+                .position(|port| port.kind == kind)
         };
-        let (Some(input), Some(output)) = (first(Direction::Input), first(Direction::Output)) else {
+        let sound = Kind::of::<Audio>();
+        let (Some(input), Some(output)) = (first(Direction::Input, sound), first(Direction::Output, sound)) else {
             return Err(PatchesError::TakesNoSound {
                 patch: id.to_owned(),
                 block: block.id.clone(),
@@ -565,7 +601,10 @@ fn build_stages(
         let block_values: Values = block.params.clone();
         parameters(&block_values);
         let off = Arc::new(AtomicBool::new(block.bypass));
+        let midi = first(Direction::Input, Kind::of::<Midi>());
         stages.push(Stage {
+            midi,
+            heard_to: 0,
             buffers: processor::Rig::new(processor.as_ref(), format),
             processor,
             input,
@@ -792,22 +831,28 @@ impl Processor for PatchesProcessor {
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
+        let midi = inputs.get::<Midi>(1).map_or(&[][..], |events| events.as_slice());
         let split = self
             .pending
             .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
         let peak = match split {
             Some((k, place)) if k < frames => {
                 let before = if k > 0 {
-                    self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out)
+                    self.render(&Block::new(block.start, k as u32, block.rate), Told { midi, at: 0 }, input, out)
                 } else {
                     0.0
                 };
                 self.pending = None;
                 self.wanted.store(place, Relaxed);
-                let after = self.render(&Block::new(block.start + k as u64, (frames - k) as u32, block.rate), k, input, out);
+                let after = self.render(
+                    &Block::new(block.start + k as u64, (frames - k) as u32, block.rate),
+                    Told { midi, at: k as u32 },
+                    input,
+                    out,
+                );
                 before.max(after)
             }
-            _ => self.render(block, 0, input, out),
+            _ => self.render(block, Told { midi, at: 0 }, input, out),
         };
         let peak = if silent || self.out_level < 1.0 {
             self.fade_out(silent, frames, out)
@@ -843,10 +888,11 @@ impl PatchesProcessor {
         peak
     }
 
-    /// `block` (a part of the engine's block, from frame `at` of `input`
+    /// `block` (a part of the engine's block, from frame `told.at` of `input`
     /// and `out`) through the playing patch and the one ringing: the
     /// switch's fade, the tuner's mute. Its loudest sample. Real-time safe.
-    fn render(&mut self, block: &Block, at: usize, input: &AudioBuffer, out: &mut AudioBuffer) -> f32 {
+    fn render(&mut self, block: &Block, told: Told<'_>, input: &AudioBuffer, out: &mut AudioBuffer) -> f32 {
+        let at = told.at as usize;
         let frames = block.frames as usize;
         let wanted = self.wanted.load(Relaxed).min(self.patches.len() - 1);
         if wanted != self.playing {
@@ -903,7 +949,7 @@ impl PatchesProcessor {
                 self.leaving_work.channel_mut(n)[..frames].fill(0.0);
             }
         }
-        self.patches[self.playing].run(block, &mut self.playing_work);
+        self.patches[self.playing].run(block, told, &mut self.playing_work);
         let mut peak = 0.0f32;
         if self.leaving == Some(self.playing) {
             self.leaving = None;
@@ -915,7 +961,7 @@ impl PatchesProcessor {
         };
         let mut ringing = false;
         if let Some(patch) = leaving_patch {
-            patch.run(block, &mut self.leaving_work);
+            patch.run(block, told, &mut self.leaving_work);
             ringing = true;
             let loudest = (0..2)
                 .flat_map(|n| self.leaving_work.channel(n)[..frames].iter())
