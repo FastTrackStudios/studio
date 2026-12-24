@@ -19,7 +19,9 @@
 //! - [`Refusal`]: why any action was refused, as its own contract's error,
 //!   with the contract's name beside it, so an error read back is the
 //!   right contract's even where two contracts share a word
-//!   (`no_such_track`).
+//!   (`no_such_track`). [`Refusal::reason`]: what a caller can do about
+//!   it, from one table of every error there is ([`Class`], [`Retry`], what
+//!   to read).
 //!
 //! **The two faults this fixes.** The engine read an action as the first
 //! contract's enum that took it (`#[serde(untagged)]`), so a name nobody
@@ -49,6 +51,10 @@ use project::lanes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
+
+mod refusals;
+
+pub use refusals::{Class, Reason, Retry};
 
 /// Reading what the engine holds: the actions that change nothing.
 pub mod read {

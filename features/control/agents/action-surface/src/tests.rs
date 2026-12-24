@@ -5,7 +5,7 @@ use architect_surface::{Class, Effect, Next, Surface};
 use serde_json::json;
 use session::Author;
 
-use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of};
+use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of, fault_of_batch, written};
 
 /// A runner that keeps every request's name and answers like a document:
 /// each document edit is a change, `watch.changes_since` says what came.
@@ -78,7 +78,7 @@ fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() 
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
     assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
     let fault = surface.call("mixer.set_volume", json!({ "id": 4, "gain": 0.5 })).unwrap_err();
-    assert_eq!((fault.class, fault.detail["contract"].clone(), fault.detail["error"].clone()), (Class::Refused, json!("mixer"), json!("no_such_track")));
+    assert_eq!((fault.class, fault.detail["contract"].clone(), fault.detail["error"].clone()), (Class::NotFound, json!("mixer"), json!("no_such_track")));
     assert_eq!(fault.see, ["read.get_project"]);
     let fault = surface.call("play", json!({ "loudly": true })).unwrap_err();
     assert_eq!(fault.class, Class::BadCall);
@@ -94,6 +94,33 @@ fn an_effect_or_a_parameter_that_isnt_there_is_not_found_with_what_there_is() {
     assert_eq!((fault.class, fault.detail["error"].clone(), fault.detail["nearest"].clone()), (Class::NotFound, json!("unknown_parameter"), json!(["decay"])));
     assert!(fault.message.contains("did you mean decay?"), "{}", fault.message);
     assert_eq!(fault.see, ["effects_read.list_chains"]);
+}
+
+#[test]
+fn a_refused_batch_is_classed_as_the_step_that_was_and_says_which() {
+    let why = Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) });
+    let fault = fault_of_batch(&actions::BatchError::Refused { step: 3, why: Box::new(why) });
+    assert_eq!((fault.class, fault.see.as_slice()), (Class::NotFound, ["read.get_project".to_owned()].as_slice()));
+    assert_eq!((&fault.detail["step"], &fault.detail["why"]["contract"]), (&json!(3), &json!("mixer")));
+    assert!(fault.message.contains("step 3"), "{}", fault.message);
+}
+
+#[test]
+fn written_for_http_a_fault_is_what_mcp_answers_with_the_refusals_own_fields_beside_it() {
+    let fault = fault_of(&Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) }));
+    let http = written(&fault);
+    for (field, value) in serde_json::to_value(&fault).unwrap().as_object().unwrap() {
+        assert_eq!(&http[field], value, "{field}");
+    }
+    assert_eq!((&http["contract"], &http["error"], &http["id"]), (&json!("mixer"), &json!("no_such_track"), &json!(4)));
+}
+
+#[test]
+fn arguments_an_action_wont_take_point_at_the_action_and_busy_says_how_long() {
+    let bad = fault_of(&Refusal::Action(actions::ActionError::BadArguments { name: "mixer.set_volume".into(), why: "no gain".into() }));
+    assert_eq!((bad.class, bad.see.as_slice()), (Class::BadCall, ["mixer.set_volume".to_owned()].as_slice()));
+    let busy = fault_of(&Refusal::Transport(transport::TransportError::Busy));
+    assert!(matches!(busy.retry, architect_surface::Retry::Later { after_ms } if after_ms > 0), "{busy:?}");
 }
 
 #[test]

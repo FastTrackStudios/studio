@@ -191,8 +191,15 @@ async fn action(State(engine): State<Arc<Engine>>, Json(body): Json<action_call:
     match ran(&engine, body) {
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Ok(Some(answer)) => Json(answer).into_response(),
-        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
+        Err(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, &action_surface::fault_of(&why)),
     }
+}
+
+/// A refusal as every front end answers it (`architect_surface::Fault`):
+/// its class, words, what to read and whether to try again, the refusal's
+/// own fields beside them.
+fn refused(status: StatusCode, fault: &architect_surface::Fault) -> Response {
+    (status, Json(action_surface::written(fault))).into_response()
 }
 
 /// Several actions as one step, all or nothing (`actions::Batch`):
@@ -200,7 +207,7 @@ async fn action(State(engine): State<Arc<Engine>>, Json(body): Json<action_call:
 async fn batch(State(engine): State<Arc<Engine>>, Json(body): Json<action_call::Value>) -> Response {
     match batched(&engine, body) {
         Ok(revision) => Json(json!({ "revision": revision })).into_response(),
-        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
+        Err(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, &action_surface::fault_of_batch(&why)),
     }
 }
 
@@ -333,7 +340,10 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
         None => None,
         Some(seconds) => match seconds.as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0) {
             Some(seconds) => Some(seconds),
-            None => return (StatusCode::BAD_REQUEST, "give {\"seconds\": n}, more than 0, or nothing for the whole song").into_response(),
+            None => {
+                let why = "give {\"seconds\": n}, more than 0, or nothing for the whole song";
+                return refused(StatusCode::BAD_REQUEST, &architect_surface::Fault::new(architect_surface::Class::BadCall, why));
+            }
         },
     };
     let began = Instant::now();
@@ -371,8 +381,11 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
             )
                 .into_response()
         }
-        Ok(Err(why)) => (StatusCode::CONFLICT, why.to_string()).into_response(),
-        Err(panicked) => (StatusCode::INTERNAL_SERVER_ERROR, panicked.to_string()).into_response(),
+        Ok(Err(why)) => refused(StatusCode::CONFLICT, &architect_surface::Fault::new(architect_surface::Class::Conflict, why.to_string())),
+        Err(panicked) => refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &architect_surface::Fault::new(architect_surface::Class::Failed, panicked.to_string()),
+        ),
     }
 }
 
