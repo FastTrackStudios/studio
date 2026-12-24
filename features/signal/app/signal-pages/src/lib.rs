@@ -24,6 +24,8 @@ pub mod song_strip;
 mod splash;
 pub mod mode;
 pub mod navigation;
+pub mod new_rig;
+pub mod open_rigs;
 pub mod song_rig;
 
 pub use app::{MODE_BAR, ShownPlaying, SignalApp, SignalAppProps, starts_at};

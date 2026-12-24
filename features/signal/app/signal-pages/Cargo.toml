@@ -20,6 +20,8 @@ signal-live-view.workspace = true
 signal-arrangement-view.workspace = true
 signal-cues.workspace = true
 signal-performance.workspace = true
+# The window every app of the family is drawn in: tabs, bars, accents.
+app-frame.workspace = true
 # The cue sheet's edits (a song's sections), made from the setlist sidebar.
 # The menus' popup layer (the setlist sidebar's ⋯ and naming).
 signal-widgets.workspace = true

@@ -11,6 +11,8 @@ use signal_arrangement_view::SongOnDisk;
 use signal_live_view::Live;
 
 use crate::mode::{Link, Mode};
+use crate::new_rig::NewRig;
+use crate::open_rigs::{OpenRigs, TabId};
 
 /// The rig, as the mode bar says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,6 +196,40 @@ pub trait SignalHost {
     /// remembered for the next start.
     fn load_rig(&self, name: &str) {
         let _ = name;
+    }
+    /// The rigs open, in their tabs, and the one the player is on.
+    fn open_rigs(&self) -> OpenRigs {
+        OpenRigs::default()
+    }
+    /// The player to tab `id`: its rig is the one heard, from now.
+    fn show_rig(&self, id: TabId) {
+        let _ = id;
+    }
+    /// Tab `id` closed: its rig rings out, its changes are kept.
+    fn close_rig(&self, id: TabId) {
+        let _ = id;
+    }
+    /// Tab `id` heard whatever tab is on (`pinned`), or not.
+    fn pin_rig(&self, id: TabId, pinned: bool) {
+        let _ = (id, pinned);
+    }
+    /// Tab `id`'s changes saved in the library.
+    ///
+    /// # Errors
+    ///
+    /// They couldn't be written (why, in words).
+    fn save_rig(&self, id: TabId) -> Result<(), String> {
+        let _ = id;
+        Err("not here".to_owned())
+    }
+    /// A new rig, in the library and open in a tab.
+    ///
+    /// # Errors
+    ///
+    /// There's one of that name, or it couldn't be written (why, in words).
+    fn new_rig(&self, new: &NewRig) -> Result<(), String> {
+        let _ = new;
+        Err("not here".to_owned())
     }
     /// Song `entry` of the set open chosen on the screen: its first
     /// section's patch played, where the host has cues.

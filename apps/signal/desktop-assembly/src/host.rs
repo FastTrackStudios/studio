@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use architect::Traced;
@@ -18,18 +17,25 @@ use follower::{Follower, SyncStatus};
 use signal_live_view::Live;
 use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_arrangement_view::SongOnDisk;
+use signal_pages::new_rig::NewRig;
+use signal_pages::open_rigs::{OpenRigs, TabId};
 use signal_pages::{Link, Mode, RigNow, SignalHost, SongSection, Tick};
-use signal_performance::{Profile, ProfileDocument, RigError, RigFiles};
+use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
 
 use crate::agents::{Agents, Ask};
-use crate::card::{Made, MakeRig};
+use crate::card::MakeRig;
 use crate::pedal::Pedal;
 use signal_cues::{AutoPatches, Change, ChangePoint, CueEdit, CueSheet, Gesture, Gestures, Place, STEP_SWITCH, Spot};
 use song_base::SongBase;
 
+use open::Tabs;
+use working_copy::WorkingCopy;
+
 mod live;
+mod open;
 mod overrides;
+mod working_copy;
 #[cfg(test)]
 mod auto_tests;
 
@@ -76,21 +82,6 @@ pub struct Plan {
     pub into_rig: bool,
 }
 
-/// The rig playing here.
-struct Playing {
-    rig: Arc<dyn signal_performance::LiveRig>,
-    profile: Profile,
-    device: String,
-    block: u32,
-}
-
-/// A rig being made on a worker thread: its profile, and where the made
-/// rig (or why not) arrives.
-struct Loading {
-    profile: Profile,
-    made: Receiver<Result<Made, RigError>>,
-}
-
 /// What the links are.
 #[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 enum Links {
@@ -134,11 +125,9 @@ struct Served {
 }
 
 struct State {
-    playing: Option<Playing>,
-    /// The rig being made, while it is.
-    loading: Option<Loading>,
-    /// Asked for while another was being made: made after it.
-    queued: Option<Profile>,
+    /// The rigs open, and those made.
+    tabs: Tabs,
+    /// Why a controller's rig wasn't taken.
     failed: Option<String>,
     /// A controller's Load, sent and not answered yet.
     asked: bool,
@@ -171,10 +160,9 @@ struct State {
     set: Option<SetlistId>,
     /// The tempo the synced delays play at, and why.
     tempo: Option<TempoNow>,
-    /// The patch and tempo (in tenths) the delays were last given.
-    tempo_applied: Option<(String, i64)>,
-    /// The song's overrides last laid on the rig.
-    laid: overrides::Laid,
+    /// The song whose own rig was opened last: once a song, so the player
+    /// can go to another tab while it's on.
+    brought: Option<String>,
 }
 
 /// A tempo and where it came from.
@@ -289,6 +277,10 @@ impl Desktop {
             _ => None,
         };
         let (agents, asked) = Agents::new();
+        let mut tabs = Tabs::new(&plan.home);
+        if !matches!(plan.mode, Mode::Controller { .. }) && plan.into_rig {
+            tabs.reopen();
+        }
         let desktop = Desktop {
             can_follow,
             mode: plan.mode,
@@ -303,9 +295,7 @@ impl Desktop {
             make_rig: plan.make_rig,
             started: Instant::now(),
             state: RefCell::new(State {
-                playing: None,
-                loading: None,
-                queued: None,
+                tabs,
                 failed: None,
                 asked: false,
                 changed: false,
@@ -324,8 +314,7 @@ impl Desktop {
                 bases: Vec::new(),
                 set: None,
                 tempo: None,
-                tempo_applied: None,
-                laid: overrides::Laid::default(),
+                brought: None,
             }),
             pedal: Arc::new(pedal),
             agents,
@@ -402,26 +391,29 @@ impl Desktop {
             }),
         };
         state.tempo = tempo;
-        let (Some(tempo), Some(playing)) = (&state.tempo, &state.playing) else { return };
-        let id = playing.rig.playing();
-        let key = (id.clone(), (tempo.bpm * 10.0).round() as i64);
-        if state.tempo_applied.as_ref() == Some(&key) {
-            return;
+        let Some(tempo) = &state.tempo else { return };
+        for open in state.tabs.heard_mut() {
+            let Some(playing) = &open.playing else { continue };
+            let id = playing.rig.playing();
+            let key = (id.clone(), (tempo.bpm * 10.0).round() as i64);
+            if open.tempo_applied.as_ref() == Some(&key) {
+                continue;
+            }
+            let Some(times) = open.copy.with(|profile| {
+                let mut patches = profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)));
+                let (_, patch) = patches.find(|(stack, patch)| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id)?;
+                Some(signal_cues::synced_times(&patch.chain, tempo.bpm))
+            }) else {
+                continue;
+            };
+            for each in &times {
+                playing.rig.set(&id, &each.block, each.parameter, each.ms);
+            }
+            if !times.is_empty() {
+                tracing::info!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
+            }
+            open.tempo_applied = Some(key);
         }
-        let profile = &playing.profile;
-        let Some(chain) = profile.stacks.iter().find_map(|stack| {
-            stack.patches.iter().find(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id).map(|patch| &patch.chain)
-        }) else {
-            return;
-        };
-        let times = signal_cues::synced_times(chain, tempo.bpm);
-        for each in &times {
-            playing.rig.set(&id, &each.block, each.parameter, each.ms);
-        }
-        if !times.is_empty() {
-            tracing::info!(patch = %id, bpm = tempo.bpm, source = %tempo.source, delays = times.len(), "signal: synced delays at the song's tempo");
-        }
-        state.tempo_applied = Some(key);
     }
 
     /// Song `entry`'s base, read from its session once.
@@ -466,7 +458,7 @@ impl Desktop {
             },
         };
         let Some(point) = signal_cues::change_point(&cues, &spot) else { return };
-        let profile = state.playing.as_ref().map_or_else(|| self.library_profile(), |playing| playing.profile.clone());
+        let profile = self.profile_on(state);
         let Some(action) = signal_cues::play(&profile, &point.patch) else {
             tracing::warn!(song = %title, patch = %point.patch, "signal: the cue's patch isn't in the profile");
             return;
@@ -511,7 +503,7 @@ impl Desktop {
             state.cue = None;
             return;
         };
-        let profile = state.playing.as_ref().map_or_else(|| self.library_profile(), |playing| playing.profile.clone());
+        let profile = self.profile_on(state);
         match signal_cues::play(&profile, &cue.patch) {
             Some(action) => {
                 tracing::info!(song = %title, section = %cue.section, patch = %cue.patch, "signal: cue");
@@ -541,83 +533,78 @@ impl Desktop {
         ))
     }
 
-    /// `profile` played here, replacing the rig playing: the rig playing
-    /// stopped (its device freed), the new one made on a worker thread and
-    /// taken in by [`Desktop::loaded`] on a tick. Asked for while another is
-    /// being made, it is made after that one.
-    fn start(&self, state: &mut State, profile: Profile) {
-        if state.loading.is_some() {
-            state.queued = Some(profile);
-            return;
-        }
-        state.playing = None;
+    /// The profile the player is on: the open tab's as it's edited, else
+    /// the one Load plays.
+    fn profile_on(&self, state: &State) -> Profile {
+        state.tabs.active().map_or_else(|| self.library_profile(), |open| open.copy.now())
+    }
+
+    /// The player to tab `id`, its rig loaded: heard once it is.
+    fn play_tab(&self, state: &mut State, id: TabId) {
         state.failed = None;
-        let (made, receiver) = std::sync::mpsc::channel();
-        let make = self.make_rig.clone();
-        let asked = profile.clone();
-        let spawned = std::thread::Builder::new().name("signal-rig-load".to_owned()).spawn(move || {
-            let _ = made.send(make(&asked));
-        });
-        match spawned {
-            Ok(_) => {
-                tracing::info!(profile = %profile.name, "signal: the rig loads");
-                state.loading = Some(Loading { profile, made: receiver });
-            }
-            Err(why) => state.failed = Some(format!("the rig couldn't start loading: {why}")),
-        }
-        state.changed = true;
-        tell_controllers(state);
+        state.tabs.show(id);
+        state.tabs.want(id);
+        self.tabs_changed(state);
     }
 
-    /// The rig being made taken in once it is (or why it isn't), and the
-    /// one asked for meanwhile started.
-    fn loaded(&self, state: &mut State) {
-        let Some(loading) = &state.loading else { return };
-        let made = match loading.made.try_recv() {
-            Ok(made) => made,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(RigError::NotStarted {
-                why: "the rig's loading stopped".to_owned(),
-            }),
-        };
-        let Some(Loading { profile, .. }) = state.loading.take() else { return };
-        self.played(state, profile, made);
-        if let Some(next) = state.queued.take() {
-            self.start(state, next);
+    /// The rig a song or a controller brings, played.
+    fn play_brought(&self, state: &mut State, profile: Profile) {
+        let id = state.tabs.song(profile);
+        // Open and made already: only gone to.
+        if state.tabs.get(id).is_some_and(|open| open.playing.is_some()) {
+            state.failed = None;
+            state.tabs.show(id);
+            self.tabs_changed(state);
+        } else {
+            self.play_tab(state, id);
         }
     }
 
-    /// `profile`'s rig, made (or not), played; the device's controllers told.
-    fn played(&self, state: &mut State, profile: Profile, made: Result<Made, RigError>) {
-        match made {
-            Ok(Made { rig, device, block }) => {
-                tracing::info!(profile = %profile.name, %device, block, "signal: the rig plays");
-                remember_rig(&self.home, &profile.name);
-                state.auto.rig_made(&rig.playing());
-                state.playing = Some(Playing {
-                    rig,
-                    profile,
-                    device,
-                    block,
-                });
-                state.failed = None;
-            }
-            Err(why) => {
-                tracing::warn!(%why, "signal: the rig didn't start");
-                state.failed = Some(why.to_string());
+    /// Another tab is on, or its rig is another: what should sound does,
+    /// the pages and the device's controllers told.
+    fn tabs_changed(&self, state: &mut State) {
+        state.tabs.load_next(&self.make_rig);
+        state.tabs.hear();
+        if let Some(open) = state.tabs.active() {
+            *self.profile.borrow_mut() = open.name();
+            if let Some(playing) = &open.playing {
+                remember_rig(&self.home, &open.name());
+                state.auto.rig_made(&playing.rig.playing());
             }
         }
         state.changed = true;
         tell_controllers(state);
     }
 
-    fn stop(state: &mut State) {
-        state.playing = None;
-        // A rig still being made is dropped when it arrives.
-        state.loading = None;
-        state.queued = None;
-        state.changed = true;
-        tell_controllers(state);
+    /// The rigs being made taken in as they come, the next one's making
+    /// started, and what was edited written.
+    fn tend_tabs(&self, state: &mut State) {
+        let on = state.tabs.rigs().active();
+        let made = state.tabs.take_made();
+        let closed = state.tabs.drop_closed();
+        if closed || (made.is_some() && made == on) {
+            self.tabs_changed(state);
+        } else {
+            if state.tabs.load_next(&self.make_rig) {
+                state.changed = true;
+            }
+            state.tabs.hear();
+        }
+        state.tabs.settle();
+    }
+
+    /// The tab Load loads: the one the player is on, else the rig Load
+    /// plays, opened.
+    fn tab_to_load(&self, state: &mut State) -> TabId {
+        let on = state.tabs.rigs().active();
+        on.unwrap_or_else(|| state.tabs.library(&self.profile.borrow(), false))
+    }
+
+    fn stop(&self, state: &mut State) {
+        if let Some(id) = state.tabs.rigs().active() {
+            state.tabs.unload(id);
+        }
+        self.tabs_changed(state);
     }
 
     /// The profile in the session of the set's song `entry`, if it has one.
@@ -746,10 +733,11 @@ fn tell_controllers(state: &mut State) {
         return;
     };
     let rig = state
-        .playing
-        .as_ref()
-        .map(|playing| (playing.rig.clone(), serde_json::to_value(&playing.profile).unwrap_or_default()));
-    served.server.serve(rig, state.failed.clone());
+        .tabs
+        .active()
+        .and_then(|open| Some((open.playing.as_ref()?.rig.clone(), serde_json::to_value(open.copy.now()).unwrap_or_default())));
+    let failed = state.tabs.active().and_then(|open| open.failed.clone()).or(state.failed.clone());
+    served.server.serve(rig, failed);
 }
 
 /// A song folder's session: `<folder>/<its name>.session`, else the first
@@ -844,23 +832,6 @@ fn prune_backups(home: &Path) {
     }
 }
 
-/// The profile kept by Signal's library: every edit saved there.
-struct LibraryProfile {
-    profile: RefCell<Profile>,
-    files: Arc<dyn RigFiles>,
-}
-
-impl ProfileDocument for LibraryProfile {
-    fn profile(&self) -> Option<Profile> {
-        Some(self.profile.borrow().clone())
-    }
-    fn edit(&self, profile: &Profile) -> Result<(), RigError> {
-        *self.profile.borrow_mut() = profile.clone();
-        self.files.save_profile(profile);
-        Ok(())
-    }
-}
-
 impl SignalHost for Desktop {
     fn mode(&self) -> Mode {
         self.mode.clone()
@@ -919,59 +890,56 @@ impl SignalHost for Desktop {
     }
 
     fn live(&self) -> Rc<Live> {
-        let state = self.state.borrow();
-        if let Some(playing) = &state.playing {
-            let files = self.files(&playing.profile);
-            let document = Rc::new(LibraryProfile {
-                profile: RefCell::new(playing.profile.clone()),
-                files: files.clone(),
+        let mut state = self.state.borrow_mut();
+        if let Links::Controller { dial, device, .. } = &state.links {
+            let held = dial.linked().map(|(linked, value)| {
+                let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
+                Live::held(linked, device.clone(), profile)
             });
-            let starter = signal_performance_store::starter_named(&self.home, &playing.profile.name);
-            let mut live = Live::new(
-                playing.rig.clone(),
-                document,
-                files,
-                None,
-                playing.device.clone(),
-                playing.block,
-                playing.profile.clone(),
-                starter,
-            );
-            live.autosaves = true;
-            live.footswitch = Some(self.pedal.clone());
+            return Rc::new(held.unwrap_or_else(|| Live::unplugged(self.library_profile())));
+        }
+        let footswitch: Arc<dyn FootController> = self.pedal.clone();
+        let Some(open) = state.tabs.active_mut() else {
+            // Nothing open: the rig Load plays, edited all the same.
+            let copy = Rc::new(WorkingCopy::open(&self.home, &self.profile.borrow()));
+            let profile = copy.now();
+            let files = self.files(&profile);
+            let mut live = Live::unplugged_with(profile, copy, files);
+            live.footswitch = Some(footswitch);
             drop(state);
             self.cue(&mut self.state.borrow_mut());
             return Rc::new(live);
-        }
-        if let Links::Controller { dial, device, .. } = &state.links
-            && let Some((linked, value)) = dial.linked()
-        {
-            let profile = serde_json::from_value::<Profile>(value).unwrap_or_else(|_| self.library_profile());
-            return Rc::new(Live::held(linked, device.clone(), profile));
-        }
-        drop(state);
-        let mut live = if matches!(self.mode, Mode::Controller { .. }) {
-            Live::unplugged(self.library_profile())
-        } else {
-            // Not loaded yet: the library's profile, edited and saved there
-            // all the same (the Browser builds patches before Load).
-            let profile = self.library_profile();
-            let files = self.files(&profile);
-            let document = Rc::new(LibraryProfile { profile: RefCell::new(profile.clone()), files: files.clone() });
-            let mut live = Live::unplugged_with(profile, document, files);
-            live.autosaves = true;
-            live
         };
-        if !matches!(self.mode, Mode::Controller { .. }) {
-            live.footswitch = Some(self.pedal.clone());
-            self.cue(&mut self.state.borrow_mut());
+        // A tab gone back to is as it was left.
+        let made = open.playing.as_ref();
+        if let Some((on_rig, live)) = &open.live
+            && *on_rig == made.is_some()
+            && made.is_none_or(|playing| Arc::ptr_eq(&playing.rig, &live.rig))
+        {
+            return live.clone();
         }
-        Rc::new(live)
+        let profile = open.copy.now();
+        let files = self.files(&profile);
+        let mut live = match made {
+            Some(playing) => {
+                let starter = signal_performance_store::starter_named(&self.home, &profile.name);
+                Live::new(playing.rig.clone(), open.copy.clone(), files, None, playing.device.clone(), playing.block, profile, starter)
+            }
+            None => Live::unplugged_with(profile, open.copy.clone(), files),
+        };
+        live.footswitch = Some(footswitch);
+        if let Some((_, before)) = &open.live {
+            live = live.after(before);
+        }
+        let live = Rc::new(live);
+        open.live = Some((made.is_some(), live.clone()));
+        self.cue(&mut state);
+        live
     }
 
     fn opens_into_rig(&self) -> bool {
         let state = self.state.borrow();
-        self.into_rig || state.playing.is_some() || state.loading.is_some()
+        self.into_rig || state.tabs.active().is_some()
     }
 
     fn rigs(&self) -> Vec<String> {
@@ -999,11 +967,56 @@ impl SignalHost for Desktop {
             self.load(true);
             return;
         }
-        let profile = self.library_profile();
         let mut state = self.state.borrow_mut();
-        self.start(&mut state, profile);
-        drop(state);
-        self.cue(&mut self.state.borrow_mut());
+        let id = state.tabs.library(name, false);
+        if state.tabs.get(id).is_some_and(|open| open.playing.is_some()) {
+            state.tabs.show(id);
+            self.tabs_changed(&mut state);
+        } else {
+            self.play_tab(&mut state, id);
+            self.cue(&mut state);
+        }
+    }
+
+    fn open_rigs(&self) -> OpenRigs {
+        self.state.borrow().tabs.rigs()
+    }
+
+    fn show_rig(&self, id: TabId) {
+        let mut state = self.state.borrow_mut();
+        if state.tabs.show(id) {
+            self.tabs_changed(&mut state);
+        }
+    }
+
+    fn close_rig(&self, id: TabId) {
+        let mut state = self.state.borrow_mut();
+        state.tabs.close(id);
+        self.tabs_changed(&mut state);
+    }
+
+    fn pin_rig(&self, id: TabId, pinned: bool) {
+        let mut state = self.state.borrow_mut();
+        state.tabs.pin(id, pinned);
+        state.tabs.hear();
+    }
+
+    fn save_rig(&self, id: TabId) -> Result<(), String> {
+        let state = self.state.borrow();
+        let Some(open) = state.tabs.get(id) else { return Ok(()) };
+        open.copy.save().map(|_| ()).map_err(|why| why.to_string())
+    }
+
+    fn new_rig(&self, new: &NewRig) -> Result<(), String> {
+        let path = signal_performance_store::profile_path_in(&self.home, &new.name);
+        if path.exists() {
+            return Err(format!("There's a rig named {} already", new.name));
+        }
+        let captures = self.home.join("captures");
+        let profile = new.template.rig(&new.name, &captures.to_string_lossy());
+        signal_performance_store::save_profile(&path, &profile).map_err(|why| format!("Not saved: {why}"))?;
+        self.load_rig(&new.name);
+        Ok(())
     }
 
     fn step(&self, forward: bool) {
@@ -1089,7 +1102,7 @@ impl SignalHost for Desktop {
     }
 
     fn patches(&self) -> Vec<String> {
-        let profile = self.state.borrow().playing.as_ref().map(|playing| playing.profile.clone()).unwrap_or_else(|| self.library_profile());
+        let profile = self.profile_on(&self.state.borrow());
         profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone())).collect()
     }
 
@@ -1140,7 +1153,7 @@ impl SignalHost for Desktop {
         Some(signal_pages::AutoNow {
             on: auto.on(),
             manual: match auto.held() {
-                Some(signal_cues::Hold::Manual(id)) => Some(patch_name(state.playing.as_ref().map(|playing| &playing.profile), id)),
+                Some(signal_cues::Hold::Manual(id)) => Some(patch_name(state.tabs.active().map(|open| open.copy.now()).as_ref(), id)),
                 _ => None,
             },
             waiting: matches!(auto.held(), Some(signal_cues::Hold::Resumed)),
@@ -1307,16 +1320,14 @@ impl SignalHost for Desktop {
 
     fn rig(&self) -> RigNow {
         let state = self.state.borrow();
-        if let Some(loading) = &state.loading {
-            return RigNow::Loading {
-                profile: loading.profile.name.clone(),
-            };
-        }
-        if let Some(playing) = &state.playing {
-            return RigNow::Playing {
-                profile: playing.profile.name.clone(),
-                device: playing.device.clone(),
-            };
+        let open = state.tabs.active();
+        if let Some(open) = open {
+            if let Some(playing) = &open.playing {
+                return RigNow::Playing { profile: open.name(), device: playing.device.clone() };
+            }
+            if open.is_coming() {
+                return RigNow::Loading { profile: open.name() };
+            }
         }
         match &state.links {
             Links::Controller { dial, device, .. } => match dial.state() {
@@ -1332,7 +1343,7 @@ impl SignalHost for Desktop {
                 Dialled::Waiting => RigNow::None { failed: None },
             },
             Links::None | Links::Device { .. } => RigNow::None {
-                failed: state.failed.clone(),
+                failed: open.and_then(|open| open.failed.clone()).or(state.failed.clone()),
             },
         }
     }
@@ -1353,12 +1364,13 @@ impl SignalHost for Desktop {
         }
         if load {
             let following = state.following.map(|(entry, _)| entry);
-            let profile = following
-                .and_then(|entry| self.song_profile(&state, entry))
-                .unwrap_or_else(|| self.library_profile());
-            self.start(&mut state, profile);
+            let id = match following.and_then(|entry| self.song_profile(&state, entry)) {
+                Some(profile) => state.tabs.song(profile),
+                None => self.tab_to_load(&mut state),
+            };
+            self.play_tab(&mut state, id);
         } else {
-            Self::stop(&mut state);
+            self.stop(&mut state);
         }
     }
 
@@ -1366,7 +1378,7 @@ impl SignalHost for Desktop {
         self.answer_agents();
         let now = self.now_ms();
         let mut state = self.state.borrow_mut();
-        self.loaded(&mut state);
+        self.tend_tabs(&mut state);
         self.foot(&mut state);
         // The song on's own values on the rig (a new song, a rig loaded).
         self.lay_overrides(&mut state, false);
@@ -1413,17 +1425,17 @@ impl SignalHost for Desktop {
                 // A controller with no profile of its own (a web page in live
                 // mode): the one this device's Load plays.
                 Asked::Load(serde_json::Value::Null) => {
-                    let profile = self.library_profile();
-                    self.start(&mut state, profile);
+                    let id = self.tab_to_load(&mut state);
+                    self.play_tab(&mut state, id);
                 }
                 Asked::Load(value) => match serde_json::from_value::<Profile>(value) {
-                    Ok(profile) => self.start(&mut state, profile),
+                    Ok(profile) => self.play_brought(&mut state, profile),
                     Err(why) => {
                         state.failed = Some(format!("a controller's rig isn't a profile: {why}"));
                         tell_controllers(&mut state);
                     }
                 },
-                Asked::Unload => Self::stop(&mut state),
+                Asked::Unload => self.stop(&mut state),
             }
         }
         let seconds = wanted.as_ref().map(|wanted| wanted.seconds);
@@ -1435,15 +1447,11 @@ impl SignalHost for Desktop {
             && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following
             && let Some(profile) = rig_to_play(
-                state
-                    .playing
-                    .as_ref()
-                    .map(|playing| &playing.profile)
-                    .or(state.loading.as_ref().map(|loading| &loading.profile)),
+                state.tabs.active().filter(|open| open.playing.is_some() || open.is_coming()).map(|open| open.copy.now()).as_ref(),
                 self.song_profile(&state, entry),
             )
         {
-            self.start(&mut state, profile);
+            self.play_brought(&mut state, profile);
         }
         state.following = following;
         // After the song's rig: the change point's patch plays on the rig

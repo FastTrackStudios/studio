@@ -21258,6 +21258,7 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
  "chart",
  "chart-editing",
  "dioxus",

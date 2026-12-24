@@ -40,43 +40,52 @@ impl Desktop {
             .and_then(|title| state.sheet.overrides.get(title))
             .cloned()
             .unwrap_or_default();
-        let Some(playing_name) = state.playing.as_ref().map(|playing| playing.profile.name.clone()) else {
+        let Some(playing_name) = state.tabs.active().filter(|open| open.playing.is_some()).map(super::open::Open::name) else {
             return;
         };
         if let Some(wanted) = overrides.profile.clone().filter(|name| !name.eq_ignore_ascii_case(&playing_name)) {
-            if state.laid.song != song {
-                state.laid.song.clone_from(&song);
+            if state.brought != song {
+                state.brought.clone_from(&song);
                 let path = signal_performance_store::profile_path_in(&self.home, &wanted);
-                match signal_performance_store::load_profile(&path) {
-                    Ok(profile) => {
-                        tracing::info!(song = ?song, profile = %wanted, "signal: the song's own profile");
-                        self.start(state, profile);
+                if path.is_file() {
+                    tracing::info!(song = ?song, profile = %wanted, "signal: the song's own profile");
+                    let id = state.tabs.library(&wanted, true);
+                    if state.tabs.get(id).is_some_and(|open| open.playing.is_some()) {
+                        state.tabs.show(id);
+                        self.tabs_changed(state);
+                    } else {
+                        self.play_tab(state, id);
                     }
-                    Err(why) => tracing::warn!(%why, profile = %wanted, "signal: the song's profile doesn't read"),
+                } else {
+                    tracing::warn!(profile = %wanted, "signal: the song's profile isn't in the library");
                 }
             }
             return;
         }
-        if !again && state.laid.song == song && state.laid.profile == playing_name {
+        state.brought.clone_from(&song);
+        let Some(open) = state.tabs.active_mut() else { return };
+        let Some(playing) = open.playing.as_ref() else { return };
+        let laid = &open.laid;
+        if !again && laid.song == song && laid.profile == playing_name {
             return;
         }
-        let Some(playing) = state.playing.as_ref() else { return };
+        let profile = open.copy.now();
         let (scenes, song_wide) = overrides.touched();
         let now: BTreeSet<String> = if song_wide {
-            all_scenes(&playing.profile)
+            all_scenes(&profile)
         } else {
             scenes.into_iter().collect()
         };
-        let redo: BTreeSet<String> = now.union(&state.laid.scenes).cloned().collect();
-        for (id, chain) in chains(&playing.profile, &redo, &overrides) {
+        let redo: BTreeSet<String> = now.union(&laid.scenes).cloned().collect();
+        for (id, chain) in chains(&profile, &redo, &overrides) {
             if let Err(why) = playing.rig.replace_patch(&id, &chain) {
                 tracing::warn!(%why, patch = %id, "signal: the song's overrides not laid on a scene");
             }
         }
         tracing::info!(song = ?song, scenes = now.len(), "signal: the song's overrides laid");
-        state.laid = Laid {
+        open.laid = Laid {
             song,
-            profile: playing.profile.name.clone(),
+            profile: playing_name,
             scenes: now,
         };
     }

@@ -3,8 +3,9 @@
 //! rig's services (`signal_performance::LiveRig`, `RigFiles`,
 //! `FootController`): the reads they drew from, and the actions they sent.
 
-use crate::history::{self, FileStep, Shelf, Step};
+use crate::history::{self, FileStep, History, Shelf, Step};
 use std::{
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError, Weak,
@@ -46,6 +47,11 @@ pub struct Live {
     /// "Save to library".
     pub autosaves: bool,
     tuner: Tuner,
+    /// What was done, to undo: the rig's, so it's there again when its
+    /// screen is put up again (another rig's tab was on).
+    history: RefCell<History>,
+    /// The tempo tapped, while one was.
+    tapped: Cell<Option<f64>>,
 }
 
 impl Live {
@@ -64,7 +70,34 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
-        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner }
+        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner, history: RefCell::default(), tapped: Cell::default() }
+    }
+
+    /// Taking over from `before`, the same rig made again: what was done on
+    /// it can still be undone, and its tapped tempo stands.
+    #[must_use]
+    pub fn after(self, before: &Live) -> Live {
+        self.history.replace(before.history.borrow().clone());
+        self.tapped.set(before.tapped.get());
+        self
+    }
+
+    /// The profile a screen of it opens on: as it's edited by now, on the
+    /// patch heard.
+    fn profile_now(&self) -> Profile {
+        let mut profile = self.document.profile().filter(|held| held.validate().is_ok()).unwrap_or_else(|| self.profile.clone());
+        if let Some(bpm) = self.tapped.get() {
+            profile.tempo_bpm = bpm;
+        }
+        let heard = self.rig.playing();
+        for stack in &mut profile.stacks {
+            if let Some(at) = stack.patches.iter().position(|patch| signal_performance::patch_id(&stack.id.0, &patch.id.0) == heard) {
+                stack.playing_patch = at;
+                profile.playing = signal_performance::Playing { stack: stack.id.clone(), patch: stack.patches[at].id.clone() };
+                break;
+            }
+        }
+        profile
     }
 }
 
@@ -196,8 +229,8 @@ pub struct Rig {
     /// Program mode: a patch pressed on the screen while following is
     /// written into the section the show is in (the app's `program`).
     pub program: Signal<bool>,
-    /// The profile edits to undo and redo.
-    pub history: Signal<crate::history::History>,
+    /// How many times the history changed: read by who draws it.
+    history: Signal<u32>,
     /// The song on and its overrides of the profile's sounds (the app's).
     pub song: Signal<Option<SongOverridesNow>>,
     /// Where an edit of a block goes: the profile, or the song on.
@@ -286,7 +319,11 @@ type OverrideScope = (signal_cues::Scope, Callback<signal_cues::OverrideEdit, Re
 impl Rig {
     /// Made once, in the root (its signals are the root's).
     pub fn new(live: Rc<Live>) -> Self {
-        let profile = live.profile.clone();
+        let profile = live.profile_now();
+        // A screen opens with its tuner down, whatever the one before it
+        // was left with.
+        live.rig.mute_input(false);
+        live.tuner.show(false);
         Rig {
             live,
             profile: Signal::new(profile),
@@ -299,7 +336,7 @@ impl Rig {
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
-            history: Signal::new(crate::history::History::default()),
+            history: Signal::new(0),
             song: Signal::new(None),
             scope: Signal::new(EditScope::Profile),
         }
@@ -469,6 +506,7 @@ impl Rig {
                 let bpm = taps.write().tap(Instant::now());
                 if let Some(bpm) = bpm {
                     profile.write().tempo_bpm = bpm;
+                    self.live.tapped.set(Some(bpm));
                 }
             }
             Ok(Outcome::Song) => match crate::tablet::song_now() {
@@ -814,8 +852,21 @@ impl Rig {
 
     /// `step` puts back what was just done: undoable.
     fn did(&self, step: Step) {
+        self.live.history.borrow_mut().did(step);
+        self.history_changed();
+    }
+
+    fn history_changed(&self) {
         let mut history = self.history;
-        history.write().did(step);
+        history += 1;
+    }
+
+    /// Whether there's something to undo, and to redo.
+    #[must_use]
+    pub fn can_undo_redo(&self) -> (bool, bool) {
+        let _ = self.history.read();
+        let history = self.live.history.borrow();
+        (history.can_undo(), history.can_redo())
     }
 
     /// `step` put back: the step that undoes that (none: the files refused).
@@ -901,19 +952,19 @@ impl Rig {
     /// The last step undone (a profile edit, a preset saved, renamed or
     /// deleted); false when there's none or it couldn't be.
     pub fn undo(&self) -> bool {
-        let mut history = self.history;
-        let Some(step) = history.write().take_undo() else { return false };
+        let Some(step) = self.live.history.borrow_mut().take_undo() else { return false };
         let Some(inverse) = self.revert(step) else { return false };
-        history.write().undone(inverse);
+        self.live.history.borrow_mut().undone(inverse);
+        self.history_changed();
         true
     }
 
     /// The last undo done again; false when there's none or it couldn't be.
     pub fn redo(&self) -> bool {
-        let mut history = self.history;
-        let Some(step) = history.write().take_redo() else { return false };
+        let Some(step) = self.live.history.borrow_mut().take_redo() else { return false };
         let Some(inverse) = self.revert(step) else { return false };
-        history.write().redone(inverse);
+        self.live.history.borrow_mut().redone(inverse);
+        self.history_changed();
         true
     }
 
@@ -943,8 +994,14 @@ impl Rig {
 
     /// Save the profile to the library (over the one it was loaded from).
     pub fn save_to_library(&self) {
-        self.live.files.save_profile(&self.profile.peek());
-        self.say("Saved to the library");
+        match self.live.document.save() {
+            Ok(true) => self.say("Saved"),
+            Ok(false) => {
+                self.live.files.save_profile(&self.profile.peek());
+                self.say("Saved to the library");
+            }
+            Err(why) => self.say(format!("Not saved: {why}")),
+        }
     }
 
     /// The session's profile, read back: another window's edits shown. What
