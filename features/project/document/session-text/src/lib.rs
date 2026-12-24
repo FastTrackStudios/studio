@@ -330,7 +330,27 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         (id, group)
     });
     project.mix_variants = mix_variants::MixVariants::from_parts(groups.collect::<Vec<_>>(), project.mix_variants.active);
-    Ok(project)
+    Ok(auditions_kept(project, current))
+}
+
+/// `project` with each lane auditioned in `current` still an audition: the
+/// text says what plays, not that it's over another choice.
+fn auditions_kept(project: ProjectState, current: &ProjectState) -> ProjectState {
+    use comping::CompingAction;
+    use project::lanes::LaneAction;
+    current.compings.all().iter().fold(project, |project, held| {
+        let (owner, now) = (held.owner, &held.comping);
+        if now.auditioned().is_none() || project.comping(owner).active() != now.active() {
+            return project;
+        }
+        [diff::choose(now.choice()), CompingAction::AuditionLane { lane: now.auditioned() }]
+            .into_iter()
+            .try_fold(project.clone(), |project, action| {
+                project.apply(&LaneAction { owner, action }.into())
+            })
+            // The choice under it is gone from the text: what plays is the choice.
+            .unwrap_or(project)
+    })
 }
 
 /// What hangs on a track, an item or an envelope the project hasn't got
