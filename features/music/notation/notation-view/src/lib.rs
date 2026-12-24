@@ -614,11 +614,10 @@ pub fn EngravedPage(
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
+    let singing = shown.as_ref().map(|shown| playing::sung(&page, &shown.engraved.words, playhead)).unwrap_or_default();
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
-    let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
-        Some(top) if whole_pages => *top as i64,
-        _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
-    });
+    let turned_to = if whole_pages { playing::page_shown(&page, &geometry, &tops, playhead) } else { None };
+    let follow = now.map(|now| turned_to.unwrap_or_else(|| (now.bar_rect.y - 120.0).max(0.0)) as i64);
     // Which page turn is the latest: only it may finish what the browser didn't.
     let turns = use_signal(|| 0_u32);
     use_effect(use_reactive!(|follow| {
@@ -797,6 +796,9 @@ pub fn EngravedPage(
                         if let Some(beat) = now.beat {
                             Cursor { rect: beat.rect }
                         }
+                    }
+                    for (n, rect) in singing.into_iter().enumerate() {
+                        Sung { key: "sung-{n}", rect }
                     }
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
@@ -1401,6 +1403,14 @@ fn Lit(rect: Rect) -> Element {
 fn Cursor(rect: Rect) -> Element {
     let look = ::theme::current::use_look();
     lit(&look, "notation.beat", rect, "beat", BEAT_ALPHA)
+}
+
+/// A word being sung (`notation.word`): drawn again only when the next is.
+#[component]
+fn Sung(rect: Rect) -> Element {
+    let look = ::theme::current::use_look();
+    let rect = Rect { x: rect.x - 2.0, y: rect.y - 1.0, w: rect.w + 4.0, h: rect.h + 2.0 };
+    lit(&look, "notation.word", rect, "word", BEAT_ALPHA)
 }
 
 /// The playback blue (old Studio's chart cursor), for a look that draws

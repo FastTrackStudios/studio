@@ -6,7 +6,7 @@ use std::path::Path;
 
 use chart::ChartPage;
 use crate::engraving::{Engraved, Room, engrave};
-use crate::playing::playing;
+use crate::playing::{page_shown, playing, sung};
 use tempo_map::{TempoMap, TimeSignature};
 use theme::look::Look;
 use theme::pages::Values;
@@ -114,4 +114,50 @@ fn the_bar_and_the_beat_are_drawn_in_the_playback_blue() {
         assert!(svg.contains("#3b82f6") || svg.contains("59,130,246") || svg.contains("59, 130, 246"), "{role} is blue: {svg}");
         assert!(!svg.contains("#fafafa"), "{role} isn't the white play line: {svg}");
     }
+}
+
+/// Pages being read turn half way through their last bar, and back to a
+/// repeat's start the same way; the song's last page stays.
+#[test]
+fn a_page_turns_half_a_bar_before_it_is_due() {
+    let text = format!("Long\n120bpm 4/4 #G\n\nVS 40\n|: {} :|\n", ["G | D | Em | C"; 10].join(" | "));
+    let engraved = engrave(&text, 1, Room::Paged { width: 390.0, height: 640.0 }).expect("engraves");
+    let page = chart_editing::page_of(&text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let tops: Vec<f64> = engraved.pages.iter().map(|page| page.top).collect();
+    assert!(tops.len() > 1, "more than a page");
+    let shown = |at: f64| page_shown(&page, &engraved.geometry, &tops, at);
+    let on = |bar: u32| {
+        let y = engraved.geometry.get(&format!("bar:{bar}")).expect("the bar").rect.y;
+        tops.iter().copied().rev().find(|top| *top <= y)
+    };
+    let plays = |bar: u32| page.bars().find(|b| b.number == bar).expect("the bar").plays.clone();
+    let last = (1..40).find(|bar| on(*bar) != on(bar + 1)).expect("a last bar on page 1");
+    let (start, end) = plays(last)[0];
+    assert_eq!(shown(start + 0.1), on(last), "its own page first");
+    assert_eq!(shown((start + end) / 2.0), on(last + 1), "turned half way through");
+    let passes = plays(40);
+    assert_eq!(passes.len(), 2, "played twice");
+    assert_eq!(shown(passes[0].1 - 0.1), on(1), "back to the repeat's start");
+    assert_eq!(shown(passes[1].1 - 0.1), on(40), "nothing after it: it stays");
+}
+
+/// The word being sung is lit from its beat to the next word's, one held
+/// over a bar line still, and a repeat's second pass sings the second line.
+#[test]
+fn the_word_being_sung_is_lit() {
+    let text = "Sung\n120bpm 4/4 #G\n\nVS 2\n|: G | C :|\n[lyrics lrc]\n@1 One @1:3 two @2:3 three\n[lyrics lrc]\n@1 Four @1:3 _ @2:4 five\n";
+    let engraved = engrave(text, 1, Room::FULL).expect("engraves");
+    let page = chart_editing::page_of(text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let word = |line: usize, nth: usize| engraved.words.iter().filter(|word| word.line == line).nth(nth).unwrap_or_else(|| panic!("a word: {:?}", engraved.words));
+    // Half a second a beat, two bars twice.
+    let lit = |at: f64| sung(&page, &engraved.words, at);
+    assert_eq!(lit(0.2), [word(0, 0).rect]);
+    assert_eq!(lit(1.2), [word(0, 1).rect]);
+    assert_eq!(lit(2.2), [], "nothing sung yet in bar 2");
+    assert_eq!(lit(3.2), [word(0, 2).rect]);
+    assert_eq!(lit(4.2), [word(1, 0).rect], "the second pass, the second line");
+    assert_eq!(lit(6.2), [word(1, 0).rect], "held into bar 2");
+    assert_eq!(lit(7.6), [word(1, 1).rect]);
+    let (first, bar) = (word(0, 0).rect, engraved.geometry.get("bar:1").unwrap().rect);
+    assert!(first.y > bar.y + bar.h && first.w > 4.0, "under the staff: {first:?} {bar:?}");
 }
