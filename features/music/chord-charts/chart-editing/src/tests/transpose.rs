@@ -86,6 +86,9 @@ fn written_notes_move_with_their_octave() {
         text("C#:54 D:54 C:54-> B:44~", "D", "#D")
     );
     assert_eq!(moved(&text("C:52 D:52", "C", "#C"), -1), text("B:42 C#:52", "B", "#B"));
+    // `Cb:4` is the B under middle C, `B#:3` middle C: the octave is the letter's.
+    assert_eq!(moved(&text("Cb:41", "Gb", "#Gb"), 1), text("C:41", "G", "#G"));
+    assert_eq!(moved(&text("C:41", "G", "#G"), -1), text("Cb:41", "Gb", "#Gb"));
     // A cue line is still one, and its notes move too.
     assert_eq!(moved(&text("cue B:44 C:54 B:44 A:44", "C", "#C"), 2), text("cue C#:54 D:54 C#:54 B:44", "D", "#D"));
     // Notes with no octave of their own: the first says where it now is.

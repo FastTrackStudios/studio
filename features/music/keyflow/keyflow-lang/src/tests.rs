@@ -73,3 +73,7 @@ mod snapshot_harness;
 mod typing;
 
 mod text_traps;
+#[path = "tests/read_whole.rs"]
+mod read_whole;
+
+mod probe_edit;

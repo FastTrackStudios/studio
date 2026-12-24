@@ -342,3 +342,38 @@ fn an_empty_chart_is_still_a_score() {
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
 }
+
+#[test]
+fn a_tempo_in_six_eight_is_said_in_its_beat_and_sounds_in_quarters() {
+    let text = "Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n";
+    assert_eq!(texts(text, "per-minute"), ["60"]);
+    let out = xml(text);
+    let sounds: Vec<_> = opened(&out).descendants().filter_map(|node| node.attribute("tempo").map(str::to_owned)).collect();
+    assert_eq!(sounds, ["90"]);
+}
+
+/// Each note's step, and the ties it stops and starts.
+#[test]
+fn a_tie_between_chords_is_on_the_notes_they_share() {
+    let out = xml("T - N\n#C 120bpm 4/4\n\nVS\n<< C ; m{ <C:4 E:4>2~ <C:4 G:4>2 } >>\n");
+    let document = opened(&out);
+    let notes: Vec<(String, Vec<&str>)> = document
+        .descendants()
+        .filter(|node| node.has_tag_name("note"))
+        .filter_map(|note| {
+            let step = child(child(note, "pitch")?, "step")?.text()?.to_owned();
+            Some((step, note.children().filter(|node| node.has_tag_name("tie")).filter_map(|tie| tie.attribute("type")).collect()))
+        })
+        .collect();
+    assert_eq!(notes[..4], [("C".into(), vec!["start"]), ("E".into(), vec![]), ("C".into(), vec!["stop"]), ("G".into(), vec![])]);
+}
+
+#[test]
+fn a_tuplet_is_written_in_the_ratio_the_chart_gives() {
+    let text = "T - N\n#C 120bpm 6/8\n\nVS\n<< C ; m{ C:48t5:3 D:48t5:3 E:48t5:3 F:48t5:3 G:48t5:3 A:44. } >>\n";
+    assert_eq!(texts(text, "actual-notes"), ["5"; 5]);
+    assert_eq!(texts(text, "normal-notes"), ["3"; 5]);
+    let out = xml(text);
+    let ties = opened(&out).descendants().filter(|node| node.has_tag_name("tie")).count();
+    assert_eq!(ties, 0, "no note is cut in two");
+}

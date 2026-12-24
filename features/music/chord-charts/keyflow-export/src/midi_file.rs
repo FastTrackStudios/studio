@@ -214,16 +214,13 @@ impl<'s, 'c> Played<'s, 'c> {
     /// Each written bar's tempos in quarters a minute: the one it starts
     /// with, whichever bar it's reached from, and its changes.
     fn tempos(&self) -> Vec<Vec<(Ticks, f64)>> {
-        let in_quarters = |tempo: f64, bar: &Bar| tempo * beat(bar.meter) as f64 / QUARTER as f64;
-        let mut now = self.score.tempo.map_or(DEFAULT_BPM, |tempo| {
-            self.score.bars.first().map_or(tempo, |bar| in_quarters(tempo, bar))
-        });
+        let mut now = self.score.tempo.unwrap_or(DEFAULT_BPM);
         self.score
             .bars
             .iter()
             .map(|bar| {
                 let mut here = vec![(0, now)];
-                here.extend(bar.tempos.iter().map(|&(at, tempo)| (at, in_quarters(tempo, bar))));
+                here.extend(bar.tempos.iter().copied());
                 if here.get(1).is_some_and(|(at, _)| *at == 0) {
                     here.remove(0);
                 }
@@ -332,8 +329,8 @@ impl<'s, 'c> Played<'s, 'c> {
                         let Some(pitch) = pitch(name, octave) else { continue };
                         let (from, velocity) = match held.remove(&pitch) {
                             Some((from, velocity, until)) if tone.tied_from && until == start => (from, velocity),
-                            Some((from, velocity, until)) => {
-                                track.note(channel, pitch, velocity, from, until);
+                            Some((from, was, until)) => {
+                                track.note(channel, pitch, was, from, until);
                                 (start, velocity)
                             }
                             None => (start, velocity),

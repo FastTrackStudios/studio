@@ -40,6 +40,8 @@ dioxus-native.workspace = true
 futures-util.workspace = true
 # A person's marks written on a thread of their own, and answered.
 futures-channel = "0.3"
+# A chart written beside its file, then put in its place whole.
+tempfile = "3"
 # Where the Documents folder is (charts kept when none are named).
 dirs = "7"
 # The chart heard: the piano on the sound card.

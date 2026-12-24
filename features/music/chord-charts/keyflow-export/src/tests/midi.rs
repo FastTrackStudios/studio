@@ -197,8 +197,10 @@ fn tempos_and_meters_are_where_they_change() {
     let played = Read::of(CASES.iter().find(|case| case.name == "changes").expect("the chart").text);
     assert_eq!(played.tempos, [(0.0, 100.0), (22.0, 80.0)]);
     assert_eq!(played.meters, [(0.0, 4, 4), (8.0, 3, 4), (14.0, 4, 4)]);
-    let rocking = Read::of("Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n");
+    let rocking = Read::of("Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n");
     assert_eq!(rocking.tempos, [(0.0, 90.0)], "sixty dotted quarters are ninety quarters");
+    let plain = Read::of("Rocking - Nobody\n#D 90bpm 6/8\n\nVS\nD_4. ->120bpm G_4.\n");
+    assert_eq!(plain.tempos, [(0.0, 90.0), (1.5, 120.0)], "a tempo is quarters in any meter");
     assert_eq!(rocking.ends, 6.0);
 }
 
@@ -259,4 +261,11 @@ fn what_a_midi_file_has_no_place_for_is_said() {
         (out.losses.len(), out.notes),
         (0, vec!["Repeats, endings and road signs: played out".to_owned()])
     );
+}
+
+#[test]
+fn a_note_after_a_tie_to_nothing_is_struck_as_marked() {
+    let played = of("VS\n<< C ; m{ C:44~ D:44 C:42-> } >>\n");
+    let tune: Vec<u8> = played.notes.iter().filter(|note| note.track == "Melody").map(|note| note.velocity).collect();
+    assert!(tune[2] > tune[0], "the accent is heard: {tune:?}");
 }

@@ -530,7 +530,7 @@ impl MelodyNote {
 
         for c in plain.chars() {
             match c {
-                '0'..='9' => digits.push(c),
+                '0'..='9' if tuplet.is_none() => digits.push(c),
                 '.' if !dotted => dotted = true,
                 't' if tuplet.is_none() => tuplet = Some(TupletRatio::TRIPLET),
                 _ => return Err(format!("Invalid duration: {}", duration_part)),

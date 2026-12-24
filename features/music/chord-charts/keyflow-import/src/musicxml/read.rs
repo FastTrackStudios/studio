@@ -97,6 +97,8 @@ pub(super) struct Note {
     pub slur_starts: bool,
     pub slur_stops: bool,
     pub marks: Vec<&'static str>,
+    /// How many notes in the time of how many, when it's in a tuplet.
+    pub tuplet: Option<(u8, u8)>,
 }
 
 impl Note {
@@ -115,6 +117,7 @@ impl Note {
             slur_starts: false,
             slur_stops: false,
             marks: Vec::new(),
+            tuplet: None,
         }
     }
 }
@@ -376,6 +379,7 @@ impl Reader {
             stemless: text_in(node, "stem") == Some("none"),
             tied_from: tied("stop"),
             tied: tied("start"),
+            tuplet: child(node, "time-modification").and_then(|of| Some((number_in(of, "actual-notes")?, number_in(of, "normal-notes")?))),
             ..Note::space(start, start + length)
         };
         for notations in node.children().filter(|node| node.has_tag_name("notations")) {

@@ -10,6 +10,9 @@ use std::fmt::Write as _;
 
 use chord_chart::SectionType;
 use chord_chart::chart::RoadSign;
+use chord_chart::chart::melody::TupletText;
+use chord_chart::core::duration::TupletRatio;
+use chord_chart::time::Tempo;
 use keyflow_lang::text::rests::{bar_rest, rest_run};
 use spelling::Spelling;
 
@@ -136,7 +139,7 @@ pub(super) fn chart(part: &Part, sections: &[Section], heading: &Heading, care: 
         let mut line = Vec::new();
         line.extend(bar.key.map(key_token));
         if let Some((_, quarters)) = opening_tempo(part) {
-            line.push(format!("{}bpm", counted(quarters, now.meter)));
+            line.push(counted(quarters, now.meter));
         }
         line.push(format!("{}/{}", now.meter.0, now.meter.1));
         line.extend(bar.clef.filter(|clef| matches!(*clef, "treble" | "bass")).map(str::to_owned));
@@ -252,11 +255,9 @@ fn trimmed(number: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// Quarters a minute as a chart counts them: dotted quarters in 6/8.
+/// Quarters a minute as a chart writes them: `4.=72bpm` in 6/8.
 fn counted(quarters: f64, meter: (u8, u8)) -> String {
-    let compound = meter.1 == 8 && meter.0 >= 6 && meter.0.is_multiple_of(3);
-    let tempo = if compound { quarters / 1.5 } else { quarters };
-    trimmed((tempo * 100.0).round() / 100.0)
+    Tempo { bpm: quarters }.to_text(meter)
 }
 
 fn key_token((fifths, minor): (i8, bool)) -> String {
@@ -283,6 +284,24 @@ fn meter_of(bar: &Bar) -> (u8, u8) {
             (bar.length % unit == 0 && (1..=32).contains(&over)).then_some((over as u8, under))
         })
         .unwrap_or(bar.meter)
+}
+
+/// The value of a note `length` long in a tuplet of `actual` in the time of
+/// `normal`, as it's written: `8t5`, `8.t5:3`.
+fn tuplet_value(length: Ticks, (actual, normal): (u8, u8)) -> Option<String> {
+    // Triplets, and sixes, which are two of them, have their own letter.
+    if !(2..=15).contains(&actual) || !(1..=16).contains(&normal) || u32::from(actual) * 2 == u32::from(normal) * 3 || actual == normal {
+        return None;
+    }
+    let ratio = TupletRatio::new(actual, normal);
+    [1, 2, 4, 8, 16, 32, 64].into_iter().find_map(|value| {
+        let plain = QUARTER * 4 / value;
+        [("", plain), (".", plain * 3 / 2)].into_iter().find_map(|(dot, written)| {
+            // A score's divisions may not hold a ninth of a beat exactly.
+            let lasts = written as f64 * f64::from(normal) / f64::from(actual);
+            ((lasts - length as f64).abs() < 1.5).then(|| format!("{value}{dot}{}", TupletText(ratio)))
+        })
+    })
 }
 
 /// The note values `length` is written with, the longest first: one where
@@ -680,7 +699,7 @@ impl Writer<'_, '_> {
                     .iter()
                     .rev()
                     .find(|(place, _)| *place == 0)
-                    .map(|(_, tempo)| format!("->{}bpm", counted(*tempo, meter))),
+                    .map(|(_, tempo)| format!("->{}", counted(*tempo, meter))),
             );
         }
         let unit = QUARTER * 4 / i64::from(meter.1);
@@ -773,7 +792,7 @@ impl Writer<'_, '_> {
             bar.tempos
                 .iter()
                 .filter(|(place, _)| *place > 0)
-                .map(|(place, tempo)| (*place, format!("->{}bpm", counted(*tempo, self.now.meter)))),
+                .map(|(place, tempo)| (*place, format!("->{}", counted(*tempo, self.now.meter)))),
         );
         out.sort_by_key(|(place, _)| *place);
         if let Some(starts) = bar.starts.filter(|_| at > 0) {
@@ -1053,7 +1072,8 @@ impl Writer<'_, '_> {
                     )
                 }
             };
-            let values = values(note.length());
+            let in_tuplet = note.tuplet.and_then(|ratio| tuplet_value(note.length(), ratio));
+            let values = in_tuplet.map_or_else(|| values(note.length()), |value| vec![value]);
             let last = values.len().saturating_sub(1);
             for (nth, value) in values.iter().enumerate() {
                 let ties = |flag: bool| if flag && !silent { "~" } else { "" };

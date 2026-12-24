@@ -28,7 +28,7 @@ use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
-use keyflow_pages::supply::Supply;
+use keyflow_pages::supply::{Saving, Supply};
 use keyflow_pages::window::KeyflowWindow;
 
 /// The desktop's `main`.
@@ -67,6 +67,10 @@ pub fn main() -> ExitCode {
         ..app_shell_native::Config::default()
     };
     app_shell_native::launch(window, popout, config);
+    // The last edits are still being written.
+    if !SAVER.finish(std::time::Duration::from_secs(20)) {
+        tracing::warn!("keyflow: closed with a chart still being written");
+    }
     ExitCode::SUCCESS
 }
 
@@ -225,16 +229,30 @@ fn window() -> Element {
             tracing::warn!(keyflow.path = %chart.from, "keyflow: an empty chart isn't saved");
             return;
         }
-        let ticket = SAVER.ticket();
+        let (ticket, begun) = (SAVER.ticket(), SAVER.begin());
+        let (tell, told) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
+            let _begun = begun;
             let text = || match &chart.song {
                 Some(song) => session_text::to_text(song),
                 None => chart.text.clone(),
             };
-            match SAVER.write(ticket, Path::new(&chart.from), text) {
+            let wrote = SAVER.write(ticket, Path::new(&chart.from), text);
+            match &wrote {
                 Ok(true) => tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, "keyflow: saved"),
                 Ok(false) => {}
                 Err(why) => tracing::warn!(keyflow.path = %chart.from, %why, "keyflow: the chart wasn't saved"),
+            }
+            // A window gone since: nothing to tell.
+            let _ = tell.send(wrote.map_err(|why| why.to_string()));
+        });
+        // Said on the page until a save gets through: the change is only here.
+        dioxus::core::spawn_forever(async move {
+            let Some(mut saving) = state.peek().as_ref().map(|keyflow| keyflow.saving) else { return };
+            match told.await {
+                Ok(Err(why)) => saving.set(Saving::Failed(why)),
+                Ok(Ok(true)) if matches!(*saving.peek(), Saving::Failed(_)) => saving.set(Saving::Saved),
+                _ => {}
             }
         });
     });

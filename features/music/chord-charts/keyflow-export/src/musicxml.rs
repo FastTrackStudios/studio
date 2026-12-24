@@ -161,6 +161,11 @@ struct Stretch<'b> {
     hidden: bool,
     tied_from: bool,
     tied: bool,
+    /// The pitches the ties are on: a melody's chord may hold only some.
+    /// None for all of them.
+    held: Option<(Vec<(Spelling, u8)>, Vec<(Spelling, u8)>)>,
+    /// The tuplet it's written in, where the chart says one.
+    tuplet: Option<(u8, u8)>,
     /// Tied to nothing: left to ring.
     rings: bool,
     slur_starts: bool,
@@ -709,7 +714,8 @@ impl Writer<'_, '_> {
             self.xml.close();
         } else {
             let places: Vec<(Ticks, Ticks)> = notes.iter().map(|note| (note.start, note.end)).collect();
-            let pieces = rhythm::write(&places, bar.length);
+            let tuplets: Vec<Option<(u8, u8)>> = notes.iter().map(|note| note.tuplet).collect();
+            let pieces = rhythm::write(&places, &tuplets, bar.length);
             let stands = |written: &Written| {
                 let note = &notes[written.of];
                 !note.stemless && !note.hidden && matches!(note.head, Head::Pitches(_) | Head::Slash)
@@ -741,9 +747,14 @@ impl Writer<'_, '_> {
             Head::Rest | Head::Space => vec![None],
         };
         let sounds = note.head != Head::Rest;
-        let stops = sounds && !note.hidden && (!written.first || note.tied_from);
-        let starts = sounds && !note.hidden && (!written.last || note.tied);
+        let shown = sounds && !note.hidden;
         for (nth, pitch) in pitches.into_iter().enumerate() {
+            let on = |side: fn(&(Vec<(Spelling, u8)>, Vec<(Spelling, u8)>)) -> &Vec<(Spelling, u8)>| {
+                let slash = note.head == Head::Slash;
+                slash || note.held.as_ref().is_none_or(|held| pitch.is_some_and(|pitch| side(held).contains(&pitch)))
+            };
+            let stops = shown && (!written.first || (note.tied_from && on(|held| &held.0)));
+            let starts = shown && (!written.last || (note.tied && on(|held| &held.1)));
             self.xml.open(
                 "note",
                 if note.hidden {
@@ -928,7 +939,7 @@ impl Writer<'_, '_> {
             xml.number("offset", offset);
         }
         match mark {
-            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(tempo * beat(bar.meter) as f64 / QUARTER as f64))]),
+            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
             Mark::Swing(swing) => {
                 // In twelfths of the beat: 2:1 is a triplet's.
                 let first = (swing * 12.0).round() as i64;
@@ -1013,7 +1024,7 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             if beat(meter) > QUARTER {
                 xml.empty("beat-unit-dot", &[]);
             }
-            xml.text("per-minute", &[], &trimmed(*tempo));
+            xml.text("per-minute", &[], &trimmed(tempo * QUARTER as f64 / beat(meter) as f64));
             xml.close();
         }
         Mark::Swing(_) => xml.text("words", &[], "Swing"),
@@ -1138,6 +1149,8 @@ fn stretch<'b>(start: Ticks, end: Ticks, head: Head) -> Stretch<'b> {
         hidden: false,
         tied_from: false,
         tied: false,
+        held: None,
+        tuplet: None,
         rings: false,
         slur_starts: false,
         slur_stops: false,
@@ -1151,6 +1164,8 @@ fn tone_stretch<'b>(tone: &Tone) -> Stretch<'b> {
     Stretch {
         tied_from: tone.tied_from,
         tied: tone.tied && !tone.rings,
+        held: Some((tone.held_from.clone(), tone.held_on.clone())),
+        tuplet: tone.tuplet,
         rings: tone.rings,
         slur_starts: tone.slur_starts,
         slur_stops: tone.slur_stops,

@@ -559,11 +559,20 @@ fn move_melody(content: &str, key: &Move) -> String {
         let Some(n) = wrong.filter(|n| !fixed.contains_key(&of_note[*n])) else {
             return made;
         };
-        let Ok(octave) = u8::try_from((before[n] + i16::from(key.by)).div_euclid(12)) else {
+        let to = pieces[of_note[n]].1.as_ref().map_or(0, |named| above_c(&key.note(&named.note)));
+        let Ok(octave) = u8::try_from((before[n] + i16::from(key.by) - to).div_euclid(12)) else {
             return made;
         };
         fixed.insert(of_note[n], octave);
     }
+}
+
+/// How far a note is above the C its octave starts on: a `Cb` is a semitone
+/// under it, a `B#` an octave over.
+fn above_c(note: &MusicalNote) -> i16 {
+    let natural = i16::from(MusicalNote::from_letter_and_accidental(note.letter(), None).semitone);
+    let bent = i16::from(note.semitone) - natural;
+    natural + if bent > 6 { bent - 12 } else if bent < -6 { bent + 12 } else { bent }
 }
 
 /// One note's name in a melody: its letter, and the octave written on it.
@@ -581,7 +590,7 @@ impl Named {
         let name = if self.small { to.name.to_lowercase() } else { to.name.clone() };
         let octave = match (self.octave, fixed) {
             (Some((colon, was)), _) => {
-                let sounds = i16::from(was) * 12 + i16::from(self.note.semitone) + i16::from(key.by);
+                let sounds = i16::from(was) * 12 + above_c(&self.note) + i16::from(key.by) - (above_c(&to) - i16::from(to.semitone));
                 format!("{}{}", if colon { ":" } else { "" }, sounds.div_euclid(12))
             }
             (None, Some(octave)) => format!(":{octave}"),
@@ -658,7 +667,7 @@ fn sounding(written: &MelodyNote) -> Vec<i16> {
         .into_iter()
         .chain(written.extra_pitches.iter().map(|(name, octave)| (name.as_str(), *octave)));
     all.filter_map(|(name, octave)| {
-        Some(i16::from(octave?) * 12 + i16::from(MusicalNote::from_string(name.trim_end_matches('n'))?.semitone))
+        Some(i16::from(octave?) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?))
     })
     .collect()
 }

@@ -8,7 +8,7 @@ use chord_chart::chart::RestRun;
 use chord_chart::chart::types::Measure;
 
 /// The most bars one rest can be: what a repeat may write out, too.
-const MOST_BARS: usize = 256;
+pub(crate) const MOST_BARS: usize = 256;
 
 /// The bars `token` rests for: `R1*4`, or `r1*4`. None for any other token,
 /// a rest of no bars and one past the most a chart holds.
