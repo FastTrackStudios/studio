@@ -198,11 +198,11 @@ interactions (
         {at 1.5, does key, key "c", says "C sharp"}
         {at 1.9, does key, key "j", says "spelt D flat (J)"}
     )}
-    {name "longer or shorter", binding "W / Q after a note", seconds 3.0, fixture paper-boats, steps (
+    {name "longer or shorter", binding "W / Q before the letter", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}
         {at 0.6, does key, key "n", says "note input (N)"}
-        {at 1.2, does key, key "c", says "C, a quarter"}
-        {at 1.6, does key, key "w", says "twice as long (W)"}
+        {at 1.2, does key, key "w", says "the next twice as long (W)"}
+        {at 1.6, does key, key "c", says "C, a half"}
     )}
     {name "move in note input", binding "→ / ←, Ctrl → / ← by bar", seconds 3.0, fixture harbor-lights, steps (
         {at 0.3, does click, on "beat 1 of bar 6", says "pick bar 6"}

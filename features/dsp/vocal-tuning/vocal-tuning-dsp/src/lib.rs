@@ -22,12 +22,13 @@ pub mod measure;
 mod notes;
 mod plan;
 mod render;
-mod sinc;
+pub mod sinc;
 
 pub use self::listen::{CURVE_HOP, Heard, Mark, Run};
 pub use self::notes::{Shape, shape};
 pub use self::plan::{Plan, asked_curve};
 pub use self::render::read_from;
+pub use pitch_detection_dsp::swift_f0::F0Frame;
 
 /// MIDI note number of `hz`.
 pub fn to_midi(hz: f64) -> f64 {

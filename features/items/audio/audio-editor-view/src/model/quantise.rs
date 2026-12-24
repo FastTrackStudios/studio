@@ -70,6 +70,7 @@ pub fn preview(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Optio
         request: Box::new(request(group, picked, quantise)),
         items: false,
         limit: Some(0),
+        moves: Some(u32::MAX),
     })
 }
 

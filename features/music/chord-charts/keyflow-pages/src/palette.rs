@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
 
-use chart::{Articulation, BarMark, Navigation, Push, Swell};
+use chart::{Articulation, BarMark, Navigation, NoteMark, Push, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
@@ -111,8 +111,16 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),
         text(Action::Tenuto, "–"),
+        text(Action::NoteMark(NoteMark::Staccatissimo), "▾"),
+        text(Action::NoteMark(NoteMark::Fall), "Fall"),
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
+        text(Action::NoteMark(NoteMark::Cross), "×"),
+        text(Action::NoteMark(NoteMark::Ghost), "( )"),
+        text(Action::NoteMark(NoteMark::Tremolo), "///"),
+        text(Action::NoteMark(NoteMark::Flam), "Flam"),
+        text(Action::NoteMark(NoteMark::Drag), "Drag"),
+        text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
@@ -222,9 +230,8 @@ pub fn matching(sections: Vec<Section>, query: &str) -> Vec<Section> {
 }
 
 /// Whether `action` works on what's selected (dimmed with nothing
-/// selected): what it writes goes at the selection. The note values,
-/// dot, tuplets, accidentals and the input mode set how the next note goes
-/// in, selected or not.
+/// selected): what it writes goes at the selection. What the note values,
+/// dot, tuplets and accidentals need depends on the mode ([`needs_first`]).
 #[must_use]
 pub fn needs_selection(action: Action) -> bool {
     match action {
@@ -235,6 +242,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Slur
         | Action::Beam
         | Action::Tenuto
+        | Action::NoteMark(_)
+        | Action::GraceNote
         | Action::Rest
         | Action::SilentSpace
         | Action::KeyChange
@@ -296,6 +305,66 @@ pub fn needs_selection(action: Action) -> bool {
     }
 }
 
+/// What to do before `action` can act on what `page` has selected (its cell
+/// dimmed, its tooltip saying so), None when it can now.
+#[must_use]
+pub fn needs_first(action: Action, page: &PageState) -> Option<&'static str> {
+    let nothing = matches!(page.selected, Selected::Nothing);
+    let input = page.input.mode.is_input();
+    let on_beat = matches!(page.selected, Selected::Beat { .. });
+    // A bar's rests aren't notes; one selected by itself is changed as they are.
+    let notes = page.notes.is_some_and(|notes| !notes.rests || on_beat);
+    match action {
+        Action::Slur | Action::Tenuto | Action::NoteMark(_) | Action::GraceNote if input => {
+            Some("leave note input (Esc) and select the notes first")
+        }
+        Action::Articulate(Articulation::Stop) if input => Some("leave note input (Esc) and select the chord's beat first"),
+        Action::Articulate(Articulation::Stop) if notes && on_beat => Some("select the beat of a chord first"),
+        Action::SilentSpace if !input => Some("press N for note input first"),
+        // The dot on a chord's beat is a kick of that length.
+        Action::Dot if on_beat => None,
+        Action::Tie
+        | Action::Slur
+        | Action::Dot
+        | Action::Rest
+        | Action::Tenuto
+        | Action::NoteMark(_)
+        | Action::GraceNote
+        | Action::Tuplet(_)
+        | Action::Accidental(_)
+            if !input && !notes =>
+        {
+            Some("select a note first")
+        }
+        _ => (nothing && needs_selection(action)).then_some("select a beat first"),
+    }
+}
+
+/// Where the next thing pressed goes: the input's cursor in note input,
+/// else what's selected.
+#[must_use]
+pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
+    if state.input.mode.is_input() {
+        let at = state.input.cursor;
+        let bar = u32::try_from(at.bar).unwrap_or(u32::MAX).saturating_add(1);
+        let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
+        return format!("Bar {bar}, beat {}", at.tick / beat + 1);
+    }
+    let over = state
+        .notes
+        .filter(|_| matches!(state.selected, Selected::Beat { .. }))
+        .map(|notes| notes.over);
+    match state.selected {
+        _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
+        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
+        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
+        Selected::Bar(bar) => format!("Bar {bar}"),
+        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
+        Selected::Section(n) => format!("Section {n}"),
+        Selected::Nothing => "Press a beat to insert there".into(),
+    }
+}
+
 /// Bar `bar`'s marks with beat `beat` selected: of its dynamics and
 /// hairpins, those from that beat.
 #[must_use]
@@ -335,10 +404,32 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Slur => notes.slurred,
         Action::Beam => notes.beamed,
         Action::Tenuto => notes.marked("tenuto"),
+        Action::NoteMark(NoteMark::Cross) => notes.marked("cross"),
+        Action::NoteMark(NoteMark::Ghost) => notes.marked("ghost"),
+        Action::NoteMark(NoteMark::Staccatissimo) => notes.marked("staccatissimo"),
+        Action::NoteMark(NoteMark::Fall) => notes.marked("fall"),
+        Action::NoteMark(NoteMark::Flam) => notes.marked("flam"),
+        Action::NoteMark(NoteMark::Drag) => notes.marked("drag"),
+        Action::GraceNote => notes.marked("grace"),
+        Action::NoteMark(NoteMark::Tremolo) => ["tremolo1", "tremolo2", "tremolo3"].iter().any(|mark| notes.marked(mark)),
         Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
         Action::Accidental(by) => notes.accidental == Some(by),
         _ => false,
     })
+}
+
+/// `cell` as it is with what `page` has selected: with notes picked, the
+/// bar's Remove takes them out and closes up.
+#[must_use]
+pub fn named_for(cell: Cell, page: &PageState) -> Cell {
+    let noted = page.notes.is_some() && !page.input.mode.is_input() && matches!(page.selected, Selected::Beat { .. });
+    if cell.action == Action::RemoveBar && noted {
+        return Cell {
+            name: "Delete and close up".into(),
+            ..cell
+        };
+    }
+    cell
 }
 
 /// The tooltip: the cell's name and its key, when it has one.
@@ -380,7 +471,6 @@ pub fn Palette() -> Element {
         .flat_map(|section| &section.cells)
         .map(|cell| cell.action)
         .next();
-    let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range, the
     // dynamic on the selected beat, or where the notes selected start.
     let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
@@ -390,19 +480,7 @@ pub fn Palette() -> Element {
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
         Selected::Section(_) | Selected::Nothing => Vec::new(),
     };
-    let at = match state.selected {
-        _ if let Some([(from, _), (to, _)]) = notes.map(|notes| notes.over).filter(|[from, to]| from.0 != to.0) => {
-            format!("Bars {from}–{to}")
-        }
-        _ if let Some([(bar, from), (_, to)]) = notes.map(|notes| notes.over).filter(|[from, to]| from != to) => {
-            format!("Bar {bar}, beats {from}–{to}")
-        }
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
-        Selected::Section(n) => format!("Section {n}"),
-        Selected::Nothing => "Press a beat to insert there".into(),
-    };
+    let at = place(&state, &page);
     rsx! {
         div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow-y:scroll; overflow-x:hidden; padding:8px 8px 12px; color:{INK};",
             div { style: "display:flex; align-items:center; gap:6px; margin-bottom:6px;",
@@ -509,7 +587,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
                                     }
                                 }
                             }
@@ -542,18 +620,14 @@ pub fn lettering(words: &str) -> (u32, bool) {
     }
 }
 
-/// A cell drawn and pressed.
+/// A cell drawn and pressed, dimmed while it `needs` something first.
 #[component]
-fn CellFace(cell: Cell, lit: bool, dimmed: bool) -> Element {
+fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
     let keyflow: Keyflow = use_context();
     let action = cell.action;
     let (bg, ink, rim) = if lit { (ACCENT, "#ffffff", ACCENT) } else { (PILL, INK, RIM) };
-    let opacity = if dimmed { "0.45" } else { "1" };
-    let title = if dimmed {
-        format!("{} — select a beat first", tooltip(&cell))
-    } else {
-        tooltip(&cell)
-    };
+    let opacity = if needs.is_some() { "0.45" } else { "1" };
+    let title = needs.map_or_else(|| tooltip(&cell), |first| format!("{} — {first}", tooltip(&cell)));
     rsx! {
         div {
             "data-palette": "{action.id()}",

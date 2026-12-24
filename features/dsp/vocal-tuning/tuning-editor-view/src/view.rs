@@ -19,9 +19,10 @@ use theme::pages::paint_of;
 use tool::{Anchor, Geometry, Point, Rect, Value as Said};
 use tool_host::host::{Effects, Host, Preview, Raw};
 use tuning_editor::{
-    Act, Camera, Does, Extent, Hand, Picked, Scene, SceneRef, Sung, Take, TuningKey, TuningTool, TuningView, applied, blobs, gesture, range,
+    Act, Camera, Does, Extent, Hand, Picked, Scene, SceneRef, Sung, Take, ToGrid, TuningKey, TuningTool, TuningView, applied, blobs,
+    gesture, range,
 };
-use vocal_tuning::{Note, Scale, TuningAction};
+use vocal_tuning::{Note, Scale, ScaleKind, TuningAction};
 
 use crate::Edit;
 use crate::bar::{self, BAR, Field, ScaleChoice, Tools, Turning, Value, Values};
@@ -117,6 +118,8 @@ pub fn TuningEditor(
     project: ReadSignal<ProjectState>,
     selected: ReadSignal<Vec<ItemId>>,
     view: ReadSignal<TuningView>,
+    /// The arrangement's grid, quarter notes a line; none, by the zoom.
+    grid: ReadSignal<Option<f64>>,
     /// Seconds.
     playhead: ReadSignal<f32>,
     playing_now: ReadSignal<bool>,
@@ -146,7 +149,16 @@ pub fn TuningEditor(
         )
     });
     let curves = use_memo(move || takes.read().iter().map(asked).collect::<Vec<_>>());
-    let scale: Memo<Scale> = use_memo(move || view.read().scale_for(&takes.read()));
+    // The song's key where the voice's first item is.
+    let song = use_memo(move || {
+        let at = items.read().first().map_or(0.0, |item| item.position);
+        project
+            .read()
+            .key
+            .key_at(at)
+            .map(|key| Scale::new(key.root, if key.minor { ScaleKind::Minor } else { ScaleKind::Major }))
+    });
+    let scale: Memo<Scale> = use_memo(move || view.read().scale_for(&takes.read(), song()));
     let notes = use_memo(move || Rc::new(blobs(&takes.read(), &view.read().snap(scale()))));
     let mut picked = use_signal(Picked::new);
 
@@ -206,6 +218,7 @@ pub fn TuningEditor(
             let next = Score {
                 inks: inks(&look, ink),
                 tempo: tempo.peek().clone(),
+                grid: *grid.peek(),
                 scale: *scale.peek(),
                 takes,
                 asked,
@@ -220,7 +233,7 @@ pub fn TuningEditor(
     if voice.read().is_some() {
         let (takes, notes) = (takes.read(), notes.read());
         // Read, so a change of any draws again.
-        let _ = (curves.read(), tempo.read(), picked.read(), scale());
+        let _ = (curves.read(), tempo.read(), grid.read(), picked.read(), scale());
         draw.call(());
         let (width, height) = size();
         let looked = {
@@ -440,7 +453,13 @@ pub fn TuningEditor(
                 });
             }
             let (scale, snap) = (*scale.peek(), view.peek().snap(*scale.peek()));
-            let done = tuning_editor::press(&scene.borrow(), key, f64::from(*playhead.peek()), scale, snap);
+            let (tempo, step) = (tempo.peek().clone(), *grid.peek());
+            let zoom = scene.borrow().camera.map_or(0.0, |camera| camera.zoom);
+            let to_grid = ToGrid {
+                nearest: &|at| crate::grid::nearest(&tempo, step, zoom, at),
+                strength: view.peek().timing,
+            };
+            let done = tuning_editor::press(&scene.borrow(), key, f64::from(*playhead.peek()), scale, snap, to_grid);
             match done {
                 Does::Nothing => {}
                 Does::Act(Act::Look(camera)) => turn.call(camera),
@@ -517,16 +536,23 @@ pub fn TuningEditor(
         move |event: MouseEvent| {
             let Some(held) = *turning.peek() else { return };
             let y = event.client_coordinates().y;
-            if held.value == Value::Strength {
+            if !matches!(held.value, Value::Note(_)) {
                 let now = *view.peek();
                 turning.set(Some(Turning {
                     from: y,
                     up: held.up + 1.0,
                     ..held
                 }));
-                execute.call(Edit::View(TuningView {
-                    strength: (now.strength + (held.from - y) / 150.0).clamp(0.0, 1.0),
-                    ..now
+                let turned = |was: f64| (was + (held.from - y) / 150.0).clamp(0.0, 1.0);
+                execute.call(Edit::View(match held.value {
+                    Value::Timing => TuningView {
+                        timing: turned(now.timing),
+                        ..now
+                    },
+                    _ => TuningView {
+                        strength: turned(now.strength),
+                        ..now
+                    },
                 }));
                 return;
             }
@@ -787,19 +813,24 @@ pub fn TuningEditor(
                 Gap {}
                 if any {
                     Tools { tool: now.tool, ontool: move |tool| set(TuningView { tool, ..now }) }
-                    ScaleChoice { scale: scale(), own: now.scale.is_none(), onscale: move |scale| set(TuningView { scale, ..now }) }
+                    ScaleChoice { scale: scale(), own: now.scale.is_none(), song: song().is_some(), onscale: move |scale| set(TuningView { scale, ..now }) }
                     Press { name: "Drag to the scale", icon: MAGNET, on: now.snaps, onpress: move |()| set(TuningView { snaps: !now.snaps, ..now }) }
                     Field {
                         value: Value::Strength,
                         said: "{now.strength * 100.0:.0} %",
                         turning,
-                        ontype: move |text: String| {
-                            let typed = text.trim().trim_end_matches('%').trim().parse::<f64>().ok().filter(|x| (0.0..=100.0).contains(x));
-                            typed.map(|x| set(TuningView { strength: x / 100.0, ..now })).is_some()
-                        },
+                        ontype: move |text: String| bar::percent(&text).map(|strength| set(TuningView { strength, ..now })).is_some(),
                         onback: move |()| set(TuningView { strength: TuningView::default().strength, ..now }),
                     }
                     Press { name: "Snap", word: "Snap", onpress: move |()| press_key.call(TuningKey::Snap) }
+                    Field {
+                        value: Value::Timing,
+                        said: "{now.timing * 100.0:.0} %",
+                        turning,
+                        ontype: move |text: String| bar::percent(&text).map(|timing| set(TuningView { timing, ..now })).is_some(),
+                        onback: move |()| set(TuningView { timing: TuningView::default().timing, ..now }),
+                    }
+                    Press { name: "Time", word: "Time", onpress: move |()| press_key.call(TuningKey::Quantise) }
                     if doubtful > 0 {
                         Press { name: "Next doubtful note", word: "{doubtful} to check", onpress: move |()| press_key.call(TuningKey::NextDoubtful) }
                     }
@@ -808,8 +839,8 @@ pub fn TuningEditor(
                     }
                 }
                 div { style: "flex:1 1 0; min-width:0;" }
-                if some {
-                    Values { note: shown_note, turning, ontype: typed, onback: put_back }
+                if any {
+                    Values { note: shown_note, tool: now.tool, turning, ontype: typed, onback: put_back }
                     Gap {}
                 }
                 if any {

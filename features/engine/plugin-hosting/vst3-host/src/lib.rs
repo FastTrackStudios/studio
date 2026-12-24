@@ -28,7 +28,9 @@
 //! - **Messages.** The host makes the messages and attribute lists a
 //!   plug-in's two halves send each other (`IHostApplication::createInstance`:
 //!   `IMessage`, `IAttributeList`; [`objects`]).
-//! - **Not yet:** reloading a rebuilt bundle.
+//! - **Reloading.** A rebuilt bundle is loaded from a copy in a folder of
+//!   the host's own, removed once nothing is loaded from it
+//!   (`reload_copy`).
 
 // The bindings' enum constants are `c_int` on Windows and `c_uint`
 // elsewhere: a cast that's a no-op here is needed there.
@@ -40,6 +42,7 @@ mod editor;
 pub mod main_thread;
 pub mod module;
 pub mod objects;
+mod reload_copy;
 
 mod instance;
 
@@ -67,6 +70,7 @@ use crate::{
     instance::Made,
     main_thread::MainThread,
     module::Module,
+    reload_copy::Copies,
 };
 
 /// How plug-ins are found out of process (`plugin-scan`): a scan of every
@@ -146,6 +150,8 @@ struct Inner {
     setup: Setup,
     main: MainThread<HostState>,
     next: AtomicU64,
+    /// The copies rebuilt bundles are loaded from.
+    copies: Copies,
 }
 
 impl Vst3Host {
@@ -163,6 +169,7 @@ impl Vst3Host {
             setup,
             main,
             next: AtomicU64::new(1),
+            copies: Copies::default(),
         }))
     }
 
@@ -638,7 +645,9 @@ fn known(hosted: &Hosted, parameter: &ParameterId) -> Result<u32, PluginError> {
 /// A rebuilt bundle under its instances: the bundle is copied (a library
 /// once loaded stays loaded, so the new build needs another path) and each
 /// instance made again from the copy, keeping its id, its state and its
-/// lifecycle. One the new build refuses keeps the old.
+/// lifecycle. One the new build refuses keeps the old, and so does every
+/// one when the build can't be copied or loaded: the report says why for
+/// each, and names no copy.
 impl Reloading for Vst3Host {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
         let bundle = PathBuf::from(&path);
@@ -646,28 +655,40 @@ impl Reloading for Vst3Host {
         if !known {
             return Err(ReloadError::NotABundle { path });
         }
-        let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
+        let instances: Vec<InstanceId> = {
+            let wanted = bundle.clone();
+            self.call(move |state| {
+                state
+                    .instances
+                    .iter()
+                    .filter(|(_, hosted)| hosted.bundle == wanted)
+                    .map(|(id, _)| *id)
+                    .collect()
+            })
+        };
+        if instances.is_empty() {
+            return Err(ReloadError::NoInstances { path });
+        }
+        let copied = self.0.copies.copy(&bundle);
         let windows = self.0.setup.windows.clone();
         self.call(move |state| {
-            let of_bundle: Vec<InstanceId> = state
-                .instances
-                .iter()
-                .filter(|(_, hosted)| hosted.bundle == bundle)
-                .map(|(id, _)| *id)
-                .collect();
-            if of_bundle.is_empty() {
-                return Err(ReloadError::NoInstances { path });
-            }
-            let module = Rc::new(Module::load(&copy).map_err(|_| ReloadError::NotABundle { path: path.clone() })?);
             let mut report = ReloadReport {
-                path: path.clone(),
-                copy: copy.display().to_string(),
-                instances: of_bundle.len() as u32,
+                path,
+                copy: String::new(),
+                instances: instances.len() as u32,
                 reloaded: 0,
                 failed: Vec::new(),
                 state_bytes: 0,
             };
-            for instance in of_bundle {
+            let module = match copied.and_then(Module::load_copy) {
+                Ok(module) => Rc::new(module),
+                Err(why) => {
+                    report.failed = instances.into_iter().map(|instance| (instance, why.clone())).collect();
+                    return Ok(report);
+                }
+            };
+            report.copy = module.bundle.display().to_string();
+            for instance in instances {
                 match remake(state, instance, &module, windows.as_ref()) {
                     Ok(bytes) => {
                         report.reloaded += 1;
@@ -721,32 +742,6 @@ fn remake(
             .and_then(|view| Editor::open(view, EditorToken(instance.0), title, windows, &state.run_loop).ok());
     }
     Ok(saved.0.len() as u64)
-}
-
-/// `bundle` copied to a fresh path in the temporary folder.
-fn copy_bundle(bundle: &Path) -> std::io::Result<PathBuf> {
-    static COPIES: AtomicU64 = AtomicU64::new(0);
-    let folder =
-        std::env::temp_dir()
-            .join("studio-vst3-reload")
-            .join(format!("{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir_all(&folder)?;
-    let copy = folder.join(bundle.file_name().ok_or_else(|| std::io::Error::other("a bundle with no name"))?);
-    copy_all(bundle, &copy)?;
-    Ok(copy)
-}
-
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-    if from.is_dir() {
-        std::fs::create_dir_all(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            copy_all(&entry.path(), &to.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        std::fs::copy(from, to).map(drop)
-    }
 }
 
 /// Values set on the control side, waiting for the sound's next block.

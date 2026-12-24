@@ -119,6 +119,15 @@ fn articulations_by_name() {
         ("C:44-^", "marcato"),
         ("C:44-!", "staccatissimo"),
         ("C:44-fermata", "fermata"),
+        ("C:44-x", "cross"),
+        ("C:44-ghost", "ghost"),
+        ("C:44-trem1", "tremolo1"),
+        ("C:44-trem2", "tremolo2"),
+        ("C:44-trem3", "tremolo3"),
+        ("C:44-flam", "flam"),
+        ("C:44-drag", "drag"),
+        ("C:44-grace:B3", "grace:B3"),
+        ("C:44-grace:Bb3.F##4", "grace:Bb3.F##4"),
     ] {
         let note = MelodyNote::parse(src).unwrap();
         assert_eq!(note.articulations, vec![name.to_string()], "{src}");
@@ -126,6 +135,23 @@ fn articulations_by_name() {
     }
     let both = MelodyNote::parse("C:44->-.").unwrap();
     assert_eq!(both.articulations, ["accent", "staccato"]);
+}
+
+/// A grace note's pitches are part of its word: they are not the note's
+/// length, and the next note takes over the length alone.
+#[test]
+fn grace_notes_leave_the_note_s_length() {
+    let m = melody("D:48.-grace:C4.C#4-> (E:4-grace:D4 <F:4 A:4>-flam)");
+    let lengths: Vec<_> = m.notes.iter().map(|n| (n.duration, n.dotted)).collect();
+    assert_eq!(lengths, [(8, true); 3]);
+    assert_eq!(m.notes[0].articulations, ["grace:C4.C#4", "accent"]);
+    assert_eq!(m.notes[1].articulations, ["grace:D4"]);
+    assert_eq!(m.notes[2].articulations, ["flam"]);
+    assert!(m.notes[1].slur_start && m.notes[2].slur_stop);
+    assert!(
+        Melody::parse("C:48 D:44-grace:C").is_err(),
+        "a grace note's octave is written, not taken from the length"
+    );
 }
 
 /// Ties join two notes into one sound; a tie mark on a rest-free pair is

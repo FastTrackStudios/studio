@@ -61,11 +61,15 @@ pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, select
         | AudioKey::NudgeLater
         | AudioKey::NudgeFarEarlier
         | AudioKey::NudgeFarLater
-        | AudioKey::Tool(_)
+        | AudioKey::ToolPointer
+        | AudioKey::ToolSlice
+        | AudioKey::ToolSlip
+        | AudioKey::ToolTrim
+        | AudioKey::ToolFade
         | AudioKey::SliceHere
-        | AudioKey::FillGaps
+        | AudioKey::FillShownGaps
         | AudioKey::Quantise
-        | AudioKey::Judge
+        | AudioKey::JudgeList
         | AudioKey::NextPlace
         | AudioKey::PreviousPlace
         | AudioKey::AcceptPlace

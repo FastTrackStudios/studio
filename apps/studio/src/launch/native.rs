@@ -154,17 +154,27 @@ fn main_window() -> Element {
             }
         }
     });
+    // The first-run telemetry notice, over the main window alone: a window
+    // drawn headless isn't asked.
+    let telemetry = telemetry_view::use_telemetry();
     // A phone: the window's facts kept, iOS's window given its scene, the
     // foot placed over the home indicator's band.
     #[cfg(feature = "phone")]
     {
         let foot = crate::phone::use_window_facts();
         return rsx! {
-            div { style: "position:absolute; inset:0; background:#000; {foot}", Hosted { platform, title } }
+            div { style: "position:absolute; inset:0; background:#000; {foot}",
+                Hosted { platform, title }
+                // Clear of the pages' pill at the foot.
+                telemetry_view::TelemetryNotice { telemetry, foot: 110.0 }
+            }
         };
     }
     #[cfg(not(feature = "phone"))]
-    rsx! { Hosted { platform, title } }
+    rsx! {
+        Hosted { platform, title }
+        telemetry_view::TelemetryNotice { telemetry }
+    }
 }
 
 /// When the main window first drew, and first drew the project: said
