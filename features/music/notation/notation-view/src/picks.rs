@@ -1,0 +1,359 @@
+//! Selected notes on the page: which notehead or rest a press is on, what a
+//! box holds, and what the keys do to them, as in MuseScore's normal mode.
+//! What a change does to the music is keyflow-lang's
+//! ([`keyflow_lang::edit::notes`]); this is how the page reaches it.
+//!
+//! The selection is the note input state's `picks` and `pivot` (what
+//! Shift+click measures from), so it is one thing whichever mode the page is
+//! in. [`Editing::selected`] follows it: the beat of its first note, or, for
+//! a bar pressed, that bar, whose notes are then the picks.
+
+use chart::{ChartAction, ChartPage, ChartViewAction};
+use keyflow_lang::edit::notes::{self, Change, Pick};
+use keyflow_lang::edit::{Duration, EventKind, Score, Target, Value};
+use tool::{Anchor, Geometry, Point, Rect};
+
+use crate::gesture::{Editing, Selected};
+use crate::modes::{self, Model};
+use crate::tools::Context;
+
+/// How far from a notehead a press still takes it, pixels.
+const NEAR: f64 = 4.0;
+
+/// What a drag is doing until its release.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Drag {
+    /// The notes moved this many staff steps up, each `step` pixels.
+    Notes { by: i32, step: f64 },
+    /// A box drawn, and what's in it selected.
+    Box(Rect),
+}
+
+/// The note or rest `anchor` is. A slash isn't one: it is its beat, where a
+/// chord symbol goes.
+fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
+    let nth = match anchor.kind.as_str() {
+        "note" => Some(anchor.num("nth") as u8),
+        "rest" => None,
+        _ => return None,
+    };
+    let bar = anchor.num("bar") as u32;
+    if bar == 0 {
+        return None;
+    }
+    let pick = notes::drawn(score, modes::pos(bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
+    is_note(score, pick).then_some(pick)
+}
+
+/// Whether `pick` is a note or a rest, not a slash.
+fn is_note(score: &Score, pick: Pick) -> bool {
+    notes::event_of(score, pick).is_some_and(|event| event.kind != EventKind::Slash)
+}
+
+/// Whether `pick` is a note, not a rest.
+#[must_use]
+pub fn is_pitched(score: &Score, pick: Pick) -> bool {
+    notes::event_of(score, pick).is_some_and(|event| event.pitch().is_some())
+}
+
+/// What a press at `at` picks: the notehead or rest under it, else the
+/// nearest one within a few pixels, when nothing else that's pressed for
+/// itself (a chord symbol, words, a section's label) is there.
+#[must_use]
+pub fn at(geometry: &Geometry, score: &Score, at: Point) -> Option<(Pick, Rect)> {
+    let under = geometry.at(at);
+    if let Some(on) = under.iter().find_map(|anchor| Some((pick_of(score, anchor)?, anchor.rect))) {
+        return Some(on);
+    }
+    if under.iter().any(|anchor| !matches!(anchor.kind.as_str(), "bar" | "beat" | "note" | "rest") && crate::tools::PRESSABLE.contains(&anchor.kind.as_str())) {
+        return None;
+    }
+    let away = |rect: &Rect| {
+        let x = (rect.x - at.x).max(at.x - rect.x - rect.w).max(0.0);
+        let y = (rect.y - at.y).max(at.y - rect.y - rect.h).max(0.0);
+        x.hypot(y)
+    };
+    geometry
+        .of_kind("note")
+        .chain(geometry.of_kind("rest"))
+        .map(|anchor| (away(&anchor.rect), anchor))
+        .filter(|(far, _)| *far <= NEAR)
+        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+        .and_then(|(_, anchor)| Some((pick_of(score, anchor)?, anchor.rect)))
+}
+
+/// The noteheads and rests in the box `rect`: those whose middle is in it.
+#[must_use]
+pub fn boxed(geometry: &Geometry, score: &Score, rect: Rect) -> Vec<Pick> {
+    let inside = |anchor: &&Anchor| rect.contains(Point { x: anchor.rect.x + anchor.rect.w / 2.0, y: anchor.rect.y + anchor.rect.h / 2.0 });
+    let mut picks: Vec<Pick> = geometry.of_kind("note").chain(geometry.of_kind("rest")).filter(inside).filter_map(|anchor| pick_of(score, anchor)).collect();
+    notes::settle(score, &mut picks);
+    picks
+}
+
+/// The anchors of `picks`: what's drawn selected.
+#[must_use]
+pub fn drawn<'a>(geometry: &'a Geometry, score: &Score, picks: &[Pick]) -> Vec<&'a Anchor> {
+    if picks.is_empty() {
+        return Vec::new();
+    }
+    let bars: std::collections::BTreeSet<usize> = picks.iter().map(|pick| pick.bar + 1).collect();
+    geometry
+        .of_kind("note")
+        .chain(geometry.of_kind("rest"))
+        .filter(|anchor| bars.contains(&(anchor.num("bar") as usize)))
+        .filter(|anchor| pick_of(score, anchor).is_some_and(|drawn| picks.iter().any(|pick| pick.covers(drawn))))
+        .collect()
+}
+
+/// The beat `pick` is on, as Normal mode selects it.
+fn beat_of(page: &ChartPage, pick: Pick) -> Selected {
+    let bar = pick.bar as u32 + 1;
+    let beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks).max(1);
+    Selected::Beat { bar, beat: pick.tick / beat + 1 }
+}
+
+/// The notes and rests of `picks`, the slashes among them left out.
+fn only_notes(score: &Score, mut picks: Vec<Pick>) -> Vec<Pick> {
+    picks.retain(|pick| is_note(score, *pick));
+    picks
+}
+
+impl Context {
+    /// Whether notes themselves are selected, not a bar with its notes.
+    #[must_use]
+    pub fn has_notes(&self) -> bool {
+        !self.input.mode().is_input() && !self.input.state.picks.is_empty() && matches!(self.editing.selected, Selected::Beat { .. })
+    }
+
+    /// `picks` selected, and nothing else.
+    pub fn choose(&mut self, picks: Vec<Pick>) {
+        let selected = picks.first().map_or(Selected::Nothing, |pick| beat_of(&self.page, *pick));
+        self.editing = Editing { selected, typing: None };
+        self.input.state.picks = picks;
+    }
+
+    /// What the notes selected have in common; none in note input, which
+    /// shows the next note's.
+    pub fn in_common(&self) -> Option<notes::Common> {
+        let model = self.model.as_deref().filter(|_| !self.input.mode().is_input())?;
+        notes::common(&model.score, &self.input.state.picks)
+    }
+
+    /// The notes of the bars selected, picked: what the note keys do then is
+    /// done to all of them. Anything else selected has none.
+    pub fn pick_bars(&mut self) {
+        let bars = match self.editing.selected {
+            Selected::Bar(bar) => Some((bar, bar)),
+            Selected::Bars { from, to } => Some((from, to)),
+            _ => None,
+        };
+        self.input.state.pivot = None;
+        self.input.state.picks = match (bars, &self.model) {
+            (Some((from, to)), Some(model)) if from > 0 => only_notes(&model.score, notes::in_bars(&model.score, from as usize - 1, to as usize - 1)),
+            _ => Vec::new(),
+        };
+    }
+
+    /// `pick` pressed: selected alone; with Shift, everything from the last
+    /// one pressed to it; with Ctrl, added or taken out.
+    pub fn press_note(&mut self, model: &Model, pick: Pick, held: crate::keys::Held) {
+        let score = &model.score;
+        let state = &mut self.input.state;
+        let mut picks = std::mem::take(&mut state.picks);
+        if held.ctrl {
+            // A bar's notes were the bar's: a note added starts afresh.
+            if !matches!(self.editing.selected, Selected::Beat { .. }) {
+                picks.clear();
+            }
+            notes::toggle(score, &mut picks, pick);
+            state.pivot = Some(pick);
+        } else if let Some(pivot) = state.pivot.filter(|_| held.shift && !picks.is_empty()) {
+            picks = only_notes(score, notes::between(score, pivot, pick));
+        } else {
+            picks = vec![pick];
+            state.pivot = Some(pick);
+        }
+        self.choose(picks);
+    }
+
+    /// Out of note input: the note entered last is selected, so it can be
+    /// changed at once.
+    pub fn leave_input(&mut self) {
+        self.pick_bars();
+        let (Some(model), Some(at)) = (self.model.clone(), self.input.state.selected.filter(|_| self.input.state.target == Target::Notes)) else { return };
+        let Some(pick) = notes::drawn(&model.score, at, self.input.state.voice, None).filter(|pick| is_note(&model.score, *pick)) else { return };
+        self.input.state.pivot = Some(pick);
+        self.choose(vec![pick]);
+    }
+
+    /// The status line for the notes selected.
+    #[must_use]
+    pub fn described(&self) -> Option<String> {
+        let model = self.model.as_ref().filter(|_| self.has_notes())?;
+        notes::describe(&model.score, &self.input.state.picks)
+    }
+
+    /// The notes selected with `by` staff steps added, as a drag has them
+    /// now: what they'd be, or why they can't.
+    #[must_use]
+    pub fn dragged(&self, by: i32) -> Option<String> {
+        let mut score = self.model.as_ref()?.score.clone();
+        let mut picks = self.input.state.picks.clone();
+        let out = notes::change(&mut score, &mut picks, Change::Steps(by));
+        out.refused.or_else(|| notes::describe(&score, &picks))
+    }
+
+    /// `change` done to the notes selected, as one edit.
+    pub fn change(&mut self, change: Change) -> Option<ChartAction> {
+        let model = self.model.clone()?;
+        let step = modes::edit(&model, &self.input, |state, score| notes::change(score, &mut state.picks, change));
+        self.input = step.input;
+        self.said = step.said;
+        let picks = self.input.state.picks.clone();
+        // Shift+click still measures from what was pressed, if it's there.
+        let pivot = self.input.state.pivot.and_then(|pivot| picks.iter().find(|pick| pick.pos() == pivot.pos() && pick.voice == pivot.voice));
+        self.input.state.pivot = pivot.or(picks.first()).copied();
+        if matches!(self.editing.selected, Selected::Beat { .. }) {
+            self.choose(picks);
+        }
+        step.action
+    }
+}
+
+/// `action` on the notes selected in Normal mode: them moved, changed, or
+/// others selected instead. None when it isn't theirs: Normal mode's own.
+pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
+    use ChartViewAction as A;
+    if context.input.mode().is_input() || context.editing.typing.is_some() || context.input.state.picks.is_empty() {
+        return None;
+    }
+    let model = context.model.clone()?;
+    let score = &model.score;
+    let picks = &context.input.state.picks;
+    let notes_of = notes::picked_notes(score, picks);
+    if context.has_notes() {
+        let (first, last) = (*picks.first()?, *picks.last()?);
+        let to = match action {
+            A::StepChart { by } => Some(beside(score, if by >= 0 { last } else { first }, by >= 0)),
+            A::StepChartBar { by } => Some(bar_beside(score, if by >= 0 { last } else { first }, by >= 0)),
+            A::ChartToFirst => Some(end(score, first.voice, true)),
+            A::ChartToLast => Some(end(score, first.voice, false)),
+            A::StepQuality { up } => Some(notes::within(score, if up { last } else { first }, up)),
+            _ => None,
+        };
+        if let Some(to) = to {
+            // Nothing further that way: what's selected stays.
+            if let Some(to) = to {
+                context.input.state.pivot = Some(to);
+                context.choose(vec![to]);
+            }
+            context.said = None;
+            return Some(None);
+        }
+        match action {
+            A::ExtendChartSelection { by } => {
+                // The end that moves is the one away from what was pressed.
+                let pivot = context.input.state.pivot.unwrap_or(first);
+                let moving = if last.pos() > pivot.pos() { last } else { first };
+                if let Some(to) = beside(score, moving, by >= 0) {
+                    let picks = only_notes(score, notes::between(score, pivot, to));
+                    context.input.state.pivot = Some(pivot);
+                    context.choose(picks);
+                }
+                context.said = None;
+                return Some(None);
+            }
+            // A note's name: note input begins here with it, as MuseScore's.
+            A::ChartLetter { .. } => return Some(enter(context, &model, first, action)),
+            _ => {}
+        }
+    } else if notes_of.is_empty() {
+        // A bar with nothing but rests and chord symbols: a bar.
+        return None;
+    }
+    let all = |alter: i8| notes_of.iter().all(|pitch| pitch.alter == alter);
+    let change = match action {
+        A::StepPitch { up } => Change::Semitone(up),
+        A::StepOctave { up } => Change::Octave(up),
+        A::StepDiatonic { up } => Change::Steps(if up { 1 } else { -1 }),
+        // Again on a sharp: a double sharp; again on that: the key's.
+        A::SetAccidental { by } if by != 0 && all(by.signum()) => Change::Accidental(2 * by.signum()),
+        A::SetAccidental { by } => Change::Accidental(if by != 0 && all(2 * by.signum()) { 2 * by.signum() } else { by.signum() }),
+        A::RespellNote => Change::Respell,
+        A::ChartDigit { digit } => match Value::from_key(digit) {
+            Some(value) => Change::Length(value),
+            None => {
+                context.said = Some("A chart's notes are a whole note at the longest".into());
+                return Some(None);
+            }
+        },
+        A::ToggleDot => Change::Dot,
+        A::DoubleDuration => Change::Double(true),
+        A::HalveDuration => Change::Double(false),
+        A::LengthenNote => Change::ByDot(true),
+        A::ShortenNote => Change::ByDot(false),
+        A::ToggleTie => Change::Tie,
+        A::ChartDelete | A::EnterRest => Change::Delete,
+        _ => return None,
+    };
+    Some(context.change(change))
+}
+
+/// The note or rest beside `pick`, slashes passed over.
+fn beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
+    std::iter::successors(notes::beside(score, pick, forward), |at| notes::beside(score, *at, forward)).find(|at| is_note(score, *at))
+}
+
+/// The first note or rest of the bar after `pick`'s, or before it.
+fn bar_beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
+    let mut at = pick;
+    let mut found = None;
+    while let Some(next) = beside(score, at, forward) {
+        // Backwards, on to the first of the bar reached.
+        if found.is_some_and(|found: Pick| found.bar != next.bar) {
+            break;
+        }
+        if next.bar != pick.bar {
+            found = Some(next);
+            if forward {
+                break;
+            }
+        }
+        at = next;
+    }
+    found
+}
+
+/// `voice`'s first note or rest, or its last.
+fn end(score: &Score, voice: u8, first: bool) -> Option<Pick> {
+    let bars = score.voice_bars(voice).len();
+    let mut all = only_notes(score, notes::in_bars(score, 0, bars.saturating_sub(1))).into_iter().filter(|pick| pick.voice == voice);
+    if first { all.next() } else { all.next_back() }
+}
+
+/// `input` ready for an input mode begun on the note `at`: there, on its
+/// voice, entering notes as long as it is.
+#[must_use]
+pub fn entering(input: &modes::Input, model: Option<&Model>, at: Pick) -> modes::Input {
+    let mut input = input.clone();
+    if let Some(event) = model.and_then(|model| notes::event_of(&model.score, at)) {
+        input.state.duration = Duration { dots: event.duration.dots, ..Duration::new(event.duration.value) };
+    }
+    input.state.voice = at.voice;
+    input.state.cursor = at.pos();
+    input.state.selected = Some(at.pos());
+    input
+}
+
+/// Note input begun at `at`, and `action` (a note's name) its first key.
+fn enter(context: &mut Context, model: &Model, at: Pick, action: ChartViewAction) -> Option<ChartAction> {
+    let entered = modes::run(model, &entering(&context.input, Some(model), at), ChartViewAction::NoteInputByName)?;
+    let step = modes::run(model, &entered.input, action)?;
+    context.input = step.input;
+    context.said = step.said;
+    step.action
+}
+
+#[cfg(test)]
+mod tests;

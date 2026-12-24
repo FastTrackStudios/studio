@@ -19,14 +19,14 @@
 //!   group button opens.
 //! - [`input`]: what a strip's input field says.
 //! - [`sends`]: a strip's sends and receives, their gestures, and the list
-//!   its sends section opens ([`list`]).
+//!   its sends section opens ([`list`]); [`output`] where it goes, [`modes`]
+//!   its automation and pan modes, [`inserts`] the effects over it.
 //!
 //! A strip's colour is its track's (the mixer's look), so the track panel,
 //! its items and the strip are one colour.
 //!
 //! **Unavailable** (the contracts can't say it yet; each is a fixed value
-//! here, so the screens compile and draw it as "none"): its automation mode ([`AutomationMode`]),
-//! whether it's hidden from the track panel or the mixer (always shown),
+//! here, so the screens compile and draw it as "none"): whether it's hidden from the track panel or the mixer (always shown),
 //! fixed lanes and comping, and its height and width.
 
 use mixer::{Input, Levels, Monitoring, StripId};
@@ -42,19 +42,15 @@ pub mod gesture;
 pub mod groups;
 pub mod hit;
 pub mod input;
+pub mod inserts;
 pub mod list;
 pub mod meters;
+pub mod modes;
+pub mod output;
 pub mod pointer;
+pub mod rack;
+pub mod rides;
 pub mod sends;
-
-/// A track's automation mode as old Studio drew it. **Unavailable**: the
-/// `automation` contract keeps a mode per envelope, not per track, so every
-/// strip reads [`AutomationMode::Unavailable`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AutomationMode {
-    #[default]
-    Unavailable,
-}
 
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s
 /// fields that the strip reads, under their old names.
@@ -95,12 +91,15 @@ pub struct Strip {
     pub dual: mixer::DualPan,
     /// Kept sounding when another track is soloed.
     pub solo_safe: bool,
-    pub automation_mode: AutomationMode,
+    /// How its automation plays and writes.
+    pub automation_mode: automation::Mode,
     pub input_monitor: Monitoring,
     /// What it records from, if anything.
     pub record_input: Option<Input>,
     /// Whether it goes to its folder (or the master).
     pub parent_send: bool,
+    /// Where it goes, by name ([`output::label`]).
+    pub output: String,
     /// Its folder, as text, if it's in one.
     pub parent_guid: Option<String>,
     /// REAPER's folder delta, as old Studio carried it: how many folders
@@ -159,10 +158,11 @@ impl Strip {
             pan_mode: defaults.pan_mode,
             dual: defaults.dual,
             solo_safe: defaults.solo_safe,
-            automation_mode: AutomationMode::Unavailable,
+            automation_mode: automation::Mode::default(),
             input_monitor: defaults.monitoring,
             record_input: defaults.input,
             parent_send: true,
+            output: "Master".to_owned(),
             parent_guid: None,
             folder_depth: 0,
             is_folder: false,
@@ -252,10 +252,11 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 pan_mode: strip.pan_mode,
                 dual: strip.dual,
                 solo_safe: strip.solo_safe,
-                automation_mode: AutomationMode::Unavailable,
+                automation_mode: modes::mode_of(project, track.id.into()),
                 input_monitor: strip.monitoring,
                 record_input: strip.input,
                 parent_send: project.routing.parent_send(track.id),
+                output: output::label(project, track.id),
                 parent_guid: track.parent.map(|parent| guid_of(parent.into())),
                 folder_depth: next_depth as i32 - depths[index] as i32,
                 is_folder: tracks.iter().any(|other| other.parent == Some(track.id)),
@@ -299,10 +300,11 @@ pub fn master(project: &ProjectState) -> Strip {
         pan_mode: strip.pan_mode,
         dual: strip.dual,
         solo_safe: false,
-        automation_mode: AutomationMode::Unavailable,
+        automation_mode: modes::mode_of(project, StripId::MASTER),
         input_monitor: Monitoring::Off,
         record_input: None,
         parent_send: true,
+        output: String::new(),
         parent_guid: None,
         folder_depth: 0,
         is_folder: false,
@@ -405,7 +407,11 @@ impl From<RoutingAction> for Edit {
 #[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
 pub enum Edit {
     Project(ProjectAction),
+    /// Several project actions as one step, all or none, one undo.
+    Together(Vec<ProjectAction>),
     Timeline(TimelineAction),
+    /// An effect's or a chain's settings saved as a preset, or loaded.
+    Preset(signal::PresetAction),
 }
 
 /// Why an edit was refused: the project's reason or the timeline's.
@@ -446,12 +452,24 @@ pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow
                 guid: block.id.clone(),
                 // A project's block ids are numbers (effect-chains' rule).
                 slot: effect_chains::BlockId(block.id.parse().unwrap_or_default()),
-                name: if block.name.is_empty() { plugin_name.clone() } else { block.name.clone() },
+                name: inserts::block_name(block),
                 plugin_name,
                 enabled: !block.bypass,
             }
         })
         .collect()
+}
+
+/// The id a new track gets: past the highest in the song.
+fn fresh_track(project: &ProjectState) -> TrackId {
+    TrackId(project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1)
+}
+
+/// `name`, or `name 2` and on when a track has it.
+fn fresh_name(project: &ProjectState, name: &str) -> String {
+    let taken = |name: &str| project.tracks.all().iter().any(|track| track.name == name);
+    let numbered = (2..).map(|n| format!("{name} {n}"));
+    std::iter::once(name.to_owned()).chain(numbered).find(|name| !taken(name)).unwrap_or_default()
 }
 
 /// How many effects `chain` holds, in every layer.

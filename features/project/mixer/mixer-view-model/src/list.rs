@@ -4,25 +4,26 @@
 
 use crate::Edit;
 
-/// A row of a list.
+/// A row of a list, its choices each an `E`: an edit, or what a list whose
+/// choices aren't all edits has them be ([`crate::inserts::Ask`]).
 #[derive(Debug, Clone, PartialEq)]
 #[expect(
     clippy::large_enum_variant,
     reason = "a list is built once as it opens; boxing the edit would change every match on it"
 )]
-pub enum Row {
+pub enum Row<E = Edit> {
     /// A choice, ticked when it's how things are, and what picking it asks for.
     Pick {
         label: String,
         checked: bool,
-        edit: Edit,
+        edit: E,
     },
     /// Shown but not to pick: nothing there, or why it's refused.
     Dim(String),
     Heading(String),
     Separator,
     /// More rows beside it.
-    Sub(String, Vec<Row>),
+    Sub(String, Vec<Row<E>>),
 }
 
 /// The most rows of one list that are drawn under each other: what fits a
@@ -32,7 +33,7 @@ pub const MOST: usize = 10;
 /// `rows` no more than `most` to a list: more are put in lists of that many,
 /// each named by its first and last (`Kick … Snare`), and those again.
 #[must_use]
-pub fn folded(rows: Vec<Row>, most: usize) -> Vec<Row> {
+pub fn folded<E>(rows: Vec<Row<E>>, most: usize) -> Vec<Row<E>> {
     let most = most.max(2);
     if rows.len() <= most {
         return rows;
@@ -40,14 +41,26 @@ pub fn folded(rows: Vec<Row>, most: usize) -> Vec<Row> {
     let mut lists = Vec::with_capacity(rows.len() / most + 1);
     let mut rows = rows.into_iter().peekable();
     while rows.peek().is_some() {
-        let some: Vec<Row> = rows.by_ref().take(most).collect();
-        let named = |row: Option<&Row>| row.map(Row::label).unwrap_or_default().to_owned();
+        let some: Vec<Row<E>> = rows.by_ref().take(most).collect();
+        let named = |row: Option<&Row<E>>| row.map(Row::label).unwrap_or_default().to_owned();
         lists.push(Row::Sub(format!("{} … {}", named(some.first()), named(some.last())), some));
     }
     folded(lists, most)
 }
 
-impl Row {
+impl<E> Row<E> {
+    /// The same row, each choice made another kind by `to`.
+    #[must_use]
+    pub fn map<F>(self, to: &impl Fn(E) -> F) -> Row<F> {
+        match self {
+            Row::Pick { label, checked, edit } => Row::Pick { label, checked, edit: to(edit) },
+            Row::Dim(label) => Row::Dim(label),
+            Row::Heading(label) => Row::Heading(label),
+            Row::Separator => Row::Separator,
+            Row::Sub(label, inside) => Row::Sub(label, inside.into_iter().map(|row| row.map(to)).collect()),
+        }
+    }
+
     /// What it says.
     #[must_use]
     pub fn label(&self) -> &str {
@@ -58,10 +71,10 @@ impl Row {
     }
 }
 
-/// Each row's edit, in a menu's one count: every row numbered, those
+/// Each row's choice, in a menu's one count: every row numbered, those
 /// inside another straight after it.
 #[must_use]
-pub fn edits(rows: &[Row]) -> Vec<Option<&Edit>> {
+pub fn edits<E>(rows: &[Row<E>]) -> Vec<Option<&E>> {
     let mut out = Vec::new();
     for row in rows {
         match row {
