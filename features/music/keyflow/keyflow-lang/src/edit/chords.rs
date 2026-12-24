@@ -741,11 +741,7 @@ pub fn transpose(token: &str, up: bool) -> Option<String> {
 pub fn parts(token: &str) -> Option<(&str, &str, &str, &str)> {
     let start = token.find(|c: char| c.is_ascii_alphanumeric())?;
     // A degree written flat or sharp (`b7`, `#4`) starts at its accidental.
-    let start = if start > 0 && matches!(&token[start - 1..start], "#") {
-        start - 1
-    } else {
-        start
-    };
+    let start = if token[..start].ends_with('#') { start - 1 } else { start };
     let (marks, rest) = token.split_at(start);
     let mut end = 0;
     let bytes = rest.as_bytes();
