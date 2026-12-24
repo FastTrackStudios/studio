@@ -24,12 +24,61 @@ const SAMPLE: f64 = 1.0 / 48_000.0;
 /// else the selected items; else what plays on the selected tracks inside
 /// the time selection.
 fn stretches(now: &Now<'_>) -> Vec<On> {
-    let mut razor = drag::razor_stretches(&now.timeline.presence.razor);
+    on_each(now, |razor| apart(now.project, razor))
+}
+
+/// The same, with every razor area's own edges.
+fn each_area(now: &Now<'_>) -> Vec<On> {
+    on_each(now, |razor| razor)
+}
+
+fn on_each(now: &Now<'_>, areas: impl FnOnce(Vec<Stretch>) -> Vec<Stretch>) -> Vec<On> {
+    let razor = drag::razor_stretches(&now.timeline.presence.razor);
     if razor.is_empty() {
         return vec![selected(now.project, now.timeline)];
     }
+    let mut razor = areas(razor);
     razor.sort_by(|(a, _), (b, _)| b.start.total_cmp(&a.start));
     razor.into_iter().map(inside).collect()
+}
+
+/// A stretch of time, and the tracks it's on.
+type Stretch = (Range, Vec<TrackId>);
+
+/// `razor` with the areas that overlap on a track made one: an amp and its
+/// DI are edited together, so an area on each reaches both, and what's in
+/// both areas would be taken twice.
+fn apart(project: &ProjectState, razor: Vec<Stretch>) -> Vec<Stretch> {
+    let mut apart: Vec<(Stretch, Vec<TrackId>)> = Vec::new();
+    for (mut range, mut tracks) in razor {
+        let mut reach = reach(project, range, &tracks);
+        let meets = |range: Range, reach: &[TrackId], ((other, _), theirs): &(Stretch, Vec<TrackId>)| {
+            other.start < range.end && range.start < other.end && theirs.iter().any(|track| reach.contains(track))
+        };
+        // One made longer may meet another it didn't before.
+        while let Some(met) = apart.iter().position(|other| meets(range, &reach, other)) {
+            let ((other, on), theirs) = apart.remove(met);
+            range = Range {
+                start: range.start.min(other.start),
+                end: range.end.max(other.end),
+            };
+            tracks.extend(on);
+            reach.extend(theirs);
+        }
+        tracks.sort_unstable();
+        tracks.dedup();
+        apart.push(((range, tracks), reach));
+    }
+    apart.into_iter().map(|(stretch, _)| stretch).collect()
+}
+
+/// The tracks an edit of `range` on `tracks` reaches: those, and their groups'.
+fn reach(project: &ProjectState, range: Range, tracks: &[TrackId]) -> Vec<TrackId> {
+    let items = item_editing::reached(project, &inside((range, tracks.to_vec()))).unwrap_or_default();
+    let mut reach: Vec<TrackId> = items.iter().map(|item| item.track).chain(tracks.iter().copied()).collect();
+    reach.sort_unstable();
+    reach.dedup();
+    reach
 }
 
 /// The same for an edit of whole items: every item reached, once, however
@@ -186,7 +235,7 @@ fn split(now: &Now<'_>) -> Vec<ArrangeRequest> {
             at: [on.from, on.to].into_iter().flatten().collect(),
             on,
         };
-        return stretches(now).into_iter().map(at_its_edges).collect();
+        return each_area(now).into_iter().map(at_its_edges).collect();
     }
     let mut on = selected(now.project, now.timeline);
     if on.items.is_empty() {
@@ -226,20 +275,20 @@ fn fade_to_cursor(now: &Now<'_>, start: bool) -> Vec<Asked> {
             return Vec::new();
         }
     }
-    Step::of(edited.outcome()).asked(now)
+    Planned::of(edited.outcome()).asked(now)
 }
 
 /// What a command comes to: its actions, one step, and the items it makes.
 #[derive(Default)]
-struct Step {
+struct Planned {
     actions: Vec<ProjectAction>,
     made: Vec<ItemId>,
 }
 
-impl Step {
+impl Planned {
     /// `outcome`, with the automation and markers that go along.
-    fn of(outcome: item_editing::Outcome) -> Step {
-        Step {
+    fn of(outcome: item_editing::Outcome) -> Planned {
+        Planned {
             actions: outcome.items.into_iter().map(ProjectAction::from).chain(outcome.carried).collect(),
             made: outcome.report.made,
         }
@@ -247,12 +296,12 @@ impl Step {
 
     /// `requests` in turn, each on what the ones before it leave. One that
     /// comes to nothing is left out.
-    fn planned(project: &ProjectState, requests: &[ArrangeRequest]) -> Step {
+    fn from(project: &ProjectState, requests: &[ArrangeRequest]) -> Planned {
         if let [request] = requests {
             return worked_out(project, request).unwrap_or_default();
         }
         let mut after = project.clone();
-        let mut all = Step::default();
+        let mut all = Planned::default();
         for step in requests {
             let Some(step) = worked_out(&after, step) else { continue };
             match after.apply_all(&step.actions) {
@@ -315,9 +364,9 @@ fn one_step(mut actions: Vec<ProjectAction>) -> Option<Edit> {
     }
 }
 
-fn worked_out(project: &ProjectState, request: &ArrangeRequest) -> Option<Step> {
+fn worked_out(project: &ProjectState, request: &ArrangeRequest) -> Option<Planned> {
     match item_editing::plan(project, request) {
-        Ok(outcome) => Some(Step::of(outcome)),
+        Ok(outcome) => Some(Planned::of(outcome)),
         Err(ArrangeError::NothingThere) => None,
         Err(why) => {
             tracing::info!(%why, "an edit came to nothing");
@@ -357,7 +406,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         let asks = requests.into_iter().map(EngineAsk::Arrange).collect();
         return Some(vec![Asked::Edit(Edit::Engine(asks))]);
     }
-    let step = Step::planned(now.project, &requests);
+    let step = Planned::from(now.project, &requests);
     Some(if matches!(command, Command::PasteItems | Command::DuplicateItems) {
         step.pasted()
     } else {
@@ -613,5 +662,34 @@ mod tests {
         let mut project = song().apply(&marker::MarkerAction::AddMarker { marker }.into()).unwrap();
         press(&mut project, &mut selecting(&[1, 2], 0.0), &[], Command::RippleDelete);
         assert_eq!(project.marks.markers()[0].at, 4.0);
+    }
+
+    #[test]
+    fn areas_that_overlap_on_grouped_tracks_are_one_stretch() {
+        let group = |id| {
+            ProjectAction::Item(item::ItemAction::SetItemGroup {
+                id: ItemId(id),
+                group: Some(1),
+            })
+        };
+        let song = song().apply_all(&[group(1), group(2)]).unwrap();
+        let areas = [razor(AMP, 2.0, 3.0), razor(DI, 2.5, 3.5)];
+        let mut closed = song.clone();
+        press(&mut closed, &mut razored(&areas), &[], Command::RippleDelete);
+        for track in [AMP, DI] {
+            assert_eq!(spans(&closed, track), [(1.0, 2.0), (2.0, 3.5)], "a second and a half gone, once");
+        }
+        let timeline = razored(&areas);
+        let copied = held(&Now {
+            project: &song,
+            timeline: &timeline,
+            held: &[],
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        });
+        assert_eq!(copied.len(), 2, "each part held once");
     }
 }

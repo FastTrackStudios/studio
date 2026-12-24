@@ -179,13 +179,11 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
     let (from, to) = on.span();
     let mut cropped = Edited::new(project);
     let items = reached(project, on)?;
+    let mut pieces = Vec::new();
     for item in &items {
-        let (start, end) = (item.position.max(from), item.end().min(to));
-        if (start, end) != (item.position, item.end()) {
-            cropped.trim(item.id, start, end)?;
-        }
+        pieces.extend(cropped.crop(item.id, item.position.max(from), item.end().min(to))?);
     }
-    Ok(items.iter().filter_map(|item| cropped.item(item.id)).collect())
+    Ok(pieces)
 }
 
 fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: Option<TrackId>) -> Done {

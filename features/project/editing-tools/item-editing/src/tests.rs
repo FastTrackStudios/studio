@@ -472,9 +472,9 @@ fn with_lanes(items: impl IntoIterator<Item = Item>) -> ProjectState {
 
 #[test]
 fn a_stretch_taken_out_leaves_the_items_that_only_touch_it() {
-    // 0.3 + 0.6 ends a rounding past 0.9; the last starts a rounding before 2.
+    // The first ends a rounding past 0.9; the last starts one before 2.
     let project = with([
-        piece(1, AMP, 0.3, 0.6, 0.0),
+        piece(1, AMP, 0.3, 0.6000001, 0.0),
         piece(2, AMP, 1.0, 0.5, 0.0),
         piece(3, AMP, 1.9999999, 1.0, 0.0),
     ]);
@@ -492,7 +492,7 @@ fn a_stretch_taken_out_leaves_the_items_that_only_touch_it() {
     assert_eq!(gone.items.get(ItemId(3)), project.items.get(ItemId(3)));
     let (closed, _) = after(&project, &R::RemoveItems { on, close: true });
     assert_eq!(places(&closed), [(1, 0.3, 0.6, 0.0), (1, 0.9, 1.0, 0.0)]);
-    let beside = with([piece(1, AMP, 0.3, 0.6, 0.0)]);
+    let beside = with([piece(1, AMP, 0.3, 0.6000001, 0.0)]);
     let request = R::RemoveItems {
         on: stretch(&[AMP], 0.9, 2.0),
         close: false,
@@ -804,4 +804,20 @@ fn a_found_sound_goes_back_to_the_level_its_neighbours_have_by_then() {
     let was = set.items.get(breath).unwrap().data.get(FOUND_GAIN).cloned();
     assert_eq!(was, Some(item::KindValue::Number(1.0)));
     assert_eq!(gain_of(&back.items.all()[0]), 1.0);
+}
+
+#[test]
+fn a_piece_copied_out_of_an_item_has_no_fade_where_it_was_cut() {
+    let project = with([Item {
+        fade_in: Fade::linear(0.5),
+        fade_out: Fade::linear(0.25),
+        ..piece(1, AMP, 1.0, 4.0, 0.0)
+    }]);
+    let fades = |from, to| {
+        let held = pieces(&project, &stretch(&[AMP], from, to)).unwrap();
+        (held[0].fade_in.seconds, held[0].fade_out.seconds)
+    };
+    assert_eq!(fades(2.0, 3.0), (0.0, 0.0));
+    assert_eq!(fades(0.0, 3.0), (0.5, 0.0));
+    assert_eq!(fades(2.0, 9.0), (0.0, 0.25));
 }

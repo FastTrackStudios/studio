@@ -172,6 +172,25 @@ impl Edited {
         Ok(())
     }
 
+    /// The part of an item between `start` and `end`: an end cut inside it
+    /// has none of the item's fade, as an end a split leaves.
+    ///
+    /// # Errors
+    /// What the item contract refuses.
+    pub fn crop(&mut self, id: ItemId, start: f64, end: f64) -> Result<Option<Item>, ItemError> {
+        let Some(item) = self.item(id) else { return Ok(None) };
+        if (start, end) != (item.position, item.end()) {
+            let kept = |whole: bool, fade: Fade| if whole { fade.seconds } else { 0.0 };
+            self.make(ItemAction::SetFades {
+                id,
+                fade_in: kept(start <= item.position, item.fade_in),
+                fade_out: kept(end >= item.end(), item.fade_out),
+            })?;
+            self.trim(id, start, end)?;
+        }
+        Ok(self.item(id))
+    }
+
     /// Set one end's fade, kept clear of the other.
     ///
     /// # Errors

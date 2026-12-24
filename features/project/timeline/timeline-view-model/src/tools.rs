@@ -681,7 +681,9 @@ impl Drag {
         // The item under a click is selected (the add-to-selection keys add
         // it), empty lane selects nothing (REAPER's `MM_CTX_TRACK_CLK`
         // default). (Only after a press: a cancelled one is nothing.)
-        if edits.is_empty() && pressed.is_some() {
+        // A razor area dragged to where it can't go, or not at all, stays.
+        let razor_held = !clicked_only && matches!(self.grab, Some(Grab::MoveRazor { .. }));
+        if edits.is_empty() && pressed.is_some() && !razor_held {
             let scene = self.scene.borrow();
             let add = keys == scene.bindings.add_to_selection;
             let under = item_under(&scene, geometry, at).and_then(|anchor| anchor.id.strip_prefix("item:"));

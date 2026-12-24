@@ -393,11 +393,12 @@ fn the_pieces_an_edit_makes_are_selected_with_what_it_cut() {
 #[test]
 fn a_selection_made_while_an_edit_was_worked_out_is_left_alone() {
     use crate::screen::with_made;
+    use timeline::Pick;
     let [cut, gone, made, other] = [1, 2, 3, 4].map(ItemId);
     let there = |id| id != gone;
     let named = [cut, gone];
-    assert_eq!(with_made(&named, vec![made], &[cut], there), Some(vec![cut, made]));
-    assert_eq!(with_made(&named, vec![made], &[], there), Some(vec![cut, made]));
+    assert_eq!(with_made(&named, vec![made], &[cut, other], there), Some((vec![made], Pick::Add)));
+    assert_eq!(with_made(&named, vec![made], &[], there), Some((vec![cut, made], Pick::Only)));
     assert_eq!(with_made(&named, vec![made], &[other], there), None, "a hand has moved on");
     assert_eq!(with_made(&named, Vec::new(), &[cut], there), None, "nothing made");
 }

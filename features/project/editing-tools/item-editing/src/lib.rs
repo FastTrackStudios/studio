@@ -114,6 +114,20 @@ pub enum Against {
     Grid(u32),
 }
 
+impl Against {
+    /// The furthest a note is from what it follows, in seconds, when nobody
+    /// says. Measured on edited songs: a bass is within 50 ms of the drum
+    /// it's played with, and further off it's near one by chance; a double
+    /// strays up to 80 ms from its lead.
+    #[must_use]
+    pub fn window(&self) -> f64 {
+        match self {
+            Against::Hits(_) | Against::Grid(_) => 0.05,
+            Against::Lead(_) => 0.08,
+        }
+    }
+}
+
 /// How a tightened note is moved.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -282,9 +296,10 @@ pub enum ArrangeRequest {
         /// How far of the way: 0 to 1.
         #[serde(default = "whole")]
         strength: f64,
-        /// The furthest a note is moved, in seconds.
-        #[serde(default = "window")]
-        window: f64,
+        /// The furthest a note is moved, in seconds; none: 0.05 to the
+        /// drums or the grid, 0.08 to a lead part.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<f64>,
         #[serde(default = "half")]
         sensitivity: f64,
         /// Notes (seconds, as recorded) left where they are.
@@ -337,9 +352,6 @@ fn tail() -> f64 {
 }
 fn whole() -> f64 {
     1.0
-}
-fn window() -> f64 {
-    0.08
 }
 
 /// What an edit came to: actions to make as one step, and the report.

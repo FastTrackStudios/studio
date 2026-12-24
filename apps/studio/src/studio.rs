@@ -194,6 +194,30 @@ fn same_ground(heard: &ProjectState, now: &ProjectState) -> bool {
         && heard.editing == now.editing
         && heard.tempo == now.tempo
         && heard.marks == now.marks
+        && hung(heard).eq(hung(now))
+        && effects_on_items(heard).eq(effects_on_items(now))
+        && effects(heard).eq(effects(now))
+}
+
+/// Every envelope's id, which an edit's new ones must not have; and those
+/// that may be an item's, whole, as an edit copies them.
+fn hung(project: &ProjectState) -> impl Iterator<Item = (automation::EnvelopeId, Option<&automation::Envelope>)> {
+    use parameters::Holder;
+    project.automation.envelopes().iter().map(|envelope| {
+        let items = matches!(envelope.target.holder, Holder::Item(_) | Holder::Take { .. } | Holder::Slot(_));
+        (envelope.id, items.then_some(envelope))
+    })
+}
+
+fn effects_on_items(project: &ProjectState) -> impl Iterator<Item = &effect_chains::OwnedChain> {
+    let chains = project.effects.chains().iter();
+    chains.filter(|owned| matches!(owned.owner, effect_chains::Owner::Item(_)))
+}
+
+/// Every effect's id. A knob turned on a track's changes none.
+fn effects(project: &ProjectState) -> impl Iterator<Item = &str> {
+    let layers = project.effects.chains().iter().flat_map(|owned| owned.chain.lanes.iter());
+    layers.flat_map(|layer| layer.blocks.iter().map(|block| block.id.as_str()))
 }
 
 pub struct Studio {

@@ -129,6 +129,7 @@ transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
 track.workspace = true
+automation.workspace = true
 automation-writing.workspace = true
 reference-compare.workspace = true
 gain-staging.workspace = true

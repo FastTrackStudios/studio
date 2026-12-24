@@ -2538,8 +2538,7 @@ impl Screen {
             let selected = &studio.timeline().presence.items;
             with_made(named, report.made, selected, |id| project.items.get(id).is_some())
         };
-        if let Some(items) = items {
-            let how = timeline::Pick::Only;
+        if let Some((items, how)) = items {
             self.run(timeline::TimelineAction::SelectItems { items, how }.into());
         }
     }
@@ -4977,20 +4976,25 @@ fn named_items(request: &item_editing::ArrangeRequest) -> &[item::ItemId] {
     }
 }
 
-/// What's selected once an edit of `named` has `made` items: both, of the
-/// named the ones still there. None when it stays as it is: nothing was
-/// made, or something else was `selected` while it was worked out.
+/// What's selected once an edit of `named` has `made` items, and how: they
+/// join what's `selected`, or with nothing selected, the named still there
+/// with them. None when it stays as it is: nothing was made, or something
+/// else was selected while it was worked out.
 pub(crate) fn with_made(
     named: &[item::ItemId],
     made: Vec<item::ItemId>,
     selected: &[item::ItemId],
     there: impl Fn(item::ItemId) -> bool,
-) -> Option<Vec<item::ItemId>> {
+) -> Option<(Vec<item::ItemId>, timeline::Pick)> {
     let elsewhere = !selected.is_empty() && !selected.iter().any(|id| named.contains(id));
     if made.is_empty() || elsewhere {
         return None;
     }
-    Some(named.iter().copied().filter(|id| there(*id)).chain(made).collect())
+    if !selected.is_empty() {
+        return Some((made, timeline::Pick::Add));
+    }
+    let both = named.iter().copied().filter(|id| there(*id)).chain(made).collect();
+    Some((both, timeline::Pick::Only))
 }
 
 /// How long the Clean Up window has asked for nothing else before the engine

@@ -324,7 +324,9 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
                 Press { name: "Stretch", word: "Stretch", on: now.method == Method::Stretch, onpress: move |()| settings.write().method = Method::Stretch }
             }
             {number("Strength", now.strength, home.strength, (0.0, 100.0), 1.0, " %", |settings, to| settings.strength = to)}
-            {number("Furthest", now.window_ms, home.window_ms, (5.0, 250.0), 1.0, " ms", |settings, to| settings.window_ms = to)}
+            {number("Furthest", now.window_ms.unwrap_or(now.window_home()), now.window_home(), (5.0, 250.0), 1.0, " ms", |settings, to| {
+                settings.window_ms = (to != settings.window_home()).then_some(to);
+            })}
             {number("Sensitivity", now.sensitivity, home.sensitivity, (0.0, 100.0), 1.0, " %", |settings, to| settings.sensitivity = to)}
         },
         Page::Level => rsx! {

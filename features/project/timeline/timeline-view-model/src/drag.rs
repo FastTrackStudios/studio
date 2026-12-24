@@ -965,11 +965,10 @@ fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: R
     let mut cropped = Edited::new(project);
     let mut groups: HashMap<u32, u32> = HashMap::new();
     for item in items {
-        let (start, end) = (item.position.max(range.start), item.end().min(range.end));
-        if (start, end) != (item.position, item.end()) {
-            cropped.trim(item.id, start, end)?;
-        }
-        let Some(piece) = cropped.item(item.id) else { continue };
+        let start = item.position.max(range.start);
+        let Some(piece) = cropped.crop(item.id, start, item.end().min(range.end))? else {
+            continue;
+        };
         let id = to.fresh();
         to.copied(id, item.id, start - item.position);
         let copy = Item {

@@ -171,7 +171,7 @@ impl EditingEngine {
             } => {
                 let settings = tightening::Settings {
                     strength: strength.clamp(0.0, 1.0),
-                    window: window.max(0.0),
+                    window: window.unwrap_or_else(|| against.window()).max(0.0),
                     // What's cut is played, what's stretched is sung.
                     material: match method {
                         Method::Slice => tightening::Material::HarmonicInstrument,

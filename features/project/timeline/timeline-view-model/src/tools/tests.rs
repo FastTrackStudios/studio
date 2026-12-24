@@ -341,6 +341,28 @@ fn a_plain_click_lets_go_of_the_razor_and_an_adding_one_keeps_it() {
 }
 
 #[test]
+fn a_razor_area_dragged_where_it_cant_go_stays() {
+    let scene = scene();
+    scene.borrow_mut().timeline.presence.razor = vec![timeline::RazorArea {
+        track: GUITAR,
+        range: timeline::Range { start: 0.0, end: 2.0 },
+    }];
+    let (mut geometry, held) = (geometry(), tool::Held::default());
+    let area = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 200.0,
+        h: 70.0,
+    };
+    geometry.anchors.push(Anchor::new("razor:0", "razor", area).inside("lane:1"));
+    let mut tool = Drag::new(scene);
+    tool.input(&geometry, &press(Point { x: 100.0, y: 30.0 }, held));
+    let at = Point { x: 40.0, y: 30.0 };
+    tool.input(&geometry, &Input::Move { at, held });
+    assert_eq!(tool.input(&geometry, &Input::Release { at, held }), Out::Nothing);
+}
+
+#[test]
 fn a_click_on_a_take_chooses_it_even_off_the_grid_and_a_hair_from_the_press() {
     use comping::{CompingAction, Lane, LaneId};
     use project::lanes::{LaneAction, Owner};

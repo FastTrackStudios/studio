@@ -60,7 +60,8 @@ pub struct Settings {
     pub grid: u32,
     pub method: Method,
     pub strength: f64,
-    pub window_ms: f64,
+    /// None: what suits what's followed.
+    pub window_ms: Option<f64>,
     pub level_db: f64,
     pub by: Measure,
     pub together: bool,
@@ -85,7 +86,7 @@ impl Default for Settings {
             grid: 4,
             method: Method::Slice,
             strength: 100.0,
-            window_ms: 80.0,
+            window_ms: None,
             level_db: -18.0,
             by: Measure::Average,
             together: false,
@@ -110,6 +111,19 @@ impl Settings {
         self.lead = false;
     }
 
+    fn against(&self) -> Against {
+        match self.follow.as_slice() {
+            [] => Against::Grid(self.grid),
+            [lead, ..] if self.lead => Against::Lead(*lead),
+            tracks => Against::Hits(tracks.to_vec()),
+        }
+    }
+
+    /// The furthest a note is moved when nobody says, in milliseconds.
+    pub(crate) fn window_home(&self) -> f64 {
+        self.against().window() * 1_000.0
+    }
+
     /// `page`'s request on `on`, the places in `leave` left alone.
     #[must_use]
     pub fn request(&self, page: Page, on: On, leave: &[f64]) -> ArrangeRequest {
@@ -132,14 +146,10 @@ impl Settings {
             },
             Page::Tighten => ArrangeRequest::Tighten {
                 on,
-                to: match self.follow.as_slice() {
-                    [] => Against::Grid(self.grid),
-                    [lead, ..] if self.lead => Against::Lead(*lead),
-                    tracks => Against::Hits(tracks.to_vec()),
-                },
+                to: self.against(),
                 method: self.method,
                 strength: self.strength / 100.0,
-                window: self.window_ms / 1_000.0,
+                window: self.window_ms.map(|ms| ms / 1_000.0),
                 sensitivity: self.sensitivity / 100.0,
                 leave: leave.to_vec(),
             },
@@ -258,6 +268,7 @@ mod tests {
         assert_eq!(to(&settings), Against::Hits(vec![TrackId(3), TrackId(4)]));
         settings.lead = true;
         assert_eq!(to(&settings), Against::Lead(TrackId(3)));
+        assert_eq!((settings.window_home(), Settings::default().window_home()), (80.0, 50.0));
     }
 
     #[test]
