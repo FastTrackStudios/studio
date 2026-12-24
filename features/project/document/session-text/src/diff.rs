@@ -1421,7 +1421,7 @@ fn without_takes(item: &Item) -> Item {
 }
 
 /// The comping action that makes `choice` what plays.
-fn choose(choice: Option<Choice>) -> CompingAction {
+pub(crate) fn choose(choice: Option<Choice>) -> CompingAction {
     match choice {
         Some(Choice::Lane(lane)) => CompingAction::PlayLane { lane },
         Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },
