@@ -1080,6 +1080,7 @@ impl MeasureBuilder {
             entry_stem_up,
             internal_push_positions: Vec::new(), // Set by chart layout when needed
             spillback_positions: Vec::new(),     // Set by chart layout when needed
+            open_arcs: Default::default(),       // Set by chart layout when needed
         }
     }
 
@@ -1627,6 +1628,8 @@ pub struct MeasureScene {
     /// measure that push back across the barline. Used to place spillback chord
     /// symbols at correct triplet positions.
     pub spillback_positions: Vec<(usize, String)>,
+    /// The ties and slurs that reach past the bar, for its line to draw.
+    pub open_arcs: crate::engraver::layout::chart::spanners::OpenArcs,
 }
 
 /// Builder for creating a system (line) of multiple measures.

@@ -12,8 +12,6 @@ use kurbo::{Affine, Rect};
 /// about the bar and the line it sits on.
 pub(super) struct BarNotations<'a> {
     pub(super) measure: &'a Measure,
-    /// The section's bars: a hairpin drawn here may have started earlier.
-    pub(super) section_measures: &'a [Measure],
     pub(super) measure_idx: usize,
     pub(super) frame: &'a notation_renderer::MeasureFrame<'a>,
     /// The bar's rendered chord-symbol bounds, which suspension figures
@@ -45,21 +43,20 @@ pub(super) fn tempo_change_at(chart: &Chart, section: &crate::chart::types::Char
 pub(super) type PendingNotation = (SceneNode, bool, bool);
 
 impl ChartLayoutEngine {
-    /// Render a bar's notations for the paginated loop, which places them
-    /// only once every bar of the line has put its ink on the skyline.
+    /// Render a bar's notations, for its line to place once every bar of it
+    /// has put its ink on the skyline.
     ///
     /// Dynamics are stamped with the page and system they belong to.
-    pub(super) fn deferred_bar_notations(
+    pub(super) fn bar_notations(
         &self,
         bar: BarNotations<'_>,
-        page_number: u32,
+        page_number: Option<u32>,
         global_system_index: usize,
         text_metrics: &TextFontMetrics,
         id_counter: &mut u64,
     ) -> Vec<PendingNotation> {
         let BarNotations {
             measure,
-            section_measures,
             measure_idx,
             frame: notation_frame,
             chord_bounds: suspension_chord_bounds,
@@ -72,7 +69,9 @@ impl ChartLayoutEngine {
         let mut pending_notation: Vec<PendingNotation> = Vec::new();
         if let Some(bpm) = tempo {
             let mut node = notation_renderer::render_tempo_mark(bpm, notation_frame, id_counter);
-            node.set_page(page_number);
+            if let Some(page) = page_number {
+                node.set_page(page);
+            }
             node.set_system(global_system_index as u32);
             node.set_measure(measure_idx as u32);
             pending_notation.push((node, true, false));
@@ -86,13 +85,15 @@ impl ChartLayoutEngine {
             notation_frame,
             id_counter,
         )) {
-            node.set_page(page_number);
+            if let Some(page) = page_number {
+                node.set_page(page);
+            }
             node.set_system(global_system_index as u32);
             node.set_measure(measure_idx as u32);
             if matches!(item.placement, crate::chart::notations::Placement::Below) {
                 below_stack.push(node);
             } else {
-                pending_notation.push((node, false, false));
+                pending_notation.push((node, true, false));
             }
         }
         for (item, mut node) in measure.staff_text.iter().zip(notation_renderer::render_staff_text(
@@ -132,14 +133,6 @@ impl ChartLayoutEngine {
             let above = matches!(item.placement, crate::chart::notations::Placement::Above);
             pending_notation.push((node, above, false));
         }
-        let hairpins = notation_renderer::hairpins_through(section_measures, measure_idx);
-        for ((item, _), node) in hairpins
-            .iter()
-            .zip(notation_renderer::render_hairpins(&hairpins, notation_frame, id_counter))
-        {
-            let above = matches!(item.placement, crate::chart::notations::Placement::Above);
-            pending_notation.push((node, above, false));
-        }
         below_stack.extend(cue_nodes);
         for node in notation_renderer::stack_below_staff_rows(
             below_stack,
@@ -151,117 +144,6 @@ impl ChartLayoutEngine {
             pending_notation.push((node, false, false));
         }
         pending_notation
-    }
-
-    /// Render a bar's notations for the continuous loop and place each on
-    /// the system's skyline as it comes. Returns the placed nodes.
-    pub(super) fn place_bar_notations(
-        &self,
-        bar: BarNotations<'_>,
-        system_skyline: &mut notation_renderer::MeasureSkyline,
-        text_metrics: &TextFontMetrics,
-        id_counter: &mut u64,
-    ) -> Vec<SceneNode> {
-        let BarNotations {
-            measure,
-            section_measures,
-            measure_idx,
-            frame: notation_frame,
-            chord_bounds: suspension_chord_bounds,
-            cue_nodes,
-            bar_end,
-            line_end,
-            tempo,
-        } = bar;
-        let autoplace_gap = self.config.spatium * 0.1;
-        let text_shrink_displacement = self.config.spatium * 4.0;
-        // Collect (node, is_above) then drain into root after
-        // skyline runs so closures don't fight over &mut root.
-        let mut placed: Vec<SceneNode> = Vec::new();
-        if let Some(bpm) = tempo {
-            let node = notation_renderer::render_tempo_mark(bpm, notation_frame, id_counter);
-            if let Some(n) = notation_renderer::autoplace_node(system_skyline, node, true, autoplace_gap) {
-                placed.push(n);
-            }
-        }
-        // Below-staff texts are stacked in rows together.
-        let mut below_stack: Vec<SceneNode> = Vec::new();
-        for (item, node) in measure.classical_dynamics.iter().zip(notation_renderer::render_dynamics(
-            &measure.classical_dynamics,
-            notation_frame,
-            id_counter,
-        )) {
-            if matches!(item.placement, crate::chart::notations::Placement::Below) {
-                below_stack.push(node);
-            } else if let Some(n) = notation_renderer::autoplace_node(system_skyline, node, false, autoplace_gap) {
-                placed.push(n);
-            }
-        }
-        for (item, mut node) in measure.staff_text.iter().zip(notation_renderer::render_staff_text(
-            &measure.staff_text,
-            notation_frame,
-            text_metrics,
-            id_counter,
-        )) {
-            let above = matches!(item.placement, crate::chart::notations::Placement::Above);
-            if !above {
-                below_stack.push(node);
-                continue;
-            }
-            notation_renderer::shrink_node_to_max_right(&mut node, bar_end - autoplace_gap, 0.45);
-            if let Some(n) = notation_renderer::autoplace_text_node(system_skyline, node, above, autoplace_gap, text_shrink_displacement) {
-                placed.push(n);
-            }
-        }
-        for (item, node) in measure.figured_bass.iter().zip(notation_renderer::render_figured_bass(
-            &measure.figured_bass,
-            notation_frame,
-            id_counter,
-        )) {
-            let _ = item;
-            if let Some(bounds) = notation_renderer::scene_ink_bounds(&node, Affine::IDENTITY) {
-                system_skyline.add_above(bounds);
-                system_skyline.add_below(bounds);
-            }
-            placed.push(node);
-        }
-        for (item, node) in measure.suspensions.iter().zip(notation_renderer::render_suspensions(
-            &measure.suspensions,
-            notation_frame,
-            self.config.harmony_style.root_size,
-            suspension_chord_bounds,
-            id_counter,
-        )) {
-            let _ = item;
-            if let Some(bounds) = notation_renderer::scene_ink_bounds(&node, Affine::IDENTITY) {
-                system_skyline.add_above(bounds);
-                system_skyline.add_below(bounds);
-            }
-            placed.push(node);
-        }
-        let hairpins = notation_renderer::hairpins_through(section_measures, measure_idx);
-        for ((item, _), node) in hairpins
-            .iter()
-            .zip(notation_renderer::render_hairpins(&hairpins, notation_frame, id_counter))
-        {
-            let above = matches!(item.placement, crate::chart::notations::Placement::Above);
-            if let Some(n) = notation_renderer::autoplace_node(system_skyline, node, above, autoplace_gap) {
-                placed.push(n);
-            }
-        }
-        below_stack.extend(cue_nodes);
-        for node in notation_renderer::stack_below_staff_rows(
-            below_stack,
-            bar_end - autoplace_gap,
-            line_end,
-            self.config.spatium * 1.6,
-            self.config.spatium * 0.6,
-        ) {
-            if let Some(n) = notation_renderer::autoplace_node(system_skyline, node, false, autoplace_gap) {
-                placed.push(n);
-            }
-        }
-        placed
     }
 }
 

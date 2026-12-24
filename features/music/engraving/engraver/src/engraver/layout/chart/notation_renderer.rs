@@ -1114,6 +1114,17 @@ fn placement_dy(shape: &Shape, skyline: &MeasureSkyline, above: bool, min_gap: f
     }
 }
 
+/// How far `nodes` rise together to stand `gap` clear of the ink above the
+/// staff: what the one with the least room needs, 0 when none is in the way.
+#[must_use]
+pub fn lift_over(skyline: &MeasureSkyline, nodes: &[&SceneNode], gap: f64) -> f64 {
+    nodes
+        .iter()
+        .filter_map(|node| estimate_node_shape(node))
+        .map(|shape| -placement_dy(&shape, skyline, true, gap))
+        .fold(0.0, f64::max)
+}
+
 /// Add `node` to the scene, shifting it vertically away from anything
 /// already in the skyline that overlaps its x-range. Returns `true` if
 /// the node was successfully placed.

@@ -41,7 +41,6 @@ impl ChartLayoutEngine {
             id_base,
             is_boundary,
             harmony_style,
-            tied_in,
         } = params;
         // Check if this measure has melodies (from preprocessed data or raw measure)
         let has_melodies = melody_data.map_or_else(|| !measure.melodies.is_empty(), |data| data.has_content());
@@ -311,6 +310,7 @@ impl ChartLayoutEngine {
             .segment_min_widths(chord_min_widths);
 
         // Set the rhythm using either entries (for explicit rhythms) or rhythm (for slash fills)
+        let opens_on_rest = rhythm_entries.as_ref().is_some_and(|entries| matches!(entries.first(), Some(RhythmEntry::Rest(_))));
         if let Some(entries) = rhythm_entries {
             builder = builder.entries(entries);
         } else {
@@ -400,7 +400,7 @@ impl ChartLayoutEngine {
         let mut result = builder.build(ctx);
 
         if has_written_notes && let Some(data) = melody_data {
-            self.add_lower_voices(&mut result, data, &lower_voices, &config, width_spatiums, id_base, ctx);
+            self.add_lower_voices(&mut result, data, &lower_voices, &config, width_spatiums, id_base, ctx, clef);
         }
 
         // Set internal push positions for chord rendering
@@ -411,13 +411,16 @@ impl ChartLayoutEngine {
         // Add ties for cross-barline notes (configurable — lead-sheet styles
         // sometimes prefer the second piece to render as a fresh attack).
         if let Some(data) = melody_data {
-            self.add_melody_ties(&mut result, data, ctx, clef, self.config.draw_melody_barline_ties);
+            let above = (!lower_voices.is_empty()).then_some(true);
+            self.add_melody_ties(&mut result, data, ctx, clef, self.config.draw_melody_barline_ties, above);
             self.add_melody_slurs(&mut result, data, ctx, clef);
             self.add_melody_articulations(&mut result, data, ctx, clef);
         }
 
         // Rhythm-slash ties (chord-side, independent of melody ties).
-        self.add_slash_ties(&mut result, measure, ctx, tied_in);
+        self.add_slash_ties(&mut result, measure, ctx);
+        let opens_on_rest = if has_written_notes { melody_data.and_then(|d| d.segments.first()).is_some_and(|s| s.is_rest) } else { opens_on_rest };
+        result.open_arcs.first_head = (!opens_on_rest).then(|| super::chord_layout::get_chord_rest_positions(&result).first().copied()).flatten();
 
         // A simile bar swaps its ink for the mark, and keeps everything else.
         //
@@ -428,6 +431,7 @@ impl ChartLayoutEngine {
         // which is the whole claim a simile makes.
         if measure.simile && self.config.draw_similes {
             result.scene = simile_scene(measure_width, ctx, id_base);
+            result.open_arcs = Default::default();
         }
 
         // Nor do a long rest's bars change but in what's drawn: its first bar
@@ -435,6 +439,7 @@ impl ChartLayoutEngine {
         if let Some(run) = measure.rest_run {
             let from = super::chord_layout::get_chord_rest_positions(&result).first().copied().unwrap_or(0.0);
             result.scene = super::rest_runs::scene(&result.scene, run, from, measure_width, ctx, id_base);
+            result.open_arcs = Default::default();
         }
 
         result
@@ -453,6 +458,7 @@ impl ChartLayoutEngine {
         width_spatiums: f64,
         id_base: u64,
         ctx: &LayoutContext,
+        clef: crate::chart::ChartClef,
     ) {
         let mut positions: Vec<(i32, f64)> = result
             .segments
@@ -495,6 +501,10 @@ impl ChartLayoutEngine {
                 builder = builder.tuplet_group(spec.start_idx, spec.end_idx, spec.ratio);
             }
             let mut built = builder.build(ctx);
+            self.add_melody_ties(&mut built, &voice, ctx, clef, self.config.draw_melody_barline_ties, Some(false));
+            self.add_melody_slurs(&mut built, &voice, ctx, clef);
+            self.add_melody_articulations(&mut built, &voice, ctx, clef);
+            result.open_arcs.ties.append(&mut built.open_arcs.ties);
             // Its notes and rests are this voice's: a selection draws them
             // in its colour.
             built.scene.set_voice(*voice_index);
