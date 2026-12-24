@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use ::media_finding::{Finding, Found, MediaFindingAction, Refused};
 
@@ -88,15 +88,18 @@ impl Engine {
     }
 
     /// A song just opened: is all its media here? An imported project's
-    /// (`relink`) is looked for and played where it's found, as REAPER does
-    /// as it opens one. A session's is only counted: other people's copies
-    /// share it, and a file not here yet may be on its way.
-    pub(crate) fn find_opened_media(&self, relink: bool) {
-        let finding = if relink {
-            self.find_missing(None).unwrap_or_else(|_| Finding {
+    /// is looked for and played where it's found, as REAPER does as it opens
+    /// one; what the import had `moved` already is counted with it. A
+    /// session's (`None`) is only counted: other people's copies share it,
+    /// and a file not here yet may be on its way.
+    pub(crate) fn find_opened_media(&self, moved: Option<BTreeMap<String, String>>) {
+        let finding = if let Some(moved) = moved {
+            let mut finding = self.find_missing(None).unwrap_or_else(|_| Finding {
                 missing: self.missing_media().into_iter().collect(),
                 ..Finding::default()
-            })
+            });
+            finding.found.extend(moved.into_iter().map(|(from, to)| Found { from, to }));
+            finding
         } else {
             Finding {
                 missing: self.missing_media().into_iter().collect(),

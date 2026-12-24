@@ -174,3 +174,31 @@ fn a_session_opened_only_counts_what_is_missing() {
     assert_eq!((finding.found.len(), finding.missing.as_slice()), (0, &[GONE.to_owned()][..]));
     assert_eq!(engine.imported_from(), None);
 }
+
+/// A REAPER project saved on another computer: what its import finds by
+/// the ends of the paths is counted with what is found by name.
+#[test]
+fn a_reaper_projects_files_are_counted_however_they_were_found() {
+    let root = tempfile::tempdir().unwrap();
+    let album = root.path().canonicalize().unwrap();
+    wav(&album.join("other song/Media/A.wav"), 48_000);
+    wav(&album.join("other song/recorded/later/B.wav"), 48_000);
+    let song = album.join("song/song.rpp");
+    std::fs::create_dir_all(song.parent().unwrap()).unwrap();
+    let item = |n: usize, file: &str| {
+        format!("    <ITEM\n      POSITION {n}\n      LENGTH 1\n      NAME {n}\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n")
+    };
+    let items: String = ["/gone/other song/Media/A.wav", "/gone/other song/Media/B.wav", "/gone/other song/Media/C.wav"]
+        .iter()
+        .enumerate()
+        .map(|(n, file)| item(n, file))
+        .collect();
+    std::fs::write(&song, format!("<REAPER_PROJECT 0.1 \"7.0\" 1\n  TEMPO 120 4 4\n  <TRACK\n    NAME Trigger\n{items}  >\n>\n")).unwrap();
+    let engine = engine();
+    engine.open(&song).unwrap();
+    let (_, finding) = engine.media_finding_after(0).expect("looked as it opened");
+    let found: Vec<&str> = finding.found.iter().map(|found| found.from.as_str()).collect();
+    assert_eq!(found.len(), 2, "{finding:?}");
+    assert!(found.contains(&"/gone/other song/Media/A.wav") && found.contains(&"/gone/other song/Media/B.wav"));
+    assert_eq!(finding.missing, ["/gone/other song/Media/C.wav"]);
+}

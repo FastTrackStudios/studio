@@ -5,6 +5,8 @@
 
 #[allow(unused_imports)]
 use crate::*;
+
+use std::collections::BTreeMap;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
@@ -185,26 +187,26 @@ impl Engine {
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
-            self.find_opened_media(false);
+            self.find_opened_media(None);
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
         self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
-        let (building, not_carried) = if is("rpp") {
+        let (building, not_carried, moved) = if is("rpp") {
             let importing = self.importing().ok_or_else(|| OpenError::NoImport { path: shown.clone() })?;
             let opened = importing.reaper(&text, path.parent().unwrap_or(Path::new(""))).map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
-            (opened.actions, opened.not_carried)
+            (opened.actions, opened.not_carried, opened.moved)
         } else {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
-            (opened.building_actions(), Vec::new())
+            (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
         self.media_in(path.parent().unwrap_or(Path::new("")));
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
         *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
-        self.find_opened_media(true);
+        self.find_opened_media(Some(moved));
         Ok(Open::Imported(not_carried))
     }
 
