@@ -50,6 +50,29 @@ static OFFLINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 // layout:allow(static) set once, before any host is made, by the one serve this process runs
 static MAIN_WINDOWS: std::sync::OnceLock<plugin_window::MainWindows> = std::sync::OnceLock::new();
 
+/// Read one bundle as the scan asked, for as long as it's asked for (stdin
+/// is open), leaving nothing the plug-in started running
+/// (`plugin_scan::helper::read_apart`).
+///
+/// # Errors
+///
+/// The reading didn't start, or ended badly.
+#[cfg(target_os = "linux")]
+pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
+    let ended = plugin_scan::helper::read_apart(&std::env::current_exe()?, format, bundle, io::stdin())?;
+    if ended.success() { Ok(()) } else { Err(io::Error::other(format!("reading {}: {ended}", bundle.display()))) }
+}
+
+/// Read one bundle as the scan asked.
+///
+/// # Errors
+///
+/// Stdout is closed.
+#[cfg(not(target_os = "linux"))]
+pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
+    read_one(format, bundle)
+}
+
 /// Read one bundle of `format` (its prefix: `clap`, `vst3`) and print what
 /// it holds as the scan's one line. A plug-in that crashes here takes only
 /// this process; the scan reports it.
@@ -57,7 +80,7 @@ static MAIN_WINDOWS: std::sync::OnceLock<plugin_window::MainWindows> = std::sync
 /// # Errors
 ///
 /// Stdout is closed.
-pub fn scan(format: &str, bundle: &Path) -> io::Result<()> {
+pub fn read_one(format: &str, bundle: &Path) -> io::Result<()> {
     let report = match PluginId::parse(&format!("{format}:-")) {
         Ok(id) => read(id.format, bundle),
         Err(_) => ScanReport {

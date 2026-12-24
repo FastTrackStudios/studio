@@ -27,7 +27,8 @@
 #   PROFILE     cargo profile (default release-fast, the justfile's release build)
 #   KEYCHAIN / KEYCHAIN_PW   the build keychain, unlocked when KEYCHAIN_PW is set
 #   NOTARIZE    1 (default) notarize + staple; 0 signs only (NOT distributable)
-#   APP         studio (default), ignition, session or signal: which app's apps/<app>/Dioxus.toml
+#   APP         studio (default), ignition, session, signal or keyflow: which app's
+#               apps/<app>/Dioxus.toml
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -51,7 +52,9 @@ case "$APP" in
     session) Name=Session; programs="session sandboxed-plugin clap-scan" ;;
     # The rig alone: no 3D stage either.
     signal) Name=Signal; programs="signal" ;;
-    *) echo "ERROR: APP is studio, ignition, session or signal, not $APP" >&2; exit 1 ;;
+    # The charts alone: no 3D stage, no plug-ins.
+    keyflow) Name=Keyflow; programs="keyflow" ;;
+    *) echo "ERROR: APP is studio, ignition, session, signal or keyflow, not $APP" >&2; exit 1 ;;
 esac
 dx="$(find_dx)"
 mkdir -p "$OUT_DIR" "$ROOT/target/bundle"
@@ -71,7 +74,7 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 
 # ── What dx bundles but doesn't make ───────────────────────────────────────
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
-[ "$APP" = session ] || [ "$APP" = signal ] || build_visualizer_3d "$PROFILE" "$triple" --config "$libs"
+[ "$APP" = session ] || [ "$APP" = signal ] || [ "$APP" = keyflow ] || build_visualizer_3d "$PROFILE" "$triple" --config "$libs"
 [ "$APP" != studio ] && [ "$APP" != session ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
 # Signal draws its blocks with frame faces: generated here, bundled as resources.
 [ "$APP" != signal ] || build_signal_faces

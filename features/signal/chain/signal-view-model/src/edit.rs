@@ -201,3 +201,33 @@ pub fn load_preset(owner: Owner, level: PresetLevel, id: &str) -> SignalEdit {
         PresetLevel::Chain => PresetAction::LoadChainPreset { id, owner },
     })
 }
+
+/// Block `now` made to sound as `then`, an earlier or another setting of
+/// the same effect (the other side of an A/B), as one step: its state, its
+/// values, its face, how much of it is heard. `None` when it already does.
+pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<SignalEdit> {
+    let action = |action: ChainAction| EffectsAction { owner, action };
+    let (layer, block) = (|| layer.to_owned(), || now.id.clone());
+    let mut actions = Vec::new();
+    // A state loaded lets go of every value set over the old one, so it's
+    // first, and every value follows it.
+    let reloaded = now.state != then.state;
+    if reloaded {
+        actions.push(action(ChainAction::SetBlockState { layer: layer(), block: block(), state: then.state.clone() }));
+    }
+    let changes: Vec<(String, f64)> = then.params.iter().filter(|(id, value)| reloaded || now.params.get(*id) != Some(value)).map(|(id, value)| (id.clone(), *value)).collect();
+    if !changes.is_empty() {
+        actions.push(action(ChainAction::EditBlock { layer: layer(), block: block(), changes, editor: None }));
+    }
+    if !reloaded {
+        let gone = now.params.keys().filter(|id| !then.params.contains_key(*id));
+        actions.extend(gone.map(|id| action(ChainAction::ResetBlockParameter { layer: layer(), block: block(), parameter: id.clone() })));
+    }
+    if now.face != then.face {
+        actions.push(action(ChainAction::SetBlockFace { layer: layer(), block: block(), face: then.face.clone() }));
+    }
+    if now.wet != then.wet {
+        actions.push(action(ChainAction::SetBlockWet { layer: layer(), block: block(), wet: then.wet }));
+    }
+    (!actions.is_empty()).then_some(SignalEdit::Together(actions))
+}

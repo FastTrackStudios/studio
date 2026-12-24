@@ -16,7 +16,7 @@
 use super::alteration::Alteration;
 use super::degree::ChordDegree;
 use super::duration::ChordRhythm;
-use super::extensions::{ExtensionQuality, Extensions};
+use super::extensions::Extensions;
 use super::family::ChordFamily;
 use super::quality::{ChordQuality, SuspendedType};
 use super::root;
@@ -195,6 +195,17 @@ impl Chord {
             return Err(ParseError::EmptyInput);
         }
 
+        // A major seventh in brackets (`m(maj7)`) reads as it does without.
+        if let Some(open) = tokens.iter().position(|t| t.token_type == TokenType::LParen)
+            && super::family::major_word(&tokens[open + 1..]).is_some()
+            && let Some(close) = tokens[open..].iter().position(|t| t.token_type == TokenType::RParen)
+        {
+            let bare: Vec<Token> = [&tokens[..open], &tokens[open + 1..open + close], &tokens[open + close + 1..]].concat();
+            let mut chord = Self::parse_with_system(&bare, system)?;
+            chord.tokens_consumed += 2;
+            return Ok(chord);
+        }
+
         // Step 1: Parse the root (note name, scale degree, or roman numeral)
         trace!("Parsing root from {} tokens", tokens.len());
         let root_result = root::parse_root_with_system(tokens, system)?;
@@ -288,7 +299,14 @@ impl Chord {
         }
 
         // Step 5: Parse alterations (b5, #5, b9, #9, #11, b13) if present
-        let alterations = if consumed < tokens.len() {
+        let altered = tokens.get(consumed..consumed + 3).is_some_and(|word| {
+            word.iter().zip(['a', 'l', 't']).all(|(token, letter)| token.token_type == TokenType::Letter(letter))
+        });
+        let family = if altered { family.or(Some(ChordFamily::Dominant7)) } else { family };
+        let alterations = if altered {
+            consumed += 3;
+            Alteration::altered().to_vec()
+        } else if consumed < tokens.len() {
             trace!("Parsing alterations from remaining tokens");
             match Alteration::parse(&tokens[consumed..]) {
                 Ok((alts, tokens_used)) => {
@@ -406,7 +424,10 @@ impl Chord {
         {
             // Override or set the family from slash notation
             if final_family.is_none() {
-                final_family = Some(slash_family);
+                final_family = Some(match (slash_family, quality) {
+                    (ChordFamily::Major7, ChordQuality::Minor) => ChordFamily::MinorMajor7,
+                    (family, _) => family,
+                });
             }
             consumed += slash_consumed;
             debug!("Parsed slash family: {:?}, total consumed: {}", slash_family, consumed);
@@ -501,61 +522,34 @@ impl Chord {
 
         // Check for quality indicators
         match &tokens[0].token_type {
-            // Check for "min", "maj", or just "m"/"M"
-            TokenType::Letter('m') | TokenType::Letter('M') => {
-                let is_upper = matches!(tokens[0].token_type, TokenType::Letter('M'));
+            // On a scale degree `M` says only that the triad is major, not
+            // the key's own quality: `6M7` is the dominant seventh on 6.
+            TokenType::Letter('M')
+                if root.is_key_relative() && !root.is_roman() && !matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Letter('a'))) =>
+            {
+                Ok((ChordQuality::Major, 1))
+            }
 
-                // Check for "maj7", "maj9", etc. - DON'T consume as quality, let family parser handle it
-                if consumed + 2 < tokens.len() {
-                    if let TokenType::Letter('a') = tokens[1].token_type {
-                        if let TokenType::Letter('j') = tokens[2].token_type {
-                            // Look ahead for a number (7, 9, 11, 13)
-                            if consumed + 3 < tokens.len()
-                                && let TokenType::Number(_) = tokens[3].token_type
-                            {
-                                // It's "maj7", "maj9", etc. - don't consume, return Major quality with 0 tokens
-                                return Ok((ChordQuality::Major, 0));
-                            }
-                            // Just "maj" without a number - consume it as quality
-                            return Ok((ChordQuality::Major, 3));
-                        }
-                    } else if !is_upper {
-                        // Check for "min7", "min9", etc.
-                        if let TokenType::Letter('i') = tokens[1].token_type
-                            && let TokenType::Letter('n') = tokens[2].token_type
-                        {
-                            // Look ahead for a number
-                            if consumed + 3 < tokens.len()
-                                && let TokenType::Number(_) = tokens[3].token_type
-                            {
-                                // It's "min7", "min9", etc. - don't consume, return Minor quality with 0 tokens
-                                return Ok((ChordQuality::Minor, 0));
-                            }
-                            // Just "min" without a number
-                            return Ok((ChordQuality::Minor, 3));
-                        }
-                    }
-                }
+            // A word for major that names a seventh or an extension (`maj7`,
+            // `M9`, `maj#11`, `△`) is the family's to read; alone it is
+            // the plain triad.
+            _ if let Some(word) = super::family::major_word(tokens) => match ChordFamily::parse(tokens, ChordQuality::Major)? {
+                (None, 0) => Ok((ChordQuality::Major, word)),
+                _ => Ok((ChordQuality::Major, 0)),
+            },
 
-                // Just "m" or "M"
-                // Note: We DO consume "m" even if followed by a number like "m9"
-                // The number will be handled by family/extension parsers
-                if is_upper {
-                    Ok((ChordQuality::Major, 1))
-                } else {
-                    Ok((ChordQuality::Minor, 1))
-                }
+            // `m`, `min`, or `mi` before a number.
+            TokenType::Letter('m') => {
+                let after = |n: usize| tokens.get(n).map(|t| &t.token_type);
+                let word = match (after(1), after(2)) {
+                    (Some(TokenType::Letter('i')), Some(TokenType::Letter('n'))) => 3,
+                    (Some(TokenType::Letter('i')), Some(TokenType::Number(_))) => 2,
+                    _ => 1,
+                };
+                Ok((ChordQuality::Minor, word))
             }
 
             TokenType::Minus => Ok((ChordQuality::Minor, 1)),
-
-            // `△7` / `△9` is the major-seventh family, as `maj7` is: leave
-            // the triangle for the family parser. Read as a bare major marker
-            // it left `7` behind, and `C△7` came out a dominant seventh.
-            TokenType::Triangle if matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Number(_))) => {
-                Ok((ChordQuality::Major, 0))
-            }
-            TokenType::Triangle => Ok((ChordQuality::Major, 1)),
 
             // `ø` names a half-diminished seventh, whose triad is diminished.
             // The family parser consumes the sign; without this the triad
@@ -1100,125 +1094,8 @@ impl std::fmt::Display for Chord {
             write!(f, "{}", self.quality)?;
         }
 
-        // Family (seventh type) and Extensions
-        // Special handling for Major family with extensions: show "maj" + extension number
-        if let Some(family) = &self.family {
-            if matches!(family, ChordFamily::Major7 | ChordFamily::MinorMajor7) && self.extensions.has_any() {
-                // For maj9, maj11, maj13: show "maj" + highest extension
-                write!(f, "maj")?;
-                // Show only the highest natural extension number (e.g.,
-                // "13" not "9 11 13"). With none natural (`maj7#11`), the
-                // seventh itself is the number.
-                write!(f, "{}", highest_natural_extension(&self.extensions).unwrap_or("7"))?;
-                // Show altered extensions separately
-                if let Some(qual) = self.extensions.ninth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b9")?,
-                        ExtensionQuality::Sharp => write!(f, "#9")?,
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.eleventh
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b11")?,
-                        ExtensionQuality::Sharp => write!(f, "#11")?,
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.thirteenth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b13")?,
-                        ExtensionQuality::Sharp => write!(f, "#13")?,
-                        _ => {}
-                    }
-                }
-            } else {
-                // Non-major family or no extensions
-                // The highest natural extension masks the seventh
-                // If all extensions are altered, the seventh must be shown explicitly
-                let should_show_seventh = !self.extensions.has_any() || !self.extensions.has_natural();
-                if should_show_seventh {
-                    write!(f, "{}", family)?;
-                }
-                // Extensions - show only the highest natural extension number
-                if self.extensions.has_any() {
-                    // Show highest natural extension number
-                    if let Some(number) = highest_natural_extension(&self.extensions) {
-                        write!(f, "{number}")?;
-                    }
-                    // Show altered extensions separately
-                    if let Some(qual) = self.extensions.ninth
-                        && qual != ExtensionQuality::Natural
-                    {
-                        match qual {
-                            ExtensionQuality::Flat => write!(f, "b9")?,
-                            ExtensionQuality::Sharp => write!(f, "#9")?,
-                            _ => {}
-                        }
-                    }
-                    if let Some(qual) = self.extensions.eleventh
-                        && qual != ExtensionQuality::Natural
-                    {
-                        match qual {
-                            ExtensionQuality::Flat => write!(f, "b11")?,
-                            ExtensionQuality::Sharp => write!(f, "#11")?,
-                            _ => {}
-                        }
-                    }
-                    if let Some(qual) = self.extensions.thirteenth
-                        && qual != ExtensionQuality::Natural
-                    {
-                        match qual {
-                            ExtensionQuality::Flat => write!(f, "b13")?,
-                            ExtensionQuality::Sharp => write!(f, "#13")?,
-                            _ => {}
-                        }
-                    }
-                }
-            }
-        } else {
-            // No family, just show extensions (with same masking logic)
-            if self.extensions.has_any() {
-                // Show highest natural extension number
-                if let Some(number) = highest_natural_extension(&self.extensions) {
-                    write!(f, "{number}")?;
-                }
-                // Show altered extensions separately
-                if let Some(qual) = self.extensions.ninth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b9")?,
-                        ExtensionQuality::Sharp => write!(f, "#9")?,
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.eleventh
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b11")?,
-                        ExtensionQuality::Sharp => write!(f, "#11")?,
-                        _ => {}
-                    }
-                }
-                if let Some(qual) = self.extensions.thirteenth
-                    && qual != ExtensionQuality::Natural
-                {
-                    match qual {
-                        ExtensionQuality::Flat => write!(f, "b13")?,
-                        ExtensionQuality::Sharp => write!(f, "#13")?,
-                        _ => {}
-                    }
-                }
-            }
-        }
+        // Family (seventh type) and extensions
+        write!(f, "{}", self.seventh_symbol())?;
 
         // For suspended chords with sevenths, write the "sus" part now
         // (after family/extensions, so we get "C7sus4" not "Csus47")
@@ -1226,10 +1103,8 @@ impl std::fmt::Display for Chord {
             write!(f, "{}", self.quality)?;
         }
 
-        // Alterations (each uses its own Display)
-        for alteration in &self.alterations {
-            write!(f, "{}", alteration)?;
-        }
+        // Alterations
+        write!(f, "{}", self.alterations_symbol())?;
 
         // Additions - sixth chords are special (displayed as "6" not "add6")
         // 6/9 chords are even more special (displayed as "6/9" not "6add9")
@@ -1280,23 +1155,6 @@ impl std::fmt::Display for Chord {
         }
 
         Ok(())
-    }
-}
-
-/// The highest *natural* extension's number, which masks the seventh and
-/// the lower naturals (`C13`, not `C7 9 11 13`). An altered extension is
-/// not one: `C7b9` writes its `b9` separately, so counting it here printed
-/// `C79b9`.
-fn highest_natural_extension(extensions: &Extensions) -> Option<&'static str> {
-    let natural = |q: Option<ExtensionQuality>| q == Some(ExtensionQuality::Natural);
-    if natural(extensions.thirteenth) {
-        Some("13")
-    } else if natural(extensions.eleventh) {
-        Some("11")
-    } else if natural(extensions.ninth) {
-        Some("9")
-    } else {
-        None
     }
 }
 

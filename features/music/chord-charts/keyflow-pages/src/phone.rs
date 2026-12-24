@@ -12,7 +12,7 @@
 //! palette's are.
 
 use app_frame::look::{DIM, FAINT, INK, RIM};
-use app_frame::song::{NoteValue, typed_bpm, typed_meter};
+use app_frame::song::{NoteValue, shown_bpm, typed_bpm, typed_meter};
 use app_frame::slots::SlotAction;
 use app_shell::gestures::{Detent, Settle};
 use app_shell::ui::{Icon, IconView, TopBar, icons};
@@ -546,12 +546,25 @@ const CARET_IN_VIEW: &str = "
 /// One line of the chart's song display, typed on a phone: Enter or leaving
 /// the field writes it; nothing typed changes nothing.
 #[component]
-fn SongInput(mark: &'static str, label: &'static str, value: String, hint: &'static str, ontake: EventHandler<String>) -> Element {
+fn SongInput(
+    mark: &'static str,
+    label: &'static str,
+    /// The note a tempo counts, drawn after the label.
+    note: Option<NoteValue>,
+    value: String,
+    hint: &'static str,
+    ontake: EventHandler<String>,
+) -> Element {
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
-            span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
+            span { style: "flex:none; display:flex; align-items:center; gap:5px; width:70px; color:{DIM};",
+                "{label}"
+                if let Some(note) = note {
+                    {note.drawn(DIM)}
+                }
+            }
             input {
                 "data-song": "{mark}",
                 r#type: "text",
@@ -596,16 +609,18 @@ pub fn SongFields() -> Element {
     } else {
         page.meter
     };
-    let tempo = page.tempo.unwrap_or(120.0);
+    let note = NoteValue::counted_in(meter.0.into(), meter.1.into());
+    let tempo = shown_bpm(page.tempo.unwrap_or(120.0), note);
     rsx! {
         div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:0 0 8px;", "Song" }
         SongInput {
             mark: "tempo",
             label: "Tempo",
+            note,
             value: format!("{tempo:.0}"),
             hint: "beats a minute",
             ontake: move |text: String| {
-                if let Some(bpm) = typed_bpm(&text, NoteValue::Quarter) {
+                if let Some(bpm) = typed_bpm(&text, note) {
                     keyflow.set_header(Some(bpm), None);
                 }
             },

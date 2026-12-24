@@ -368,6 +368,10 @@ fn a_tempo_is_shown_and_typed_in_its_note() {
     assert_eq!(typed_bpm("240", NoteValue::Eighth), Some(120.0));
     assert_eq!(typed_bpm("90", NoteValue::DottedQuarter), Some(135.0));
     assert_eq!(typed_bpm("fast", NoteValue::Quarter), None);
+    assert_eq!(NoteValue::counted_in(6, 8), NoteValue::DottedQuarter);
+    for (top, bottom) in [(4, 4), (3, 8), (7, 8), (6, 4)] {
+        assert_eq!(NoteValue::counted_in(top, bottom), NoteValue::Quarter, "{top}/{bottom}");
+    }
     assert_eq!(typed_bpm("900", NoteValue::Quarter), None);
 }
 

@@ -271,6 +271,8 @@ pub enum Mark {
     Meter(u8, u8),
     /// The meter of this bar only, the one before it back after.
     OneBar(u8, u8),
+    /// The bar before it again, drawn as the sign for it.
+    RepeatBar,
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
@@ -293,7 +295,7 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
+        all.extend([Mark::RepeatBar, Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
@@ -312,6 +314,7 @@ impl Mark {
             Mark::Tempo => "tempo".into(),
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
             Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
+            Mark::RepeatBar => "repeat.bar".into(),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
@@ -332,6 +335,7 @@ impl Mark {
             Mark::Tempo => "Tempo change".into(),
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
             Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
+            Mark::RepeatBar => "Repeat the bar before".into(),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
@@ -351,6 +355,7 @@ impl Mark {
             Mark::Dynamic(n) => Mark::dynamic(n).into(),
             Mark::Tempo => format!("♩ = {tempo}"),
             Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
+            Mark::RepeatBar => "%".into(),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
@@ -372,6 +377,7 @@ impl Mark {
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
             Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
             Mark::OneBar(numerator, denominator) => BarMark::Meter { numerator, denominator, once: true },
+            Mark::RepeatBar => BarMark::RepeatBar,
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
