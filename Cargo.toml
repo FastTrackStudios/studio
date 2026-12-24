@@ -601,6 +601,7 @@ vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 vocal-tuning = { path = "features/dsp/vocal-tuning/vocal-tuning" }
 vocal-tuning-dsp = { path = "features/dsp/vocal-tuning/vocal-tuning-dsp" }
+vocal-tuning-engine = { path = "features/dsp/vocal-tuning/vocal-tuning-engine" }
 vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
 web-carrier = { path = "features/session/carriers/web-carrier" }

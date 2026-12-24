@@ -121,8 +121,6 @@ pub enum TunerError {
     NothingSung { id: ItemId },
     #[error("{file} couldn't be written: {why}")]
     Unwritten { file: String, why: String },
-    #[error("stopped")]
-    Cancelled,
 }
 
 impl From<TuningError> for TunerError {
@@ -177,6 +175,11 @@ pub trait Tuner {
     /// Wait (at most `most`) for them all, as an offline render does before
     /// it starts. Whether none is left.
     fn wait_heard(&self, most: core::time::Duration) -> bool;
+
+    /// Where relative recordings are found from now on: the project's
+    /// folder. Another folder's `Media/Lead.wav` is another recording, so
+    /// what was heard in the last is let go of.
+    fn set_folder(&self, folder: String);
 }
 
 /// The JSON Schema of [`TuningRequest`], for the command line's and MCP's lists.

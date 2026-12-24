@@ -1,0 +1,336 @@
+//! Hears takes and plays them tuned: the vocal tuning contract's
+//! [`Tuner`], on the engine's media.
+//!
+//! A recording is heard once (its pitch and every period of the voice,
+//! [`Heard`]) on a thread of its own, at the file's own rate, and kept; a
+//! take tuned is a [`Plan`] over that, quick to make at every edit, which
+//! the item player reads on the audio thread. Until a recording has been
+//! heard its item plays as recorded, and whoever follows is woken.
+//!
+//! On the web there are no threads to give it: a recording is heard where
+//! it's asked for.
+
+mod recording;
+
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use audio_item::AudioItem;
+use item::{ItemId, Items};
+use jobs::{Jobs as _, JobsRef};
+use media::{MediaId, MediaStoreRef};
+use vocal_tuning::{
+    Curve, Listed, Measured, Note, Scale, Snap, TunedTake, Tuner, TunerError, Tuning, TuningAction, TuningAnswer, TuningError, TuningQuery,
+    TuningRequest, best_scale, note_name, propose,
+};
+use vocal_tuning_dsp::{CURVE_HOP, Heard, Plan, measure};
+
+use crate::recording::Recording;
+
+/// How long a recording that couldn't be read is left before it's tried
+/// again (a file copied or synced in afterwards is heard from then).
+const RETRY: Duration = Duration::from_secs(5);
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Hears takes on a thread of its own, one after another.
+pub struct TakeTuner {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    media: MediaStoreRef,
+    jobs: Option<JobsRef>,
+    state: Mutex<State>,
+    /// Told each time a recording has been heard.
+    changed: Condvar,
+    wakes: Mutex<Vec<Wake>>,
+    ended: AtomicU64,
+}
+
+#[derive(Default)]
+struct State {
+    known: HashMap<MediaId, Known>,
+    /// What's still to hear, the one being heard first.
+    waiting: VecDeque<MediaId>,
+    /// Whether a thread is hearing them.
+    working: bool,
+    /// Which project's recordings these are: one heard for the last is let go.
+    folder: String,
+    /// The plans being played, by what they're of.
+    plans: Vec<(MediaId, u32, Tuning, Weak<Plan>)>,
+}
+
+#[derive(Clone)]
+enum Known {
+    Heard(Arc<Heard>),
+    /// Tried then; the web has no clock here, and tries at every asking.
+    Unreadable { why: String, tried: Option<Instant> },
+}
+
+impl TakeTuner {
+    pub fn new(media: MediaStoreRef) -> TakeTuner {
+        TakeTuner::with(media, None)
+    }
+
+    /// Listening shown among `jobs`.
+    pub fn with_jobs(media: MediaStoreRef, jobs: JobsRef) -> TakeTuner {
+        TakeTuner::with(media, Some(jobs))
+    }
+
+    fn with(media: MediaStoreRef, jobs: Option<JobsRef>) -> TakeTuner {
+        let shared = Shared { media, jobs, state: Mutex::default(), changed: Condvar::new(), wakes: Mutex::default(), ended: AtomicU64::new(0) };
+        TakeTuner { shared: Arc::new(shared) }
+    }
+
+    /// `source` heard, waiting for it.
+    fn heard(&self, source: &MediaId) -> Result<Arc<Heard>, TunerError> {
+        let mut state = self.shared.state();
+        // Asked for by a person: a file that couldn't be read is tried again.
+        if matches!(state.known.get(source), Some(Known::Unreadable { .. })) {
+            state.known.remove(source);
+        }
+        loop {
+            match state.known.get(source) {
+                Some(Known::Heard(heard)) => return Ok(heard.clone()),
+                Some(Known::Unreadable { why, .. }) => return Err(TunerError::Unreadable { why: why.clone() }),
+                None => {}
+            }
+            state = self.shared.ask(source, state);
+            if !state.known.contains_key(source) {
+                state = self.shared.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+    }
+
+    /// The take `id` plays: its recording, and its tuning if it has been
+    /// analysed.
+    fn analysed(&self, items: &Items, id: ItemId) -> Result<(MediaId, Tuning), TunerError> {
+        let (source, tuning) = take_of(items, id)?;
+        Ok((source, tuning.ok_or(TuningError::NotAnalysed { id })?))
+    }
+
+    fn analyse(&self, items: &Items, ids: &[ItemId], again: bool) -> Result<Vec<TuningAction>, TunerError> {
+        // Every item is looked at before any is listened to.
+        let takes = ids.iter().map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning))).collect::<Result<Vec<_>, _>>()?;
+        takes
+            .into_iter()
+            .filter(|(_, _, tuning)| again || tuning.is_none())
+            .map(|(id, source, _)| match self.heard(&source)?.notes() {
+                notes if notes.is_empty() => Err(TunerError::NothingSung { id }),
+                notes => Ok(TuningAction::SetNotes { id, notes }),
+            })
+            .collect()
+    }
+
+    /// The take at its recording's own rate: the recording, and it tuned.
+    fn rendered(&self, source: &MediaId, tuning: &Tuning) -> Result<(Recording, Recording), TunerError> {
+        let recording = Recording::read(&self.shared.media, source).map_err(|why| TunerError::Unreadable { why })?;
+        let plan = Plan::new(&*self.heard(source)?, tuning);
+        let channels = match tuning.is_heard() {
+            true => recording.channels.iter().map(|channel| plan.render_whole(channel)).collect(),
+            false => recording.channels.clone(),
+        };
+        let tuned = Recording { rate: recording.rate, channels };
+        Ok((recording, tuned))
+    }
+
+    fn measure(&self, source: &MediaId, tuning: &Tuning) -> Result<TuningAnswer, TunerError> {
+        let (recording, tuned) = self.rendered(source, tuning)?;
+        let (before, after) = (recording.voice(), tuned.voice());
+        let heard = Heard::listen(&after, f64::from(tuned.rate));
+        let notes: Vec<Measured> = measure::landed(tuning, &heard)
+            .iter()
+            .map(|landed| Measured { note: landed.note, asked: landed.asked, heard: landed.heard, off: landed.off() })
+            .collect();
+        let mut off: Vec<f64> = notes.iter().map(|note| note.off.abs()).collect();
+        off.sort_by(f64::total_cmp);
+        let colour = measure::colour(&before, &after, f64::from(tuned.rate), |at| heard.pitch_at(at).is_some());
+        Ok(TuningAnswer::Measured { median: off.get(off.len() / 2).copied().unwrap_or(0.0), most: off.last().copied().unwrap_or(0.0), notes, colour })
+    }
+}
+
+/// What audio item `id` plays, and its tuning if it has been analysed.
+fn take_of(items: &Items, id: ItemId) -> Result<(MediaId, Option<Tuning>), TunerError> {
+    let item = items.get(id).ok_or(TuningError::NoSuchItem { id })?;
+    let audio = (item.kind == audio_item::KIND).then(|| AudioItem::from_data(&item.data)).flatten().ok_or(TuningError::NotAudio { id })?;
+    Ok((audio.source, Tuning::from_data(&item.data)))
+}
+
+fn listed(note: &Note) -> Listed {
+    let cents = |pitch: f64| (pitch - pitch.round()) * 100.0;
+    let plays_at = note.pitch();
+    Listed { note: *note, name: note_name(note.sung.round() as i32), cents: cents(note.sung), plays_at, plays_cents: cents(plays_at) }
+}
+
+impl Tuner for TakeTuner {
+    fn request(&self, items: Items, request: TuningRequest) -> Result<Vec<TuningAction>, TunerError> {
+        match request {
+            TuningRequest::Analyse { items: ids, again } => self.analyse(&items, &ids, again),
+            TuningRequest::Render { id, file } => {
+                let (source, tuning) = self.analysed(&items, id)?;
+                let unwritten = |why: String| TunerError::Unwritten { file: file.clone(), why };
+                recording::free(&file).map_err(unwritten)?;
+                let (_, tuned) = self.rendered(&source, &tuning)?;
+                tuned.write(&file).map_err(unwritten)?;
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    fn answer(&self, items: Items, query: TuningQuery) -> Result<TuningAnswer, TunerError> {
+        match query {
+            TuningQuery::Notes { id } => {
+                let (_, tuning) = self.analysed(&items, id)?;
+                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass, notes: tuning.notes.iter().map(listed).collect() })
+            }
+            TuningQuery::Propose { id, snap } => {
+                let (_, tuning) = self.analysed(&items, id)?;
+                let snap = snap.unwrap_or_else(|| Snap::natural(best_scale(&tuning.notes).unwrap_or(Scale::CHROMATIC)));
+                let notes = propose(&tuning.notes, &snap);
+                let doubtful = notes.iter().filter(|note| note.doubt.is_some()).map(|note| note.note).collect();
+                Ok(TuningAnswer::Proposal { snap, notes, doubtful })
+            }
+            TuningQuery::Measure { id } => {
+                let (source, tuning) = self.analysed(&items, id)?;
+                self.measure(&source, &tuning)
+            }
+            TuningQuery::Curve { id } => {
+                let heard = self.heard(&take_of(&items, id)?.0)?;
+                let pitch = heard.curve.iter().map(|pitch| if pitch.is_nan() { 0.0 } else { *pitch }).collect();
+                Ok(TuningAnswer::Curve(Curve { hop: CURVE_HOP, pitch, loudness: heard.loudness.clone() }))
+            }
+        }
+    }
+
+    fn take(&self, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>> {
+        let mut state = self.shared.state();
+        state.plans.retain(|(.., plan)| plan.strong_count() > 0);
+        let same = |(of, at, asked, plan): &(MediaId, u32, Tuning, Weak<Plan>)| (*of == source && *at == rate && *asked == tuning).then(|| plan.upgrade())?;
+        if let Some(plan) = state.plans.iter().find_map(same) {
+            return Some(plan);
+        }
+        if matches!(state.known.get(&source), Some(Known::Unreadable { tried, .. }) if tried.is_none_or(|tried| tried.elapsed() > RETRY)) {
+            state.known.remove(&source);
+        }
+        if !state.known.contains_key(&source) {
+            state = self.shared.ask(&source, state);
+        }
+        let Some(Known::Heard(heard)) = state.known.get(&source).cloned() else { return None };
+        drop(state);
+        let plan = Arc::new(Plan::new(&heard.at_rate(f64::from(rate)), &tuning));
+        self.shared.state().plans.push((source, rate, tuning, Arc::downgrade(&plan)));
+        Some(plan)
+    }
+
+    fn on_heard(&self, wake: Wake) {
+        self.shared.wakes.lock().unwrap_or_else(PoisonError::into_inner).push(wake);
+    }
+
+    fn pending(&self) -> usize {
+        self.shared.state().waiting.len()
+    }
+
+    fn ended(&self) -> u64 {
+        self.shared.ended.load(Ordering::Acquire)
+    }
+
+    fn wait_heard(&self, most: Duration) -> bool {
+        let state = self.shared.state();
+        let (state, _) = self.shared.changed.wait_timeout_while(state, most, |state| !state.waiting.is_empty()).unwrap_or_else(PoisonError::into_inner);
+        state.waiting.is_empty()
+    }
+
+    fn set_folder(&self, folder: String) {
+        let mut state = self.shared.state();
+        if state.folder == folder {
+            return;
+        }
+        state.folder = folder;
+        state.known.clear();
+        state.plans.clear();
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Have `source` heard, if it isn't being already. `state` comes back
+    /// locked: with the recording known where there's no thread to hear it on.
+    fn ask<'a>(self: &'a Arc<Self>, source: &MediaId, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        if state.waiting.contains(source) {
+            return state;
+        }
+        state.waiting.push_back(source.clone());
+        if state.working {
+            return state;
+        }
+        state.working = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let shared = self.clone();
+            if std::thread::Builder::new().name("vocal tuning".into()).spawn(move || shared.work()).is_ok() {
+                return state;
+            }
+        }
+        drop(state);
+        self.work();
+        self.state()
+    }
+
+    /// Hear what's waiting until nothing is.
+    fn work(&self) {
+        loop {
+            let mut state = self.state();
+            let Some(source) = state.waiting.front().cloned() else {
+                state.working = false;
+                return;
+            };
+            let folder = state.folder.clone();
+            drop(state);
+            let known = match self.hear(&source) {
+                Ok(heard) => Known::Heard(Arc::new(heard)),
+                Err(why) => {
+                    tracing::warn!(source = source.0, why, "a take couldn't be heard: it plays as recorded");
+                    Known::Unreadable { why, tried: (!cfg!(target_arch = "wasm32")).then(Instant::now) }
+                }
+            };
+            let mut state = self.state();
+            state.waiting.pop_front();
+            if state.folder == folder {
+                state.known.insert(source, known);
+            }
+            drop(state);
+            self.ended.fetch_add(1, Ordering::AcqRel);
+            self.changed.notify_all();
+            let wakes = self.wakes.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            wakes.iter().for_each(|wake| wake());
+        }
+    }
+
+    #[tracing::instrument(skip(self), err)]
+    fn hear(&self, source: &MediaId) -> Result<Heard, String> {
+        let job = self.jobs.as_ref().map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
+        let heard = Recording::read(&self.media, source).map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
+        if let Some((jobs, id)) = job {
+            jobs.finish(id);
+        }
+        heard
+    }
+}
+
+/// A recording as a person knows it: its file's name.
+fn name(source: &MediaId) -> &str {
+    source.0.rsplit(['/', '\\']).next().unwrap_or(&source.0)
+}
+
+#[cfg(test)]
+mod tests;

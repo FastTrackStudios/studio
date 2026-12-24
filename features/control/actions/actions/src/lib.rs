@@ -349,6 +349,9 @@ impl Action {
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::AudioItem(_)
+            | Action::Tuning(_)
+            | Action::Tuner(_)
+            | Action::TuningRead(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
             | Action::ChartView(_)
@@ -496,7 +499,7 @@ impl Action {
     pub fn is_document_edit(&self) -> bool {
         match self {
             Action::History(_) => false,
-            Action::AudioItem(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
+            Action::AudioItem(_) | Action::Tuning(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
             other => other.project().is_some(),
         }
     }
@@ -601,6 +604,11 @@ pub enum Refusal {
     Timeline(timeline::TimelineError),
     #[error(transparent)]
     AudioItem(audio_item::AudioItemError),
+    #[error(transparent)]
+    Tuning(vocal_tuning::TuningError),
+    /// A take couldn't be heard, or written.
+    #[error(transparent)]
+    Tuner(vocal_tuning::TunerError),
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
@@ -765,6 +773,16 @@ impl From<project::ProjectError> for Refusal {
     }
 }
 
+/// What a take's own rules refuse is its tuning's refusal, whoever asked.
+impl From<vocal_tuning::TunerError> for Refusal {
+    fn from(why: vocal_tuning::TunerError) -> Refusal {
+        match why {
+            vocal_tuning::TunerError::Refused(why) => Refusal::Tuning(why),
+            why => Refusal::Tuner(why),
+        }
+    }
+}
+
 macro_rules! from_errors {
     ($($variant:ident($error:ty)),*) => {$(
         impl From<$error> for Refusal {
@@ -778,6 +796,7 @@ from_errors!(
     Transport(transport::TransportError),
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
+    Tuning(vocal_tuning::TuningError),
     MidiItem(midi_item::MidiItemError),
     MidiSelection(midi_selection::SelectionError),
     Chart(chart::ChartRefusal),
@@ -963,6 +982,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "tuning",
+        "tuner",
         "midi_item",
         "chart",
         "video_item",
@@ -1656,6 +1677,34 @@ actions! {
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
         Relink "relink" Changes,
+    }
+    // The notes sung in an audio item's take, and what's asked of each.
+    Tuning("tuning", vocal_tuning::TuningAction, vocal_tuning::TuningAction) {
+        SetNotes "set_notes" Changes,
+        MoveNotes "move_notes" Changes,
+        SetPitch "set_pitch" Changes,
+        Snap "snap" Changes,
+        SetDrift "set_drift" Changes,
+        SetVibrato "set_vibrato" Changes,
+        SetFormant "set_formant" Changes,
+        SetGain "set_gain" Changes,
+        SetTime "set_time" Changes,
+        Split "split" Changes,
+        Join "join" Changes,
+        Reset "reset" Changes,
+        Bypass "bypass" Changes,
+        Clear "clear" Destroys,
+    }
+    // What needs the take heard: its notes found, it written to a file.
+    Tuner("tuner", vocal_tuning::TuningRequest, vocal_tuning::TuningRequest) {
+        Analyse "analyse" Changes,
+        Render "render" Changes,
+    }
+    TuningRead("tuning_read", vocal_tuning::TuningQuery, vocal_tuning::TuningQuery) {
+        Notes "notes" Reads,
+        Propose "propose" Reads,
+        Measure "measure" Reads,
+        Curve "curve" Reads,
     }
     MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
         SelectNotes "select_notes" Changes,

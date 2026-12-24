@@ -52,6 +52,9 @@ pub(crate) struct Mix {
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
     pub(crate) keep_pitch: audio_item_player::KeepPitch,
+    /// Hears takes and plays them tuned: the audio players', and the
+    /// mixdown's copies'.
+    pub(crate) tuner: TunerRef,
     /// The transport chases a leader over the show link (`Engine::chase`):
     /// its rate is a correction, kept from pitch as a followed clock's is.
     pub(crate) chasing: bool,

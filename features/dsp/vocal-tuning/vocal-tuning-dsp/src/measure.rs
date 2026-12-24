@@ -40,6 +40,8 @@ const BANDS: usize = 32;
 /// The bands' lowest and highest frequency, in Hz.
 const LOWEST: f64 = 120.0;
 const HIGHEST: f64 = 12_000.0;
+/// How far under a moment's loudest band, in decibels, a band isn't heard.
+const UNHEARD: f64 = 60.0;
 
 /// How different two takes of the same length sound in colour: the mean
 /// difference of their spectra in bands wide enough not to see single
@@ -63,6 +65,10 @@ pub fn colour(a: &[f32], b: &[f32], rate: f64, counts: impl Fn(f64) -> bool) -> 
                 10.0 * (bins[first..last].iter().map(|bin| f64::from(bin.norm_sqr())).sum::<f64>() / (last - first) as f64 + 1e-9).log10()
             })
             .collect();
+        // Nothing that far under the loudest band is heard: a band empty in
+        // the recording mustn't count for the last bits in it.
+        let floor = levels.iter().copied().fold(f64::MIN, f64::max) - UNHEARD;
+        let levels: Vec<f64> = levels.into_iter().map(|level| level.max(floor)).collect();
         let mean = levels.iter().sum::<f64>() / BANDS as f64;
         levels.into_iter().map(|level| level - mean).collect()
     };

@@ -122,3 +122,9 @@ pub fn best_scale(notes: &[crate::Note]) -> Option<Scale> {
     let keys: Vec<Scale> = (0..12).flat_map(|root| [ScaleKind::Major, ScaleKind::Minor].map(|kind| Scale::new(root, kind))).collect();
     keys.into_iter().max_by(|a, b| fit(a).total_cmp(&fit(b)))
 }
+
+/// A MIDI note's name: 60 is `C4`.
+pub fn note_name(note: i32) -> alloc::string::String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    alloc::format!("{}{}", NAMES[note.rem_euclid(12) as usize], note.div_euclid(12) - 1)
+}

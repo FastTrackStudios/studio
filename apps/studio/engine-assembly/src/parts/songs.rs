@@ -234,7 +234,7 @@ fn run_document(
     let action = request.action;
     match &action {
         // What needs the engine's state, sound or media: not here.
-        Action::Transport(_) | Action::Recording(_) | Action::Edit(_) | Action::EditRead(_) | Action::CompAnalysis(_) => {
+        Action::Transport(_) | Action::Recording(_) | Action::Edit(_) | Action::EditRead(_) | Action::CompAnalysis(_) | Action::Tuner(_) | Action::TuningRead(_) => {
             Err(needs_the_song_open(&action, folder))
         }
         Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(doc.state())),
