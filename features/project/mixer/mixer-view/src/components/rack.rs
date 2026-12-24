@@ -99,6 +99,8 @@ pub(super) fn InsertRack(
     width: f64,
     scroll: ReadSignal<f64>,
     room: (f64, f64),
+    /// How far left of the rack its lists may open.
+    aside: f64,
     /// The inserts with their controls shown in the strip.
     open: Signal<Vec<BlockId>>,
     naming: Signal<Option<Naming>>,
@@ -275,6 +277,7 @@ pub(super) fn InsertRack(
                             left,
                             top,
                             room,
+                            aside,
                             onpick: move |ask: Ask| {
                                 if let Some(owner) = owner {
                                     done(ask, owner, execute, host, open, naming);

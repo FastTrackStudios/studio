@@ -31,6 +31,13 @@ pub trait Playback {
     /// The mix between the piano and the reference: 0 the reference alone,
     /// 1 the piano alone, both full in the middle.
     fn mix(&self, piano: f32);
+    /// `pitches` (MIDI numbers) heard together for a moment, about half a
+    /// second, in place of what was struck last: a note just written, a chord
+    /// pressed. The playhead stays where it is, and while the chart plays
+    /// nothing comes of it.
+    fn strike(&self, pitches: &[u8]) {
+        let _ = pitches;
+    }
 }
 
 /// A recording played along with the chart: an audio item on the song's

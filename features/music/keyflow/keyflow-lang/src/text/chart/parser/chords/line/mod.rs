@@ -140,6 +140,9 @@ impl<'a> ChartParser<'a> {
             .map(|s| TextSpan::new(s.start + outer_offset, s.len))
             .collect();
         let mut pending_cue: Option<TextCue> = None;
+        // How far into the line its cues have been read: two of one group
+        // are two cues.
+        let mut cues_read = 0;
         // Text written after a full bar and before the next chord opens the
         // next bar. It waits here, with the bar count it was written at,
         // until that bar has been started.
@@ -474,8 +477,8 @@ impl<'a> ChartParser<'a> {
                 // For now, we'll handle this by reconstructing the cue from remaining tokens
 
                 // Find the cue in the original line starting from this position
-                if let Some(at_pos) = line_to_parse.find(token_str) {
-                    let cue_start = &line_to_parse[at_pos..];
+                if let Some(at_pos) = line_to_parse[cues_read..].find(token_str) {
+                    let cue_start = &line_to_parse[cues_read + at_pos..];
                     // Try to parse the cue
                     if let Some(quote_start) = cue_start.find('"')
                         && let Some(quote_end) = cue_start[quote_start + 1..].find('"')
@@ -483,7 +486,10 @@ impl<'a> ChartParser<'a> {
                         let cue_str = &cue_start[..quote_start + 1 + quote_end + 1];
                         if let Ok(cue) = TextCue::parse(cue_str) {
                             pending_cue = Some(cue);
+                            // Its words are the cue's, not staff text too.
+                            skip_next_token = tokens_str.get(token_idx + 1).is_some_and(|next| next.starts_with('"'));
                         }
+                        cues_read += at_pos + cue_str.len();
                     }
                 }
                 continue;
@@ -522,10 +528,11 @@ impl<'a> ChartParser<'a> {
             // Check for tempo change (e.g., "->140bpm", "->120")
             if token_str.starts_with("->") {
                 if let Some(new_tempo) = TempoChange::parse_syntax(token_str) {
-                    // Record the tempo change
+                    // Record the tempo change, at its beat and thousandths of it
+                    let place = (st.current_measure_beats * 1000.0).round() as i32;
+                    let (beat, thousandths) = (place / 1000, place % 1000);
                     let position = AbsolutePosition::new(
-                        MusicalPosition::try_new(st.measures.len() as i32, st.current_measure_beats as i32, 0)
-                            .unwrap_or_else(|_| MusicalPosition::start()),
+                        MusicalPosition::try_new(st.measures.len() as i32, beat, thousandths).unwrap_or_else(|_| MusicalPosition::start()),
                         self.sections.len(),
                     );
                     // From the tempo in force: the last change's, else the

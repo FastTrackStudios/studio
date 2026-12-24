@@ -33,6 +33,7 @@ metronome.workspace = true
 tempo-map.workspace = true
 # The values between them.
 audio.workspace = true
+midi.workspace = true
 processor.workspace = true
 time.workspace = true
 item.workspace = true
