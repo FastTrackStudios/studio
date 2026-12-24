@@ -15,7 +15,6 @@
 // The kit, under the paths this code was written against (`crate::art`,
 // `crate::theme`, `crate::core`, `crate::prelude`).
 use audio_controls::core;
-use strip_art::theme;
 
 pub mod components;
 pub mod controls;
