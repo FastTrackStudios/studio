@@ -1079,6 +1079,30 @@ mod import {
     }
 
     #[test]
+    fn a_new_charts_buttons_are_in_view_on_a_phone_held_sideways() {
+        // As it is, and with a keyboard up.
+        for size in [(844, 390), (844, 220)] {
+            BLOCKED.with(|cell| *cell.borrow_mut() = None);
+            let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
+            window.settle(10.0);
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+            window.settle(20.0);
+            window.settle(40.0);
+            let height = size.1 as f32;
+            let make = window.find("[data-name-make]").expect("a button to make it");
+            let fields = window.find("[data-name-fields]").expect("its fields");
+            assert!(make.1 >= 0.0 && make.1 + make.3 <= height, "{size:?}: {make:?}");
+            assert!(fields.3 >= 44.0 && fields.1 + fields.3 <= make.1 + 0.5, "{size:?}: a field at least, over the buttons: {fields:?} {make:?}");
+            let make = window.middle("[data-name-make]").expect("its middle");
+            window.down(make, 100.0);
+            window.up(make, 130.0);
+            window.settle(200.0);
+            assert!(window.find("[data-name-input]").is_none(), "{size:?}: pressed, it's made");
+        }
+    }
+
+    #[test]
     fn a_new_chart_is_made_as_its_window_was_filled_in() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
