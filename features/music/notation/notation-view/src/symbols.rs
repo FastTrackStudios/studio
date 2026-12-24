@@ -92,7 +92,7 @@ impl Context {
         let anchor = under
             .iter()
             .filter_map(|id| geometry.get(id))
-            .find(|anchor| anchor.kind == "chord")?;
+            .find(|anchor| anchor.kind == "chord" && anchor.num("bar") > 0.0)?;
         let from = modes::pos(&self.model.as_deref()?.score, anchor.num("bar") as u32, anchor.num("tick") as i32);
         Some(Grabbed { from, at })
     }

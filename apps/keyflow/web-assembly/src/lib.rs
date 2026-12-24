@@ -34,3 +34,5 @@ pub fn made_up() -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk;
