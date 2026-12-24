@@ -350,7 +350,7 @@ pub(crate) fn chords(text: &str, chart: &Chart, is: impl Fn(&str) -> bool) -> Ve
 }
 
 /// Where the chart's own text starts, which the parser's places count from.
-pub(crate) fn keyflow_from(text: &str) -> usize {
+fn keyflow_from(text: &str) -> usize {
     blocks(text)
         .into_iter()
         .find(|(name, ..)| name == "keyflow")

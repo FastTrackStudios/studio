@@ -44,10 +44,17 @@ fn numbers_read_as_letters() {
 }
 
 #[test]
-fn a_chart_with_no_key_or_bars_from_another_key_says_why() {
-    let why = |text: &str| spelled(text, Spelled::Numbers).expect_err("refused").to_string();
-    assert!(why("Song\n100bpm 4/4\n\nVS\nG | C\n").contains("key"));
-    assert!(why("Song\n#C 100bpm 4/4\n\nVS 2\nC | F\n\nCH 2 #D\nD | G\n\nVS\n").contains("another key"));
+fn a_section_played_again_in_another_key_is_the_same_there() {
+    let text = "Song\n#C 100bpm 4/4\n\nVS 2\nC | F\n\nCH 2 #D\nD | G\n\nVS\n";
+    let made = spelled(text, Spelled::Numbers).expect("in numbers");
+    assert_eq!(made, text.replace("C | F", "1 | 4").replace("D | G", "1 | 4"));
+    assert_eq!(spelled(&made, Spelled::Letters).expect("in letters"), text);
+}
+
+#[test]
+fn a_chart_with_no_key_says_why() {
+    let why = spelled("Song\n100bpm 4/4\n\nVS\nG | C\n", Spelled::Numbers).expect_err("refused");
+    assert!(why.to_string().contains("key"), "{why}");
 }
 
 /// Every chart of the repository in numbers and back in letters: the same
@@ -64,6 +71,7 @@ fn every_chart_is_the_same_music_in_numbers() {
         }
         match spelled(&text, Spelled::Numbers).and_then(|numbers| spelled(&numbers, Spelled::Letters)) {
             Ok(_) => made += 1,
+            Err(why) if why.to_string().contains("give the chart a key first") => {}
             Err(why) => refused.push(format!("{}: {why}", path.display())),
         }
     }

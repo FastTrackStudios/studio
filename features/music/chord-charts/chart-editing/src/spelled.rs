@@ -18,7 +18,7 @@ use chord_chart::transpose::{NotationSystem, renotate_symbol};
 use keyflow_lang::text::chart::read_document;
 
 use crate::text::{key_token, reads, splice};
-use crate::transpose::{Keys, chords, is_chord, keyflow_from, letter_at, lyric_chords, plain_chord, root_at, same_quality};
+use crate::transpose::{Keys, chords, is_chord, letter_at, lyric_chords, plain_chord, root_at, same_quality};
 
 /// How a chart's chords are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,8 +34,8 @@ pub enum Spelled {
 /// # Errors
 ///
 /// [`ChartRefusal::DoesNotRead`]: `text` isn't a chart.
-/// [`ChartRefusal::CannotEdit`]: it names no key, or a section takes its bars
-/// from one in another key, where a number is another chord.
+/// [`ChartRefusal::CannotEdit`]: it names no key, or a bar would read as other
+/// music.
 pub fn spelled(text: &str, so: Spelled) -> Result<String, ChartRefusal> {
     reads(text)?;
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
@@ -46,19 +46,6 @@ pub fn spelled(text: &str, so: Spelled) -> Result<String, ChartRefusal> {
     let keys = Keys::of(text, &chart, 0);
     if !keys.opens(text, &chart) {
         return Err(refused("give the chart a key first: a number is a chord's place in it"));
-    }
-    let offset = keyflow_from(text);
-    let key_at = |at: usize| keys.at(at + offset).from;
-    let borrows = chart.sections.iter().any(|section| {
-        let (Some(from), Some(own)) = (&section.template_span, &section.source_span) else {
-            return false;
-        };
-        key_at(from.start as usize) != key_at(own.start as usize)
-    });
-    if borrows {
-        return Err(refused(
-            "a section plays the bars of one in another key: write its chords out first",
-        ));
     }
     let is = |word: &str| match so {
         Spelled::Numbers => is_chord(word),
@@ -204,13 +191,36 @@ fn same_sound(a: &ChordInstance, b: &ChordInstance) -> bool {
     same_quality(&a.parsed, &b.parsed) && a.push_pull == b.push_pull && a.rhythm == b.rhythm && a.duration == b.duration
 }
 
-/// That `after` is `before` bar for bar and chord for chord.
+/// The key of bar `bar` of section `section`.
+fn key_of(chart: &Chart, section: usize, bar: usize) -> Option<&Key> {
+    let at = |change: &chord_chart::chart::types::KeyChange| {
+        let bar = usize::try_from(change.position.total_duration.measure).unwrap_or(0);
+        (change.section_index, bar)
+    };
+    let changes = chart.key_changes.iter().filter(|change| at(change) <= (section, bar));
+    let last = changes.max_by_key(|change| at(change));
+    last.map(|change| &change.to_key).or(chart.initial_key.as_ref())
+}
+
+/// That `after` is `before` bar for bar and chord for chord, a section that
+/// plays an earlier one in its own key too.
 fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
     let bars = |chart: &Chart| {
         chart
             .sections
             .iter()
-            .flat_map(|section| section.measures().to_vec())
+            .enumerate()
+            .flat_map(|(s, section)| {
+                section
+                    .measures()
+                    .iter()
+                    .enumerate()
+                    .map(move |(n, bar)| (key_of(chart, s, n), bar))
+            })
+            .map(|(key, bar)| {
+                let pitch = |chord: &ChordInstance| chord.root.resolve(key).map(|note| note.semitone % 12);
+                bar.chords.iter().map(|chord| (pitch(chord), chord.clone())).collect::<Vec<_>>()
+            })
             .collect::<Vec<_>>()
     };
     let (before, after) = (bars(before), bars(after));
@@ -222,7 +232,7 @@ fn same_music(before: &Chart, after: &Chart) -> Result<(), ChartRefusal> {
         return Err(wrong(0));
     }
     for (n, (a, b)) in before.iter().zip(&after).enumerate() {
-        if a.chords.len() != b.chords.len() || !a.chords.iter().zip(&b.chords).all(|(a, b)| same_sound(a, b)) {
+        if a.len() != b.len() || !a.iter().zip(b).all(|((at, a), (on, b))| at == on && same_sound(a, b)) {
             return Err(wrong(n));
         }
     }
