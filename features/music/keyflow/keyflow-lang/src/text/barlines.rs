@@ -59,4 +59,18 @@ mod tests {
             assert_eq!(lines(&written), want, "written back:\n{written}");
         }
     }
+
+    #[test]
+    fn a_barline_leaves_the_music_as_long_as_it_was() {
+        use crate::text::bar_times::{BarClock, bar_times};
+        let times = |bars: &str| {
+            let chart = parse_chart(&format!("Song - Band\n#G 120bpm 4/4\n\nVS 4\n{bars}\n")).unwrap();
+            let times: Vec<f64> = bar_times(&chart, BarClock::at(0.0)).iter().map(|bar| bar.start).collect();
+            times
+        };
+        // A final line in the middle doesn't end the song, nor open a repeat.
+        let lined = times("\\doubleBar G | \\finalBar C :| \\dashedBar D | G");
+        assert_eq!(lined, times("G | C :| D | G"));
+        assert_eq!(lined, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+    }
 }
