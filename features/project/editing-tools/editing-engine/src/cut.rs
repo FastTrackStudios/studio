@@ -557,6 +557,35 @@ pub fn forwards(song: &Song, group: &EditGroup) -> Result<(), RequestError> {
         .try_for_each(|(track, lanes)| crate::judge::forwards(track.track, &song.on_lane(track.track, Some(lanes.source))))
 }
 
+/// How long before a hit an end of a stretch may be and still mean to be at
+/// it, and how much of a hit before the stretch stays out of it, seconds.
+const AT_A_HIT: f64 = 0.015;
+const HEAD: f64 = 0.010;
+
+/// `span` with each end between two hits, wherever the hits play and were
+/// recorded: a stretch asked for from a bar line has the hit on it whole,
+/// though it was recorded before the line, and none of the one it ends at.
+#[must_use]
+pub fn between_hits(song: &Song, group: &EditGroup, span: Span) -> Span {
+    let playing = song.playing(group);
+    let hits: Vec<(f64, f64)> = group
+        .events
+        .iter()
+        .filter_map(|event| Some((event.at, playing.plays(event)?)))
+        .collect();
+    let lead = group.settings.lead_ms / 1000.0;
+    let seam = |at: f64| {
+        let (later, earlier): (Vec<_>, Vec<_>) = hits.iter().partition(|(_, plays)| *plays >= at - AT_A_HIT);
+        let before = earlier.iter().map(|(a, b)| a.max(*b) + HEAD).fold(at, f64::max);
+        later.iter().map(|(a, b)| a.min(*b) - lead).fold(before, f64::min).max(0.0)
+    };
+    let from = seam(span.from);
+    Span {
+        from,
+        to: seam(span.to).max(from),
+    }
+}
+
 /// `span` taken out of some tracks' edit lanes (all the group's when
 /// none): cut at both ends, the ends faded over 2 ms.
 #[must_use]
