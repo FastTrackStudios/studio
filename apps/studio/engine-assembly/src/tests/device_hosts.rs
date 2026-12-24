@@ -92,7 +92,7 @@ fn every_device_host_name_is_served() {
             Err(Refusal::TransportLink(transport_link::LinkError::NotAWait { .. })) if name.ends_with("_ableton") => {}
             // No ports open here, nothing to play into: the keyboard's own
             // refusal (virtual_keyboard.rs plays it with the ports open).
-            Err(Refusal::MidiDevice(midi_device::MidiDeviceError::Driver(_))) if name == "midi_device.virtual_note" => {}
+            Err(Refusal::MidiDevice(midi_device::MidiDeviceError::Driver { .. })) if name == "midi_device.virtual_note" => {}
             Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
             other => problems.push(format!("{name}: {other:?}")),
         }

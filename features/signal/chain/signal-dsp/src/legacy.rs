@@ -80,6 +80,15 @@ fn renamed(kind: Kind, old: &str) -> Option<(String, fn(f32) -> f32)> {
     }
 }
 
+/// Whether block `name` on `algorithm` reads `id` as one of its parameters'
+/// old ids ([`upgrade`]).
+#[must_use]
+pub fn reads(name: &str, algorithm: Option<&str>, id: &str) -> bool {
+    let mut block = BlockSpec::signal("", name);
+    block.algorithm = algorithm.map(ToString::to_string);
+    kind(&block).is_some_and(|kind| only_old(kind, id))
+}
+
 fn same(value: f32) -> f32 {
     value
 }

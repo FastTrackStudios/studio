@@ -69,6 +69,20 @@ Each set adds one tool per action in it, named `contract_action` (for example `m
 
 Reads are also resources (`studio://read.get_project`).
 
+## A refusal
+
+The same over MCP (`structuredContent`, with `isError`) and over the engine's HTTP (`/action`, `/batch`, where the refusal's own fields are beside it):
+
+| field | what it says |
+|---|---|
+| `class` | what kind of no: `bad_call`, `not_found`, `refused` (a rule), `conflict`, `not_allowed`, `busy`, `not_served`, `unavailable`, `limit`, `failed` |
+| `retry` | `never`, `after_reading` (change the call), or `later` with `after_ms` |
+| `see` | the reads that answer the question |
+| `message` | its words |
+| `detail` | the contract's own error (`{"contract": "mixer", "error": "no_such_track", "id": 4}`); a batch's names its `step` |
+
+The classes are one table over every contract's errors: `features/control/actions/actions/src/refusals.rs`. A new error doesn't compile until it has a row.
+
 ## Tests
 
 - `apps/studio/tests/integration/agents/mcp.rs` (in the `integration` program): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.

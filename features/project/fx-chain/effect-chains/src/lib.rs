@@ -97,6 +97,7 @@ pub struct EffectsAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum EffectsMove {
+    /// Move a block out of its chain into another owner's, its settings kept.
     MoveBlockToChain {
         block: String,
         /// Whose chain it goes into.
@@ -202,6 +203,7 @@ impl EffectsQuery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AnalysisRequest {
+    /// Analyse an offline block over the audio arriving at it, and keep the result in its chain.
     AnalyzeBlock {
         owner: Owner,
         layer: String,

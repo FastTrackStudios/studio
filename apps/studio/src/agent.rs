@@ -600,7 +600,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     struct Engined(Arc<studio_engine::Engine>);
     impl action_surface::Runner for Engined {
         fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
-            self.0.run(request)
+            self.0.run_from_outside(request)
         }
     }
     let engine = Arc::new(

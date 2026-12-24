@@ -582,9 +582,6 @@ pub struct EventFilter {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum RequestError {
-    /// What the document refuses.
-    #[error(transparent)]
-    Editing(#[from] EditingError),
     /// What the document refuses of a tried outcome.
     #[error("{why}")]
     Refused { why: String },
@@ -651,6 +648,11 @@ pub enum RequestError {
     /// What this editor can't work out yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
+    /// What the document refuses, written as it writes itself (its own
+    /// `error` word), so it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    Editing(#[from] EditingError),
 }
 
 /// The change list formats a list may have: this one and the old one.

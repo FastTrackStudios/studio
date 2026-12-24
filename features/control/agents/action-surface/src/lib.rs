@@ -10,7 +10,8 @@
 //!   [`Runner`]: the engine, or a window (which runs its own actions too);
 //! - a refusal is a [`Fault`] whose `detail` is the [`actions::Refusal`]
 //!   as the engine writes it (`{"contract": "mixer", "error": …}`), with
-//!   a class and what to read ([`fault_of`]);
+//!   a class and what to read ([`fault_of`]), the same over HTTP
+//!   ([`written`]);
 //! - a group is a history step (`project_history.begin_history_step`): one
 //!   script run or one batch is one undo step, and a group discarded is
 //!   undone whole;
@@ -24,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use actions::{ActionError, CATALOG, Entry, Refusal, Request};
+use actions::{ActionError, BatchError, CATALOG, Entry, Refusal, Request};
 use architect_surface::{Class, Effect, Fault, Next, Op, Retry, Subscription, Surface, Value};
 use serde_json::json;
 use session::Author;
@@ -263,33 +264,62 @@ fn unknown_field(input: &serde_json::Value, args: &serde_json::Map<String, Value
     args.keys().find(|key| !known.contains_key(*key)).cloned()
 }
 
-/// A refusal as a fault: its class, what to read, whether trying again can
-/// work, and the refusal itself (`{"contract": …, "error": …}`) as detail.
+/// A refusal as a fault: its class, whether trying again can work and what
+/// to read from the one table of refusals ([`Refusal::reason`]), its words,
+/// and the refusal itself (`{"contract": …, "error": …}`) as detail.
 pub fn fault_of(refusal: &Refusal) -> Fault {
-    let detail = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-    let message = refusal.to_string();
-    let (class, see): (Class, &[&str]) = match refusal {
-        Refusal::Action(ActionError::UnknownAction { .. }) => (Class::NotFound, &[]),
-        Refusal::Action(ActionError::Ambiguous { .. } | ActionError::BadArguments { .. } | ActionError::NotAnObject | ActionError::NoName) => (Class::BadCall, &[]),
-        Refusal::Action(ActionError::NotServed { .. } | ActionError::NotInThisApp { .. }) => (Class::NotServed, &[]),
-        Refusal::Action(ActionError::WindowsOwn { .. }) => (Class::Unavailable, &[]),
-        Refusal::Session(_) => (Class::NotAllowed, &["read.get_session"]),
-        Refusal::Transport(_) | Refusal::TransportLink(_) => (Class::Refused, &["read.get_transport"]),
-        Refusal::ProjectHistory(_) => (Class::Conflict, &["project_history_read.list_history"]),
-        Refusal::Jobs(_) => (Class::Refused, &["jobs.list_jobs"]),
-        _ => (Class::Refused, &["read.get_project"]),
-    };
     let message = match refusal {
         Refusal::Action(ActionError::WindowsOwn { name }) => format!("{name} is {NO_WINDOW}"),
-        _ => message,
+        _ => refusal.to_string(),
     };
-    let retry = match class {
-        Class::NotServed | Class::Unavailable => Retry::Never,
-        _ => Retry::AfterReading,
-    };
-    let mut fault = Fault::new(class, message).with_detail(detail).with_retry(retry);
-    fault.see = see.iter().map(|name| (*name).to_owned()).filter(|name| actions::is_action(name)).collect();
+    let mut fault = fault(refusal.reason(), message, serde_json::to_value(refusal));
+    // Arguments an action won't take: what it does take.
+    if let Refusal::Action(ActionError::BadArguments { name, .. }) = refusal
+        && actions::is_action(name)
+    {
+        fault.see = vec![name.clone()];
+    }
     fault
+}
+
+/// A refused batch as a fault: a refused step's is the step's own, which
+/// step it was in its words and in the detail (`{"error": "refused",
+/// "step": 2, "why": {…}}`).
+pub fn fault_of_batch(refusal: &BatchError) -> Fault {
+    fault(refusal.reason(), refusal.to_string(), serde_json::to_value(refusal))
+}
+
+/// A fault as HTTP answers it: what MCP answers as its structured content,
+/// and beside it the refusal's own fields (`contract`, `error`, …), as
+/// `/action` and `/batch` answered alone before.
+pub fn written(fault: &Fault) -> serde_json::Value {
+    let mut written = fault.detail.as_object().cloned().unwrap_or_default();
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(fault) {
+        written.extend(fields);
+    }
+    serde_json::Value::Object(written)
+}
+
+fn fault(reason: actions::Reason, message: String, detail: Result<serde_json::Value, serde_json::Error>) -> Fault {
+    use actions::{Class as C, Retry as R};
+    let class = match reason.class {
+        C::BadCall => Class::BadCall,
+        C::NotFound => Class::NotFound,
+        C::Refused => Class::Refused,
+        C::Conflict => Class::Conflict,
+        C::NotAllowed => Class::NotAllowed,
+        C::Busy => Class::Busy,
+        C::NotServed => Class::NotServed,
+        C::Unavailable => Class::Unavailable,
+        C::Limit => Class::Limit,
+        C::Failed => Class::Failed,
+    };
+    let retry = match reason.retry {
+        R::Never => Retry::Never,
+        R::AfterReading => Retry::AfterReading,
+        R::Later { after_ms } => Retry::Later { after_ms },
+    };
+    Fault::new(class, message).with_detail(detail.unwrap_or_default()).with_retry(retry).with_see(reason.see.iter().copied())
 }
 
 impl<R: Runner + 'static> Surface for ActionSurface<R> {
