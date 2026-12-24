@@ -47,11 +47,7 @@ fn tone_params(ns: &str) -> Vec<frame::surface::proto::ParamInfo> {
         .zip(defaults)
         .map(|((addr, name, _), d)| {
             let p = rk::dial10(&format!("{ns}/{addr}"), name, d);
-            if matches!(*addr, "gain" | "master") {
-                p.featured()
-            } else {
-                p
-            }
+            if matches!(*addr, "gain" | "master") { p.featured() } else { p }
         })
         .collect()
 }
@@ -72,15 +68,7 @@ impl Lcg {
 
 /// A scatter of fine specks over (`x, y, w, h`): a cast or tolex surface's
 /// tooth.
-fn specks(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    seed: u64,
-    density: f64,
-    light: f64,
-    dark: f64,
-) {
+fn specks(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), seed: u64, density: f64, light: f64, dark: f64) {
     let mut rng = Lcg(seed);
     for (c, a) in [("#ffffff", light), ("#000000", dark)] {
         if a <= 0.0 {
@@ -90,34 +78,17 @@ fn specks(
         for _ in 0..((w * h) / density) as usize {
             let (px, py) = (x + rng.next() * w, y + rng.next() * h);
             let s = 0.5 + rng.next() * 0.9;
-            d.push_str(&format!(
-                "M {px:.1} {py:.1} h {s:.1} v {s:.1} h {:.1} Z ",
-                -s
-            ));
+            d.push_str(&format!("M {px:.1} {py:.1} h {s:.1} v {s:.1} h {:.1} Z ", -s));
         }
         b.add(
             parent,
-            draw::path(
-                "specks",
-                0.0,
-                0.0,
-                x + w,
-                y + h,
-                d,
-                draw::solid(&rk::hexa(c, a)),
-            ),
+            draw::path("specks", 0.0, 0.0, x + w, y + h, d, draw::solid(&rk::hexa(c, a))),
         );
     }
 }
 
 /// Brushed streaks running down (`x, y, w, h`).
-fn brushed(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    seed: u64,
-    alpha: f64,
-) {
+fn brushed(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), seed: u64, alpha: f64) {
     let mut rng = Lcg(seed);
     for (c, a, step) in [
         ("#ffffff", alpha, 2.2),
@@ -129,44 +100,23 @@ fn brushed(
         while px < x + w {
             let t = 0.4 + rng.next() * 0.9;
             let (y0, y1) = (y + rng.next() * h * 0.3, y + h - rng.next() * h * 0.3);
-            d.push_str(&format!(
-                "M {px:.1} {y0:.1} h {t:.1} V {y1:.1} h {:.1} Z ",
-                -t
-            ));
+            d.push_str(&format!("M {px:.1} {y0:.1} h {t:.1} V {y1:.1} h {:.1} Z ", -t));
             px += step * (0.5 + rng.next());
         }
         b.add(
             parent,
-            draw::path(
-                "brushing",
-                0.0,
-                0.0,
-                x + w,
-                y + h,
-                d,
-                draw::solid(&rk::hexa(c, a)),
-            ),
+            draw::path("brushing", 0.0, 0.0, x + w, y + h, d, draw::solid(&rk::hexa(c, a))),
         );
     }
 }
 
 /// A panel screw head.
 fn screw(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, light: bool) {
-    let (hi, lo) = if light {
-        ("#f4f5f6", "#8e9196")
-    } else {
-        ("#77797d", "#141416")
-    };
+    let (hi, lo) = if light { ("#f4f5f6", "#8e9196") } else { ("#77797d", "#141416") };
     b.add(
         parent,
         draw::with_effects(
-            draw::circle(
-                "screw",
-                cx,
-                cy,
-                r,
-                draw::radial_at(0.38, 0.32, 0.9, &[(0.0, hi), (1.0, lo)]),
-            ),
+            draw::circle("screw", cx, cy, r, draw::radial_at(0.38, 0.32, 0.9, &[(0.0, hi), (1.0, lo)])),
             vec![draw::drop_shadow("#00000066", 0.0, 0.6, 1.0)],
         ),
     );
@@ -184,15 +134,7 @@ fn screw(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, ligh
 
 /// An input jack: a chrome nut and the plug's black barrel, and its cable
 /// hanging off the panel's lower left.
-fn jack_and_cable(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    r: f64,
-    (w, h): (f64, f64),
-    cable: &str,
-    light_cable: bool,
-) {
+fn jack_and_cable(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, (w, h): (f64, f64), cable: &str, light_cable: bool) {
     let nut = draw::circle(
         "jack nut",
         cx,
@@ -209,10 +151,7 @@ fn jack_and_cable(
             ],
         ),
     );
-    b.add(
-        parent,
-        draw::with_effects(nut, vec![draw::drop_shadow("#00000080", 0.0, 1.5, 2.5)]),
-    );
+    b.add(parent, draw::with_effects(nut, vec![draw::drop_shadow("#00000080", 0.0, 1.5, 2.5)]));
     b.add(
         parent,
         draw::circle(
@@ -238,11 +177,7 @@ fn jack_and_cable(
         (w, h),
         &pts,
         r * 0.22,
-        if light_cable {
-            "#ffffff66"
-        } else {
-            "#ffffff26"
-        },
+        if light_cable { "#ffffff66" } else { "#ffffff26" },
     );
 }
 
@@ -266,10 +201,7 @@ fn foot(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64),
                 x + w,
                 y + h,
                 d,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#0c0c0d"), (0.5, "#3a3b3e"), (1.0, "#0c0c0d")],
-                ),
+                draw::linear(90.0, &[(0.0, "#0c0c0d"), (0.5, "#3a3b3e"), (1.0, "#0c0c0d")]),
             ),
         );
     } else {
@@ -282,15 +214,7 @@ fn foot(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64),
                     y,
                     w,
                     h,
-                    draw::linear(
-                        90.0,
-                        &[
-                            (0.0, "#1a1b1d"),
-                            (0.35, "#8a8b8e"),
-                            (0.55, "#3e3f42"),
-                            (1.0, "#141516"),
-                        ],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#1a1b1d"), (0.35, "#8a8b8e"), (0.55, "#3e3f42"), (1.0, "#141516")]),
                 ),
                 2.0,
             ),
@@ -355,10 +279,7 @@ fn ridge_clean() -> Face {
                     31.0,
                     1194.0,
                     444.0,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#2b2c2f"), (0.5, "#1c1d1f"), (1.0, "#141416")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#2b2c2f"), (0.5, "#1c1d1f"), (1.0, "#141416")]),
                 ),
                 24.0,
             ),
@@ -368,24 +289,9 @@ fn ridge_clean() -> Face {
             ],
         );
         b.add(root, draw::stroked(cab, "#050506", 1.5));
-        specks(
-            b,
-            root,
-            (10.0, 36.0, 1180.0, 432.0),
-            0xc1ea,
-            60.0,
-            0.03,
-            0.10,
-        );
+        specks(b, root, (10.0, 36.0, 1180.0, 432.0), 0xc1ea, 60.0, 0.03, 0.10);
         // The front recess.
-        let front = parts::well(
-            b,
-            root,
-            "front",
-            (35.0, 63.0, 1130.0, 379.0),
-            draw::solid("#0d0e10"),
-            6.0,
-        );
+        let front = parts::well(b, root, "front", (35.0, 63.0, 1130.0, 379.0), draw::solid("#0d0e10"), 6.0);
         // Upper grille: brushed dark metal.
         b.add(
             front,
@@ -399,17 +305,7 @@ fn ridge_clean() -> Face {
             ),
         );
         brushed(b, front, (0.0, 0.0, 1130.0, 140.0), 0xb12e, 0.05);
-        b.add(
-            front,
-            draw::rect(
-                "grille edge",
-                0.0,
-                139.0,
-                1130.0,
-                2.0,
-                draw::solid("#0a0a0b"),
-            ),
-        );
+        b.add(front, draw::rect("grille edge", 0.0, 139.0, 1130.0, 2.0, draw::solid("#0a0a0b")));
         // The lit recess: blue light rising from below behind the ridge.
         let glow = draw::rect(
             "backlight",
@@ -417,15 +313,7 @@ fn ridge_clean() -> Face {
             141.0,
             1130.0,
             132.0,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#101216"),
-                    (0.45, "#151b25"),
-                    (0.8, "#23364f"),
-                    (1.0, "#5a88c0"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#101216"), (0.45, "#151b25"), (0.8, "#23364f"), (1.0, "#5a88c0")]),
         );
         let glow = b.add(front, parts::emit(glow, "#5c8fd0", 0.45, 30.0));
         motion::add(b, glow, motion::pulse(0.25, 0.8));
@@ -445,12 +333,7 @@ fn ridge_clean() -> Face {
                 draw::linear(180.0, &[(0.0, "#2a2b2e"), (1.0, "#121315")]),
             ),
         );
-        let edge = parts::lines_node(
-            "ridge edge",
-            &[vec![(bl, by), (ax, ay), (br, by)]],
-            1.6,
-            "#d5e6ff",
-        );
+        let edge = parts::lines_node("ridge edge", &[vec![(bl, by), (ax, ay), (br, by)]], 1.6, "#d5e6ff");
         b.add(front, parts::emit(edge, "#8fbaf0", 0.9, 10.0));
         // The control strip, with chrome end bars.
         let strip = draw::rect(
@@ -465,15 +348,7 @@ fn ridge_clean() -> Face {
             front,
             draw::with_effects(strip, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 1.0)]),
         );
-        specks(
-            b,
-            front,
-            (0.0, 273.0, 1130.0, 106.0),
-            0x57a1,
-            40.0,
-            0.03,
-            0.08,
-        );
+        specks(b, front, (0.0, 273.0, 1130.0, 106.0), 0x57a1, 40.0, 0.03, 0.08);
         for x in [26.0, 1085.0] {
             b.add(
                 front,
@@ -483,15 +358,7 @@ fn ridge_clean() -> Face {
                     273.0,
                     19.0,
                     106.0,
-                    draw::linear(
-                        90.0,
-                        &[
-                            (0.0, "#6b6d71"),
-                            (0.4, "#d8dadd"),
-                            (0.6, "#9a9ca0"),
-                            (1.0, "#55575b"),
-                        ],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#6b6d71"), (0.4, "#d8dadd"), (0.6, "#9a9ca0"), (1.0, "#55575b")]),
                 ),
             );
         }
@@ -499,24 +366,8 @@ fn ridge_clean() -> Face {
         let ink = Ink::new(8.2, "#e9eaec").weight(700.0).track(0.12);
         let cy = 393.0;
         jack_and_cable(b, root, (138.0, cy), 13.0, (w, h), "#1c1d20", false);
-        head_toggle(
-            b,
-            root,
-            "Boost",
-            &a("boost"),
-            (190.0, cy),
-            16.0,
-            Some((362.0, ink)),
-        );
-        head_toggle(
-            b,
-            root,
-            "Voice",
-            &a("voice"),
-            (243.0, cy),
-            16.0,
-            Some((362.0, ink)),
-        );
+        head_toggle(b, root, "Boost", &a("boost"), (190.0, cy), 16.0, Some((362.0, ink)));
+        head_toggle(b, root, "Voice", &a("voice"), (243.0, cy), 16.0, Some((362.0, ink)));
         let style = super::knob(
             "flat",
             38.0,
@@ -542,23 +393,12 @@ fn ridge_clean() -> Face {
             rk::knob_lt(b, root, &style, &a(addr), name, (x, cy + 2.0), 355.0, ink);
         }
         // Power, with its three pilot dots.
-        head_toggle(
-            b,
-            root,
-            "Power",
-            &a("power"),
-            (1027.0, cy),
-            16.0,
-            Some((362.0, ink)),
-        );
+        head_toggle(b, root, "Power", &a("power"), (1027.0, cy), 16.0, Some((362.0, ink)));
         for (dx, dy) in [(0.0, -4.0), (-4.0, 3.0), (4.0, 3.0)] {
             rk::led(b, root, (1002.0 + dx, cy + dy), 4.2, "#f4f7ff", true);
         }
     });
-    let mut params = vec![
-        rk::toggle(&a("boost"), "Boost", false),
-        rk::toggle(&a("voice"), "Voice", false),
-    ];
+    let mut params = vec![rk::toggle(&a("boost"), "Boost", false), rk::toggle(&a("voice"), "Voice", false)];
     params.extend(tone_params(ns));
     params.push(rk::toggle(&a("power"), "Power", true).featured());
     Face {
@@ -611,10 +451,7 @@ fn mech_rhythm() -> Face {
                 30.0,
                 1194.0,
                 495.0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#f1f2f3"), (0.5, "#e2e3e5"), (1.0, "#cfd1d4")],
-                ),
+                draw::linear(180.0, &[(0.0, "#f1f2f3"), (0.5, "#e2e3e5"), (1.0, "#cfd1d4")]),
             ),
             26.0,
         );
@@ -643,20 +480,9 @@ fn mech_rhythm() -> Face {
         );
         b.add(
             root,
-            draw::with_effects(
-                draw::rounded(face, 8.0),
-                vec![draw::inner_shadow("#0000002e", 0.0, 2.0, 5.0)],
-            ),
+            draw::with_effects(draw::rounded(face, 8.0), vec![draw::inner_shadow("#0000002e", 0.0, 2.0, 5.0)]),
         );
-        specks(
-            b,
-            root,
-            (29.0, 57.0, 1141.0, 444.0),
-            0x3ec4,
-            45.0,
-            0.12,
-            0.05,
-        );
+        specks(b, root, (29.0, 57.0, 1141.0, 444.0), 0x3ec4, 45.0, 0.12, 0.05);
         // The dark cavities at the ends of the strip's shelf.
         for (x0, x1) in [(29.0, 140.0), (1050.0, 1170.0)] {
             b.add(
@@ -672,8 +498,7 @@ fn mech_rhythm() -> Face {
             );
         }
         // The mechanism window, lit orange from inside.
-        let win =
-            "M 542 243 L 657 243 L 672 262 L 798 276 L 849 363 L 351 363 L 402 276 L 527 262 Z";
+        let win = "M 542 243 L 657 243 L 672 262 L 798 276 L 849 363 L 351 363 L 402 276 L 527 262 Z";
         let inside = draw::path(
             "mechanism",
             0.0,
@@ -685,12 +510,7 @@ fn mech_rhythm() -> Face {
                 0.5,
                 0.75,
                 0.7,
-                &[
-                    (0.0, "#ffb07a"),
-                    (0.35, ORANGE),
-                    (0.75, "#9a3b12"),
-                    (1.0, "#3a1a0c"),
-                ],
+                &[(0.0, "#ffb07a"), (0.35, ORANGE), (0.75, "#9a3b12"), (1.0, "#3a1a0c")],
             ),
         );
         let lit = b.add(root, parts::emit(inside, ORANGE, 0.7, 40.0));
@@ -698,32 +518,13 @@ fn mech_rhythm() -> Face {
         // The machined housings inside, the light spilling round their edges.
         let steel = |a: &str, z: &str| draw::linear(180.0, &[(0.0, a), (1.0, z)]);
         for (pts, a0, a1) in [
-            (
-                "M 410 282 L 520 270 L 540 300 L 540 363 L 372 363 Z",
-                "#8d9096",
-                "#4d5056",
-            ),
-            (
-                "M 790 282 L 680 270 L 660 300 L 660 363 L 828 363 Z",
-                "#8d9096",
-                "#4d5056",
-            ),
-            (
-                "M 562 243 L 638 243 L 646 300 L 554 300 Z",
-                "#a9acb1",
-                "#6d7076",
-            ),
-            (
-                "M 470 350 L 730 350 L 700 363 L 500 363 Z",
-                "#5d6066",
-                "#34363a",
-            ),
+            ("M 410 282 L 520 270 L 540 300 L 540 363 L 372 363 Z", "#8d9096", "#4d5056"),
+            ("M 790 282 L 680 270 L 660 300 L 660 363 L 828 363 Z", "#8d9096", "#4d5056"),
+            ("M 562 243 L 638 243 L 646 300 L 554 300 Z", "#a9acb1", "#6d7076"),
+            ("M 470 350 L 730 350 L 700 363 L 500 363 Z", "#5d6066", "#34363a"),
         ] {
             let n = draw::path("housing", 0.0, 0.0, w, h, pts.into(), steel(a0, a1));
-            b.add(
-                root,
-                draw::with_effects(n, vec![draw::drop_shadow("#ff7a2e99", 0.0, 0.0, 6.0)]),
-            );
+            b.add(root, draw::with_effects(n, vec![draw::drop_shadow("#ff7a2e99", 0.0, 0.0, 6.0)]));
         }
         for (x0, x1) in [(360.0, 520.0), (680.0, 840.0)] {
             rk::line(b, root, &[(x0, 292.0), (x1, 292.0)], 1.0, "#ffb27a");
@@ -748,12 +549,7 @@ fn mech_rhythm() -> Face {
             w,
             h,
             notch.into(),
-            draw::radial_at(
-                0.5,
-                0.2,
-                0.8,
-                &[(0.0, "#ffa36a"), (0.5, "#c9571e"), (1.0, "#4a200d")],
-            ),
+            draw::radial_at(0.5, 0.2, 0.8, &[(0.0, "#ffa36a"), (0.5, "#c9571e"), (1.0, "#4a200d")]),
         );
         b.add(root, parts::emit(n, ORANGE, 0.5, 20.0));
         for x in [578.0, 618.0] {
@@ -767,10 +563,7 @@ fn mech_rhythm() -> Face {
                     draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#e8e9eb"), (1.0, "#7d8086")]),
                 ),
             );
-            b.add(
-                root,
-                draw::circle("pivot pin", x, 80.0, 3.0, draw::solid("#3a3c40")),
-            );
+            b.add(root, draw::circle("pivot pin", x, 80.0, 3.0, draw::solid("#3a3c40")));
         }
         rk::line(b, root, &[(598.0, 111.0), (598.0, 243.0)], 1.2, "#e88a4e");
         // The belt, its pulleys, the turbine.
@@ -783,10 +576,7 @@ fn mech_rhythm() -> Face {
                     300.0,
                     426.0,
                     48.0,
-                    draw::linear(
-                        180.0,
-                        &[(0.0, "#c7c9cd"), (0.5, "#9c9fa5"), (1.0, "#6d7076")],
-                    ),
+                    draw::linear(180.0, &[(0.0, "#c7c9cd"), (0.5, "#9c9fa5"), (1.0, "#6d7076")]),
                 ),
                 24.0,
             ),
@@ -802,10 +592,7 @@ fn mech_rhythm() -> Face {
                     draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#e2e3e6"), (1.0, "#8b8e94")]),
                 ),
             );
-            b.add(
-                root,
-                draw::circle("pulley hub", x, 324.0, 6.0, draw::solid("#5a5d63")),
-            );
+            b.add(root, draw::circle("pulley hub", x, 324.0, 6.0, draw::solid("#5a5d63")));
         }
         for (x, rot) in [(500.0, 35.0), (700.0, -35.0)] {
             b.add(
@@ -841,22 +628,13 @@ fn mech_rhythm() -> Face {
         );
         for i in 0..12 {
             let (x, y) = draw::polar(597.0, 324.0, 39.0, f64::from(i) * 30.0);
-            b.add(
-                root,
-                draw::circle("bolt", x, y, 2.2, draw::solid("#55585e")),
-            );
+            b.add(root, draw::circle("bolt", x, y, 2.2, draw::solid("#55585e")));
         }
-        b.add(
-            root,
-            draw::circle("turbine well", 597.0, 324.0, 32.0, draw::solid("#1a1b1e")),
-        );
+        b.add(root, draw::circle("turbine well", 597.0, 324.0, 32.0, draw::solid("#1a1b1e")));
         let blades: String = (0..28)
             .map(|i| {
                 let a0 = f64::from(i) * 360.0 / 28.0;
-                let (p0, p1) = (
-                    draw::polar(597.0, 324.0, 14.0, a0),
-                    draw::polar(597.0, 324.0, 30.0, a0 + 9.0),
-                );
+                let (p0, p1) = (draw::polar(597.0, 324.0, 14.0, a0), draw::polar(597.0, 324.0, 30.0, a0 + 9.0));
                 let (p2, p3) = (
                     draw::polar(597.0, 324.0, 30.0, a0 + 13.0),
                     draw::polar(597.0, 324.0, 14.0, a0 + 5.0),
@@ -864,18 +642,7 @@ fn mech_rhythm() -> Face {
                 format!("{} ", draw::polygon(&[p0, p1, p2, p3]))
             })
             .collect();
-        let fan = b.add(
-            root,
-            draw::path(
-                "turbine blades",
-                0.0,
-                0.0,
-                w,
-                h,
-                blades,
-                draw::solid("#b9bcc2"),
-            ),
-        );
+        let fan = b.add(root, draw::path("turbine blades", 0.0, 0.0, w, h, blades, draw::solid("#b9bcc2")));
         motion::add(b, fan, motion::spin("0.15"));
         b.add(
             root,
@@ -889,20 +656,8 @@ fn mech_rhythm() -> Face {
         );
         // The engraved panel lines and the screws.
         let lines = [
-            vec![
-                (29.0, 144.0),
-                (91.0, 144.0),
-                (123.0, 84.0),
-                (243.0, 84.0),
-                (258.0, 57.0),
-            ],
-            vec![
-                (1170.0, 144.0),
-                (1110.0, 144.0),
-                (1078.0, 84.0),
-                (957.0, 84.0),
-                (942.0, 57.0),
-            ],
+            vec![(29.0, 144.0), (91.0, 144.0), (123.0, 84.0), (243.0, 84.0), (258.0, 57.0)],
+            vec![(1170.0, 144.0), (1110.0, 144.0), (1078.0, 84.0), (957.0, 84.0), (942.0, 57.0)],
             vec![(111.0, 363.0), (1089.0, 363.0)],
             vec![(29.0, 363.0), (72.0, 327.0)],
             vec![(1170.0, 363.0), (1128.0, 327.0)],
@@ -953,15 +708,7 @@ fn mech_rhythm() -> Face {
         jack_and_cable(b, root, (131.0, cy), 13.0, (w, h), "#8d9096", true);
         rk::print(b, root, "Input", (131.0, ly), ink);
         rk::line(b, root, &[(131.0, 419.0), (131.0, 428.0)], 1.2, ORANGE);
-        head_toggle(
-            b,
-            root,
-            "Voice",
-            &a("voice"),
-            (200.0, cy),
-            16.0,
-            Some((ly, ink)),
-        );
+        head_toggle(b, root, "Voice", &a("voice"), (200.0, cy), 16.0, Some((ly, ink)));
         rk::line(b, root, &[(200.0, 419.0), (200.0, 428.0)], 1.2, ORANGE);
         let style = super::knob(
             "stepped_cream",
@@ -983,16 +730,7 @@ fn mech_rhythm() -> Face {
             ],
         );
         for (i, (addr, name, _)) in TONE_STACK.iter().enumerate() {
-            rk::knob_lt(
-                b,
-                root,
-                &style,
-                &a(addr),
-                name,
-                (287.0 + 103.5 * i as f64, cy),
-                ly,
-                ink,
-            );
+            rk::knob_lt(b, root, &style, &a(addr), name, (287.0 + 103.5 * i as f64, cy), ly, ink);
         }
         let power = lit_rocker(b, root, &a("power"), (1078.0, cy - 3.0), (19.0, 46.0));
         rk::label(b, power, "Power", (1078.0, ly), ink);
@@ -1044,10 +782,7 @@ fn valve(b: &mut Builder<'_>, parent: NodeId, (cx, top, bottom): (f64, f64, f64)
             top + (bottom - top) * 0.22,
             wd * 0.56,
             (bottom - top) * 0.5,
-            draw::linear(
-                90.0,
-                &[(0.0, "#3b3230"), (0.5, "#7d6a60"), (1.0, "#3b3230")],
-            ),
+            draw::linear(90.0, &[(0.0, "#3b3230"), (0.5, "#7d6a60"), (1.0, "#3b3230")]),
         ),
     );
     let heat = draw::rounded(
@@ -1057,10 +792,7 @@ fn valve(b: &mut Builder<'_>, parent: NodeId, (cx, top, bottom): (f64, f64, f64)
             top + (bottom - top) * 0.28,
             wd * 0.24,
             (bottom - top) * 0.42,
-            draw::linear(
-                90.0,
-                &[(0.0, "#c24a12"), (0.5, "#ffc38a"), (1.0, "#c24a12")],
-            ),
+            draw::linear(90.0, &[(0.0, "#c24a12"), (0.5, "#ffc38a"), (1.0, "#c24a12")]),
         ),
         2.0,
     );
@@ -1120,24 +852,9 @@ fn slat_lead() -> Face {
                 1.5,
             ),
         );
-        specks(
-            b,
-            root,
-            (8.0, 46.0, 1184.0, 512.0),
-            0x1ead,
-            30.0,
-            0.05,
-            0.12,
-        );
+        specks(b, root, (8.0, 46.0, 1184.0, 512.0), 0x1ead, 30.0, 0.05, 0.12);
         // The cage: a dark cavity with valves, the slats over it.
-        let cage = parts::well(
-            b,
-            root,
-            "cage",
-            (21.0, 58.0, 1159.0, 377.0),
-            draw::solid("#3a3b3e"),
-            4.0,
-        );
+        let cage = parts::well(b, root, "cage", (21.0, 58.0, 1159.0, 377.0), draw::solid("#3a3b3e"), 4.0);
         specks(b, cage, (0.0, 0.0, 1159.0, 377.0), 0x51a7, 30.0, 0.05, 0.12);
         let n = 23;
         let (x0, pitch, sw, sy0, sy1) = (35.0, 49.55, 17.0, 35.0, 338.0);
@@ -1150,10 +867,7 @@ fn slat_lead() -> Face {
                 sy0,
                 pitch * f64::from(n) - 20.0,
                 sy1 - sy0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#070707"), (0.5, "#1a120e"), (1.0, "#070707")],
-                ),
+                draw::linear(180.0, &[(0.0, "#070707"), (0.5, "#1a120e"), (1.0, "#070707")]),
             ),
         );
         // Valves: pairs of power tubes and small preamp tubes.
@@ -1175,9 +889,7 @@ fn slat_lead() -> Face {
         for i in 0..=n {
             let slot_x = x0 + pitch * f64::from(i);
             let end = if i < n { slot_x - sw / 2.0 } else { 1159.0 };
-            bars.push_str(&format!(
-                "M {x:.1} 0 L {end:.1} 0 L {end:.1} 377 L {x:.1} 377 Z "
-            ));
+            bars.push_str(&format!("M {x:.1} 0 L {end:.1} 0 L {end:.1} 377 L {x:.1} 377 Z "));
             x = slot_x + sw / 2.0;
         }
         bars.push_str(&format!(
@@ -1190,15 +902,9 @@ fn slat_lead() -> Face {
             1159.0,
             377.0,
             bars,
-            draw::linear(
-                90.0,
-                &[(0.0, "#3d3e41"), (0.5, "#454649"), (1.0, "#3a3b3e")],
-            ),
+            draw::linear(90.0, &[(0.0, "#3d3e41"), (0.5, "#454649"), (1.0, "#3a3b3e")]),
         );
-        b.add(
-            cage,
-            draw::with_effects(bars, vec![draw::drop_shadow("#000000a0", 0.0, 0.0, 3.0)]),
-        );
+        b.add(cage, draw::with_effects(bars, vec![draw::drop_shadow("#000000a0", 0.0, 0.0, 3.0)]));
         specks(b, cage, (0.0, 0.0, 1159.0, 377.0), 0x51a8, 36.0, 0.04, 0.08);
         // Each slot's rounded, bevelled edge.
         for i in 0..n {
@@ -1235,15 +941,7 @@ fn slat_lead() -> Face {
         let cy = 492.0;
         jack_and_cable(b, root, (69.0, cy), 18.0, (w, h), "#1c1d20", false);
         // Voice: a small red-tipped bat, its dots and legend.
-        let voice = rk::mini_toggle(
-            b,
-            root,
-            "Voice",
-            &a("voice"),
-            (132.0, cy - 6.0),
-            11.0,
-            "black",
-        );
+        let voice = rk::mini_toggle(b, root, "Voice", &a("voice"), (132.0, cy - 6.0), 11.0, "black");
         rk::label(
             b,
             voice,
@@ -1251,17 +949,10 @@ fn slat_lead() -> Face {
             (132.0, 531.0),
             Ink::new(10.0, "#d4d5d8").weight(400.0).track(0.02).plain(),
         );
+        b.add(root, draw::circle("dot", 146.0, cy - 20.0, 1.8, draw::solid("#e6e7ea")));
         b.add(
             root,
-            draw::circle("dot", 146.0, cy - 20.0, 1.8, draw::solid("#e6e7ea")),
-        );
-        b.add(
-            root,
-            draw::stroked(
-                draw::circle("dot", 146.0, cy + 10.0, 1.8, draw::solid("#00000000")),
-                "#e6e7ea",
-                0.8,
-            ),
+            draw::stroked(draw::circle("dot", 146.0, cy + 10.0, 1.8, draw::solid("#00000000")), "#e6e7ea", 0.8),
         );
         let style = KnobStyle::new("knob.slotted", "black", 74.0, "#d9dadc");
         for (i, (addr, name, short)) in TONE_STACK.iter().enumerate() {
@@ -1309,9 +1000,7 @@ fn turn_legend(b: &mut Builder<'_>, knob: NodeId, s: &str, d: f64) {
     let (Some(body), Some(old)) = (body, old) else {
         return;
     };
-    let _ = b
-        .scene
-        .apply(frame::document::proto::Op::Remove { id: old });
+    let _ = b.scene.apply(frame::document::proto::Op::Remove { id: old });
     let c = b.scene.node(body).map_or(0.0, |n| n.size.width / 2.0);
     let k = d / 48.0;
     let size = (8.5 * k).max(7.0);
@@ -1333,35 +1022,16 @@ fn turn_legend(b: &mut Builder<'_>, knob: NodeId, s: &str, d: f64) {
 }
 
 /// A tall orange rocker lit from inside while on (the white head's power).
-fn lit_rocker(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    (rw, rh): (f64, f64),
-) -> NodeId {
+fn lit_rocker(b: &mut Builder<'_>, parent: NodeId, addr: &str, (cx, cy): (f64, f64), (rw, rh): (f64, f64)) -> NodeId {
     let bw = rw.max(TOUCH_MIN);
     let bh = rh.max(TOUCH_MIN);
-    let root = b.add(
-        parent,
-        draw::frame("Power", cx - bw / 2.0, cy - bh / 2.0, bw, bh),
-    );
+    let root = b.add(parent, draw::frame("Power", cx - bw / 2.0, cy - bh / 2.0, bw, bh));
     let (x, y) = ((bw - rw) / 2.0, (bh - rh) / 2.0);
     let bezel = draw::rounded(
-        draw::rect(
-            "bezel",
-            x - 2.0,
-            y - 2.0,
-            rw + 4.0,
-            rh + 4.0,
-            draw::solid("#2a2b2e"),
-        ),
+        draw::rect("bezel", x - 2.0, y - 2.0, rw + 4.0, rh + 4.0, draw::solid("#2a2b2e")),
         4.0,
     );
-    b.add(
-        root,
-        draw::with_effects(bezel, vec![draw::drop_shadow("#00000066", 0.0, 2.0, 3.0)]),
-    );
+    b.add(root, draw::with_effects(bezel, vec![draw::drop_shadow("#00000066", 0.0, 2.0, 3.0)]));
     b.add(
         root,
         draw::rounded(
@@ -1371,10 +1041,7 @@ fn lit_rocker(
                 y,
                 rw,
                 rh,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#7a2a10"), (0.3, "#c24a1a"), (1.0, "#e0612a")],
-                ),
+                draw::linear(180.0, &[(0.0, "#7a2a10"), (0.3, "#c24a1a"), (1.0, "#e0612a")]),
             ),
             3.0,
         ),
@@ -1386,12 +1053,7 @@ fn lit_rocker(
             y + rh * 0.35,
             rw - 3.0,
             rh * 0.6,
-            draw::radial_at(
-                0.5,
-                0.6,
-                0.7,
-                &[(0.0, "#ffe2c8"), (0.4, "#ff9a5a"), (1.0, "#e0612a")],
-            ),
+            draw::radial_at(0.5, 0.6, 0.7, &[(0.0, "#ffe2c8"), (0.4, "#ff9a5a"), (1.0, "#e0612a")]),
         ),
         3.0,
     );
@@ -1410,27 +1072,15 @@ fn lit_rocker(
             2.0,
         ),
     );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, glow.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, glow.0);
     c.binding = Some(rk::bind(addr));
     b.controls.insert(root, c);
     root
 }
 
 /// A square orange power button whose centre lights while on.
-fn power_button(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    s: f64,
-) -> NodeId {
-    let root = b.add(
-        parent,
-        draw::frame("Power", cx - s / 2.0, cy - s / 2.0, s, s),
-    );
+fn power_button(b: &mut Builder<'_>, parent: NodeId, addr: &str, (cx, cy): (f64, f64), s: f64) -> NodeId {
+    let root = b.add(parent, draw::frame("Power", cx - s / 2.0, cy - s / 2.0, s, s));
     let cap = draw::rounded(
         draw::rect(
             "cap",
@@ -1438,10 +1088,7 @@ fn power_button(
             0.0,
             s,
             s,
-            draw::linear(
-                180.0,
-                &[(0.0, "#ff8a55"), (0.5, "#e8562a"), (1.0, "#b8401c")],
-            ),
+            draw::linear(180.0, &[(0.0, "#ff8a55"), (0.5, "#e8562a"), (1.0, "#b8401c")]),
         ),
         s * 0.14,
     );
@@ -1473,10 +1120,7 @@ fn power_button(
         draw::radial(&[(0.0, "#ffffff"), (0.5, "#ffd0b0"), (1.0, "#ff8a55")]),
     );
     let eye = b.add(root, parts::emit(eye, "#ffb08a", 0.9, s * 0.4));
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, eye.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, eye.0);
     c.binding = Some(rk::bind(addr));
     b.controls.insert(root, c);
     root

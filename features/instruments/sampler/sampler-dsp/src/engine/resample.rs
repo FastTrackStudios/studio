@@ -743,7 +743,11 @@ mod tests {
     /// and both read the same frames to within a step.
     #[test]
     fn the_serial_kernel_steps_one_frame_at_a_time() {
-        let layout = Layout { start: 0, end: 100_000, looped: None };
+        let layout = Layout {
+            start: 0,
+            end: 100_000,
+            looped: None,
+        };
         let step = 1.003_7f32;
         let (mut a, mut b) = (Cursor { pos: 1, frac: 0.25 }, Cursor { pos: 1, frac: 0.25 });
         let (mut qa, mut qb) = ([Tap::default(); KONTAKT_BLOCK], [Tap::default(); KONTAKT_BLOCK]);
@@ -760,6 +764,9 @@ mod tests {
             let (lx, ly) = (x.at as f64 + f64::from(x.frac), y.at as f64 + f64::from(y.frac));
             assert!((lx - ly).abs() < 1e-3, "{lx} {ly}");
         }
-        assert!(qa.iter().zip(&qb).any(|(x, y)| x.frac != y.frac), "the kernels differ in the last bits");
+        assert!(
+            qa.iter().zip(&qb).any(|(x, y)| x.frac != y.frac),
+            "the kernels differ in the last bits"
+        );
     }
 }

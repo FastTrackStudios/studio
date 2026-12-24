@@ -202,15 +202,9 @@ fn sync_order(order: &LoroMovableList, target: &[&str]) -> LoroResult<()> {
 pub fn get(map: &LoroMap, key: &str) -> Option<Value> {
     match map.get(key)? {
         ValueOrContainer::Value(value) => Some(from_deep(&value)),
-        ValueOrContainer::Container(Container::Map(child)) => {
-            Some(from_deep(&child.get_deep_value()))
-        }
-        ValueOrContainer::Container(Container::MovableList(child)) => {
-            Some(from_deep(&child.get_deep_value()))
-        }
-        ValueOrContainer::Container(Container::List(child)) => {
-            Some(from_deep(&child.get_deep_value()))
-        }
+        ValueOrContainer::Container(Container::Map(child)) => Some(from_deep(&child.get_deep_value())),
+        ValueOrContainer::Container(Container::MovableList(child)) => Some(from_deep(&child.get_deep_value())),
+        ValueOrContainer::Container(Container::List(child)) => Some(from_deep(&child.get_deep_value())),
         ValueOrContainer::Container(_) => Some(Value::Null),
     }
 }
@@ -220,9 +214,7 @@ pub fn get(map: &LoroMap, key: &str) -> Option<Value> {
 pub fn from_deep(value: &LoroValue) -> Value {
     match value {
         LoroValue::Map(map) if is_keyed_value(map) => read_keyed(map),
-        LoroValue::Map(map) => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), from_deep(v))).collect())
-        }
+        LoroValue::Map(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), from_deep(v))).collect()),
         LoroValue::List(items) => Value::Array(items.iter().map(from_deep).collect()),
         LoroValue::Null => Value::Null,
         LoroValue::Bool(b) => Value::Bool(*b),
@@ -230,9 +222,7 @@ pub fn from_deep(value: &LoroValue) -> Value {
         LoroValue::Double(d) => Number::from_f64(*d).map_or(Value::Null, Value::Number),
         LoroValue::I64(i) => Value::Number((*i).into()),
         LoroValue::String(s) => Value::String(s.to_string()),
-        LoroValue::Binary(bytes) => {
-            Value::Array(bytes.iter().map(|b| Value::Number((*b).into())).collect())
-        }
+        LoroValue::Binary(bytes) => Value::Array(bytes.iter().map(|b| Value::Number((*b).into())).collect()),
         LoroValue::Container(id) => Value::String(id.to_string()),
     }
 }
@@ -262,10 +252,7 @@ fn read_keyed(map: &loro::LoroMapValue) -> Value {
             }
         }
     }
-    let mut rest: Vec<(&String, &LoroValue)> = items
-        .iter()
-        .filter(|(id, _)| !seen.contains(id.as_str()))
-        .collect();
+    let mut rest: Vec<(&String, &LoroValue)> = items.iter().filter(|(id, _)| !seen.contains(id.as_str())).collect();
     rest.sort_by(|a, b| a.0.cmp(b.0));
     out.extend(rest.into_iter().map(|(_, item)| from_deep(item)));
     Value::Array(out)
@@ -284,8 +271,6 @@ pub fn to_loro(value: &Value) -> LoroValue {
         ),
         Value::String(s) => LoroValue::String(s.as_str().into()),
         Value::Array(items) => LoroValue::List(items.iter().map(to_loro).collect()),
-        Value::Object(map) => {
-            LoroValue::Map(map.iter().map(|(k, v)| (k.clone(), to_loro(v))).collect())
-        }
+        Value::Object(map) => LoroValue::Map(map.iter().map(|(k, v)| (k.clone(), to_loro(v))).collect()),
     }
 }

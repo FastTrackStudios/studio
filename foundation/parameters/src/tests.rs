@@ -18,10 +18,8 @@ fn specs() -> Vec<Parameter> {
         Parameter::new("m", "Mix", Unit::Percent, 0.0, 1.0, 0.5),
         Parameter::new("q", "Q", Unit::Number { decimals: 2 }, 0.1, 10.0, 0.71),
         Parameter::choice("mode", "Mode", &["Kick", "Snare", "Tom"]),
-        Parameter::new("pan", "Pan", Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0).with_taper(Taper::SymmetricalSkewed {
-            factor: 0.5,
-            center: 0.0,
-        }),
+        Parameter::new("pan", "Pan", Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0)
+            .with_taper(Taper::SymmetricalSkewed { factor: 0.5, center: 0.0 }),
         Parameter::new("bands", "Bands", Unit::Number { decimals: 0 }, 1.0, 8.0, 4.0).with_steps(8),
         Parameter::new("ratio", "Ratio", Unit::Ratio, 1.0, 20.0, 4.0),
     ]
@@ -50,7 +48,9 @@ fn every_value_prints_text_that_reads_back_as_itself() {
 #[test]
 fn text_is_in_the_units_a_person_reads() {
     let all = specs();
-    let [gain, on, freq, time, mix, q, mode, ..] = &all[..] else { unreachable!() };
+    let [gain, on, freq, time, mix, q, mode, ..] = &all[..] else {
+        unreachable!()
+    };
     assert_eq!(gain.text(-12.0), "-12.0 dB");
     assert_eq!((on.text(1.0), on.text(0.0)), ("On".into(), "Off".into()));
     assert_eq!((freq.text(5500.0), freq.text(440.0)), ("5.50 kHz".into(), "440.0 Hz".into()));
@@ -64,7 +64,9 @@ fn text_is_in_the_units_a_person_reads() {
 #[test]
 fn text_is_read_with_or_without_its_unit_in_any_case() {
     let all = specs();
-    let [gain, on, freq, _, mix, _, mode, ..] = &all[..] else { unreachable!() };
+    let [gain, on, freq, _, mix, _, mode, ..] = &all[..] else {
+        unreachable!()
+    };
     assert_eq!(gain.parse("-6 dB"), Ok(-6.0));
     assert_eq!(gain.parse("-6db"), Ok(-6.0));
     assert_eq!(gain.parse("-6"), Ok(-6.0));
@@ -121,11 +123,12 @@ fn a_logarithmic_range_touching_zero_is_linear() {
 #[test]
 fn a_skew_bends_the_knob_and_a_symmetrical_one_keeps_its_centre_at_half() {
     let time = Parameter::new("t", "Time", Unit::Milliseconds, 0.0, 100.0, 0.0).with_taper(Taper::Skewed { factor: 0.5 });
-    assert!(close(time.normalize(25.0).get(), 0.5), "nice-plug: normalized = proportion ^ factor");
-    let pan = Parameter::new("p", "Pan", Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0).with_taper(Taper::SymmetricalSkewed {
-        factor: 0.5,
-        center: 0.0,
-    });
+    assert!(
+        close(time.normalize(25.0).get(), 0.5),
+        "nice-plug: normalized = proportion ^ factor"
+    );
+    let pan = Parameter::new("p", "Pan", Unit::Number { decimals: 2 }, -1.0, 1.0, 0.0)
+        .with_taper(Taper::SymmetricalSkewed { factor: 0.5, center: 0.0 });
     assert!(close(pan.normalize(0.0).get(), 0.5));
     assert!(close(pan.plain(Normalized::new(0.5)), 0.0));
 }
@@ -160,16 +163,31 @@ fn a_range_with_no_span_is_always_its_one_value() {
 #[test]
 fn a_bad_description_is_refused_for_its_reason() {
     let ok = Parameter::new("g", "Gain", Unit::Decibels, -60.0, 24.0, 0.0);
-    assert_eq!(Parameter { name: " ".into(), ..ok.clone() }.check(), Err(ParameterError::NoName));
     assert_eq!(
-        Parameter { max: f64::INFINITY, ..ok.clone() }.check(),
+        Parameter {
+            name: " ".into(),
+            ..ok.clone()
+        }
+        .check(),
+        Err(ParameterError::NoName)
+    );
+    assert_eq!(
+        Parameter {
+            max: f64::INFINITY,
+            ..ok.clone()
+        }
+        .check(),
         Err(ParameterError::NotARange {
             min: -60.0,
             max: f64::INFINITY
         })
     );
     assert_eq!(
-        Parameter { default: 30.0, ..ok.clone() }.check(),
+        Parameter {
+            default: 30.0,
+            ..ok.clone()
+        }
+        .check(),
         Err(ParameterError::DefaultOutOfRange {
             default: 30.0,
             min: -60.0,
@@ -199,11 +217,11 @@ fn an_address_names_its_holder_and_the_parameter_there() {
         serde_json::to_string(&fader).unwrap(),
         r#"{"holder":{"track":3},"parameter":"volume"}"#
     );
+    assert_eq!(serde_json::to_string(&plug_in).unwrap(), r#"{"holder":{"slot":9},"parameter":42}"#);
     assert_eq!(
-        serde_json::to_string(&plug_in).unwrap(),
-        r#"{"holder":{"slot":9},"parameter":42}"#
+        serde_json::from_str::<Address>(r#"{"holder":"master","parameter":"pan"}"#).unwrap(),
+        Address::new(Holder::Master, strip::PAN)
     );
-    assert_eq!(serde_json::from_str::<Address>(r#"{"holder":"master","parameter":"pan"}"#).unwrap(), Address::new(Holder::Master, strip::PAN));
 }
 
 #[test]
@@ -256,7 +274,12 @@ fn every_strip_parameter_is_described_and_round_trips_its_text() {
             parameter.check().unwrap();
             for plain in [parameter.min, parameter.default, parameter.max] {
                 let text = parameter.text(plain);
-                assert_eq!(parameter.text(parameter.parse(&text).unwrap()), text, "{holder:?} {}", parameter.name);
+                assert_eq!(
+                    parameter.text(parameter.parse(&text).unwrap()),
+                    text,
+                    "{holder:?} {}",
+                    parameter.name
+                );
             }
         }
     }
@@ -285,7 +308,11 @@ fn a_macro_knob_is_named_by_its_number() {
 
 #[test]
 fn the_new_holders_read_and_write_as_plain_names() {
-    for (holder, json) in [(Holder::Project, r#""project""#), (Holder::Lighting, r#""lighting""#), (Holder::Video, r#""video""#)] {
+    for (holder, json) in [
+        (Holder::Project, r#""project""#),
+        (Holder::Lighting, r#""lighting""#),
+        (Holder::Video, r#""video""#),
+    ] {
         assert_eq!(serde_json::to_string(&holder).unwrap(), json);
         assert_eq!(serde_json::from_str::<Holder>(json).unwrap(), holder);
     }

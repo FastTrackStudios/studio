@@ -10,11 +10,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use chord_chart::chart::commands::Command;
 use crate::api::pipeline::ChartPipeline;
 use crate::api::style::leak_style;
 use crate::layout::chart::{ChartLayoutConfig, LayoutMode};
 use crate::style::MStyle;
+use chord_chart::chart::commands::Command;
 
 fn output_dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/output");

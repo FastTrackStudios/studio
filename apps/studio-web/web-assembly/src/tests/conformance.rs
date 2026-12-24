@@ -2,8 +2,8 @@
 //! the made-up library's Drive in memory. (Over the server's, `WebDrive`
 //! needs a server: see web-drive-access.)
 
-use drive_access::{DocPath, OrgId};
 use crate::{AnyDrive, FakeDrive};
+use drive_access::{DocPath, OrgId};
 
 drive_access_conformance::suite!(|fixture: &drive_access_conformance::Fixture| {
     let fake = FakeDrive::new();
@@ -15,7 +15,11 @@ drive_access_conformance::suite!(|fixture: &drive_access_conformance::Fixture| {
     let files = fixture.files.clone();
     let touching = fake.clone();
     (AnyDrive::Fake(fake), move |org: &OrgId, path: &DocPath| {
-        let mut bytes = files.iter().find(|(each, _)| each == path).map(|(_, bytes)| bytes.clone()).unwrap_or_default();
+        let mut bytes = files
+            .iter()
+            .find(|(each, _)| each == path)
+            .map(|(_, bytes)| bytes.clone())
+            .unwrap_or_default();
         bytes.push(b'\n');
         touching.put(org, path, bytes);
     })

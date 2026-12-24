@@ -28,4 +28,3 @@ fn manifest() -> Option<&'static Value> {
 pub fn editor_face(kind: &str, pick: Pick<'_>) -> Option<EditorFace> {
     block_faces::choice::editor_face_in(manifest()?, kind, pick)
 }
-

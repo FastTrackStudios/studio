@@ -75,15 +75,9 @@ pub fn NotePicker(
             if !enabled {
                 return;
             }
-            let i = NoteValue::ALL
-                .iter()
-                .position(|v| *v == now.value)
-                .unwrap_or(0) as i32;
+            let i = NoteValue::ALL.iter().position(|v| *v == now.value).unwrap_or(0) as i32;
             let next = (i + delta).clamp(0, NoteValue::ALL.len() as i32 - 1);
-            set(
-                &handle,
-                MusicalTime::new(NoteValue::ALL[next as usize], now.flavour),
-            );
+            set(&handle, MusicalTime::new(NoteValue::ALL[next as usize], now.flavour));
         }
     };
 
@@ -95,11 +89,7 @@ pub fn NotePicker(
             if !enabled {
                 return;
             }
-            let next = if now.flavour == f {
-                Flavour::Straight
-            } else {
-                f
-            };
+            let next = if now.flavour == f { Flavour::Straight } else { f };
             set(&handle, MusicalTime::new(now.value, next));
         }
     };
@@ -115,25 +105,13 @@ pub fn NotePicker(
             "border:1px solid {}; border-radius:{}; cursor:pointer; \
              padding:{} {}; font-size:{}; line-height:1; font-weight:600; \
              background:{}; color:{};",
-            if on {
-                accent.clone()
-            } else {
-                "#00000033".to_string()
-            },
+            if on { accent.clone() } else { "#00000033".to_string() },
             px(3.0),
             px(1.0),
             px(4.0),
             px(9.0),
-            if on {
-                accent.clone()
-            } else {
-                "transparent".to_string()
-            },
-            if on {
-                "#101216".to_string()
-            } else {
-                ink.clone()
-            },
+            if on { accent.clone() } else { "transparent".to_string() },
+            if on { "#101216".to_string() } else { ink.clone() },
         )
     };
 

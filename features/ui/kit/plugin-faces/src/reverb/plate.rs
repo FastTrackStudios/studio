@@ -44,24 +44,15 @@ fn spring(a: (f64, f64), b: (f64, f64), n: usize, amp: f64) -> Vec<(f64, f64)> {
 fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
     // Tubular frame.
     let tube = draw::stroked(
-        draw::rounded(
-            draw::frame("frame tube", 12.0, 10.0, w - 24.0, h - 20.0),
-            8.0,
-        ),
+        draw::rounded(draw::frame("frame tube", 12.0, 10.0, w - 24.0, h - 20.0), 8.0),
         "#7b8187",
         5.0,
     );
-    b.add(
-        tank,
-        draw::with_effects(tube, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]),
-    );
+    b.add(tank, draw::with_effects(tube, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]));
     b.add(
         tank,
         draw::stroked(
-            draw::rounded(
-                draw::frame("tube light", 13.5, 11.0, w - 27.0, h - 22.0),
-                7.0,
-            ),
+            draw::rounded(draw::frame("tube light", 13.5, 11.0, w - 27.0, h - 22.0), 7.0),
             "#c9ced333",
             1.0,
         ),
@@ -114,8 +105,7 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
     // Rolling-mill grain along the sheet.
     let grain: Vec<Vec<(f64, f64)>> = (0..26)
         .map(|i| {
-            let y =
-                py + 3.25 + (ph - 6.0) * f64::from(i) / 25.0 + super::jitter(f64::from(i)) * 2.0;
+            let y = py + 3.25 + (ph - 6.0) * f64::from(i) / 25.0 + super::jitter(f64::from(i)) * 2.0;
             vec![(px + 2.0, y), (px + pw - 2.0, y)]
         })
         .collect();
@@ -168,14 +158,8 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
             ),
         ),
     );
-    b.add(
-        tank,
-        draw::circle("pole", dx, dy, 3.5, draw::solid("#1b1b1d")),
-    );
-    for (x, y) in [
-        (px + pw * 0.14, py + ph * 0.28),
-        (px + pw * 0.2, py + ph * 0.76),
-    ] {
+    b.add(tank, draw::circle("pole", dx, dy, 3.5, draw::solid("#1b1b1d")));
+    for (x, y) in [(px + pw * 0.14, py + ph * 0.28), (px + pw * 0.2, py + ph * 0.76)] {
         b.add(
             tank,
             draw::with_effects(
@@ -193,27 +177,10 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
                 vec![draw::drop_shadow("#00000080", 0.0, 1.5, 2.0)],
             ),
         );
-        b.add(
-            tank,
-            draw::circle("contact", x, y, 2.2, draw::solid("#c9a64c")),
-        );
-        ui::line(
-            b,
-            tank,
-            "lead",
-            &[(x - 9.0, y), (px - 6.0, y), (17.0, y)],
-            1.0,
-            "#141416",
-        );
+        b.add(tank, draw::circle("contact", x, y, 2.2, draw::solid("#c9a64c")));
+        ui::line(b, tank, "lead", &[(x - 9.0, y), (px - 6.0, y), (17.0, y)], 1.0, "#141416");
     }
-    ui::line(
-        b,
-        tank,
-        "lead",
-        &[(dx, dy + 15.0), (dx, h - 13.0)],
-        1.0,
-        "#141416",
-    );
+    ui::line(b, tank, "lead", &[(dx, dy + 15.0), (dx, h - 13.0)], 1.0, "#141416");
     // The damper: a porous plate close alongside, on its crank.
     let (mx, my, mw, mh) = (px + pw * 0.7, py - 8.0, pw * 0.26, ph + 16.0);
     let damper = draw::rounded(
@@ -247,10 +214,7 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         yy += 6.0;
         row += 1;
     }
-    b.add(
-        tank,
-        ui::area("felt pores", holes, w, h, draw::solid("#8a7d6c66")),
-    );
+    b.add(tank, ui::area("felt pores", holes, w, h, draw::solid("#8a7d6c66")));
     // Crank: a rod out to the frame, with its motor.
     ui::line(
         b,
@@ -270,10 +234,7 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
                     my + mh * 0.5 - 12.0,
                     20.0,
                     24.0,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#4a4d51"), (0.5, "#8e949a"), (1.0, "#3c3f43")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#4a4d51"), (0.5, "#8e949a"), (1.0, "#3c3f43")]),
                 ),
                 3.0,
             ),
@@ -291,16 +252,7 @@ fn plate_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64) {
         "#3b4248",
         700.0,
     );
-    ui::silk(
-        b,
-        tank,
-        "Damper",
-        mx + mw / 2.0,
-        my + 10.0,
-        6.5,
-        "#d8cbb8",
-        800.0,
-    );
+    ui::silk(b, tank, "Damper", mx + mw / 2.0, my + 10.0, 6.5, "#d8cbb8", 800.0);
 }
 
 pub fn face() -> Face {
@@ -310,26 +262,8 @@ pub fn face() -> Face {
 
         // ── Badge ──────────────────────────────────────────────────────
         ui::plain(b, panel, "Plate", 80.0, 34.0, 19.0, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "Steel plate reverberation unit",
-            116.0,
-            30.0,
-            7.5,
-            INK,
-            800.0,
-        );
-        ui::silk_left(
-            b,
-            panel,
-            "Remote control · mono in / stereo out",
-            116.0,
-            42.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        ui::silk_left(b, panel, "Steel plate reverberation unit", 116.0, 30.0, 7.5, INK, 800.0);
+        ui::silk_left(b, panel, "Remote control · mono in / stereo out", 116.0, 42.0, 6.0, DIM, 700.0);
 
         // ── The plate, through its window ──────────────────────────────
         let (tx, ty, tw, th) = (46.0, 58.0, 520.0, 186.0);
@@ -362,21 +296,14 @@ pub fn face() -> Face {
         plate_art(b, tank, tw, th);
         let sheen = draw::linear(
             160.0,
-            &[
-                (0.0, "#ffffff14"),
-                (0.3, "#ffffff06"),
-                (0.31, "#ffffff00"),
-                (1.0, "#ffffff00"),
-            ],
+            &[(0.0, "#ffffff14"), (0.3, "#ffffff06"), (0.31, "#ffffff00"), (1.0, "#ffffff00")],
         );
         b.add(tank, draw::rect("glass", 0.0, 0.0, tw, th, sheen));
 
         // ── The remote: DECAY TIME ─────────────────────────────────────
         let (kx, ky) = (690.0, 158.0);
         ui::silk(b, panel, "Decay Time", kx, 62.0, 10.0, INK, 800.0);
-        let big = Dial::new("knob.pointer", "black", 76.0, INK, DIM)
-            .scale(DECAY_MARKS)
-            .legend(0.0);
+        let big = Dial::new("knob.pointer", "black", 76.0, INK, DIM).scale(DECAY_MARKS).legend(0.0);
         ui::dial(b, panel, "plate/decay", "Decay Time", kx, ky, &big);
         ui::silk(b, panel, "Seconds", kx, ky + 76.0, 7.0, DIM, 800.0);
 
@@ -397,15 +324,7 @@ pub fn face() -> Face {
             .options(&["I", "II", "III"]);
         let k = ui::put(b, panel, "button.metal_bank", &keys, 850.0, 256.0);
         ui::strip_legend(b, k);
-        ui::bank_labels(
-            b,
-            panel,
-            k,
-            &["Classic", "Digital", "Modern"],
-            300.0,
-            6.5,
-            DIM,
-        );
+        ui::bank_labels(b, panel, k, &["Classic", "Digital", "Modern"], 300.0, 6.5, DIM);
         ui::silk(b, panel, "Plate", 850.0, 318.0, 7.5, INK, 800.0);
         ui::rule(b, panel, 604.0, 60.0, 1.0, 270.0, "#00000033");
         ui::rule(b, panel, 605.0, 60.0, 1.0, 270.0, "#ffffff66");
@@ -429,13 +348,7 @@ pub fn face() -> Face {
     });
 
     let params = vec![
-        ui::param(
-            "plate/decay",
-            "Decay Time",
-            ui::printed(DECAY_S, Unit::Seconds),
-            2.0,
-        )
-        .featured(),
+        ui::param("plate/decay", "Decay Time", ui::printed(DECAY_S, Unit::Seconds), 2.0).featured(),
         super::predelay("plate/predelay", "Pre-Delay", 10.0),
         super::pct("plate/tone", "Tone", 55.0),
         super::pct("plate/damping", "HF Damping", 25.0),

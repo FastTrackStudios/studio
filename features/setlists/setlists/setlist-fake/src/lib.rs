@@ -53,7 +53,9 @@ impl SetlistStore for MemoryStore {
             .iter()
             .map(|entry| match &entry.piece {
                 Piece::Section { .. } | Piece::Item { .. } => Availability::NotASong,
-                Piece::Song { song, title, arrangement, .. } => match inner.0.get_or_titled(song, title) {
+                Piece::Song {
+                    song, title, arrangement, ..
+                } => match inner.0.get_or_titled(song, title) {
                     None => Availability::NotHere(NotHere::NotInLibrary),
                     Some(placed) => match placed.session_folder(arrangement.as_deref()) {
                         Ok(Some(folder)) => Availability::Here {

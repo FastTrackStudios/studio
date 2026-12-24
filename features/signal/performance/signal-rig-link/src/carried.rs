@@ -74,7 +74,11 @@ impl RigServer {
     /// Serving nothing yet, on `carrier` (as [`RIG`]).
     #[must_use]
     pub fn new(carrier: CarrierRef) -> RigServer {
-        RigServer { carrier, served: None, failed: None }
+        RigServer {
+            carrier,
+            served: None,
+            failed: None,
+        }
     }
 
     /// The controllers there now.
@@ -94,8 +98,13 @@ impl RigServer {
 
     fn said(&self) -> FromRig {
         match &self.served {
-            Some((rig, value)) => FromRig::Rig { rig: value.clone(), rate: rig.rate() },
-            None => FromRig::NoRig { failed: self.failed.clone() },
+            Some((rig, value)) => FromRig::Rig {
+                rig: value.clone(),
+                rate: rig.rate(),
+            },
+            None => FromRig::NoRig {
+                failed: self.failed.clone(),
+            },
         }
     }
 
@@ -111,7 +120,9 @@ impl RigServer {
                     let _ = self.carrier.send(To::Peer(peer), encode(&said));
                 }
                 Event::Received { from, bytes } => {
-                    let Ok(command) = serde_json::from_slice::<Command>(&bytes) else { continue };
+                    let Ok(command) = serde_json::from_slice::<Command>(&bytes) else {
+                        continue;
+                    };
                     if let Some(answer) = self.play(command, &mut asked) {
                         let _ = self.carrier.send(To::Peer(from), encode(&answer));
                     }
@@ -139,13 +150,23 @@ impl RigServer {
         let (rig, _) = self.served.as_ref()?;
         match command {
             Command::Play(id) => drop(rig.play(&id)),
-            Command::Set { patch, block, parameter, value } => drop(rig.set(&patch, &block, &parameter, value)),
+            Command::Set {
+                patch,
+                block,
+                parameter,
+                value,
+            } => drop(rig.set(&patch, &block, &parameter, value)),
             Command::Bypass { patch, block, bypass } => drop(rig.bypass(&patch, &block, bypass)),
             Command::Mute(muted) => rig.mute_input(muted),
             Command::Replace { id, chain } => drop(rig.replace_patch(&id, &chain)),
             Command::Panic { patches } => drop(rig.panic(&patches)),
             Command::State => {
-                return Some(FromRig::State(RigState { patches: rig.patches(), playing: rig.playing(), peak: rig.take_peak(), blocks: 0 }));
+                return Some(FromRig::State(RigState {
+                    patches: rig.patches(),
+                    playing: rig.playing(),
+                    peak: rig.take_peak(),
+                    blocks: 0,
+                }));
             }
             Command::Heard => return Some(FromRig::Heard(rig.heard())),
             Command::Load { .. } | Command::Unload | Command::Wanted { .. } => {}
@@ -178,7 +199,12 @@ impl RigDial {
     /// `parameters_of` (the built-ins' contracts: [`crate::builtin_parameters`]).
     #[must_use]
     pub fn new(carrier: CarrierRef, parameters_of: ParametersOf) -> RigDial {
-        RigDial { carrier, parameters_of, linked: None, state: Dialled::Waiting }
+        RigDial {
+            carrier,
+            parameters_of,
+            linked: None,
+            state: Dialled::Waiting,
+        }
     }
 
     /// Ask the device to load `rig` (a profile, or patches alone); whether
@@ -268,7 +294,10 @@ mod tests {
 
     fn patches() -> Patches {
         Patches {
-            patches: vec![("a/a".into(), Chain::serial("a", vec![Block::signal("eq", "eq")])), ("b/b".into(), Chain::serial("b", vec![]))],
+            patches: vec![
+                ("a/a".into(), Chain::serial("a", vec![Block::signal("eq", "eq")])),
+                ("b/b".into(), Chain::serial("b", vec![])),
+            ],
             playing: "a/a".into(),
         }
     }
@@ -298,7 +327,12 @@ mod tests {
         server.serve(None, Some("no interface".into()));
         assert!(dial.poll());
         assert!(dial.linked().is_none());
-        assert_eq!(*dial.state(), Dialled::NoRig { failed: Some("no interface".into()) });
+        assert_eq!(
+            *dial.state(),
+            Dialled::NoRig {
+                failed: Some("no interface".into())
+            }
+        );
     }
 
     #[test]

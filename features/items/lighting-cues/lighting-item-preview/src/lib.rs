@@ -36,7 +36,9 @@ pub struct LightClip {
 /// for one that plays nothing yet.
 pub fn name(item: &item::Item, show: &show::ShowDocument) -> String {
     use lighting_item::{ClipContent, LightingItem};
-    let Some(lights) = LightingItem::from_data(&item.data) else { return "Lighting".to_owned() };
+    let Some(lights) = LightingItem::from_data(&item.data) else {
+        return "Lighting".to_owned();
+    };
     let mut clips: Vec<&lighting_item::Clip> = lights.clips.values().collect();
     clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
     let mut names: Vec<String> = Vec::new();
@@ -45,7 +47,9 @@ pub fn name(item: &item::Item, show: &show::ShowDocument) -> String {
             ClipContent::Preset { name, .. } => name.clone(),
             ClipContent::Look { look } => look.clone(),
             ClipContent::Effect { effect, .. } => effect.clone(),
-            ClipContent::Cue { list, cue } => show.cue(*list, *cue).map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
+            ClipContent::Cue { list, cue } => show
+                .cue(*list, *cue)
+                .map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
             ClipContent::Item { item } => format!("item {}", item.0),
             ClipContent::Press { entry } => entry.clone(),
         };
@@ -101,14 +105,22 @@ impl ShowColours {
                 }
             }
         }
-        if let Some(pool) = show.library.palettes.as_ref().and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()) {
+        if let Some(pool) = show
+            .library
+            .palettes
+            .as_ref()
+            .and_then(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok())
+        {
             for colour in pool.get("colors").and_then(serde_json::Value::as_array).into_iter().flatten() {
                 if let (Some(name), Some(rgb)) = (colour.get("name").and_then(serde_json::Value::as_str), rgb(colour)) {
                     colours.entry(name.to_owned()).or_insert(rgb);
                 }
             }
             for split in pool.get("splits").and_then(serde_json::Value::as_array).into_iter().flatten() {
-                if let (Some(name), Some(first)) = (split.get("name").and_then(serde_json::Value::as_str), split.get("colors").and_then(|c| c.get(0))) {
+                if let (Some(name), Some(first)) = (
+                    split.get("name").and_then(serde_json::Value::as_str),
+                    split.get("colors").and_then(|c| c.get(0)),
+                ) {
                     splits.entry(name.to_owned()).or_insert_with(|| first.clone());
                 }
             }
@@ -120,7 +132,12 @@ impl ShowColours {
                 colours.entry(name.to_owned()).or_insert(rgb);
             }
         }
-        let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
+        let scenes = show
+            .library
+            .scenes
+            .iter()
+            .filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?)))
+            .collect();
         ShowColours { colours, splits, scenes }
     }
 
@@ -135,7 +152,11 @@ impl ShowColours {
             let first = self.splits.get(name)?;
             match first {
                 serde_json::Value::String(named) => self.colours.get(named).copied(),
-                inline => Some([inline.get("red")?.as_f64()?, inline.get("green")?.as_f64()?, inline.get("blue")?.as_f64()?]),
+                inline => Some([
+                    inline.get("red")?.as_f64()?,
+                    inline.get("green")?.as_f64()?,
+                    inline.get("blue")?.as_f64()?,
+                ]),
             }
         })?;
         let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -172,17 +193,31 @@ pub fn preview(item: &item::Item, show: &show::ShowDocument, tempo: &tempo_map::
             let mut level = 1.0_f64;
             let (name, colour) = match &clip.content {
                 ClipContent::Cue { list, cue } => match show.cue(*list, *cue) {
-                    Some(found) => (found.name.clone(), found.appearance.as_ref().map(|a| a.color.clone()).filter(|c| !c.is_empty())),
+                    Some(found) => (
+                        found.name.clone(),
+                        found.appearance.as_ref().map(|a| a.color.clone()).filter(|c| !c.is_empty()),
+                    ),
                     None => (format!("cue {} (gone)", cue.0), None),
                 },
                 ClipContent::Look { look } => (look.clone(), None),
                 ClipContent::Effect { effect, .. } => (effect.clone(), None),
-                ClipContent::Preset { kind: PresetKind::Set, name, palettes } => {
+                ClipContent::Preset {
+                    kind: PresetKind::Set,
+                    name,
+                    palettes,
+                } => {
                     let set = colours.set(name, palettes);
                     level = set.and_then(|set| set.level).unwrap_or(1.0);
-                    (name.clone(), set.and_then(|set| set.colour.as_deref()).and_then(|colour| colours.css(colour)))
+                    (
+                        name.clone(),
+                        set.and_then(|set| set.colour.as_deref()).and_then(|colour| colours.css(colour)),
+                    )
                 }
-                ClipContent::Preset { kind: PresetKind::Colour, name, .. } => (name.clone(), colours.css(name)),
+                ClipContent::Preset {
+                    kind: PresetKind::Colour,
+                    name,
+                    ..
+                } => (name.clone(), colours.css(name)),
                 ClipContent::Preset { name, .. } => (name.clone(), None),
                 ClipContent::Item { item } => (format!("item {}", item.0), None),
                 ClipContent::Press { entry } => (entry.clone(), colours.css(entry)),

@@ -7,7 +7,8 @@ use people::PersonKey;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use setlist::{
-    Date, Details, Entry, EntryId, Lineup, Piece, Position, Setlist, SetlistError, SetlistId, Setlists, SeatRig, ShowChoice, SongPlan, Takes, Tracks, Words,
+    Date, Details, Entry, EntryId, Lineup, Piece, Position, SeatRig, Setlist, SetlistError, SetlistId, Setlists, ShowChoice, SongPlan,
+    Takes, Tracks, Words,
 };
 
 use crate::{clock, name_of, song_number};

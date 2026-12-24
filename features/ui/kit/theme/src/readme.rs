@@ -14,7 +14,12 @@ pub const SECTIONS: &[(&str, &[&str])] = &[
     ("Track panel (TCP)", &["tcp"]),
     (
         "Arrangement",
-        &["arrangement", "arrangement-with-automation", "arrangement-with-comping-lanes", "arrangement-with-tempo-and-time-signature-changes"],
+        &[
+            "arrangement",
+            "arrangement-with-automation",
+            "arrangement-with-comping-lanes",
+            "arrangement-with-tempo-and-time-signature-changes",
+        ],
     ),
     ("Mixer", &["mixer"]),
     ("MIDI editor", &["midi-editor"]),
@@ -39,8 +44,14 @@ impl Column {
     #[must_use]
     pub fn parse(text: &str) -> Column {
         match text.split_once('=') {
-            Some((folder, label)) => Column { folder: folder.into(), label: label.into() },
-            None => Column { folder: text.into(), label: text.into() },
+            Some((folder, label)) => Column {
+                folder: folder.into(),
+                label: label.into(),
+            },
+            None => Column {
+                folder: text.into(),
+                label: text.into(),
+            },
         }
     }
 }
@@ -78,7 +89,11 @@ pub fn section(pack: &Path, columns: &[Column]) -> String {
     );
     // The hero: the whole arrangement in the first theme.
     if let Some(first) = columns.iter().find(|c| has(c, "arrangement")) {
-        let _ = writeln!(out, "<p align=\"center\"><img src=\"gallery/{}/arrangement.png\" width=\"960\" alt=\"The arrangement, {}\"></p>\n", first.folder, first.label);
+        let _ = writeln!(
+            out,
+            "<p align=\"center\"><img src=\"gallery/{}/arrangement.png\" width=\"960\" alt=\"The arrangement, {}\"></p>\n",
+            first.folder, first.label
+        );
     }
     let mut sizes: Vec<(String, (u32, u32), u64)> = Vec::new();
     for (heading, stems) in SECTIONS {
@@ -86,7 +101,10 @@ pub fn section(pack: &Path, columns: &[Column]) -> String {
         let present: Vec<&str> = stems.iter().copied().filter(|stem| columns.iter().any(|c| has(c, stem))).collect();
         let missing: Vec<&str> = stems.iter().copied().filter(|stem| !present.contains(stem)).collect();
         if present.is_empty() {
-            let why = stems.iter().find_map(|stem| NOT_YET.iter().find(|(s, _)| s == stem).map(|(_, why)| *why)).unwrap_or("no shot of it yet");
+            let why = stems
+                .iter()
+                .find_map(|stem| NOT_YET.iter().find(|(s, _)| s == stem).map(|(_, why)| *why))
+                .unwrap_or("no shot of it yet");
             let _ = writeln!(out, "*Not yet:* {why}.\n");
             continue;
         }
@@ -97,12 +115,23 @@ pub fn section(pack: &Path, columns: &[Column]) -> String {
             if stems.len() > 1 {
                 let _ = writeln!(out, "**{}**\n", title(stem));
             }
-            let _ = writeln!(out, "| {} |\n|{}", columns.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(" | "), "---|".repeat(columns.len()));
+            let _ = writeln!(
+                out,
+                "| {} |\n|{}",
+                columns.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(" | "),
+                "---|".repeat(columns.len())
+            );
             let cells: Vec<String> = columns
                 .iter()
                 .map(|c| {
                     if has(c, stem) {
-                        format!("<a href=\"gallery/{0}/{1}.png\"><img src=\"gallery/{0}/{1}.png\" width=\"{width}\" alt=\"{2}, {3}\"></a>", c.folder, stem, title(stem), c.label)
+                        format!(
+                            "<a href=\"gallery/{0}/{1}.png\"><img src=\"gallery/{0}/{1}.png\" width=\"{width}\" alt=\"{2}, {3}\"></a>",
+                            c.folder,
+                            stem,
+                            title(stem),
+                            c.label
+                        )
                     } else {
                         "*not taken*".into()
                     }
@@ -127,17 +156,34 @@ pub fn section(pack: &Path, columns: &[Column]) -> String {
         .collect();
     gestures.sort();
     if gestures.is_empty() {
-        let _ = writeln!(out, "### Arrangement, gesture by gesture\n\n*Not yet:* the showcase's clip of each gesture, in this pack's themes.\n");
+        let _ = writeln!(
+            out,
+            "### Arrangement, gesture by gesture\n\n*Not yet:* the showcase's clip of each gesture, in this pack's themes.\n"
+        );
     } else {
         let _ = writeln!(out, "### Arrangement, gesture by gesture\n");
-        let _ = writeln!(out, "<details><summary>{} clips, one per pointer gesture (the showcase's interactions)</summary>\n", gestures.len());
-        let _ = writeln!(out, "| gesture | {} |\n|---|{}", columns.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(" | "), "---|".repeat(columns.len()));
+        let _ = writeln!(
+            out,
+            "<details><summary>{} clips, one per pointer gesture (the showcase's interactions)</summary>\n",
+            gestures.len()
+        );
+        let _ = writeln!(
+            out,
+            "| gesture | {} |\n|---|{}",
+            columns.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(" | "),
+            "---|".repeat(columns.len())
+        );
         for gesture in &gestures {
             let cells: Vec<String> = columns
                 .iter()
                 .map(|c| {
                     if clips.join(&c.folder).join(format!("{gesture}.gif")).is_file() {
-                        format!("<img src=\"gallery/clips/{}/{gesture}.gif\" width=\"320\" alt=\"{}, {}\">", c.folder, title(gesture), c.label)
+                        format!(
+                            "<img src=\"gallery/clips/{}/{gesture}.gif\" width=\"320\" alt=\"{}, {}\">",
+                            c.folder,
+                            title(gesture),
+                            c.label
+                        )
                     } else {
                         "*not taken*".into()
                     }
@@ -147,14 +193,22 @@ pub fn section(pack: &Path, columns: &[Column]) -> String {
         }
         let _ = writeln!(out, "\n</details>\n");
     }
-    let _ = writeln!(out, "**Sizes.** Each still is drawn at the size below and shown at {width} px wide (click for full size):\n");
+    let _ = writeln!(
+        out,
+        "**Sizes.** Each still is drawn at the size below and shown at {width} px wide (click for full size):\n"
+    );
     for (file, (w, h), size) in &sizes {
         let _ = writeln!(out, "- `{file}`: {w}×{h}, at most {size} KiB");
     }
     if !gestures.is_empty() {
         let largest = columns
             .iter()
-            .flat_map(|c| gestures.iter().filter_map(|g| kib(&clips.join(&c.folder).join(format!("{g}.gif")))).collect::<Vec<_>>())
+            .flat_map(|c| {
+                gestures
+                    .iter()
+                    .filter_map(|g| kib(&clips.join(&c.folder).join(format!("{g}.gif"))))
+                    .collect::<Vec<_>>()
+            })
             .max()
             .unwrap_or(0);
         let _ = writeln!(out, "- each gesture clip: a GIF at most {largest} KiB, shown at 320 px");
@@ -195,10 +249,22 @@ mod tests {
         std::fs::remove_dir_all(&pack).unwrap();
         assert!(made.contains("gallery/dark/arrangement.png\" width=\"960\""), "the hero: {made}");
         assert!(made.contains("| Dark | Light |"), "side by side: {made}");
-        assert!(made.contains("### MIDI editor\n\n*Not yet:* Studio has the MIDI editor's view model"), "{made}");
-        assert!(made.contains("### Transport and progress bar\n\n*Not yet:* no shot of it yet"), "{made}");
+        assert!(
+            made.contains("### MIDI editor\n\n*Not yet:* Studio has the MIDI editor's view model"),
+            "{made}"
+        );
+        assert!(
+            made.contains("### Transport and progress bar\n\n*Not yet:* no shot of it yet"),
+            "{made}"
+        );
         let readme = place("# Pack\n\nWhat it is.\n\n## Use\n", &made);
-        assert!(readme.starts_with("# Pack\n\nWhat it is.\n\n<!-- gallery -->\n## Gallery"), "{readme}");
-        assert_eq!(place(&readme, "again\n"), "# Pack\n\nWhat it is.\n\n<!-- gallery -->\nagain\n<!-- /gallery -->\n\n## Use\n");
+        assert!(
+            readme.starts_with("# Pack\n\nWhat it is.\n\n<!-- gallery -->\n## Gallery"),
+            "{readme}"
+        );
+        assert_eq!(
+            place(&readme, "again\n"),
+            "# Pack\n\nWhat it is.\n\n<!-- gallery -->\nagain\n<!-- /gallery -->\n\n## Use\n"
+        );
     }
 }

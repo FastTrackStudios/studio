@@ -41,18 +41,18 @@ pub mod gdtf_assets;
 pub mod gdtf_geometry;
 pub mod gdtf_mesh;
 pub mod gobo;
-pub mod look;
 pub mod haze;
 pub mod haze_texture;
+pub mod look;
 pub(crate) mod num;
 pub mod obj_mesh;
+pub mod offscreen;
 pub mod orbit;
+pub mod paths;
 #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
 pub mod process_view;
-pub mod offscreen;
-pub mod recording;
-pub mod paths;
 pub mod props;
+pub mod recording;
 pub mod spawn;
 pub mod venue;
 pub mod venue_layer;
@@ -63,12 +63,10 @@ pub mod view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-pub use app::{Grade, Headless, Input, RenderQuality, VizConfig};
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::run;
-pub use camera::{
-    ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras,
-};
+pub use app::{Grade, Headless, Input, RenderQuality, VizConfig};
+pub use camera::{ActiveCamera, CameraCommand, CameraPreset, CameraSetup, CameraState, CameraTarget, Cameras};
 pub use dmx::{DmxUniverses, ResolvedAttributes};
 pub use venue::Venue;
 pub use view::ViewPreset;

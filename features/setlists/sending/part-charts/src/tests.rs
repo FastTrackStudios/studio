@@ -56,12 +56,18 @@ fn everyone_gets_the_master_rhythm_chart_in_the_sets_key() {
     );
     assert_eq!(kinds(&charts_for(&song, None, &["guitar"])), [ChartKind::MasterRhythm]);
     let in_e = charts_for(&song, Some(Key::major(4)), &["guitar"]);
-    assert_eq!((in_e[0].concert_key, in_e[0].written_key), (Some(Key::major(4)), Some(Key::major(4))));
+    assert_eq!(
+        (in_e[0].concert_key, in_e[0].written_key),
+        (Some(Key::major(4)), Some(Key::major(4)))
+    );
 }
 
 #[test]
 fn a_part_chart_comes_as_well_as_the_master() {
-    let song = know_me(vec![part("bass", "Bass.kf", Written::Concert, false), part("keys", "Keys.kf", Written::Concert, false)]);
+    let song = know_me(vec![
+        part("bass", "Bass.kf", Written::Concert, false),
+        part("keys", "Keys.kf", Written::Concert, false),
+    ]);
     let charts = charts_for(&song, None, &["bass"]);
     assert_eq!(kinds(&charts), [ChartKind::MasterRhythm, seat("bass")]);
     assert_eq!(charts[1].label, "Bass");
@@ -74,14 +80,24 @@ fn a_part_chart_instead_replaces_the_master_unless_another_seat_needs_it() {
     let song = know_me(vec![part("sax", "Alto.kf", Written::Eb, true)]);
     assert_eq!(kinds(&charts_for(&song, None, &["sax"])), [seat("sax")]);
     // On BGV as well, with no part of its own: the master rhythm chart too.
-    assert_eq!(kinds(&charts_for(&song, None, &["sax", "bgv"])), [ChartKind::MasterRhythm, seat("sax")]);
+    assert_eq!(
+        kinds(&charts_for(&song, None, &["sax", "bgv"])),
+        [ChartKind::MasterRhythm, seat("sax")]
+    );
 }
 
 #[test]
 fn a_transposing_instrument_reads_its_own_key() {
-    let song = know_me(vec![part("trumpet", "Trumpet.kf", Written::Bb, false), part("sax", "Alto.kf", Written::Eb, false), part("horn", "Horn.kf", Written::F, false)]);
+    let song = know_me(vec![
+        part("trumpet", "Trumpet.kf", Written::Bb, false),
+        part("sax", "Alto.kf", Written::Eb, false),
+        part("horn", "Horn.kf", Written::F, false),
+    ]);
     let charts = charts_for(&song, None, &["trumpet", "sax", "horn"]);
-    let written: Vec<&str> = charts.iter().filter_map(|chart| chart.written_key.map(|key| key.root_name())).collect();
+    let written: Vec<&str> = charts
+        .iter()
+        .filter_map(|chart| chart.written_key.map(|key| key.root_name()))
+        .collect();
     // Concert D: master D, B♭ trumpet E, E♭ alto B, F horn A.
     assert_eq!(written, ["D", "E", "B", "A"]);
     assert!(charts.iter().all(|chart| chart.concert_key == Some(D)));
@@ -96,23 +112,43 @@ fn a_written_key_is_spelled_with_the_fewest_accidentals() {
     // which goes sharp; concert A♭ is B♭ (2 flats); a minor key stays minor.
     assert_eq!(transposed(Key::major(4), 2).root_name(), "F#");
     assert_eq!(transposed(Key::major(8), 2).root_name(), "Bb");
-    assert_eq!(transposed(Key::minor(7), 9), Key { root: 4, minor: true, sharps: true });
+    assert_eq!(
+        transposed(Key::minor(7), 9),
+        Key {
+            root: 4,
+            minor: true,
+            sharps: true
+        }
+    );
     assert_eq!(transposed(Key::major(1), 2).root_name(), "Eb");
 }
 
 #[test]
 fn no_key_known_reads_in_no_key() {
-    let song = Song { key: None, ..know_me(vec![part("trumpet", "Trumpet.kf", Written::Bb, false)]) };
+    let song = Song {
+        key: None,
+        ..know_me(vec![part("trumpet", "Trumpet.kf", Written::Bb, false)])
+    };
     let charts = charts_for(&song, None, &["trumpet"]);
-    assert!(charts.iter().all(|chart| chart.concert_key.is_none() && chart.written_key.is_none()));
+    assert!(
+        charts
+            .iter()
+            .all(|chart| chart.concert_key.is_none() && chart.written_key.is_none())
+    );
 }
 
 #[test]
 fn a_song_with_no_chart_gives_nothing() {
-    let song = Song { chart: None, ..know_me(Vec::new()) };
+    let song = Song {
+        chart: None,
+        ..know_me(Vec::new())
+    };
     assert_eq!(charts_for(&song, None, &["bass"]), []);
     // Its part charts still go to their seats.
-    let song = Song { chart: None, ..know_me(vec![part("bass", "Bass.kf", Written::Concert, false)]) };
+    let song = Song {
+        chart: None,
+        ..know_me(vec![part("bass", "Bass.kf", Written::Concert, false)])
+    };
     assert_eq!(kinds(&charts_for(&song, None, &["bass"])), [seat("bass")]);
 }
 
@@ -153,7 +189,16 @@ fn set() -> Setlist {
         ..Position::held("sax", "sam")
     };
     let trumpet = Position {
-        holders: vec![Holder { person: sam(), from: Takes::Start }, Holder { person: lee(), from: Takes::At { entry: EntryId(3) } }],
+        holders: vec![
+            Holder {
+                person: sam(),
+                from: Takes::Start,
+            },
+            Holder {
+                person: lee(),
+                from: Takes::At { entry: EntryId(3) },
+            },
+        ],
         ..Position::held("trumpet", "sam")
     };
     Setlist {
@@ -169,16 +214,19 @@ fn set() -> Setlist {
         entries: vec![
             entry(1, Piece::song(SongId("know-me".into()), "Know Me")),
             entry(2, Piece::Section { name: "Top Set".into() }),
-            entry(3, Piece::Song {
-                song: SongId("drive".into()),
-                title: "Drive".into(),
-                artist: None,
-                arrangement: None,
-                key: Some(Key::major(4)),
-                tempo: None,
-                part: None,
-                plan: setlist::SongPlan::default(),
-            }),
+            entry(
+                3,
+                Piece::Song {
+                    song: SongId("drive".into()),
+                    title: "Drive".into(),
+                    artist: None,
+                    arrangement: None,
+                    key: Some(Key::major(4)),
+                    tempo: None,
+                    part: None,
+                    plan: setlist::SongPlan::default(),
+                },
+            ),
             entry(4, Piece::song(SongId("gone".into()), "Gone")),
         ],
     }
@@ -188,13 +236,25 @@ fn library() -> Library {
     let drive = Song {
         chart: Some(path("Drive.kf")),
         key: Some(D),
-        parts: vec![part("sax", "Drive - Alto.kf", Written::Eb, true), part("trumpet", "Drive - Trumpet.kf", Written::Bb, false)],
+        parts: vec![
+            part("sax", "Drive - Alto.kf", Written::Eb, true),
+            part("trumpet", "Drive - Trumpet.kf", Written::Bb, false),
+        ],
         ..Song::titled("Drive")
     };
-    let know_me = know_me(vec![part("bass", "Bass.kf", Written::Concert, false), part("sax", "Alto.kf", Written::Eb, true)]);
+    let know_me = know_me(vec![
+        part("bass", "Bass.kf", Written::Concert, false),
+        part("sax", "Alto.kf", Written::Eb, true),
+    ]);
     Library::from_songs([
-        Placed { folder: path("Know Me"), song: know_me },
-        Placed { folder: path("Drive"), song: drive },
+        Placed {
+            folder: path("Know Me"),
+            song: know_me,
+        },
+        Placed {
+            folder: path("Drive"),
+            song: drive,
+        },
     ])
 }
 
@@ -220,7 +280,10 @@ fn a_person_gets_their_seats_charts_song_by_song() {
     assert_eq!(kinds(&got[1].charts), [ChartKind::MasterRhythm, seat("sax")]);
     assert_eq!(got[1].charts[1].written_key.map(|key| key.root_name()), Some("Db"));
     // Gone isn't in the library: nothing to send, not a panic.
-    assert_eq!((got[2].song.0.as_str(), got[2].folder.as_ref(), got[2].charts.len()), ("gone", None, 0));
+    assert_eq!(
+        (got[2].song.0.as_str(), got[2].folder.as_ref(), got[2].charts.len()),
+        ("gone", None, 0)
+    );
     // Lee takes trumpet at Drive: its part, in F#, beside the master.
     let lee_got = set_for(&set(), &library(), Some(&lee()));
     assert_eq!(kinds(&lee_got[0].charts), [ChartKind::MasterRhythm]);

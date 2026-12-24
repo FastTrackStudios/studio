@@ -50,7 +50,7 @@ mod looks;
 mod tests;
 
 pub use energy::{EnergyStep, FIRST_STEP_AT, Span, evenly, intensity, tween};
-pub use looks::{CellColumn, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId, ColourPreset};
+pub use looks::{CellColumn, ColourPreset, ENERGIES, EffectTags, Focus, FxKind, FxOverride, FxTags, LiveFx, Look, LookCell, LookId};
 
 use alloc::{
     collections::BTreeMap,
@@ -207,7 +207,16 @@ impl Column {
     /// A column with no entries, exclusive, at the look tier.
     #[must_use]
     pub fn new(id: ColumnId, name: impl Into<String>, target: Option<Target>, family: Family) -> Column {
-        Column { id, name: name.into(), target, family, exclusive: Exclusive::One, tier: Tier::Look, protected: false, entries: Vec::new() }
+        Column {
+            id,
+            name: name.into(),
+            target,
+            family,
+            exclusive: Exclusive::One,
+            tier: Tier::Look,
+            protected: false,
+            entries: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -247,7 +256,6 @@ pub struct Desk {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cues: String,
 }
-
 
 /// A column's fields besides its entries, changed together.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -372,12 +380,20 @@ impl Desk {
     }
 
     fn at(&self, id: ColumnId) -> Result<usize, PlaybackError> {
-        self.columns.iter().position(|c| c.id == id).ok_or(PlaybackError::UnknownColumn { column: id.0 })
+        self.columns
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or(PlaybackError::UnknownColumn { column: id.0 })
     }
 
     /// Whether `content` may be an entry of a column of `family`.
     fn check_content(family: Family, content: &Content) -> Result<(), PlaybackError> {
-        let wrong = |what: &str| Err(PlaybackError::WrongContent { family, what: what.to_string() });
+        let wrong = |what: &str| {
+            Err(PlaybackError::WrongContent {
+                family,
+                what: what.to_string(),
+            })
+        };
         match content {
             Content::Palette { palette } if !family.takes(palette.kind) => wrong(&alloc::format!("a {:?} palette", palette.kind)),
             Content::Scene { .. } if !matches!(family, Family::Look | Family::Special | Family::Hit) => wrong("a scene"),
@@ -393,7 +409,10 @@ impl Desk {
         }
         Desk::check_content(column.family, &entry.content)?;
         if column.entries.iter().any(|e| Some(e.id) != replacing && e.name == entry.name) {
-            return Err(PlaybackError::DuplicateEntry { column: column.id.0, name: entry.name.clone() });
+            return Err(PlaybackError::DuplicateEntry {
+                column: column.id.0,
+                name: entry.name.clone(),
+            });
         }
         Ok(())
     }
@@ -417,10 +436,16 @@ impl Desk {
                     return Err(PlaybackError::DuplicateColumn { name: column.name.clone() });
                 }
                 let mut seen: Vec<EntryId> = Vec::new();
-                let mut checking = Column { entries: Vec::new(), ..column.clone() };
+                let mut checking = Column {
+                    entries: Vec::new(),
+                    ..column.clone()
+                };
                 for entry in &column.entries {
                     if seen.contains(&entry.id) {
-                        return Err(PlaybackError::EntryTaken { column: column.id.0, entry: entry.id.0 });
+                        return Err(PlaybackError::EntryTaken {
+                            column: column.id.0,
+                            entry: entry.id.0,
+                        });
                     }
                     Desk::check_entry(&checking, entry, None)?;
                     seen.push(entry.id);
@@ -461,7 +486,10 @@ impl Desk {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
                 if into.entry(entry.id).is_some() {
-                    return Err(PlaybackError::EntryTaken { column: column.0, entry: entry.id.0 });
+                    return Err(PlaybackError::EntryTaken {
+                        column: column.0,
+                        entry: entry.id.0,
+                    });
                 }
                 Desk::check_entry(into, entry, None)?;
                 let entries = &mut next.columns[at].entries;
@@ -470,18 +498,39 @@ impl Desk {
             DeskAction::SetDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
                 let into = &self.columns[at];
-                let place = into.entries.iter().position(|e| e.id == entry.id).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.id.0 })?;
+                let place = into
+                    .entries
+                    .iter()
+                    .position(|e| e.id == entry.id)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.id.0,
+                    })?;
                 Desk::check_entry(into, entry, Some(entry.id))?;
                 next.columns[at].entries[place] = entry.clone();
             }
             DeskAction::RemoveDeskEntry { column, entry } => {
                 let at = self.at(*column)?;
-                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                let place = self.columns[at]
+                    .entries
+                    .iter()
+                    .position(|e| e.id == *entry)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.0,
+                    })?;
                 next.columns[at].entries.remove(place);
             }
             DeskAction::MoveDeskEntry { column, entry, index } => {
                 let at = self.at(*column)?;
-                let place = self.columns[at].entries.iter().position(|e| e.id == *entry).ok_or(PlaybackError::UnknownEntry { column: column.0, entry: entry.0 })?;
+                let place = self.columns[at]
+                    .entries
+                    .iter()
+                    .position(|e| e.id == *entry)
+                    .ok_or(PlaybackError::UnknownEntry {
+                        column: column.0,
+                        entry: entry.0,
+                    })?;
                 let entries = &mut next.columns[at].entries;
                 let moved = entries.remove(place);
                 let index = (*index).min(entries.len());
@@ -520,7 +569,10 @@ impl Desk {
     pub fn actions_to(&self, to: &Desk) -> Vec<DeskAction> {
         let keep = self.columns.iter().zip(&to.columns).take_while(|(a, b)| a == b).count();
         let mut out: Vec<DeskAction> = self.columns[keep..].iter().map(|c| DeskAction::RemoveColumn { id: c.id }).collect();
-        out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn { column: column.clone(), index: keep + n }));
+        out.extend(to.columns[keep..].iter().enumerate().map(|(n, column)| DeskAction::AddColumn {
+            column: column.clone(),
+            index: keep + n,
+        }));
         out.extend(self.look_actions_to(to));
         out
     }
@@ -528,7 +580,14 @@ impl Desk {
     /// Nothing on it: no column, no look, the levels as they come.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.looks.is_empty() && self.energies.is_empty() && self.live_fx.is_empty() && self.effect_tags.is_empty() && self.presets.is_empty() && self.plan.is_empty() && self.cues.is_empty()
+        self.columns.is_empty()
+            && self.looks.is_empty()
+            && self.energies.is_empty()
+            && self.live_fx.is_empty()
+            && self.effect_tags.is_empty()
+            && self.presets.is_empty()
+            && self.plan.is_empty()
+            && self.cues.is_empty()
     }
 }
 
@@ -575,7 +634,13 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Params {
-        Params { level: 1.0, rate: 1.0, size: 1.0, phase: 0.0, fade: 0.0 }
+        Params {
+            level: 1.0,
+            rate: 1.0,
+            size: 1.0,
+            phase: 0.0,
+            fade: 0.0,
+        }
     }
 }
 
@@ -685,7 +750,11 @@ pub struct Masters {
 
 impl Default for Masters {
     fn default() -> Masters {
-        Masters { intensity: 1.0, fx_size: 1.0, fx_speed: 1.0 }
+        Masters {
+            intensity: 1.0,
+            fx_size: 1.0,
+            fx_speed: 1.0,
+        }
     }
 }
 
@@ -824,9 +893,18 @@ impl Tests {
         match action {
             PlaybackAction::TestFixture { chan, values, raw } => {
                 if let Some((attr, value)) = values.iter().find(|(_, value)| !value.is_finite()) {
-                    return Err(PlaybackError::TestValue { chan: *chan, what: alloc::format!("{attr:?} = {value}") });
+                    return Err(PlaybackError::TestValue {
+                        chan: *chan,
+                        what: alloc::format!("{attr:?} = {value}"),
+                    });
                 }
-                next.fixtures.insert(*chan, FixtureTest { values: values.clone(), raw: raw.clone() });
+                next.fixtures.insert(
+                    *chan,
+                    FixtureTest {
+                        values: values.clone(),
+                        raw: raw.clone(),
+                    },
+                );
             }
             PlaybackAction::ReleaseTest { chan: Some(chan) } => {
                 next.fixtures.remove(chan);
@@ -930,7 +1008,12 @@ impl Live {
     pub fn apply(&self, desk: &Desk, action: &PlaybackAction, by: &Owner, at: f64) -> Result<Live, PlaybackError> {
         let mut next = self.clone();
         let column = |id: ColumnId| desk.column(id).ok_or(PlaybackError::UnknownColumn { column: id.0 });
-        let entry = |column: &Column, id: EntryId| column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 });
+        let entry = |column: &Column, id: EntryId| {
+            column.entry(id).cloned().ok_or(PlaybackError::UnknownEntry {
+                column: column.id.0,
+                entry: id.0,
+            })
+        };
         let pinned = |column: &Column| *by == Owner::Auto && column.tier == Tier::Pin;
         let since = (*by != Owner::Timeline).then_some(at);
         match action {
@@ -938,7 +1021,10 @@ impl Live {
                 let column = column(*id)?;
                 let chosen = entry(column, *which)?;
                 if chosen.mode == Mode::Flash {
-                    return Err(PlaybackError::FlashSelected { column: id.0, entry: which.0 });
+                    return Err(PlaybackError::FlashSelected {
+                        column: id.0,
+                        entry: which.0,
+                    });
                 }
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });
@@ -966,7 +1052,11 @@ impl Live {
                 state.owner = by.clone();
                 state.since = since;
             }
-            PlaybackAction::FlashEntry { column: id, entry: which, down } => {
+            PlaybackAction::FlashEntry {
+                column: id,
+                entry: which,
+                down,
+            } => {
                 let column = column(*id)?;
                 entry(column, *which)?;
                 // A flash never changes who owns the column: a latching
@@ -1005,7 +1095,10 @@ impl Live {
             PlaybackAction::SetColumnParam { column: id, param, value } => {
                 let column = column(*id)?;
                 if !param.holds(*value) {
-                    return Err(PlaybackError::ParamOutOfRange { param: *param, value: *value });
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: *param,
+                        value: *value,
+                    });
                 }
                 if pinned(column) {
                     return Err(PlaybackError::PinnedColumn { column: id.0 });
@@ -1026,18 +1119,36 @@ impl Live {
             }
             PlaybackAction::HoldOverShow { on } => next.over_show = *on,
             PlaybackAction::SetManual { on } => next.manual = *on,
-            PlaybackAction::RecallLook { look, energy, focus, fade, keep } => {
+            PlaybackAction::RecallLook {
+                look,
+                energy,
+                focus,
+                fade,
+                keep,
+            } => {
                 let saved = desk.look(*look).ok_or(PlaybackError::UnknownLook { look: look.0 })?;
                 if let Some(value) = [*energy, *focus].into_iter().find(|v| !v.is_finite()) {
-                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: Param::Level,
+                        value,
+                    });
                 }
                 let steps = desk.look_steps(saved);
-                let columns = saved.state(&steps, *energy, *focus, desk).ok_or(PlaybackError::LookEmpty { look: look.0 })?;
-                let cell = &LookCell { energy: 0, focus: Focus::All, columns };
+                let columns = saved
+                    .state(&steps, *energy, *focus, desk)
+                    .ok_or(PlaybackError::LookEmpty { look: look.0 })?;
+                let cell = &LookCell {
+                    energy: 0,
+                    focus: Focus::All,
+                    columns,
+                };
                 if let Some(fade) = fade
                     && !Param::Fade.holds(*fade)
                 {
-                    return Err(PlaybackError::ParamOutOfRange { param: Param::Fade, value: *fade });
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: Param::Fade,
+                        value: *fade,
+                    });
                 }
                 next.recall(desk, cell, by, since, keep);
                 if let Some(fade) = fade {
@@ -1048,14 +1159,24 @@ impl Live {
                     }
                 }
             }
-            PlaybackAction::SetMasters { intensity, fx_size, fx_speed } => {
+            PlaybackAction::SetMasters {
+                intensity,
+                fx_size,
+                fx_speed,
+            } => {
                 let mut masters = next.masters;
                 masters.intensity = intensity.unwrap_or(masters.intensity);
                 masters.fx_size = fx_size.unwrap_or(masters.fx_size);
                 masters.fx_speed = fx_speed.unwrap_or(masters.fx_speed);
                 if !masters.holds() || ![masters.intensity, masters.fx_size, masters.fx_speed].iter().all(|v| v.is_finite()) {
-                    let value = [(*intensity, 0.0, 1.0), (*fx_size, 0.0, 1.0), (*fx_speed, 0.25, 4.0)].into_iter().find_map(|(v, lo, hi)| v.filter(|v| !(lo..=hi).contains(v))).unwrap_or(f32::NAN);
-                    return Err(PlaybackError::ParamOutOfRange { param: Param::Level, value });
+                    let value = [(*intensity, 0.0, 1.0), (*fx_size, 0.0, 1.0), (*fx_speed, 0.25, 4.0)]
+                        .into_iter()
+                        .find_map(|(v, lo, hi)| v.filter(|v| !(lo..=hi).contains(v)))
+                        .unwrap_or(f32::NAN);
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: Param::Level,
+                        value,
+                    });
                 }
                 next.masters = masters;
             }

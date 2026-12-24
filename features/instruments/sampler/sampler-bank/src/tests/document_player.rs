@@ -55,13 +55,7 @@ impl Host<'_> {
                 .filter(|(at, _)| *at >= self.pos && *at < self.pos + n as i64)
                 .map(|(at, e)| ((at - self.pos) as u32, *e))
                 .collect();
-            played.push(self.player.process(
-                self.sched.as_ref(),
-                &t,
-                self.input,
-                &events,
-                &mut buf[..n * 2],
-            ));
+            played.push(self.player.process(self.sched.as_ref(), &t, self.input, &events, &mut buf[..n * 2]));
             audio.extend_from_slice(&buf[..n * 2]);
             self.pos += n as i64;
             done += n;
@@ -97,10 +91,7 @@ fn starts() -> Vec<(i64, &'static str)> {
     let prefire2 = tick2 - SLOW_DELAY_FRAMES;
     vec![
         (20_000, "mid-sustain of the first note"),
-        (
-            prefire2 + SLOW_DELAY_FRAMES / 2,
-            "inside the 333 ms legato transition",
-        ),
+        (prefire2 + SLOW_DELAY_FRAMES / 2, "inside the 333 ms legato transition"),
         (prefire2, "exactly on the prefire"),
         (tick2, "exactly on the arrival"),
         (146_000, "in the release tail after the last note-off"),
@@ -157,10 +148,7 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
         for _ in 0..2_000 {
             let (block, played) = host.play(256, &[]);
             if played[0] == Played::Reconstructing {
-                assert!(
-                    block.iter().all(|s| *s == 0.0),
-                    "{what}: silent while it builds"
-                );
+                assert!(block.iter().all(|s| *s == 0.0), "{what}: silent while it builds");
                 std::thread::sleep(std::time::Duration::from_micros(200));
             } else if came_in.is_none() {
                 came_in = Some(host.pos - 256);
@@ -171,10 +159,7 @@ fn a_seek_built_on_the_worker_is_silent_then_the_full_render() {
             }
         }
         let came_in = came_in.unwrap_or_else(|| panic!("{what}: never came in"));
-        assert!(
-            came_in >= p + 4_800,
-            "{what}: not before where it was built"
-        );
+        assert!(came_in >= p + 4_800, "{what}: not before where it was built");
         // From the end of the fade-in on: the full render, bit for bit.
         let from = (came_in + 240) as usize;
         let ours = &out[(from - p as usize) * 2..];
@@ -193,21 +178,9 @@ fn live_input_beside_the_document_leaves_it_exact() {
     let sched = fx.schedule(&song());
     let full = fx.full(&sched);
     let live = [
-        (
-            10_000,
-            LiveEvent::NoteOn {
-                note: 72,
-                velocity: 100,
-            },
-        ),
+        (10_000, LiveEvent::NoteOn { note: 72, velocity: 100 }),
         (40_000, LiveEvent::NoteOff { note: 72 }),
-        (
-            50_000,
-            LiveEvent::NoteOn {
-                note: 74,
-                velocity: 60,
-            },
-        ),
+        (50_000, LiveEvent::NoteOn { note: 74, velocity: 60 }),
         (90_000, LiveEvent::NoteOff { note: 74 }),
     ];
     let frames = full.len() / 2;
@@ -233,11 +206,7 @@ fn live_input_beside_the_document_leaves_it_exact() {
     .play(frames, &live);
     assert!(live_only.iter().any(|s| *s != 0.0), "the live notes sound");
     let sum: Vec<f32> = full.iter().zip(&live_only).map(|(d, l)| d + l).collect();
-    assert_eq!(
-        bits(&both),
-        bits(&sum),
-        "document + live, the document's own part untouched"
-    );
+    assert_eq!(bits(&both), bits(&sum), "document + live, the document's own part untouched");
 
     // Without the host's claim, the same events are the track's own
     // notes: dropped, the document alone.
@@ -276,10 +245,7 @@ fn an_edit_swapped_in_mid_playback_plays_on_without_a_dropout() {
     let swap_at = host.pos as usize;
     let (rest, played) = host.play(48_000, &[]);
     assert!(played.iter().all(|p| *p == Played::Document));
-    assert!(
-        rest[..1024].iter().any(|s| *s != 0.0),
-        "the block after the edit sounds"
-    );
+    assert!(rest[..1024].iter().any(|s| *s != 0.0), "the block after the edit sounds");
     assert_eq!(
         bits(&rest),
         bits(&full_after[swap_at * 2..swap_at * 2 + rest.len()]),
@@ -330,14 +296,8 @@ fn an_edit_built_on_the_worker_takes_over_ahead_without_a_gap() {
     let boundary = (edit_at + 4_800..edit_at + out.len() / 2)
         .step_by(256)
         .map(|b| b - (b - edit_at) % 256)
-        .find(|b| {
-            out[at(*b)..] == full_after[*b * 2..*b * 2 + out.len() - at(*b)]
-                && out[..at(*b)] == full_before[edit_at * 2..*b * 2]
-        });
-    assert!(
-        boundary.is_some(),
-        "the old schedule, then the edited one from a frame ahead"
-    );
+        .find(|b| out[at(*b)..] == full_after[*b * 2..*b * 2 + out.len() - at(*b)] && out[..at(*b)] == full_before[edit_at * 2..*b * 2]);
+    assert!(boundary.is_some(), "the old schedule, then the edited one from a frame ahead");
 }
 
 /// A live host's usual start: the playhead put somewhere while stopped,
@@ -364,7 +324,11 @@ fn a_start_cued_while_stopped_is_the_full_render_from_its_first_frame() {
         let mut buf = vec![0.0f32; 512];
         // Stopped somewhere else first, then at the start.
         for (at, blocks) in [(p / 2, 3), (p, 0)] {
-            let stopped = BlockTransport { playing: false, pos_frame: at, tempo_bpm: Some(120.0) };
+            let stopped = BlockTransport {
+                playing: false,
+                pos_frame: at,
+                tempo_bpm: Some(120.0),
+            };
             let mut n = 0;
             while n == 0 || n < blocks || (blocks == 0 && !player.cued()) {
                 player.process(Some(&sched), &stopped, Input::Track, &[], &mut buf);
@@ -382,7 +346,11 @@ fn a_start_cued_while_stopped_is_the_full_render_from_its_first_frame() {
             input: Input::Track,
         }
         .play(slice.len() / 2, &[]);
-        assert!(played.iter().all(|x| *x == Played::Document), "{what}: never silent: {:?}", &played[..played.len().min(6)]);
+        assert!(
+            played.iter().all(|x| *x == Played::Document),
+            "{what}: never silent: {:?}",
+            &played[..played.len().min(6)]
+        );
         assert_eq!(bits(&out), bits(slice), "start at {p} ({what})");
     }
 }
@@ -414,7 +382,11 @@ fn every_pass_of_a_loop_is_the_full_render_from_its_start() {
         .expect("worker");
     player.set_loop(Some((start as i64, end as i64)));
     let mut buf = vec![0.0f32; BLOCK * 2];
-    let stopped = BlockTransport { playing: false, pos_frame: start as i64, tempo_bpm: Some(120.0) };
+    let stopped = BlockTransport {
+        playing: false,
+        pos_frame: start as i64,
+        tempo_bpm: Some(120.0),
+    };
     let mut n = 0;
     while n == 0 || !player.cued() {
         player.process(Some(&sched), &stopped, Input::Track, &[], &mut buf);
@@ -426,7 +398,11 @@ fn every_pass_of_a_loop_is_the_full_render_from_its_start() {
     for pass in 0..3 {
         let mut out = Vec::with_capacity(want.len());
         for b in 0..(end - start) / BLOCK {
-            let t = BlockTransport { playing: true, pos_frame: (start + b * BLOCK) as i64, tempo_bpm: Some(120.0) };
+            let t = BlockTransport {
+                playing: true,
+                pos_frame: (start + b * BLOCK) as i64,
+                tempo_bpm: Some(120.0),
+            };
             let played = player.process(Some(&sched), &t, Input::Track, &[], &mut buf);
             assert_eq!(played, Played::Document, "pass {pass}, block {b}: never silent");
             out.extend_from_slice(&buf);

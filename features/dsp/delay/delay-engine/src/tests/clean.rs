@@ -12,13 +12,23 @@ use crate::{Delay, DelayController, DelayProcessor, Values};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
-const FORMAT: Format = Format { max_frames: FRAMES, channels: 2, events: 8 };
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
 
 /// All wet, 200 ms a side, half back, `more` on top.
 fn set(profile: usize, more: &[(&str, f64)]) -> Values {
     let mut values = Values::default();
     values.0[0] = profile as f64;
-    let plain = [(id::TIME_SYNC, 0.0), (id::TIME_LEFT, 200.0), (id::TIME_RIGHT, 200.0), (id::FEEDBACK, 0.5), (id::MIX, 1.0)];
+    let plain = [
+        (id::TIME_SYNC, 0.0),
+        (id::TIME_LEFT, 200.0),
+        (id::TIME_RIGHT, 200.0),
+        (id::FEEDBACK, 0.5),
+        (id::MIX, 1.0),
+    ];
     for (id, value) in plain.iter().chain(more) {
         values.0[delay::position(id).unwrap_or_else(|| panic!("no {id}"))] = *value;
     }
@@ -42,7 +52,11 @@ struct Player {
 fn each_machine<T: Send>(run: impl Fn(usize, &'static str) -> T + Sync) -> Vec<T> {
     std::thread::scope(|scope| {
         let run = &run;
-        let threads: Vec<_> = delay::profiles::PROFILES.iter().enumerate().map(|(at, profile)| scope.spawn(move || run(at, profile.id))).collect();
+        let threads: Vec<_> = delay::profiles::PROFILES
+            .iter()
+            .enumerate()
+            .map(|(at, profile)| scope.spawn(move || run(at, profile.id)))
+            .collect();
         threads.into_iter().map(|thread| thread.join().expect("a machine's run")).collect()
     })
 }
@@ -51,13 +65,23 @@ impl Player {
     fn new(values: Values) -> Player {
         let (controller, delay) = Delay::with_values(values, RATE, FRAMES);
         let rig = Rig::new(&delay, &FORMAT);
-        Player { controller, delay, rig, block: Block::new(0, FRAMES, RATE), played: 0, skew: 0, hushed: None }
+        Player {
+            controller,
+            delay,
+            rig,
+            block: Block::new(0, FRAMES, RATE),
+            played: 0,
+            skew: 0,
+            hushed: None,
+        }
     }
 
     fn turn(&self, id: &str, plain: f64) {
         let at = delay::position(id).unwrap_or_else(|| panic!("no {id}"));
         let value = delay::parameters()[at].normalize(plain);
-        self.controller.set_index(at as u32, Normalized::new(value.get())).expect("room for a chain");
+        self.controller
+            .set_index(at as u32, Normalized::new(value.get()))
+            .expect("room for a chain");
         self.controller.collect();
     }
 
@@ -74,7 +98,11 @@ impl Player {
             }
             self.rig.run(&mut self.delay, &self.block);
             for (channel, out) in out.iter_mut().enumerate() {
-                out.extend(self.rig.output::<Audio>(0).unwrap().channel(channel)[..FRAMES as usize].iter().map(|x| f64::from(*x)));
+                out.extend(
+                    self.rig.output::<Audio>(0).unwrap().channel(channel)[..FRAMES as usize]
+                        .iter()
+                        .map(|x| f64::from(*x)),
+                );
             }
             self.block = self.block.next();
             self.played += FRAMES as usize;
@@ -89,7 +117,10 @@ fn hum(n: usize) -> f64 {
 
 /// The largest step between neighbouring samples, on either side.
 fn step(sound: &[Vec<f64>; 2]) -> f64 {
-    sound.iter().flat_map(|s| s.windows(2).map(|w| (w[1] - w[0]).abs())).fold(0.0, f64::max)
+    sound
+        .iter()
+        .flat_map(|s| s.windows(2).map(|w| (w[1] - w[0]).abs()))
+        .fold(0.0, f64::max)
 }
 
 fn peak(sound: &[Vec<f64>; 2]) -> f64 {
@@ -105,7 +136,14 @@ fn switches() -> Vec<Switch> {
     let mut add = |set: &'static [(&'static str, f64)], id: &str, from: f64, to: f64| all.push((set, id.to_string(), from, to));
     add(plain, &numbered(id::FILTER_ON, 1), 0.0, 1.0);
     let filter: &'static [(&'static str, f64)] = &[("fb_on_3", 1.0), ("fb_gain_3", 9.0), ("fb_on_1", 1.0), ("fb_freq_1", 200.0)];
-    for (id, from, to) in [(id::FILTER_SHAPE, 2.0, 5.0), (id::FILTER_FREQUENCY, 200.0, 2_000.0), (id::FILTER_GAIN, 9.0, -9.0), (id::FILTER_Q, 0.7, 6.0), (id::FILTER_SLOPE, 1.0, 4.0), (id::FILTER_PAN, 0.0, -1.0)] {
+    for (id, from, to) in [
+        (id::FILTER_SHAPE, 2.0, 5.0),
+        (id::FILTER_FREQUENCY, 200.0, 2_000.0),
+        (id::FILTER_GAIN, 9.0, -9.0),
+        (id::FILTER_Q, 0.7, 6.0),
+        (id::FILTER_SLOPE, 1.0, 4.0),
+        (id::FILTER_PAN, 0.0, -1.0),
+    ] {
         add(filter, &numbered(id, 3), from, to);
     }
     add(filter, id::FILTER_ROUTING, 0.0, 1.0);
@@ -202,7 +240,14 @@ fn none_clicks(cases: &[Case], but: &[&str]) {
             let [on, off] = click(at, state, switch, *hush);
             worst = worst.max(on).max(off);
             if on.max(off) > 3.0 {
-                wrong += &format!("{name:<13} {:<11} {} -> {} {:?} in {state:?}{}: {on:.1} there, {off:.1} back\n", switch.1, switch.2, switch.3, switch.0, if *hush { " hushed" } else { "" });
+                wrong += &format!(
+                    "{name:<13} {:<11} {} -> {} {:?} in {state:?}{}: {on:.1} there, {off:.1} back\n",
+                    switch.1,
+                    switch.2,
+                    switch.3,
+                    switch.0,
+                    if *hush { " hushed" } else { "" }
+                );
             }
         }
         (worst, wrong)
@@ -215,7 +260,11 @@ fn none_clicks(cases: &[Case], but: &[&str]) {
 
 /// Every new control, one half of them or the other.
 fn half(which: usize) -> impl Iterator<Item = Switch> {
-    switches().into_iter().enumerate().filter(move |(at, _)| at % 2 == which).map(|(_, switch)| switch)
+    switches()
+        .into_iter()
+        .enumerate()
+        .filter(move |(at, _)| at % 2 == which)
+        .map(|(_, switch)| switch)
 }
 
 /// Half the controls switched from the defaults. (In halves, so that they
@@ -244,7 +293,10 @@ fn switching_another_new_control_mid_tone_never_clicks() {
 /// The same from a state where the sides already differ.
 fn none_clicks_from(state: &'static [(&'static str, f64)], which: usize) {
     // (A state that sets the control itself has nothing to switch it from.)
-    let mut cases: Vec<Case> = half(which).filter(|switch| state.iter().all(|(id, _)| *id != switch.1)).map(|switch| (state, switch, false)).collect();
+    let mut cases: Vec<Case> = half(which)
+        .filter(|switch| state.iter().all(|(id, _)| *id != switch.1))
+        .map(|switch| (state, switch, false))
+        .collect();
     if which == 0 {
         cases.push((state, (&[], id::FREEZE.to_string(), 0.0, 1.0), true));
     }
@@ -290,7 +342,13 @@ fn going_back_to_one_machine_never_clicks() {
     std::thread::scope(|scope| {
         let mut runs = Vec::new();
         for name in ONE_FOR_BOTH {
-            for (id, on, from_the_start) in [(id::INVERT_LEFT, 1.0, false), (id::CROSS, 0.4, false), (id::STEREO, 1.0, false), (id::DIFFUSION, 0.5, true), (id::BOOST, 0.2, true)] {
+            for (id, on, from_the_start) in [
+                (id::INVERT_LEFT, 1.0, false),
+                (id::CROSS, 0.4, false),
+                (id::STEREO, 1.0, false),
+                (id::DIFFUSION, 0.5, true),
+                (id::BOOST, 0.2, true),
+            ] {
                 runs.push(scope.spawn(move || {
                     let mut start = vec![(id::LINK, 0.0), (id::TIME_LEFT, 230.0), (id::TIME_RIGHT, 345.0)];
                     if from_the_start {
@@ -309,7 +367,10 @@ fn going_back_to_one_machine_never_clicks() {
                     let after = step(&player.play(9.0, hum));
                     steady = steady.max(step(&player.play(1.0, hum)));
                     let back = !player.delay.chain.runs_two();
-                    (back && after < 3.0 * steady).then_some(()).ok_or(format!("{name} {id}: {:.1} times the tone's own step, back to one: {back}\n", after / steady))
+                    (back && after < 3.0 * steady).then_some(()).ok_or(format!(
+                        "{name} {id}: {:.1} times the tone's own step, back to one: {back}\n",
+                        after / steady
+                    ))
                 }));
             }
         }
@@ -330,7 +391,16 @@ fn both_sides_start_at_the_time_they_play() {
             for jumps in [0.0, 1.0] {
                 for reset in [false, true] {
                     let [linked, apart] = [400.0, 900.0].map(|right| {
-                        let mut player = Player::new(set(at(name), &[(id::LINK, 0.0), (id::TIME_LEFT, 400.0), (id::TIME_RIGHT, right), (id::TIME_CHANGE, jumps), loops]));
+                        let mut player = Player::new(set(
+                            at(name),
+                            &[
+                                (id::LINK, 0.0),
+                                (id::TIME_LEFT, 400.0),
+                                (id::TIME_RIGHT, right),
+                                (id::TIME_CHANGE, jumps),
+                                loops,
+                            ],
+                        ));
                         if reset {
                             player.play(0.5, hum);
                             dsp_core::audio::Processor::reset(&mut *player.delay.chain);
@@ -425,7 +495,13 @@ fn the_repeats_go_on_when_the_sides_are_made_to_differ() {
 /// Whatever is in the loop, below 100 % feedback a note dies away: it's no
 /// louder after 20 s than the machine leaves it with nothing in the loop.
 fn never_climbs(feedback: f64) {
-    let burst = |n: usize| if n < 14_400 { (n.wrapping_mul(7_919) % 1_009) as f64 / 1_009.0 * 0.4 - 0.2 } else { 0.0 };
+    let burst = |n: usize| {
+        if n < 14_400 {
+            (n.wrapping_mul(7_919) % 1_009) as f64 / 1_009.0 * 0.4 - 0.2
+        } else {
+            0.0
+        }
+    };
     let found = each_machine(|at, name| {
         let mut wrong = String::new();
         let left = |more: &[(&str, f64)]| {
@@ -438,7 +514,15 @@ fn never_climbs(feedback: f64) {
             (early, loudness(&player.play(1.0, burst)[0]))
         };
         let plain = left(&[]).1;
-        for more in [&[(id::DIFFUSION, 0.1)][..], &[(id::DIFFUSION, 0.3)], &[(id::DIFFUSION, 0.6)], &[(id::DIFFUSION, 1.0)], &[(id::DIFFUSION, 1.0), (id::DIFFUSION_SIZE, 0.0)], &[(id::PITCH, 5.0)], &[(id::PITCH, -7.0), (id::DIFFUSION, 0.8)]] {
+        for more in [
+            &[(id::DIFFUSION, 0.1)][..],
+            &[(id::DIFFUSION, 0.3)],
+            &[(id::DIFFUSION, 0.6)],
+            &[(id::DIFFUSION, 1.0)],
+            &[(id::DIFFUSION, 1.0), (id::DIFFUSION_SIZE, 0.0)],
+            &[(id::PITCH, 5.0)],
+            &[(id::PITCH, -7.0), (id::DIFFUSION, 0.8)],
+        ] {
             let (early, late) = left(more);
             if late > 0.8 * early && late > 1.2 * plain + 1e-3 {
                 wrong += &format!("{name} at {feedback} {more:?}: {early:.5} after 5 s, {late:.5} after 20, {plain:.5} plain\n");
@@ -472,12 +556,18 @@ fn a_smeared_loop_dies_away() {
         let mut wrong = String::new();
         for amount in [0.05, 0.25, 0.5, 1.0] {
             for place in [0.0, 1.0] {
-                let mut player = Player::new(set(at, &[(id::FEEDBACK, 0.4), (id::DIFFUSION, amount), (id::DIFFUSION_PLACE, place)]));
+                let mut player = Player::new(set(
+                    at,
+                    &[(id::FEEDBACK, 0.4), (id::DIFFUSION, amount), (id::DIFFUSION_PLACE, place)],
+                ));
                 let loud = peak(&player.play(1.0, |n| if n < 9_600 { hum(n) / 6.0 } else { 0.0 }));
                 player.play(10.0, |_| 0.0);
                 let left = peak(&player.play(0.5, |_| 0.0));
                 if loud > 0.3 || left > 2e-3 {
-                    wrong += &format!("{:<13} {amount} place {place}: peaks at {loud:.3}, {left:.4} left after 10 s\n", name);
+                    wrong += &format!(
+                        "{:<13} {amount} place {place}: peaks at {loud:.3}, {left:.4} left after 10 s\n",
+                        name
+                    );
                 }
             }
         }
@@ -514,7 +604,9 @@ fn no_settings_run_off() {
                     let index = 1 + (random() * (parameters.len() - 1) as f64) as usize;
                     let _ = player.controller.set_index(index as u32, Normalized::new(random()));
                 }
-                let _ = player.controller.set_index(delay::position(id::DIFFUSION).unwrap() as u32, Normalized::new(random()));
+                let _ = player
+                    .controller
+                    .set_index(delay::position(id::DIFFUSION).unwrap() as u32, Normalized::new(random()));
                 player.controller.collect();
                 let peak = peak(&player.play(0.4, |n| hum(n) + if n % 7_000 < 50 { 0.3 } else { 0.0 }));
                 loudest = loudest.max(peak);
@@ -548,7 +640,10 @@ fn auto_mute_leaves_a_ping_pongs_far_side_alone() {
         let again = player.play(1.0, hum).map(|s| loudness(&s));
         eprintln!("{more:?}: {first:.3?} at first, {held:.3?} held, {again:.3?} again");
         for ch in 0..2 {
-            assert!(held[ch] > 0.8 * first[ch] && again[ch] > 0.8 * first[ch], "{more:?} side {ch}: {first:?} {held:?} {again:?}");
+            assert!(
+                held[ch] > 0.8 * first[ch] && again[ch] > 0.8 * first[ch],
+                "{more:?} side {ch}: {first:?} {held:?} {again:?}"
+            );
         }
     }
 }
@@ -598,7 +693,12 @@ fn nothing_old_is_heard_when_an_effect_comes_back() {
         (&[("diff_place", 1.0)], id::DIFFUSION, 1.0, 0.0),
         (&[], id::WIDTH, 1.0, 0.0),
         (&[], id::STEREO, 0.0, 1.0),
-        (&[("fb_on_3", 1.0), ("fb_gain_3", 24.0), ("fb_q_3", 24.0), ("fb_freq_3", 103.0)], id::FILTER_ROUTING, 0.0, 1.0),
+        (
+            &[("fb_on_3", 1.0), ("fb_gain_3", 24.0), ("fb_q_3", 24.0), ("fb_freq_3", 103.0)],
+            id::FILTER_ROUTING,
+            0.0,
+            1.0,
+        ),
         (&[("fb_gain_3", 24.0), ("fb_q_3", 24.0), ("fb_freq_3", 103.0)], "fb_on_3", 1.0, 0.0),
         (&[("tap_on_1", 1.0)], id::TAPS, 1.0, 0.0),
     ];
@@ -635,7 +735,10 @@ fn a_panel_opened_again_shows_nothing_old() {
     assert!(looked.2.iter().all(|db| *db <= -119.0));
     player.play(0.1, |_| 0.0);
     let looked = (meters.wet(), meters.input_ago(500.0), meters.spectrum());
-    assert!(looked.0[0] < 1e-3 && looked.1 == [0.0; 2] && looked.2.iter().all(|db| *db < -50.0), "{looked:?}");
+    assert!(
+        looked.0[0] < 1e-3 && looked.1 == [0.0; 2] && looked.2.iter().all(|db| *db < -50.0),
+        "{looked:?}"
+    );
     player.play(0.5, hum);
     assert!(meters.wet()[0] > 0.2 && meters.input_ago(100.0)[0] > 0.2);
 }
@@ -654,7 +757,11 @@ fn a_held_loop_holds_its_level() {
         let change = 20.0 * (loudness(&player.play(1.0, |_| 0.0)[0]) / first).log10();
         // Its buckets wear what goes round and round, as ever.
         let least = if name == "bbd" { -10.0 } else { -2.0 };
-        if (least..2.0).contains(&change) { String::new() } else { format!("{name}: {change:.1} dB in 20 s\n") }
+        if (least..2.0).contains(&change) {
+            String::new()
+        } else {
+            format!("{name}: {change:.1} dB in 20 s\n")
+        }
     });
     let wrong: String = found.into_iter().collect();
     assert!(wrong.is_empty(), "{wrong}");

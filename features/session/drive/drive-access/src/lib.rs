@@ -420,7 +420,10 @@ mod tests {
 
     #[test]
     fn a_path_is_inside_the_tree_or_refused() {
-        assert_eq!(DocPath::new("Studio/Setlists/Recital.setlist").unwrap().as_str(), "Studio/Setlists/Recital.setlist");
+        assert_eq!(
+            DocPath::new("Studio/Setlists/Recital.setlist").unwrap().as_str(),
+            "Studio/Setlists/Recital.setlist"
+        );
         for bad in ["", "/Songs/a", "Songs//a", "Songs/../../etc", "./Songs", "Songs/"] {
             assert_eq!(DocPath::new(bad), None, "{bad}");
         }
@@ -450,8 +453,12 @@ mod tests {
     #[test]
     fn a_share_request_and_a_project_read_with_their_defaults() {
         let request: ShareRequest = serde_json::from_str(r#"{"project":"p1","level":"view","person":"bass"}"#).unwrap();
-        assert_eq!((request.person.as_deref(), request.download, request.expires, request.kinds.len()), (Some("bass"), false, None, 0));
-        let project: ProjectInfo = serde_json::from_str(r#"{"id":"p1","name":"Recital","kind":"MusicEvent","parts":["Studio/Setlists"]}"#).unwrap();
+        assert_eq!(
+            (request.person.as_deref(), request.download, request.expires, request.kinds.len()),
+            (Some("bass"), false, None, 0)
+        );
+        let project: ProjectInfo =
+            serde_json::from_str(r#"{"id":"p1","name":"Recital","kind":"MusicEvent","parts":["Studio/Setlists"]}"#).unwrap();
         assert_eq!((project.parts[0].as_str(), project.docs.len()), ("Studio/Setlists", 0));
     }
 }

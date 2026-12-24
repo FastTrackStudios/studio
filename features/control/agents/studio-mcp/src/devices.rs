@@ -116,11 +116,20 @@ impl Targeted {
     pub fn new(base: &dyn Surface, local: Option<Arc<dyn Surface>>, directory: Arc<dyn Directory>) -> Targeted {
         let mut ops = device_ops();
         ops.extend(base.ops().iter().filter(|op| op.name != DEVICES && op.name != USE_DEVICE).cloned());
-        Targeted { ops, local, directory, chosen: Mutex::new(None) }
+        Targeted {
+            ops,
+            local,
+            directory,
+            chosen: Mutex::new(None),
+        }
     }
 
     fn current(&self) -> Option<String> {
-        self.chosen.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|chosen| chosen.device.id.clone())
+        self.chosen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|chosen| chosen.device.id.clone())
     }
 
     fn target(&self) -> Result<Arc<dyn Surface>, Fault> {
@@ -128,9 +137,12 @@ impl Targeted {
             return Ok(chosen.surface.clone());
         }
         self.local.clone().ok_or_else(|| {
-            Fault::new(Class::NotFound, "no app is attached on this machine and no device is chosen: pick one with studio.use_device")
-                .with_see([DEVICES, USE_DEVICE])
-                .with_retry(Retry::AfterReading)
+            Fault::new(
+                Class::NotFound,
+                "no app is attached on this machine and no device is chosen: pick one with studio.use_device",
+            )
+            .with_see([DEVICES, USE_DEVICE])
+            .with_retry(Retry::AfterReading)
         })
     }
 
@@ -149,9 +161,17 @@ impl Targeted {
             self.chosen.lock().unwrap_or_else(PoisonError::into_inner).take();
             return Ok(json!({ "device": "local", "attached": self.local.is_some() }));
         };
-        let wanted = wanted.as_str().ok_or_else(|| Fault::bad_arguments(USE_DEVICE, "device is a string or null"))?;
+        let wanted = wanted
+            .as_str()
+            .ok_or_else(|| Fault::bad_arguments(USE_DEVICE, "device is a string or null"))?;
         let (devices, problems) = self.directory.devices();
-        let device = pick(&devices, wanted).map_err(|fault| if problems.is_empty() { fault } else { fault.with_detail(json!({ "unreachable": problems })) })?;
+        let device = pick(&devices, wanted).map_err(|fault| {
+            if problems.is_empty() {
+                fault
+            } else {
+                fault.with_detail(json!({ "unreachable": problems }))
+            }
+        })?;
         let surface = self.directory.open(&device)?;
         let answer = device.to_json(Some(&device.id));
         *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(Chosen { device, surface });
@@ -173,10 +193,19 @@ pub fn pick(devices: &[Device], wanted: &str) -> Result<Device, Fault> {
     let online: Vec<&Device> = matches.iter().copied().filter(|device| device.online).collect();
     match (matches.as_slice(), online.as_slice()) {
         ([one], _) | (_, [one]) => Ok((*one).clone()),
-        ([], _) => Err(Fault::new(Class::NotFound, format!("no device is {wanted}")).with_see([DEVICES]).with_retry(Retry::AfterReading)),
-        (many, _) => Err(Fault::new(Class::BadCall, format!("{} devices match {wanted}: name one by its id ({})", many.len(), many.iter().map(|device| device.id.as_str()).collect::<Vec<_>>().join(", ")))
+        ([], _) => Err(Fault::new(Class::NotFound, format!("no device is {wanted}"))
             .with_see([DEVICES])
             .with_retry(Retry::AfterReading)),
+        (many, _) => Err(Fault::new(
+            Class::BadCall,
+            format!(
+                "{} devices match {wanted}: name one by its id ({})",
+                many.len(),
+                many.iter().map(|device| device.id.as_str()).collect::<Vec<_>>().join(", ")
+            ),
+        )
+        .with_see([DEVICES])
+        .with_retry(Retry::AfterReading)),
     }
 }
 

@@ -178,10 +178,7 @@ impl Variant {
     /// The variant this one wants for `node`, if it names one.
     #[must_use]
     pub fn selection_for(&self, node: &NodeId) -> Option<&VariantId> {
-        self.selections
-            .iter()
-            .find(|s| &s.node == node)
-            .map(|s| &s.variant)
+        self.selections.iter().find(|s| &s.node == node).map(|s| &s.variant)
     }
 }
 
@@ -366,16 +363,12 @@ impl Node {
     /// to render is worse than rendering the wrong voicing.
     #[must_use]
     pub fn default_variant(&self) -> Option<&Variant> {
-        self.variant(&self.default_variant)
-            .or_else(|| self.variants.first())
+        self.variant(&self.default_variant).or_else(|| self.variants.first())
     }
 }
 
 /// Resolve one reference, reporting whether it changed.
-fn resolve_one(
-    reference: &mut crate::node_routing::NodeRef,
-    lookup: &impl Fn(&str) -> Option<NodeId>,
-) -> bool {
+fn resolve_one(reference: &mut crate::node_routing::NodeRef, lookup: &impl Fn(&str) -> Option<NodeId>) -> bool {
     if !reference.is_unresolved() {
         return false;
     }
@@ -445,11 +438,7 @@ impl NodeLibrary {
     /// having allowed a name — and the reason this pass exists rather than
     /// resolving at render time, every time.
     pub fn resolve_refs(&mut self) -> usize {
-        let names: Vec<(NodeId, String)> = self
-            .nodes
-            .iter()
-            .map(|n| (n.id.clone(), n.name.to_lowercase()))
-            .collect();
+        let names: Vec<(NodeId, String)> = self.nodes.iter().map(|n| (n.id.clone(), n.name.to_lowercase())).collect();
         let lookup_in = |scope: &[NodeId], name: &str| {
             scope.iter().find_map(|id| {
                 names
@@ -458,24 +447,13 @@ impl NodeLibrary {
                     .map(|(id, _)| id.clone())
             })
         };
-        let global = |name: &str| {
-            names
-                .iter()
-                .find(|(_, candidate)| candidate == name)
-                .map(|(id, _)| id.clone())
-        };
+        let global = |name: &str| names.iter().find(|(_, candidate)| candidate == name).map(|(id, _)| id.clone());
 
         let mut resolved = 0;
         let scopes: Vec<(NodeId, Vec<NodeId>, Vec<NodeId>)> = self
             .nodes
             .iter()
-            .map(|n| {
-                (
-                    n.id.clone(),
-                    self.subtree_of(&n.id),
-                    self.modulator_scope_of(&n.id),
-                )
-            })
+            .map(|n| (n.id.clone(), self.subtree_of(&n.id), self.modulator_scope_of(&n.id)))
             .collect();
 
         for (id, subtree, modulators) in scopes {
@@ -487,12 +465,9 @@ impl NodeLibrary {
                 resolved += usize::from(resolve_one(&mut send.target, &global));
             }
             for route in &mut node.mod_routes {
-                resolved += usize::from(resolve_one(&mut route.target, &|name| {
-                    lookup_in(&subtree, name)
-                }));
+                resolved += usize::from(resolve_one(&mut route.target, &|name| lookup_in(&subtree, name)));
                 if let ModSource::Node { node: source } = &mut route.source {
-                    resolved +=
-                        usize::from(resolve_one(source, &|name| lookup_in(&modulators, name)));
+                    resolved += usize::from(resolve_one(source, &|name| lookup_in(&modulators, name)));
                 }
             }
         }
@@ -522,20 +497,12 @@ impl NodeLibrary {
     /// nearest first, so an inner "Filter Env" wins over an outer one.
     #[must_use]
     pub fn modulator_scope_of(&self, node: &NodeId) -> Vec<NodeId> {
-        let mut out = self
-            .get(node)
-            .map(|n| n.modulators.clone())
-            .unwrap_or_default();
+        let mut out = self.get(node).map(|n| n.modulators.clone()).unwrap_or_default();
         let mut current = node.clone();
         // Walk up by looking for whoever references this node. A node with
         // two parents takes the first, which is the same ambiguity sharing a
         // node always carries.
-        while let Some(parent) = self
-            .nodes
-            .iter()
-            .find(|n| n.children().contains(&current))
-            .map(|n| n.id.clone())
-        {
+        while let Some(parent) = self.nodes.iter().find(|n| n.children().contains(&current)).map(|n| n.id.clone()) {
             if parent == current {
                 break;
             }
@@ -551,10 +518,7 @@ impl NodeLibrary {
     /// question rather than an action.
     #[must_use]
     pub fn users_of(&self, id: &NodeId) -> usize {
-        self.nodes
-            .iter()
-            .filter(|n| n.children().contains(id))
-            .count()
+        self.nodes.iter().filter(|n| n.children().contains(id)).count()
     }
 }
 
@@ -626,10 +590,7 @@ mod tests {
 
         // Editing it once changes both — the whole point.
         lib.get_mut(&ac30_id).expect("present").name = "AC30 Top Boost".to_string();
-        assert_eq!(
-            lib.get(&ac30_id).map(|n| n.name.as_str()),
-            Some("AC30 Top Boost")
-        );
+        assert_eq!(lib.get(&ac30_id).map(|n| n.name.as_str()), Some("AC30 Top Boost"));
     }
 
     /// A variant selects which variant each child uses. This is "recall the
@@ -645,10 +606,7 @@ mod tests {
         assert_eq!(bridge.selection_for(&shimmer.id), Some(&choir.id));
         // A child the variant does not name falls back to its own default.
         assert_eq!(bridge.selection_for(&NodeId::new()), None);
-        assert_eq!(
-            shimmer.default_variant().map(|v| v.name.as_str()),
-            Some("Default")
-        );
+        assert_eq!(shimmer.default_variant().map(|v| v.name.as_str()), Some("Default"));
     }
 
     /// A node must always resolve to some variant. Failing to render is
@@ -658,9 +616,6 @@ mod tests {
         let mut node = Node::container("Pad", Role::Layer, Combine::Serial);
         node.default_variant = VariantId::new();
         assert!(node.variant(&node.default_variant).is_none());
-        assert!(
-            node.default_variant().is_some(),
-            "a node with variants always resolves to one"
-        );
+        assert!(node.default_variant().is_some(), "a node with variants always resolves to one");
     }
 }

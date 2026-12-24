@@ -196,7 +196,10 @@ impl Ports {
     /// calls main, or its only one.
     #[must_use]
     pub fn main_input(&self) -> Option<usize> {
-        self.audio_in.iter().position(|port| port.main).or((self.audio_in.len() == 1).then_some(0))
+        self.audio_in
+            .iter()
+            .position(|port| port.main)
+            .or((self.audio_in.len() == 1).then_some(0))
     }
 
     /// Which audio input is its sidechain: the first besides its main one,
@@ -690,7 +693,10 @@ pub const HELPERS_AT_ONCE: usize = 8;
 /// How many for [`HELPERS_SETTING`]'s text: a whole number, at least 1;
 /// anything else (or nothing) [`HELPERS_AT_ONCE`].
 pub fn helpers_from(setting: Option<&str>) -> usize {
-    setting.and_then(|text| text.trim().parse::<usize>().ok()).filter(|n| *n >= 1).unwrap_or(HELPERS_AT_ONCE)
+    setting
+        .and_then(|text| text.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .unwrap_or(HELPERS_AT_ONCE)
 }
 
 #[cfg(test)]

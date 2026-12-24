@@ -56,7 +56,14 @@ fn main() {
     println!("  session text {} bytes ({})", built.text.len(), session.display());
     println!("  peaks of {} played files, {peak_bytes} bytes", built.peaks.len());
     println!("  not carried: {:?}", built.not_carried);
-    println!("  harmony {}", if built.harmony_heard { "read from the bass's audio" } else { "as kept (no audio here)" });
+    println!(
+        "  harmony {}",
+        if built.harmony_heard {
+            "read from the bass's audio"
+        } else {
+            "as kept (no audio here)"
+        }
+    );
     for (score, parts) in &built.left_out {
         println!("  {score}: parts with no orchestra track: {parts:?}");
     }
@@ -78,5 +85,11 @@ fn write_orchestra() {
     let path = folder.join(golden_session::ORCHESTRA_FILE);
     let text = session_text::to_text(&project);
     std::fs::write(&path, &text).expect("the orchestra session");
-    println!("orchestra: {} tracks, {} items, {} bytes ({})", project.tracks.all().len(), project.items.all().len(), text.len(), path.display());
+    println!(
+        "orchestra: {} tracks, {} items, {} bytes ({})",
+        project.tracks.all().len(),
+        project.items.all().len(),
+        text.len(),
+        path.display()
+    );
 }

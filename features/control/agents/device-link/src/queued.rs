@@ -57,7 +57,13 @@ impl Queued {
     #[must_use]
     pub fn new(ops: Vec<Op>) -> (Arc<Queued>, Inbox) {
         let (calls, inbox) = mpsc::channel();
-        (Arc::new(Queued { ops, calls: Mutex::new(calls) }), Inbox(inbox))
+        (
+            Arc::new(Queued {
+                ops,
+                calls: Mutex::new(calls),
+            }),
+            Inbox(inbox),
+        )
     }
 }
 
@@ -69,12 +75,19 @@ impl Surface for Queued {
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let name = architect_surface::resolve(&self.ops, op)?.name.clone();
         let (answer, answered) = mpsc::channel();
-        let sent = self.calls.lock().unwrap_or_else(PoisonError::into_inner).send(Call { op: name, args, answer });
+        let sent = self
+            .calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .send(Call { op: name, args, answer });
         if sent.is_err() {
             return Err(Fault::new(Class::Unavailable, "the app isn't answering (closed)"));
         }
         answered.recv_timeout(ANSWER_WITHIN).unwrap_or_else(|_| {
-            Err(Fault::new(Class::Unavailable, "the app didn't answer in time (in the background, or busy)").with_retry(Retry::Later { after_ms: 2000 }))
+            Err(
+                Fault::new(Class::Unavailable, "the app didn't answer in time (in the background, or busy)")
+                    .with_retry(Retry::Later { after_ms: 2000 }),
+            )
         })
     }
 }
@@ -87,7 +100,12 @@ mod tests {
 
     #[test]
     fn a_call_is_answered_on_the_apps_thread_and_an_unknown_op_is_refused_at_once() {
-        let (surface, inbox) = Queued::new(vec![Op::new("signal.state", Effect::Reads, "What plays.", json!({"type": "object"}))]);
+        let (surface, inbox) = Queued::new(vec![Op::new(
+            "signal.state",
+            Effect::Reads,
+            "What plays.",
+            json!({"type": "object"}),
+        )]);
         let caller = std::thread::spawn({
             let surface = surface.clone();
             move || surface.call("state", json!({}))
@@ -106,7 +124,12 @@ mod tests {
 
     #[test]
     fn an_app_gone_says_so() {
-        let (surface, inbox) = Queued::new(vec![Op::new("signal.state", Effect::Reads, "What plays.", json!({"type": "object"}))]);
+        let (surface, inbox) = Queued::new(vec![Op::new(
+            "signal.state",
+            Effect::Reads,
+            "What plays.",
+            json!({"type": "object"}),
+        )]);
         drop(inbox);
         assert_eq!(surface.call("signal.state", json!({})).expect_err("gone").class, Class::Unavailable);
     }

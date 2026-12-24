@@ -34,7 +34,12 @@ pub fn named(typed: &str, template: Template, taken: &[String]) -> String {
 /// The window, over the page while it's asked, on template `from`. `onmake` makes the rig, or
 /// says why it can't be.
 #[component]
-pub fn NewRigWindow(#[props(default)] from: Template, taken: Vec<String>, onmake: Callback<NewRig, Result<(), String>>, onclose: EventHandler<()>) -> Element {
+pub fn NewRigWindow(
+    #[props(default)] from: Template,
+    taken: Vec<String>,
+    onmake: Callback<NewRig, Result<(), String>>,
+    onclose: EventHandler<()>,
+) -> Element {
     let mut typed = use_signal(String::new);
     let mut template = use_signal(|| from);
     let mut refused = use_signal(|| None::<String>);
@@ -52,7 +57,8 @@ pub fn NewRigWindow(#[props(default)] from: Template, taken: Vec<String>, onmake
         Answer::Escape => onclose.call(()),
         _ => {}
     }));
-    let button = format!("height:{TOUCH}px; padding:0 20px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer;");
+    let button =
+        format!("height:{TOUCH}px; padding:0 20px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer;");
     let label = format!("font-size:12px; font-weight:600; color:{DIM}; margin:14px 0 6px;");
     rsx! {
         div {

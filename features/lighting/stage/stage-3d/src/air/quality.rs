@@ -211,10 +211,7 @@ impl Governor {
         };
         let next = if self.over >= DROP_AFTER {
             self.quality.cheaper()
-        } else if self.average_ms < self.budget_ms * UNDER
-            && self.settled >= CLIMB_AFTER
-            && self.quality < self.ceiling
-        {
+        } else if self.average_ms < self.budget_ms * UNDER && self.settled >= CLIMB_AFTER && self.quality < self.ceiling {
             self.quality.better()
         } else {
             None
@@ -227,4 +224,3 @@ impl Governor {
         self.quality
     }
 }
-

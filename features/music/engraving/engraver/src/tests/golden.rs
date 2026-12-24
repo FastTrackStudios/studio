@@ -49,7 +49,9 @@ fn read_png(path: &Path) -> Picture {
 /// Holds a picture to `tests/golden/<name>.png`, allowing anti-aliasing
 /// noise: at most 0.2% of its pixels may differ.
 pub(super) fn assert_golden(name: &str, (w, h, rgba): &Picture) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(format!("{name}.png"));
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(format!("{name}.png"));
     if std::env::var_os("KEYFLOW_UPDATE_GOLDEN").is_some() {
         write_png(&path, *w, *h, rgba);
         return;

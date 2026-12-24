@@ -332,14 +332,24 @@ fn points_rendered_in_one_pass_are_in_time_with_the_master() {
             master: Some("Master".into()),
         })
         .expect("the points render");
-    let heard: Vec<Vec<(usize, f32)>> = files.iter().map(|file| hits(&left_of_file(std::path::Path::new(&file.path)))).collect();
+    let heard: Vec<Vec<(usize, f32)>> = files
+        .iter()
+        .map(|file| hits(&left_of_file(std::path::Path::new(&file.path))))
+        .collect();
     let rendered = render_service(&song, render::Source::Master).remove(0);
     assert_eq!(hits(&rendered), vec![(CLICK, 1.0)]);
-    assert_eq!(heard, [vec![(CLICK, 0.5)], vec![(CLICK, 0.5)], vec![(CLICK, 1.0)]], "each where the master hears it");
+    assert_eq!(
+        heard,
+        [vec![(CLICK, 0.5)], vec![(CLICK, 0.5)], vec![(CLICK, 1.0)]],
+        "each where the master hears it"
+    );
     // The master that pass played: the master a render of it alone makes.
     let master = left_of_file(&song.folder.join("Points").join("Master.wav"));
     assert_eq!(master.len(), frames as usize);
-    assert!(master == rendered[..master.len()], "the pass's master is the master's render, sample for sample");
+    assert!(
+        master == rendered[..master.len()],
+        "the pass's master is the master's render, sample for sample"
+    );
 }
 
 #[test]

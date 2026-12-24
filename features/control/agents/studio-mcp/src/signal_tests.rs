@@ -296,7 +296,11 @@ fn the_window_is_told_apart_by_its_hello_and_a_headless_signal_keeps_its_profile
     assert_eq!(crate::attached(&crate::SIGNAL, &window).default_sets, ["signal_live"]);
     assert_eq!(crate::attached(&crate::SIGNAL, &headless).default_sets, ["signal"]);
     assert_eq!(crate::attached(&crate::SIGNAL, &json!({})).default_sets, ["signal"]);
-    assert_eq!(crate::attached(&crate::IGNITION, &window).name, "Ignition", "only Signal has a window profile");
+    assert_eq!(
+        crate::attached(&crate::IGNITION, &window).name,
+        "Ignition",
+        "only Signal has a window profile"
+    );
     assert!(crate::SIGNAL_WINDOW.instructions.contains("signal_live_get_state"));
 }
 
@@ -304,11 +308,19 @@ fn the_window_is_told_apart_by_its_hello_and_a_headless_signal_keeps_its_profile
 fn attached_to_the_window_signal_starts_with_its_live_tools_and_fits_a_client() {
     let server = window();
     let (size, names) = listed(&server, None);
-    eprintln!("signal (window) start tools/list: {size} characters, {} tools: {names:?}", names.len());
+    eprintln!(
+        "signal (window) start tools/list: {size} characters, {} tools: {names:?}",
+        names.len()
+    );
     for tool in WINDOW_TOOLS {
         assert!(names.contains(&tool.to_owned()), "{tool}: {names:?}");
     }
-    assert!(!names.iter().any(|name| name.starts_with("signal_change") || name.starts_with("effects_")), "the session's tools aren't the window's");
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("signal_change") || name.starts_with("effects_")),
+        "the session's tools aren't the window's"
+    );
     assert!(size < START_BUDGET, "{size} characters");
     // Beside the session's start list, asked for by hand, it still fits.
     let (both, _) = listed(&signal(), Some(&["signal", "signal_live"]));
@@ -330,5 +342,8 @@ fn the_windows_prompts_name_only_its_tools() {
         }
     }
     let names: Vec<String> = crate::window_prompts().into_iter().map(|prompt| prompt.name).collect();
-    assert!(names.contains(&"run-the-show".to_owned()) && names.contains(&"set-song-cues".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"run-the-show".to_owned()) && names.contains(&"set-song-cues".to_owned()),
+        "{names:?}"
+    );
 }

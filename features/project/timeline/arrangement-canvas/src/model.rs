@@ -241,7 +241,7 @@ pub struct Lanes {
     pub bars: Vec<f64>,
     /// Each bar's beats (its meter's numerator: six in 6/8), as `bars`;
     /// the last carried on past them.
-    pub bar_beats: Vec< u32>,
+    pub bar_beats: Vec<u32>,
     /// The ruler's height at the top (none: 0), and where the rows start
     /// below it (the ruler and the bands between).
     pub ruler: f64,
@@ -274,9 +274,29 @@ impl Lanes {
     /// Nothing to draw, in `pages`.
     #[must_use]
     pub fn empty(pages: Pages) -> Lanes {
-        Lanes { pages, ink: peniko::Color::WHITE, rows: Vec::new(), items: Arc::new(Vec::new()), runs: Arc::new(Vec::new()), under: Vec::new(), dots: Vec::new(), bars: Vec::new(),
-            bar_beats: vec![ 4], ruler: 0.0, top: 0.0,
-            ruler_marks: crate::ruler::RulerMarks::default(), panel: 0.0, foot: None, bands: Vec::new(), marks: Vec::new(), drops: Vec::new(), hits: Vec::new(), edit: None, selection: None, colours: Colours::default() }
+        Lanes {
+            pages,
+            ink: peniko::Color::WHITE,
+            rows: Vec::new(),
+            items: Arc::new(Vec::new()),
+            runs: Arc::new(Vec::new()),
+            under: Vec::new(),
+            dots: Vec::new(),
+            bars: Vec::new(),
+            bar_beats: vec![4],
+            ruler: 0.0,
+            top: 0.0,
+            ruler_marks: crate::ruler::RulerMarks::default(),
+            panel: 0.0,
+            foot: None,
+            bands: Vec::new(),
+            marks: Vec::new(),
+            drops: Vec::new(),
+            hits: Vec::new(),
+            edit: None,
+            selection: None,
+            colours: Colours::default(),
+        }
     }
 
     /// The rows' total height.
@@ -320,7 +340,12 @@ impl Lanes {
             let mut end = head.start + head.length;
             let mut last = first + 1;
             while let Some(next) = self.items.get(last) {
-                let joins = head.run.is_some() && next.run == head.run && next.row == head.row && next.band == head.band && next.plays == head.plays && next.start <= end + SEAMLESS;
+                let joins = head.run.is_some()
+                    && next.run == head.run
+                    && next.row == head.row
+                    && next.band == head.band
+                    && next.plays == head.plays
+                    && next.start <= end + SEAMLESS;
                 if !joins {
                     break;
                 }
@@ -337,7 +362,10 @@ impl Lanes {
         let members = &self.items[items.clone()];
         let head = &members[0];
         if members.len() == 1 {
-            return Run { items, shown: head.clone() };
+            return Run {
+                items,
+                shown: head.clone(),
+            };
         }
         let tail = &members[members.len() - 1];
         let key = {
@@ -349,9 +377,20 @@ impl Lanes {
             hasher.finish()
         };
         // Its waveform: each item's where it is in the run.
-        let waves: Vec<(f64, Arc<dyn crate::Wave>)> = members.iter().filter_map(|member| Some((member.start - head.start, member.wave.clone()?))).collect();
-        let wave: Option<Arc<dyn crate::Wave>> = (!waves.is_empty()).then(|| Arc::new(crate::wave::Joined::new(waves, end - head.start)) as Arc<dyn crate::Wave>);
-        let shown = Shown { start: head.start, length: end - head.start, fades: (head.fades.0, tail.fades.1), key, wave, ..head.clone() };
+        let waves: Vec<(f64, Arc<dyn crate::Wave>)> = members
+            .iter()
+            .filter_map(|member| Some((member.start - head.start, member.wave.clone()?)))
+            .collect();
+        let wave: Option<Arc<dyn crate::Wave>> =
+            (!waves.is_empty()).then(|| Arc::new(crate::wave::Joined::new(waves, end - head.start)) as Arc<dyn crate::Wave>);
+        let shown = Shown {
+            start: head.start,
+            length: end - head.start,
+            fades: (head.fades.0, tail.fades.1),
+            key,
+            wave,
+            ..head.clone()
+        };
         Run { items, shown }
     }
 
@@ -418,7 +457,11 @@ impl<'a> Plan<'a> {
         let mut spans = Vec::with_capacity(lanes.rows.len());
         let mut top = lanes.rows.first().map_or(0.0, |row| row.top);
         for (n, row) in lanes.rows.iter().enumerate() {
-            let height = if row.scales && rows != 1.0 { ((row.height - 1.0) * rows + 1.0).max(1.0) } else { row.height };
+            let height = if row.scales && rows != 1.0 {
+                ((row.height - 1.0) * rows + 1.0).max(1.0)
+            } else {
+                row.height
+            };
             spans.push((top, height));
             // What lay between this row and the next, kept.
             let gap = lanes.rows.get(n + 1).map_or(0.0, |next| next.top - (row.top + row.height));
@@ -478,7 +521,11 @@ impl Default for Colours {
     /// Old Studio's: the play cursor yellow, the edit cursor and the
     /// selection blue.
     fn default() -> Colours {
-        Colours { play: peniko::Color::from_rgba8(0xfa, 0xcc, 0x15, 0xff), edit: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff), selection: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff) }
+        Colours {
+            play: peniko::Color::from_rgba8(0xfa, 0xcc, 0x15, 0xff),
+            edit: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff),
+            selection: peniko::Color::from_rgba8(0x3b, 0x82, 0xf6, 0xff),
+        }
     }
 }
 
@@ -562,7 +609,7 @@ const MARKER_LEAST: f64 = 10.0;
 #[must_use]
 pub fn marker_room(marks: &[BandMark], n: usize, zoom: f64) -> f64 {
     let Some(mark) = marks.get(n) else { return 0.0 };
-    let left =|them: &BandMark| them.start * zoom + them.nudge;
+    let left = |them: &BandMark| them.start * zoom + them.nudge;
     // A marker ends before the next marker; a chip (a chord's, a key's)
     // before the next chip on its band that isn't a faint repeat (those give
     // way themselves). A region keeps its span.
@@ -570,17 +617,22 @@ pub fn marker_room(marks: &[BandMark], n: usize, zoom: f64) -> f64 {
     if mark.end.is_some() {
         return mark.width;
     }
-    let next = marks.iter().filter(|them| {
-            them.band == mark.band && them.end.is_none()
-                && left(them) > left( mark)
+    let next = marks
+        .iter()
+        .filter(|them| {
+            them.band == mark.band
+                && them.end.is_none()
+                && left(them) > left(mark)
                 && if marker {
                     them.page == MARKER_PAGE
                 } else {
                     them.page != MARKER_PAGE && !them.yields
                 }
-        }).map(left).fold(f64::INFINITY, f64::min);
-    let gap =next - left( mark) - if marker { 4.0 } else { 2.0 };
-    mark.width.min(gap).max(if marker {MARKER_LEAST } else { 0.0 })
+        })
+        .map(left)
+        .fold(f64::INFINITY, f64::min);
+    let gap = next - left(mark) - if marker { 4.0 } else { 2.0 };
+    mark.width.min(gap).max(if marker { MARKER_LEAST } else { 0.0 })
 }
 
 #[cfg(test)]
@@ -589,8 +641,17 @@ mod marker_room_tests {
     use theme::pages::Values;
 
     fn mark(start: f64, page: &'static str) -> BandMark {
-        BandMark { band: 1, start, nudge: 0.0, end: None, width: 80.0, page, values: Values::new(), key: 0,
-            yields: false }
+        BandMark {
+            band: 1,
+            start,
+            nudge: 0.0,
+            end: None,
+            width: 80.0,
+            page,
+            values: Values::new(),
+            key: 0,
+            yields: false,
+        }
     }
 
     #[test]

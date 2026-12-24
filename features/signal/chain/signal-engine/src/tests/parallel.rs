@@ -2,16 +2,20 @@
 //! a sum (old Signal's "Deluxe + AC30"), its output compared with what the
 //! lanes must make, and the run counted for allocations.
 
+use crate::patches::{PatchesProcessor, build};
 use audio::Audio;
 use processor::{Format, Rig};
 use signal::{Block as SignalBlock, Chain, Layer, LayerSend, Patches};
-use crate::patches::{PatchesProcessor, build};
 use time::Block;
 
 use super::blocks::{make, making};
 
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
-const FORMAT: Format = Format { max_frames: 128, channels: 2, events: 256 };
+const FORMAT: Format = Format {
+    max_frames: 128,
+    channels: 2,
+    events: 256,
+};
 
 fn gain(id: &str, level: f64) -> SignalBlock {
     let mut block = SignalBlock::signal(id, "gain");
@@ -110,7 +114,10 @@ fn a_routing_loop_goes_to_the_output() {
     a.to = Some("B".into());
     let mut b = layer("B", false, vec![gain("b", 1.0)]);
     b.to = Some("A".into());
-    let chain = Chain { lanes: vec![a, b], ..split_and_sum() };
+    let chain = Chain {
+        lanes: vec![a, b],
+        ..split_and_sum()
+    };
     let (_, mut rig) = rig(chain);
     let mut buffers = Rig::new(&rig, &FORMAT);
     let out = play(&mut rig, &mut buffers, 2, 0.5);

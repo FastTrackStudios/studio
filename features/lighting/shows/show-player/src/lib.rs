@@ -77,7 +77,9 @@ pub enum Follow {
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum PlayerCommand {
     /// Play this list (a song's), from its first cue.
-    Load { list: CueListId },
+    Load {
+        list: CueListId,
+    },
     /// Take the next cue by hand, on wall time, over the timeline's (the
     /// `show` contract's "hand and timeline"); the first GO starts a hand
     /// take from the cue the timeline is on.
@@ -85,7 +87,9 @@ pub enum PlayerCommand {
     /// Go back to the previous cue.
     Back,
     /// Take this cue now.
-    GoTo { cue: CueId },
+    GoTo {
+        cue: CueId,
+    },
     /// Hold the fades where they are.
     Pause,
     Resume,
@@ -93,10 +97,17 @@ pub enum PlayerCommand {
     /// take, let go of the list.
     Release,
     /// A playback class's master, 0 to 1 (it scales dimmers).
-    SetMaster { class: Class, level: f32 },
-    SetFollow { follow: Follow },
+    SetMaster {
+        class: Class,
+        level: f32,
+    },
+    SetFollow {
+        follow: Follow,
+    },
     /// DMX frames a second, 1 to 44.
-    SetRate { hz: u32 },
+    SetRate {
+        hz: u32,
+    },
 }
 
 /// What the player reports after each block (a `#[state]`): subscribers

@@ -48,7 +48,9 @@ pub use self::chain::{
 };
 pub use self::delay_times::Since;
 pub use self::patches::{FADE_MS, HEARD_FRAMES, LAST_PATCH, PATCH, Patches, PatchesError, TAIL_SECONDS};
-pub use self::preset::{BlockPreset, ChainPreset, LayerPreset, ModulePreset, Owner, PresetAction, PresetId, PresetLibrary, PresetLibraryRef, Presets};
+pub use self::preset::{
+    BlockPreset, ChainPreset, LayerPreset, ModulePreset, Owner, PresetAction, PresetId, PresetLibrary, PresetLibraryRef, Presets,
+};
 pub use self::state::{Instance, PortName, STATE_VERSION, SessionId, SessionLink, SignalState, StateError};
 
 #[cfg(test)]

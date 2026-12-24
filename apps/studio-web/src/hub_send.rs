@@ -131,7 +131,14 @@ fn copy(text: &str) {
 /// `shares`: links can be made here (a member signed in; not the demo's
 /// sandbox, where Drive refuses them). `on_preview`: see the page a
 /// person's link opens (None: everyone's).
-pub fn Send(setlist: Setlist, setlists: setlist::Setlists, library: Library, writes: bool, shares: bool, on_preview: EventHandler<Option<PersonKey>>) -> Element {
+pub fn Send(
+    setlist: Setlist,
+    setlists: setlist::Setlists,
+    library: Library,
+    writes: bool,
+    shares: bool,
+    on_preview: EventHandler<Option<PersonKey>>,
+) -> Element {
     let recipients = model::recipients(&setlist, &setlists);
     let mut sent = use_signal(Vec::<Sent>::new);
     let mut making = use_signal(|| None::<Option<PersonKey>>);

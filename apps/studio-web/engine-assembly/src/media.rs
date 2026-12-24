@@ -96,7 +96,9 @@ impl Chunks {
         }
         self.held.insert(chunk, (samples, self.tick));
         while self.held.len() > KEPT {
-            let Some(oldest) = self.held.iter().min_by_key(|(_, (_, used))| *used).map(|(chunk, _)| *chunk) else { break };
+            let Some(oldest) = self.held.iter().min_by_key(|(_, (_, used))| *used).map(|(chunk, _)| *chunk) else {
+                break;
+            };
             self.held.remove(&oldest);
         }
     }
@@ -134,7 +136,10 @@ struct File {
 
 impl File {
     fn source(&self) -> Cached {
-        Cached { info: self.info, chunks: self.chunks.clone() }
+        Cached {
+            info: self.info,
+            chunks: self.chunks.clone(),
+        }
     }
 }
 
@@ -149,7 +154,11 @@ pub struct WebMedia {
 
 impl WebMedia {
     pub fn new(rate: u32) -> WebMedia {
-        WebMedia { rate, files: Mutex::new(HashMap::new()), scratch: Mutex::new(Vec::new()) }
+        WebMedia {
+            rate,
+            files: Mutex::new(HashMap::new()),
+            scratch: Mutex::new(Vec::new()),
+        }
     }
 
     fn files(&self) -> std::sync::MutexGuard<'_, HashMap<MediaId, File>> {
@@ -161,7 +170,12 @@ impl WebMedia {
     /// that plays it is loaded; saying it again with the same shape keeps
     /// what's landed.
     pub fn describe(&self, id: MediaId, channels: u16, frames: u64, source_rate: u32) {
-        let info = MediaInfo { source_rate, rate: self.rate, channels, frames };
+        let info = MediaInfo {
+            source_rate,
+            rate: self.rate,
+            channels,
+            frames,
+        };
         let mut files = self.files();
         if files.get(&id).is_some_and(|file| file.info == info) {
             return;
@@ -174,7 +188,14 @@ impl WebMedia {
             asked: BTreeSet::new(),
             tick: 0,
         };
-        files.insert(id, File { info, chunks: Arc::new(Mutex::new(chunks)), windows: Vec::new() });
+        files.insert(
+            id,
+            File {
+                info,
+                chunks: Arc::new(Mutex::new(chunks)),
+                windows: Vec::new(),
+            },
+        );
     }
 
     /// Chunk `chunk` of `id`, decoded: interleaved frames at the engine's
@@ -266,7 +287,12 @@ impl MediaStore for WebMedia {
         let shape = Shape::seconds(self.rate);
         let mut files = self.files();
         let Some(file) = files.get_mut(&id) else {
-            let info = MediaInfo { source_rate: self.rate, rate: self.rate, channels: 1, frames: 0 };
+            let info = MediaInfo {
+                source_rate: self.rate,
+                rate: self.rate,
+                channels: 1,
+                frames: 0,
+            };
             return Some(Arc::new(Window::open_way(info, &mut Nothing, from, shape, way)));
         };
         let window = Arc::new(Window::open_way(file.info, &mut file.source(), from, shape, way));
@@ -275,7 +301,11 @@ impl MediaStore for WebMedia {
     }
 
     fn underruns(&self) -> u64 {
-        self.files().values().flat_map(|file| file.windows.iter().filter_map(Weak::upgrade)).map(|window| window.underruns()).sum()
+        self.files()
+            .values()
+            .flat_map(|file| file.windows.iter().filter_map(Weak::upgrade))
+            .map(|window| window.underruns())
+            .sum()
     }
 
     fn read(&self, id: MediaId) -> Result<Box<dyn Frames>, MediaError> {
@@ -286,7 +316,11 @@ impl MediaStore for WebMedia {
     }
 
     fn availability(&self, id: MediaId) -> Availability {
-        if self.files().contains_key(&id) { Availability::Here } else { Availability::Offline }
+        if self.files().contains_key(&id) {
+            Availability::Here
+        } else {
+            Availability::Offline
+        }
     }
 
     fn load_later(&self, id: MediaId) -> media::Loading {
@@ -345,7 +379,9 @@ mod tests {
     #[test]
     fn media_nobody_described_streams_as_silence() {
         let media = WebMedia::new(48_000);
-        let window = media.stream("nowhere.wav".into(), 0, Way::FORWARD).expect("a silent window, not a failed load");
+        let window = media
+            .stream("nowhere.wav".into(), 0, Way::FORWARD)
+            .expect("a silent window, not a failed load");
         assert_eq!(window.frames(), 0);
         assert_eq!(media.availability("nowhere.wav".into()), Availability::Offline);
     }

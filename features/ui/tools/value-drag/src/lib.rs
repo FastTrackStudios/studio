@@ -93,20 +93,41 @@ pub struct Held {
 }
 
 impl Held {
-    pub const NONE: Held = Held { ctrl: false, shift: false, alt: false };
-    pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false };
-    pub const CTRL: Held = Held { ctrl: true, shift: false, alt: false };
+    pub const NONE: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    pub const SHIFT: Held = Held {
+        ctrl: false,
+        shift: true,
+        alt: false,
+    };
+    pub const CTRL: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: false,
+    };
 
     /// The keys as the key-bindings contract holds them.
     #[must_use]
     pub fn of(held: Modifiers) -> Held {
-        Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+        Held {
+            ctrl: held.ctrl || held.meta,
+            shift: held.shift,
+            alt: held.alt,
+        }
     }
 
     /// As the contract holds them.
     #[must_use]
     pub fn modifiers(self) -> Modifiers {
-        Modifiers { ctrl: self.ctrl, alt: self.alt, shift: self.shift, meta: false }
+        Modifiers {
+            ctrl: self.ctrl,
+            alt: self.alt,
+            shift: self.shift,
+            meta: false,
+        }
     }
 }
 
@@ -250,7 +271,9 @@ impl Default for ValueBindings {
                 (Held::NONE, Does::TypeValue),
                 (Held { alt: true, ..Held::NONE }, Does::TypeValue),
             ] {
-                let taken = bindings.iter().any(|b: &Binding| b.place == place && b.held == held && b.does.trigger() == does.trigger());
+                let taken = bindings
+                    .iter()
+                    .any(|b: &Binding| b.place == place && b.held == held && b.does.trigger() == does.trigger());
                 if place.offers().contains(&does) && !taken {
                     bindings.push(Binding { place, held, does });
                 }
@@ -275,16 +298,27 @@ impl ValueBindings {
     pub fn with(mut self, changes: &[MouseBinding]) -> (ValueBindings, Vec<Unapplied>) {
         let mut unapplied = Vec::new();
         for change in changes {
-            let Some((place, trigger)) = Place::with_trigger(&change.place) else { continue };
+            let Some((place, trigger)) = Place::with_trigger(&change.place) else {
+                continue;
+            };
             let held = Held::of(change.held);
-            self.bindings.retain(|binding| !(binding.place == place && binding.held == held && binding.does.trigger() == trigger));
+            self.bindings
+                .retain(|binding| !(binding.place == place && binding.held == held && binding.does.trigger() == trigger));
             if change.does == UNBOUND {
                 continue;
             }
             match Does::named(&change.does) {
-                Some(does) if does.trigger() == trigger && place.offers().contains(&does) => self.bindings.push(Binding { place, held, does }),
-                Some(_) => unapplied.push(Unapplied { change: change.clone(), why: "that control can't do that" }),
-                None => unapplied.push(Unapplied { change: change.clone(), why: "no such behaviour for a value control" }),
+                Some(does) if does.trigger() == trigger && place.offers().contains(&does) => {
+                    self.bindings.push(Binding { place, held, does })
+                }
+                Some(_) => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "that control can't do that",
+                }),
+                None => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "no such behaviour for a value control",
+                }),
             }
         }
         (self, unapplied)
@@ -303,13 +337,23 @@ impl ValueBindings {
     }
 
     fn find(&self, place: Place, held: Held, trigger: Trigger) -> Option<Does> {
-        self.bindings.iter().find(|b| b.place == place && b.held == held && b.does.trigger() == trigger).map(|b| b.does)
+        self.bindings
+            .iter()
+            .find(|b| b.place == place && b.held == held && b.does.trigger() == trigger)
+            .map(|b| b.does)
     }
 
     /// The bindings as the contract writes them, one row each.
     #[must_use]
     pub fn rows(&self) -> Vec<MouseBinding> {
-        self.bindings.iter().map(|b| MouseBinding { place: b.place.name_for(b.does.trigger()), held: b.held.modifiers(), does: b.does.name().into() }).collect()
+        self.bindings
+            .iter()
+            .map(|b| MouseBinding {
+                place: b.place.name_for(b.does.trigger()),
+                held: b.held.modifiers(),
+                does: b.does.name().into(),
+            })
+            .collect()
     }
 
     /// Every place and gesture with what it offers, by name: what the
@@ -318,7 +362,12 @@ impl ValueBindings {
     #[must_use]
     pub fn places() -> Vec<(String, Vec<String>)> {
         let offered = |place: Place, trigger: Trigger| -> Vec<String> {
-            place.offers().iter().filter(|does| does.trigger() == trigger).map(|does| does.name().to_owned()).collect()
+            place
+                .offers()
+                .iter()
+                .filter(|does| does.trigger() == trigger)
+                .map(|does| does.name().to_owned())
+                .collect()
         };
         Place::ALL
             .iter()

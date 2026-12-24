@@ -1706,8 +1706,13 @@ fn run(cli: Cli) -> Result<(), String> {
         Commands::MusicxmlKf { input, output } => {
             let bytes = std::fs::read(&input).map_err(|e| format!("Failed to read {}: {e}", input.display()))?;
             // Named for what it is: any other ending is read as MusicXML too.
-            let name = if bytes.starts_with(b"PK") { input.with_extension("mxl") } else { input.with_extension("musicxml") };
-            let read = keyflow_import::import(&name.file_name().unwrap_or_default().to_string_lossy(), &bytes).map_err(|e| format!("musicxml import: {e}"))?;
+            let name = if bytes.starts_with(b"PK") {
+                input.with_extension("mxl")
+            } else {
+                input.with_extension("musicxml")
+            };
+            let read = keyflow_import::import(&name.file_name().unwrap_or_default().to_string_lossy(), &bytes)
+                .map_err(|e| format!("musicxml import: {e}"))?;
             for said in read.losses.iter().chain(&read.notes) {
                 eprintln!("  {said}");
             }

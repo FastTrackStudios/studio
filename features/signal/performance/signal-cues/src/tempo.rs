@@ -55,7 +55,11 @@ pub fn synced_times(chain: &Chain, bpm: f64) -> Vec<SyncedTimeOf> {
         }
         let left = block.params.get("div_l").copied().unwrap_or(NEW_NOTE);
         let linked = block.params.get("link").copied().unwrap_or(1.0) >= 0.5;
-        let right = if linked { left } else { block.params.get("div_r").copied().unwrap_or(NEW_NOTE) };
+        let right = if linked {
+            left
+        } else {
+            block.params.get("div_r").copied().unwrap_or(NEW_NOTE)
+        };
         for (parameter, division) in [("time_l", left), ("time_r", right)] {
             out.push(SyncedTimeOf {
                 block: block.id.clone(),

@@ -43,8 +43,8 @@ extern crate alloc;
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
-use people::{Person, Team, TeamId};
 use people::{Org, OrgId, PersonKey};
+use people::{Person, Team, TeamId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use song::{Library, SongError, SongId, is_id};
@@ -336,10 +336,13 @@ impl Setlist {
     }
 
     fn place(&self, id: EntryId) -> Result<usize, SetlistError> {
-        self.entries.iter().position(|entry| entry.id == id).ok_or_else(|| SetlistError::NoSuchEntry {
-            setlist: self.id.clone(),
-            entry: id,
-        })
+        self.entries
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or_else(|| SetlistError::NoSuchEntry {
+                setlist: self.id.clone(),
+                entry: id,
+            })
     }
 
     /// The id the next entry added gets: one past the highest.
@@ -418,7 +421,13 @@ fn check_details(details: &Details) -> Result<(), SetlistError> {
 fn check_entry(entry: &Entry) -> Result<(), SetlistError> {
     check_colour(entry.colour)?;
     match &entry.piece {
-        Piece::Song { key, tempo, arrangement, plan, .. } => {
+        Piece::Song {
+            key,
+            tempo,
+            arrangement,
+            plan,
+            ..
+        } => {
             if let Some(key) = key
                 && key.root > 11
             {
@@ -552,7 +561,11 @@ pub enum SetlistAction {
         preset: Option<PresetRef>,
     },
     /// A song's lights: its own show, a generated one, by hand, none.
-    SetEntryShow { setlist: SetlistId, entry: EntryId, show: ShowChoice },
+    SetEntryShow {
+        setlist: SetlistId,
+        entry: EntryId,
+        show: ShowChoice,
+    },
     /// What's projected on a song.
     SetEntryWords { setlist: SetlistId, entry: EntryId, words: Words },
     /// The guitars' capo on a song, by fret; 0: none.
@@ -574,7 +587,11 @@ pub enum SetlistAction {
         colour: Option<u32>,
     },
     /// How the set goes on from an entry to the next.
-    SetEntryTransition { setlist: SetlistId, entry: EntryId, transition: Transition },
+    SetEntryTransition {
+        setlist: SetlistId,
+        entry: EntryId,
+        transition: Transition,
+    },
     /// Who's on a setlist: its whole lineup (seats, holders and hand-overs,
     /// song-only parts, monitors). Everyone must be one of the people.
     SetLineup { setlist: SetlistId, lineup: Lineup },
@@ -793,7 +810,10 @@ impl Setlists {
             Some(n) => kept
                 .iter()
                 .find(|one| one.details.published.as_ref().is_some_and(|p| p.revision == n))
-                .ok_or_else(|| SetlistError::NoSuchRevision { setlist: id.clone(), revision: n }),
+                .ok_or_else(|| SetlistError::NoSuchRevision {
+                    setlist: id.clone(),
+                    revision: n,
+                }),
         }
     }
 
@@ -870,12 +890,18 @@ impl Setlists {
     /// nights (events and setlists), by id.
     pub fn occurrences(&self, id: &EventId) -> (Vec<&Event>, Vec<&Setlist>) {
         let events = self.events.values().filter(|event| event.of.as_ref() == Some(id)).collect();
-        let setlists = self.setlists.values().filter(|setlist| setlist.details.event.as_ref() == Some(id)).collect();
+        let setlists = self
+            .setlists
+            .values()
+            .filter(|setlist| setlist.details.event.as_ref() == Some(id))
+            .collect();
         (events, setlists)
     }
 
     fn setlist(&self, id: &SetlistId) -> Result<&Setlist, SetlistError> {
-        self.setlists.get(id).ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })
+        self.setlists
+            .get(id)
+            .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })
     }
 
     fn event_of(&self, id: &EventId) -> Result<&Event, SetlistError> {
@@ -950,7 +976,12 @@ impl Setlists {
                 copy.details.from = Some(setlist.clone());
                 copy.details.published = None;
                 // A meeting's copy is still a meeting; a set's isn't placed.
-                let recurring = copy.details.event.as_ref().and_then(|event| self.events.get(event)).is_some_and(Event::is_recurring);
+                let recurring = copy
+                    .details
+                    .event
+                    .as_ref()
+                    .and_then(|event| self.events.get(event))
+                    .is_some_and(Event::is_recurring);
                 if !recurring {
                     copy.details.event = None;
                 }
@@ -993,8 +1024,15 @@ impl Setlists {
                 }
                 // By title, never by the id it makes: an id has only a
                 // title's ASCII letters, so two songs can make one.
-                let here = library.songs().map(|placed| &placed.song).find(|song| plan::same_title(&song.title, title));
-                let given = artist.as_deref().map(str::trim).filter(|artist| !artist.is_empty()).map(String::from);
+                let here = library
+                    .songs()
+                    .map(|placed| &placed.song)
+                    .find(|song| plan::same_title(&song.title, title));
+                let given = artist
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|artist| !artist.is_empty())
+                    .map(String::from);
                 let piece = Piece::Song {
                     song: here.map_or_else(|| plan::reference_id(title, library, &changed.entries), |song| song.id.clone()),
                     title: here.map_or_else(|| title.into(), |song| song.title.clone()),
@@ -1023,7 +1061,10 @@ impl Setlists {
                 let at = changed.place(*entry)?;
                 let last = changed.entries.len() - 1;
                 if *to > last {
-                    return Err(SetlistError::PastTheEnd { at: *to, len: changed.entries.len() });
+                    return Err(SetlistError::PastTheEnd {
+                        at: *to,
+                        len: changed.entries.len(),
+                    });
                 }
                 let moved = changed.entries.remove(at);
                 changed.entries.insert(*to, moved);
@@ -1096,7 +1137,11 @@ impl Setlists {
             SetlistAction::SetEntryColour { setlist, entry, colour } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.colour = *colour)?)?;
             }
-            SetlistAction::SetEntryTransition { setlist, entry, transition } => {
+            SetlistAction::SetEntryTransition {
+                setlist,
+                entry,
+                transition,
+            } => {
                 next.put(self.with_entry(setlist, *entry, |changed| changed.transition = *transition)?)?;
             }
             SetlistAction::SetLineup { setlist, lineup } => {
@@ -1126,7 +1171,11 @@ impl Setlists {
             SetlistAction::RemoveEvent { event } => {
                 self.event_of(event)?;
                 next.events.remove(event);
-                for setlist in next.setlists.values_mut().filter(|setlist| setlist.details.event.as_ref() == Some(event)) {
+                for setlist in next
+                    .setlists
+                    .values_mut()
+                    .filter(|setlist| setlist.details.event.as_ref() == Some(event))
+                {
                     setlist.details.event = None;
                 }
                 for occurrence in next.events.values_mut().filter(|other| other.of.as_ref() == Some(event)) {
@@ -1137,7 +1186,10 @@ impl Setlists {
                 let mut changed = self.event_of(event)?.clone();
                 let at = at.unwrap_or(changed.order.len());
                 if at > changed.order.len() {
-                    return Err(SetlistError::PastTheEnd { at, len: changed.order.len() });
+                    return Err(SetlistError::PastTheEnd {
+                        at,
+                        len: changed.order.len(),
+                    });
                 }
                 changed.order.insert(at, slot.clone());
                 next.put_event(changed)?;
@@ -1145,7 +1197,10 @@ impl Setlists {
             SetlistAction::RemoveSlot { event, slot } => {
                 let mut changed = self.event_of(event)?.clone();
                 if *slot >= changed.order.len() {
-                    return Err(SetlistError::NoSuchSlot { event: event.clone(), slot: *slot });
+                    return Err(SetlistError::NoSuchSlot {
+                        event: event.clone(),
+                        slot: *slot,
+                    });
                 }
                 changed.order.remove(*slot);
                 next.put_event(changed)?;
@@ -1157,7 +1212,10 @@ impl Setlists {
                 let items = &mut changed
                     .order
                     .get_mut(*slot)
-                    .ok_or_else(|| SetlistError::NoSuchSlot { event: event.clone(), slot: *slot })?
+                    .ok_or_else(|| SetlistError::NoSuchSlot {
+                        event: event.clone(),
+                        slot: *slot,
+                    })?
                     .items;
                 let at = at.unwrap_or(items.len());
                 if at > items.len() {
@@ -1187,7 +1245,10 @@ impl Setlists {
                 if kept.last() == Some(current) {
                     return Err(SetlistError::NothingToPublish { setlist: setlist.clone() });
                 }
-                let revision = kept.last().and_then(|last| last.details.published.as_ref()).map_or(1, |last| last.revision + 1);
+                let revision = kept
+                    .last()
+                    .and_then(|last| last.details.published.as_ref())
+                    .map_or(1, |last| last.revision + 1);
                 let mut sent = current.clone();
                 sent.details.published = Some(Published {
                     revision,
@@ -1206,9 +1267,17 @@ impl Setlists {
                 if !self.people.contains_key(person) {
                     return Err(people::PeopleError::NoSuchPerson { person: person.clone() }.into());
                 }
-                let on_a_team = || self.teams.values().find(|team| team.member(person).is_some()).map(|team| alloc::format!("team `{}`", team.id));
+                let on_a_team = || {
+                    self.teams
+                        .values()
+                        .find(|team| team.member(person).is_some())
+                        .map(|team| alloc::format!("team `{}`", team.id))
+                };
                 if let Some(by) = self.where_is(person).or_else(on_a_team) {
-                    return Err(SetlistError::PersonInUse { person: person.clone(), by });
+                    return Err(SetlistError::PersonInUse {
+                        person: person.clone(),
+                        by,
+                    });
                 }
                 next.people.remove(person);
             }
@@ -1217,7 +1286,9 @@ impl Setlists {
                 next.teams.insert(team.id.clone(), team.clone());
             }
             SetlistAction::RemoveTeam { team } => {
-                next.teams.remove(team).ok_or_else(|| SetlistError::NoSuchTeam { team: team.clone() })?;
+                next.teams
+                    .remove(team)
+                    .ok_or_else(|| SetlistError::NoSuchTeam { team: team.clone() })?;
             }
         }
         Ok(next)
@@ -1249,10 +1320,11 @@ impl Setlists {
     /// Put a changed setlist back, once it's checked.
     fn put(&mut self, setlist: Setlist) -> Result<(), SetlistError> {
         setlist.check()?;
-        setlist
-            .details
-            .lineup
-            .check(Some(&setlist.entries), |person| self.people.contains_key(person), self.monitors_for(&setlist))?;
+        setlist.details.lineup.check(
+            Some(&setlist.entries),
+            |person| self.people.contains_key(person),
+            self.monitors_for(&setlist),
+        )?;
         self.setlists.insert(setlist.id.clone(), setlist);
         Ok(())
     }
@@ -1263,9 +1335,10 @@ impl Setlists {
         event.check()?;
         event.crew.check(None, |person| self.people.contains_key(person), &event.monitors)?;
         if let Some(of) = &event.of
-            && self.event_of(of)?.of.is_some() {
-                return Err(SetlistError::NestedOccurrence { event: of.clone() });
-            }
+            && self.event_of(of)?.of.is_some()
+        {
+            return Err(SetlistError::NestedOccurrence { event: of.clone() });
+        }
         for setlist in event.setlists() {
             self.setlist(setlist)?;
         }
@@ -1300,7 +1373,12 @@ impl Setlists {
     /// `to`: a meeting of it when it recurs, else at the end of its show
     /// order in a slot of its own (starting when the setlist does).
     fn move_to_event(&mut self, setlist: &SetlistId, to: Option<&EventId>) -> Result<(), SetlistError> {
-        let holding: Vec<EventId> = self.events.values().filter(|event| event.place_of(setlist).is_some()).map(|event| event.id.clone()).collect();
+        let holding: Vec<EventId> = self
+            .events
+            .values()
+            .filter(|event| event.place_of(setlist).is_some())
+            .map(|event| event.id.clone())
+            .collect();
         for event in holding {
             let changed = self.events[&event].without(setlist);
             self.events.insert(event, changed);
@@ -1359,7 +1437,9 @@ impl Setlists {
 /// A recurring event's meeting on `date`: its id, and what `made` doesn't
 /// say taken from the event (old `STUDIO_SET_CREATE` with `series`).
 fn meeting(event: &Event, date: Date, made: Setlist) -> Setlist {
-    let Setlist { name, details, entries, .. } = made;
+    let Setlist {
+        name, details, entries, ..
+    } = made;
     let or = |given: String, from: &str| if given.trim().is_empty() { String::from(from) } else { given };
     let size = event.recurs.as_ref().map_or(0, |recurs| recurs.size);
     Setlist {
@@ -1438,7 +1518,11 @@ impl Resolved {
 
     /// Entry `id`, and where its song is.
     pub fn find(&self, id: EntryId) -> Option<(&Entry, &Availability)> {
-        self.setlist.entries.iter().zip(&self.availability).find(|(entry, _)| entry.id == id)
+        self.setlist
+            .entries
+            .iter()
+            .zip(&self.availability)
+            .find(|(entry, _)| entry.id == id)
     }
 }
 
@@ -1602,7 +1686,9 @@ impl Stage {
                 let playable = resolved.playable();
                 let current = match from {
                     Some(entry) => playable_entry(resolved, *entry)?,
-                    None => *playable.first().ok_or_else(|| PerformError::NothingToPlay { setlist: setlist.clone() })?,
+                    None => *playable
+                        .first()
+                        .ok_or_else(|| PerformError::NothingToPlay { setlist: setlist.clone() })?,
                 };
                 let was = self.performance.as_ref();
                 Some(Performance {
@@ -1642,7 +1728,10 @@ impl Stage {
                 if !was.playable.contains(entry) {
                     return Err(match resolved.and_then(|resolved| resolved.find(*entry)) {
                         Some((_, Availability::NotASong)) => PerformError::NotASong { entry: *entry },
-                        Some((_, Availability::NotHere(why))) => PerformError::NotHere { entry: *entry, why: why.clone() },
+                        Some((_, Availability::NotHere(why))) => PerformError::NotHere {
+                            entry: *entry,
+                            why: why.clone(),
+                        },
                         Some((_, Availability::Here { .. })) | None => PerformError::NoSuchEntry { entry: *entry },
                     });
                 }

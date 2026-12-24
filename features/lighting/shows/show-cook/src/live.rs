@@ -68,7 +68,10 @@ impl Frame {
     /// Universe `number`'s levels, if the frame carries it.
     #[must_use]
     pub fn universe(&self, number: u16) -> Option<&[u8; CHANNELS]> {
-        self.numbers.iter().position(|n| *n == number && number != 0).map(|slot| &self.levels[slot])
+        self.numbers
+            .iter()
+            .position(|n| *n == number && number != 0)
+            .map(|slot| &self.levels[slot])
     }
 }
 
@@ -131,7 +134,14 @@ impl Lights {
     /// once, on a copy).
     #[must_use]
     pub fn build(playing: &Playing<'_>) -> Lights {
-        let Playing { stage, list, tempo, rate, hz, master } = playing;
+        let Playing {
+            stage,
+            list,
+            tempo,
+            rate,
+            hz,
+            master,
+        } = playing;
         let empty = CueList::default();
         let list = list.unwrap_or(&empty);
         let song = crate::list::song_tempo(tempo);
@@ -223,7 +233,10 @@ impl Lights {
         // The same frame again: the transport stopped, a hand take running
         // over it.
         let again = state.last_k == Some(k);
-        #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the show clock and tempo run in f32, as the old runtime's did"
+        )]
         let (secs, bpm) = (at.0 as f32, state.tempo.tempo_at(at) as f32);
         let jumped = state.last_k.is_some_and(|last| last + 1 != k && !again);
         state.last = Some(at.0);
@@ -444,12 +457,25 @@ fn song_seconds(tempo: &TempoMap, at: show::Bars) -> f64 {
 /// has landed: the list played forward over the frame grid as the old
 /// runtime did (`set_clock`, `seek`), a copy kept at each cue's first
 /// frame, every one prepared. One more, last: before any cue.
-fn landed(stage: &Stage, list: &CueList, tempo: &TempoMap, song: &song_map::TempoMap, rate: SampleRate, hz: u32, speeds: &mut SpeedMasters) -> (Vec<CuePlayer>, Vec<u64>) {
+fn landed(
+    stage: &Stage,
+    list: &CueList,
+    tempo: &TempoMap,
+    song: &song_map::TempoMap,
+    rate: SampleRate,
+    hz: u32,
+    speeds: &mut SpeedMasters,
+) -> (Vec<CuePlayer>, Vec<u64>) {
     let mut player = CuePlayer::from_list(list);
     let empty = player.clone();
     let mut slots: Vec<Option<CuePlayer>> = vec![None; list.cues.len()];
     let mut starts = vec![0; list.cues.len() + 1];
-    let last_place = list.cues.iter().filter_map(|c| c.position()).map(|p| song_seconds(tempo, p)).fold(0.0, f64::max);
+    let last_place = list
+        .cues
+        .iter()
+        .filter_map(|c| c.position())
+        .map(|p| song_seconds(tempo, p))
+        .fold(0.0, f64::max);
     let until = crate::list::frames_for(last_place, rate, hz) + 1;
     let mut last: Option<usize> = None;
     for k in 0..=until {
@@ -460,7 +486,10 @@ fn landed(stage: &Stage, list: &CueList, tempo: &TempoMap, song: &song_map::Temp
             continue;
         }
         last = index;
-        #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the show clock and tempo run in f32, as the old runtime's did"
+        )]
         let (secs, bpm) = (at.0 as f32, tempo.tempo_at(at) as f32);
         speeds.insert("Song".to_string(), bpm);
         let show = Show {

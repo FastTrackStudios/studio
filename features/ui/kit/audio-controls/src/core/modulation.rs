@@ -58,11 +58,7 @@ impl ModulationRange {
     /// Create a modulation range from start and end values.
     #[must_use]
     pub fn from_bounds(start: f32, end: f32) -> Self {
-        let (min, max) = if start <= end {
-            (start, end)
-        } else {
-            (end, start)
-        };
+        let (min, max) = if start <= end { (start, end) } else { (end, start) };
 
         Self {
             start: min.clamp(0.0, 1.0),

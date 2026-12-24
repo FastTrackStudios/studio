@@ -29,8 +29,7 @@ pub use gate::{Gate, Scan, gate};
 pub use kit::{Found, Method, Piece, Settings, detect_kit};
 pub use models::{LicenseTier, ModelManifest, ModelSpec, default_cache_dir, resolve_cached_model};
 pub use registry::{
-    BeatEvent, DetectedHit, DetectorInfo, DetectorInput, DetectorOutput, DetectorRegistry,
-    HitDetector, PieceInput, SectionEvent,
+    BeatEvent, DetectedHit, DetectorInfo, DetectorInput, DetectorOutput, DetectorRegistry, HitDetector, PieceInput, SectionEvent,
 };
 pub use trigger::{Health, health, spikes};
 

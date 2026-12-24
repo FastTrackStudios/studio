@@ -24,11 +24,11 @@
 //! same audio. That is by design, and checked here so a future reader does
 //! not mistake it for a fixture that forgot to vary anything.
 
+use crate::chain::ReverbChain;
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
 use reverb::AlgorithmType;
-use crate::chain::ReverbChain;
 
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
 

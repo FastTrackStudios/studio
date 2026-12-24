@@ -49,14 +49,22 @@ impl Rides {
     /// The controls `project`'s envelopes move.
     #[must_use]
     pub fn of(project: &ProjectState) -> Rides {
-        let moves = project.automation.envelopes().iter().filter(|envelope| project.plays(envelope) && project.mode_for(&envelope.target) != Mode::TrimRead);
+        let moves = project
+            .automation
+            .envelopes()
+            .iter()
+            .filter(|envelope| project.plays(envelope) && project.mode_for(&envelope.target) != Mode::TrimRead);
         let lanes = moves.filter_map(|envelope| {
             let on = control(&envelope.target)?;
             let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
             for point in &mut points {
                 point.value = envelope.scaling.to_curve(point.value);
             }
-            Some(Lane { on, points, scaling: envelope.scaling })
+            Some(Lane {
+                on,
+                points,
+                scaling: envelope.scaling,
+            })
         });
         Rides(lanes.collect())
     }
@@ -64,7 +72,15 @@ impl Rides {
     /// Where each is at `seconds`.
     #[must_use]
     pub fn at(&self, seconds: f64) -> Vec<Ride> {
-        self.0.iter().filter_map(|lane| Some(Ride { on: lane.on, value: lane.scaling.gain(curve::value_at(&lane.points, seconds)?) })).collect()
+        self.0
+            .iter()
+            .filter_map(|lane| {
+                Some(Ride {
+                    on: lane.on,
+                    value: lane.scaling.gain(curve::value_at(&lane.points, seconds)?),
+                })
+            })
+            .collect()
     }
 }
 
@@ -79,16 +95,35 @@ mod tests {
     fn song(mode: Mode) -> ProjectState {
         let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
         let points = vec![Point::new(0.0, 1.0), Point::new(2.0, 0.5)];
-        let envelope = Envelope { points, scaling: Scaling::Amplitude, ..Envelope::new(EnvelopeId(1), Address::new(Holder::Track(1), strip::VOLUME)) };
+        let envelope = Envelope {
+            points,
+            scaling: Scaling::Amplitude,
+            ..Envelope::new(EnvelopeId(1), Address::new(Holder::Track(1), strip::VOLUME))
+        };
         let add = AutomationAction::AddEnvelope { envelope }.into();
-        song.apply_all(&[add, AutomationAction::SetTrackMode { owner: ModeOwner::Track(KICK), mode }.into()]).expect("allowed")
+        song.apply_all(&[
+            add,
+            AutomationAction::SetTrackMode {
+                owner: ModeOwner::Track(KICK),
+                mode,
+            }
+            .into(),
+        ])
+        .expect("allowed")
     }
 
     #[test]
     fn a_fader_is_where_its_envelope_plays_it() {
         for mode in [Mode::Read, Mode::Touch, Mode::Latch] {
             let rides = Rides::of(&song(mode));
-            assert_eq!(rides.at(1.0), [Ride { on: (StripId::Track(KICK), Drag::Volume), value: 0.75 }], "{mode:?}");
+            assert_eq!(
+                rides.at(1.0),
+                [Ride {
+                    on: (StripId::Track(KICK), Drag::Volume),
+                    value: 0.75
+                }],
+                "{mode:?}"
+            );
         }
     }
 

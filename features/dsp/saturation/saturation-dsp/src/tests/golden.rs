@@ -11,9 +11,9 @@
 
 use dsp_core::golden::{Golden, signal};
 
+use crate::Saturator;
 use dsp_core::golden;
 use saturation::SaturationCurve;
-use crate::Saturator;
 
 // The program's one global allocator is `bluebox_no_alloc.rs`'s, which counts
 // through `dsp_core::golden::CountingAlloc`.
@@ -123,8 +123,8 @@ fn processing_allocates_nothing() {
 
 use crate::digital::DigitalStage;
 use crate::emphasis::{BANDS, EmphBand, EmphShape, EmphasisEq};
-use saturation::SideShaper;
 use crate::preamp::{ClassAPreamp, Makeup, Shape};
+use saturation::SideShaper;
 
 const SHAPERS: [(&str, SideShaper); 6] = [
     ("clean", SideShaper::Clean),

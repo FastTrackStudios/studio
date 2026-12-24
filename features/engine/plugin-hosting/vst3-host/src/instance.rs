@@ -9,14 +9,14 @@ use plugin_host::{AudioPort, Latency, Ports, State, Tail};
 use vst3::{
     ComPtr, ComWrapper, Interface,
     Steinberg::{
-        FIDString, FUnknown, IBStream, IPlugView, IPlugViewTrait, IPluginBaseTrait, IPluginFactoryTrait, TUID, kPlatformTypeHWND, kPlatformTypeNSView,
-        kPlatformTypeX11EmbedWindowID,
+        FIDString, FUnknown, IBStream, IPlugView, IPlugViewTrait, IPluginBaseTrait, IPluginFactoryTrait, TUID,
         Vst::{
-            BusDirections, BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait, IConnectionPoint,
-            IConnectionPointTrait, IEditController, IEditControllerTrait, IMidiMapping, IMidiMappingTrait, MediaTypes, MediaTypes_, ParamID, ParameterInfo, ParameterInfo_, ProcessModes_,
-            ProcessSetup, SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_,
+            BusDirections, BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
+            IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IMidiMapping, IMidiMappingTrait, MediaTypes,
+            MediaTypes_, ParamID, ParameterInfo, ParameterInfo_, ProcessModes_, ProcessSetup, SpeakerArr, SpeakerArrangement, String128,
+            SymbolicSampleSizes_,
         },
-        kResultOk,
+        kPlatformTypeHWND, kPlatformTypeNSView, kPlatformTypeX11EmbedWindowID, kResultOk,
     },
 };
 
@@ -55,7 +55,11 @@ fn create<I: Interface>(module: &Module, id: &TUID) -> Option<ComPtr<I>> {
     let mut made = std::ptr::null_mut();
     // SAFETY: a live factory; a class id and an interface id of 16 bytes
     // each; `made` receives one reference, or stays null.
-    let said = unsafe { module.factory().createInstance(id.as_ptr() as FIDString, I::IID.as_ptr() as FIDString, &mut made) };
+    let said = unsafe {
+        module
+            .factory()
+            .createInstance(id.as_ptr() as FIDString, I::IID.as_ptr() as FIDString, &mut made)
+    };
     // SAFETY: on success `made` is an `I` the factory gave us.
     (said == kResultOk).then(|| unsafe { ComPtr::from_raw(made.cast::<I>()) }).flatten()
 }
@@ -221,7 +225,9 @@ impl Made {
                 }
                 let ports = ports_of(&self.component);
                 let width = |ports: &[AudioPort], at: Option<usize>| at.and_then(|at| ports.get(at)).map(|port| port.channels);
-                if width(&ports.audio_in, Some(main_in)) == Some(channels) && main_out.is_none_or(|_| width(&ports.audio_out, main_out) == Some(channels)) {
+                if width(&ports.audio_in, Some(main_in)) == Some(channels)
+                    && main_out.is_none_or(|_| width(&ports.audio_out, main_out) == Some(channels))
+                {
                     self.ports = ports;
                     self.arrangements = Some((tried_in, tried_out));
                     return true;
@@ -237,7 +243,11 @@ impl Made {
     /// Its buses arranged so: whether it took them.
     fn arrange(&self, ins: &mut [SpeakerArrangement], outs: &mut [SpeakerArrangement]) -> bool {
         // SAFETY: a live processor reading our arrangements, as counted.
-        unsafe { self.processor.setBusArrangements(ins.as_mut_ptr(), ins.len() as i32, outs.as_mut_ptr(), outs.len() as i32) == kResultOk }
+        unsafe {
+            self.processor
+                .setBusArrangements(ins.as_mut_ptr(), ins.len() as i32, outs.as_mut_ptr(), outs.len() as i32)
+                == kResultOk
+        }
     }
 
     /// Make it ready to process at `rate`, in blocks up to `max_frames`.
@@ -249,7 +259,11 @@ impl Made {
         // A refusal keeps its own (it said them as its buses).
         self.arrange(&mut ins, &mut outs);
         let mut setup = ProcessSetup {
-            processMode: if self.offline { ProcessModes_::kOffline } else { ProcessModes_::kRealtime } as i32,
+            processMode: if self.offline {
+                ProcessModes_::kOffline
+            } else {
+                ProcessModes_::kRealtime
+            } as i32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             maxSamplesPerBlock: max_frames as i32,
             sampleRate: f64::from(rate),
@@ -269,7 +283,11 @@ impl Made {
             }
         }
         // SAFETY: a live component.
-        if unsafe { self.component.setActive(1) } == kResultOk { Ok(()) } else { Err("it wouldn't activate".into()) }
+        if unsafe { self.component.setActive(1) } == kResultOk {
+            Ok(())
+        } else {
+            Err("it wouldn't activate".into())
+        }
     }
 
     /// What its MIDI controllers move, as its controller maps them
@@ -278,7 +296,9 @@ impl Made {
     /// none. Empty when it maps none (a plug-in that hears them as events,
     /// or not at all).
     pub fn midi_mapping(&self) -> crate::audio::MidiMapping {
-        let Some(mapping) = self.controller.cast::<IMidiMapping>() else { return crate::audio::MidiMapping::default() };
+        let Some(mapping) = self.controller.cast::<IMidiMapping>() else {
+            return crate::audio::MidiMapping::default();
+        };
         let mut map = crate::audio::MidiMapping::default();
         for channel in 0..16i16 {
             for controller in 0..crate::audio::CONTROLLERS as i16 {
@@ -346,7 +366,10 @@ fn controller_of(module: &Module, component: &ComPtr<IComponent>, context: &ComP
 }
 
 /// The two halves joined, so they can talk.
-fn connect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) -> Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)> {
+fn connect(
+    component: &ComPtr<IComponent>,
+    controller: &ComPtr<IEditController>,
+) -> Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)> {
     let (one, other) = (component.cast::<IConnectionPoint>()?, controller.cast::<IConnectionPoint>()?);
     // SAFETY: two live connection points, kept (in `Made`) until disconnected.
     unsafe {
@@ -379,7 +402,16 @@ impl Drop for Made {
 /// Stereo for each bus, mono for a mono one: the arrangement a bus is
 /// given unless its main runs wider.
 fn arrangements_of(ports: &[AudioPort]) -> Vec<SpeakerArrangement> {
-    ports.iter().map(|port| if port.channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo }).collect()
+    ports
+        .iter()
+        .map(|port| {
+            if port.channels == 1 {
+                SpeakerArr::kMono
+            } else {
+                SpeakerArr::kStereo
+            }
+        })
+        .collect()
 }
 
 /// The arrangements of `channels` speakers to offer, likeliest first:
@@ -427,8 +459,19 @@ fn ports_of(component: &ComPtr<IComponent>) -> Ports {
 /// and the plug-in prints and reads them.
 fn describe(info: &ParameterInfo) -> Parameter {
     let title = wide(&info.title);
-    let name = if title.is_empty() { format!("Parameter {}", info.id) } else { title };
-    let mut parameter = Parameter::new(info.id, name, Unit::Number { decimals: 2 }, 0.0, 1.0, info.defaultNormalizedValue.clamp(0.0, 1.0));
+    let name = if title.is_empty() {
+        format!("Parameter {}", info.id)
+    } else {
+        title
+    };
+    let mut parameter = Parameter::new(
+        info.id,
+        name,
+        Unit::Number { decimals: 2 },
+        0.0,
+        1.0,
+        info.defaultNormalizedValue.clamp(0.0, 1.0),
+    );
     if info.stepCount > 0 {
         parameter = parameter.with_steps(info.stepCount as u32 + 1);
     }
