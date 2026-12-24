@@ -15,9 +15,8 @@ use crate::engraver::scene::node::SceneNode;
 use crate::key::KeySpelling;
 use crate::sections::SectionType;
 use crate::time::MusicalPositionExt as _;
-use chord_chart::chart::types::KeyChange;
+use chord_chart::chart::types::{KeyChange, Measure};
 use kurbo::Affine;
-use tracing::debug;
 
 pub(super) fn key_signature_fifths(chart: &Chart) -> i8 {
     chart
@@ -164,6 +163,20 @@ pub(super) struct SectionBreaking<'m> {
     pub(super) content_width: f64,
 }
 
+/// The chords pushed into the bar before them, by the bar they land in: every
+/// pushed bar opening of the section, and `next_section`'s first chord, which
+/// lands in this section's last bar.
+pub(super) fn section_spillbacks(measures: &[Measure], next_section: &[Measure]) -> HashMap<usize, Vec<PushSpillback>> {
+    let mut spillbacks = detect_push_spillbacks(measures);
+    if let Some(last) = measures.last()
+        && let Some(mut spillback) = detect_section_start_spillback(next_section)
+    {
+        spillback.beat_position = (last.time_signature.0 as usize).saturating_sub(1);
+        spillbacks.entry(measures.len() - 1).or_default().push(spillback);
+    }
+    spillbacks
+}
+
 impl ChartLayoutEngine {
     /// Plan one section for the system loop. Both layout modes walk the
     /// same plan; what differs is where they put the systems.
@@ -179,49 +192,15 @@ impl ChartLayoutEngine {
         let beats_per_measure = time_signature.0 as f64;
         let melody_data_map = self.expanded_melody_data(chart, chart_section, beats_per_measure);
 
-        // Detect push spillbacks (chords from next measure that push back)
-        let mut push_spillback_map = detect_push_spillbacks(chart_section.measures());
-
-        if !push_spillback_map.is_empty() {
-            debug!(
-                "[spillback-detection] Section {} detected {} spillbacks: {:?}",
-                chart_section.section.section_type.full_name(),
-                push_spillback_map.values().map(|v| v.len()).sum::<usize>(),
-                push_spillback_map
-                    .iter()
-                    .map(|(k, v)| (k, v.iter().map(|s| (&s.chord_symbol, &s.push_base)).collect::<Vec<_>>()))
-                    .collect::<Vec<_>>()
-            );
-        }
-
-        // Check for cross-section spillback: if the NEXT section starts with a pushed chord,
-        // it spills back to THIS section's last measure
-        let next_non_compact_section = chart
+        // Chords pushed into the bar before, the next section's opening
+        // chord included.
+        let next_section_measures = chart
             .sections
             .iter()
             .skip(section_idx + 1)
-            .find(|s| !s.section.section_type.is_compact() && !matches!(s.section.section_type, SectionType::End));
-        if let Some(next_section) = next_non_compact_section
-            && let Some(mut spillback) = detect_section_start_spillback(next_section.measures())
-        {
-            // Adjust beat position based on this section's last measure time signature
-            if let Some(last_measure) = chart_section.measures().last() {
-                let ts = last_measure.time_signature;
-                spillback.beat_position = (ts.0 as usize).saturating_sub(1);
-            }
-            let last_measure_idx = chart_section.measures().len().saturating_sub(1);
-
-            debug!(
-                "[cross-section-spillback] Section {} -> {} spillback: '{}' at measure {} beat {}",
-                chart_section.section.section_type.full_name(),
-                next_section.section.section_type.full_name(),
-                spillback.chord_symbol,
-                last_measure_idx,
-                spillback.beat_position
-            );
-
-            push_spillback_map.entry(last_measure_idx).or_default().push(spillback);
-        }
+            .find(|s| !s.section.section_type.is_compact() && !matches!(s.section.section_type, SectionType::End))
+            .map_or(&[][..], |s| s.measures());
+        let push_spillback_map = section_spillbacks(chart_section.measures(), next_section_measures);
 
         // Mid-chart key changes in this section, keyed by section-local
         // measure index (the parser stores the change's measure ordinal in

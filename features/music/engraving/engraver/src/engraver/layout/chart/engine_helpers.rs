@@ -544,9 +544,29 @@ impl ChartLayoutEngine {
             spatium: self.config.spatium,
             metadata,
             tempo,
+            time_signature,
             count_in: count_in_config.as_ref(),
         })
     }
+}
+
+/// What the header prints: the chart's own metadata, a chart that is mostly
+/// written melody named for what it is when its part has no name.
+pub(super) fn header_metadata(chart: &Chart) -> std::borrow::Cow<'_, crate::SongMetadata> {
+    if chart.metadata.part_name.is_some() || !is_lead_sheet(chart) {
+        return std::borrow::Cow::Borrowed(&chart.metadata);
+    }
+    std::borrow::Cow::Owned(crate::SongMetadata {
+        part_name: Some("Lead Sheet".to_string()),
+        ..chart.metadata.clone()
+    })
+}
+
+/// Whether at least half the chart's bars carry a written melody.
+fn is_lead_sheet(chart: &Chart) -> bool {
+    let bars = || chart.sections.iter().flat_map(|s| s.measures());
+    let written = bars().filter(|m| m.melodies.iter().any(|melody| !melody.notes.is_empty())).count();
+    written > 0 && written * 2 >= bars().count()
 }
 
 /// Per-measure labels for a count-in snippet: a countdown into the downbeat, so

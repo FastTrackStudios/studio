@@ -293,13 +293,24 @@ impl MelodyNote {
             return Err("Empty note string".to_string());
         }
 
-        let tie_stop = s.starts_with('~');
-        if tie_stop {
-            s = s[1..].trim_start();
+        // Leading marks: `~` ties from the note before, `(` starts a slur.
+        // `(C:4 D:4)` is how a slur is written by hand; `C:4( D:4)` is how
+        // it prints.
+        let (mut tie_stop, mut slur_start) = (false, false);
+        loop {
+            if let Some(rest) = s.strip_prefix('~') {
+                tie_stop = true;
+                s = rest.trim_start();
+            } else if let Some(rest) = s.strip_prefix('(') {
+                slur_start = true;
+                s = rest.trim_start();
+            } else {
+                break;
+            }
         }
         // Trailing marks, in any order: `~` ties into the next note, `(`
         // starts a slur, `)` ends one.
-        let (mut tie_start, mut slur_start, mut slur_stop) = (false, false, false);
+        let (mut tie_start, mut slur_stop) = (false, false);
         let mut articulations: Vec<String> = Vec::new();
         loop {
             if let Some((rest, name)) = strip_articulation(s) {
@@ -1642,6 +1653,15 @@ mod tests {
         assert_eq!(note.extra_pitches, vec![("C#".to_string(), None)]);
         assert_eq!(note.extra_pitch_modifiers, vec![OctaveModifier::Up]);
         assert_eq!(format!("{}", melody), "m{ <F# 'C#>4. }");
+    }
+
+    #[test]
+    fn a_slur_may_open_before_its_first_note() {
+        let before = Melody::parse("(C:44 D:48 E:48) F:44").unwrap();
+        let after = Melody::parse("C:44( D:48 E:48) F:44").unwrap();
+        assert_eq!(before, after);
+        assert_eq!(before.to_string(), after.to_string());
+        assert!(before.notes[0].slur_start && before.notes[2].slur_stop);
     }
 
     #[test]
