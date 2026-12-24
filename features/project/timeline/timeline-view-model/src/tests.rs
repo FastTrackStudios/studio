@@ -125,7 +125,7 @@ fn markers_and_regions_keep_their_old_field_names() {
 
 #[test]
 fn shown_envelopes_get_a_lane_under_their_track() {
-    let lanes = crate::envelope_lanes(&project());
+    let lanes = crate::envelope_lanes(&project(), None);
     assert_eq!(lanes.len(), 1, "only the bass has a shown envelope");
     let bass = &lanes["2"];
     assert_eq!(bass.len(), 1, "the hidden pan envelope has no lane");
@@ -570,7 +570,7 @@ fn an_automation_item_is_drawn_on_its_envelopes_lane() {
             AutomationItemAction::AddAutomationItem { item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(4), 2.0, 2.0) }.into(),
         ])
         .expect("a pan envelope with an item");
-    let lanes = crate::envelope_lanes(&project);
+    let lanes = crate::envelope_lanes(&project, None);
     let lane = &lanes.values().next().expect("the track's lanes")[0];
     let [item] = lane.automation_items.as_slice() else { panic!("one item: {:?}", lane.automation_items) };
     assert_eq!((item.start, item.length, item.pooled, item.name.as_str()), (2.0, 2.0, false, "Pool 4"));

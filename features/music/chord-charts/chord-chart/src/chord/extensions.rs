@@ -322,40 +322,16 @@ impl std::fmt::Display for Extensions {
         // - 9 sharp + 11 natural → "11#9" (altered 9 shown)
         // - 9 natural + 11 sharp → "9#11" (show 9, then altered 11)
 
-        let highest_natural = self.highest();
-
-        // Show 9th if:
-        // - It's the highest extension, OR
-        // - It's altered (b9, #9)
-        if let Some(quality) = self.ninth {
-            let is_highest = matches!(highest_natural, Some(ChordDegree::Ninth));
-            match quality {
-                ExtensionQuality::Natural if is_highest => write!(f, "9")?,
-                ExtensionQuality::Natural => {} // Implied by higher extension
-                ExtensionQuality::Flat => write!(f, "b9")?,
-                ExtensionQuality::Sharp => write!(f, "#9")?,
-            }
+        let natural = |quality: Option<ExtensionQuality>| quality == Some(ExtensionQuality::Natural);
+        let number = [(self.thirteenth, "13"), (self.eleventh, "11"), (self.ninth, "9")].into_iter().find(|(quality, _)| natural(*quality));
+        if let Some((_, number)) = number {
+            write!(f, "{number}")?;
         }
-
-        // Show 11th if:
-        // - It's the highest extension, OR
-        // - It's altered (#11)
-        if let Some(quality) = self.eleventh {
-            let is_highest = matches!(highest_natural, Some(ChordDegree::Eleventh));
+        for (quality, degree) in [(self.ninth, 9), (self.eleventh, 11), (self.thirteenth, 13)] {
             match quality {
-                ExtensionQuality::Natural if is_highest => write!(f, "11")?,
-                ExtensionQuality::Natural => {} // Implied by 13th
-                ExtensionQuality::Flat => write!(f, "b11")?,
-                ExtensionQuality::Sharp => write!(f, "#11")?,
-            }
-        }
-
-        // 13th is always shown if present (it's the highest possible)
-        if let Some(quality) = self.thirteenth {
-            match quality {
-                ExtensionQuality::Natural => write!(f, "13")?,
-                ExtensionQuality::Flat => write!(f, "b13")?,
-                ExtensionQuality::Sharp => write!(f, "#13")?,
+                Some(ExtensionQuality::Flat) => write!(f, "b{degree}")?,
+                Some(ExtensionQuality::Sharp) => write!(f, "#{degree}")?,
+                Some(ExtensionQuality::Natural) | None => {}
             }
         }
 

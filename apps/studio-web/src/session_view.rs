@@ -125,7 +125,7 @@ mod views {
                 }
                 Edit::Timeline(action) => self.timeline = self.timeline.apply(&action)?,
                 // Listening to the audio is the desktop engine's (the web's has no analysis yet).
-                Edit::Engine(_) => return Err(Refusal::NoEngine),
+                Edit::Engine(_) | Edit::Preset(_) => return Err(Refusal::NoEngine),
                 Edit::Transport(action) => {
                     let song = self.song.clone();
                     match action {

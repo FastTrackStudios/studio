@@ -72,84 +72,23 @@ impl ChordFamily {
             return Ok((None, 0));
         }
 
-        let mut consumed = 0;
+        let consumed = 0;
 
-        // Check for "maj7", "M7", "Maj7", "Ma7", etc. (explicit major seventh)
-        if consumed < tokens.len()
-            && let TokenType::Letter('m') | TokenType::Letter('M') = tokens[consumed].token_type
-        {
-            let is_upper = matches!(tokens[consumed].token_type, TokenType::Letter('M'));
-
-            // Look for "maj" followed by a number (maj6, maj7, maj9, maj11, maj13)
-            if consumed + 2 < tokens.len()
-                && let TokenType::Letter('a') = tokens[consumed + 1].token_type
-                && let TokenType::Letter('j') = tokens[consumed + 2].token_type
-            {
-                consumed += 3; // "maj" or "Maj"
-
-                // Look for a number (6, 7, 9, 11, 13)
-                if consumed < tokens.len()
-                    && let TokenType::Number(n) = &tokens[consumed].token_type
-                {
-                    // For maj6, maj9, maj11, maj13: consume "maj" but not the number
-                    // The number will be handled by additions/extensions parsers
-                    // For maj7: consume both "maj" and "7"
-                    if n == "7" {
-                        consumed += 1;
-                        // Determine if it's major seventh or minor-major seventh
-                        // based on the chord quality
-                        let family = match quality {
-                            ChordQuality::Minor => ChordFamily::MinorMajor7,
-                            _ => ChordFamily::Major7,
-                        };
-                        return Ok((Some(family), consumed));
-                    } else if n == "6" {
-                        // "maj6" - this is a sixth chord, NOT a seventh chord
-                        // Consume "maj" but return no family (triad)
-                        // The "6" will be handled by the sixth chord parser
-                        return Ok((None, consumed));
-                    } else if n == "9" || n == "11" || n == "13" {
-                        // "maj9", "maj11", "maj13" - these imply maj7 + extensions
-                        // Consume only "maj", leave the number for extensions parser
-                        let family = match quality {
-                            ChordQuality::Minor => ChordFamily::MinorMajor7,
-                            _ => ChordFamily::Major7,
-                        };
-                        return Ok((Some(family), consumed));
-                    }
-                }
-            }
-
-            // Just "M7" (shorthand for maj7)
-            if is_upper
-                && consumed + 1 < tokens.len()
-                && let TokenType::Number(n) = &tokens[consumed + 1].token_type
-                && n == "7"
-            {
-                let family = match quality {
-                    ChordQuality::Minor => ChordFamily::MinorMajor7,
-                    _ => ChordFamily::Major7,
-                };
-                return Ok((Some(family), 2));
-            }
-
-            // Reset if we didn't find maj7/M7
-            consumed = 0;
-        }
-
-        // `△7` is maj7, and `△9` / `△11` / `△13` imply it under the extension
-        // (the number is left for the extensions parser, as after `maj`).
-        if consumed < tokens.len()
-            && let TokenType::Triangle = tokens[consumed].token_type
-            && let Some(TokenType::Number(n)) = tokens.get(consumed + 1).map(|t| &t.token_type)
-        {
+        // `maj7`, `M7`, `ma7`, `△7`, and `△` alone: the major seventh. Before
+        // a 9, 11 or 13 the word says it and leaves the number to the
+        // extensions; so it does before an altered one (`maj#11`).
+        if let Some(word) = major_word(tokens) {
             let family = match quality {
                 ChordQuality::Minor => ChordFamily::MinorMajor7,
                 _ => ChordFamily::Major7,
             };
-            match n.as_str() {
-                "7" => return Ok((Some(family), 2)),
-                "9" | "11" | "13" => return Ok((Some(family), 1)),
+            match tokens.get(word).map(|t| &t.token_type) {
+                Some(TokenType::Number(n)) if n == "7" => return Ok((Some(family), word + 1)),
+                Some(TokenType::Number(n)) if is_extension(n) => return Ok((Some(family), word)),
+                // `maj6` is a sixth chord, not a seventh: the word goes, the 6 stays.
+                Some(TokenType::Number(n)) if n == "6" => return Ok((None, word)),
+                _ if altered_extension(&tokens[word..]) => return Ok((Some(family), word)),
+                _ if tokens[0].token_type == TokenType::Triangle => return Ok((Some(family), word)),
                 _ => {}
             }
         }
@@ -214,6 +153,29 @@ impl ChordFamily {
         // No seventh found
         Ok((None, 0))
     }
+}
+
+/// How many of `tokens`, from the first, are a word for "major" in a chord:
+/// `maj`, `Maj`, `M`, `△`, or `ma` before a number.
+pub(crate) fn major_word(tokens: &[Token]) -> Option<usize> {
+    let letter = |n: usize, wanted: char| matches!(tokens.get(n).map(|t| &t.token_type), Some(TokenType::Letter(c)) if *c == wanted);
+    match tokens.first()?.token_type {
+        TokenType::Triangle => Some(1),
+        TokenType::Letter('m' | 'M') if letter(1, 'a') && letter(2, 'j') => Some(3),
+        TokenType::Letter('m' | 'M') if letter(1, 'a') && matches!(tokens.get(2).map(|t| &t.token_type), Some(TokenType::Number(_))) => Some(2),
+        TokenType::Letter('M') => Some(1),
+        _ => None,
+    }
+}
+
+fn is_extension(number: &str) -> bool {
+    matches!(number, "9" | "11" | "13")
+}
+
+/// Whether `tokens` open with an altered 9th, 11th or 13th (`#11`).
+fn altered_extension(tokens: &[Token]) -> bool {
+    matches!(tokens.first().map(|t| &t.token_type), Some(TokenType::Sharp | TokenType::Flat | TokenType::Letter('b')))
+        && matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Number(n)) if is_extension(n))
 }
 
 impl std::fmt::Display for ChordFamily {
