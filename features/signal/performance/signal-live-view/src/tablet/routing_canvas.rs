@@ -584,6 +584,9 @@ mod painter {
         catalog: Option<String>,
         faces: HashMap<String, Option<(String, std::collections::BTreeMap<frame::document::proto::AssetId, frame::document::proto::Asset>)>>,
         wanted: Vec<String>,
+        /// The faces with a sidecar (`pictured.json`): none is asked for
+        /// that isn't there.
+        pictured: Vec<String>,
         /// The manifest asked for (once).
         asked: bool,
     }
@@ -735,15 +738,19 @@ mod painter {
             if manifest {
                 let faces = fetched(format!("{FACES}faces.json")).await.map(|text| parse_block_faces(&text)).unwrap_or_default();
                 let catalog = fetched(format!("{FACES}rig-faces.catalog.json")).await;
+                let pictured = fetched(format!("{FACES}pictured.json")).await.and_then(|text| serde_json::from_str(&text).ok());
                 let mut s = state.borrow_mut();
                 s.block_faces = faces;
                 s.files.catalog = catalog;
+                s.files.pictured = pictured.unwrap_or_default();
                 s.dirty = true;
             }
             for face in wanted {
                 let markup = fetched(format!("{FACES}{face}.frame")).await;
                 let mut assets = std::collections::BTreeMap::new();
+                let pictured = state.borrow().files.pictured.contains(&face);
                 if markup.is_some()
+                    && pictured
                     && let Some(manifest) = fetched(format!("{FACES}{face}.frame.assets/manifest.json")).await
                     && let Ok(files) = frame::document::io::manifest_files(&manifest)
                 {

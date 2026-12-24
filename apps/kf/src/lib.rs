@@ -992,7 +992,7 @@ fn melody_note_signature(note: &chord_chart::chart::melody::MelodyNote) -> Strin
         note.octave,
         note.duration,
         if note.dotted { "." } else { "" },
-        if note.triplet { "t" } else { "" },
+        note.tuplet.map(|ratio| format!("t{ratio}")).unwrap_or_default(),
         if note.is_rest() { "R" } else { "" },
         extras.join(","),
     )
