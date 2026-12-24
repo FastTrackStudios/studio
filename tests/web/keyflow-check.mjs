@@ -227,7 +227,7 @@ async function walk(origin, size) {
     const sections = await evaluate(`document.querySelectorAll("[data-progress-section]").length`);
     check(at("Session's progress bar is over it, with the song's sections"), !!progress && progress.y >= 0 && progress.w >= iw * 0.9 && sections >= 3, JSON.stringify({ progress, sections }));
     const buttons = await evaluate(`[...document.querySelectorAll("[data-phone=transport-row] [role=button]")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.phone, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })`);
-    check(at("the transport is under it: previous, Play, next, and everything"), buttons.map((b) => b.name).join(",") === "previous,play,next,bars" && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
+    check(at("the transport is under it: practise, previous, Play, next, the pen, and everything"), buttons.map((b) => b.name).join(",") === "practising,previous,play,next,pen,bars" && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
     const { view } = await chartAt();
     const tops = await pageTops();
     check(at("a page is whole on the screen, with the start of the next under it"), tops.length >= 2 && tops[0].y >= view.y - 1 && tops[0].bottom < view.bottom && tops[1].y < view.bottom - 20 && tops[1].bottom > view.bottom, JSON.stringify({ view, tops: tops.slice(0, 3) }));
