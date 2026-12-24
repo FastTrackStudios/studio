@@ -1691,7 +1691,7 @@ impl Screen {
                     })
                     .collect(),
             )),
-            Asked::Read { number, query } => self.read_engine(number, query),
+            Asked::Read { number, query } => self.read_engine(number, *query),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
         }

@@ -217,7 +217,7 @@ pub fn AudioEditor(
         if trying.peek().wants(query.as_ref(), changed) {
             let ask = trying.write().want(query, changed);
             if let Some((number, query)) = ask {
-                send.call(Edit::Read { number, query });
+                send.call(Edit::Read { number, query: Box::new(query) });
             }
         }
     });
@@ -226,7 +226,7 @@ pub fn AudioEditor(
         if let Some(number) = answered {
             let next = trying.write().answered(number);
             if let Some((number, query)) = next {
-                send.call(Edit::Read { number, query });
+                send.call(Edit::Read { number, query: Box::new(query) });
             }
         }
     });

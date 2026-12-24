@@ -93,11 +93,18 @@ pub fn grooves(project: &ProjectState, shown: &Shown) -> Vec<(TrackId, String)> 
 /// A MIDI item's kind: its notes say where a groove is.
 const MIDI: &str = "midi";
 
+/// Tracks with a groove, one after the other in the same folder.
+struct Under {
+    folder: Option<TrackId>,
+    called: String,
+    held: Vec<(TrackId, String)>,
+}
+
 /// The list of them: the tracks at the top by themselves, a folder's
 /// inside it; and what each row, counted as the menu counts, is.
 #[must_use]
 pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) -> (Vec<MenuRow>, Vec<Option<TrackId>>) {
-    let mut out: Vec<(Option<TrackId>, String, Vec<(TrackId, String)>)> = Vec::new();
+    let mut out: Vec<Under> = Vec::new();
     for (track, name) in grooves(project, shown) {
         let mut top = None;
         let mut at = project.tracks.get(track).and_then(|track| track.parent);
@@ -106,20 +113,20 @@ pub fn groove_rows(project: &ProjectState, shown: &Shown, now: Option<TrackId>) 
             at = project.tracks.get(folder).and_then(|track| track.parent);
         }
         match (top, out.last_mut()) {
-            (Some(folder), Some((Some(last), _, held))) if *last == folder => held.push((track, name)),
+            (Some(folder), Some(last)) if last.folder == Some(folder) => last.held.push((track, name)),
             (Some(folder), _) => {
                 let called = project.tracks.get(folder).map_or_else(String::new, |track| track.name.clone());
-                out.push((Some(folder), called, vec![(track, name)]));
+                out.push(Under { folder: Some(folder), called, held: vec![(track, name)] });
             }
-            (None, _) => out.push((None, String::new(), vec![(track, name)])),
+            (None, _) => out.push(Under { folder: None, called: String::new(), held: vec![(track, name)] }),
         }
     }
     let row = |(track, name): &(TrackId, String)| MenuRow::item(name.clone(), now == Some(*track));
     let (mut rows, mut picks) = (vec![MenuRow::item("The grid", now.is_none())], vec![None]);
-    for (folder, name, held) in out {
+    for Under { folder, called, held } in out {
         if folder.is_some() {
             picks.push(None);
-            rows.push(MenuRow::submenu(name, held.iter().map(row).collect()));
+            rows.push(MenuRow::submenu(called, held.iter().map(row).collect()));
         } else {
             rows.extend(held.iter().map(row));
         }

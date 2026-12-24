@@ -61,7 +61,7 @@ pub enum Edit {
     Engine(Vec<Ask>),
     /// Asked the same way, nothing changed: its answer comes back in
     /// [`Reads`] with its number.
-    Read { number: u64, query: EditQuery },
+    Read { number: u64, query: Box<EditQuery> },
     Select(Vec<ItemId>),
     Seek(f64),
 }
