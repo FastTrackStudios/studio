@@ -37,10 +37,14 @@ pub enum Command {
     Block(Act),
     /// The progress bar shown or put away.
     ProgressBar,
+    /// The rig as it's played on stage, over the whole page, or put away.
+    Stage,
+    /// Whatever sounds cut off.
+    Panic,
 }
 
 /// Each command, its call's name, what it's called, and its default keys.
-const COMMANDS: [(Command, &str, &str, &[&str]); 20] = [
+const COMMANDS: [(Command, &str, &str, &[&str]); 22] = [
     (Command::Undo, "signal.undo", "Undo", &["<C-z>", "<D-z>"]),
     (Command::Save, "signal.save", "Save", &["<C-s>", "<D-s>"]),
     (Command::Redo, "signal.redo", "Redo", &["<C-S-z>", "<D-S-z>", "<C-y>"]),
@@ -61,6 +65,8 @@ const COMMANDS: [(Command, &str, &str, &[&str]); 20] = [
     (Command::Block(Act::Earlier), "signal.block_earlier", "Move block earlier", &["<A-Left>"]),
     (Command::Block(Act::Later), "signal.block_later", "Move block later", &["<A-Right>"]),
     (Command::ProgressBar, "signal.progress_bar", "Progress bar", &["<C-p>", "<D-p>"]),
+    (Command::Stage, "signal.view_stage", "Stage", &["<A-7>"]),
+    (Command::Panic, "signal.panic", "Panic", &["<A-.>"]),
 ];
 
 impl Command {

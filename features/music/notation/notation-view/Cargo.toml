@@ -18,6 +18,8 @@ chart.workspace = true
 # Its paint tier too: a selection draws the selected elements again, recoloured.
 engraver = { workspace = true, default-features = false, features = ["svg", "paint"] }
 keyflow-lang.workspace = true
+# A chart's header, named the clef its page is in.
+chart-editing.workspace = true
 # The engraving painted into a Frame page's slot: the one engraver (#1139).
 engraving-canvas.workspace = true
 kurbo.workspace = true
@@ -53,6 +55,4 @@ fontique.workspace = true
 [dev-dependencies]
 # Every tool runs the tool contract's promises.
 tool-conformance.workspace = true
-# The fixtures' pages, read as the chart view reads them.
-chart-editing.workspace = true
 tempo-map.workspace = true

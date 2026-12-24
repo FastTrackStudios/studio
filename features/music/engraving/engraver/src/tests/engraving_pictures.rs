@@ -162,4 +162,27 @@ fn a_phone_s_page_is_full_of_music() {
 fn a_phone_on_its_side_loses_no_page_to_the_header() {
     phone("phone-sideways", 0, (970.0, 260.0));
     phone("phone-sideways-next", 1, (970.0, 260.0));
+/// A beam written by hand (`[` to `]`) replaces the meter's own; `[]` is a
+/// note by itself, with its flag.
+#[test]
+fn beams_go_where_they_are_written() {
+    picture(
+        "beams-by-hand",
+        0.3,
+        "Beams - Test\n#C 96bpm 4/4\n\nVS 3\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 } >>\n\
+         << F ; m{ E:48[ F:48 G:48] A:48[ G:48 F:48] E:48[ D:48] } >>\n\
+         << G ; m{ G:48[] A:48 G:416[ F:416 E:416 D:416] C:42 } >>\n",
+    );
+}
+
+/// The plain beats of a bar a push spills into are slashes, however the bar
+/// is written, and the pushed chord stands over the eighth it comes in on.
+#[test]
+fn a_push_spills_into_plain_beats() {
+    picture(
+        "push-spills",
+        0.55,
+        "Spills - Test\n#C 96bpm 4/4\n\nVS 12\nA | >'G | C | 'F\nA //// | >'G //// | C //// | 'F ////\nA D | 'G | C_2 E_4 F_4 | 'F\n",
+    );
 }

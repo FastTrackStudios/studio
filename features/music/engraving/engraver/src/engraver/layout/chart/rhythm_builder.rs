@@ -117,6 +117,8 @@ pub struct RhythmBuildResult {
     /// Parallel to `note_pitches`; the engraver loops over both to emit one
     /// notehead per pitch sharing a single stem.
     pub note_pitch_stacks: Vec<Vec<(i32, Accidental)>>,
+    /// The beams written by hand: the first and last entry of each.
+    pub beams: Vec<(usize, usize)>,
 }
 
 /// How much of the beat before an internal push the anticipation is carved
@@ -605,6 +607,7 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
     }
 
     result.tuplet_specs = melody_tuplets(&data.segments, &mut result.entries);
+    result.beams = crate::chart::melody::beams(data.segments.iter().map(|segment| segment.beam));
     result.total_ticks = result.entries.iter().map(|e| e.duration().ticks()).sum();
 
     // Store the count of melody notes so fill_to_measure can add Slash overrides
