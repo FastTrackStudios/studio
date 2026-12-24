@@ -42,6 +42,8 @@ impl Pane {
 pub enum Choices {
     Tuplets,
     Articulations,
+    /// Small notes before it, and how its head is drawn.
+    Ornaments,
     Dynamics,
 }
 
