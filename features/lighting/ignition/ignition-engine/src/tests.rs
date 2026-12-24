@@ -364,3 +364,30 @@ fn a_stopped_song_moved_shows_the_show_there() {
         "{before}, {during} in the clip, {back} back before it"
     );
 }
+
+/// A look taken up while the song is stopped before its show starts lights
+/// the stage: opened stopped, played a moment, stopped, then pressed.
+#[test]
+fn a_look_taken_before_the_first_cue_lights_the_stage() {
+    let mut ignition = room();
+    ignition.play_song(SONG, SHOW).unwrap_or_else(|why| panic!("{why}"));
+    let run = |ignition: &mut Ignition, from: u32, frames: u32, song: &dyn Fn(u32) -> At| {
+        (0..frames)
+            .map(|n| total(ignition.frame_or_song(f64::from(from + n) * 25.0, song(n))))
+            .last()
+            .unwrap_or(0)
+    };
+    let stopped = |seconds: f64| move |_: u32| At { seconds, playing: false };
+    let _ = run(&mut ignition, 0, 200, &stopped(0.0));
+    let _ = run(&mut ignition, 200, 60, &|n| At {
+        seconds: f64::from(n) * 0.025,
+        playing: true,
+    });
+    let dark = run(&mut ignition, 260, 80, &stopped(1.5));
+    let mut busk = launcher_model::busk::Busk::default();
+    ignition.ask(LightAsk::FromLibrary("tide".to_owned()));
+    let drives = busk.take_library_look("tide", 8_500.0);
+    ignition.ask(LightAsk::Drives(drives));
+    let lit = run(&mut ignition, 340, 40, &stopped(1.5));
+    assert!(lit > dark, "{lit} over {dark}");
+}
