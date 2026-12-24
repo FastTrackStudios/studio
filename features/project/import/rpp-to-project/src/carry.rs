@@ -412,7 +412,7 @@ pub(crate) fn parent_send_off(file: &ReaperProject) -> Vec<TrackId> {
 #[derive(Default)]
 pub(crate) struct Numbers {
     /// The project's automation items' pools.
-    pub(crate) pools: Vec<automation::Pool>,
+    pools: Vec<automation::Pool>,
     slot: u64,
     envelope: u64,
     lane: u64,
@@ -420,6 +420,11 @@ pub(crate) struct Numbers {
 }
 
 impl Numbers {
+    /// A project whose automation items hold these pools.
+    pub(crate) fn over(pools: Vec<automation::Pool>) -> Self {
+        Self { pools, ..Self::default() }
+    }
+
     pub(crate) fn lane(&mut self) -> comping::LaneId {
         self.lane += 1;
         comping::LaneId(self.lane)

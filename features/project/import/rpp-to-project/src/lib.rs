@@ -207,10 +207,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     };
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
-    let mut numbers = carry::Numbers {
-        pools: carry::pools(file, carry::tempo(file).bpm),
-        ..carry::Numbers::default()
-    };
+    let mut numbers = carry::Numbers::over(carry::pools(file, carry::tempo(file).bpm));
     let mut parts = Parts {
         tempo: carry::tempo(file),
         marks: carry::marks(file),

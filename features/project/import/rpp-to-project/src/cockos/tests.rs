@@ -387,6 +387,7 @@ fn automated(fx: impl StockFx, envelopes: &str) -> (BTreeMap<String, Vec<curve::
     let lanes = state
         .automation
         .envelopes()
+        .iter()
         .filter_map(|envelope| match automation::Target::from_address(&envelope.target)? {
             automation::Target::Parameter { index, .. } => {
                 let name = match &parameters[index as usize].id {
