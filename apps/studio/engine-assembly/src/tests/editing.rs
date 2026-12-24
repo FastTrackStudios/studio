@@ -194,6 +194,7 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit.stretch" => json!({"id": kick, "to": {"by": {"ms": 2.0}}}),
         "edit.delete" => json!({"ids": [kick]}),
         "edit.remove_span" => json!({"span": {"from": 2.0, "to": 2.4}}),
+        "edit.fill_gaps" => json!({}),
         "edit.events_to_notes" => json!({"track": 4}),
         "edit.bench" => json!({"from": "events"}),
         "edit_read.events" | "edit_read.audit" | "edit_read.slices" | "edit_read.review" | "edit_read.groove" => json!({}),

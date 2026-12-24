@@ -105,6 +105,10 @@ telemetry = { workspace = true, features = ["setup"] }
 
 # The page: dioxus-web, and what the page asks of the browser.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# On `setTimeout`: without this its clock is std's `Instant`, which panics in
+# a browser. Said here, so every page of the web apps has it whichever crates
+# they're made of.
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"

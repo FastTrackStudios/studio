@@ -3,7 +3,9 @@
 use item::{Item, ItemAction, ItemId, Items};
 use track::TrackId;
 
-use crate::model::cuts::{Edge, Ids, edge, faded, filled, removed, sliced, slipped, trimmed};
+use slicing_dsp::seams::Edge;
+
+use crate::model::cuts::{Ids, edge, faded, sliced, slipped, trimmed};
 
 const MICS: [TrackId; 2] = [TrackId(1), TrackId(2)];
 
@@ -83,30 +85,4 @@ fn a_fade_is_a_crossfade_on_a_seam_and_can_be_drawn_shut_again() {
     assert_eq!(heard(&after(&wide, |mics, _| faded(mics, now, 0.0))), heard(&kit()));
     let start = Edge { ends: None, starts: Some(0.0) };
     assert_eq!(on(&after(&kit(), |mics, _| faded(mics, start, 0.1)))[0][0].fade_in.seconds, 0.1, "one that meets no other fades in");
-}
-
-#[test]
-fn a_gap_is_reached_back_over_or_rung_over_or_played_on_and_no_hit_moves() {
-    let mut short = kit();
-    for id in [11, 21] {
-        short.apply_in_place(&ItemAction::TrimItem { id: ItemId(id), start: 2.05, end: 4.0 }).expect("a gap");
-    }
-    let fill = |items: &Items| after(items, |mics, ids| filled(mics, &[0.5, 1.4, 4.2], (0.0, 10.0), ids));
-    assert_eq!(heard(&fill(&short))[..2], [(0.0, 2.004, 1.0), (2.0, 4.0, 3.0)]);
-
-    // Only what rings after the last hit is drawn out: none before it moves.
-    let mut less = kit();
-    for id in [11, 21] {
-        less.apply_in_place(&ItemAction::TrimItem { id: ItemId(id), start: 2.4, end: 4.0 }).expect("a gap");
-    }
-    let drawn = on(&fill(&less))[0].clone();
-    assert_eq!(drawn.len(), 4);
-    let (kept, tail) = (&drawn[0], &drawn[1]);
-    assert!(kept.rate == 1.0 && (kept.end() - 1.434).abs() < 1e-6, "{kept:?}");
-    assert!((tail.position - 1.43).abs() < 1e-6 && (tail.end() - 2.404).abs() < 1e-6 && tail.rate > 0.5 && tail.rate < 1.0 && tail.preserve_pitch, "{tail:?}");
-
-    // The middle one gone: too long to draw a ring over, so the first plays
-    // on as it was recorded.
-    let gone = after(&kit(), |mics, _| removed(&mics.iter().map(|items| items[1].id).collect::<Vec<_>>()));
-    assert_eq!(heard(&fill(&gone)), [(0.0, 4.004, 1.0), (4.0, 10.0, 5.0)]);
 }
