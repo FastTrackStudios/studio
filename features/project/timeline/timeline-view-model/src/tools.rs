@@ -638,12 +638,12 @@ impl Drag {
                     let copy = scene.bindings.copies(keys);
                     (by != 0.0).then_some(Gesture::MoveRazor { by, copy })
                 }
-                _ => landings.first().map(drag::land::Landing::gesture),
+                _ => landings
+                    .first()
+                    .map(drag::land::Landing::gesture)
+                    .or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)),
             };
-            (
-                going.or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)),
-                landings,
-            )
+            (going, landings)
         };
         let readout = landings.first().and_then(drag::land::Landing::readout);
         let actions = acts(self.release_at(pointer, keys));

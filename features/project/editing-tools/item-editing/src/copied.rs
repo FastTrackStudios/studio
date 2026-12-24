@@ -62,18 +62,18 @@ impl Fresh {
 }
 
 /// What each of `made` gets of what hangs on the item it was made of, as
-/// that stands in `project`.
-pub(crate) fn copies(project: &ProjectState, made: &[(Item, Origin)]) -> Vec<ProjectAction> {
-    let envelopes = on_items(project);
+/// that stands in `source`, with ids new to `project`.
+pub(crate) fn copies(project: &ProjectState, source: &ProjectState, made: &[(Item, Origin)]) -> Vec<ProjectAction> {
+    let envelopes = on_items(source);
     let mut fresh = Fresh::new(project);
     let mut out = Vec::new();
     for (item, origin) in made {
         if origin.added {
-            out.extend(takes(project, origin.from, item.id));
+            out.extend(takes(source, origin.from, item.id));
         }
         let owner = effect_chains::Owner::Item(item.id);
         let mut blocks = BTreeMap::new();
-        if let Some(chain) = project.effects.chain(effect_chains::Owner::Item(origin.from)) {
+        if let Some(chain) = source.effects.chain(effect_chains::Owner::Item(origin.from)) {
             let (chain, renumbered) = renumbered(chain, origin.from, item.id, &mut fresh);
             blocks = renumbered;
             let action = ChainAction::ReplaceChain { chain };
@@ -157,6 +157,17 @@ fn renumbered(chain: &Chain, from: ItemId, to: ItemId, fresh: &mut Fresh) -> (Ch
             .map(ToString::to_string);
         if let Some(new) = new {
             target.block = new;
+        }
+    }
+    for port in chain
+        .lanes
+        .iter_mut()
+        .flat_map(|layer| layer.sends.iter_mut())
+        .filter_map(|send| send.port.as_mut())
+    {
+        let new = port.block.parse().ok().and_then(|was: u64| numbers.get(&was));
+        if let Some(new) = new {
+            port.block = new.to_string();
         }
     }
     (chain, numbers)

@@ -377,6 +377,7 @@ mod tests {
             playhead: 0.0,
             loop_range: None,
             held: &[],
+            held_from: None,
         };
         assert_eq!(
             command_actions(&Command::PlayStop.call(), &now),

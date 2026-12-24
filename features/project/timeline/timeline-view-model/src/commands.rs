@@ -37,6 +37,9 @@ pub struct Now<'a> {
     pub loop_range: Option<(f64, f64)>,
     /// What was copied or cut last, for a paste.
     pub held: &'a [item::Item],
+    /// The project it was copied or cut from: what hangs on those items is
+    /// there, wherever they are by now.
+    pub held_from: Option<&'a ProjectState>,
 }
 
 /// One thing a command asks for, in order.
@@ -576,6 +579,7 @@ mod tests {
             command,
             &Now {
                 held: &[],
+                held_from: None,
                 project,
                 timeline,
                 playing: false,
@@ -682,6 +686,7 @@ mod tests {
         let (project, none) = (project(), Timeline::default());
         let now = |playing, looping| Now {
             held: &[],
+            held_from: None,
             project: &project,
             timeline: &none,
             playing,
@@ -712,6 +717,7 @@ mod tests {
                 Command::ToggleRepeat,
                 &Now {
                     held: &[],
+                    held_from: None,
                     timeline: &selected,
                     ..now(false, false)
                 }
@@ -1290,6 +1296,7 @@ mod tests {
         let (project, none) = (project(), Timeline::default());
         let now = |playing| Now {
             held: &[],
+            held_from: None,
             project: &project,
             timeline: &none,
             playing,
@@ -1325,6 +1332,7 @@ mod tests {
                 Command::GoToLoopEnd,
                 &Now {
                     held: &[],
+                    held_from: None,
                     loop_range: None,
                     ..now(false)
                 }

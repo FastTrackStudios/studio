@@ -105,7 +105,7 @@ pub fn CleanUp(
     // Shown without the places left out, so they stay listed to switch back.
     let shown = settings.read().request(page(), on.clone(), &[]);
     let wanted = shown.clone();
-    let heard = use_memo(use_reactive!(|(project, wanted)| asks::heard(&project, &wanted)));
+    let heard = use_memo(use_reactive!(|project, wanted| asks::heard(&project, &wanted)));
     let heard = heard();
     let nothing = on == On::default() || (on.items.is_empty() && on.tracks.is_empty());
     // Asked again whenever the page, a setting, the selection or what's

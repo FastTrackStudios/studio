@@ -47,10 +47,15 @@ type Stretch = (Range, Vec<TrackId>);
 
 /// `razor` with the areas that overlap on a track made one: an amp and its
 /// DI are edited together, so an area on each reaches both, and what's in
-/// both areas would be taken twice.
+/// both areas would be taken twice. A track no other area reaches keeps its
+/// own.
 fn apart(project: &ProjectState, razor: Vec<Stretch>) -> Vec<Stretch> {
     let mut apart: Vec<(Stretch, Vec<TrackId>)> = Vec::new();
-    for (mut range, mut tracks) in razor {
+    let each = razor
+        .into_iter()
+        .flat_map(|(range, tracks)| tracks.into_iter().map(move |track| (range, track)));
+    for (mut range, track) in each {
+        let mut tracks = vec![track];
         let mut reach = reach(project, range, &tracks);
         let meets = |range: Range, reach: &[TrackId], ((other, _), theirs): &(Stretch, Vec<TrackId>)| {
             other.start < range.end && range.start < other.end && theirs.iter().any(|track| reach.contains(track))
@@ -65,11 +70,21 @@ fn apart(project: &ProjectState, razor: Vec<Stretch>) -> Vec<Stretch> {
             tracks.extend(on);
             reach.extend(theirs);
         }
-        tracks.sort_unstable();
-        tracks.dedup();
         apart.push(((range, tracks), reach));
     }
-    apart.into_iter().map(|(stretch, _)| stretch).collect()
+    // Over the same time they're one again: all of the tracks is the song.
+    let mut stretches: Vec<Stretch> = Vec::new();
+    for ((range, tracks), _) in apart {
+        match stretches.iter_mut().find(|(other, _)| *other == range) {
+            Some((_, on)) => on.extend(tracks),
+            None => stretches.push((range, tracks)),
+        }
+    }
+    for (_, tracks) in &mut stretches {
+        tracks.sort_unstable();
+        tracks.dedup();
+    }
+    stretches
 }
 
 /// The tracks an edit of `range` on `tracks` reaches: those, and their groups'.
@@ -181,17 +196,12 @@ fn requests(command: Command, now: &Now<'_>) -> Option<Vec<ArrangeRequest>> {
     }
 }
 
-/// The request a command on whole items is, or a paste.
+/// The request a command on whole items is.
 fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
     use ArrangeRequest as R;
     let cursor = now.timeline.presence.edit_cursor;
     let on = || whole(now);
     Some(match command {
-        Command::PasteItems => R::PasteItems {
-            items: now.held.to_vec(),
-            to: cursor,
-            track: onto(now),
-        },
         Command::NudgeItems { by, step } => R::NudgeItems {
             on: on(),
             by: far(now, by, step),
@@ -248,6 +258,19 @@ fn split(now: &Now<'_>) -> Vec<ArrangeRequest> {
         on,
         at: vec![presence.edit_cursor],
     }]
+}
+
+/// What was copied or cut, at the cursor.
+fn paste(now: &Now<'_>) -> Vec<Asked> {
+    let from = now.held_from.unwrap_or(now.project);
+    let to = now.timeline.presence.edit_cursor;
+    match item_editing::paste(now.project, from, now.held, to, onto(now)) {
+        Ok(outcome) => Planned::of(outcome).pasted(),
+        Err(why) => {
+            tracing::info!(%why, "a paste came to nothing");
+            Vec::new()
+        }
+    }
 }
 
 /// Where a paste goes: the selected track when what's held came from one
@@ -390,6 +413,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         Command::FadeInToCursor => return Some(fade_to_cursor(now, true)),
         Command::FadeOutFromCursor => return Some(fade_to_cursor(now, false)),
         Command::DeleteSelectedItems if !picked(now.timeline) => return None,
+        Command::PasteItems => return Some(paste(now)),
         Command::NextAttack { back } => {
             let tracks = tracks_heard(now);
             let ask = EngineAsk::NextAttack {
@@ -407,7 +431,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         return Some(vec![Asked::Edit(Edit::Engine(asks))]);
     }
     let step = Planned::from(now.project, &requests);
-    Some(if matches!(command, Command::PasteItems | Command::DuplicateItems) {
+    Some(if command == Command::DuplicateItems {
         step.pasted()
     } else {
         step.asked(now)
@@ -442,6 +466,7 @@ mod tests {
 
     const AMP: TrackId = TrackId(1);
     const DI: TrackId = TrackId(2);
+    const KEYS: TrackId = TrackId(3);
 
     fn song() -> ProjectState {
         let tracks = [(AMP, "Amp"), (DI, "DI")].map(|(id, name)| {
@@ -465,6 +490,7 @@ mod tests {
             project,
             timeline,
             held,
+            held_from: None,
             playing: false,
             looping: false,
             metronome: false,
@@ -507,6 +533,7 @@ mod tests {
             project: &project,
             timeline: &timeline,
             held: &[],
+            held_from: None,
             playing: false,
             looping: false,
             metronome: false,
@@ -679,11 +706,29 @@ mod tests {
         for track in [AMP, DI] {
             assert_eq!(spans(&closed, track), [(1.0, 2.0), (2.0, 3.5)], "a second and a half gone, once");
         }
+        // A track of no group, in the first area only, keeps to that area.
+        let other = Item {
+            offset: 1.0,
+            ..AudioItem::new("a.wav").item(ItemId(3), KEYS, 1.0, 4.0)
+        };
+        let with_keys: [ProjectAction; 2] = [
+            TrackAction::AddTrack {
+                track: Track::new(KEYS, "Keys"),
+            }
+            .into(),
+            item::ItemAction::AddItem { item: other }.into(),
+        ];
+        let mut deleted = song.apply_all(&with_keys).unwrap();
+        let three = [areas[0], razor(KEYS, 2.0, 3.0), areas[1]];
+        press(&mut deleted, &mut razored(&three), &[], Command::DeleteSelectedItems);
+        assert_eq!(spans(&deleted, AMP), [(1.0, 2.0), (3.5, 5.0)]);
+        assert_eq!(spans(&deleted, KEYS), [(1.0, 2.0), (3.0, 5.0)]);
         let timeline = razored(&areas);
         let copied = held(&Now {
             project: &song,
             timeline: &timeline,
             held: &[],
+            held_from: None,
             playing: false,
             looping: false,
             metronome: false,

@@ -6,7 +6,7 @@ use item::{Fade, Item, ItemAction, ItemId};
 use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use track::{Track, TrackAction, TrackId};
 
-use crate::{ArrangeError, ArrangeRequest as R, FOUND_GAIN, On, Outcome, gain_of, pieces, plan};
+use crate::{ArrangeError, ArrangeRequest as R, FOUND_GAIN, On, Outcome, gain_of, paste, pieces, plan};
 
 const AMP: TrackId = TrackId(1);
 const DI: TrackId = TrackId(2);
@@ -820,4 +820,35 @@ fn a_piece_copied_out_of_an_item_has_no_fade_where_it_was_cut() {
     assert_eq!(fades(2.0, 3.0), (0.0, 0.0));
     assert_eq!(fades(0.0, 3.0), (0.5, 0.0));
     assert_eq!(fades(2.0, 9.0), (0.0, 0.25));
+}
+
+#[test]
+fn what_was_cut_is_pasted_with_its_ride_though_another_item_has_its_id_now() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::Point;
+    let mut ride = Envelope::new(EnvelopeId(5), Target::ItemVolume(ItemId(2)));
+    ride.points = vec![Point::new(0.0, 0.0), Point::new(4.0, 1.0)];
+    let project = with([piece(1, AMP, 0.0, 1.0, 0.0), piece(2, AMP, 1.0, 4.0, 0.0)])
+        .apply_all(&[AutomationAction::AddEnvelope { envelope: ride }.into()])
+        .unwrap();
+    let middle = stretch(&[AMP], 2.0, 3.0);
+    let held = pieces(&project, &middle).unwrap();
+    let whole = R::RemoveItems {
+        on: on(&[2]),
+        close: false,
+    };
+    let (cut, _) = after(&project, &whole);
+    let halves = R::SplitItems {
+        on: on(&[1]),
+        at: vec![0.5],
+    };
+    let (cut, _) = after(&cut, &halves);
+    assert!(cut.items.get(ItemId(2)).is_some(), "the new half's");
+    let outcome = paste(&cut, &project, &held, 10.0, None).unwrap();
+    let made = outcome.report.made[0];
+    let actions: Vec<ProjectAction> = outcome.items.into_iter().map(Into::into).chain(outcome.carried).collect();
+    let pasted = cut.apply_all(&actions).unwrap();
+    let envelope = pasted.automation.on(&Target::ItemVolume(made).address()).unwrap();
+    let points: Vec<(f64, f64)> = envelope.points.iter().map(|point| (point.at, point.value)).collect();
+    assert_eq!(points, [(0.0, 0.25), (1.0, 0.5)]);
 }

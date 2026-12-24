@@ -355,10 +355,11 @@ fn a_razor_area_dragged_where_it_cant_go_stays() {
         h: 70.0,
     };
     geometry.anchors.push(Anchor::new("razor:0", "razor", area).inside("lane:1"));
-    let mut tool = Drag::new(scene);
+    let mut tool = Drag::new(scene.clone());
     tool.input(&geometry, &press(Point { x: 100.0, y: 30.0 }, held));
     let at = Point { x: 40.0, y: 30.0 };
     tool.input(&geometry, &Input::Move { at, held });
+    assert_eq!(scene.borrow().gesture, None, "drawn where it is");
     assert_eq!(tool.input(&geometry, &Input::Release { at, held }), Out::Nothing);
 }
 

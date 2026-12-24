@@ -29,8 +29,8 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         R::NudgeItems { on, by } => nudge(project, to, on, *by)?,
         R::SlipItems { on, by } => slip(project, to, on, *by)?,
         R::DuplicateItems { on, times } => duplicate(project, to, on, *times)?,
-        R::CopyItems { on, to: at, track } => paste(project, to, &pieces(project, on)?, *at, *track)?,
-        R::PasteItems { items, to: at, track } => paste(project, to, items, *at, *track)?,
+        R::CopyItems { on, to: at, track } => put(project, to, &pieces(project, on)?, *at, *track)?,
+        R::PasteItems { items, to: at, track } => put(project, to, items, *at, *track)?,
         R::RemoveItems { on, close } => remove(project, to, on, *close)?,
         R::InsertTime { at, seconds, tracks } => insert_time(project, to, *at, *seconds, tracks)?,
         R::CrossfadeItems { on, seconds, shape } => crossfade(project, to, on, *seconds, *shape)?,
@@ -186,7 +186,26 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
     Ok(pieces)
 }
 
-fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: Option<TrackId>) -> Done {
+/// `items`, held since they were in `from`, put at `at` with the envelopes,
+/// effects and choice of take they had there: cut, the project has them no
+/// more.
+///
+/// # Errors
+/// Nothing held, a value out of range, what the item contract refuses.
+pub fn paste(
+    project: &ProjectState,
+    from: &ProjectState,
+    items: &[Item],
+    at: f64,
+    track: Option<TrackId>,
+) -> Result<Outcome, ArrangeError> {
+    let mut edited = Edited::new(project);
+    edited.copying_from(from);
+    put(project, &mut edited, items, at, track)?;
+    Ok(edited.outcome())
+}
+
+fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: Option<TrackId>) -> Done {
     let Some(first) = items.iter().map(|item| item.position).reduce(f64::min) else {
         return Err(ArrangeError::NothingThere);
     };
@@ -217,7 +236,7 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         };
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
-        if let Some(starts) = starts_in(project, item) {
+        if let Some(starts) = starts_in(to.source(), item) {
             to.copied(id, item.id, starts);
         }
         let item = Item {

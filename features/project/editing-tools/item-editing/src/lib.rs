@@ -38,7 +38,7 @@ mod reach;
 mod tests;
 
 pub use edited::{Edited, Groups, from_db, gain_of, room_before};
-pub use plan::{cut, pieces, plan};
+pub use plan::{cut, paste, pieces, plan};
 pub use reach::{plays, reached};
 
 /// The field an item's data carries while it's a found sound turned down:

@@ -28,6 +28,8 @@ pub struct Edited {
     next_group: u32,
     /// The project before the edit: what hangs on its items.
     project: ProjectState,
+    /// The project copies are taken from, when it isn't that one.
+    source: Option<ProjectState>,
     /// What each item made was made of.
     origins: BTreeMap<ItemId, Origin>,
 }
@@ -44,6 +46,7 @@ impl Edited {
             carried: Vec::new(),
             report: Report::default(),
             project: project.clone(),
+            source: None,
             origins: BTreeMap::new(),
         }
     }
@@ -81,6 +84,16 @@ impl Edited {
     pub fn fresh_group(&mut self) -> u32 {
         self.next_group += 1;
         self.next_group - 1
+    }
+
+    /// Take what hangs on the items copied from `source`.
+    pub(crate) fn copying_from(&mut self, source: &ProjectState) {
+        self.source = Some(source.clone());
+    }
+
+    /// The project copies are taken from.
+    pub(crate) fn source(&self) -> &ProjectState {
+        self.source.as_ref().unwrap_or(&self.project)
     }
 
     /// Say `made` was added as a copy of `of` from `starts` seconds into it,
@@ -326,7 +339,7 @@ impl Edited {
             .iter()
             .filter_map(|(id, origin)| Some((self.items.get(*id)?.clone(), *origin)))
             .collect();
-        self.carried.extend(copies(&self.project, &kept));
+        self.carried.extend(copies(&self.project, self.source(), &kept));
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
         Outcome {
             items: self.actions,

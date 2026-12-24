@@ -468,11 +468,12 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// What was copied or cut last, for the next paste, and the project it
+    /// was in then.
+    held_items: Rc<RefCell<Option<(Vec<item::Item>, ProjectState)>>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
-    /// What was copied or cut last, for the next paste.
-    held_items: Rc<RefCell<Vec<item::Item>>>,
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -1915,7 +1916,8 @@ impl Screen {
             let state = studio.transport().state();
             let mut held = self.held_items.borrow_mut();
             let now = timeline_view_model::commands::Now {
-                held: &held.clone(),
+                held: held.as_ref().map_or(&[], |(items, _)| items.as_slice()),
+                held_from: held.as_ref().map(|(_, from)| from),
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1931,7 +1933,7 @@ impl Screen {
                 .filter(|copied| !copied.is_empty());
             let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *held = copied;
+                *held = Some((copied, project.clone()));
             }
             let asks = crate::keys::engine_asks(&mut asked);
             (asks, crate::keys::actions(asked))

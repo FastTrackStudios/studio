@@ -390,12 +390,12 @@ mod tests {
                 false
             }
             fn pins(&self) -> &[f64] {
-                &[1.0, 1.05, 2.0, 3.9]
+                &[1.0, 1.0625, 2.0, 3.9]
             }
         }
         let at = |from, zoom| pins_shown(&Pinned, 300.0, (from, zoom)).collect::<Vec<_>>();
-        assert_eq!(at(0.0, 100.0), [100.0, 200.0], "one 5 px on isn't drawn, nor one past the slot");
-        assert_eq!(at(1.0, 200.0), [0.0, 10.0, 200.0], "nearer, it is; cut to the view, from there");
+        assert_eq!(at(0.0, 100.0), [100.0, 200.0], "one 6 px on isn't drawn, nor one past the slot");
+        assert_eq!(at(1.0, 200.0), [0.0, 12.5, 200.0], "nearer, it is; cut to the view, from there");
         let [line, foot] = pin_at(Rect::new(10.0, 0.0, 310.0, 40.0), 100.0, 1.0);
         assert_eq!((line.x0, line.x1, line.height()), (109.5, 110.5, 40.0));
         assert_eq!((foot.width(), foot.y1), (5.0, 40.0));
