@@ -198,7 +198,7 @@ async function worker(landing) {
     check(at("the old worker keeps the app for /"), (await eventually(wasm)) && (await eventually(kept("/", 'id="arriving"'))));
     state.old = false;
     check(at("/ is the landing all the same"), await ann.go(origin, LANDING));
-    check(at("what was kept for / is moved to /editor"), (await eventually(kept("/editor", 'id="arriving"'))) && !(await ann.evaluate(kept("/", 'id="arriving"'))));
+    check(at("the app is kept for /editor, and not for /"), (await eventually(kept("/editor", 'id="arriving"'))) && !(await ann.evaluate(kept("/", 'id="arriving"'))));
     await ann.go(origin, LANDING);
     check(at("the landing is kept for /"), await eventually(kept("/", "data-open")));
     await close();

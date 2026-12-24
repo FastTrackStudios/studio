@@ -37,14 +37,15 @@ async function itsKey(key, answer) {
   return key === "/" && (await answer.clone().text()).includes('id="arriving"') ? EDITOR : key;
 }
 
-// The app was at `/` before the landing page was: what an older version of this kept there
-// moves, so that opening with no network goes on working.
+// The app was at `/` before the landing page was. What an older version of this kept there moves;
+// if that version has kept the landing over it already, the app's page is asked for now. Either
+// way opening with no network goes on working, with no visit to the app first.
 async function moved() {
   const cache = await caches.open(CACHE);
   const page = await cache.match("/");
-  if (!page || (await itsKey("/", page)) === "/") return;
-  if (!(await cache.match(EDITOR))) await cache.put(EDITOR, page.clone());
-  await cache.delete("/");
+  const app = page && (await itsKey("/", page)) === EDITOR;
+  if (!(await cache.match(EDITOR))) await (app ? cache.put(EDITOR, page.clone()) : cache.add(EDITOR)).catch(() => {});
+  if (app) await cache.delete("/");
 }
 
 // By its hash: what's kept, else the network's, kept from then on.
