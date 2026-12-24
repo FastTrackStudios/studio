@@ -2745,6 +2745,36 @@ fn a_column_in_pages_breaks_between_its_lines() {
     }
 }
 
+/// The air under a line's staff is for what hangs there. A line of chords and
+/// slashes has nothing there, so a page that ends in that air still holds it;
+/// a line with a stem, or the next line's push, goes to the next page.
+#[test]
+fn a_page_s_last_line_may_end_in_its_own_air_when_nothing_hangs_there() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let mut config = ChartLayoutConfig::master_rhythm();
+    config.section_labels_over_staff = true;
+    config.tight_system_spacing = true;
+    let sp = config.spatium;
+    let staves = |chart: &Chart, config: &ChartLayoutConfig| {
+        let layout = engine.layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width: 460.0 }, config);
+        let mut tops: Vec<(f64, f64)> = layout.beat_positions.iter().map(|beat| (beat.staff_y, beat.staff_height)).collect();
+        tops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        tops.dedup();
+        tops
+    };
+    let bare = long_chart(1, 12, "G");
+    let (top, height) = staves(&bare, &config)[1];
+    // Two staff spaces under the second line's staff, of the four and a half it asks for.
+    let page = top + height + 2.0 * sp;
+    config.column_page_height = Some(page);
+    let on_first = |chart: &Chart| staves(chart, &config).iter().filter(|(top, _)| *top < page).count();
+    assert_eq!(on_first(&bare), 2, "the second line is on the first page");
+
+    let mut stemmed = bare.clone();
+    stemmed.sections[0].measures_mut()[5].chords[0].rhythm = ChordRhythm::Slashes { count: 4, dotted: false, tied: true };
+    assert_eq!(on_first(&stemmed), 1, "a tied chord hangs a stem there");
+}
+
 /// Folded and compact ask for a five-bar section on one line: splitting it
 /// spends a whole system of height to print one bar, and height is the thing
 /// both modes are trying to save. Default keeps the four-bar grid.
