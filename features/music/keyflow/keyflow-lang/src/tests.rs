@@ -75,4 +75,5 @@ mod typing;
 mod read_whole;
 mod text_traps;
 
+mod edits_kept;
 mod pickup;
