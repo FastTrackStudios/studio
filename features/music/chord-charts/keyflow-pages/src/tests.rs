@@ -2141,6 +2141,51 @@ mod import {
     }
 
     #[test]
+    fn a_window_asked_for_a_new_chart_opens_on_it_on_a_phone_too() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Asked() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let supply = Supply {
+                home_first: true,
+                new_first: true,
+                ..Supply::default()
+            };
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry], open: None, supply: Some(supply), size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Asked), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            let shown = window.in_runtime(|| (keyflow.space(), keyflow.chart.peek().from.clone()));
+            assert_eq!(
+                shown,
+                (crate::actions::SpaceId::Chart, "/charts/untitled.kf".to_owned()),
+                "{size:?}"
+            );
+            // Once: Home stays Home, and nothing entered, nothing is listed.
+            window.in_runtime(|| {
+                let mut keyflow = keyflow;
+                keyflow.go(crate::actions::SpaceId::Home);
+            });
+            window.settle(30.0);
+            window.settle(40.0);
+            let (space, listed) = window.in_runtime(|| (keyflow.space(), keyflow.library.peek().len()));
+            assert_eq!((space, listed), (crate::actions::SpaceId::Home, 1), "{size:?}");
+        }
+    }
+
+    #[test]
     fn a_window_that_is_told_to_opens_on_home_though_it_has_charts() {
         BLOCKED.with(|cell| *cell.borrow_mut() = None);
         #[component]

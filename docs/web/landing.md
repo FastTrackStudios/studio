@@ -10,8 +10,12 @@
 > **`web/site`**: static, TypeScript and bun, `bun src/build.ts` writes a folder a
 > domain (`index.html`, `robots.txt`, `sitemap.xml`, `_site/`), each file with its
 > `.br` and `.gz`. An app's bundle carries its page as `landing/` (`just landing-into`,
-> part of `just web-app-keyflow`); the server gives `landing/index.html` for `/` and its
+> part of each `just web-app-…`); the server gives `landing/index.html` for `/` and its
 > files under `/_site/` (infra, `modules/services/web-apps.nix`). The apex and `app.fasttrackstudio.app` are as they were.
+>
+> **Session's, Signal's and Ignition's** are one page (`web/site/src/page.ts`, words in
+> `products.ts`), the apex's design; `just landing-shots` takes Ignition's and Signal's
+> pictures again. The other bundles carry theirs as Keyflow's does.
 >
 > **Keyflow's** is the page its old site had: the triangle, and the chart that types
 > itself. It loads no engraver: `just keyflow-landing-frames` engraves its charts at

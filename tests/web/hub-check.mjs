@@ -74,11 +74,12 @@ const running = new Set();
 process.on("exit", () => running.forEach((chrome) => chrome.kill("SIGKILL")));
 for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]]) process.on(signal, () => process.exit(code));
 
-export async function browser() {
+// `flags`: more of Chrome's own.
+export async function browser(flags = []) {
   const profile = await mkdtemp(join(tmpdir(), "hub-web-chrome-"));
   const chrome = spawn(await chromePath(), [
     "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
-    "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader",
+    "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", ...flags,
   ], { stdio: ["ignore", "ignore", "pipe"] });
   running.add(chrome);
   chrome.once("exit", () => running.delete(chrome));
