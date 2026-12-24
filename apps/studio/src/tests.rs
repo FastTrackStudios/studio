@@ -18,6 +18,7 @@ mod lights;
 mod lights_link;
 mod audio_editor;
 mod midi_editor;
+mod missing_media;
 mod midi_point;
 mod mixer_point;
 mod old_live_doc;

@@ -368,6 +368,7 @@ impl Action {
             | Action::Room(_)
             | Action::Listen(_)
             | Action::Streaming(_)
+            | Action::MediaFinding(_)
             | Action::PluginQuery(_)
             | Action::Workspace(_)
             | Action::Dock(_)
@@ -693,6 +694,9 @@ pub enum Refusal {
     Listen(render::ListenError),
     #[error(transparent)]
     Streaming(media_streaming::StreamingError),
+    /// Looking for missing media's: no such folder.
+    #[error(transparent)]
+    MediaFinding(media_finding::Refused),
     #[error(transparent)]
     VideoCapture(video_decoder::writer::CaptureError),
     #[error(transparent)]
@@ -809,6 +813,7 @@ from_errors!(
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
+    MediaFinding(media_finding::Refused),
     VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
     Workspace(workspace::WorkspaceError),
@@ -963,6 +968,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "media_finding",
         "midi_item",
         "chart",
         "video_item",
@@ -2095,6 +2101,10 @@ actions! {
         SetStreamQuality "set_stream_quality" Changes,
         LoadMultitracks "load_multitracks" Changes,
         PrepareForSharing "prepare_for_sharing" Changes,
+    }
+    // A song's missing media looked for, beside it or in a folder.
+    MediaFinding("media_finding", media_finding::MediaFindingAction, media_finding::MediaFindingAction) {
+        FindMissing "find_missing" Changes,
     }
     PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
         ListEffects "list_effects" Reads,

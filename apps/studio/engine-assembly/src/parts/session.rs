@@ -185,6 +185,7 @@ impl Engine {
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
+            self.find_opened_media(false);
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
@@ -202,6 +203,8 @@ impl Engine {
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
+        *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
+        self.find_opened_media(true);
         Ok(Open::Imported(not_carried))
     }
 
@@ -439,21 +442,9 @@ impl From<OpenError> for EngineError {
 /// What names every relative source of `state`'s items and their takes by
 /// its whole path in `folder`, where it's there.
 fn whole_paths(state: &ProjectState, folder: &Path) -> Vec<project::ProjectAction> {
-    let whole = |data: &item::KindData| {
-        let Some(item::KindValue::Text(source)) = data.get(audio_item::SOURCE) else { return None };
+    let whole = |source: &str| {
         let path = folder.join(source);
-        (Path::new(source).is_relative() && !source.is_empty() && path.exists()).then(|| {
-            let mut data = data.clone();
-            data.insert(audio_item::SOURCE.into(), item::KindValue::Text(path.to_string_lossy().into_owned()));
-            data
-        })
+        (Path::new(source).is_relative() && !source.is_empty() && path.exists()).then(|| path.to_string_lossy().into_owned())
     };
-    let of_item = |item: &item::Item| {
-        let own = whole(&item.data).map(|data| item::ItemAction::SetItemData { id: item.id, data });
-        let takes = item.takes.iter().filter_map(|take| {
-            whole(&take.data).map(|data| item::ItemAction::SetTake { id: item.id, take: item::Take { data, ..take.clone() } })
-        });
-        own.into_iter().chain(takes).collect::<Vec<_>>()
-    };
-    state.items.all().iter().flat_map(of_item).map(Into::into).collect()
+    audio_item::sources_changed(state.items.all(), whole).into_iter().map(Into::into).collect()
 }
