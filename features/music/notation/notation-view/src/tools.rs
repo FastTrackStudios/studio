@@ -287,8 +287,33 @@ impl Context {
 }
 
 /// `key` typed into what's being typed: the syntax mode's, else Normal
-/// mode's field. The edit it makes, if any.
+/// mode's field. The edit it makes, if any. Escape ends the typing and keeps
+/// what is typed, as Enter does; blank, or what can't be written, is dropped.
 pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
+    if key == "Escape" {
+        let action = leave(context);
+        if action.is_some() || context.editing.typing.is_none() && context.input.mode() != keyflow_lang::edit::Mode::Syntax {
+            return action;
+        }
+    }
+    field_key(context, key)
+}
+
+/// The field left with what is typed in it kept: the edit it makes. It stays
+/// open when nothing is typed, or nothing that can be written.
+fn leave(context: &mut Context) -> Option<ChartAction> {
+    let typing = context.editing.typing.as_ref()?;
+    if typing.selected || typing.text.trim().is_empty() {
+        return None;
+    }
+    let action = field_key(context, "Enter");
+    if context.editing.typing.is_some() {
+        context.said = None;
+    }
+    action
+}
+
+fn field_key(context: &mut Context, key: &str) -> Option<ChartAction> {
     if let Some(done) = syllables::typed(context, key) {
         return done;
     }
@@ -531,11 +556,23 @@ impl Tool for ChartTool {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
-        // A press away from a syllable being typed writes it first.
+        // A press away from what's being typed writes it first.
         if matches!(input, Input::Press { .. }) {
-            let left = syllables::leave(&mut self.context.borrow_mut());
+            let mut context = self.context.borrow_mut();
+            let retyped = context
+                .editing
+                .typing
+                .as_ref()
+                .is_some_and(|typing| typing.entry == gesture::Entry::Retype);
+            let left = syllables::leave(&mut context).or_else(|| leave(&mut context));
+            drop(context);
             if let Some(written) = left {
                 let mut edits = vec![written];
+                edits.append(&mut self.context.borrow_mut().more);
+                // Note input's own press would be on the bars before the edit.
+                if retyped {
+                    return Out::Commit(edits);
+                }
                 if let Out::Commit(more) = self.input(geometry, input) {
                     edits.extend(more);
                 }

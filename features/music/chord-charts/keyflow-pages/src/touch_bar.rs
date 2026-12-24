@@ -33,8 +33,8 @@ const PASTE: Icon = Icon(&[
     "M9 14l3 3 3-3",
 ]);
 const ERASE: Icon = Icon(&["M20 5H9l-7 7 7 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "m16 9-5 6", "m11 9 5 6"]);
-const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
-const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
+pub(crate) const UP: Icon = Icon(&["m5 12 7-7 7 7", "M12 19V5"]);
+pub(crate) const DOWN: Icon = Icon(&["m19 12-7 7-7-7", "M12 5v14"]);
 const MORE: Icon = Icon(&[
     "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     "M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
@@ -42,8 +42,8 @@ const MORE: Icon = Icon(&[
 ]);
 pub(crate) const LEAVE: Icon = Icon(&["M18 6 6 18", "m6 6 12 12"]);
 pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
-const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
-const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
+pub(crate) const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
+pub(crate) const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
 const EXTEND: Icon = Icon(&["M4 5v14", "M20 5v14", "M8 12h8", "m13 9 3 3-3 3", "m11 9-3 3 3 3"]);
 pub(crate) const EDIT: Icon = Icon(&[

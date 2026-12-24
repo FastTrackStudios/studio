@@ -171,7 +171,16 @@ const run = async ([name, width, height]) => {
       const now = await names("chord"); check("what's typed is written", now !== were && /4m7/.test(now), now.slice(0, 200)); check("and the keys are back", !!(await rect("[data-touch-bar]")) && !(await rect("[data-touch-typing]")));
       await key("more"); await wait(200); await row("chart.words"); await wait(400); await page("Input.insertText", { text: "Hold" }); await wait(100); await page("Input.insertText", { text: " " }); await wait(400);
       check("a syllable is written by a space, and the next one's field is empty", (await ev(`document.querySelector("${field}")?.value`)) === "", String(await ev(`document.querySelector("${field}")?.value`)));
-      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
+      const at = () => ev(`document.querySelector("${field}")?.value ?? null`), kept = () => ev(`document.activeElement === document.querySelector("${field}")`);
+      const slim = await ev(`[...document.querySelectorAll("[data-touch-typing] [data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`); check("the keys beside the field are 44 px", !slim.length, JSON.stringify(slim));
+      await key("typing-back"); await wait(300); check("back, the word before is there", (await at()) === "Hold", String(await at())); check("and the field keeps the keyboard", await kept());
+      await key("typing-on"); await wait(300); check("on, the next is empty again", (await at()) === "", String(await at()));
+      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-hyphen"); await wait(300); check("a hyphen goes on to the next note", (await at()) === "" && await kept(), String(await at()));
+      await key("typing-back"); await wait(300); check("and is written", (await at()) === "me-", String(await at())); await shot("16b-words-keys");
+      await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
+      const c = await rect('[data-anchor][data-kind="chord"][data-bar="4"]'); await tap(c.cx, c.cy); await wait(200); await key("more"); await wait(200); await row("chord.frets"); await wait(400);
+      check("a chord's fretboard shape has a field", (await ev(`document.querySelector("${field}")?.inputMode`)) === "numeric");
+      if (await at() !== null) { await ev(`document.querySelector("${field}").select()`); await page("Input.insertText", { text: "32010" }); await wait(200); await shot("22-frets"); await key("typing-leave"); await wait(200); }
       await ev(`delete visualViewport.height; visualViewport.dispatchEvent(new Event("resize"))`); await wait(700); check("the keyboard gone, the window is whole", (await rect("[data-keyflow-window]")).h === height, String((await rect("[data-keyflow-window]")).h));
     });
     await step("pinch", async () => {

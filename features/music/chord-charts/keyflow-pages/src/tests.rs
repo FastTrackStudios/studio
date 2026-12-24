@@ -2010,7 +2010,7 @@ mod import {
 }
 
 /// A song charted as Session charts one: its sections the song's regions.
-fn song() -> project::ProjectState {
+pub(crate) fn song() -> project::ProjectState {
     let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";
     let mut next = 100;
     let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {

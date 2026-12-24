@@ -202,7 +202,7 @@ pub const GESTURES: &[(&str, &str)] = &[
         "a chord on the next bar",
         "Tab while typing a chord: put it, the next bar (past the last, one more)",
     ),
-    ("drop what's typed", "Escape while typing"),
+    ("done typing, what is typed kept", "Escape while typing"),
     ("a key change", "K with a bar picked, type, Enter"),
     (
         "words",
