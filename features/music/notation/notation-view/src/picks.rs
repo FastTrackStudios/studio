@@ -526,9 +526,8 @@ fn repeat(context: &mut Context) -> Option<Option<ChartAction>> {
 }
 
 /// Every bar taken out that the notes selected fill, or that is selected,
-/// when they are several: the last one's edit, those of the others left in
-/// [`Context::more`]. All of them or none, with why. None when it's another
-/// action, one bar, or part of one.
+/// when they are several: one edit. All of them or none, with why. None
+/// when it's another action, one bar, or part of one.
 fn remove_bars(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
     if action != ChartViewAction::ChartRemoveBar || context.input.mode().is_input() || context.editing.typing.is_some() {
         return None;
@@ -543,23 +542,19 @@ fn remove_bars(context: &mut Context, action: ChartViewAction) -> Option<Option<
     if from == to {
         return None;
     }
-    // The last first: those before it keep their numbers.
-    let mut edits = (from..=to).rev().map(|bar| ChartAction::RemoveBar { bar }).collect::<Vec<_>>();
-    let tried = edits
-        .iter()
-        .try_fold(model.text.clone(), |text, edit| chart_editing::edit_text(&text, edit));
-    if let Err(why) = tried {
+    let edit = ChartAction::RemoveBars { from, to };
+    if let Err(why) = chart_editing::edit_text(&model.text, &edit) {
         context.said = Some(why.to_string());
         return Some(None);
     }
-    context.more = edits.split_off(1);
+    let left = (model.score.bars.len() as u32).saturating_sub(to - from + 1).max(1);
     context.editing = Editing {
-        selected: Selected::Bar(from),
+        selected: Selected::Bar(from.min(left)),
         typing: None,
     };
     context.pick_bars();
     context.said = None;
-    Some(edits.pop())
+    Some(Some(edit))
 }
 
 /// `action` on the notes selected in Normal mode: them moved, changed, or

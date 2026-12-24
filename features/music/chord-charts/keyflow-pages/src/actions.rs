@@ -125,10 +125,16 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
-    /// The notes selected kept, and rests in their place.
+    /// The selected bars' chords kept without their melodies: pasted, they
+    /// leave the melodies there alone.
+    CopyChords,
+    /// The notes selected kept, and rests in their place; bars selected
+    /// kept and taken out.
     CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// The bars kept put in as new bars before the selection.
+    PasteAsNewBars,
     /// In note input the last note again; else the selected bars written
     /// again after themselves.
     Repeat,
@@ -137,7 +143,9 @@ pub enum Action {
     LongRest,
     /// A bar added after the selected one.
     AddBar,
-    /// The selected bar out.
+    /// A bar added before the selected one.
+    AddBarBefore,
+    /// The selected bars out.
     RemoveBar,
     /// The selected section's name typed.
     RenameSection,
@@ -207,6 +215,9 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// Notes and chords heard as they are entered, changed or pressed, or not;
+    /// heard at first.
+    HearNotes,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -529,6 +540,7 @@ impl Action {
             Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
+            Action::AddBarBefore,
             Action::RemoveBar,
             Action::RenameSection,
             Action::SectionAgain,
@@ -542,8 +554,10 @@ impl Action {
             Action::Transpose(1),
             Action::Transpose(-1),
             Action::CopyBars,
+            Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
+            Action::PasteAsNewBars,
             Action::Repeat,
             Action::LongRest,
         ]);
@@ -578,6 +592,7 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::HearNotes,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -633,11 +648,14 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::PasteAsNewBars => "bars.paste-new".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
             Action::AddBar => "chart.add-bar".into(),
+            Action::AddBarBefore => "chart.add-bar-before".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
             Action::SectionAgain => "section.again".into(),
@@ -672,6 +690,7 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -736,11 +755,14 @@ impl Action {
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy".into(),
-            Action::CutNotes => "Cut the notes".into(),
+            Action::CopyChords => "Copy the chords only".into(),
+            Action::CutNotes => "Cut".into(),
             Action::PasteBars => "Paste".into(),
+            Action::PasteAsNewBars => "Paste as new bars before".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
+            Action::AddBarBefore => "Add a bar before".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
             Action::SectionAgain => "The section again (linked)".into(),
@@ -776,6 +798,7 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -807,7 +830,7 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -836,8 +859,10 @@ impl Action {
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
+            Action::PasteAsNewBars => "Ctrl+Shift+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
+            Action::AddBarBefore => "Shift+Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
             Action::SectionAgain => "Ctrl+D",
@@ -862,6 +887,7 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -968,6 +994,7 @@ impl Action {
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
             Action::AddBar => page(V::InsertBar),
+            Action::AddBarBefore => page(V::InsertBarBefore),
             Action::RemoveBar => page(V::ChartRemoveBar),
             Action::RenameSection => page(V::RenameSection),
             Action::Palette => Does::Slots(SlotAction::Toggle { slot: Slot::Left }),
@@ -983,6 +1010,7 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::HearNotes
             | Action::Play
             | Action::Stop
             | Action::ChartOnly
@@ -1009,8 +1037,10 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
+            | Action::PasteAsNewBars
             | Action::Repeat
             | Action::LongRest
             | Action::Undo
@@ -1045,6 +1075,7 @@ impl Action {
             ("c", true, false, false) => Some(Action::CopyBars),
             ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
+            ("v", true, false, true) => Some(Action::PasteAsNewBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),
@@ -1063,6 +1094,7 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("e", true, true, _) => Some(Action::HearNotes),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),
