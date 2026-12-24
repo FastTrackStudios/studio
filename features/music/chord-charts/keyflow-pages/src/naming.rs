@@ -1,25 +1,27 @@
-//! New chart, and Make a copy, ask what the chart is called before they make
-//! it: a chart is filed under its name (on Drive, its song's folder), and
-//! what is filed keeps that name, whatever the title on the page is changed
-//! to later. A new one is asked its artist, tempo, key and meter too, each
-//! with an answer already in it: a name and Enter is still all it takes.
+//! The windows that ask about a chart as a whole: Chart setup (its title,
+//! artist, key, meter, tempo, clef and pickup, each as the open chart has it)
+//! and Make a copy, which asks the copy's name. A new chart asks nothing: it
+//! opens empty ([`Keyflow::new_chart`]), and is set up whenever that's wanted.
 
 use app_frame::look::{DIM, INK, RIM};
 use dioxus::prelude::*;
+use notation_view::engraving::Opening;
 
+use crate::actions::PICKUPS;
 use crate::arrangement::TOUCH;
+use crate::chart::OpenChart;
 use crate::parts::ACCENT;
-use crate::state::{Entry, Keyflow};
+use crate::state::Keyflow;
 
 /// What a chart nobody named is called.
 pub const UNNAMED: &str = "Untitled";
 
-/// The chart a name is asked for.
+/// What is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Naming {
-    /// A new one.
-    New,
-    /// A copy of the open one.
+    /// How the open chart is set up, opened at one of its parts.
+    Setup(Opening),
+    /// What a copy of the open one is called.
     Copy,
 }
 
@@ -41,18 +43,19 @@ pub fn filed(name: &str) -> String {
     }
 }
 
-/// The roots a new chart's key can have, as a player calls them.
+/// The roots a chart's key is offered, as a player calls them.
 const ROOTS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
-/// The meters a new chart can start in.
+/// The meters a chart is offered.
 const METERS: [(u16, u16); 7] = [(4, 4), (3, 4), (2, 4), (5, 4), (6, 8), (7, 8), (12, 8)];
 
 /// The tempos a chart can have.
 const TEMPOS: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 
-/// A chart about to be made.
+/// How a chart is set up, as Chart setup shows and writes it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Fresh {
+pub struct Setup {
+    /// Blank for a chart nobody has named.
     pub name: String,
     /// Blank for none.
     pub artist: String,
@@ -61,62 +64,113 @@ pub struct Fresh {
     /// As it's typed on a chart: `F#`, `Bbm`.
     pub key: String,
     pub meter: (u16, u16),
+    /// Blank for the one its notes give it.
+    pub clef: String,
+    /// How long its pickup is; none: 0 over anything.
+    pub pickup: (u8, u8),
 }
 
-impl Fresh {
-    /// One called `name`, the rest as [`crate::state::new_chart_text`] has it.
+impl Setup {
+    /// `chart`'s, as it is now (one that doesn't read: as far as it's known).
     #[must_use]
-    pub fn named(name: &str) -> Fresh {
-        Fresh {
-            name: name.to_owned(),
-            artist: String::new(),
-            tempo: 120.0,
-            key: "C".to_owned(),
-            meter: (4, 4),
+    pub fn of(chart: &OpenChart) -> Setup {
+        let page = chart.page().unwrap_or_default();
+        let header = chart_editing::header_of(&chart.text);
+        let (name, artist) = header.title.split_once(" - ").unwrap_or((&header.title, ""));
+        let meter = match page.meter {
+            (0, _) | (_, 0) => (4, 4),
+            (over, under) => (over.into(), under.into()),
+        };
+        let note = app_frame::song::NoteValue::counted_in(meter.0, meter.1);
+        Setup {
+            name: name.trim().to_owned(),
+            artist: artist.trim().to_owned(),
+            tempo: app_frame::song::shown_bpm(page.tempo.unwrap_or(120.0), note),
+            key: page.key.clone().unwrap_or_else(|| "C".to_owned()),
+            meter,
+            clef: header.clef,
+            pickup: page.bars().next().filter(|bar| bar.pickup).map_or((0, 4), |bar| bar.meter),
         }
     }
 
-    /// `entry`, just placed, given what differs from how every chart starts.
-    pub(crate) fn write_on(&self, entry: &mut Entry) -> Result<(), String> {
-        let start = Fresh::named(&self.name);
-        if *self == start {
-            return Ok(());
-        }
-        let mut chart = entry.opened();
-        let artist = self.artist.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !artist.is_empty() {
-            let value = format!("{} - {artist}", entry.title);
-            chart
-                .apply(&chart::ChartAction::SetHeader {
-                    field: chart::HeaderField::Title,
+    /// `chart` set up like this, where it differs from `was`: nothing else of
+    /// it is touched.
+    pub(crate) fn write_on(&self, was: &Setup, chart: &mut OpenChart) -> Result<(), String> {
+        use chart::{ChartAction, HeaderField};
+        let apply = |action: ChartAction, chart: &mut OpenChart| chart.apply(&action).map_err(|why| why.to_string());
+        let tidy = |typed: &str| typed.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (name, artist) = (tidy(&self.name), tidy(&self.artist));
+        if (&name, &artist) != (&was.name, &was.artist) {
+            let value = match (name.is_empty(), artist.is_empty()) {
+                (true, _) => return Err("Give it a title first".to_owned()),
+                (false, true) => name,
+                (false, false) => format!("{name} - {artist}"),
+            };
+            apply(
+                ChartAction::SetHeader {
+                    field: HeaderField::Title,
                     value,
-                })
-                .map_err(|why| why.to_string())?;
+                },
+                chart,
+            )?;
         }
-        if self.key != start.key {
-            chart
-                .apply(&chart::ChartAction::SetKey {
-                    bar: 1,
-                    key: self.key.clone(),
-                })
-                .map_err(|why| why.to_string())?;
-        }
-        if self.tempo != start.tempo || self.meter != start.meter {
+        if self.tempo != was.tempo || self.meter != was.meter {
             // As typed: the note its meter counts, a dotted quarter in 6/8.
             let note = app_frame::song::NoteValue::counted_in(self.meter.0, self.meter.1);
             chart.set_tempo(Some(self.tempo / note.per_quarter()), Some(self.meter))?;
         }
-        entry.text = chart.text;
-        entry.song = chart.song;
+        if self.key != was.key {
+            apply(
+                ChartAction::SetKey {
+                    bar: 1,
+                    key: self.key.clone(),
+                },
+                chart,
+            )?;
+        }
+        if self.clef != was.clef {
+            apply(
+                ChartAction::SetHeader {
+                    field: HeaderField::Clef,
+                    value: self.clef.clone(),
+                },
+                chart,
+            )?;
+        }
+        if self.pickup != was.pickup {
+            apply(
+                ChartAction::SetPickup {
+                    numerator: self.pickup.0,
+                    denominator: self.pickup.1,
+                },
+                chart,
+            )?;
+        }
         Ok(())
     }
+}
+
+/// What a chart's title says it's called, its artist and subtitle left out;
+/// none when nobody has named it.
+#[must_use]
+pub fn title_in(text: &str) -> Option<String> {
+    let title = chart_editing::header_of(text).title;
+    let name = title.split(" - ").next().unwrap_or_default().trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether `name` is one a chart nobody has named is filed under.
+#[must_use]
+pub fn is_unnamed(name: &str) -> bool {
+    name.strip_prefix(UNNAMED)
+        .is_some_and(|rest| rest.is_empty() || rest.strip_prefix(' ').is_some_and(|n| n.parse::<u32>().is_ok()))
 }
 
 /// The tempo typed, or why it isn't one.
 fn tempo_of(typed: &str) -> Result<f64, String> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Ok(Fresh::named("").tempo);
+        return Ok(120.0);
     }
     typed
         .parse::<f64>()
@@ -139,50 +193,76 @@ pub fn NameChart() -> Element {
 fn Asked(what: Naming) -> Element {
     let keyflow: Keyflow = use_context();
     let mut naming = keyflow.naming;
+    // As the chart is when it's opened; what is pressed Done differs from this.
+    let was = use_hook(|| {
+        if let Naming::Setup(_) = what {
+            keyflow.flush_typed();
+        }
+        std::rc::Rc::new(Setup::of(&keyflow.chart.peek()))
+    });
+    let setup = what != Naming::Copy;
     let mut typed = use_signal(|| match what {
-        Naming::New => String::new(),
+        Naming::Setup(_) => was.name.clone(),
         Naming::Copy => format!("{} copy", keyflow.chart.peek().title),
     });
-    let new = what == Naming::New;
-    let mut artist = use_signal(String::new);
-    let mut tempo = use_signal(|| "120".to_owned());
-    let mut root = use_signal(|| "C");
-    let mut minor = use_signal(|| false);
-    let mut meter = use_signal(|| METERS[0]);
+    let mut artist = use_signal(|| was.artist.clone());
+    let tempo_was = format!("{}", (was.tempo * 100.0).round() / 100.0);
+    let mut tempo = use_signal(|| tempo_was.clone());
+    let mut root = use_signal(|| was.key.trim_end_matches('m').to_owned());
+    let mut minor = use_signal(|| was.key.ends_with('m'));
+    let mut meter = use_signal(|| was.meter);
+    let mut clef = use_signal(|| was.clef.clone());
+    let mut pickup = use_signal(|| was.pickup);
+    let by_itself =
+        use_hook(|| keyflow_lang::parse(keyflow.chart.peek().text.as_str()).map_or(chart::CLEFS[0], |chart| chart.clef_of_notes().word()));
     let (heading, does) = match what {
-        Naming::New => ("New chart", "Create"),
+        Naming::Setup(_) => ("Chart setup", "Done"),
         Naming::Copy => ("Make a copy", "Copy"),
     };
     let mut refused = use_signal(|| None::<String>);
     // The field typed in has the lit rim.
-    let mut typing_in = use_signal(|| Field::Name);
+    let starts = match what {
+        Naming::Setup(Opening::Tempo) => Field::Tempo,
+        // Keys and meters are pressed: no field, so no keyboard over them.
+        Naming::Setup(Opening::Key | Opening::Meter) => Field::None,
+        Naming::Setup(Opening::Title) | Naming::Copy => Field::Name,
+    };
+    let mut typing_in = use_signal(|| starts);
     let rim = move |field: Field| if typing_in() == field { ACCENT } else { RIM };
-    let mut make = move || {
-        let name = named(&typed.peek());
+    let had = was.clone();
+    let make = use_callback(move |()| {
         let made = match what {
-            Naming::New => tempo_of(&tempo.peek()).and_then(|tempo| {
-                let key = format!("{}{}", root.peek(), if *minor.peek() { "m" } else { "" });
-                keyflow.start_chart(&Fresh {
-                    name,
-                    artist: artist.peek().clone(),
-                    tempo,
-                    key,
-                    meter: *meter.peek(),
+            Naming::Setup(_) => {
+                // One left as it was is what it was, not what it was rounded to.
+                let kept = (*tempo.peek() == tempo_was).then_some(Ok(had.tempo));
+                kept.unwrap_or_else(|| tempo_of(&tempo.peek())).and_then(|tempo| {
+                    keyflow.set_up(
+                        &had,
+                        &Setup {
+                            name: typed.peek().clone(),
+                            artist: artist.peek().clone(),
+                            tempo,
+                            key: format!("{}{}", root.peek(), if *minor.peek() { "m" } else { "" }),
+                            meter: *meter.peek(),
+                            clef: clef.peek().clone(),
+                            pickup: *pickup.peek(),
+                        },
+                    )
                 })
-            }),
-            Naming::Copy => keyflow.copy_chart(&name),
+            }
+            Naming::Copy => keyflow.copy_chart(&named(&typed.peek())),
         };
         match made {
             Ok(()) => naming.set(None),
             Err(why) => refused.set(Some(why)),
         }
-    };
+    });
     // 16 px on a phone, or Safari zooms the page to the field.
     let (height, font) = if keyflow.phone() { (TOUCH, 16) } else { (32.0, 14) };
-    let width = if new { 480 } else { 420 };
+    let width = if setup { 480 } else { 420 };
     // Taller than a short window, its fields scroll between the heading and
     // the buttons, which are always in view.
-    let scrolls = match new {
+    let scrolls = match setup {
         // A browser draws a scrollbar only when there is something to scroll; the desktop's page knows no `auto`.
         true if cfg!(target_arch = "wasm32") => "auto",
         true => "scroll",
@@ -202,7 +282,7 @@ fn Asked(what: Naming) -> Element {
     let mut keys = move |event: KeyboardEvent| {
         event.stop_propagation();
         match event.key().to_string().as_str() {
-            "Enter" => make(),
+            "Enter" => make.call(()),
             "Escape" => naming.set(None),
             _ => {}
         }
@@ -214,25 +294,35 @@ fn Asked(what: Naming) -> Element {
             onclick: move |_| naming.set(None),
             div {
                 role: "dialog",
+                tabindex: -1,
+                // Opened at something pressed, not typed, the keys are still this window's.
+                onmounted: move |event: MountedEvent| async move {
+                    if starts == Field::None {
+                        let _ = event.set_focus(true).await;
+                    }
+                },
+                onkeydown: move |event| keys(event),
                 aria_label: heading,
-                style: "width:100%; max-width:{width}px; max-height:100%; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK};",
+                style: "width:100%; max-width:{width}px; max-height:100%; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK}; outline:none;",
                 onclick: move |event| event.stop_propagation(),
                 div { style: "flex:none; padding:{pad}px 18px {gap}px; font-size:17px; font-weight:700;", "{heading}" }
                 div { "data-name-fields": "", style: "flex:0 1 auto; min-height:0; overflow-y:{scrolls}; padding:0 18px 2px;",
-                    if new {
-                        div { style: "{label} margin-top:0;", "Name" }
+                    if setup {
+                        div { style: "{label} margin-top:0;", "Title" }
                     }
                     input {
                         "data-name-input": "",
                         r#type: "text",
                         aria_label: "What the chart is called",
-                        placeholder: "What is it called?",
+                        placeholder: if setup { UNNAMED } else { "What is it called?" },
                         autocomplete: "off",
                         value: "{typed}",
                         style: "{field} border:1px solid {rim(Field::Name)};",
                         onfocus: move |_| typing_in.set(Field::Name),
                         onmounted: move |event: MountedEvent| async move {
-                            let _ = event.set_focus(true).await;
+                            if starts == Field::Name {
+                                let _ = event.set_focus(true).await;
+                            }
                         },
                         oninput: move |event| {
                             typed.set(event.value());
@@ -240,7 +330,7 @@ fn Asked(what: Naming) -> Element {
                         },
                         onkeydown: move |event| keys(event),
                     }
-                    if new {
+                    if setup {
                         div { style: "{label}", "Artist" }
                         input {
                             "data-new-artist": "",
@@ -257,7 +347,7 @@ fn Asked(what: Naming) -> Element {
                         div { style: "{label}", "Key" }
                         div { style: "display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px;",
                             for each in ROOTS {
-                                Choice { key: "{each}", hook: "key-{each}", words: crate::theory::shown(each), on: root() == each, height, onpress: move |()| root.set(each) }
+                                Choice { key: "{each}", hook: "key-{each}", words: crate::theory::shown(each), on: root() == each, height, onpress: move |()| root.set(each.to_owned()) }
                             }
                         }
                         div { style: "display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:5px; margin-top:5px;",
@@ -281,6 +371,11 @@ fn Asked(what: Naming) -> Element {
                                 value: "{tempo}",
                                 style: "{field} width:96px; border:1px solid {rim(Field::Tempo)};",
                                 onfocus: move |_| typing_in.set(Field::Tempo),
+                                onmounted: move |event: MountedEvent| async move {
+                                    if starts == Field::Tempo {
+                                        let _ = event.set_focus(true).await;
+                                    }
+                                },
                                 oninput: move |event| {
                                     tempo.set(event.value());
                                     refused.set(None);
@@ -288,6 +383,32 @@ fn Asked(what: Naming) -> Element {
                                 onkeydown: move |event| keys(event),
                             }
                             span { style: "font-size:13px; color:{DIM};", "beats a minute" }
+                        }
+                        div { style: "{label}", "Clef" }
+                        div { style: "display:grid; grid-template-columns:repeat({chart::CLEFS.len()}, minmax(0, 1fr)); gap:5px;",
+                            for each in chart::CLEFS {
+                                Choice {
+                                    key: "{each}",
+                                    hook: "clef-{each}",
+                                    words: if each == "percussion" { "Drums".to_owned() } else { format!("{}{}", each[..1].to_uppercase(), &each[1..]) },
+                                    on: if clef.read().is_empty() { each == by_itself } else { *clef.read() == each },
+                                    height,
+                                    onpress: move |()| clef.set(if each == by_itself { String::new() } else { each.to_owned() }),
+                                }
+                            }
+                        }
+                        div { style: "{label}", "Pickup bar" }
+                        div { style: "display:grid; grid-template-columns:repeat({PICKUPS.len()}, minmax(0, 1fr)); gap:5px;",
+                            for each in PICKUPS.into_iter().rev() {
+                                Choice {
+                                    key: "{each:?}",
+                                    hook: "pickup-{each.0}-{each.1}",
+                                    words: if each.0 == 0 { "None".to_owned() } else { format!("{}/{}", each.0, each.1) },
+                                    on: pickup() == each,
+                                    height,
+                                    onpress: move |()| pickup.set(each),
+                                }
+                            }
                         }
                     }
                 }
@@ -304,7 +425,7 @@ fn Asked(what: Naming) -> Element {
                     button {
                         "data-name-make": "",
                         style: "{button} border:none; background:{ACCENT}; color:#ffffff;",
-                        onclick: move |_| make(),
+                        onclick: move |_| make.call(()),
                         "{does}"
                     }
                 }
@@ -319,6 +440,7 @@ const SHORT: f64 = 480.0;
 /// A field of the window that is typed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Field {
+    None,
     Name,
     Artist,
     Tempo,
@@ -349,52 +471,91 @@ pub(crate) fn Choice(hook: String, words: String, on: bool, height: f64, onpress
 mod tests {
     use super::*;
 
-    fn placed() -> Entry {
-        Entry {
-            title: "Harbor Lights".into(),
-            from: "harbor-lights.kf".into(),
-            text: crate::state::new_chart_text("Harbor Lights"),
-            song: None,
-            snippet: false,
-            unread: false,
-        }
+    fn new() -> OpenChart {
+        OpenChart::new("Untitled", crate::state::new_chart_text())
     }
 
     #[test]
-    fn a_new_chart_has_what_it_was_given_and_its_four_empty_bars_in_any_key_and_meter() {
+    fn a_new_chart_is_set_up_in_any_key_and_meter_and_keeps_its_four_empty_bars() {
         for meter in METERS {
             for root in ROOTS {
                 for key in [root.to_owned(), format!("{root}m")] {
-                    let mut entry = placed();
-                    let fresh = Fresh {
+                    let mut chart = new();
+                    let was = Setup::of(&chart);
+                    let set = Setup {
+                        name: "Harbor Lights".into(),
                         artist: " The  Tides ".into(),
                         tempo: 87.0,
                         key: key.clone(),
                         meter,
-                        ..Fresh::named("Harbor Lights")
+                        ..was.clone()
                     };
-                    fresh.write_on(&mut entry).expect("written");
-                    let page = entry.opened().page().unwrap_or_else(|why| panic!("{why:?}: {}", entry.text));
-                    assert!(entry.text.starts_with("Harbor Lights - The Tides\n"), "{}", entry.text);
-                    assert_eq!(page.title, "Harbor Lights", "{}", entry.text);
-                    assert_eq!(page.bars().count(), 4, "{meter:?} {key}: {}", entry.text);
+                    set.write_on(&was, &mut chart).expect("written");
+                    let (text, page) = (&chart.text, chart.page().expect("reads"));
+                    assert!(text.starts_with("Harbor Lights - The Tides\n"), "{text}");
+                    assert_eq!((page.title.as_str(), page.bars().count()), ("Harbor Lights", 4), "{text}");
                     let read = page.key.as_deref().and_then(crate::theory::Key::read);
-                    assert_eq!(read, crate::theory::Key::read(&key), "{}", entry.text);
+                    assert_eq!(read, crate::theory::Key::read(&key), "{text}");
                     assert!(
-                        entry.text.contains("87bpm") && entry.text.contains(&format!("{}/{}", meter.0, meter.1)),
-                        "{}",
-                        entry.text
+                        text.contains("87bpm") && text.contains(&format!("{}/{}", meter.0, meter.1)),
+                        "{text}"
                     );
+                    let again = Setup::of(&chart);
+                    assert_eq!((again.name.as_str(), again.artist.as_str()), ("Harbor Lights", "The Tides"));
+                    assert_eq!((again.tempo.round(), again.meter), (87.0, meter), "read back as it was set: {text}");
                 }
             }
         }
     }
 
     #[test]
-    fn a_new_chart_only_named_is_as_every_chart_starts() {
-        let mut entry = placed();
-        Fresh::named("Harbor Lights").write_on(&mut entry).expect("written");
-        assert_eq!(entry, placed());
+    fn set_up_as_it_is_a_chart_is_left_alone_named_or_not() {
+        for text in [
+            crate::state::new_chart_text(),
+            "Fire (Nights Out) - The Band\n#D 97.5bpm 4/4 bass\n\nVS 1\nG\n".to_owned(),
+        ] {
+            let mut chart = OpenChart::new("x", text.clone());
+            let was = Setup::of(&chart);
+            was.write_on(&was, &mut chart).expect("nothing to write");
+            assert_eq!(
+                (chart.text.as_str(), chart.revision),
+                (text.as_str(), OpenChart::new("x", "").revision)
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_chart_has_no_title_in_its_text_and_a_clef_a_pickup_and_a_key_need_none() {
+        let mut chart = new();
+        assert_eq!(title_in(&chart.text), None);
+        let was = Setup::of(&chart);
+        assert_eq!(
+            (was.name.as_str(), was.key.as_str(), was.meter, was.tempo),
+            ("", "C", (4, 4), 120.0)
+        );
+        let set = Setup {
+            key: "G".into(),
+            clef: "bass".into(),
+            pickup: (1, 4),
+            ..was.clone()
+        };
+        set.write_on(&was, &mut chart).expect("written");
+        let page = chart.page().expect("reads");
+        assert_eq!((title_in(&chart.text), page.key.as_deref()), (None, Some("G")), "{}", chart.text);
+        let again = Setup::of(&chart);
+        assert_eq!((again.clef.as_str(), again.pickup), ("bass", (1, 4)), "{}", chart.text);
+        // An artist alone is nothing to print.
+        let alone = Setup {
+            artist: "The Tides".into(),
+            ..again.clone()
+        };
+        assert!(alone.write_on(&again, &mut chart).is_err());
+    }
+
+    #[test]
+    fn what_an_unnamed_chart_is_filed_under_is_told_from_a_name() {
+        assert!(is_unnamed("Untitled") && is_unnamed("Untitled 12"));
+        assert!(!is_unnamed("Untitled Blues") && !is_unnamed("Harbor Lights"));
     }
 
     #[test]

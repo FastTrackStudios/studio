@@ -3264,3 +3264,30 @@ fn a_sign_for_two_bars_is_never_cut_by_a_line_s_end() {
     assert_eq!(lines[1][..2], [3, 4], "{lines:?}");
     assert_eq!(lines.concat(), (0..8).collect::<Vec<_>>());
 }
+
+/// A chart nobody has named keeps its tempo and the title's place, on a page
+/// and in a phone's column; a chord snippet stays bare.
+#[test]
+fn an_untitled_chart_has_its_header_on_a_page_and_a_phone() {
+    use crate::engraver::scene::metadata_keys;
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart("#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n").expect("it reads");
+    let places = |layout: ChartLayoutResult| {
+        [metadata_keys::HEADER_TITLE, metadata_keys::HEADER_TEMPO]
+            .map(|key| layout.scene.iter_with_transforms().any(|(node, _)| node.metadata.contains_key(key)))
+    };
+    let column = LayoutMode::ContinuousScroll { width: 402.0 };
+    let phone = ChartLayoutConfig::phone_column(Some(820.0));
+    assert_eq!(
+        places(engine.layout_chart_with_config(&chart, &column, &phone)),
+        [true, true],
+        "a phone"
+    );
+    assert_eq!(places(engine.layout_chart(&chart, &LayoutMode::default())), [true, true], "a page");
+    let snippet = LayoutMode::snippet(402.0);
+    let bare = keyflow_lang::text::chart::parse_chart("Cmaj7 | F\n").expect("it reads");
+    assert_eq!(
+        places(engine.layout_chart_with_config(&bare, &snippet, &ChartLayoutConfig::snippet())),
+        [false, false]
+    );
+}

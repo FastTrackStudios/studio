@@ -119,12 +119,7 @@ impl Keyflow {
         match Command::read(line)? {
             Command::Do(name) => {
                 let action = Action::named(&name).ok_or_else(|| format!("no action {name} (`actions` lists them)"))?;
-                // No one is there to be asked for its name.
-                if action == Action::NewChart {
-                    self.new_chart(crate::naming::UNNAMED)?;
-                } else {
-                    self.run(action);
-                }
+                self.run(action);
                 self.reply()
             }
             Command::Key { name, ctrl, alt, shift } => {

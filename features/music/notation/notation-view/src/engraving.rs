@@ -268,6 +268,66 @@ pub struct Word {
     pub rect: Rect,
 }
 
+/// What a chart opens with, each pressed on the page to be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    Title,
+    Tempo,
+    /// The key signature; a key with none, the clef where it would be.
+    Key,
+    Meter,
+}
+
+impl Opening {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Opening::Title => "title",
+            Opening::Tempo => "tempo",
+            Opening::Key => "key",
+            Opening::Meter => "meter",
+        }
+    }
+}
+
+/// Where `geometry`'s first page has what the chart opens with: the header's
+/// (its title's place is there with no title in it), and the first line's
+/// clef, key and meter.
+fn openings(layout: &ChartLayoutResult, geometry: &Geometry, placing: &Placing<'_>) -> Vec<(Opening, Rect)> {
+    let written = |key: &str| {
+        fn find<'a>(node: &'a engraver::scene::SceneNode, key: &str) -> Option<&'a String> {
+            node.metadata
+                .get(key)
+                .or_else(|| node.children.iter().find_map(|child| find(child, key)))
+        }
+        let at = find(&layout.scene, key)?;
+        let at: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(at).ok()?;
+        Some(placing.rect(x0, y0, x1, y1))
+    };
+    let Some(first) = geometry.of_kind("bar").find(|bar| bar.num("number") == 1.0).map(|bar| bar.rect) else {
+        return Vec::new();
+    };
+    // On bar 1's staff, before its first beat.
+    let music = geometry
+        .of_kind("beat")
+        .find(|beat| beat.num("bar") == 1.0)
+        .map_or(first.x + first.w, |beat| beat.rect.x);
+    let sign = |kind: &str| {
+        geometry
+            .of_kind(kind)
+            .map(|anchor| anchor.rect)
+            .find(|rect| rect.x < music && rect.y < first.y + first.h && rect.y + rect.h > first.y)
+    };
+    let spots = [
+        (Opening::Title, written(metadata_keys::HEADER_TITLE)),
+        (Opening::Tempo, written(metadata_keys::HEADER_TEMPO)),
+        (Opening::Key, sign("key").or_else(|| sign("clef"))),
+        (Opening::Meter, sign("time")),
+    ];
+    spots.into_iter().filter_map(|(what, rect)| Some((what, rect?))).collect()
+}
+
 /// A chart engraved: its pages and their geometry.
 #[derive(Clone)]
 pub struct Engraved {
@@ -287,6 +347,8 @@ pub struct Engraved {
     pub paths: std::sync::Arc<std::collections::HashMap<String, Vec<usize>>>,
     /// The words of its lyrics, for lighting the one being sung.
     pub words: std::sync::Arc<[Word]>,
+    /// What the chart opens with, where it is on the first page.
+    pub openings: std::sync::Arc<[(Opening, Rect)]>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
 }
@@ -436,6 +498,15 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             scale,
         },
     );
+    let openings = openings(
+        &layout,
+        &geometry,
+        &Placing {
+            sheets: self::sheets(&layout, room),
+            pages: &pages,
+            scale,
+        },
+    );
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
     #[cfg(not(target_arch = "wasm32"))]
@@ -451,6 +522,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         scene: std::sync::Arc::new(layout.scene),
         paths: std::sync::Arc::new(paths),
         words: words.into(),
+        openings: openings.into(),
         millis: took.as_secs_f64() * 1_000.0,
     })
 }
