@@ -10,6 +10,9 @@ description = "An account's charts on Drive, as Keyflow keeps them: songs listed
 kind = "library"
 
 [dependencies]
+# A person's own marks on a chart, kept beside its song.
+annotations.workspace = true
+serde_json.workspace = true
 drive-access.workspace = true
 # The org's songs, listed a level of folders at a time.
 drive-walk.workspace = true

@@ -1,0 +1,62 @@
+//! A person's own marks over the charts, in a browser: put away on the
+//! device at once, so a page closed or without a network loses none, then
+//! brought together with Drive's when someone is signed in.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use annotations::Annotations;
+use drive_access::{DocPath, DriveAccess, DriveError};
+use kept_drive_access::Device;
+use keyflow_drive::Account;
+use keyflow_pages::supply::MarksKept;
+
+/// The marks of one person in this browser: `account` and their name there;
+/// none: only this browser's.
+pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(device: S, account: Option<(Account<D>, String)>) -> MarksKept {
+    // The songs being written now, with what was marked meanwhile.
+    let writing: Rc<RefCell<BTreeMap<String, Option<Annotations>>>> = Rc::default();
+    MarksKept(Rc::new(move |from: &str, mine: Annotations| {
+        let (device, account, writing, from) = (device.clone(), account.clone(), writing.clone(), from.to_owned());
+        Box::pin(async move {
+            let whose = account.as_ref().map_or("", |(_, who)| who);
+            let key = format!("marks/{whose}/{from}");
+            let here = device.get(&key).await.and_then(|json| serde_json::from_slice::<Annotations>(&json).ok()).unwrap_or_default();
+            let mut mine = here.merge(&mine);
+            if mine != here {
+                put(&device, &key, &mine).await;
+            }
+            let Some((account, who)) = account else { return Ok(mine) };
+            let Some(song) = DocPath::new(&from) else { return Ok(mine) };
+            // One write of a song at a time: what's marked meanwhile goes in the next.
+            if let Some(next) = writing.borrow_mut().get_mut(&from) {
+                *next = Some(mine.clone());
+                return Ok(mine);
+            }
+            writing.borrow_mut().insert(from.clone(), None);
+            let wrote = loop {
+                match account.keep_marks(&song, &who, &mine).await {
+                    Ok(both) => mine = mine.merge(&both),
+                    // On this device until Drive is back: the next mark, or the next opening, writes them.
+                    Err(DriveError::Unreachable { .. }) => break Ok(()),
+                    Err(why) => break Err(why.to_string()),
+                }
+                let next = writing.borrow_mut().get_mut(&from).and_then(Option::take);
+                match next {
+                    Some(next) => mine = mine.merge(&next),
+                    None => break Ok(()),
+                }
+            };
+            writing.borrow_mut().remove(&from);
+            put(&device, &key, &mine).await;
+            wrote.map(|()| mine)
+        })
+    }))
+}
+
+async fn put<S: Device>(device: &S, key: &str, marks: &Annotations) {
+    if let Ok(json) = serde_json::to_vec(marks) {
+        device.put(key, json).await;
+    }
+}

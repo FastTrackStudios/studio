@@ -143,6 +143,11 @@ pub async fn start(base: &str, home: &str) -> Start {
     Start::Ready(Box::new(account(drive, unwritten, org, session.who).await))
 }
 
+/// Where a person's marks are put away: a store of its own, that outlasts a sign-in.
+fn marks_device() -> Browser {
+    Browser { name: "keyflow-marks", left: || false }
+}
+
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
 /// `import` says why Import can't keep a chart here; `home_first`: the page
 /// opens on Home (there is an account to sign in to), not on an example.
@@ -162,6 +167,8 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
             }),
             import_blocked: Some(import.to_owned()),
             home_first,
+            // Marks on the examples are this browser's, for no account.
+            marks: Some(crate::marks::kept::<WebDrive, Browser>(marks_device(), None)),
             ..Supply::default()
         },
         keeps,
@@ -192,6 +199,7 @@ async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, so
 /// `org`'s songs on `drive`, listed (none read).
 async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, unwritten: Unwritten<S>, org: OrgId, who: Option<String>) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
+    let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
     let away = drive.away();
@@ -227,6 +235,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         unsaved.changed(&chart.from.clone(), chart);
     }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
+    supply.marks = Some(crate::marks::kept(marks_device(), Some((account.clone(), person))));
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
