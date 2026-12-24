@@ -340,6 +340,41 @@ fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
 }
 
 #[test]
+fn what_is_typed_is_kept_by_escape_and_by_a_press_elsewhere() {
+    let put = |chord: &str| ChartAction::SetChord {
+        bar: 2,
+        beat: 1,
+        chord: chord.into(),
+    };
+    let typing = |text: &str| {
+        let context = shared();
+        context.borrow_mut().editing = gesture::Editing {
+            selected: Selected::Beat { bar: 2, beat: 1 },
+            typing: gesture::Typing::new(gesture::Entry::Chord, text),
+        };
+        context
+    };
+    let context = typing("f7");
+    assert_eq!(typed(&mut context.borrow_mut(), "Escape"), Some(put("F7")));
+    assert!(context.borrow().editing.typing.is_none());
+    // Nothing typed, or what can't be written: out of the field, no edit.
+    for nothing in ["", "Hm?"] {
+        let context = typing(nothing);
+        assert_eq!(typed(&mut context.borrow_mut(), "Escape"), None, "{nothing:?}");
+        assert!(context.borrow().editing.typing.is_none(), "{nothing:?}");
+    }
+    // Pressed on another bar: written, and that bar is what's selected.
+    let context = typing("f7");
+    let mut tool = ChartTool::new(context.clone());
+    let Out::Commit(edits) = tool.input(&geometry(), &press(Point { x: 250.0, y: 20.0 }, &geometry())) else {
+        panic!("the chord typed isn't kept")
+    };
+    assert_eq!(edits, [put("F7")]);
+    let context = context.borrow();
+    assert_eq!((context.editing.selected.bar(), context.editing.typing.is_none()), (Some(3), true));
+}
+
+#[test]
 fn a_double_click_on_a_chord_types_it_again() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());

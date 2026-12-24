@@ -150,9 +150,9 @@ fn an_emptied_field_takes_its_syllable_away_and_no_other() {
     assert_eq!(sheet.field(), Some((2, BEAT, 1, "two")), "what is there is in the field");
     sheet.key("Backspace").key("Backspace").key("Backspace").key("Enter");
     assert_eq!(sheet.words(), "[lyrics lrc]\n@2 one @2:3 three");
-    // Escape writes nothing.
+    // Escape keeps what's typed, and is out of the field.
     sheet.at(2, 1).keys("x").key("Escape");
-    assert_eq!(sheet.words(), "[lyrics lrc]\n@2 one @2:3 three");
+    assert_eq!((sheet.words(), sheet.field()), ("[lyrics lrc]\n@2 x @2:3 three", None));
 }
 
 #[test]
