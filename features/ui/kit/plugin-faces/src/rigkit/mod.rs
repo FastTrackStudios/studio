@@ -200,22 +200,9 @@ pub fn knob_lt(
 /// A control's printed legend, cut as lettering at the ink's real weight,
 /// centred on panel (`cx`, `cy`) (the control's parent's coordinates), as
 /// its `Label` slot.
-pub fn label(
-    b: &mut Builder<'_>,
-    control: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    ink: Ink<'_>,
-) -> NodeId {
-    let (tx, ty) = b
-        .scene
-        .node(control)
-        .map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
-    let text = if ink.upper {
-        s.to_uppercase()
-    } else {
-        s.to_string()
-    };
+pub fn label(b: &mut Builder<'_>, control: NodeId, s: &str, (cx, cy): (f64, f64), ink: Ink<'_>) -> NodeId {
+    let (tx, ty) = b.scene.node(control).map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
+    let text = if ink.upper { s.to_uppercase() } else { s.to_string() };
     let id = letter(
         b,
         control,
@@ -245,16 +232,7 @@ pub fn knob_l(
     legend_y: f64,
     l: Letter<'_>,
 ) -> NodeId {
-    let k = knob(
-        b,
-        parent,
-        s,
-        addr,
-        "",
-        at,
-        legend_y,
-        Ink::new(l.size, l.color),
-    );
+    let k = knob(b, parent, s, addr, "", at, legend_y, Ink::new(l.size, l.color));
     if !legend.is_empty() {
         label_l(b, k, &legend.to_uppercase(), (at.0, legend_y), l);
     }
@@ -263,17 +241,8 @@ pub fn knob_l(
 
 /// A control's printed legend in display lettering `l`, centred on panel
 /// (`cx`, `cy`), as its `Label` slot.
-pub fn label_l(
-    b: &mut Builder<'_>,
-    control: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    l: Letter<'_>,
-) -> NodeId {
-    let (tx, ty) = b
-        .scene
-        .node(control)
-        .map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
+pub fn label_l(b: &mut Builder<'_>, control: NodeId, s: &str, (cx, cy): (f64, f64), l: Letter<'_>) -> NodeId {
+    let (tx, ty) = b.scene.node(control).map_or((0.0, 0.0), |n| (n.transform.tx, n.transform.ty));
     let id = letter(b, control, s, (cx - tx, cy - ty), l);
     if let Some(c) = b.controls.get_mut(&control) {
         c.slots.retain(|s| s.role != SlotRole::Label);
@@ -287,18 +256,8 @@ pub fn label_l(
 
 /// Lettering from a silkscreen `Ink` (its size, weight, tracking, case),
 /// centred on (`cx`, `cy`).
-pub fn print(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    ink: Ink<'_>,
-) -> NodeId {
-    let text = if ink.upper {
-        s.to_uppercase()
-    } else {
-        s.to_string()
-    };
+pub fn print(b: &mut Builder<'_>, parent: NodeId, s: &str, (cx, cy): (f64, f64), ink: Ink<'_>) -> NodeId {
+    let text = if ink.upper { s.to_uppercase() } else { s.to_string() };
     letter(
         b,
         parent,
@@ -338,17 +297,14 @@ pub fn stomp(
         options: Some(opts),
         ..Place::new(name).size(d).bind(bind(addr)).touch(TOUCH_MIN)
     };
-    let root =
-        frame::surface::kit::place(b, parent, "switch.stomp", &p).unwrap_or_else(|e| panic!("{e}"));
+    let root = frame::surface::kit::place(b, parent, "switch.stomp", &p).unwrap_or_else(|e| panic!("{e}"));
     // Centre the actuator (the `cap`) on the point.
     let cap = b.scene.node(root).and_then(|n| {
         n.children.iter().find_map(|c| {
-            b.scene.node(*c).filter(|k| k.name == "cap").map(|k| {
-                (
-                    k.transform.tx + k.size.width / 2.0,
-                    k.transform.ty + k.size.height / 2.0,
-                )
-            })
+            b.scene
+                .node(*c)
+                .filter(|k| k.name == "cap")
+                .map(|k| (k.transform.tx + k.size.width / 2.0, k.transform.ty + k.size.height / 2.0))
         })
     });
     let (ax, ay) = cap.unwrap_or((0.0, 0.0));
@@ -358,15 +314,7 @@ pub fn stomp(
 
 /// A mini toggle (`switch.toggle_nut`, chrome bat) centred at (`cx`,
 /// `cy`), size = its nut; the unit prints its positions.
-pub fn mini_toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    size: f64,
-    variant: &str,
-) -> NodeId {
+pub fn mini_toggle(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64), size: f64, variant: &str) -> NodeId {
     let p = Place::new(name)
         .size(size)
         .variant(variant)
@@ -387,26 +335,12 @@ pub fn text(s: &str, x: f64, cy: f64, w: f64, ink: &Ink<'_>, align: TextAlign) -
 }
 
 /// Silkscreen centred on (`cx`, `cy`).
-pub fn silk(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    ink: Ink<'_>,
-) -> NodeId {
+pub fn silk(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, ink: Ink<'_>) -> NodeId {
     parts::silk(b, parent, s, cx, cy, ink)
 }
 
 /// Lettering that lights (an LED readout, a lit logo).
-pub fn lit_text(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    (cx, cy): (f64, f64),
-    ink: Ink<'_>,
-    glow: f64,
-) -> NodeId {
+pub fn lit_text(b: &mut Builder<'_>, parent: NodeId, s: &str, (cx, cy): (f64, f64), ink: Ink<'_>, glow: f64) -> NodeId {
     let w = s.chars().count() as f64 * ink.size * (0.72 + ink.track) + ink.size * 2.0;
     let t = parts::text_node(s, cx - w / 2.0, cy, w, &ink, TextAlign::Center);
     b.add(parent, parts::emit(t, ink.color, glow, ink.size))
@@ -423,52 +357,22 @@ pub fn restyle(b: &mut Builder<'_>, id: NodeId, f: impl FnOnce(&mut TextData)) {
 
 /// Set a text node in capitals or as written.
 pub fn case(b: &mut Builder<'_>, id: NodeId, upper: bool) {
-    restyle(b, id, |t| {
-        t.text_case = if upper {
-            TextCase::Upper
-        } else {
-            TextCase::Original
-        }
-    });
+    restyle(b, id, |t| t.text_case = if upper { TextCase::Upper } else { TextCase::Original });
 }
 
 /// A filled vector path in `parent`'s coordinates over its `(w, h)`.
-pub fn shape(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (w, h): (f64, f64),
-    d: String,
-    color: &str,
-) -> NodeId {
-    b.add(
-        parent,
-        draw::path(name, 0.0, 0.0, w, h, d, draw::solid(color)),
-    )
+pub fn shape(b: &mut Builder<'_>, parent: NodeId, name: &str, (w, h): (f64, f64), d: String, color: &str) -> NodeId {
+    b.add(parent, draw::path(name, 0.0, 0.0, w, h, d, draw::solid(color)))
 }
 
 /// A stroked open polyline.
-pub fn line(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    pts: &[(f64, f64)],
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn line(b: &mut Builder<'_>, parent: NodeId, pts: &[(f64, f64)], weight: f64, color: &str) -> NodeId {
     parts::line(b, parent, "line", pts, weight, color)
 }
 
 /// A smooth stroked curve through `pts` (Catmull-Rom as cubic Béziers),
 /// in `parent`'s `(w, h)` box.
-pub fn curve(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (w, h): (f64, f64),
-    pts: &[(f64, f64)],
-    weight: f64,
-    color: &str,
-) -> NodeId {
+pub fn curve(b: &mut Builder<'_>, parent: NodeId, name: &str, (w, h): (f64, f64), pts: &[(f64, f64)], weight: f64, color: &str) -> NodeId {
     let mut d = String::new();
     if let Some((x, y)) = pts.first() {
         d.push_str(&format!("M {x:.2} {y:.2} "));
@@ -500,14 +404,7 @@ pub fn curve(
 
 /// An LED with no control of its own, lit (decoration: a meter's lamp, a
 /// status dot on a display).
-pub fn led(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    d: f64,
-    color: &str,
-    lit: bool,
-) -> NodeId {
+pub fn led(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), d: f64, color: &str, lit: bool) -> NodeId {
     if lit {
         b.add(parent, parts::lens(cx, cy, d / 2.0, color))
     } else {

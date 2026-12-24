@@ -16,8 +16,15 @@ use transport::{Transport as _, TransportAction};
 
 /// A null engine playing, its pre-roll `ms` long.
 fn playing(output: Output, ms: u32) -> Engine {
-    let engine = studio_parts::start(Config { output, ..Config::default() }).expect("opens");
-    engine.project.execute_all(vec![SeekPrerollAction::SetLength { ms }.into()]).unwrap();
+    let engine = studio_parts::start(Config {
+        output,
+        ..Config::default()
+    })
+    .expect("opens");
+    engine
+        .project
+        .execute_all(vec![SeekPrerollAction::SetLength { ms }.into()])
+        .unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.move_transport(TransportAction::Play).unwrap();
     engine
@@ -78,7 +85,10 @@ fn a_tempo_during_the_preroll_leaves_it_rolling() {
 #[test]
 fn off_for_playback_a_seek_plays_on() {
     let engine = playing(Output::Null, 30);
-    engine.project.execute_all(vec![SeekPrerollAction::SetForPlayback { on: false }.into()]).unwrap();
+    engine
+        .project
+        .execute_all(vec![SeekPrerollAction::SetForPlayback { on: false }.into()])
+        .unwrap();
     engine.move_transport(TransportAction::Seek { seconds: 2.0 }).unwrap();
     assert!(sent(&engine).1, "never stopped");
 }
@@ -89,14 +99,26 @@ fn live_input_heard_plays_on_unless_the_project_says_so() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Mic") }.into(),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::On }),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Mic"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(1),
+                armed: true,
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(1),
+                monitoring: Monitoring::On,
+            }),
         ])
         .unwrap();
     engine.move_transport(TransportAction::Seek { seconds: 2.0 }).unwrap();
     assert!(sent(&engine).1, "someone playing along isn't left in silence");
-    engine.project.execute_all(vec![SeekPrerollAction::SetForLiveInput { on: true }.into()]).unwrap();
+    engine
+        .project
+        .execute_all(vec![SeekPrerollAction::SetForLiveInput { on: true }.into()])
+        .unwrap();
     engine.move_transport(TransportAction::Seek { seconds: 4.0 }).unwrap();
     assert_eq!(sent(&engine), (4.0, false), "asked for, it's made");
     engine.wait_for_preroll();

@@ -23,13 +23,28 @@ const ABOVE: usize = 3;
 /// were: the path each had, and its path now.
 pub fn find_moved_media(file: &mut ReaperProject, folder: &Path, here: &dyn Fn(&Path) -> bool) -> BTreeMap<String, String> {
     let items = file.tracks.iter_mut().flat_map(|track| &mut track.items).chain(&mut file.items);
-    let mut sources: Vec<&mut String> = items.flat_map(|item| &mut item.takes).filter_map(|take| take.source.as_mut()).map(|source| &mut source.file_path).collect();
+    let mut sources: Vec<&mut String> = items
+        .flat_map(|item| &mut item.takes)
+        .filter_map(|take| take.source.as_mut())
+        .map(|source| &mut source.file_path)
+        .collect();
     let named: BTreeSet<String> = sources.iter().map(|source| (**source).clone()).collect();
-    let now: BTreeMap<&String, Moved> = named.iter().filter_map(|named| Some((named, moved(named, folder, here)?))).collect();
+    let now: BTreeMap<&String, Moved> = named
+        .iter()
+        .filter_map(|named| Some((named, moved(named, folder, here)?)))
+        .collect();
     // By a name every song has (`Media/Kick.wav`), one file isn't two
     // sources': it's left for whichever says it's theirs.
-    let anothers = |from: &String, to: &str| named.iter().any(|other| other != from && now.get(other).map_or(folder.join(other) == folder.join(to), |moved| moved.to == to));
-    let found: BTreeMap<String, String> = now.iter().filter(|(from, moved)| moved.surely || !anothers(from, &moved.to)).map(|(from, moved)| ((*from).clone(), moved.to.clone())).collect();
+    let anothers = |from: &String, to: &str| {
+        named
+            .iter()
+            .any(|other| other != from && now.get(other).map_or(folder.join(other) == folder.join(to), |moved| moved.to == to))
+    };
+    let found: BTreeMap<String, String> = now
+        .iter()
+        .filter(|(from, moved)| moved.surely || !anothers(from, &moved.to))
+        .map(|(from, moved)| ((*from).clone(), moved.to.clone()))
+        .collect();
     for source in &mut sources {
         if let Some(to) = found.get(source.as_str()) {
             (*source).clone_from(to);
@@ -63,7 +78,9 @@ fn moved(named: &str, folder: &Path, here: &dyn Fn(&Path) -> bool) -> Option<Mov
             &bases[..]
         };
         let folders = end.parent().into_iter().flat_map(Path::components);
-        let surely = folders.map(|folder| folder.as_os_str().to_string_lossy()).any(|folder| !media_finding::is_every_songs(&folder));
+        let surely = folders
+            .map(|folder| folder.as_os_str().to_string_lossy())
+            .any(|folder| !media_finding::is_every_songs(&folder));
         bases.iter().map(|base| (base.join(&end), surely)).collect::<Vec<_>>()
     });
     let own = parts.last().map(|name| (folder.join("Media").join(name), false));
@@ -87,7 +104,12 @@ mod tests {
     #[test]
     fn another_song_s_take_that_is_not_here_is_not_this_song_s_of_the_same_name() {
         let project = |sources: &[&str]| {
-            let items: String = sources.iter().map(|file| format!("    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n")).collect();
+            let items: String = sources
+                .iter()
+                .map(|file| {
+                    format!("    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n")
+                })
+                .collect();
             rpp::parse_project_text(&format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Kick\n{items}  >\n>\n")).expect("it parses")
         };
         let folder = Path::new("/new/album/Song A");

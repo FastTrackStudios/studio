@@ -49,14 +49,7 @@ pub fn choice(name: &str, default: i32, names: &'static [&'static str]) -> IntPa
 
 /// A linear control with a unit; parses what it prints, unit or not.
 #[must_use]
-pub fn float(
-    name: &str,
-    default: f32,
-    min: f32,
-    max: f32,
-    unit: &'static str,
-    digits: usize,
-) -> FloatParam {
+pub fn float(name: &str, default: f32, min: f32, max: f32, unit: &'static str, digits: usize) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Linear { min, max })
         .with_unit(unit)
         .with_value_to_string(formatters::v2s_f32_rounded(digits))

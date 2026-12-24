@@ -56,14 +56,7 @@ const GATE_TILE: usize = 8;
 /// an add, two roundings: the reference computes this product unfused and
 /// its vectors are pinned that way.
 #[inline(always)]
-fn gate_sums<const R: usize>(
-    wt: &[f32],
-    rows: usize,
-    xh: &[f32],
-    bias: &[[f32; 4]],
-    gates: &mut [[f32; 4]],
-    at: usize,
-) {
+fn gate_sums<const R: usize>(wt: &[f32], rows: usize, xh: &[f32], bias: &[[f32; 4]], gates: &mut [[f32; 4]], at: usize) {
     let mut sum = [F4::zero(); R];
     for (col, xj) in wt.chunks_exact(rows).zip(xh) {
         // This column's weights for these gates, checked once here.
@@ -104,10 +97,7 @@ impl LstmCell {
         let rows = hidden_size.checked_mul(4)?;
         let matrix = rows.checked_mul(input_size.checked_add(hidden_size)?)?;
         // Gate bias, initial hidden state, initial cell state.
-        matrix
-            .checked_add(rows)?
-            .checked_add(hidden_size)?
-            .checked_add(hidden_size)
+        matrix.checked_add(rows)?.checked_add(hidden_size)?.checked_add(hidden_size)
     }
 
     /// Read one cell's parameters from `r`, in the reference's order.
@@ -179,8 +169,7 @@ impl LstmCell {
         // The cell state is updated in place first, and the hidden state is
         // then computed from the *new* cell state, in two separate loops.
         for k in 0..h {
-            self.c[k] = sigmoid(self.ifgo[k + f_off]) * self.c[k]
-                + sigmoid(self.ifgo[k + i_off]) * self.ifgo[k + g_off].tanh();
+            self.c[k] = sigmoid(self.ifgo[k + f_off]) * self.c[k] + sigmoid(self.ifgo[k + i_off]) * self.ifgo[k + g_off].tanh();
         }
         for k in 0..h {
             self.xh[k + self.input_size] = sigmoid(self.ifgo[k + o_off]) * self.c[k].tanh();
@@ -215,11 +204,7 @@ impl Lstm {
     fn weight_count(cfg: &LstmConfig) -> Result<usize> {
         let mut n = 0usize;
         for i in 0..cfg.num_layers {
-            let input = if i == 0 {
-                cfg.input_size
-            } else {
-                cfg.hidden_size
-            };
+            let input = if i == 0 { cfg.input_size } else { cfg.hidden_size };
             n = LstmCell::weight_count(input, cfg.hidden_size)
                 .and_then(|c| n.checked_add(c))
                 .ok_or_else(|| Error::Config("LSTM has more weights than can be counted".into()))?;
@@ -239,11 +224,7 @@ impl Lstm {
     /// as the shape needs, checked before anything is allocated, and with
     /// [`Error::Config`] for a zero channel or hidden count, or more input
     /// channels than the cells' input width.
-    pub(crate) fn new(
-        cfg: &LstmConfig,
-        weights: &[f32],
-        expected_sample_rate: Option<f64>,
-    ) -> Result<Self> {
+    pub(crate) fn new(cfg: &LstmConfig, weights: &[f32], expected_sample_rate: Option<f64>) -> Result<Self> {
         // `nam::DSP`'s constructor throws on non-positive channel counts.
         if cfg.in_channels == 0 || cfg.out_channels == 0 {
             return Err(Error::Config("channel counts must be positive".into()));
@@ -270,11 +251,7 @@ impl Lstm {
         let mut r = WeightReader::new(weights);
         let mut layers = Vec::with_capacity(cfg.num_layers);
         for i in 0..cfg.num_layers {
-            let cell_input = if i == 0 {
-                cfg.input_size
-            } else {
-                cfg.hidden_size
-            };
+            let cell_input = if i == 0 { cfg.input_size } else { cfg.hidden_size };
             layers.push(LstmCell::new(cell_input, cfg.hidden_size, &mut r)?);
         }
 
@@ -399,10 +376,7 @@ impl Engine for Lstm {
     /// caller's job here, and is what `_input(ch) = input[ch][i]` does there.
     fn process(&mut self, input: &[&[f32]], output: &mut [&mut [f32]], num_frames: usize) {
         assert!(input.len() >= self.in_channels, "not enough input channels");
-        assert!(
-            output.len() >= self.out_channels,
-            "not enough output channels"
-        );
+        assert!(output.len() >= self.out_channels, "not enough output channels");
         for i in 0..num_frames {
             // `self.input` may be longer than `in_channels`; zip stops at the
             // shorter, which is the reference's `ch < in_channels` bound.
@@ -439,12 +413,7 @@ mod tests {
     use super::*;
     use crate::testutil::splitmix_stream;
 
-    fn config(
-        num_layers: usize,
-        input_size: usize,
-        hidden_size: usize,
-        out_channels: usize,
-    ) -> LstmConfig {
+    fn config(num_layers: usize, input_size: usize, hidden_size: usize, out_channels: usize) -> LstmConfig {
         LstmConfig {
             num_layers,
             input_size,
@@ -529,14 +498,7 @@ mod tests {
         let hidden = cfg.hidden_size;
         let mut at = 0usize;
         let mut cells: Vec<DirectCell> = (0..cfg.num_layers)
-            .map(|i| {
-                DirectCell::read(
-                    if i == 0 { cfg.input_size } else { hidden },
-                    hidden,
-                    w,
-                    &mut at,
-                )
-            })
+            .map(|i| DirectCell::read(if i == 0 { cfg.input_size } else { hidden }, hidden, w, &mut at))
             .collect();
         let head: Vec<Vec<f32>> = (0..cfg.out_channels)
             .map(|_| {
@@ -732,20 +694,11 @@ mod tests {
         assert!(lstm(&cfg, &w).is_ok());
         assert!(matches!(
             lstm(&cfg, &w[..n - 1]),
-            Err(Error::WeightCount {
-                expected: 70,
-                found: 69
-            })
+            Err(Error::WeightCount { expected: 70, found: 69 })
         ));
         let mut too_many = w.clone();
         too_many.push(0.0);
-        assert!(matches!(
-            lstm(&cfg, &too_many),
-            Err(Error::WeightCount {
-                expected: 70,
-                found: 71
-            })
-        ));
+        assert!(matches!(lstm(&cfg, &too_many), Err(Error::WeightCount { expected: 70, found: 71 })));
     }
 
     #[test]
@@ -763,10 +716,7 @@ mod tests {
         // in_channels > input_size would write past the end of `_input`.
         assert!(matches!(lstm(&with(2, 1), &w), Err(Error::Config(_))));
         // A hidden size of zero has no gates to run.
-        assert!(matches!(
-            lstm(&config(1, 1, 0, 1), &[0.0, 0.0][..0]),
-            Err(Error::Config(_))
-        ));
+        assert!(matches!(lstm(&config(1, 1, 0, 1), &[0.0, 0.0][..0]), Err(Error::Config(_))));
     }
 
     #[test]
@@ -774,9 +724,6 @@ mod tests {
         // 2^20 hidden units: the gate matrix alone is 4 T floats. The count
         // is compared against the file before a single vector is sized.
         let cfg = config(1, 1, 1 << 20, 1);
-        assert!(matches!(
-            lstm(&cfg, &[0.0; 4]),
-            Err(Error::WeightCount { found: 4, .. })
-        ));
+        assert!(matches!(lstm(&cfg, &[0.0; 4]), Err(Error::WeightCount { found: 4, .. })));
     }
 }

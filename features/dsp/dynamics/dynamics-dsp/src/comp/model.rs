@@ -12,8 +12,8 @@ mod bands;
 mod key;
 mod levels;
 
-pub use levels::{Glide, Pan, Parallel, balance};
 pub(super) use key::KeyPath;
+pub use levels::{Glide, Pan, Parallel, balance};
 use levels::{KeyTap, ParallelMix, Program};
 
 use ::comp::{CompressionStyle, MAX_LOOKAHEAD_MS, SC_EQ_BANDS};
@@ -361,7 +361,8 @@ impl Default for ProCControls {
 
 impl ProCControls {
     fn uses_three_bands(&self) -> bool {
-        !self.ducking && self.mode == DynamicsMode::DownwardComp
+        !self.ducking
+            && self.mode == DynamicsMode::DownwardComp
             && style_spec(self.style).curve_behavior == super::styles::StyleCurveBehavior::DualTtm
     }
 
@@ -495,9 +496,9 @@ impl CompressorConfig {
                         && ratio_ok(c.aux_expander_ratio)
                         && range(c.aux_upward_threshold_db, -120.0, 24.0)
                         && ratio_ok(c.aux_upward_ratio)
-                        && c.sc_eq.iter().all(|b| {
-                            range(b.freq_hz, 10.0, 24_000.0) && range(b.gain_db, -36.0, 36.0) && range(b.q, 0.05, 30.0)
-                        })
+                        && c.sc_eq
+                            .iter()
+                            .all(|b| range(b.freq_hz, 10.0, 24_000.0) && range(b.gain_db, -36.0, 36.0) && range(b.q, 0.05, 30.0))
                 }
             };
         if !valid {
@@ -1024,7 +1025,11 @@ impl ProCSmoothState {
         let samples = (effective_sr * 0.01).max(1.0);
         let coeff = 1.0 - (-1.0 / samples).exp();
         let auto = if c.auto_makeup && !c.ducking { curve.auto_gain_db() } else { 0.0 };
-        let slope = if c.ratio.is_infinite() { 1.0 } else { 1.0 - c.ratio.max(1.0).recip() };
+        let slope = if c.ratio.is_infinite() {
+            1.0
+        } else {
+            1.0 - c.ratio.max(1.0).recip()
+        };
         Self {
             coeff,
             input_gain_db: c.input_gain_db,
@@ -1064,7 +1069,11 @@ impl ProCSmoothState {
         let coeff = self.coeff;
 
         let target_auto = if c.auto_makeup && !c.ducking { curve.auto_gain_db() } else { 0.0 };
-        let target_slope = if c.ratio.is_infinite() { 1.0 } else { 1.0 - c.ratio.max(1.0).recip() };
+        let target_slope = if c.ratio.is_infinite() {
+            1.0
+        } else {
+            1.0 - c.ratio.max(1.0).recip()
+        };
         let target_rms = (c.rms_mix + spec.detector_rms_bias).clamp(0.0, 1.0);
         let target_fb = (c.feedback + spec.feedback_bias).clamp(0.0, 1.0);
 
@@ -1223,7 +1232,9 @@ impl CompressorProcessor {
                 let effective_sr = self.spec.sample_rate * prepared.oversample_factor.ratio() as f64;
                 let spec = style_spec(c.style);
                 let curve = c.effective_curve();
-                if c.uses_three_bands() && let Some(bands) = &mut self.bands {
+                if c.uses_three_bands()
+                    && let Some(bands) = &mut self.bands
+                {
                     if !matches!(self.config.model, Model::ProC(previous) if previous.uses_three_bands()) {
                         bands.reset();
                     }
@@ -1358,8 +1369,11 @@ impl CompressorProcessor {
     pub fn process_frame_with_sidechain(&mut self, input: [f64; 2], sidechain: [f64; 2]) -> [f64; 2] {
         let [mut left, mut right] = input;
         let [key_l, key_r] = sidechain;
-        self.process_stereo_internal(core::slice::from_mut(&mut left), core::slice::from_mut(&mut right),
-            Some((core::slice::from_ref(&key_l), core::slice::from_ref(&key_r))));
+        self.process_stereo_internal(
+            core::slice::from_mut(&mut left),
+            core::slice::from_mut(&mut right),
+            Some((core::slice::from_ref(&key_l), core::slice::from_ref(&key_r))),
+        );
         [left, right]
     }
 
@@ -1547,7 +1561,10 @@ impl CompressorProcessor {
             (
                 [0.5 * (dry_lr[0] + dry_lr[1]), 0.5 * (dry_lr[0] - dry_lr[1])],
                 [0.5 * (sc_lr[0] + sc_lr[1]), 0.5 * (sc_lr[0] - sc_lr[1])],
-                [0.5 * (self.feedback[0] + self.feedback[1]), 0.5 * (self.feedback[0] - self.feedback[1])],
+                [
+                    0.5 * (self.feedback[0] + self.feedback[1]),
+                    0.5 * (self.feedback[0] - self.feedback[1]),
+                ],
             )
         } else {
             (dry_lr, sc_lr, self.feedback)
@@ -1608,11 +1625,7 @@ impl CompressorProcessor {
 
         // At higher rates the dry signal stays outside the FIR filters.
         // Blend after decimation so that 0% wet nulls with delayed dry.
-        let mix = if c.oversampling == OversampleFactor::Off {
-            outer_mix
-        } else {
-            1.0
-        };
+        let mix = if c.oversampling == OversampleFactor::Off { outer_mix } else { 1.0 };
         let output = [
             mix.mul_add(wet_lr[0] - dry_lr[0], dry_lr[0]),
             mix.mul_add(wet_lr[1] - dry_lr[1], dry_lr[1]),
@@ -1652,7 +1665,13 @@ impl CompressorProcessor {
     ///
     /// # Errors
     /// Returns an error on channel/key length mismatch or block exceeding prepared `max_block_size`.
-    pub fn process_stereo_with_sidechain(&mut self, left: &mut [f64], right: &mut [f64], key_l: &[f64], key_r: &[f64]) -> Result<(), Error> {
+    pub fn process_stereo_with_sidechain(
+        &mut self,
+        left: &mut [f64],
+        right: &mut [f64],
+        key_l: &[f64],
+        key_r: &[f64],
+    ) -> Result<(), Error> {
         if left.len() != right.len() || left.len() != key_l.len() || left.len() != key_r.len() {
             return Err(Error::ChannelLengthMismatch);
         }
@@ -1839,9 +1858,5 @@ impl CompressorProcessor {
 
 #[inline]
 fn amp_to_db(amp: f64) -> f64 {
-    if amp <= 1e-6 {
-        -120.0
-    } else {
-        (20.0 * amp.log10()).max(-120.0)
-    }
+    if amp <= 1e-6 { -120.0 } else { (20.0 * amp.log10()).max(-120.0) }
 }

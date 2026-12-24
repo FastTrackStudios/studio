@@ -215,7 +215,14 @@ impl Phaser {
     }
 
     /// [`Phaser::frame`] of the attributes in `written` ([`Phaser::written`]).
-    pub fn frame_of(&self, frame: &Frame<'_>, fixtures: &[Fixture<'_>], cells: &[Cell], written: &[(String, Attribute)], out: &mut Vec<FrameValue>) {
+    pub fn frame_of(
+        &self,
+        frame: &Frame<'_>,
+        fixtures: &[Fixture<'_>],
+        cells: &[Cell],
+        written: &[(String, Attribute)],
+        out: &mut Vec<FrameValue>,
+    ) {
         for (fixture, cell) in fixtures.iter().zip(cells) {
             self.values_of(self.position(frame, cell), fixture.chan, written, out);
         }

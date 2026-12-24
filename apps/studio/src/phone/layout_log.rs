@@ -15,7 +15,11 @@ fn path() -> PathBuf {
 
 /// Start the log afresh: the build and the launch.
 pub fn begin() {
-    let head = format!("studio-ios layout log, build {} ({})", env!("CARGO_PKG_VERSION"), std::env::var("FTS_NO_COMPOSITE").map_or("compositing on", |_| "compositing off"));
+    let head = format!(
+        "studio-ios layout log, build {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::var("FTS_NO_COMPOSITE").map_or("compositing on", |_| "compositing off")
+    );
     if let Err(why) = std::fs::write(path(), format!("{head}\n")) {
         tracing::warn!(error = %why, "studio-ios: no layout log");
     }
@@ -29,7 +33,11 @@ pub fn say(line: &str) {
     let line = format!("[{at:8.2}s] {line}");
     eprintln!("studio-ios layout: {line}");
     tracing::info!(line = %line, "studio-ios: layout");
-    let written = std::fs::OpenOptions::new().append(true).create(true).open(path()).and_then(|mut file| writeln!(file, "{line}"));
+    let written = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path())
+        .and_then(|mut file| writeln!(file, "{line}"));
     if let Err(why) = written {
         tracing::debug!(error = %why, "studio-ios: layout log line lost");
     }
@@ -107,7 +115,10 @@ pub fn view_facts(ui_view: usize) -> String {
         let view_scale: f64 = msg_send![view, contentScaleFactor];
         let layer: *mut AnyObject = msg_send![view, layer];
         if layer.is_null() {
-            return format!("view bounds {:.1}x{:.1} pt, scale {view_scale}, no layer", bounds.size.w, bounds.size.h);
+            return format!(
+                "view bounds {:.1}x{:.1} pt, scale {view_scale}, no layer",
+                bounds.size.w, bounds.size.h
+            );
         }
         let class = (*layer).class().name().to_string_lossy().into_owned();
         let layer_bounds: Rect = msg_send![layer, bounds];
@@ -122,7 +133,14 @@ pub fn view_facts(ui_view: usize) -> String {
         let count: usize = if sublayers.is_null() { 0 } else { msg_send![sublayers, count] };
         format!(
             "view frame {:.1},{:.1} {:.1}x{:.1} pt, bounds {:.1}x{:.1} pt, scale {view_scale}; layer {class} {:.1}x{:.1} pt, contentsScale {contents_scale}, drawableSize {drawable}, sublayers {count}",
-            frame.origin.x, frame.origin.y, frame.size.w, frame.size.h, bounds.size.w, bounds.size.h, layer_bounds.size.w, layer_bounds.size.h
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.w,
+            frame.size.h,
+            bounds.size.w,
+            bounds.size.h,
+            layer_bounds.size.w,
+            layer_bounds.size.h
         )
     }
 }

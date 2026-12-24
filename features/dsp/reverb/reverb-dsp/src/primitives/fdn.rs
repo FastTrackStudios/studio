@@ -490,7 +490,11 @@ impl Fdn {
         }
         self.active.decay_eq = designed == Designed::New;
         self.take_loop_filters(&filters, on);
-        self.loop_peak = if self.active.decay_eq { self.find_peak_gain(sample_rate) } else { 0.0 };
+        self.loop_peak = if self.active.decay_eq {
+            self.find_peak_gain(sample_rate)
+        } else {
+            0.0
+        };
     }
 
     /// Take `other`'s [`set_loop_curve`](Self::set_loop_curve): the other
@@ -503,7 +507,11 @@ impl Fdn {
         }
     }
 
-    fn take_loop_filters(&mut self, filters: &[dsp_core::audio::biquad::Biquad; crate::algorithm::DECAY_BANDS], on: [bool; crate::algorithm::DECAY_BANDS]) {
+    fn take_loop_filters(
+        &mut self,
+        filters: &[dsp_core::audio::biquad::Biquad; crate::algorithm::DECAY_BANDS],
+        on: [bool; crate::algorithm::DECAY_BANDS],
+    ) {
         if self.active.decay_eq {
             for line in &mut self.lines {
                 for ((filter, was), is) in line.decay_eq.iter_mut().zip(&self.decay_eq_on).zip(&on) {
@@ -550,7 +558,11 @@ impl Fdn {
             0.0
         };
         // Lines that wander read between samples.
-        let wander = if self.jitter_depth > 1e-9 { loop_eq::interpolation_loss_db(hz, sample_rate) } else { 0.0 };
+        let wander = if self.jitter_depth > 1e-9 {
+            loop_eq::interpolation_loss_db(hz, sample_rate)
+        } else {
+            0.0
+        };
         self.natural_loss_db(line, hz, sample_rate) - curve + wander
     }
 
@@ -564,11 +576,15 @@ impl Fdn {
     #[must_use]
     pub fn tail_t60(&self, hz: f64, sample_rate: f64) -> f64 {
         let ap_on = self.loop_ap_coeff.abs() > 1e-4;
-        let (samples, held, loss) = self.lines.iter().take(self.num_lines).fold((0.0, 0.0, 0.0), |(samples, held, loss), line| {
-            let ap = if ap_on { num::count_to_f64(line.loop_ap_len) } else { 0.0 };
-            let len = num::count_to_f64(line.delay_samples) + ap;
-            (samples + len, held + ap, loss + self.loss_db(line, hz, sample_rate))
-        });
+        let (samples, held, loss) = self
+            .lines
+            .iter()
+            .take(self.num_lines)
+            .fold((0.0, 0.0, 0.0), |(samples, held, loss), line| {
+                let ap = if ap_on { num::count_to_f64(line.loop_ap_len) } else { 0.0 };
+                let len = num::count_to_f64(line.delay_samples) + ap;
+                (samples + len, held + ap, loss + self.loss_db(line, hz, sample_rate))
+            });
         let g2 = self.loop_ap_coeff * self.loop_ap_coeff;
         let swing = held / samples.max(1.0);
         let late = (MODE_SPREAD * swing * swing * 2.0 * g2 / (1.0 - g2)).mul_add(1.0, 1.0);
@@ -578,7 +594,12 @@ impl Fdn {
     /// A trip round the network on average, s.
     #[must_use]
     pub fn trip_s(&self, sample_rate: f64) -> f64 {
-        let samples: usize = self.lines.iter().take(self.num_lines).map(|line| line.delay_samples.saturating_add(line.loop_ap_len)).sum();
+        let samples: usize = self
+            .lines
+            .iter()
+            .take(self.num_lines)
+            .map(|line| line.delay_samples.saturating_add(line.loop_ap_len))
+            .sum();
         num::count_to_f64(samples) / num::count_to_f64(self.num_lines.max(1)) / sample_rate
     }
 
@@ -959,8 +980,8 @@ impl Fdn {
                 }
                 line.jitter_count = line.jitter_count.saturating_sub(1);
                 line.jitter_cur += line.jitter_step;
-                let pos = (num::count_to_f64(line.delay_samples) + line.jitter_cur)
-                    .clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
+                let pos =
+                    (num::count_to_f64(line.delay_samples) + line.jitter_cur).clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
                 *fb = line.delay.read_linear(pos);
             }
         } else {

@@ -27,12 +27,12 @@
 //! run, and how the null test (`tests/null.rs`) holds it to the desktop
 //! engine's sound.
 
+#[cfg(target_arch = "wasm32")]
+mod abi;
 mod automate;
 mod follow;
 mod inserts;
 pub mod media;
-#[cfg(target_arch = "wasm32")]
-mod abi;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -69,7 +69,10 @@ pub const MAX_FRAMES: u32 = 1024;
 /// `{"load": <ProjectState>}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum Command {
     /// Play this project from now on (a song opened, or the whole project
     /// sent again after a change the page made itself).
@@ -192,7 +195,11 @@ impl WebEngine {
     /// A rate of 0, or the graph refused its fixed part (it never does).
     pub fn new(rate: u32) -> Result<WebEngine, StartError> {
         let rate = SampleRate::new(rate)?;
-        let format = Format { max_frames: MAX_FRAMES, channels: 2, events: 64 };
+        let format = Format {
+            max_frames: MAX_FRAMES,
+            channels: 2,
+            events: 64,
+        };
         let (mut graph, processor) = graph_engine::graph(format, 64);
         let mut initial = TransportState::new(rate, 120.0);
         initial.metronome = false;
@@ -215,7 +222,12 @@ impl WebEngine {
         let media = Arc::new(WebMedia::new(rate.hz()));
         let (input_writer, input_reader) = device_input::device_input(INPUT_CHANNELS.into(), MAX_FRAMES as usize);
         let tuner = Arc::new(vocal_tuning_engine::TakeTuner::new(media.clone()));
-        let audio_items = AudioItems { media: media.clone(), rate, keep_pitch: audio_item_player::KeepPitch::default(), tuner };
+        let audio_items = AudioItems {
+            media: media.clone(),
+            rate,
+            keep_pitch: audio_item_player::KeepPitch::default(),
+            tuner,
+        };
         Ok(WebEngine {
             rate,
             graph,
@@ -260,13 +272,18 @@ impl WebEngine {
         match command {
             Command::Load(project) => self.load(*project),
             Command::Project(action) => {
-                let next = self.project.apply(&action).map_err(|why| Refused::Project { why: why.to_string() })?;
+                let next = self
+                    .project
+                    .apply(&action)
+                    .map_err(|why| Refused::Project { why: why.to_string() })?;
                 self.load(next)
             }
             Command::Transport(action) => {
                 // A locate while playing: what the players read first there,
                 // asked for now (the desktop reads it from disk here).
-                if let (TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds }, true) = (action, self.transport.state().playing) {
+                if let (TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds }, true) =
+                    (action, self.transport.state().playing)
+                {
                     self.players.values().for_each(|player| player.land(seconds));
                 }
                 self.transport.execute(action).map_err(|why| Refused::Transport { why })
@@ -324,7 +341,10 @@ impl WebEngine {
     }
 
     fn plays(&self) -> [Plays; 1] {
-        [Plays { kind: self.audio_items.kind(), outputs: self.audio_items.outputs() }]
+        [Plays {
+            kind: self.audio_items.kind(),
+            outputs: self.audio_items.outputs(),
+        }]
     }
 
     /// The graph and every processor made to follow the project, as the
@@ -380,7 +400,8 @@ impl WebEngine {
         }
         let project = &self.project;
         self.metronome.follow(&project.tempo);
-        self.master.follow(automate::master_settings(project), automate::master_lanes(project));
+        self.master
+            .follow(automate::master_settings(project), automate::master_lanes(project));
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
@@ -397,7 +418,11 @@ impl WebEngine {
             input.follow(input_hearing(&project.mixer.strip(*id)));
         }
         let envelopes = automate::item_envelopes(project);
-        let song = Song { tempo: &project.tempo, timebases: &project.timebases, envelopes: &envelopes };
+        let song = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+            envelopes: &envelopes,
+        };
         for ((track, kind), player) in &self.players {
             let sounding = followed(project, *track, kind, &plays);
             let items: Vec<&item::Item> = sounding.iter().collect();
@@ -408,7 +433,12 @@ impl WebEngine {
 
     fn change(&mut self, changes: &Changes<Role>) -> Result<(), GraphError> {
         for connection in &changes.disconnect {
-            self.graph.disconnect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
+            self.graph.disconnect(
+                self.nodes[&connection.from],
+                connection.output,
+                self.nodes[&connection.to],
+                connection.input,
+            )?;
         }
         for role in &changes.remove {
             if let Some(node) = self.nodes.remove(role) {
@@ -436,7 +466,12 @@ impl WebEngine {
             self.nodes.insert(*role, node);
         }
         for connection in &changes.connect {
-            self.graph.connect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
+            self.graph.connect(
+                self.nodes[&connection.from],
+                connection.output,
+                self.nodes[&connection.to],
+                connection.input,
+            )?;
         }
         Ok(())
     }
@@ -508,7 +543,9 @@ impl WebEngine {
         self.follow.step(&self.transport, micros);
         let block = Block::new(self.clock, frames, self.rate);
         // Never too long: `frames` is clamped to what the graph was made for.
-        let _ = self.processor.process_into::<Audio>(&block, self.nodes[&Role::Outlet], &mut self.out);
+        let _ = self
+            .processor
+            .process_into::<Audio>(&block, self.nodes[&Role::Outlet], &mut self.out);
         self.clock += u64::from(frames);
         // What the real-time side handed back (old schedules, removed
         // processors), freed here between blocks.
@@ -582,7 +619,10 @@ fn made_here(described: &Description<Role>) -> Description<Role> {
                 | Role::Meter(_)
                 | Role::Send(_)
                 | Role::Input(_)
-                | Role::Player { kind: audio_item::KIND, .. }
+                | Role::Player {
+                    kind: audio_item::KIND,
+                    ..
+                }
         )
     };
     filter_roles(described, made)
@@ -602,7 +642,10 @@ fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> 
 /// with its fader; else its items through its lanes' comp, the ones whose
 /// data reads as audio (the desktop's `followed`).
 fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays]) -> Vec<item::Item> {
-    let muted = plays.iter().find(|plays| plays.kind == kind).is_some_and(|plays| project_graph::muted_with_its_fader(project, track, plays));
+    let muted = plays
+        .iter()
+        .find(|plays| plays.kind == kind)
+        .is_some_and(|plays| project_graph::muted_with_its_fader(project, track, plays));
     if muted {
         return Vec::new();
     }
@@ -610,7 +653,14 @@ fn followed(project: &ProjectState, track: TrackId, kind: &str, plays: &[Plays])
     let lanes = project.compings.get(project::lanes::Owner::Track(track));
     let pieces = audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(project::lanes::Owner::Item(item)));
     let mut seen: HashMap<usize, bool> = HashMap::new();
-    pieces.into_iter().filter(|item| *seen.entry(item.data.address()).or_insert_with(|| audio_item::AudioItem::from_data(&item.data).is_some())).collect()
+    pieces
+        .into_iter()
+        .filter(|item| {
+            *seen
+                .entry(item.data.address())
+                .or_insert_with(|| audio_item::AudioItem::from_data(&item.data).is_some())
+        })
+        .collect()
 }
 
 #[cfg(test)]

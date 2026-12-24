@@ -18,13 +18,7 @@ use std::fmt::Write as _;
 pub const RANGE_DB: f32 = 60.0;
 
 /// dB scale grid: the legacy display's marker set.
-pub const DB_MARKERS: &[(f32, &str)] = &[
-    (0.0, "0"),
-    (-6.0, "-6"),
-    (-12.0, "-12"),
-    (-24.0, "-24"),
-    (-48.0, "-48"),
-];
+pub const DB_MARKERS: &[(f32, &str)] = &[(0.0, "0"), (-6.0, "-6"), (-12.0, "-12"), (-24.0, "-24"), (-48.0, "-48")];
 
 /// dB (0 at the top … −[`RANGE_DB`] at the bottom) → y within a graph of
 /// height `h`.

@@ -66,7 +66,12 @@ pub struct AutomationWriter {
 
 impl AutomationWriter {
     pub fn new(settings: Writing) -> AutomationWriter {
-        AutomationWriter { inner: Mutex::new(Inner { settings, ..Inner::default() }) }
+        AutomationWriter {
+            inner: Mutex::new(Inner {
+                settings,
+                ..Inner::default()
+            }),
+        }
     }
 
     /// The automation it writes into, and the mode in force for each
@@ -124,9 +129,15 @@ impl AutomationWriter {
 
 impl Inner {
     fn context(&self, address: &Address) -> Context {
-        let mode = self.override_mode.unwrap_or_else(|| self.modes.get(address).copied().unwrap_or_default());
+        let mode = self
+            .override_mode
+            .unwrap_or_else(|| self.modes.get(address).copied().unwrap_or_default());
         let armed = self.automation.on(address).is_some_and(|envelope| envelope.armed);
-        Context { mode, armed, playing: self.playing }
+        Context {
+            mode,
+            armed,
+            playing: self.playing,
+        }
     }
 
     /// `event` on `address`'s touch at `at`: the rule, and what it says done.
@@ -148,16 +159,18 @@ impl Inner {
                 Effect::Record(value) => open.pass.get_or_insert_with(Vec::new).push((at, value)),
                 Effect::RecordHeld => {
                     if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
-                        && at.is_finite() {
-                            pass.push((at, last));
-                        }
+                        && at.is_finite()
+                    {
+                        pass.push((at, last));
+                    }
                 }
                 Effect::RecordReturn => {
                     // Held till now, though the hand sent nothing since its last move.
                     if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
-                        && pass.last().is_some_and(|(before, _)| *before < at) {
-                            pass.push((at, last));
-                        }
+                        && pass.last().is_some_and(|(before, _)| *before < at)
+                    {
+                        pass.push((at, last));
+                    }
                     open.returning = Some(at);
                 }
                 Effect::EndPass { on_stop } => {
@@ -176,11 +189,15 @@ impl Inner {
                 Effect::Punch(value) => {
                     if let Some(envelope) = self.automation.on(address) {
                         let points = punched(envelope, at, value);
-                        self.out.push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
+                        self.out
+                            .push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
                     }
                 }
                 Effect::Hold(_) | Effect::Trim(_) | Effect::Release | Effect::SetControl(_) => {
-                    self.out.push(Written::Engine { address: address.clone(), effect });
+                    self.out.push(Written::Engine {
+                        address: address.clone(),
+                        effect,
+                    });
                 }
             }
         }
@@ -204,9 +221,17 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
         points.push(Point::new(start, value));
     }
     // Thinned in the parameter's space (a gain in dB).
-    let in_space: Vec<Point> = pass.iter().map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value))).collect();
+    let in_space: Vec<Point> = pass
+        .iter()
+        .map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value)))
+        .collect();
     let keep = curve::thin(&in_space, settings.thin_tolerance);
-    points.extend(pass.iter().zip(keep).filter(|(_, kept)| *kept).map(|(&(at, value), _)| Point::new(at, value)));
+    points.extend(
+        pass.iter()
+            .zip(keep)
+            .filter(|(_, kept)| *kept)
+            .map(|(&(at, value), _)| Point::new(at, value)),
+    );
     match extend {
         OnStop::Nothing => {}
         OnStop::ToEnd => {
@@ -255,7 +280,9 @@ fn lines(envelope: &Envelope, from: f64, to: f64) -> impl Iterator<Item = Point>
 /// what's left of it. Nothing for a straight or a square one.
 fn lead_in(before: &Envelope, start: f64) -> Vec<Point> {
     let after = before.points.partition_point(|point| point.at <= start);
-    let Some(from) = after.checked_sub(1).map(|n| before.points[n]) else { return Vec::new() };
+    let Some(from) = after.checked_sub(1).map(|n| before.points[n]) else {
+        return Vec::new();
+    };
     if after == before.points.len() || from.at >= start || !bends(&from) {
         return Vec::new();
     }
@@ -274,7 +301,9 @@ fn from_here(before: &Envelope, at: f64) -> Vec<Point> {
     let Some(value) = before.value_at(at) else { return Vec::new() };
     let after = before.points.partition_point(|point| point.at <= at);
     let segment = after.checked_sub(1).map(|n| before.points[n]);
-    let (Some(from), Some(next)) = (segment, before.points.get(after)) else { return vec![Point::new(at, value)] };
+    let (Some(from), Some(next)) = (segment, before.points.get(after)) else {
+        return vec![Point::new(at, value)];
+    };
     if from.at >= at || !bends(&from) {
         return vec![Point { at, value, ..from }];
     }

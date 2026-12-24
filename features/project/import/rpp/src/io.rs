@@ -165,7 +165,13 @@ fn parse_track_block_lenient(block: &RppBlock) -> RppTrack {
             "VOLPAN" => {
                 if let (Some(vol), Some(pan), Some(pan_law)) = (get_num(1), get_num(2), get_num(3)) {
                     let (dual_left, dual_right) = (get_num(4).unwrap_or(-1.0), get_num(5).unwrap_or(1.0));
-                    track.volpan = Some(VolPanSettings { volume: vol, pan, pan_law, dual_left, dual_right });
+                    track.volpan = Some(VolPanSettings {
+                        volume: vol,
+                        pan,
+                        pan_law,
+                        dual_left,
+                        dual_right,
+                    });
                 }
             }
             "MUTESOLO" => {

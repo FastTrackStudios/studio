@@ -23,13 +23,18 @@ impl Host for Fake {
         match &request.action {
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             // A chain's own refusal, inside the effects'.
-            Action::Effects(_) => Err(serde_json::from_value(json!({ "contract": "effects", "error": "no_such_layer", "layer": "Nope" })).unwrap()),
+            Action::Effects(_) => {
+                Err(serde_json::from_value(json!({ "contract": "effects", "error": "no_such_layer", "layer": "Nope" })).unwrap())
+            }
             Action::Item(item) => Ok(Some(serde_json::to_value(item).unwrap())),
             _ => Ok(Some(json!({ "ran": name }))),
         }
     }
     fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
-        self.asked.lock().unwrap().push((None, request.action.name().to_string(), request.by));
+        self.asked
+            .lock()
+            .unwrap()
+            .push((None, request.action.name().to_string(), request.by));
         Ok(Some(json!({ "ran": request.action.name().to_string(), "on": song })))
     }
     fn windows(&self) -> Value {
@@ -58,7 +63,10 @@ fn the_socket_and_its_card_are_this_users_alone_and_go_when_serving_stops() {
     let card = Card::path_for(&socket);
     assert_eq!(std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(std::fs::metadata(&card).unwrap().permissions().mode() & 0o777, 0o600);
-    assert!(!format!("{:?}", Card::read(&card).unwrap()).contains("pass"), "a card's Debug leaves the pass out");
+    assert!(
+        !format!("{:?}", Card::read(&card).unwrap()).contains("pass"),
+        "a card's Debug leaves the pass out"
+    );
     assert_eq!(running(dir.path()).len(), 1);
     drop(serving);
     assert!(!socket.exists() && !card.exists());
@@ -85,23 +93,51 @@ fn a_client_found_by_its_session_runs_actions_and_gets_answers_and_refusals_back
     let client = Client::connect(&card).unwrap();
     assert_eq!(client.hello()["app"], "Studio");
     assert!(client.has_window());
-    let played = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() });
+    let played = client.run(Request {
+        by: session::Author::LOCAL,
+        action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap(),
+    });
     assert_eq!(played.unwrap(), Some(json!({ "ran": "transport.play" })));
-    let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "mixer.set_mute", "id": 4, "muted": true })).unwrap()).unwrap() });
+    let refused = client.run(Request {
+        by: session::Author::LOCAL,
+        action: Action::from_value(serde_json::from_value(json!({ "action": "mixer.set_mute", "id": 4, "muted": true })).unwrap()).unwrap(),
+    });
     assert!(matches!(refused, Err(Refusal::Mixer(_))), "{refused:?}");
     // One contract's refusal inside another's crosses as its words, not as one that doesn't read.
     let effects = json!({ "action": "effects.bypass_chain", "owner": "master", "bypass": true });
-    let refused = client.run(Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(effects).unwrap()).unwrap() }).unwrap_err();
+    let refused = client
+        .run(Request {
+            by: session::Author::LOCAL,
+            action: Action::from_value(serde_json::from_value(effects).unwrap()).unwrap(),
+        })
+        .unwrap_err();
     assert!(matches!(refused, Refusal::Effects(_)), "{refused:?}");
     assert_eq!(refused.to_string(), "there's no layer Nope");
     client.use_window(Some(0));
     // An action with a field called `by` of its own crosses whole.
     let slip = Action::from_value(serde_json::from_value(json!({ "action": "item.slip_item", "id": 1, "by": 0.5 })).unwrap()).unwrap();
-    let answer = client.run(Request { by: session::Author::LOCAL, action: slip }).unwrap().unwrap();
+    let answer = client
+        .run(Request {
+            by: session::Author::LOCAL,
+            action: slip,
+        })
+        .unwrap()
+        .unwrap();
     assert_eq!(answer["by"], 0.5);
     let asked = host.asked.lock().unwrap().clone();
-    assert_eq!(asked.last().map(|(window, name, _)| (*window, name.clone())), Some((Some(0), "item.slip_item".to_owned())));
-    assert_eq!(client.look(Look { anchor: Some("[data-anchor=mixer]".into()), ..Look::default() }).unwrap(), json!({ "window": 0, "anchor": "[data-anchor=mixer]", "picture": true }));
+    assert_eq!(
+        asked.last().map(|(window, name, _)| (*window, name.clone())),
+        Some((Some(0), "item.slip_item".to_owned()))
+    );
+    assert_eq!(
+        client
+            .look(Look {
+                anchor: Some("[data-anchor=mixer]".into()),
+                ..Look::default()
+            })
+            .unwrap(),
+        json!({ "window": 0, "anchor": "[data-anchor=mixer]", "picture": true })
+    );
     assert_eq!(client.windows().unwrap()[0]["screenset"], "Session");
 }
 
@@ -112,7 +148,10 @@ fn the_action_surface_over_a_client_is_the_whole_table() {
     let surface = action_surface::ActionSurface::new(client, session::Author::LOCAL);
     use architect_surface::Surface;
     assert_eq!(surface.ops().len(), actions::CATALOG.len());
-    assert!(surface.ops().iter().all(|op| op.is_available()), "a window is there: its own actions are too");
+    assert!(
+        surface.ops().iter().all(|op| op.is_available()),
+        "a window is there: its own actions are too"
+    );
     assert_eq!(surface.call("play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
     let fault = surface.call("mixer.set_mute", json!({ "id": 4, "muted": true })).unwrap_err();
     assert_eq!(fault.detail["error"], "no_such_track");
@@ -124,22 +163,44 @@ fn files_left_by_a_process_that_is_gone_are_cleared_and_others_left() {
     // A pid no process has (above the system's highest), and this one's.
     let gone = 4_194_000 + std::process::id() % 1000;
     assert!(!crate::alive(gone), "{gone} isn't running");
-    for name in [format!("control-{gone}.sock"), format!("control-{gone}.json"), format!("control-{}.json", std::process::id()), "control-x.sock".into(), "session-1-0.sock".into()] {
+    for name in [
+        format!("control-{gone}.sock"),
+        format!("control-{gone}.json"),
+        format!("control-{}.json", std::process::id()),
+        "control-x.sock".into(),
+        "session-1-0.sock".into(),
+    ] {
         std::fs::write(dir.path().join(&name), b"").unwrap();
     }
     assert_eq!(crate::clear_dead(dir.path()), 2);
-    let mut left: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    let mut left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
     left.sort();
-    assert_eq!(left, [format!("control-{}.json", std::process::id()), "control-x.sock".into(), "session-1-0.sock".to_owned()]);
+    assert_eq!(
+        left,
+        [
+            format!("control-{}.json", std::process::id()),
+            "control-x.sock".into(),
+            "session-1-0.sock".to_owned()
+        ]
+    );
 }
 
 #[test]
 fn a_client_pointed_at_a_song_runs_there_until_pointed_back() {
     let (dir, host, _serving) = serving();
     let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
-    let play = || Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() };
+    let play = || Request {
+        by: session::Author::LOCAL,
+        action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap(),
+    };
     assert_eq!(client.use_song(Some("She's American".into())), None);
-    assert_eq!(client.run(play()).unwrap(), Some(json!({ "ran": "transport.play", "on": "She's American" })));
+    assert_eq!(
+        client.run(play()).unwrap(),
+        Some(json!({ "ran": "transport.play", "on": "She's American" }))
+    );
     assert!(host.asked.lock().unwrap().is_empty(), "never a window's");
     assert_eq!(client.use_song(None), Some("She's American".into()));
     assert_eq!(client.run(play()).unwrap(), Some(json!({ "ran": "transport.play" })));
@@ -154,7 +215,14 @@ fn the_newest_of_one_app_is_found_past_a_newer_app_of_another() {
     // a socket of its own that answers, and its card.
     let socket = dir.path().join("control-1.sock");
     let _listening = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    let card = Card { app: "Studio".into(), pid: 1, socket: socket.clone(), folder: None, started: u64::MAX, pass: "p".into() };
+    let card = Card {
+        app: "Studio".into(),
+        pid: 1,
+        socket: socket.clone(),
+        folder: None,
+        started: u64::MAX,
+        pass: "p".into(),
+    };
     std::fs::write(Card::path_for(&socket), serde_json::to_vec(&card).unwrap()).unwrap();
     std::fs::set_permissions(Card::path_for(&socket), std::fs::Permissions::from_mode(0o600)).unwrap();
 
@@ -162,7 +230,10 @@ fn the_newest_of_one_app_is_found_past_a_newer_app_of_another() {
     let found = find(dir.path(), &Which::NewestOf("Ignition".into())).unwrap();
     assert_eq!((found.app.as_str(), found.socket.as_path()), ("Ignition", ignition.socket()));
     let none = find(dir.path(), &Which::NewestOf("Session".into())).unwrap_err();
-    assert!(none.contains("no Session is running") && none.contains("Studio (process 1") && none.contains("session mcp --start"), "{none}");
+    assert!(
+        none.contains("no Session is running") && none.contains("Studio (process 1") && none.contains("session mcp --start"),
+        "{none}"
+    );
 }
 
 #[test]
@@ -170,11 +241,25 @@ fn the_effect_library_is_the_apps_whatever_song_calls_are_pointed_at() {
     let (dir, host, _serving) = serving();
     let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
     client.use_song(Some("For You".into()));
-    let list = Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "effect_library.list_effect_files" })).unwrap()).unwrap() };
-    assert_eq!(client.run(list).unwrap(), Some(json!({ "ran": "effect_library.list_effect_files" })), "run by the app, not on the song");
+    let list = Request {
+        by: session::Author::LOCAL,
+        action: Action::from_value(serde_json::from_value(json!({ "action": "effect_library.list_effect_files" })).unwrap()).unwrap(),
+    };
+    assert_eq!(
+        client.run(list).unwrap(),
+        Some(json!({ "ran": "effect_library.list_effect_files" })),
+        "run by the app, not on the song"
+    );
     assert_eq!(host.asked.lock().unwrap().len(), 1);
-    let play = Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap() };
-    assert_eq!(client.run(play).unwrap(), Some(json!({ "ran": "transport.play", "on": "For You" })), "the rest still on the song");
+    let play = Request {
+        by: session::Author::LOCAL,
+        action: Action::from_value(serde_json::from_value(json!({ "action": "transport.play" })).unwrap()).unwrap(),
+    };
+    assert_eq!(
+        client.run(play).unwrap(),
+        Some(json!({ "ran": "transport.play", "on": "For You" })),
+        "the rest still on the song"
+    );
 }
 
 fn args(line: &str) -> Vec<String> {
@@ -187,7 +272,10 @@ fn a_point_goes_to_the_window_named_and_answers_what_it_did() {
     let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
     client.use_window(Some(1));
     let pointing = Pointing::from_args(&args("--held ctrl --drag t=1,track=2 t=3,track=2")).unwrap();
-    assert_eq!(client.point(&pointing).unwrap(), json!({ "window": 1, "steps": 3, "held": ["ctrl"] }));
+    assert_eq!(
+        client.point(&pointing).unwrap(),
+        json!({ "window": 1, "steps": 3, "held": ["ctrl"] })
+    );
 }
 
 #[test]
@@ -197,10 +285,22 @@ fn a_command_lines_pointer_steps_are_in_its_order_each_flag_changing_the_step_be
     assert_eq!(
         pointing.steps,
         [
-            PointStep::Press { at: "item:110".into(), button: None, clicks: 2 },
-            PointStep::Move { to: "t=12,track=5".into(), steps: Some(20), ms: 300 },
+            PointStep::Press {
+                at: "item:110".into(),
+                button: None,
+                clicks: 2
+            },
+            PointStep::Move {
+                to: "t=12,track=5".into(),
+                steps: Some(20),
+                ms: 300
+            },
             PointStep::Release { at: None },
-            PointStep::Wheel { at: Some("640,380".into()), lines: -1.0, across: 0.5 },
+            PointStep::Wheel {
+                at: Some("640,380".into()),
+                lines: -1.0,
+                across: 0.5
+            },
             PointStep::Wait { ms: 50 },
         ]
     );
@@ -209,8 +309,22 @@ fn a_command_lines_pointer_steps_are_in_its_order_each_flag_changing_the_step_be
 #[test]
 fn a_drags_steps_and_ms_are_its_moves_and_a_release_may_say_where() {
     let pointing = Pointing::from_args(&args("--drag 10,10 200,10 --ms 400 --press 5,5 --button right --release 9,9")).unwrap();
-    assert_eq!(pointing.steps[1], PointStep::Move { to: "200,10".into(), steps: None, ms: 400 });
-    assert_eq!(pointing.steps[3], PointStep::Press { at: "5,5".into(), button: Some("right".into()), clicks: 1 });
+    assert_eq!(
+        pointing.steps[1],
+        PointStep::Move {
+            to: "200,10".into(),
+            steps: None,
+            ms: 400
+        }
+    );
+    assert_eq!(
+        pointing.steps[3],
+        PointStep::Press {
+            at: "5,5".into(),
+            button: Some("right".into()),
+            clicks: 1
+        }
+    );
     assert_eq!(pointing.steps[4], PointStep::Release { at: Some("9,9".into()) });
     assert_eq!(PointStep::moves(None, 400), 25, "a move a frame");
     assert_eq!(PointStep::moves(Some(0), 0), 1);
@@ -219,8 +333,16 @@ fn a_drags_steps_and_ms_are_its_moves_and_a_release_may_say_where() {
 #[test]
 fn a_pointer_command_line_that_doesnt_read_is_refused_with_the_usage() {
     assert!(Pointing::from_args(&args("--press")).unwrap_err().contains("needs a value"));
-    assert!(Pointing::from_args(&args("--steps 4")).unwrap_err().contains("changes the step before"));
-    assert!(Pointing::from_args(&args("--press 1,1 --steps 4")).unwrap_err().contains("follows the step it changes"));
+    assert!(
+        Pointing::from_args(&args("--steps 4"))
+            .unwrap_err()
+            .contains("changes the step before")
+    );
+    assert!(
+        Pointing::from_args(&args("--press 1,1 --steps 4"))
+            .unwrap_err()
+            .contains("follows the step it changes")
+    );
     assert!(Pointing::from_args(&args("--fly 1,1")).unwrap_err().contains("--fly?"));
     assert!(Pointing::from_args(&[]).unwrap_err().contains("nothing to do"));
 }
@@ -233,22 +355,43 @@ fn a_step_left_open_is_closed_when_its_client_leaves() {
     let step = |name: &str, fields: Value| {
         let mut value = fields;
         value["action"] = json!(name);
-        Request { by: session::Author::LOCAL, action: Action::from_value(serde_json::from_value(value).unwrap()).unwrap() }
+        Request {
+            by: session::Author::LOCAL,
+            action: Action::from_value(serde_json::from_value(value).unwrap()).unwrap(),
+        }
     };
-    let asked = || host.asked.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>();
+    let asked = || {
+        host.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, name, _)| name.clone())
+            .collect::<Vec<_>>()
+    };
     let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
-    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: a" }))).unwrap();
-    client.run(step("project_history.end_history_step", json!({ "name": "Agent: a" }))).unwrap();
-    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: b" }))).unwrap();
+    client
+        .run(step("project_history.begin_history_step", json!({ "name": "Agent: a" })))
+        .unwrap();
+    client
+        .run(step("project_history.end_history_step", json!({ "name": "Agent: a" })))
+        .unwrap();
+    client
+        .run(step("project_history.begin_history_step", json!({ "name": "Agent: b" })))
+        .unwrap();
     // One in another song too, and one there begun and ended since: each its own.
     client.use_song(Some("Other".into()));
-    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: c" }))).unwrap();
+    client
+        .run(step("project_history.begin_history_step", json!({ "name": "Agent: c" })))
+        .unwrap();
     drop(client);
     // The server hears of it on its own thread: asked until it has.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while asked().len() < 6 && std::time::Instant::now() < until {
         std::thread::yield_now();
     }
-    let (begin, end) = ("project_history.begin_history_step".to_owned(), "project_history.end_history_step".to_owned());
+    let (begin, end) = (
+        "project_history.begin_history_step".to_owned(),
+        "project_history.end_history_step".to_owned(),
+    );
     assert_eq!(asked(), [begin.clone(), end.clone(), begin.clone(), begin, end.clone(), end]);
 }

@@ -19,7 +19,11 @@ impl Named {
         let op = |name: &str, effect| Op::new(name, effect, "An op.", json!({ "type": "object" }));
         Arc::new(Named {
             name,
-            ops: vec![op("transport.play", Effect::Changes), op("lighting.setlist", Effect::Reads), op("read.get_transport", Effect::Reads)],
+            ops: vec![
+                op("transport.play", Effect::Changes),
+                op("lighting.setlist", Effect::Reads),
+                op("read.get_transport", Effect::Reads),
+            ],
         })
     }
 }
@@ -86,7 +90,10 @@ fn calls_go_to_the_local_app_until_a_device_is_chosen() -> Result<(), Fault> {
     let listed = surface.call(DEVICES, json!({}))?;
     assert_eq!(listed["current"], "local");
     assert_eq!(listed["devices"].as_array().map(Vec::len), Some(3));
-    assert_eq!(listed["unreachable"][0], "wss://down: refused", "a relay it couldn't reach is said, not hidden");
+    assert_eq!(
+        listed["unreachable"][0], "wss://down: refused",
+        "a relay it couldn't reach is said, not hidden"
+    );
     let chosen = surface.call(USE_DEVICE, json!({ "device": "web" }))?;
     assert_eq!(chosen["device"], "web-3f2a");
     assert_eq!(surface.call("transport.play", json!({}))?["on"], "the tab");
@@ -100,12 +107,22 @@ fn calls_go_to_the_local_app_until_a_device_is_chosen() -> Result<(), Fault> {
 #[test]
 fn a_device_is_chosen_by_its_id_or_a_word_only_it_matches() -> Result<(), Fault> {
     let surface = targeted(true);
-    assert_eq!(surface.call(USE_DEVICE, json!({ "device": "desk-1" }))?["name"], "Ignition on stage-mac");
+    assert_eq!(
+        surface.call(USE_DEVICE, json!({ "device": "desk-1" }))?["name"],
+        "Ignition on stage-mac"
+    );
     assert_eq!(surface.call(USE_DEVICE, json!({ "device": "stage-mac" }))?["device"], "desk-1");
-    assert_eq!(surface.call(USE_DEVICE, json!({ "device": "ios" }))?["device"], "phone", "an offline device can be chosen: its calls say so");
+    assert_eq!(
+        surface.call(USE_DEVICE, json!({ "device": "ios" }))?["device"],
+        "phone",
+        "an offline device can be chosen: its calls say so"
+    );
     let many = surface.call(USE_DEVICE, json!({ "device": "ignition" })).unwrap_err();
     assert_eq!(many.class, Class::BadCall, "two online devices are Ignition: {}", many.message);
-    assert_eq!(surface.call(USE_DEVICE, json!({ "device": "toaster" })).unwrap_err().class, Class::NotFound);
+    assert_eq!(
+        surface.call(USE_DEVICE, json!({ "device": "toaster" })).unwrap_err().class,
+        Class::NotFound
+    );
     Ok(())
 }
 
@@ -116,7 +133,11 @@ fn with_no_local_app_a_call_before_choosing_says_to_choose() -> Result<(), Fault
     assert_eq!(fault.class, Class::NotFound);
     assert!(fault.see.contains(&USE_DEVICE.to_owned()));
     surface.call(USE_DEVICE, json!({ "device": "web-3f2a" }))?;
-    assert_eq!(surface.call("play", json!({}))?["on"], "the tab", "a short name resolves against the server's ops");
+    assert_eq!(
+        surface.call("play", json!({}))?["on"],
+        "the tab",
+        "a short name resolves against the server's ops"
+    );
     Ok(())
 }
 
@@ -135,11 +156,22 @@ fn an_ignition_session_starts_with_the_device_tools() {
     let server = server_as(&IGNITION, Arc::new(targeted(true)), None);
     let mut session = Session::with_sets(IGNITION.default_sets.iter().copied());
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
-    let names: Vec<&str> = reply[0]["result"]["tools"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert!(names.contains(&"studio_devices") && names.contains(&"studio_use_device"), "{names:?}");
+    let names: Vec<&str> = reply[0]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"studio_devices") && names.contains(&"studio_use_device"),
+        "{names:?}"
+    );
     let called = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "studio_use_device", "arguments": { "device": "web" } } }));
     assert_eq!(called[0]["result"]["isError"], json!(false), "{called:?}");
-    let played = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "lighting_setlist", "arguments": {} } }));
+    let played = server.handle(
+        &mut session,
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "lighting_setlist", "arguments": {} } }),
+    );
     assert!(played[0]["result"].to_string().contains("the tab"), "{played:?}");
 }
 
@@ -155,10 +187,20 @@ fn a_server_without_devices_offers_no_device_tools() {
 #[test]
 fn an_op_only_the_chosen_device_serves_reaches_it() -> Result<(), Fault> {
     let surface = targeted(true);
-    assert_eq!(surface.call("signal.play_patch", json!({})).expect_err("unknown here").class, Class::NotFound, "no device chosen: the server's own table");
+    assert_eq!(
+        surface.call("signal.play_patch", json!({})).expect_err("unknown here").class,
+        Class::NotFound,
+        "no device chosen: the server's own table"
+    );
     surface.call(USE_DEVICE, json!({ "device": "web" }))?;
-    let fault = surface.call("signal.play_patch", json!({ "patch": "Lead" })).expect_err("the tab serves no patches");
+    let fault = surface
+        .call("signal.play_patch", json!({ "patch": "Lead" }))
+        .expect_err("the tab serves no patches");
     assert_eq!(fault.class, Class::NotServed);
-    assert!(fault.message.contains("the tab"), "the device answered, not the server: {}", fault.message);
+    assert!(
+        fault.message.contains("the tab"),
+        "the device answered, not the server: {}",
+        fault.message
+    );
     Ok(())
 }

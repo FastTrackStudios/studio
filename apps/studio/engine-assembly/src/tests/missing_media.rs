@@ -186,14 +186,24 @@ fn a_reaper_projects_files_are_counted_however_they_were_found() {
     let song = album.join("song/song.rpp");
     std::fs::create_dir_all(song.parent().unwrap()).unwrap();
     let item = |n: usize, file: &str| {
-        format!("    <ITEM\n      POSITION {n}\n      LENGTH 1\n      NAME {n}\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n")
+        format!(
+            "    <ITEM\n      POSITION {n}\n      LENGTH 1\n      NAME {n}\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n"
+        )
     };
-    let items: String = ["/gone/other song/Media/A.wav", "/gone/other song/Media/B.wav", "/gone/other song/Media/C.wav"]
-        .iter()
-        .enumerate()
-        .map(|(n, file)| item(n, file))
-        .collect();
-    std::fs::write(&song, format!("<REAPER_PROJECT 0.1 \"7.0\" 1\n  TEMPO 120 4 4\n  <TRACK\n    NAME Trigger\n{items}  >\n>\n")).unwrap();
+    let items: String = [
+        "/gone/other song/Media/A.wav",
+        "/gone/other song/Media/B.wav",
+        "/gone/other song/Media/C.wav",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(n, file)| item(n, file))
+    .collect();
+    std::fs::write(
+        &song,
+        format!("<REAPER_PROJECT 0.1 \"7.0\" 1\n  TEMPO 120 4 4\n  <TRACK\n    NAME Trigger\n{items}  >\n>\n"),
+    )
+    .unwrap();
     let engine = engine();
     engine.open(&song).unwrap();
     let (_, finding) = engine.media_finding_after(0).expect("looked as it opened");
@@ -216,8 +226,15 @@ fn a_missing_file_is_still_named_where_it_was_after_a_save_elsewhere() {
     std::fs::write(&song, serde_json::to_string(&maker.project.state()).unwrap()).unwrap();
     let engine = engine();
     engine.open(&song).unwrap();
-    let save = project_file::ProjectFileAction::SaveSession { to: Some(folder.join("Saved").display().to_string()) };
-    engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::ProjectFile(save) }).unwrap();
+    let save = project_file::ProjectFileAction::SaveSession {
+        to: Some(folder.join("Saved").display().to_string()),
+    };
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::ProjectFile(save),
+        })
+        .unwrap();
     let whole = |name: &str| folder.join("Opened/Media").join(name).display().to_string();
     assert_eq!(sources(&engine), [whole("Own.wav"), whole("Away.wav")]);
 }

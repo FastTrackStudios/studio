@@ -42,12 +42,7 @@ const SPEC: Spec = Spec {
 const LIGHT: &str = "#7dd3fc";
 
 const FRONT: super::Rows = (
-    &[
-        ("rate", "Rate"),
-        ("depth", "Depth"),
-        ("feedback", "Regen"),
-        ("mix", "Mix"),
-    ],
+    &[("rate", "Rate"), ("depth", "Depth"), ("feedback", "Regen"), ("mix", "Mix")],
     &[("depth", "Depth"), ("feedback", "Regen"), ("mix", "Mix")],
 );
 const BACK: super::Rows = (
@@ -67,9 +62,7 @@ pub(super) fn back_at(tier: kit::Tier) -> Face {
 
 /// The sweep, 0..1: the LFO, as far as the depth.
 fn lfo() -> String {
-    format!(
-        "norm({MOD}/depth) * (0.5 + 0.5 * sin(6.2832 * time * param({MOD}/rate))) * param({MOD}/on) + 0.5 * (1 - norm({MOD}/depth))"
-    )
+    format!("norm({MOD}/depth) * (0.5 + 0.5 * sin(6.2832 * time * param({MOD}/rate))) * param({MOD}/on) + 0.5 * (1 - norm({MOD}/depth))")
 }
 
 /// The flanger's picture in its window `v` (`vw × vh`).
@@ -90,8 +83,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     let comb = b.add(v, draw::frame("Comb", 0.0, 0.0, len, vh));
     let gentle = (0.09, 0.0);
     let sharp = (0.04, 0.34);
-    let shape =
-        |closed: bool, s: (f64, f64)| super::phaser::response(len, tooth, (top, base), s, closed);
+    let shape = |closed: bool, s: (f64, f64)| super::phaser::response(len, tooth, (top, base), s, closed);
     let fill = draw::path(
         "comb",
         0.0,
@@ -99,13 +91,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
         len,
         vh,
         shape(true, gentle),
-        draw::linear(
-            180.0,
-            &[
-                (0.0, &ui::alpha(LIGHT, 0.4)),
-                (1.0, &ui::alpha(LIGHT, 0.03)),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, &ui::alpha(LIGHT, 0.4)), (1.0, &ui::alpha(LIGHT, 0.03))]),
     );
     let fill = b.add(comb, fill);
     motion::add(
@@ -125,15 +111,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
             .range(0.0, 1.0),
     );
     let curve = draw::stroked(
-        draw::path(
-            "teeth",
-            0.0,
-            0.0,
-            len,
-            vh,
-            shape(false, gentle),
-            draw::solid("#00000000"),
-        ),
+        draw::path("teeth", 0.0, 0.0, len, vh, shape(false, gentle), draw::solid("#00000000")),
         "#e6f7ff",
         1.5,
     );
@@ -147,14 +125,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
         .input(format!("norm({MOD}/feedback)"))
         .range(0.0, 1.0),
     );
-    motion::add(
-        b,
-        comb,
-        Motion::new(Target::StretchX)
-            .input(lfo())
-            .range(1.0, 0.5)
-            .pivot(0.0, 0.5),
-    );
+    motion::add(b, comb, Motion::new(Target::StretchX).input(lfo()).range(1.0, 0.5).pivot(0.0, 0.5));
 
     // The delay, under the comb: its track over the flanger's few
     // milliseconds, the bead where it is now.
@@ -162,17 +133,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     ui::silk_left(b, v, "Delay", 8.0, ty, 5.5, t.skirt, 800.0);
     b.add(
         v,
-        draw::rounded(
-            draw::rect(
-                "track",
-                tx0,
-                ty - 1.5,
-                tx1 - tx0,
-                3.0,
-                draw::solid("#ffffff1a"),
-            ),
-            1.5,
-        ),
+        draw::rounded(draw::rect("track", tx0, ty - 1.5, tx1 - tx0, 3.0, draw::solid("#ffffff1a")), 1.5),
     );
     let ticks: Vec<Vec<(f64, f64)>> = (0..=10)
         .map(|i| {
@@ -183,18 +144,9 @@ fn picture(b: &mut Builder<'_>, v: NodeId, vw: f64, vh: f64, t: &Theme) {
     b.add(v, ui::strokes("ms", &ticks, 0.8, draw::solid("#ffffff33")));
     let bead = b.add(
         v,
-        ui::glowing(
-            draw::circle("now", tx0, ty, 3.6, draw::solid("#e6f7ff")),
-            LIGHT,
-            1.0,
-            7.0,
-        ),
+        ui::glowing(draw::circle("now", tx0, ty, 3.6, draw::solid("#e6f7ff")), LIGHT, 1.0, 7.0),
     );
-    motion::add(
-        b,
-        bead,
-        Motion::new(Target::X).input(lfo()).range(0.0, tx1 - tx0),
-    );
+    motion::add(b, bead, Motion::new(Target::X).input(lfo()).range(0.0, tx1 - tx0));
     ui::silk_right(b, v, "ms", vw - 8.0, ty, 5.5, t.skirt, 800.0);
     ui::silk_left(b, v, "Comb", 10.0, 12.0, 5.5, "#e6f7ff", 800.0);
 }

@@ -393,7 +393,11 @@ impl ChartLayoutEngine {
             if crosses {
                 // To the bar's end, or from its start: the line joins them.
                 let end = |x, y, notes: std::ops::Range<usize>| {
-                    Some(SlurEnd { x, y, under: notes.filter_map(|i| note_ink(i, false)).collect() })
+                    Some(SlurEnd {
+                        x,
+                        y,
+                        under: notes.filter_map(|i| note_ink(i, false)).collect(),
+                    })
                 };
                 if from_start {
                     measure_result.open_arcs.slur_in = end(xb, yb, 0..b);
@@ -402,8 +406,16 @@ impl ChartLayoutEngine {
                 }
                 continue;
             }
-            let start = SlurEndpoint { x: xa, y: ya, stem_up: !below };
-            let end = SlurEndpoint { x: xb, y: yb, stem_up: !below };
+            let start = SlurEndpoint {
+                x: xa,
+                y: ya,
+                stem_up: !below,
+            };
+            let end = SlurEndpoint {
+                x: xb,
+                y: yb,
+                stem_up: !below,
+            };
             let obstacles: Vec<SlurObstacle> = (a + 1..b).filter_map(|i| note_ink(i, below)).map(SlurObstacle::note).collect();
             let direction = if below { SlurDirection::Down } else { SlurDirection::Up };
             let layout = layout_slur_with_obstacles(&start, &end, direction, &obstacles, 3000 + k as u64, spatium, &config);
@@ -462,7 +474,10 @@ impl ChartLayoutEngine {
                     } else {
                         // fermataAbove, over the stem tip when the stem is up.
                         let reach = if stem_up { top - 3.5 * spatium } else { top };
-                        ('\u{E4C0}', kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium))
+                        (
+                            '\u{E4C0}',
+                            kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium),
+                        )
                     };
                     measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::glyph(
                         glyph,

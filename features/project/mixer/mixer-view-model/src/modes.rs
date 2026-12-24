@@ -13,7 +13,15 @@ use crate::output::chosen;
 
 /// Every automation mode, in the list's order, the one a mix is played back
 /// in first.
-pub const MODES: [Mode; 7] = [Mode::TrimRead, Mode::Read, Mode::Touch, Mode::Latch, Mode::LatchPreview, Mode::Write, Mode::Off];
+pub const MODES: [Mode; 7] = [
+    Mode::TrimRead,
+    Mode::Read,
+    Mode::Touch,
+    Mode::Latch,
+    Mode::LatchPreview,
+    Mode::Write,
+    Mode::Off,
+];
 
 /// What a list calls an automation mode.
 #[must_use]
@@ -115,10 +123,14 @@ pub fn pan_menu(project: &ProjectState, id: StripId, picked: &[TrackId]) -> Vec<
     };
     let default = pan_mode_name(project.mixer.panning(&mixer::Strip { pan_mode: None, ..strip }).mode);
     let modes = [PanMode::Balance, PanMode::Classic, PanMode::StereoPan, PanMode::DualPan];
-    [Row::Heading("Pan".into()), row(format!("The song's: {default}"), None), Row::Separator]
-        .into_iter()
-        .chain(modes.map(|mode| row(pan_mode_name(mode).into(), Some(mode))))
-        .collect()
+    [
+        Row::Heading("Pan".into()),
+        row(format!("The song's: {default}"), None),
+        Row::Separator,
+    ]
+    .into_iter()
+    .chain(modes.map(|mode| row(pan_mode_name(mode).into(), Some(mode))))
+    .collect()
 }
 
 #[cfg(test)]
@@ -128,14 +140,26 @@ mod tests {
 
     fn pick(rows: &[Row], named: &str) -> Vec<ProjectAction> {
         let found = rows.iter().find_map(|row| match row {
-            Row::Pick { label, edit: Edit::Together(actions), .. } if label == named => Some(actions.clone()),
+            Row::Pick {
+                label,
+                edit: Edit::Together(actions),
+                ..
+            } if label == named => Some(actions.clone()),
             _ => None,
         });
         found.unwrap_or_else(|| panic!("no {named} in {rows:?}"))
     }
 
     fn ticked(rows: &[Row]) -> Vec<&str> {
-        rows.iter().filter_map(|row| if let Row::Pick { label, checked: true, .. } = row { Some(label.as_str()) } else { None }).collect()
+        rows.iter()
+            .filter_map(|row| {
+                if let Row::Pick { label, checked: true, .. } = row {
+                    Some(label.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -143,10 +167,21 @@ mod tests {
         let [a, b, c] = [1, 2, 3].map(TrackId);
         let song = ProjectState::from_parts([Track::new(a, "A"), Track::new(b, "B"), Track::new(c, "C")], []);
         assert_eq!(ticked(&automation_menu(&song, a.into(), &[])), ["Trim/Read"]);
-        let touch = song.apply_all(&pick(&automation_menu(&song, a.into(), &[a, b]), "Touch")).expect("set");
-        assert_eq!([a, b, c].map(|id| mode_of(&touch, id.into())), [Mode::Touch, Mode::Touch, Mode::TrimRead]);
-        let c_alone = touch.apply_all(&pick(&automation_menu(&touch, c.into(), &[a, b]), "Write")).expect("set");
-        assert_eq!([a, c].map(|id| mode_of(&c_alone, id.into())), [Mode::Touch, Mode::Write], "one not picked is changed alone");
+        let touch = song
+            .apply_all(&pick(&automation_menu(&song, a.into(), &[a, b]), "Touch"))
+            .expect("set");
+        assert_eq!(
+            [a, b, c].map(|id| mode_of(&touch, id.into())),
+            [Mode::Touch, Mode::Touch, Mode::TrimRead]
+        );
+        let c_alone = touch
+            .apply_all(&pick(&automation_menu(&touch, c.into(), &[a, b]), "Write"))
+            .expect("set");
+        assert_eq!(
+            [a, c].map(|id| mode_of(&c_alone, id.into())),
+            [Mode::Touch, Mode::Write],
+            "one not picked is changed alone"
+        );
         assert_eq!(ticked(&automation_menu(&c_alone, c.into(), &[])), ["Write"]);
     }
 
@@ -157,7 +192,9 @@ mod tests {
         assert_eq!(ticked(&pan_menu(&song, a.into(), &[])), ["The song's: Balance"]);
         let dual = song.apply_all(&pick(&pan_menu(&song, a.into(), &[]), "Dual pan")).expect("set");
         assert_eq!(ticked(&pan_menu(&dual, a.into(), &[])), ["Dual pan"]);
-        let back = dual.apply_all(&pick(&pan_menu(&dual, a.into(), &[]), "The song's: Balance")).expect("set");
+        let back = dual
+            .apply_all(&pick(&pan_menu(&dual, a.into(), &[]), "The song's: Balance"))
+            .expect("set");
         assert_eq!(back.mixer.strip(a).pan_mode, None);
     }
 }

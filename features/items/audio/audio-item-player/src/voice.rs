@@ -60,7 +60,10 @@ struct Pull<'a, F: Frames> {
 impl<F: Frames> Source for Pull<'_, F> {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         let end = start + left.len() as i64;
-        let (a, b) = (self.base + self.direction * start as f64, self.base + self.direction * (end - 1) as f64);
+        let (a, b) = (
+            self.base + self.direction * start as f64,
+            self.base + self.direction * (end - 1) as f64,
+        );
         self.frames.prepare(a.min(b).round() as i64, a.max(b).round() as i64 + 1);
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let x = start + j as i64;
@@ -74,7 +77,10 @@ impl<F: Frames> Source for Pull<'_, F> {
             return false;
         }
         let end = start + guide.len() as i64;
-        let (a, b) = (self.base + self.direction * start as f64, self.base + self.direction * (end - 1) as f64);
+        let (a, b) = (
+            self.base + self.direction * start as f64,
+            self.base + self.direction * (end - 1) as f64,
+        );
         // Not read yet: by its own phases, rather than by silence's.
         if !self.frames.prepare_guide(a.min(b).round() as i64, a.max(b).round() as i64 + 1) {
             return false;
@@ -118,7 +124,11 @@ pub struct Voice {
 
 impl std::fmt::Debug for Voice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Voice").field("warp", &self.warp).field("semitones", &self.semitones).field("with_rate", &self.with_rate).finish_non_exhaustive()
+        f.debug_struct("Voice")
+            .field("warp", &self.warp)
+            .field("semitones", &self.semitones)
+            .field("with_rate", &self.with_rate)
+            .finish_non_exhaustive()
     }
 }
 
@@ -170,7 +180,11 @@ impl Voice {
     /// from the frame it plays.
     pub fn reads_from(&self, k: f64) -> i64 {
         let at = self.warp.at(k).floor() as i64;
-        if self.warp.reversed.is_some() { at } else { at.saturating_sub(self.reach_back).max(0) }
+        if self.warp.reversed.is_some() {
+            at
+        } else {
+            at.saturating_sub(self.reach_back).max(0)
+        }
     }
 
     /// The coordinate item frame `k` plays.
@@ -202,7 +216,11 @@ impl Voice {
     pub fn play(&self, (from, until): (i64, i64), frames: &mut impl Frames, mut add: impl FnMut(i64, f32, f32)) {
         let Ok(mut state) = self.state.try_lock() else { return };
         let state = &mut *state;
-        let mut pull = Pull { frames, base: self.base, direction: self.direction };
+        let mut pull = Pull {
+            frames,
+            base: self.base,
+            direction: self.direction,
+        };
         if state.next != Some(from) {
             let position = self.coordinate(from);
             let speed = self.speed(position, from, CHUNK);
@@ -214,7 +232,9 @@ impl Voice {
         while k < until {
             let n = ((until - k) as usize).min(CHUNK);
             let speed = self.speed(state.position, k, n);
-            state.stretcher.render(&mut left[..n], &mut right[..n], speed, self.transpose(speed, k), &mut pull);
+            state
+                .stretcher
+                .render(&mut left[..n], &mut right[..n], speed, self.transpose(speed, k), &mut pull);
             state.position += speed * n as f64;
             for j in 0..n {
                 add(k + j as i64, left[j], right[j]);

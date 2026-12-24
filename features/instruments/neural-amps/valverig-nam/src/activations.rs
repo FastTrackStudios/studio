@@ -85,11 +85,8 @@ pub fn fast_tanh(x: f32) -> f32 {
     let ax = x.abs();
     let x2 = x * x;
 
-    x * (2.455_507_507_029_56_f32
-        + 2.455_507_507_029_56_f32 * ax
-        + (0.893_229_853_513_558_f32 + 0.821_226_666_969_744_f32 * ax) * x2)
-        / (2.445_066_346_522_99_f32
-            + (2.445_066_346_522_99_f32 + x2) * (x + 0.814_642_734_961_073_f32 * x * ax).abs())
+    x * (2.455_507_507_029_56_f32 + 2.455_507_507_029_56_f32 * ax + (0.893_229_853_513_558_f32 + 0.821_226_666_969_744_f32 * ax) * x2)
+        / (2.445_066_346_522_99_f32 + (2.445_066_346_522_99_f32 + x2) * (x + 0.814_642_734_961_073_f32 * x * ax).abs())
 }
 
 /// This crate's `tanh`: `expm1(2|x|) / (expm1(2|x|) + 2)` with the sign put
@@ -311,9 +308,7 @@ impl Activation {
             "ReLU" => Activation::ReLU,
             // The reference's bare-string path resolves to the default-constructed
             // singletons, whose slopes are 0.01.
-            "LeakyReLU" => Activation::LeakyReLU {
-                negative_slope: 0.01,
-            },
+            "LeakyReLU" => Activation::LeakyReLU { negative_slope: 0.01 },
             "PReLU" => Activation::PReLU {
                 negative_slopes: vec![0.01],
             },
@@ -343,9 +338,7 @@ impl Activation {
             Activation::Hardtanh => map(data, hard_tanh),
             Activation::Fasttanh => map(data, fast_tanh),
             Activation::ReLU => map(data, relu),
-            Activation::LeakyReLU { negative_slope } => {
-                map(data, |x| leaky_relu(x, *negative_slope))
-            }
+            Activation::LeakyReLU { negative_slope } => map(data, |x| leaky_relu(x, *negative_slope)),
             Activation::PReLU { negative_slopes } => {
                 let n = negative_slopes.len();
                 debug_assert!(n > 0, "PReLU with no slopes");
@@ -361,9 +354,7 @@ impl Activation {
                 max_val,
                 min_slope,
                 max_slope,
-            } => map(data, |x| {
-                leaky_hardtanh(x, *min_val, *max_val, *min_slope, *max_slope)
-            }),
+            } => map(data, |x| leaky_hardtanh(x, *min_val, *max_val, *min_slope, *max_slope)),
             Activation::Softsign => map(data, softsign),
             Activation::Identity => {}
         }
@@ -394,10 +385,7 @@ mod tests {
         }
         // The reference's own approximation peaks at 4.361e-4 (at x = -0.582);
         // this bounds our reproduction of it, not the approximation's quality.
-        assert!(
-            worst < 5e-4,
-            "worst absolute error over [-8, 8] was {worst}"
-        );
+        assert!(worst < 5e-4, "worst absolute error over [-8, 8] was {worst}");
     }
 
     #[test]
@@ -430,26 +418,8 @@ mod tests {
         // difference shows up as a targeted failure instead of a whole-model
         // mismatch.
         let cases: [(f32, [u32; 5]); 2] = [
-            (
-                0.5,
-                [
-                    0x3EEC_9A9F,
-                    0x3F1F_597F,
-                    0x3E9F_597F,
-                    0x3E95_5556,
-                    0x3EAA_AAAB,
-                ],
-            ),
-            (
-                -2.25,
-                [
-                    0xBF7A_5FEB,
-                    0x3DC3_4695,
-                    0xBE5B_AF68,
-                    0xBE90_0000,
-                    0xBF31_3B14,
-                ],
-            ),
+            (0.5, [0x3EEC_9A9F, 0x3F1F_597F, 0x3E9F_597F, 0x3E95_5556, 0x3EAA_AAAB]),
+            (-2.25, [0xBF7A_5FEB, 0x3DC3_4695, 0xBE5B_AF68, 0xBE90_0000, 0xBF31_3B14]),
         ];
         for (x, [t, s, w, h, ss]) in cases {
             // Without `black_box` LLVM folds these calls at compile time through

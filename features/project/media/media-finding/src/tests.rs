@@ -58,13 +58,17 @@ fn two_different_files_that_agree_equally_are_neither() {
 
 #[test]
 fn what_is_found_and_what_is_not_are_both_said() {
-    let finding = find([WANTED, "Media/gone.wav"], |name| {
-        if name == "12-kick in.wav" {
-            vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)]
-        } else {
-            vec![]
-        }
-    }, |_| false);
+    let finding = find(
+        [WANTED, "Media/gone.wav"],
+        |name| {
+            if name == "12-kick in.wav" {
+                vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)]
+            } else {
+                vec![]
+            }
+        },
+        |_| false,
+    );
     assert_eq!(
         finding.found,
         [Found {
@@ -79,7 +83,12 @@ fn what_is_found_and_what_is_not_are_both_said() {
 #[test]
 fn what_was_found_and_undone_is_missing_again() {
     let finding = Finding {
-        found: ["/a/1.wav", "/a/2.wav"].map(|from| Found { from: from.into(), to: from.replace("/a", "/b") }).into(),
+        found: ["/a/1.wav", "/a/2.wav"]
+            .map(|from| Found {
+                from: from.into(),
+                to: from.replace("/a", "/b"),
+            })
+            .into(),
         missing: ["/a/3.wav".into()].into(),
     };
     assert_eq!(finding.standing(["/b/1.wav", "/b/2.wav", "/a/3.wav"]), finding);
@@ -104,9 +113,17 @@ fn one_file_is_not_found_for_two_nor_for_one_when_another_plays_it() {
     let (one, two) = ("/old/Take 1/Kick.wav", "/old/Take 2/Kick.wav");
     let here = |_: &str| vec![place("/album/me/Media/Kick.wav", 1, Near::Here)];
     let finding = find([one, two], here, |_| false);
-    assert_eq!((finding.found.len(), finding.missing), (0, vec![one.to_owned(), two.to_owned()]), "two takes, one file: neither");
+    assert_eq!(
+        (finding.found.len(), finding.missing),
+        (0, vec![one.to_owned(), two.to_owned()]),
+        "two takes, one file: neither"
+    );
     assert_eq!(find([one], here, |_| false).found.len(), 1);
-    assert_eq!(find([one], here, |to| to == "/album/me/Media/Kick.wav").missing, [one], "the song's own kick already");
+    assert_eq!(
+        find([one], here, |to| to == "/album/me/Media/Kick.wav").missing,
+        [one],
+        "the song's own kick already"
+    );
     // Two ways to one file, both naming its folder, are both it.
     let (mac, linux) = ("/Volumes/x/me/Media/Kick.wav", "/mnt/x/me/Media/Kick.wav");
     assert_eq!(find([mac, linux], here, |_| true).found.len(), 2);

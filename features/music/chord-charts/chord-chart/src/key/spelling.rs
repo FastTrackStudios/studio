@@ -229,7 +229,10 @@ impl KeySpelling {
     /// Compute the spellings for all 12 semitones
     /// This key as the `spelling` crate's key signature.
     pub fn signature(&self) -> Option<spelling::KeySignature> {
-        Some(spelling::KeySignature::new(spelling::Spelling::parse(&self.root.name())?, !self.is_major))
+        Some(spelling::KeySignature::new(
+            spelling::Spelling::parse(&self.root.name())?,
+            !self.is_major,
+        ))
     }
 
     fn compute_spellings(&mut self) {

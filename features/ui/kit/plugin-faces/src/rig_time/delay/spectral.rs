@@ -89,11 +89,7 @@ const MACHINE: Machine = Machine {
         ("high_cut", "High Cut"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("interval", "Tilt"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("interval", "Tilt"), ("level", "Level")],
     main: [
         ("feedback", "Repeats"),
         ("interval", "Tilt"),
@@ -124,13 +120,7 @@ fn stretch(band: usize) -> String {
 }
 
 /// The waterfall in (`x, y, w, h`).
-fn waterfall(
-    b: &mut Builder<'_>,
-    well: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    labels: bool,
-    echoes: u32,
-) {
+fn waterfall(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), labels: bool, echoes: u32) {
     let mut f = draw::frame("Bands", x, y, w, h);
     f.clips_content = true;
     let f = b.add(well, f);
@@ -138,18 +128,8 @@ fn waterfall(
     let span = w - lx - 8.0;
     let row = h / BANDS as f64;
     // The band lines and their frequencies.
-    let lines: Vec<Vec<(f64, f64)>> = (0..=BANDS)
-        .map(|i| vec![(lx, i as f64 * row), (w, i as f64 * row)])
-        .collect();
-    b.add(
-        f,
-        ui::strokes(
-            "band lines",
-            &lines,
-            0.5,
-            draw::solid(&ui::alpha(DIM, 0.18)),
-        ),
-    );
+    let lines: Vec<Vec<(f64, f64)>> = (0..=BANDS).map(|i| vec![(lx, i as f64 * row), (w, i as f64 * row)]).collect();
+    b.add(f, ui::strokes("band lines", &lines, 0.5, draw::solid(&ui::alpha(DIM, 0.18))));
     if labels {
         for (band, s) in [(0, "60"), (2, "270"), (4, "1k"), (6, "5k"), (7, "12k")] {
             let cy = h - (band as f64 + 0.5) * row;
@@ -164,10 +144,7 @@ fn waterfall(
         // Low bands deep blue, high bands pale.
         let t = band as f64 / (BANDS - 1) as f64;
         let color = ui::blend(kit::BLUE_DEEP, kit::BLUE_LIGHT, 0.25 + 0.75 * t);
-        let lane = b.add(
-            f,
-            draw::frame(&format!("band {band}"), lx, cy - ch / 2.0, span, ch),
-        );
+        let lane = b.add(f, draw::frame(&format!("band {band}"), lx, cy - ch / 2.0, span, ch));
         motion::add(
             b,
             lane,
@@ -180,52 +157,27 @@ fn waterfall(
         b.add(
             lane,
             ui::glowing(
-                draw::rounded(
-                    draw::rect("note", 0.0, 0.0, 3.0, ch, draw::solid(kit::BLUE_LIGHT)),
-                    1.0,
-                ),
+                draw::rounded(draw::rect("note", 0.0, 0.0, 3.0, ch, draw::solid(kit::BLUE_LIGHT)), 1.0),
                 kit::BLUE_LIGHT,
                 1.0,
                 kit::GLOW,
             ),
         );
         for k in 1..=echoes {
-            let cell = draw::rounded(
-                draw::rect(&format!("echo {k}"), 0.0, 0.0, cw, ch, draw::solid(&color)),
-                1.5,
-            );
+            let cell = draw::rounded(draw::rect(&format!("echo {k}"), 0.0, 0.0, cw, ch, draw::solid(&color)), 1.5);
             // The first echoes give off light; the rest are drawn.
-            let cell = b.add(
-                lane,
-                if k <= 2 {
-                    ui::glowing(cell, &color, 0.9, kit::GLOW)
-                } else {
-                    cell
-                },
-            );
-            let at = format!(
-                "clamp({k} * param({DLY}/time) * {} / {window}, 0, 1.1)",
-                stretch(band)
-            );
+            let cell = b.add(lane, if k <= 2 { ui::glowing(cell, &color, 0.9, kit::GLOW) } else { cell });
+            let at = format!("clamp({k} * param({DLY}/time) * {} / {window}, 0, 1.1)", stretch(band));
             motion::add(
                 b,
                 cell,
-                Motion::new(Target::X)
-                    .input(at)
-                    .range(0.0, span - cw)
-                    .dynamics(machine::spring()),
+                Motion::new(Target::X).input(at).range(0.0, span - cw).dynamics(machine::spring()),
             );
-            let fall = format!(
-                "(0.06 + 0.94 * pow(param({DLY}/feedback), {})) * (0.3 + 0.7 * {ON})",
-                k - 1
-            );
+            let fall = format!("(0.06 + 0.94 * pow(param({DLY}/feedback), {})) * (0.3 + 0.7 * {ON})", k - 1);
             motion::add(
                 b,
                 cell,
-                Motion::new(Target::Opacity)
-                    .input(fall)
-                    .range(0.0, 1.0)
-                    .dynamics(machine::spring()),
+                Motion::new(Target::Opacity).input(fall).range(0.0, 1.0).dynamics(machine::spring()),
             );
         }
     }
@@ -238,12 +190,7 @@ fn cuts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
     let base = h - 10.0;
     b.add(
         f,
-        ui::strokes(
-            "floor",
-            &[vec![(0.0, base), (w, base)]],
-            0.8,
-            draw::solid(&ui::alpha(DIM, 0.4)),
-        ),
+        ui::strokes("floor", &[vec![(0.0, base), (w, base)]], 0.8, draw::solid(&ui::alpha(DIM, 0.4))),
     );
     let step = w / BANDS as f64;
     for band in 0..BANDS {
@@ -262,10 +209,7 @@ fn cuts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
         b.add(
             bar,
             ui::glowing(
-                draw::rounded(
-                    draw::rect("bar", 0.0, 0.0, step * 0.6, base - 4.0, draw::solid(&color)),
-                    1.5,
-                ),
+                draw::rounded(draw::rect("bar", 0.0, 0.0, step * 0.6, base - 4.0, draw::solid(&color)), 1.5),
                 &color,
                 0.8,
                 kit::GLOW,
@@ -285,14 +229,7 @@ fn cuts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
     ui::silk_right(b, f, "High cut", w, h - 3.0, 5.0, DIM, 800.0);
 }
 
-fn picture(
-    b: &mut Builder<'_>,
-    well: NodeId,
-    (w, h): (f64, f64),
-    _l: &Look,
-    room: Room,
-    _dark: bool,
-) {
+fn picture(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), _l: &Look, room: Room, _dark: bool) {
     match room {
         Room::Phone => waterfall(b, well, (6.0, 16.0, w - 10.0, h - 22.0), false, 5),
         Room::Lane => waterfall(b, well, (6.0, 16.0, w - 12.0, h - 24.0), true, ECHOES),

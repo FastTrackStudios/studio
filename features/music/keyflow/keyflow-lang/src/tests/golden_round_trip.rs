@@ -16,11 +16,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::text::chart::exporter::chart_to_keyflow;
+use crate::text::chart::parse_document;
 use chord_chart::Chart;
 use chord_chart::chart::types::RhythmElement;
 use chord_chart::time::MusicalPositionExt;
-use crate::text::chart::exporter::chart_to_keyflow;
-use crate::text::chart::parse_document;
 
 /// Charts whose round trip is a known exporter gap: (path relative to
 /// `crates/studio-core/music`, why).

@@ -86,7 +86,10 @@ fn every_hardware_face_maps_onto_its_engine() {
         let serving = effect_face::read(&text).unwrap_or_else(|why| panic!("{why}")).serving();
         assert_eq!(serving.len(), 1 + hardware.also.len(), "{}", hardware.name);
         for other in &serving[1..] {
-            let schema = effect_schemas::all().into_iter().find(|s| s.effect == other.effect).expect("a schema");
+            let schema = effect_schemas::all()
+                .into_iter()
+                .find(|s| s.effect == other.effect)
+                .expect("a schema");
             effect_face::check(other, &schema).unwrap_or_else(|why| panic!("{} as {}: {why:?}", hardware.name, other.effect));
         }
         let shown = hardware::shown(face);
@@ -200,8 +203,19 @@ fn a_packaged_face_carries_its_own_title() {
     hardware::write(trio, &faces, &dir).unwrap();
     let text = std::fs::read_to_string(dir.join("face.frame")).unwrap();
     let source = faces.iter().find(|f| f.file == trio.file).unwrap();
-    let source_root = source.scene.pages().first().and_then(|p| source.scene.node(*p)).and_then(|p| p.children.first()).and_then(|r| source.scene.node(*r)).map(|n| n.name.clone()).unwrap();
-    assert!(!text.contains(&format!("\"{source_root}\"")) || source_root == trio.title, "the source face's name stays out");
+    let source_root = source
+        .scene
+        .pages()
+        .first()
+        .and_then(|p| source.scene.node(*p))
+        .and_then(|p| p.children.first())
+        .and_then(|r| source.scene.node(*r))
+        .map(|n| n.name.clone())
+        .unwrap();
+    assert!(
+        !text.contains(&format!("\"{source_root}\"")) || source_root == trio.title,
+        "the source face's name stays out"
+    );
     assert!(text.contains(&format!("name=\"{}\"", trio.title)));
 }
 
@@ -218,7 +232,13 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
         let schema = schemas.iter().find(|s| s.effect == pro.effect).expect("a schema");
         effect_face::load(&manifest(pro), schema, pro.effect).unwrap_or_else(|why| panic!("{why}"))
     };
-    let at = |face: &effect_face::Face, held: &effect_face::Held, address: &str| face.values(held).into_iter().find(|(a, _)| a == address).unwrap_or_else(|| panic!("no {address}")).1;
+    let at = |face: &effect_face::Face, held: &effect_face::Held, address: &str| {
+        face.values(held)
+            .into_iter()
+            .find(|(a, _)| a == address)
+            .unwrap_or_else(|| panic!("no {address}"))
+            .1
+    };
     let held = |pairs: &[(&str, f64)]| pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect::<effect_face::Held>();
 
     let echo = face(&delay());
@@ -226,10 +246,24 @@ fn the_delay_and_reverb_pictures_follow_the_hosts_tempo() {
     let synced = held(&[(::delay::id::TIME_LEFT, 500.0), (effect_face::TEMPO, 100.0)]);
     assert_eq!(at(&echo, &synced, "delay/bpm_picture"), 100.0);
     assert!((at(&echo, &synced, "delay/time_picture") - 300.0).abs() < 1e-9);
-    assert_eq!(at(&echo, &held(&[(::delay::id::TIME_SYNC, 0.0), (::delay::id::TIME_LEFT, 500.0)]), "delay/time_picture"), 500.0);
+    assert_eq!(
+        at(
+            &echo,
+            &held(&[(::delay::id::TIME_SYNC, 0.0), (::delay::id::TIME_LEFT, 500.0)]),
+            "delay/time_picture"
+        ),
+        500.0
+    );
 
     let space = face(&reverb());
-    let synced = held(&[(::reverb::id::DECAY_MODE, 2.0), (::reverb::id::DECAY_NOTE, 3.0), (effect_face::TEMPO, 60.0)]);
-    assert!((at(&space, &synced, "reverb/decay_picture") - 2.0).abs() < 1e-9, "a half note at 60 is 2 s");
+    let synced = held(&[
+        (::reverb::id::DECAY_MODE, 2.0),
+        (::reverb::id::DECAY_NOTE, 3.0),
+        (effect_face::TEMPO, 60.0),
+    ]);
+    assert!(
+        (at(&space, &synced, "reverb/decay_picture") - 2.0).abs() < 1e-9,
+        "a half note at 60 is 2 s"
+    );
     assert_eq!(at(&space, &synced, "reverb/bpm_picture"), 60.0);
 }

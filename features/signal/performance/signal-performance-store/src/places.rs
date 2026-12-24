@@ -30,7 +30,10 @@ impl Places {
     /// Signal's home `home`, the user's home from `HOME`.
     #[must_use]
     pub fn with_home(home: PathBuf) -> Places {
-        Places { home, user: crate::user_home() }
+        Places {
+            home,
+            user: crate::user_home(),
+        }
     }
 
     /// The path `saved` names on this machine: a relative one under Signal's
@@ -43,7 +46,11 @@ impl Places {
             return shown(&self.user.join(rest));
         }
         if !Path::new(saved).has_root() {
-            return if saved.is_empty() { String::new() } else { shown(&self.home.join(saved)) };
+            return if saved.is_empty() {
+                String::new()
+            } else {
+                shown(&self.home.join(saved))
+            };
         }
         if let Some(rest) = after(saved, HOME_UNDER_USER) {
             return shown(&self.home.join(rest));
@@ -71,7 +78,12 @@ impl Places {
     /// Every file path in `profile` through `each` ([`Places::resolve`],
     /// [`Places::portable`]).
     pub fn map_profile(&self, profile: &mut Profile, each: impl Fn(&Places, &str) -> String) {
-        let blocks = profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches).flat_map(|patch| &mut patch.chain.lanes).flat_map(|lane| &mut lane.blocks);
+        let blocks = profile
+            .stacks
+            .iter_mut()
+            .flat_map(|stack| &mut stack.patches)
+            .flat_map(|patch| &mut patch.chain.lanes)
+            .flat_map(|lane| &mut lane.blocks);
         self.map_blocks(blocks, each);
     }
 
@@ -99,7 +111,9 @@ fn is_capture_block(block: &Block) -> bool {
 /// What follows `/<anchor>/` in `path`, the last time it appears.
 fn after<'a>(path: &'a str, anchor: &str) -> Option<&'a str> {
     let marker = format!("/{anchor}/");
-    path.rfind(&marker).map(|at| &path[at + marker.len()..]).filter(|rest| !rest.is_empty())
+    path.rfind(&marker)
+        .map(|at| &path[at + marker.len()..])
+        .filter(|rest| !rest.is_empty())
 }
 
 /// `path` as a profile writes it: `/` between its parts.
@@ -112,23 +126,35 @@ mod tests {
     use super::*;
 
     fn here() -> Places {
-        Places { home: PathBuf::from("/home/me/Library/Application Support/Signal/Studio"), user: PathBuf::from("/home/me") }
+        Places {
+            home: PathBuf::from("/home/me/Library/Application Support/Signal/Studio"),
+            user: PathBuf::from("/home/me"),
+        }
     }
 
     #[test]
     fn a_relative_path_is_under_signals_home() {
-        assert_eq!(here().resolve("captures/King of Tone/Boost.nam"), "/home/me/Library/Application Support/Signal/Studio/captures/King of Tone/Boost.nam");
+        assert_eq!(
+            here().resolve("captures/King of Tone/Boost.nam"),
+            "/home/me/Library/Application Support/Signal/Studio/captures/King of Tone/Boost.nam"
+        );
     }
 
     #[test]
     fn a_tilde_path_is_under_the_users_home() {
-        assert_eq!(here().resolve("~/.config/signal/nam/tone3000/2599/Klon.nam"), "/home/me/.config/signal/nam/tone3000/2599/Klon.nam");
+        assert_eq!(
+            here().resolve("~/.config/signal/nam/tone3000/2599/Klon.nam"),
+            "/home/me/.config/signal/nam/tone3000/2599/Klon.nam"
+        );
     }
 
     #[test]
     fn another_machines_home_is_re_rooted_here() {
         let mac = "/Users/someone/Library/Application Support/Signal/Studio/captures/Deluxe + AC30/AC30.nam";
-        assert_eq!(here().resolve(mac), "/home/me/Library/Application Support/Signal/Studio/captures/Deluxe + AC30/AC30.nam");
+        assert_eq!(
+            here().resolve(mac),
+            "/home/me/Library/Application Support/Signal/Studio/captures/Deluxe + AC30/AC30.nam"
+        );
         let library = "/Users/someone/.config/signal/nam/tone3000/Klon.nam";
         assert_eq!(here().resolve(library), "/home/me/.config/signal/nam/tone3000/Klon.nam");
     }
@@ -142,7 +168,10 @@ mod tests {
     #[test]
     fn a_path_is_kept_relative_to_signals_home_or_the_users() {
         let places = here();
-        assert_eq!(places.portable("/home/me/Library/Application Support/Signal/Studio/captures/a.nam"), "captures/a.nam");
+        assert_eq!(
+            places.portable("/home/me/Library/Application Support/Signal/Studio/captures/a.nam"),
+            "captures/a.nam"
+        );
         assert_eq!(places.portable("/home/me/.config/signal/nam/b.nam"), "~/.config/signal/nam/b.nam");
         assert_eq!(places.portable("/opt/irs/room.wav"), "/opt/irs/room.wav");
     }
@@ -150,7 +179,11 @@ mod tests {
     #[test]
     fn a_kept_path_resolves_to_where_it_was() {
         let places = here();
-        for path in ["/home/me/Library/Application Support/Signal/Studio/captures/a.nam", "/home/me/.config/signal/nam/b.nam", "/opt/c.wav"] {
+        for path in [
+            "/home/me/Library/Application Support/Signal/Studio/captures/a.nam",
+            "/home/me/.config/signal/nam/b.nam",
+            "/opt/c.wav",
+        ] {
             assert_eq!(places.resolve(&places.portable(path)), path);
         }
     }
@@ -163,11 +196,22 @@ mod tests {
         let mut plugin = Block::signal("eq", "eq");
         plugin.state = Some("/Users/someone/Library/Application Support/Signal/Studio/blob".into());
         let mut cab = Block::signal("cab", "cab");
-        cab.asset = Some(signal::AssetRef::path("/Users/someone/Library/Application Support/Signal/Studio/captures/ir.wav"));
+        cab.asset = Some(signal::AssetRef::path(
+            "/Users/someone/Library/Application Support/Signal/Studio/captures/ir.wav",
+        ));
         let mut blocks = vec![nam, plugin, cab];
         here().map_blocks(&mut blocks, Places::resolve);
-        assert_eq!(blocks[0].state.as_deref(), Some("/home/me/Library/Application Support/Signal/Studio/captures/x.nam"));
-        assert_eq!(blocks[1].state.as_deref(), Some("/Users/someone/Library/Application Support/Signal/Studio/blob"));
-        assert_eq!(blocks[2].asset.as_ref().map(|a| a.path.as_str()), Some("/home/me/Library/Application Support/Signal/Studio/captures/ir.wav"));
+        assert_eq!(
+            blocks[0].state.as_deref(),
+            Some("/home/me/Library/Application Support/Signal/Studio/captures/x.nam")
+        );
+        assert_eq!(
+            blocks[1].state.as_deref(),
+            Some("/Users/someone/Library/Application Support/Signal/Studio/blob")
+        );
+        assert_eq!(
+            blocks[2].asset.as_ref().map(|a| a.path.as_str()),
+            Some("/home/me/Library/Application Support/Signal/Studio/captures/ir.wav")
+        );
     }
 }

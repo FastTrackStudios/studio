@@ -152,14 +152,49 @@ pub fn parameters() -> Vec<Parameter> {
         seconds(id::AMP_RELEASE, "Amp Release", default::AMP_RELEASE_S),
         seconds(id::FILTER_ATTACK, "Filter Attack", default::FILTER_ATTACK_S),
         seconds(id::FILTER_DECAY, "Filter Decay", default::FILTER_DECAY_S),
-        Parameter::new(id::FILTER_SUSTAIN, "Filter Sustain", Unit::Percent, 0.0, 1.0, default::FILTER_SUSTAIN),
+        Parameter::new(
+            id::FILTER_SUSTAIN,
+            "Filter Sustain",
+            Unit::Percent,
+            0.0,
+            1.0,
+            default::FILTER_SUSTAIN
+        ),
         seconds(id::FILTER_RELEASE, "Filter Release", default::FILTER_RELEASE_S),
         Parameter::new(id::CUTOFF, "Cutoff", Unit::Hertz, MIN_CUTOFF_HZ, MAX_CUTOFF_HZ, default::CUTOFF_HZ).with_taper(Taper::Logarithmic),
         Parameter::new(id::RESONANCE, "Resonance", Unit::Percent, 0.0, 1.0, default::RESONANCE),
-        Parameter::new(id::ENVELOPE_AMOUNT, "Filter Env Amount", Unit::Number { decimals: 2 }, -1.0, 1.0, default::ENVELOPE_AMOUNT),
-        Parameter::new(id::BEND_RANGE, "Bend Range", Unit::Semitones, 0.0, MAX_BEND_ST, default::BEND_RANGE_ST),
-        Parameter::new(id::VIBRATO_RATE, "Vibrato Rate", Unit::Hertz, 0.0, MAX_VIBRATO_HZ, default::VIBRATO_RATE_HZ),
-        Parameter::new(id::VIBRATO_DEPTH, "Vibrato Depth", Unit::Semitones, 0.0, MAX_VIBRATO_ST, default::VIBRATO_DEPTH_ST),
+        Parameter::new(
+            id::ENVELOPE_AMOUNT,
+            "Filter Env Amount",
+            Unit::Number { decimals: 2 },
+            -1.0,
+            1.0,
+            default::ENVELOPE_AMOUNT
+        ),
+        Parameter::new(
+            id::BEND_RANGE,
+            "Bend Range",
+            Unit::Semitones,
+            0.0,
+            MAX_BEND_ST,
+            default::BEND_RANGE_ST
+        ),
+        Parameter::new(
+            id::VIBRATO_RATE,
+            "Vibrato Rate",
+            Unit::Hertz,
+            0.0,
+            MAX_VIBRATO_HZ,
+            default::VIBRATO_RATE_HZ
+        ),
+        Parameter::new(
+            id::VIBRATO_DEPTH,
+            "Vibrato Depth",
+            Unit::Semitones,
+            0.0,
+            MAX_VIBRATO_ST,
+            default::VIBRATO_DEPTH_ST
+        ),
         Parameter::choice(id::WAVE, "Wave", &waves),
     ]
 }

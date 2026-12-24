@@ -12,8 +12,8 @@ use midi_item_player::MidiItemPlayer;
 use time::SampleRate;
 use transport::{TransportAction, TransportState};
 
-use crate::chain::{Chain, Mix};
 use crate::KeyflowEngine;
+use crate::chain::{Chain, Mix};
 
 const RATE: u32 = 48_000;
 /// A render quantum.
@@ -22,7 +22,8 @@ const QUANTUM: u32 = 128;
 /// The piano pack, where the desktop looks (`KEYFLOW_PIANO`, else the content folder).
 fn piano_pack() -> Option<Vec<u8>> {
     let path = std::env::var_os("KEYFLOW_PIANO").map(std::path::PathBuf::from).unwrap_or_else(|| {
-        std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/FastTrackStudio/content/Salamander Grand.signalpack")
+        std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            .join(".local/share/FastTrackStudio/content/Salamander Grand.signalpack")
     });
     let bytes = std::fs::read(&path).ok();
     if bytes.is_none() {
@@ -39,7 +40,10 @@ fn follow_of(heard: &Heard) -> Follow {
         references: heard
             .references
             .iter()
-            .map(|reference| Recording { item: reference.item.clone(), media: reference.file.display().to_string() })
+            .map(|reference| Recording {
+                item: reference.item.clone(),
+                media: reference.file.display().to_string(),
+            })
             .collect(),
         count_in: heard.count_in,
         click: heard.click,
@@ -49,7 +53,9 @@ fn follow_of(heard: &Heard) -> Follow {
 
 /// A recording: a quiet tone, `seconds` long, on both sides.
 fn tone(seconds: u32, hz: f64) -> Vec<f32> {
-    (0..seconds * RATE).map(|n| 0.25 * (f64::from(n) * hz * std::f64::consts::TAU / f64::from(RATE)).sin() as f32).collect()
+    (0..seconds * RATE)
+        .map(|n| 0.25 * (f64::from(n) * hz * std::f64::consts::TAU / f64::from(RATE)).sin() as f32)
+        .collect()
 }
 
 /// `samples` landed as the page lands a recording: begun, written in pieces, ended.
@@ -65,7 +71,10 @@ fn land(engine: &mut KeyflowEngine, id: &str, channels: &[Vec<f32>]) {
 
 /// The root-mean-square of `seconds` of the left side from `from` seconds.
 fn rms(heard: &[f32], from: f64, to: f64) -> f64 {
-    let (a, b) = ((from * f64::from(RATE)) as usize * 2, ((to * f64::from(RATE)) as usize * 2).min(heard.len()));
+    let (a, b) = (
+        (from * f64::from(RATE)) as usize * 2,
+        ((to * f64::from(RATE)) as usize * 2).min(heard.len()),
+    );
     let left: Vec<f64> = heard[a..b].iter().step_by(2).map(|s| f64::from(*s)).collect();
     (left.iter().map(|s| s * s).sum::<f64>() / left.len().max(1) as f64).sqrt()
 }
@@ -107,7 +116,11 @@ fn a_recording_no_chart_followed_names_is_let_go() {
     // One that was still landing when its chart went.
     land(&mut engine, "one.wav", &[tone(1, 440.0)]);
     assert_eq!(engine.report().recordings, 0, "and isn't kept when it comes late");
-    assert_eq!(engine.follow(along("one.wav")), ["one.wav"], "asked for again when it's wanted again");
+    assert_eq!(
+        engine.follow(along("one.wav")),
+        ["one.wav"],
+        "asked for again when it's wanted again"
+    );
 }
 
 #[test]
@@ -121,7 +134,10 @@ fn a_recording_plays_at_its_place_and_the_mix_chooses_what_is_heard() {
     );
     let heard = heard(&chart).expect("heard");
     let item = &heard.references[0].item;
-    assert!((item.position, item.offset) == (0.0, 1.0), "placed so its downbeat is bar 1: {item:?}");
+    assert!(
+        (item.position, item.offset) == (0.0, 1.0),
+        "placed so its downbeat is bar 1: {item:?}"
+    );
     let mut engine_follow = follow_of(&heard);
     engine_follow.references[0].media = "take.wav".to_owned();
     engine.follow(engine_follow);
@@ -133,7 +149,10 @@ fn a_recording_plays_at_its_place_and_the_mix_chooses_what_is_heard() {
     assert!(rms(&out, 0.0, 0.9) > 0.1, "the recording at bar 1: {}", rms(&out, 0.0, 0.9));
     assert!(rms(&out, 1.2, 2.9) < 1e-6, "and over after its length: {}", rms(&out, 1.2, 2.9));
     let peaks = engine.report().peaks;
-    assert!(peaks.reference > 0.2 && peaks.piano == 0.0, "the recording heard, not the piano: {peaks:?}");
+    assert!(
+        peaks.reference > 0.2 && peaks.piano == 0.0,
+        "the recording heard, not the piano: {peaks:?}"
+    );
 
     // The piano alone: the recording is silent.
     engine.stop();
@@ -152,16 +171,27 @@ fn a_chart_with_no_recording_plays_the_piano_alone() {
     // Every key's samples are held decoded, for no decoder is there to make them in a worklet.
     assert!(engine.piano_bytes() > 1_000_000, "{} bytes of piano", engine.piano_bytes());
     let chart = OpenChart::new("Out Loud", "Out Loud - Test\n#G 120bpm 4/4\n\nVS 4\nG\nEm7\nC // D //\nG\n");
-    assert!(engine.follow(follow_of(&heard(&chart).expect("heard"))).is_empty(), "no recording to fetch");
+    assert!(
+        engine.follow(follow_of(&heard(&chart).expect("heard"))).is_empty(),
+        "no recording to fetch"
+    );
     engine.play(0.0);
     let out = engine.render_interleaved(u64::from(RATE) * 9, QUANTUM);
     for bar in 0..4 {
         let start = f64::from(bar) * 2.0;
-        assert!(rms(&out, start, start + 0.5) > 0.01, "bar {} sounds: {}", bar + 1, rms(&out, start, start + 0.5));
+        assert!(
+            rms(&out, start, start + 0.5) > 0.01,
+            "bar {} sounds: {}",
+            bar + 1,
+            rms(&out, start, start + 0.5)
+        );
     }
     assert!(out.iter().all(|s| s.is_finite() && s.abs() < 4.0), "no blow-ups");
     let report = engine.report();
-    assert!(report.playing && report.peaks.piano > 0.05 && report.peaks.reference == 0.0, "{report:?}");
+    assert!(
+        report.playing && report.peaks.piano > 0.05 && report.peaks.reference == 0.0,
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -176,7 +206,12 @@ fn the_count_in_clicks_its_beats_and_stops_for_bar_one() {
     let out = engine.render_interleaved(u64::from(RATE) * 6, QUANTUM);
     for beat in 0..4 {
         let at = f64::from(beat) * 0.5;
-        assert!(rms(&out, at, at + 0.03) > 0.05, "beat {} clicks: {}", beat + 1, rms(&out, at, at + 0.03));
+        assert!(
+            rms(&out, at, at + 0.03) > 0.05,
+            "beat {} clicks: {}",
+            beat + 1,
+            rms(&out, at, at + 0.03)
+        );
         assert!(rms(&out, at + 0.05, at + 0.48) < 1e-6, "and is over before the next");
     }
     assert!(rms(&out, 2.0, 6.0) < 1e-6, "none once the song starts: {}", rms(&out, 2.0, 6.0));
@@ -215,7 +250,10 @@ fn an_edit_while_playing_is_heard_without_a_restart() {
     let edited = OpenChart::new("Edit", "Edit - Test\n#C 120bpm 4/4\n\nVS 4\nC\nC\nF\nC\n");
     engine.follow(follow_of(&heard(&edited).expect("heard")));
     let at = engine.report().seconds;
-    assert!(engine.report().playing && (1.0..1.2).contains(&at), "still playing on, not restarted: {at}");
+    assert!(
+        engine.report().playing && (1.0..1.2).contains(&at),
+        "still playing on, not restarted: {at}"
+    );
 }
 
 /// The desktop's way to put the same `Heard` on the same chain: its `Piano::follow`'s
@@ -230,16 +268,28 @@ fn desktop_render(heard: &Heard, pack: Option<Vec<u8>>, recordings: &[(&str, Vec
     crate::chain::count_in(&metronome, &heard.tempo, heard.count_in);
     let mix = Arc::new(Mix::default());
     mix.set(piano);
-    let mut chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, metronome_processor, mix);
+    let mut chain = Chain::new(
+        transport_processor,
+        items_processor,
+        sampler_processor,
+        references_processor,
+        metronome_processor,
+        mix,
+    );
     if let Some(pack) = pack {
         sampler_dsp::pack_registry::install("desktop-piano", pack).expect("a pack");
         let mut bank = sampler_bank::SamplerBank::new(RATE);
-        bank.load_pack(crate::chain::PIANO, std::path::Path::new("desktop-piano")).expect("loads");
+        bank.load_pack(crate::chain::PIANO, std::path::Path::new("desktop-piano"))
+            .expect("loads");
         bank.preload_instrument(crate::chain::PIANO).expect("decodes");
         bank.set_default_instrument(crate::chain::PIANO);
         sampler.play(bank).expect("taken");
     }
-    items.play(midi_item_player::schedule(&[&heard.item], &item::Song::new(&heard.tempo, &timebase::Timebases::default()), rate));
+    items.play(midi_item_player::schedule(
+        &[&heard.item],
+        &item::Song::new(&heard.tempo, &timebase::Timebases::default()),
+        rate,
+    ));
     let clips: Vec<_> = heard
         .references
         .iter()
@@ -286,7 +336,10 @@ fn the_worklets_engine_sounds_as_the_desktops_chain_does_for_the_same_heard() {
         engine.play(0.0);
         let got = engine.render_interleaved(9 * u64::from(RATE), QUANTUM);
         assert_eq!(got.len(), wanted.len());
-        assert!(got.iter().zip(&wanted).all(|(a, b)| a == b), "mix {piano}: the same samples as the desktop chain's");
+        assert!(
+            got.iter().zip(&wanted).all(|(a, b)| a == b),
+            "mix {piano}: the same samples as the desktop chain's"
+        );
         assert!(rms(&got, 0.0, 8.0) > 0.01, "and something to be the same as");
     }
 }
@@ -329,7 +382,11 @@ fn practised_at_half_speed_a_recording_lasts_twice_as_long_at_its_own_pitch() {
 fn a_looped_bar_comes_round_and_the_click_goes_on_under_it() {
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
     let chart = OpenChart::new("Round", "Round - Test\n#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nC\n");
-    let practice = Practice { looped: Some((2, 2)), click: true, ..Practice::default() };
+    let practice = Practice {
+        looped: Some((2, 2)),
+        click: true,
+        ..Practice::default()
+    };
     let round = heard(&chart).expect("heard").practised(practice, Some((2.0, 4.0)));
     engine.follow(follow_of(&round));
     engine.play(2.0);
@@ -339,7 +396,12 @@ fn a_looped_bar_comes_round_and_the_click_goes_on_under_it() {
     assert!((3.0 - at).abs() < 0.01, "a beat into the loop's third time: {at}");
     for beat in 0..10 {
         let at = f64::from(beat) * 0.5;
-        assert!(rms(&out, at, at + 0.03) > 0.05, "beat {} clicks: {}", beat + 1, rms(&out, at, at + 0.03));
+        assert!(
+            rms(&out, at, at + 0.03) > 0.05,
+            "beat {} clicks: {}",
+            beat + 1,
+            rms(&out, at, at + 0.03)
+        );
     }
     // Looped no more, it goes on to the end.
     engine.follow(follow_of(&heard(&chart).expect("heard")));

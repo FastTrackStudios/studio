@@ -19,11 +19,7 @@ pub fn SegmentButton(label: &'static str, selected: bool, on_click: EventHandler
     let border_color = if selected { t.accent } else { t.border };
     let color = if selected { "#fff" } else { t.text_dim };
     let shadow = if selected {
-        format!(
-            "{SUBTLE}, 0 0 6px {GLOW}",
-            SUBTLE = t.shadow_subtle,
-            GLOW = t.accent_glow,
-        )
+        format!("{SUBTLE}, 0 0 6px {GLOW}", SUBTLE = t.shadow_subtle, GLOW = t.accent_glow,)
     } else {
         t.shadow_inset.to_string()
     };

@@ -159,10 +159,7 @@ pub fn plan(doc: &ExpressionDoc, sep: Separator, to: f64, law: StretchLaw) -> Ve
                 .filter(|n| n.start >= right.start - f64::EPSILON && n.id != left_id)
                 .map(|n| n.id)
                 .collect();
-            edits.push(Edit::MoveTime {
-                notes: following,
-                delta,
-            });
+            edits.push(Edit::MoveTime { notes: following, delta });
         }
         StretchLaw::BothStretch => {
             // The right note absorbs the change, so its end — and

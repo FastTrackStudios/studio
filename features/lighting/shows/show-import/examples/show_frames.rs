@@ -76,6 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
     packed.write_all(&raw)?;
     std::fs::write(out, packed.finish()?)?;
-    println!("{frames} frames of universes {universes:?} at {HZ} Hz from the audio's start ({:.3} s into the project): {out}", imported.audio_start);
+    println!(
+        "{frames} frames of universes {universes:?} at {HZ} Hz from the audio's start ({:.3} s into the project): {out}",
+        imported.audio_start
+    );
     Ok(())
 }

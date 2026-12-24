@@ -2119,7 +2119,14 @@ impl Voice {
     /// One frame read by High's or Ultra's windowed sinc: the frames within
     /// its reach of `tap` gathered on the stack (silence outside the
     /// sample), then [`super::resample::sinc`].
-    fn read_sinc(&mut self, layout: &super::resample::Layout, tap: super::resample::Tap, interp: super::resample::Interp, step: f32, last: usize) -> (f32, f32) {
+    fn read_sinc(
+        &mut self,
+        layout: &super::resample::Layout,
+        tap: super::resample::Tap,
+        interp: super::resample::Interp,
+        step: f32,
+        last: usize,
+    ) -> (f32, f32) {
         const R: usize = super::resample::SINC_REACH;
         let mut window = [[0.0f32; 2]; 2 * R + 2];
         for (k, w) in window.iter_mut().enumerate() {
@@ -3889,7 +3896,8 @@ impl VoicePool {
         PitchShifter::warm();
         let more = pairs.saturating_sub(self.shifters.len());
         self.shifters.reserve_exact(more);
-        self.shifters.extend((0..more).map(|_| [PitchShifter::new(0.0), PitchShifter::new(0.0)]));
+        self.shifters
+            .extend((0..more).map(|_| [PitchShifter::new(0.0), PitchShifter::new(0.0)]));
         self.prime_scratch.0.reserve(STARTUP_HISTORY);
         self.prime_scratch.1.reserve(STARTUP_HISTORY);
     }

@@ -157,7 +157,9 @@ pub(super) struct SectionPlan<'c> {
 impl SectionPlan<'_> {
     /// The chords pushed into the section's bar `measure_idx` by the one after it.
     pub(super) fn pushed_into(&self, measure_idx: Option<usize>) -> &[PushSpillback] {
-        measure_idx.and_then(|idx| self.push_spillback_map.get(&idx)).map_or(&[], Vec::as_slice)
+        measure_idx
+            .and_then(|idx| self.push_spillback_map.get(&idx))
+            .map_or(&[], Vec::as_slice)
     }
 }
 

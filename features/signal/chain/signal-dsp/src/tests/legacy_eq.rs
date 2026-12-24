@@ -36,15 +36,22 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 // The program's one global allocator, `offline.rs`'s, counts for `architect::rt`.
-use signal::Block as BlockSpec;
-use signal::Chain as Preset;
-use signal::{Layer, Macro};
 use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
 use crate::{BlockFactory, BuiltinFactory};
+use signal::Block as BlockSpec;
+use signal::Chain as Preset;
+use signal::{Layer, Macro};
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;
@@ -221,7 +228,6 @@ fn hash(samples: &[f32]) -> u64 {
 
 /// Whether this is where the old engine's hashes were taken.
 const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
-
 
 fn check(name: &str, preset: &Preset, before: u64) {
     let samples = render(preset);

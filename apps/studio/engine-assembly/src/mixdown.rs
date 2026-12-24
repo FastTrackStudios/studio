@@ -95,7 +95,12 @@ fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
             // as the solo has it): the Coco mix's vocal folder keys eight
             // tracks before its send to the LEAD VOX BUS.
             let heard = |send: &&routing::Send| !matches!(send.to, routing::Destination::Track { channels, .. } if channels.start >= 2);
-            let mut sends: Vec<&routing::Send> = state.routing.sends_from(at).filter(|send| !send.muted && send.to_track_id().is_some()).filter(heard).collect();
+            let mut sends: Vec<&routing::Send> = state
+                .routing
+                .sends_from(at)
+                .filter(|send| !send.muted && send.to_track_id().is_some())
+                .filter(heard)
+                .collect();
             sends.sort_by_key(|send| send.id.0);
             let Some(route) = sends.first() else {
                 // Going nowhere (no parent send, no send that's heard): for
@@ -103,11 +108,16 @@ fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
                 // a stem whatever comes after it. The Coco mix's vocal folder
                 // cut from its bus went nowhere, and its singer's point was
                 // silent.
-                actions.push(ProjectAction::Routing(routing::RoutingAction::SetParentSend { track: at, on: true }));
+                actions.push(ProjectAction::Routing(routing::RoutingAction::SetParentSend {
+                    track: at,
+                    on: true,
+                }));
                 if at != track {
                     mute_sends(state, at, None, actions);
                 }
-                let Some(parent) = state.tracks.get(at).and_then(|t| t.parent) else { break };
+                let Some(parent) = state.tracks.get(at).and_then(|t| t.parent) else {
+                    break;
+                };
                 if seen.contains(&parent) {
                     break;
                 }
@@ -120,7 +130,10 @@ fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
             ways.push(route.id);
             if at == track {
                 // `sends_out_muted` muted it with the rest of the point's.
-                actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: route.id, muted: false }));
+                actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute {
+                    id: route.id,
+                    muted: false,
+                }));
             } else {
                 mute_sends(state, at, Some(route.id), actions);
             }
@@ -144,7 +157,10 @@ fn plain_route(state: &ProjectState, track: TrackId, actions: &mut Vec<ProjectAc
     for send in state.routing.sends() {
         let into = send.to_track_id().is_some_and(|to| on_the_way.contains(&to));
         if into && !send.muted && !ways.contains(&send.id) && !inside(state, send.from, track) {
-            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute {
+                id: send.id,
+                muted: true,
+            }));
         }
     }
     // A muted folder silences what's inside whichever way it leaves, so the
@@ -183,7 +199,10 @@ fn inside(state: &ProjectState, track: TrackId, folder: TrackId) -> bool {
 fn mute_sends(state: &ProjectState, track: TrackId, keep: Option<routing::SendId>, actions: &mut Vec<ProjectAction>) {
     for send in state.routing.sends_from(track) {
         if !send.muted && Some(send.id) != keep {
-            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute {
+                id: send.id,
+                muted: true,
+            }));
         }
     }
 }
@@ -195,15 +214,25 @@ fn plain_send(state: &ProjectState, send: &routing::Send, actions: &mut Vec<Proj
     for action in [
         SetSendLevel { id: send.id, gain: 1.0 },
         SetSendPan { id: send.id, pan: 0.0 },
-        SetSendTap { id: send.id, tap: routing::Tap::PostFader },
+        SetSendTap {
+            id: send.id,
+            tap: routing::Tap::PostFader,
+        },
     ] {
         actions.push(ProjectAction::Routing(action));
     }
-    for target in [automation::Target::SendVolume(send.id), automation::Target::SendPan(send.id), automation::Target::SendMute(send.id)] {
+    for target in [
+        automation::Target::SendVolume(send.id),
+        automation::Target::SendPan(send.id),
+        automation::Target::SendMute(send.id),
+    ] {
         let address = target.address();
         for envelope in state.automation.envelopes() {
             if envelope.target == address {
-                actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed { id: envelope.id, bypassed: true }));
+                actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed {
+                    id: envelope.id,
+                    bypassed: true,
+                }));
             }
         }
     }
@@ -217,10 +246,16 @@ fn plain_fader(state: &ProjectState, strip: StripId, actions: &mut Vec<ProjectAc
     for action in [
         MixerAction::SetVolume { id: strip, gain: 1.0 },
         MixerAction::SetPan { id: strip, pan: 0.0 },
-        MixerAction::SetPanMode { id: strip, mode: Some(mixer::PanMode::Balance) },
+        MixerAction::SetPanMode {
+            id: strip,
+            mode: Some(mixer::PanMode::Balance),
+        },
         MixerAction::SetPanLaw { id: strip, law: Some(1.0) },
         MixerAction::SetWidth { id: strip, width: 1.0 },
-        MixerAction::SetPolarity { id: strip, inverted: false },
+        MixerAction::SetPolarity {
+            id: strip,
+            inverted: false,
+        },
         MixerAction::SetMute { id: strip, muted: false },
     ] {
         actions.push(ProjectAction::Mixer(action));
@@ -231,8 +266,15 @@ fn plain_fader(state: &ProjectState, strip: StripId, actions: &mut Vec<ProjectAc
     };
     let fader = [of::VOLUME, of::TRIM_VOLUME, of::PAN, of::WIDTH, of::MUTE];
     for envelope in state.automation.envelopes() {
-        if envelope.target.holder == holder && fader.iter().any(|name| envelope.target.parameter == parameters::ParameterId::Name((*name).into())) {
-            actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed { id: envelope.id, bypassed: true }));
+        if envelope.target.holder == holder
+            && fader
+                .iter()
+                .any(|name| envelope.target.parameter == parameters::ParameterId::Name((*name).into()))
+        {
+            actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed {
+                id: envelope.id,
+                bypassed: true,
+            }));
         }
     }
 }
@@ -252,7 +294,10 @@ fn sends_out_muted(state: &ProjectState, track: TrackId, actions: &mut Vec<Proje
     for send in state.routing.sends() {
         let leaves = send.to_track_id().is_none_or(|to| !inside(Some(to)));
         if inside(Some(send.from)) && leaves && !send.muted {
-            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute { id: send.id, muted: true }));
+            actions.push(ProjectAction::Routing(routing::RoutingAction::SetSendMute {
+                id: send.id,
+                muted: true,
+            }));
         }
     }
 }
@@ -303,7 +348,10 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
                 // After its fader a track in a muted folder puts out as much as
                 // a muted one: nothing.
                 Tap::PostFader if state.mixer.in_a_muted_folder(&state.tracks, track) => {
-                    actions.push(ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(track), muted: true }));
+                    actions.push(ProjectAction::Mixer(MixerAction::SetMute {
+                        id: StripId::Track(track),
+                        muted: true,
+                    }));
                 }
                 Tap::PostFader => {}
                 Tap::PostFx => plain_fader(state, StripId::Track(track), &mut actions),
@@ -416,7 +464,10 @@ impl Mixing for TappedCopy {
 
 impl render::TappedMixing for TappedCopy {
     fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>> {
-        self.points.iter().map(|point| self.taps.last(point, frames).unwrap_or_default()).collect()
+        self.points
+            .iter()
+            .map(|point| self.taps.last(point, frames).unwrap_or_default())
+            .collect()
     }
 }
 
@@ -451,7 +502,12 @@ impl EngineMixdown {
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
         let (hosting, built_ins, states, tuner) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (mix.hosting.clone(), mix.built_ins.clone(), if self.live { mix.plugin_states() } else { Vec::new() }, self.live.then(|| mix.tuner.clone()))
+            (
+                mix.hosting.clone(),
+                mix.built_ins.clone(),
+                if self.live { mix.plugin_states() } else { Vec::new() },
+                self.live.then(|| mix.tuner.clone()),
+            )
         };
         // Playing from `from` on its first block, the metronome off: a
         // render starts there, nothing faded in (a `Play` would fade in
@@ -539,7 +595,11 @@ impl Mixdown for EngineMixdown {
     }
 
     fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
-        let copy = self.copy(&Hears::Master, (from, upto), &points.iter().map(|point| point.track).collect::<Vec<_>>())?;
+        let copy = self.copy(
+            &Hears::Master,
+            (from, upto),
+            &points.iter().map(|point| point.track).collect::<Vec<_>>(),
+        )?;
         let taps = crate::taps::EngineTaps {
             mix: Arc::clone(&copy.engine.mix),
             project: copy.engine.project.clone(),
@@ -553,4 +613,3 @@ impl Mixdown for EngineMixdown {
         }))
     }
 }
-

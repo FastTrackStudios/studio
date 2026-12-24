@@ -75,7 +75,10 @@ pub fn private_folder(folder: &Path) -> io::Result<()> {
     }
     let metadata = fs::symlink_metadata(folder)?;
     if metadata.uid() != me() || !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} isn't this user's private folder", folder.display())));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} isn't this user's private folder", folder.display()),
+        ));
     }
     Ok(())
 }
@@ -97,7 +100,13 @@ pub struct Card {
 
 impl std::fmt::Debug for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Card").field("app", &self.app).field("pid", &self.pid).field("socket", &self.socket).field("folder", &self.folder).field("started", &self.started).finish_non_exhaustive()
+        f.debug_struct("Card")
+            .field("app", &self.app)
+            .field("pid", &self.pid)
+            .field("socket", &self.socket)
+            .field("folder", &self.folder)
+            .field("started", &self.started)
+            .finish_non_exhaustive()
     }
 }
 
@@ -111,7 +120,10 @@ impl Card {
     pub fn read(path: &Path) -> io::Result<Card> {
         let metadata = fs::metadata(path)?;
         if metadata.uid() != me() || metadata.permissions().mode() & 0o077 != 0 {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is open to others: not trusted", path.display())));
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is open to others: not trusted", path.display()),
+            ));
         }
         serde_json::from_slice(&fs::read(path)?).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))
     }
@@ -230,7 +242,10 @@ impl Pointing {
     /// # Errors
     /// A flag that isn't one, or one missing its value.
     pub fn from_args(args: &[String]) -> Result<Pointing, String> {
-        let mut pointing = Pointing { held: Vec::new(), steps: Vec::new() };
+        let mut pointing = Pointing {
+            held: Vec::new(),
+            steps: Vec::new(),
+        };
         let mut words = args.iter().map(String::as_str).peekable();
         let missing = |flag: &str| format!("{flag} needs a value: {POINT_USAGE}");
         while let Some(word) = words.next() {
@@ -239,13 +254,34 @@ impl Pointing {
                 "--window" | "--socket" | "--session" => {
                     value()?;
                 }
-                "--held" => pointing.held.extend(value()?.split(',').map(|key| key.trim().to_lowercase()).filter(|key| !key.is_empty())),
-                "--press" => pointing.steps.push(PointStep::Press { at: value()?, button: None, clicks: 1 }),
-                "--move" => pointing.steps.push(PointStep::Move { to: value()?, steps: None, ms: MOVE_MS }),
+                "--held" => pointing.held.extend(
+                    value()?
+                        .split(',')
+                        .map(|key| key.trim().to_lowercase())
+                        .filter(|key| !key.is_empty()),
+                ),
+                "--press" => pointing.steps.push(PointStep::Press {
+                    at: value()?,
+                    button: None,
+                    clicks: 1,
+                }),
+                "--move" => pointing.steps.push(PointStep::Move {
+                    to: value()?,
+                    steps: None,
+                    ms: MOVE_MS,
+                }),
                 "--drag" => {
                     let (from, to) = (value()?, words.next().map(str::to_owned).ok_or_else(|| missing("--drag FROM"))?);
-                    pointing.steps.push(PointStep::Press { at: from, button: None, clicks: 1 });
-                    pointing.steps.push(PointStep::Move { to, steps: None, ms: MOVE_MS });
+                    pointing.steps.push(PointStep::Press {
+                        at: from,
+                        button: None,
+                        clicks: 1,
+                    });
+                    pointing.steps.push(PointStep::Move {
+                        to,
+                        steps: None,
+                        ms: MOVE_MS,
+                    });
                     pointing.steps.push(PointStep::Release { at: None });
                 }
                 "--release" => {
@@ -256,11 +292,17 @@ impl Pointing {
                     let said = value()?;
                     let (lines, across) = said.split_once(',').unwrap_or((&said, "0"));
                     let number = |n: &str| n.trim().parse::<f64>().map_err(|_| format!("--wheel {said}: lines down[,across]"));
-                    pointing.steps.push(PointStep::Wheel { at: None, lines: number(lines)?, across: number(across)? });
+                    pointing.steps.push(PointStep::Wheel {
+                        at: None,
+                        lines: number(lines)?,
+                        across: number(across)?,
+                    });
                 }
                 "--wait" => {
                     let ms = value()?;
-                    pointing.steps.push(PointStep::Wait { ms: ms.parse().map_err(|_| format!("--wait {ms}: milliseconds"))? });
+                    pointing.steps.push(PointStep::Wait {
+                        ms: ms.parse().map_err(|_| format!("--wait {ms}: milliseconds"))?,
+                    });
                 }
                 // What changes the step before it.
                 "--button" | "--clicks" | "--steps" | "--ms" | "--over" => {
@@ -269,7 +311,11 @@ impl Pointing {
                     // `--drag` ends with its release: its move is the one before.
                     let last = match (word, pointing.steps.as_slice()) {
                         ("--steps" | "--ms", [.., PointStep::Move { .. }, PointStep::Release { at: None }]) => pointing.steps.len() - 2,
-                        _ => pointing.steps.len().checked_sub(1).ok_or_else(|| format!("{word} changes the step before it: {POINT_USAGE}"))?,
+                        _ => pointing
+                            .steps
+                            .len()
+                            .checked_sub(1)
+                            .ok_or_else(|| format!("{word} changes the step before it: {POINT_USAGE}"))?,
                     };
                     match (word, &mut pointing.steps[last]) {
                         ("--button", PointStep::Press { button, .. }) => *button = Some(said),
@@ -277,7 +323,11 @@ impl Pointing {
                         ("--steps", PointStep::Move { steps, .. }) => *steps = Some(u32::try_from(number(&said)?).unwrap_or(u32::MAX)),
                         ("--ms", PointStep::Move { ms, .. }) => *ms = number(&said)?,
                         ("--over", PointStep::Wheel { at, .. }) => *at = Some(said),
-                        _ => return Err(format!("{word} follows the step it changes (--button and --clicks a press, --steps and --ms a move or a drag, --over a wheel)")),
+                        _ => {
+                            return Err(format!(
+                                "{word} follows the step it changes (--button and --clicks a press, --steps and --ms a move or a drag, --over a wheel)"
+                            ));
+                        }
                     }
                 }
                 other => return Err(format!("{other}? {POINT_USAGE}")),
@@ -390,13 +440,20 @@ pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Pat
         pid,
         socket: socket.clone(),
         folder: session.map(Path::to_path_buf),
-        started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
+        started: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs()),
         pass: pass.clone(),
     };
     let card_path = Card::path_for(&socket);
     let written = card_path.with_extension("json.new");
     {
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&written)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&written)?;
         file.write_all(&serde_json::to_vec(&card).map_err(io::Error::other)?)?;
     }
     fs::rename(&written, &card_path)?;
@@ -434,7 +491,9 @@ pub fn clear_dead(folder: &Path) -> usize {
     let Ok(entries) = fs::read_dir(folder) else { return 0 };
     let mut removed = 0;
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
         let Some(rest) = name.strip_prefix("control-") else { continue };
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         let suffix = &rest[digits.len()..];
@@ -493,7 +552,12 @@ impl OpenSteps<'_> {
             Some(step @ (BeginHistoryStep { .. } | EndHistoryStep { .. })) if ran.is_ok() => {
                 self.open.retain(|open| open.window != window || open.song.as_deref() != song);
                 if let BeginHistoryStep { name, .. } = step {
-                    self.open.push(Opened { name, by, window, song: song.map(str::to_owned) });
+                    self.open.push(Opened {
+                        name,
+                        by,
+                        window,
+                        song: song.map(str::to_owned),
+                    });
                 }
             }
             _ => {}
@@ -505,7 +569,10 @@ impl OpenSteps<'_> {
 impl Drop for OpenSteps<'_> {
     fn drop(&mut self) {
         for Opened { name, by, window, song } in std::mem::take(&mut self.open) {
-            let end = history::HistoryAction::EndHistoryStep { name: name.clone(), unfinished: true };
+            let end = history::HistoryAction::EndHistoryStep {
+                name: name.clone(),
+                unfinished: true,
+            };
             if let Err(why) = self.run(window, song.as_deref(), Request { by, action: end.into() }) {
                 // Closed already (it was left too long, or its song is shut).
                 tracing::info!(%name, %why, "a client went with a history step open, and it couldn't be ended");
@@ -518,7 +585,11 @@ impl Drop for OpenSteps<'_> {
 fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     let mut lines = BufReader::new(stream).lines();
-    let first: Value = lines.next().transpose()?.and_then(|line| serde_json::from_str(&line).ok()).unwrap_or(Value::Null);
+    let first: Value = lines
+        .next()
+        .transpose()?
+        .and_then(|line| serde_json::from_str(&line).ok())
+        .unwrap_or(Value::Null);
     if !first["hello"]["pass"].as_str().is_some_and(|offered| opens(pass, offered)) {
         writeln!(out, "{}", json!({ "refused": "a control client brings the pass from its card" }))?;
         return Ok(());
@@ -547,7 +618,10 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             // field called `by` of its own).
             let by = serde_json::from_value::<session::Author>(request["by"].clone()).unwrap_or(session::Author::LOCAL);
             let parsed = serde_json::from_value::<action_call::Value>(run.clone())
-                .map_err(|why| ActionError::BadArguments { name: "run".into(), why: why.to_string() })
+                .map_err(|why| ActionError::BadArguments {
+                    name: "run".into(),
+                    why: why.to_string(),
+                })
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
             match parsed {
@@ -594,7 +668,11 @@ pub fn running(folder: &Path) -> Vec<Card> {
     let mut cards: Vec<Card> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("control-") && name.ends_with(".json")))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("control-") && name.ends_with(".json"))
+        })
         .filter_map(|path| Card::read(&path).ok())
         .filter(|card| UnixStream::connect(&card.socket).is_ok())
         .collect();
@@ -626,18 +704,34 @@ pub fn find(folder: &Path, which: &Which) -> Result<Card, String> {
         Which::NewestOf(app) => cards.into_iter().find(|card| card.app == *app),
         Which::Session(session) => {
             let wanted = session.canonicalize().unwrap_or_else(|_| session.clone());
-            cards.into_iter().find(|card| card.folder.as_ref().is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted))
+            cards.into_iter().find(|card| {
+                card.folder
+                    .as_ref()
+                    .is_some_and(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) == wanted)
+            })
         }
         Which::Socket(socket) => cards.into_iter().find(|card| card.socket == *socket),
     };
     found.ok_or_else(|| match which {
-        Which::Newest => format!("no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`", folder.display()),
+        Which::Newest => format!(
+            "no Studio is running for this user (no answering control socket in {}): start Studio, or `studio mcp --start`",
+            folder.display()
+        ),
         Which::NewestOf(app) => {
-            let others: Vec<String> = running(folder).iter().map(|card| format!("{} (process {}, --socket {})", card.app, card.pid, card.socket.display())).collect();
+            let others: Vec<String> = running(folder)
+                .iter()
+                .map(|card| format!("{} (process {}, --socket {})", card.app, card.pid, card.socket.display()))
+                .collect();
             let lower = app.to_lowercase();
             match others.as_slice() {
-                [] => format!("no {app} is running for this user (no answering control socket in {}): open {app}, or `{lower} mcp --start`", folder.display()),
-                _ => format!("no {app} is running for this user; running: {} (name one with --socket), or `{lower} mcp --start`", others.join(", ")),
+                [] => format!(
+                    "no {app} is running for this user (no answering control socket in {}): open {app}, or `{lower} mcp --start`",
+                    folder.display()
+                ),
+                _ => format!(
+                    "no {app} is running for this user; running: {} (name one with --socket), or `{lower} mcp --start`",
+                    others.join(", ")
+                ),
             }
         }
         Which::Session(session) => format!("no running Studio hosts {}", session.display()),
@@ -671,7 +765,12 @@ impl Client {
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let reply: Value = serde_json::from_str(&line).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
-        let hello = reply.get("hello").cloned().ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, reply["refused"].as_str().unwrap_or("refused").to_owned()))?;
+        let hello = reply.get("hello").cloned().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                reply["refused"].as_str().unwrap_or("refused").to_owned(),
+            )
+        })?;
         Ok(Client {
             lines: Mutex::new((reader, out, 0)),
             hello,
@@ -781,12 +880,14 @@ impl Runner for Client {
     fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
         let name = request.action.name().to_string();
         let song = self.song().filter(|_| !APP_WIDE.contains(&request.action.name().contract));
-        let reply = self.ask_on(json!({ "run": action_json(&request.action), "by": request.by }), song).map_err(|why| {
-            Refusal::Action(ActionError::BadArguments {
-                name: name.clone(),
-                why: format!("Studio didn't answer: {why}"),
-            })
-        })?;
+        let reply = self
+            .ask_on(json!({ "run": action_json(&request.action), "by": request.by }), song)
+            .map_err(|why| {
+                Refusal::Action(ActionError::BadArguments {
+                    name: name.clone(),
+                    why: format!("Studio didn't answer: {why}"),
+                })
+            })?;
         if let Some(refused) = reply.get("refused") {
             return Err(serde_json::from_value(refused.clone()).unwrap_or_else(|why| {
                 Refusal::Action(ActionError::BadArguments {
@@ -796,7 +897,10 @@ impl Runner for Client {
             }));
         }
         if let Some(error) = reply.get("error") {
-            return Err(Refusal::Action(ActionError::BadArguments { name, why: error.to_string() }));
+            return Err(Refusal::Action(ActionError::BadArguments {
+                name,
+                why: error.to_string(),
+            }));
         }
         Ok(reply.get("ok").filter(|answer| !answer.is_null()).cloned())
     }

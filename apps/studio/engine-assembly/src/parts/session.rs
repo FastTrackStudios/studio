@@ -6,15 +6,15 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use account::Accounts as _;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
 #[allow(unused_imports)]
-use account::Accounts as _;
-#[allow(unused_imports)]
 use set_playback::SetPlayback as _;
+use std::collections::BTreeMap;
 
 impl Engine {
     /// [`run`](Self::run)'s session actions (its arms, as they were).
@@ -23,7 +23,11 @@ impl Engine {
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // Who is here, the lock and the connection: the session host's.
-            Action::Session(act) => self.session_service.act(request.by, act.clone()).map(|()| None).map_err(Refusal::Session),
+            Action::Session(act) => self
+                .session_service
+                .act(request.by, act.clone())
+                .map(|()| None)
+                .map_err(Refusal::Session),
             Action::Sync(act) => self.session_service.sync(*act).map(|()| None).map_err(Refusal::Sync),
             // Answered with the connection after it (sharing: its invite).
             Action::Connection(act) => self
@@ -106,14 +110,21 @@ impl Engine {
                     }
                     None => 0,
                 };
-                let (show, shows) = self.session.light_shows().ok_or_else(|| refused(session_history::SessionError::NoFolder))?;
+                let (show, shows) = self
+                    .session
+                    .light_shows()
+                    .ok_or_else(|| refused(session_history::SessionError::NoFolder))?;
                 Ok(Some(serde_json::json!({ "show": show, "shows": shows, "actions": actions })))
             }
             Action::ProjectFile(
-                project_file::ProjectFileAction::OpenSession { path: Some(path), .. } | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
+                project_file::ProjectFileAction::OpenSession { path: Some(path), .. }
+                | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
             ) if self.old_song(Path::new(path)).is_some() => {
                 let format = self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default();
-                Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession { path: path.clone(), format }))
+                Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession {
+                    path: path.clone(),
+                    format,
+                }))
             }
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
@@ -121,7 +132,10 @@ impl Engine {
                 if let project_file::ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
                 }
-                let done = self.files.run(file.clone(), project_file::When(now_seconds())).map_err(Refusal::ProjectFile)?;
+                let done = self
+                    .files
+                    .run(file.clone(), project_file::When(now_seconds()))
+                    .map_err(Refusal::ProjectFile)?;
                 if let Some(folder) = self.session.folder() {
                     self.media_in(&folder);
                 }
@@ -140,7 +154,9 @@ impl Engine {
     /// saved song still plays it. Saved where its media is, nothing changes.
     fn keep_media_where_it_is(&self, to: &Path) {
         let opened_in = std::path::PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone());
-        let (Ok(opened_in), Ok(to)) = (std::path::absolute(opened_in), std::path::absolute(to)) else { return };
+        let (Ok(opened_in), Ok(to)) = (std::path::absolute(opened_in), std::path::absolute(to)) else {
+            return;
+        };
         if self.session.folder().is_some() || opened_in == to {
             return;
         }
@@ -162,12 +178,19 @@ impl Engine {
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
         // A load of its own, unless the caller began one (and finishes it).
-        let name = path.file_stem().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-        let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) { loading::Opening::Session } else { loading::Opening::Import };
+        let name = path
+            .file_stem()
+            .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) {
+            loading::Opening::Session
+        } else {
+            loading::Opening::Import
+        };
         let own = self.loading.begin_unless_loading(&name, opening);
         let opened = self.open_reported(path);
         if let Err(why) = &opened {
-            self.loading.problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
+            self.loading
+                .problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
         }
         self.loading.engine_done();
         if own {
@@ -180,7 +203,11 @@ impl Engine {
     fn open_reported(&self, path: &Path) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
-            let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
+            let folder = if path.is_dir() {
+                path
+            } else {
+                path.parent().unwrap_or(Path::new("."))
+            };
             self.loading.reading_folder(folder);
             self.media_in(folder);
             let (how, actions) = SessionOpened::of(self.session.open(folder)?);
@@ -191,11 +218,17 @@ impl Engine {
             return Ok(Open::Session(how, actions));
         }
         let shown = path.display().to_string();
-        self.loading.item_once(loading::Stage::Reading, &crate::load_feed::file_name(&media::MediaId(shown.clone())), std::fs::metadata(path).map_or(0, |found| found.len()));
+        self.loading.item_once(
+            loading::Stage::Reading,
+            &crate::load_feed::file_name(&media::MediaId(shown.clone())),
+            std::fs::metadata(path).map_or(0, |found| found.len()),
+        );
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
         let (building, not_carried, moved) = if is("rpp") {
             let importing = self.importing().ok_or_else(|| OpenError::NoImport { path: shown.clone() })?;
-            let opened = importing.reaper(&text, path.parent().unwrap_or(Path::new(""))).map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
+            let opened = importing
+                .reaper(&text, path.parent().unwrap_or(Path::new("")))
+                .map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
             (opened.actions, opened.not_carried, opened.moved)
         } else {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
@@ -263,34 +296,64 @@ impl Engine {
     /// `act` on `by`'s timeline presence, and sent to everyone as theirs
     /// (their pointer and playhead kept). Refused for someone not in the
     /// session: a presence is a person's (join first).
-    pub(crate) fn midi_selection_presence(&self, by: session::Author, act: &midi_selection::SelectionAction) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn midi_selection_presence(
+        &self,
+        by: session::Author,
+        act: &midi_selection::SelectionAction,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use midi_selection::SelectionAction as S;
         let session = self.session_service.session();
-        let device = session.device(by).ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
+        let device = session
+            .device(by)
+            .ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
         let item = match act {
-            S::SelectNotes { item, .. } | S::SelectWhere { item, .. } | S::SelectSimilar { item, .. } | S::InvertSelection { item } | S::SelectEvents { item, .. } | S::SelectEventsWhere { item, .. } => Some(*item),
+            S::SelectNotes { item, .. }
+            | S::SelectWhere { item, .. }
+            | S::SelectSimilar { item, .. }
+            | S::InvertSelection { item }
+            | S::SelectEvents { item, .. }
+            | S::SelectEventsWhere { item, .. } => Some(*item),
             S::SelectNone => None,
         };
         let content = match item {
             Some(id) => {
                 let state = self.project.state();
-                let found = state.items.get(id).ok_or(actions::Refusal::MidiItem(midi_item::MidiItemError::NoSuchItem { id }))?;
+                let found = state
+                    .items
+                    .get(id)
+                    .ok_or(actions::Refusal::MidiItem(midi_item::MidiItemError::NoSuchItem { id }))?;
                 midi_item::MidiItem::of(found).ok_or(actions::Refusal::MidiItem(midi_item::MidiItemError::NotMidi { id }))?
             }
             None => midi_item::MidiItem::new(),
         };
         let midi = device.presence.midi.apply(&content, act).map_err(actions::Refusal::MidiSelection)?;
-        let presence = session::Presence { midi, ..device.presence.clone() };
+        let presence = session::Presence {
+            midi,
+            ..device.presence.clone()
+        };
         let at_ms = device.heard_ms;
-        self.session_service.act(by, session::SessionAction::SetPresence { presence, at_ms }).map_err(actions::Refusal::Session)?;
+        self.session_service
+            .act(by, session::SessionAction::SetPresence { presence, at_ms })
+            .map_err(actions::Refusal::Session)?;
         Ok(None)
     }
 
-    pub(crate) fn timeline_presence(&self, by: session::Author, act: &timeline::TimelineAction) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn timeline_presence(
+        &self,
+        by: session::Author,
+        act: &timeline::TimelineAction,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let mut timelines = self.timelines.lock().unwrap_or_else(PoisonError::into_inner);
-        let next = timelines.get(&by).cloned().unwrap_or_default().apply(act).map_err(actions::Refusal::Timeline)?;
+        let next = timelines
+            .get(&by)
+            .cloned()
+            .unwrap_or_default()
+            .apply(act)
+            .map_err(actions::Refusal::Timeline)?;
         let session = self.session_service.session();
-        let device = session.device(by).ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
+        let device = session
+            .device(by)
+            .ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
         let presence = session::Presence {
             timeline: next.presence.clone(),
             ..device.presence.clone()
@@ -449,5 +512,8 @@ fn whole_paths(state: &ProjectState, folder: &Path) -> Vec<project::ProjectActio
         let path = folder.join(source);
         (Path::new(source).is_relative() && !source.is_empty()).then(|| path.to_string_lossy().into_owned())
     };
-    audio_item::sources_changed(state.items.all(), whole).into_iter().map(Into::into).collect()
+    audio_item::sources_changed(state.items.all(), whole)
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }

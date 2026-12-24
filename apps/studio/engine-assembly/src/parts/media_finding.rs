@@ -69,8 +69,15 @@ impl Engine {
         // What the song plays already: another file found by its name alone
         // isn't played for it.
         let state = self.project.state();
-        let playing: HashSet<PathBuf> = audio_item::sources(state.items.all()).filter(|source| !missing.contains(*source)).map(|source| song.join(source)).collect();
-        Ok(::media_finding::find(missing.iter().map(String::as_str), |name| places.get(name).cloned().unwrap_or_default(), |path| playing.contains(Path::new(path))))
+        let playing: HashSet<PathBuf> = audio_item::sources(state.items.all())
+            .filter(|source| !missing.contains(*source))
+            .map(|source| song.join(source))
+            .collect();
+        Ok(::media_finding::find(
+            missing.iter().map(String::as_str),
+            |name| places.get(name).cloned().unwrap_or_default(),
+            |path| playing.contains(Path::new(path)),
+        ))
     }
 
     /// Every item playing a file of `finding`'s plays it where it was found:

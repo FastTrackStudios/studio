@@ -70,7 +70,14 @@ pub fn change_point(cues: &[Cue], spot: &Spot) -> Option<ChangePoint> {
         Some(rule) if rule.every > 0 && !rule.with.is_empty() => {
             let step = spot.bar / rule.every;
             let turn = step as usize % (rule.with.len() + 1);
-            (step, if turn == 0 { own.patch.clone() } else { rule.with[turn - 1].clone() })
+            (
+                step,
+                if turn == 0 {
+                    own.patch.clone()
+                } else {
+                    rule.with[turn - 1].clone()
+                },
+            )
         }
         _ => (0, own.patch.clone()),
     };
@@ -275,7 +282,8 @@ impl AutoPatches {
             let ran = (now_ms - last.at_ms).max(0.0) / 1e3;
             // A new song's start is a change point; in a song, only playing
             // on through one is.
-            last.song != song || (playing && last.playing && seconds >= last.seconds - 0.05 && seconds - last.seconds <= ran * 1.25 + SLACK_S)
+            last.song != song
+                || (playing && last.playing && seconds >= last.seconds - 0.05 && seconds - last.seconds <= ran * 1.25 + SLACK_S)
         });
         self.current = Some(point.patch.clone());
         if !self.on {
@@ -305,11 +313,19 @@ mod tests {
     }
 
     fn spot(section: &str, nth: u32, bar: u32) -> Spot {
-        Spot { section: section.into(), nth, bar }
+        Spot {
+            section: section.into(),
+            nth,
+            bar,
+        }
     }
 
     fn point(cue: usize, patch: &str) -> ChangePoint {
-        ChangePoint { cue, step: 0, patch: patch.into() }
+        ChangePoint {
+            cue,
+            step: 0,
+            patch: patch.into(),
+        }
     }
 
     #[test]
@@ -321,7 +337,11 @@ mod tests {
         assert_eq!(at("Tag", 3), None, "numbered repeats, and no third: the patch stays");
         assert_eq!(at("Bridge", 1), None);
         let plain = [cue("Verse", "v"), cue("Chorus", "c")];
-        assert_eq!(change_point(&plain, &spot("Verse", 2, 0)), None, "a second Verse with no cue of its own holds: nothing from the name");
+        assert_eq!(
+            change_point(&plain, &spot("Verse", 2, 0)),
+            None,
+            "a second Verse with no cue of its own holds: nothing from the name"
+        );
         assert_eq!(section_key("Tag", 1), "Tag");
         assert_eq!(section_key(" Tag ", 3), "Tag (3)");
     }
@@ -329,12 +349,28 @@ mod tests {
     #[test]
     fn a_songs_changes_are_its_sections_and_their_turns() {
         let verse = Cue {
-            alternate: Some(Alternate { every: 2, with: vec!["Funk".into()] }),
+            alternate: Some(Alternate {
+                every: 2,
+                with: vec!["Funk".into()],
+            }),
             ..cue("Verse 1", "Ambient")
         };
         let cues = [cue("Intro", "Funk"), verse, cue("Chorus", "Funk")];
-        let span = |name: &str, bar, bars| SectionSpan { name: name.into(), nth: 1, bar, bars };
-        let plan = planned(&cues, &[span("Intro", 3, 8), span("Verse 1", 11, 6), span("Chorus", 17, 8), span("END", 25, 2)]);
+        let span = |name: &str, bar, bars| SectionSpan {
+            name: name.into(),
+            nth: 1,
+            bar,
+            bars,
+        };
+        let plan = planned(
+            &cues,
+            &[
+                span("Intro", 3, 8),
+                span("Verse 1", 11, 6),
+                span("Chorus", 17, 8),
+                span("END", 25, 2),
+            ],
+        );
         let said: Vec<(i32, &str)> = plan.iter().map(|each| (each.bar, each.patch.as_str())).collect();
         assert_eq!(said, [(3, "Funk"), (11, "Ambient"), (13, "Funk"), (15, "Ambient"), (17, "Funk")]);
     }
@@ -342,7 +378,10 @@ mod tests {
     #[test]
     fn patches_take_turns_every_n_bars_inside_a_section() {
         let verse = Cue {
-            alternate: Some(Alternate { every: 2, with: vec!["Funk".into()] }),
+            alternate: Some(Alternate {
+                every: 2,
+                with: vec!["Funk".into()],
+            }),
             ..cue("Verse 1", "Ambient")
         };
         let cues = [cue("Intro", "Funk"), verse];
@@ -369,12 +408,10 @@ mod tests {
     #[test]
     fn a_change_point_fires_once_and_not_again_on_the_next_tick() {
         let mut auto = AutoPatches::default();
-        assert_eq!(play(&mut auto, 0.0, &[(0, "a"), (0, "a"), (1, "b"), (1, "b")]), [
-            Change::Fire("a".into()),
-            Change::Nothing,
-            Change::Fire("b".into()),
-            Change::Nothing
-        ]);
+        assert_eq!(
+            play(&mut auto, 0.0, &[(0, "a"), (0, "a"), (1, "b"), (1, "b")]),
+            [Change::Fire("a".into()), Change::Nothing, Change::Fire("b".into()), Change::Nothing]
+        );
     }
 
     #[test]
@@ -385,10 +422,22 @@ mod tests {
         auto.rig_plays("a");
         auto.rig_plays("lead");
         assert_eq!(auto.held(), Some(&Hold::Manual("lead".into())));
-        assert_eq!(auto.at(1, &point(0, "a"), 0.5, true, 500.0), Change::Nothing, "the next tick re-asserts nothing");
+        assert_eq!(
+            auto.at(1, &point(0, "a"), 0.5, true, 500.0),
+            Change::Nothing,
+            "the next tick re-asserts nothing"
+        );
         // A seek back into the same song, another section: held.
-        assert_eq!(auto.at(1, &point(2, "c"), 40.0, true, 600.0), Change::Held, "a seek doesn't fire over the hold");
-        assert_eq!(auto.at(1, &point(2, "c"), 40.5, true, 1_100.0), Change::Nothing, "a resync of the same place fires nothing");
+        assert_eq!(
+            auto.at(1, &point(2, "c"), 40.0, true, 600.0),
+            Change::Held,
+            "a seek doesn't fire over the hold"
+        );
+        assert_eq!(
+            auto.at(1, &point(2, "c"), 40.5, true, 1_100.0),
+            Change::Nothing,
+            "a resync of the same place fires nothing"
+        );
         // Played on into the next change point: it fires, and the hold is gone.
         assert_eq!(auto.at(1, &point(3, "d"), 41.0, true, 1_600.0), Change::Fire("d".into()));
         assert_eq!(auto.held(), None);
@@ -430,13 +479,25 @@ mod tests {
     fn off_fires_nothing_and_on_waits_for_the_next_change_point() {
         let mut auto = AutoPatches::default();
         auto.set(false);
-        assert!(play(&mut auto, 0.0, &[(0, "a"), (1, "b"), (2, "c")]).iter().all(|change| *change == Change::Off || *change == Change::Nothing));
+        assert!(
+            play(&mut auto, 0.0, &[(0, "a"), (1, "b"), (2, "c")])
+                .iter()
+                .all(|change| *change == Change::Off || *change == Change::Nothing)
+        );
         assert_eq!(auto.current(), Some("c"));
         auto.set(true);
         assert_eq!(auto.held(), Some(&Hold::Resumed));
-        assert_eq!(auto.at(1, &point(2, "c"), 2.5, true, 2_500.0), Change::Nothing, "back on, the place it's in doesn't jump");
+        assert_eq!(
+            auto.at(1, &point(2, "c"), 2.5, true, 2_500.0),
+            Change::Nothing,
+            "back on, the place it's in doesn't jump"
+        );
         assert_eq!(auto.at(1, &point(5, "x"), 60.0, true, 2_600.0), Change::Held, "nor a seek");
-        assert_eq!(auto.at(1, &point(6, "y"), 61.0, true, 3_600.0), Change::Fire("y".into()), "the next change point does");
+        assert_eq!(
+            auto.at(1, &point(6, "y"), 61.0, true, 3_600.0),
+            Change::Fire("y".into()),
+            "the next change point does"
+        );
     }
 
     #[test]
@@ -460,10 +521,18 @@ mod tests {
     #[test]
     fn alternating_turns_are_change_points() {
         let mut auto = AutoPatches::default();
-        let turn = |step: u32, patch: &str| ChangePoint { cue: 1, step, patch: patch.into() };
+        let turn = |step: u32, patch: &str| ChangePoint {
+            cue: 1,
+            step,
+            patch: patch.into(),
+        };
         assert_eq!(auto.at(1, &turn(0, "amb"), 0.0, true, 0.0), Change::Fire("amb".into()));
         auto.rig_plays("amb");
         auto.rig_plays("lead");
-        assert_eq!(auto.at(1, &turn(1, "funk"), 1.0, true, 1_000.0), Change::Fire("funk".into()), "the hold lasts to the next turn");
+        assert_eq!(
+            auto.at(1, &turn(1, "funk"), 1.0, true, 1_000.0),
+            Change::Fire("funk".into()),
+            "the hold lasts to the next turn"
+        );
     }
 }

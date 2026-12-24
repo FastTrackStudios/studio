@@ -18,11 +18,7 @@ const INK: &str = "#f1ebfb";
 const DIM: &str = "#c4b5e0";
 
 /// The comb: notches across the lid, drawn as a swept response.
-fn comb(
-    b: &mut frame::surface::widgets::Builder<'_>,
-    lid: frame::document::proto::NodeId,
-    cy: f64,
-) {
+fn comb(b: &mut frame::surface::widgets::Builder<'_>, lid: frame::document::proto::NodeId, cy: f64) {
     let (x0, x1) = (36.0, LW - 36.0);
     let pts: Vec<(f64, f64)> = (0..=240)
         .map(|i| {
@@ -48,17 +44,11 @@ pub fn face() -> Face {
         pedal::knob_row(
             b,
             lid,
-            &[
-                ("flanger/rate", "Rate"),
-                ("flanger/depth", "Depth"),
-                ("flanger/regen", "Regen"),
-            ],
+            &[("flanger/rate", "Rate"), ("flanger/depth", "Depth"), ("flanger/regen", "Regen")],
             70.0,
             &big,
         );
-        let small = Dial::new("knob.metal", "black", 32.0, INK, DIM)
-            .legend(7.5)
-            .legend_at(214.0);
+        let small = Dial::new("knob.metal", "black", 32.0, INK, DIM).legend(7.5).legend_at(214.0);
         pedal::knob_row(
             b,
             lid,
@@ -75,15 +65,7 @@ pub fn face() -> Face {
 
         pedal::rule(b, lid, 236.0, &ui::alpha(INK, 0.3));
         comb(b, lid, 290.0);
-        pedal::title(
-            b,
-            lid,
-            "Flanger",
-            "Through-zero jet · regeneration",
-            290.0,
-            INK,
-            DIM,
-        );
+        pedal::title(b, lid, "Flanger", "Through-zero jet · regeneration", 290.0, INK, DIM);
         pedal::rule(b, lid, 340.0, &ui::alpha(INK, 0.3));
 
         let bat = Place::new("Circuit")

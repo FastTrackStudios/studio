@@ -71,7 +71,11 @@ impl Finding {
     pub fn standing<'a>(&self, sources: impl IntoIterator<Item = &'a str>) -> Finding {
         let named: alloc::collections::BTreeSet<&str> = sources.into_iter().collect();
         let (undone, found): (Vec<Found>, Vec<Found>) = self.found.iter().cloned().partition(|found| named.contains(found.from.as_str()));
-        let missing = undone.into_iter().map(|undone| undone.from).chain(self.missing.iter().cloned()).collect();
+        let missing = undone
+            .into_iter()
+            .map(|undone| undone.from)
+            .chain(self.missing.iter().cloned())
+            .collect();
         Finding { found, missing }
     }
 }
@@ -136,7 +140,11 @@ pub fn is_every_songs(folder: &str) -> bool {
 /// Whether the paths agree on a folder that says whose file it is, not only
 /// on a `Media`.
 fn names_the_folder(a: &str, b: &str) -> bool {
-    parts(a).rev().skip(1).take(shared_folders(a, b)).any(|folder| !is_every_songs(folder))
+    parts(a)
+        .rev()
+        .skip(1)
+        .take(shared_folders(a, b))
+        .any(|folder| !is_every_songs(folder))
 }
 
 /// Which of `places` (each of the wanted name) is the file the song calls
@@ -160,7 +168,10 @@ pub fn choose<'a>(wanted: &str, places: &'a [Place]) -> Option<&'a Place> {
 /// when it would be found for two.
 #[must_use]
 pub fn find<'a>(wanted: impl IntoIterator<Item = &'a str>, places: impl Fn(&str) -> Vec<Place>, taken: impl Fn(&str) -> bool) -> Finding {
-    let chosen: Vec<(&str, Option<String>)> = wanted.into_iter().map(|from| (from, choose(from, &places(&name_of(from))).map(|place| place.path.clone()))).collect();
+    let chosen: Vec<(&str, Option<String>)> = wanted
+        .into_iter()
+        .map(|from| (from, choose(from, &places(&name_of(from))).map(|place| place.path.clone())))
+        .collect();
     let anothers = |from: &str, to: &str| taken(to) || chosen.iter().any(|(other, at)| *other != from && at.as_deref() == Some(to));
     let mut finding = Finding::default();
     for (from, to) in &chosen {

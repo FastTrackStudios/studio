@@ -104,23 +104,16 @@ impl PcmFile {
             }
         };
         if info.channels == 0 || info.sample_rate == 0 {
-            return Err(SamplerError::Probe(format!(
-                "{}: degenerate wav header",
-                path.display()
-            )));
+            return Err(SamplerError::Probe(format!("{}: degenerate wav header", path.display())));
         }
         if info.data_offset == 0 {
-            return Err(SamplerError::Probe(format!(
-                "{}: no data chunk",
-                path.display()
-            )));
+            return Err(SamplerError::Probe(format!("{}: no data chunk", path.display())));
         }
 
         let file = std::fs::File::open(path)?;
         // SAFETY: the mapping is read-only; concurrent file truncation
         // would fault, which we accept for media files.
-        let map = unsafe { memmap2::Mmap::map(&file) }
-            .map_err(|e| SamplerError::Probe(format!("{}: mmap: {e}", path.display())))?;
+        let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| SamplerError::Probe(format!("{}: mmap: {e}", path.display())))?;
         // Hint the kernel we'll read mostly sequentially around the playhead.
         let _ = map.advise(memmap2::Advice::Sequential);
 
@@ -192,15 +185,10 @@ impl PcmFile {
         match self.format {
             PcmFormat::I16 => i16::from_le_bytes([b[off], b[off + 1]]) as f32 / 32768.0,
             PcmFormat::I24 => {
-                let v =
-                    ((b[off] as i32) << 8 | (b[off + 1] as i32) << 16 | (b[off + 2] as i32) << 24)
-                        >> 8;
+                let v = ((b[off] as i32) << 8 | (b[off + 1] as i32) << 16 | (b[off + 2] as i32) << 24) >> 8;
                 v as f32 / 8_388_608.0
             }
-            PcmFormat::I32 => {
-                i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) as f32
-                    / 2_147_483_648.0
-            }
+            PcmFormat::I32 => i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) as f32 / 2_147_483_648.0,
             PcmFormat::F32 => f32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]),
             PcmFormat::F64 => f64::from_le_bytes([
                 b[off],
@@ -265,8 +253,7 @@ mod restored_tests {
         let data_len = samples.len() * 2;
         let mut f = std::fs::File::create(path).unwrap();
         f.write_all(b"RIFF").unwrap();
-        f.write_all(&((36 + data_len) as u32).to_le_bytes())
-            .unwrap();
+        f.write_all(&((36 + data_len) as u32).to_le_bytes()).unwrap();
         f.write_all(b"WAVE").unwrap();
         f.write_all(b"fmt ").unwrap();
         f.write_all(&16u32.to_le_bytes()).unwrap();
@@ -319,11 +306,7 @@ mod restored_tests {
                 continue;
             }
             // macOS AppleDouble droppings ("._foo.wav") aren't audio.
-            if path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("._"))
-            {
+            if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("._")) {
                 continue;
             }
             let p = match PcmFile::open(&path) {

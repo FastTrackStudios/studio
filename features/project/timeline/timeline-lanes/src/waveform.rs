@@ -64,7 +64,10 @@ pub fn columns(peaks: &MediaPeaks, warp: &Warp, from: f64, step: f64, out: &mut 
         let (start, until) = covers(column);
         let a = ((start / window).floor().max(0.0) as usize).min(count);
         let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
-        *out = (a..b).flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak))).fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs())).min(1.0);
+        *out = (a..b)
+            .flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak)))
+            .fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs()))
+            .min(1.0);
     }
 }
 
@@ -80,8 +83,20 @@ pub struct PeaksWave {
 
 impl arrangement_canvas::Wave for PeaksWave {
     fn key(&self) -> u64 {
-        let markers: Vec<[u64; 3]> = self.warp.markers.iter().map(|marker| [marker.position, marker.source, marker.slope].map(f64::to_bits)).collect();
-        crate::key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.warp.offset.to_bits(), self.length.to_bits(), self.warp.rate.to_bits(), markers, self.warp.reversed.map(f64::to_bits)))
+        let markers: Vec<[u64; 3]> = self
+            .warp
+            .markers
+            .iter()
+            .map(|marker| [marker.position, marker.source, marker.slope].map(f64::to_bits))
+            .collect();
+        crate::key_of((
+            std::sync::Arc::as_ptr(&self.peaks) as usize,
+            self.warp.offset.to_bits(),
+            self.length.to_bits(),
+            self.warp.rate.to_bits(),
+            markers,
+            self.warp.reversed.map(f64::to_bits),
+        ))
     }
 
     fn length(&self) -> f64 {
@@ -114,7 +129,17 @@ mod tests {
 
     #[test]
     fn the_zoom_bucket_is_the_width_on_a_ladder_of_powers_of_two() {
-        assert_eq!([points_for(0.0), points_for(17.0), points_for(300.0), points_for(512.0), points_for(513.0), points_for(9_000.0)], [16, 32, 512, 512, 1_024, 1_024]);
+        assert_eq!(
+            [
+                points_for(0.0),
+                points_for(17.0),
+                points_for(300.0),
+                points_for(512.0),
+                points_for(513.0),
+                points_for(9_000.0)
+            ],
+            [16, 32, 512, 512, 1_024, 1_024]
+        );
         assert_eq!(points_for(f32::NAN), 16);
     }
 
@@ -146,7 +171,12 @@ mod tests {
         let peaks = growing();
         // From 5 s, 2 s of it: loudness 0.5 to 0.7.
         let wave = waveform(&peaks, 5.0, 2.0, 1.0, 64);
-        assert!((wave[0] - 0.5).abs() < 0.02 && (wave[63] - 0.7).abs() < 0.02, "{} .. {}", wave[0], wave[63]);
+        assert!(
+            (wave[0] - 0.5).abs() < 0.02 && (wave[63] - 0.7).abs() < 0.02,
+            "{} .. {}",
+            wave[0],
+            wave[63]
+        );
         // At twice the rate, those 2 s play 4 s of media: 0.5 to 0.9.
         let fast = waveform(&peaks, 5.0, 2.0, 2.0, 64);
         assert!((fast[63] - 0.9).abs() < 0.02, "{}", fast[63]);
@@ -171,14 +201,30 @@ mod tests {
     fn a_stretched_item_is_drawn_as_it_plays() {
         // The first second plays 5 s of the media, the second the next 1 s.
         let peaks = growing();
-        let warp = Warp { markers: vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(1.0, 5.0), item::StretchMarker::new(2.0, 6.0)], ..Warp::straight(0.0, 1.0) };
+        let warp = Warp {
+            markers: vec![
+                item::StretchMarker::new(0.0, 0.0),
+                item::StretchMarker::new(1.0, 5.0),
+                item::StretchMarker::new(2.0, 6.0),
+            ],
+            ..Warp::straight(0.0, 1.0)
+        };
         let mut out = [0.0; 4];
         columns(&peaks, &warp, 0.0, 0.5, &mut out);
         for (amp, end) in out.iter().zip([0.25, 0.5, 0.55, 0.6]) {
             assert!((amp - end).abs() < 0.02, "{amp} at {end}");
         }
         let mut backwards = [0.0; 2];
-        columns(&peaks, &Warp { reversed: Some(10.0), ..Warp::straight(0.0, 1.0) }, 0.0, 5.0, &mut backwards);
+        columns(
+            &peaks,
+            &Warp {
+                reversed: Some(10.0),
+                ..Warp::straight(0.0, 1.0)
+            },
+            0.0,
+            5.0,
+            &mut backwards,
+        );
         assert!(backwards[0] > 0.98 && (backwards[1] - 0.5).abs() < 0.02, "{backwards:?}");
     }
 }

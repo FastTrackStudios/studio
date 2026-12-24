@@ -70,24 +70,8 @@ fn build(p: &Pedal<'_>) -> frame::document::proto::Scene {
         let lid = look::stompbox(b, root, (STANDARD_W, PEDAL_H), p.color, "satin", 12.0);
         look::brush_mark(b, lid.id, lid.at(0.5, 0.042), 11.0, INK);
         for (id, legend, (fx, fy), ly) in p.knobs {
-            look::knob(
-                b,
-                lid.id,
-                &KNOB,
-                &format!("{}/{id}", p.ns),
-                KNOB_D,
-                lid.at(*fx, *fy),
-                29,
-                DIM,
-                true,
-            );
-            parts::centred(
-                b,
-                lid.id,
-                legend,
-                lid.at(*fx, *ly),
-                Type::new(6.8, INK, 700.0).track(0.04),
-            );
+            look::knob(b, lid.id, &KNOB, &format!("{}/{id}", p.ns), KNOB_D, lid.at(*fx, *fy), 29, DIM, true);
+            parts::centred(b, lid.id, legend, lid.at(*fx, *ly), Type::new(6.8, INK, 700.0).track(0.04));
         }
         if let Some(extra) = p.extra {
             extra(b, &lid);
@@ -100,16 +84,7 @@ fn build(p: &Pedal<'_>) -> frame::document::proto::Scene {
         (p.carve)(b, plate, (pw, ph), (stomp_at.0 - px, stomp_at.1 - py));
         look::plate_edge(b, plate);
         let on = format!("{}/on", p.ns);
-        parts::status_led(
-            b,
-            lid.id,
-            &on,
-            5.5,
-            lid.at(0.5, 0.668),
-            TEAL,
-            "dark",
-            p.pulse,
-        );
+        parts::status_led(b, lid.id, &on, 5.5, lid.at(0.5, 0.668), TEAL, "dark", p.pulse);
         look::stomp(b, lid.id, &on, 20.0, stomp_at, "teal");
     })
 }
@@ -163,38 +138,31 @@ fn blocks(b: &mut Builder<'_>, plate: NodeId, (w, h): (f64, f64), _: (f64, f64))
             lines.push(hex);
             // The cube's three edges from the centre.
             for a in [0.0, 120.0, 240.0] {
-                lines.push(vec![
-                    (cx, cy),
-                    frame::surface::kit::draw::polar(cx, cy, r, a),
-                ]);
+                lines.push(vec![(cx, cy), frame::surface::kit::draw::polar(cx, cy, r, a)]);
             }
             // A droplet on each face.
             for a in [60.0, 180.0, 300.0] {
                 let (x, y) = frame::surface::kit::draw::polar(cx, cy, r * 0.5, a);
                 let (tx, ty) = frame::surface::kit::draw::polar(x, y, 3.2, a + 180.0);
-                drops.push_str(&format!("M {tx:.2} {ty:.2} Q {:.2} {:.2} {x:.2} {y:.2} Q {:.2} {:.2} {tx:.2} {ty:.2} Z ", x + 2.4, y - 0.5, x - 2.4, y + 0.5));
+                drops.push_str(&format!(
+                    "M {tx:.2} {ty:.2} Q {:.2} {:.2} {x:.2} {y:.2} Q {:.2} {:.2} {tx:.2} {ty:.2} Z ",
+                    x + 2.4,
+                    y - 0.5,
+                    x - 2.4,
+                    y + 0.5
+                ));
             }
         }
     }
     look::carve(b, plate, &lines, 0.9);
     b.add(
         plate,
-        frame::surface::kit::draw::path(
-            "droplets",
-            0.0,
-            0.0,
-            w,
-            h,
-            drops,
-            frame::surface::kit::draw::solid("#3e1b0fb8"),
-        ),
+        frame::surface::kit::draw::path("droplets", 0.0, 0.0, w, h, drops, frame::surface::kit::draw::solid("#3e1b0fb8")),
     );
 }
 
 fn rings(b: &mut Builder<'_>, plate: NodeId, _: (f64, f64), (cx, cy): (f64, f64)) {
-    let lines: Vec<Vec<(f64, f64)>> = (1..22)
-        .map(|i| parts::ring(cx, cy, 6.0 + 5.0 * f64::from(i)))
-        .collect();
+    let lines: Vec<Vec<(f64, f64)>> = (1..22).map(|i| parts::ring(cx, cy, 6.0 + 5.0 * f64::from(i))).collect();
     look::carve(b, plate, &lines, 1.6);
 }
 
@@ -219,17 +187,8 @@ fn down_db(addr: &str, name: &str) -> frame::surface::proto::ParamInfo {
 }
 
 pub(super) fn comp() -> Face {
-    let k = [
-        ("comp", "Comp"),
-        ("eq", "EQ"),
-        ("volume", "Volume"),
-        ("mix", "Mix"),
-    ];
-    let knobs: Vec<(&str, &str, (f64, f64), f64)> = k
-        .iter()
-        .zip(TWO_BY_TWO)
-        .map(|((id, l), (at, y))| (*id, *l, at, y))
-        .collect();
+    let k = [("comp", "Comp"), ("eq", "EQ"), ("volume", "Volume"), ("mix", "Mix")];
+    let knobs: Vec<(&str, &str, (f64, f64), f64)> = k.iter().zip(TWO_BY_TWO).map(|((id, l), (at, y))| (*id, *l, at, y)).collect();
     let scene = build(&Pedal {
         title: "Comp",
         ns: "comp",
@@ -251,17 +210,8 @@ pub(super) fn comp() -> Face {
 }
 
 pub(super) fn od1() -> Face {
-    let k = [
-        ("volume", "Volume"),
-        ("gain", "Gain"),
-        ("tone", "Tone"),
-        ("mid", "Mid Boost"),
-    ];
-    let knobs: Vec<(&str, &str, (f64, f64), f64)> = k
-        .iter()
-        .zip(TWO_BY_TWO)
-        .map(|((id, l), (at, y))| (*id, *l, at, y))
-        .collect();
+    let k = [("volume", "Volume"), ("gain", "Gain"), ("tone", "Tone"), ("mid", "Mid Boost")];
+    let knobs: Vec<(&str, &str, (f64, f64), f64)> = k.iter().zip(TWO_BY_TWO).map(|((id, l), (at, y))| (*id, *l, at, y)).collect();
     let scene = build(&Pedal {
         title: "OD1",
         ns: "od1",

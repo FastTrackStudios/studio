@@ -76,7 +76,11 @@ pub fn Number(
     let look = theme::current::use_look();
     let chrome = &look.chrome;
     let map = try_use_context::<ValueMap>().unwrap_or_default();
-    let held = |keys: Modifiers| value_drag::Held { ctrl: keys.ctrl() || keys.meta(), shift: keys.shift(), alt: keys.alt() };
+    let held = |keys: Modifiers| value_drag::Held {
+        ctrl: keys.ctrl() || keys.meta(),
+        shift: keys.shift(),
+        alt: keys.alt(),
+    };
     // What the drag does and where it began, and what it says now.
     let mut dragging = use_signal(|| None::<(Does, f64)>);
     let mut now = use_signal(|| value);
@@ -100,7 +104,11 @@ pub fn Number(
             }
         }
     };
-    let ink = if (shown - home).abs() > step / 10.0 { chrome.text_bright.css() } else { chrome.text_dim.css() };
+    let ink = if (shown - home).abs() > step / 10.0 {
+        chrome.text_bright.css()
+    } else {
+        chrome.text_dim.css()
+    };
     let faded = if off { "0.35" } else { "1" };
     let (pressing, double) = (map.clone(), map);
     if typing.read().is_some() {
@@ -176,7 +184,11 @@ fn written(value: f64, unit: &str, signed: bool) -> String {
     // No minus sign on nothing.
     let value = if value.abs() < 0.05 { 0.0 } else { value };
     let digits = usize::from((value - value.round()).abs() > 0.04);
-    if signed && value > 0.0 { format!("+{value:.digits$}{unit}") } else { format!("{value:.digits$}{unit}") }
+    if signed && value > 0.0 {
+        format!("+{value:.digits$}{unit}")
+    } else {
+        format!("{value:.digits$}{unit}")
+    }
 }
 
 /// A line between two runs of buttons.
