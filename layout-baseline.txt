@@ -82,6 +82,7 @@
 1	features/engine/plugin-hosting/plugin-core/src/canvas/layout/context_menu.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/engine/plugin-hosting/plugin-core/src/ui/components.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/engine/plugin-hosting/plugin-editor/src/stack_host.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+7	features/items/audio/audio-editor-view/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/items/midi/midi-editor-view/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/lighting/playback/desk-view/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/lighting/stage/stage-feed-inprocess/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

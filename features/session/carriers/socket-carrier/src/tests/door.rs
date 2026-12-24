@@ -43,6 +43,15 @@ fn network(folder: &Path) -> SocketNetwork {
 }
 
 #[test]
+fn two_networks_of_one_process_share_side_by_side() {
+    let folder = private();
+    let (first, second) = (network(folder.path()), network(folder.path()));
+    let one = first.ready_to_share().expect("the first answers");
+    let two = second.ready_to_share().expect("and so does the second");
+    assert_ne!(one, two, "each on a socket of its own");
+}
+
+#[test]
 fn a_peer_without_the_pass_is_refused() {
     let folder = private();
     let (relay, _) = relay_in(folder.path(), Admit::default());

@@ -246,8 +246,15 @@ fn feedback_recirculates_and_stays_stable() {
         ..Default::default()
     };
     let out = render_fb(&extreme, 10.0);
-    let peak = out.iter().fold(0.0f64, |m, s| m.max(s.abs()));
-    assert!(peak.is_finite() && peak < 10.0, "fb=1.0 ran away: {peak}");
+    let peaks: Vec<f64> = out
+        .chunks(num::f64_to_index(SR))
+        .map(|second| second.iter().fold(0.0f64, |m, s| m.max(s.abs())))
+        .collect();
+    // It never runs away, and it fades: each second is quieter than the
+    // one before, and the last is under -60 dB.
+    assert!(peaks.iter().all(|peak| *peak < 10.0), "fb=1.0 ran away: {peaks:?}");
+    assert!(peaks.windows(2).all(|pair| pair[1] < pair[0]), "fb=1.0 doesn't fade: {peaks:?}");
+    assert!(peaks[9] < peaks[0] * 1e-3, "fb=1.0 is still heard after 10 s: {peaks:?}");
 }
 
 #[test]

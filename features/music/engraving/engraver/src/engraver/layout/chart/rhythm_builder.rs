@@ -140,6 +140,19 @@ impl RhythmBuildResult {
             .collect()
     }
 
+    /// Where the chords the next bar pushes into this one land, as
+    /// `(tick, symbol)`.
+    #[must_use]
+    pub fn spillback_onsets(&self) -> Vec<(i32, String)> {
+        self.spillback_positions
+            .iter()
+            .map(|(entry_idx, symbol)| {
+                let onset = self.entries.iter().take(*entry_idx).map(|e| e.duration().ticks()).sum();
+                (onset, symbol.clone())
+            })
+            .collect()
+    }
+
     /// Returns true if any triplet groups were detected.
     #[must_use]
     pub fn has_triplets(&self) -> bool {

@@ -185,6 +185,10 @@ media.workspace = true
 video-view.workspace = true
 # The MIDI editor, and the actions it sends.
 midi-editor-view.workspace = true
+# The audio editor: an item's track, or a whole kit's mics.
+audio-editor-canvas.workspace = true
+audio-editor-view.workspace = true
+audio-editor.workspace = true
 # What the MIDI editor shows, and the notes selected in it: the window's own and our presence.
 midi-editor.workspace = true
 midi-selection.workspace = true
@@ -352,6 +356,7 @@ objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", 
 [dev-dependencies]
 group.workspace = true
 tool-conformance.workspace = true
+tool-host.workspace = true
 # A fixture under test's attributes (tests/lights.rs).
 fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }

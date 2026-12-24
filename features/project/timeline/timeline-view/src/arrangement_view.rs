@@ -310,6 +310,10 @@ pub fn ArrangementView(
     /// Where every edit goes: the project's, the timeline's and the
     /// transport's actions.
     execute: Callback<Edit, Result<(), Refusal>>,
+    /// An item or a folder double-clicked: opened in its editor, wherever
+    /// the window has one.
+    #[props(default)]
+    on_open: Option<EventHandler<timeline_view_model::tools::Opens>>,
     /// The session workflow modes to show in `LeftToolbar`/
     /// `ModeIndicator` — see the module doc on why `daw-ui` doesn't
     /// define this list itself. Empty hides both.
@@ -675,6 +679,11 @@ pub fn ArrangementView(
                 }
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
                 timeline_view_model::tools::Act::Call { call, live } => calls.call((call, live)),
+                timeline_view_model::tools::Act::Open(what) => {
+                    if let Some(on_open) = on_open {
+                        on_open.call(what);
+                    }
+                }
                 timeline_view_model::tools::Act::ChooseInput { track, field } => {
                     let mut choosing = choosing_input;
                     let open = choosing.peek().is_some_and(|(open, _)| open == track);
@@ -1341,6 +1350,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Open::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],

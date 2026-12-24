@@ -26,6 +26,7 @@ pub mod home;
 pub mod import;
 pub mod link;
 pub mod live;
+pub mod look;
 pub mod naming;
 pub mod navigation;
 pub mod notes;
@@ -38,6 +39,7 @@ pub mod retime;
 pub mod shown;
 pub mod state;
 pub mod supply;
+pub mod tabs;
 pub mod theory;
 pub mod window;
 
