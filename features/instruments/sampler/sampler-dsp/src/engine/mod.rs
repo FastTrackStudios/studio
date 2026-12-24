@@ -232,6 +232,7 @@ pub mod kontakt_saturation;
 mod ksp_rand;
 mod legato;
 mod midi;
+mod note_samples;
 mod phrase;
 pub mod pitch_shift;
 mod players;
@@ -254,6 +255,7 @@ use crate::{PlayerPatch, VoiceConfig};
 use cache::{EvictStats, PreloadStats, SampleCache, SampleData};
 pub use dispatch::KeyswitchState;
 use filter::BiquadFilter;
+pub use note_samples::NoteSamples;
 use rr::RrCounters;
 
 /// Where an engine's random draws (tuning, random round robins) start.
