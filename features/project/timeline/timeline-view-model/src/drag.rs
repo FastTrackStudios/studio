@@ -29,6 +29,7 @@ pub mod joins;
 pub mod land;
 pub mod lanes;
 pub mod neighbours;
+mod pull;
 
 use joins::{Join, Part};
 use lanes::TakeLanes;
@@ -97,6 +98,8 @@ pub enum Grab {
     Fade { item: ItemId, edge: ItemEdge },
     /// An item's content, grabbed at `from` seconds: it slips with the pointer.
     Slip { item: ItemId, from: f64 },
+    /// The note of an item at `from` seconds: it goes with the pointer.
+    Pull { item: ItemId, from: f64 },
     /// An item's edge: its content stretches to follow it, the other stays.
     Stretch { item: ItemId, edge: ItemEdge },
     /// An item's gain line, held `from` down its box (0 the top, 1 the
@@ -586,6 +589,10 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
             item: hit?.id,
             from: at.seconds,
         },
+        Does::Pull => Grab::Pull {
+            item: hit?.id,
+            from: at.seconds,
+        },
         Does::Gain => {
             let item = hit?;
             Grab::Gain {
@@ -630,7 +637,7 @@ pub fn tool_of(grab: &Grab) -> Tool {
         Grab::Marquee { .. } => Tool::Marquee,
         Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
         Grab::Fade { .. } | Grab::FadeCurve { .. } | Grab::NextFadeShape { .. } | Grab::Gain { .. } => Tool::Fade,
-        Grab::Slip { .. } => Tool::Slip,
+        Grab::Slip { .. } | Grab::Pull { .. } => Tool::Slip,
     }
 }
 

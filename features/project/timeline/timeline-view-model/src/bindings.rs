@@ -104,6 +104,8 @@ pub enum Does {
     Fade,
     /// Slip the item's content under it (the item stays).
     Slip,
+    /// Pull the note under the pointer into time, the sound beside it stretched to fit.
+    Pull,
     /// Stretch the item to its edge: its content faster or slower, at its pitch.
     Stretch,
     /// Drag the item's own gain, up for louder (Shift: finely).
@@ -157,6 +159,7 @@ impl Default for Bindings {
                 bind(Item, Held::NONE, MoveItem),
                 bind(Item, Held::ALT, CopyItem),
                 bind(Item, Held::CTRL_ALT, Slip),
+                bind(Item, Held::SHIFT, Pull),
                 bind(Item, Held::CTRL, Razor),
                 bind(Item, Held::CTRL_SHIFT, RazorAdd),
                 bind(ItemEdge, Held::NONE, Trim),
@@ -249,7 +252,7 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 18] = [
+    pub const ALL: [Does; 19] = [
         Does::Marquee,
         Does::MarqueeAdd,
         Does::SelectTime,
@@ -262,6 +265,7 @@ impl Does {
         Does::Swipe,
         Does::Fade,
         Does::Slip,
+        Does::Pull,
         Does::Stretch,
         Does::Gain,
         Does::FadeCurve,
@@ -286,6 +290,7 @@ impl Does {
             Does::Swipe => "drag.swipe",
             Does::Fade => "drag.fade",
             Does::Slip => "drag.slip",
+            Does::Pull => "drag.pull",
             Does::Stretch => "drag.stretch",
             Does::Gain => "drag.gain",
             Does::FadeCurve => "drag.fade_curve",

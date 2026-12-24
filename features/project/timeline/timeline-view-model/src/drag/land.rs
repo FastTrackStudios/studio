@@ -14,7 +14,7 @@ use super::{
     along::along,
     fades, gain,
     joins::{self, Join, Part},
-    next_item_id,
+    next_item_id, pull,
 };
 use crate::Edit;
 use crate::bindings::{Bindings, Held};
@@ -154,6 +154,12 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             shaped(&with(item), edge, fades::next(shape))
         }
         Grab::Slip { item, from } => slipped(&with(item), at.seconds - from),
+        Grab::Pull { item, from } => with(item)
+            .into_iter()
+            .map(|item| (item, pull::pulled(item, from, at.seconds)))
+            .filter(|(_, actions)| !actions.is_empty())
+            .map(|(item, actions)| Landing::staying(item, Reshape::Slip, actions))
+            .collect(),
         Grab::Gain { item, from, line } => {
             let to = gain::at_line(gain_line((from, line), at.across, held));
             let Some(was) = project.items.get(item).and_then(gain::of) else {
