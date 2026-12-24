@@ -591,7 +591,7 @@ pub(crate) fn lead(bar: &str) -> &str {
             let key = matches!(letters.next(), Some('#' | 'b'))
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
-            let starts = crate::text::breaks::parse_break(word).is_some();
+            let starts = crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some();
             if !(word.starts_with("->") || word == "pickup" || meter || ending || key || starts) || word.is_empty() {
                 break;
             }
@@ -946,6 +946,7 @@ fn same_in_run(m: &Measure, b: &Measure) -> bool {
     x.dynamics.clone_from(&b.dynamics);
     x.classical_dynamics.clone_from(&b.classical_dynamics);
     x.hairpins.clone_from(&b.hairpins);
+    x.pace.clone_from(&b.pace);
     x.repeat_count = b.repeat_count;
     x.start_repeat = b.start_repeat;
     x.end_repeat = b.end_repeat;
@@ -1185,6 +1186,7 @@ pub fn plays_again(copy: &Measure, src: &Measure) -> bool {
     c.dynamics.clone_from(&src.dynamics);
     c.classical_dynamics.clone_from(&src.classical_dynamics);
     c.hairpins.clone_from(&src.hairpins);
+    c.pace.clone_from(&src.pace);
     c.text_cues.clone_from(&src.text_cues);
     c.staff_text.clone_from(&src.staff_text);
     same_music(&c, src)
@@ -1243,8 +1245,8 @@ fn music_of(m: &Measure, places: bool) -> String {
     }
     let _ = writeln!(
         out,
-        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-        m.text_cues, m.dynamics, m.classical_dynamics, m.hairpins, m.staff_text, m.figured_bass, m.suspensions
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        m.text_cues, m.dynamics, m.classical_dynamics, m.hairpins, m.pace, m.staff_text, m.figured_bass, m.suspensions
     );
     out
 }

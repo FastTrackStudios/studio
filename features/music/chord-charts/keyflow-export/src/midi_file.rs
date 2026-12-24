@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use chart_midi::PlacedBar;
 use chart_midi::loudness::{Loudness, chord_louder, louder};
 use chord_chart::Chart;
-use chord_chart::chart::Command;
 use chord_chart::chart::types::RhythmElement;
+use chord_chart::chart::{Command, TempoStretch, bar_tempos};
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
 use midi_conventions::chart as convention;
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
@@ -213,23 +213,30 @@ impl<'s, 'c> Played<'s, 'c> {
     }
 
     /// Each written bar's tempos in quarters a minute: the one it starts
-    /// with, whichever bar it's reached from, and its changes.
+    /// with, whichever bar it's reached from, and its changes; a gradual one
+    /// in steps of an eighth, each as long as the change makes it.
     fn tempos(&self) -> Vec<Vec<(Ticks, f64)>> {
-        let in_quarters = |tempo: f64, bar: &Bar| tempo * beat(bar.meter) as f64 / QUARTER as f64;
-        let mut now = self.score.tempo.map_or(DEFAULT_BPM, |tempo| {
-            self.score.bars.first().map_or(tempo, |bar| in_quarters(tempo, bar))
-        });
+        const STEP: f64 = 0.5;
+        let tempos = bar_tempos(self.score.chart, self.score.tempo.unwrap_or(DEFAULT_BPM));
+        let steps = |stretch: &TempoStretch| -> Vec<(Ticks, f64)> {
+            if stretch.from == stretch.to {
+                return vec![(exact(stretch.at), stretch.from)];
+            }
+            let count = ((stretch.until - stretch.at) / STEP).ceil().max(1.0) as usize;
+            (0..count)
+                .map(|n| {
+                    let at = stretch.at + n as f64 * STEP;
+                    let part = stretch.part(at, (at + STEP).min(stretch.until));
+                    (exact(at), (part.from + part.to) / 2.0)
+                })
+                .collect()
+        };
         self.score
             .bars
             .iter()
             .map(|bar| {
-                let mut here = vec![(0, now)];
-                here.extend(bar.tempos.iter().map(|&(at, tempo)| (at, in_quarters(tempo, bar))));
-                if here.get(1).is_some_and(|(at, _)| *at == 0) {
-                    here.remove(0);
-                }
-                now = here.last().map_or(now, |(_, tempo)| *tempo);
-                here
+                let stretches = tempos.get(bar.section).and_then(|bars| bars.get(bar.index));
+                stretches.into_iter().flatten().flat_map(steps).collect()
             })
             .collect()
     }

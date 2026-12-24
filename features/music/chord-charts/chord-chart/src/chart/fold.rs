@@ -253,6 +253,7 @@ fn carries_annotation(measure: &Measure) -> bool {
         || !measure.dynamics.is_empty()
         || !measure.classical_dynamics.is_empty()
         || !measure.hairpins.is_empty()
+        || !measure.pace.is_empty()
         || !measure.figured_bass.is_empty()
         || !measure.suspensions.is_empty()
         || !measure.melodies.is_empty()

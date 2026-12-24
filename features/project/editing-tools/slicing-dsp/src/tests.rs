@@ -7,6 +7,9 @@
 //! timeline and in the recording) back into one, with its slowest and
 //! fastest span rate, so the old expectations read as they were.
 
+mod cutting;
+mod gaps;
+
 use audio_item::AudioItem;
 use comping::LaneId;
 use editing::render::{Joins, Piece, TrackLanes};

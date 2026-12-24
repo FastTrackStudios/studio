@@ -111,6 +111,8 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::SetPickup { numerator, denominator } => crate::pickup::set_pickup(text, &chart, (*numerator, *denominator))?,
         ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
+        ChartAction::TransposeChart { semitones, bars } => crate::transpose::transpose_chart(text, *semitones, *bars)?,
+        ChartAction::TransposeChartTo { key, way, bars } => crate::transpose::transpose_to(text, key, *way, *bars)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
         ChartAction::SetSyllables { verse, syllables } => crate::syllables::set_syllables(text, &chart, *verse, syllables)?,

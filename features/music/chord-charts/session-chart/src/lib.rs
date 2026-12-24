@@ -151,6 +151,8 @@ fn in_a_linked_section(
         | ChartAction::NameSection { .. }
         | ChartAction::MoveSection { .. }
         | ChartAction::SetKey { .. }
+        | ChartAction::TransposeChart { .. }
+        | ChartAction::TransposeChartTo { .. }
         | ChartAction::WriteBars { .. }
         | ChartAction::SetChartText { .. } => return None,
     };

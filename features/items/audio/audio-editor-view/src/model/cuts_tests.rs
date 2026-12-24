@@ -3,9 +3,9 @@
 use item::{Item, ItemAction, ItemId, Items};
 use track::TrackId;
 
-use slicing_dsp::seams::Edge;
+use slicing_dsp::seams::{Edge, Mic};
 
-use crate::model::cuts::{Ids, edge, faded, sliced, slipped, trimmed};
+use crate::model::cuts::{Ids, edge, faded, left_open, on_whole, sliced, slipped, trimmed, whole};
 
 const MICS: [TrackId; 2] = [TrackId(1), TrackId(2)];
 
@@ -140,4 +140,54 @@ fn a_fade_is_a_crossfade_on_a_seam_and_can_be_drawn_shut_again() {
         0.1,
         "one that meets no other fades in"
     );
+}
+
+const ALL: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
+
+#[test]
+fn only_what_the_edit_left_silent_is_a_gap_and_never_a_stop_in_the_recording() {
+    let [kick, tom] = MICS;
+    // `late` seconds after it was recorded.
+    let piece = |id: u64, track: TrackId, from: f64, to: f64, late: f64| Item {
+        data: audio_item::AudioItem::new("take.wav").to_data(),
+        offset: from,
+        ..Item::new(ItemId(id), track, audio_item::KIND, from + late, to - from)
+    };
+    let edit = [
+        vec![piece(1, kick, 0.0, 4.0, 0.0), piece(2, kick, 4.0, 10.0, 0.02)],
+        // Its second stretch goes later with the hits.
+        vec![piece(3, tom, 0.0, 2.0, 0.0), piece(4, tom, 6.0, 10.0, 0.02)],
+    ];
+    let recorded = [
+        vec![piece(5, kick, 0.0, 10.0, 0.0)],
+        vec![piece(6, tom, 0.0, 2.0, 0.0), piece(7, tom, 6.0, 10.0, 0.0)],
+    ];
+    let items = Items::from_items(edit.iter().chain(&recorded).flatten().cloned());
+    let open = |edit: &[Vec<Item>; 2]| {
+        let mics = [0, 1].map(|n| Mic {
+            edit: &edit[n],
+            source: &recorded[n],
+        });
+        left_open(&mics, &items, ALL)
+    };
+    assert_eq!(open(&edit), [(4.0, 4.02)]);
+    // Seen through a comp, the slice before is a stretch of a longer take.
+    let mut comped = edit.clone();
+    comped[0][0] = piece(5, kick, 0.0, 4.0, 0.0);
+    assert!(open(&comped).is_empty());
+}
+
+#[test]
+fn an_edit_about_a_stretch_of_a_longer_take_is_no_edit_on_any_mic() {
+    let items = kit();
+    let mut mics = on(&items);
+    let slid = |mics: &[Vec<Item>]| {
+        let mics: Vec<&[Item]> = mics.iter().map(Vec::as_slice).collect();
+        on_whole(&mics, &items, slipped(&mics, 3.0, 0.25))
+    };
+    assert!(!slid(&mics).is_empty());
+    // The slice after the one slid, on one mic, ends before its item does.
+    mics[1][2].length = 1.0;
+    assert!(whole(&items, &mics[1][1]) && !whole(&items, &mics[1][2]));
+    assert!(slid(&mics).is_empty());
 }

@@ -66,6 +66,7 @@ pub mod parts;
 
 use std::collections::BTreeMap;
 
+use chord_chart::chart::bar_tempos;
 use chord_chart::sections::SectionType;
 use chord_chart::{Chart, ScaleMode};
 use item::{ItemAction, ItemId};
@@ -75,7 +76,7 @@ use marker::{MarkId, Marker, MarkerAction, Marks, Region};
 use project::{ProjectAction, ProjectState};
 use song_chart::{ChartApplied, SongChartAction};
 use song_key::{Key, KeyChange, SongKeyAction};
-use tempo_map::{TempoAction, TempoMap, TempoPoint, TimeSignature};
+use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape, TimeSignature};
 use time::Seconds;
 use track::{Track, TrackAction, TrackId};
 
@@ -419,92 +420,47 @@ fn tidy(bpm: f64) -> f64 {
     (bpm * 1e6).round() / 1e6
 }
 
-/// A written bar's tempo: where it starts, and the changes inside it as
-/// `(quarters into the bar, bpm)`.
-#[derive(Debug, Clone, Default)]
-struct BarTempo {
-    start: f64,
-    inside: Vec<(f64, f64)>,
-}
-
-/// Each written bar's tempo, by `(section, bar in section)`, as
-/// `keyflow_lang::text::bar_times` times them (its `drawn_bars`): a change
-/// on the bar's downbeat its start, one inside it at its beat, one on its
-/// last beat or later carried to the next bar.
-fn bar_tempos(chart: &Chart, opening: Opening) -> BTreeMap<(usize, usize), BarTempo> {
-    let mut changes: BTreeMap<(usize, usize), Vec<(f64, f64)>> = BTreeMap::new();
-    for change in &chart.tempo_changes {
-        let at = &change.position.total_duration;
-        let bar = usize::try_from(at.measure).unwrap_or(0);
-        changes
-            .entry((change.section_index, bar))
-            .or_default()
-            .push((f64::from(at.beat.max(0)) + f64::from(at.subdivision) / 1000.0, change.to_tempo.bpm));
-    }
-    let mut bpm = opening.bpm;
-    let mut out = BTreeMap::new();
-    for (s, section) in chart.sections.iter().enumerate() {
-        for (i, measure) in section.measures().iter().enumerate() {
-            let (n, d) = match measure.time_signature {
-                (0, _) | (_, 0) => (4, 4),
-                m => m,
-            };
-            let mut bar = BarTempo {
-                start: bpm,
-                inside: Vec::new(),
-            };
-            let mut carried = None;
-            for &(beat, to) in changes.get(&(s, i)).into_iter().flatten() {
-                if to <= 0.0 {
-                    continue;
-                }
-                if beat <= 0.0 {
-                    bar.start = to;
-                } else if beat < f64::from(n) {
-                    bar.inside.push((beat * 4.0 / f64::from(d), to));
-                } else {
-                    carried = Some(to);
-                    continue;
-                }
-                bpm = to;
-            }
-            if let Some(to) = carried {
-                bpm = to;
-            }
-            out.insert((s, i), bar);
-        }
-    }
-    out
-}
+/// How long before a step the tempo it steps from is reached, seconds: a
+/// tempo map has one tempo at one time.
+const JUST_BEFORE: f64 = 1e-5;
 
 /// The opening tempo and meter, a point on each bar whose tempo or meter
 /// differs from the bar before (its meter given only where it changes),
-/// and one at each tempo change inside a bar.
+/// one at each tempo change inside a bar, and one where a gradual change
+/// starts and one where it ends.
 fn tempo_map(chart: &Chart, played: &[BarTime], opening: Opening) -> TempoMap {
-    let tempos = bar_tempos(chart, opening);
-    let (mut bpm, mut meter) = (opening.bpm, opening.meter);
+    let tempos = bar_tempos(chart, opening.bpm);
+    let (mut bpm, mut slope, mut meter) = (opening.bpm, 0.0_f64, opening.meter);
     let mut points = Vec::new();
+    let mut end = 0.0;
     for bar in played {
         let this_meter = bar_meter(chart, bar);
-        let tempo = tempos.get(&(bar.section, bar.index)).cloned().unwrap_or(BarTempo {
-            start: bpm,
-            inside: Vec::new(),
-        });
-        let meter_changes = this_meter != meter;
-        if meter_changes || (tempo.start - bpm).abs() > 1e-6 {
-            points.push(TempoPoint {
-                signature: meter_changes.then_some(this_meter),
-                ..TempoPoint::new(bar.start, tidy(tempo.start))
-            });
+        let mut signature = (this_meter != meter).then_some(this_meter);
+        meter = this_meter;
+        let mut at = bar.start;
+        for stretch in tempos.get(bar.section).and_then(|bars| bars.get(bar.index)).into_iter().flatten() {
+            let jumps = (stretch.from - bpm).abs() > 1e-6;
+            if jumps && slope != 0.0 {
+                points.push(TempoPoint::new(at - JUST_BEFORE, tidy(bpm)));
+            }
+            if signature.is_some() || jumps || (stretch.slope() - slope).abs() > 1e-6 {
+                points.push(TempoPoint {
+                    signature: signature.take(),
+                    shape: if stretch.from == stretch.to {
+                        TempoShape::Hold
+                    } else {
+                        TempoShape::Linear
+                    },
+                    ..TempoPoint::new(at, tidy(stretch.from))
+                });
+            }
+            (bpm, slope) = (stretch.to, stretch.slope());
+            at += stretch.seconds();
         }
-        (bpm, meter) = (tempo.start, this_meter);
-        let (mut at, mut from) = (bar.start, 0.0);
-        for (beat, to) in tempo.inside {
-            at += (beat - from) * 60.0 / bpm;
-            from = beat;
-            points.push(TempoPoint::new(at, tidy(to)));
-            bpm = to;
-        }
+        end = at;
+    }
+    if slope != 0.0 {
+        points.push(TempoPoint::new(end, tidy(bpm)));
     }
     TempoMap::from_points(opening.bpm, opening.meter, points)
 }
