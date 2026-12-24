@@ -10,13 +10,13 @@ use std::{
     time::Duration,
 };
 
-use audio::Audio;
-use plugin_host::{AudioPort, Ports};
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
+use audio::Audio;
+use plugin_host::{AudioPort, Ports};
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate};
 

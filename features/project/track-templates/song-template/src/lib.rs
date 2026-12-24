@@ -61,7 +61,10 @@ impl PrepareOptions {
     /// The same, for the song called `title`.
     #[must_use]
     pub fn titled(self, title: impl Into<String>) -> PrepareOptions {
-        PrepareOptions { title: title.into(), ..self }
+        PrepareOptions {
+            title: title.into(),
+            ..self
+        }
     }
 }
 

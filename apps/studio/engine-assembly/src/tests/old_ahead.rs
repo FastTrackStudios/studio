@@ -30,9 +30,9 @@
 //!   (`render_ahead.set_render_ahead {"on": false}`); "dual" is on.
 //! - Old `meters().cell(kick).peak(0)` is the engine's `levels().track(Kick).peak_left`.
 
-
 use super::old_support;
 
+use crate::{BufferGuard, Config, Output};
 use action_call::Value as Body;
 use actions::{Action, Request};
 use audio::Audio;
@@ -43,7 +43,6 @@ use processor::{Inputs, Outputs, Port, Processor};
 use project::ProjectAction;
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
 use serde_json::{Value, json};
-use crate::{BufferGuard, Config, Output};
 use time::Block;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
@@ -119,7 +118,10 @@ fn split_song(name: &str, ahead: bool, looped: Option<(i64, i64)>) -> Song {
         Config {
             output: Output::Offline,
             block_frames: BLOCK,
-            buffer_guard: Some(BufferGuard { block: 512, window_ms: 200 }),
+            buffer_guard: Some(BufferGuard {
+                block: 512,
+                window_ms: 200,
+            }),
             ..Config::default()
         },
     );
@@ -490,20 +492,32 @@ fn a_track_leaving_and_joining_the_live_set_while_playing_plays_on_without_a_cli
             id: TrackId(LEAD),
             monitoring: if live { Monitoring::On } else { Monitoring::Off },
         }));
-        s.act(ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(LEAD), armed: live }));
+        s.act(ProjectAction::Mixer(MixerAction::SetRecordArm {
+            id: TrackId(LEAD),
+            armed: live,
+        }));
     };
     let whole = play("switch-whole", false, None, 260, &mut switch);
     let dual = play("switch-dual", true, None, 260, &mut switch);
     assert_eq!(silent_blocks(&dual.out, 0, 260), Vec::<usize>::new());
     assert_eq!(dual.health.ahead_underruns, 0);
-    assert!(dual.health.ahead_restarts >= 3, "play, and a new split after each switch: {}", dual.health.ahead_restarts);
+    assert!(
+        dual.health.ahead_restarts >= 3,
+        "play, and a new split after each switch: {}",
+        dual.health.ahead_restarts
+    );
     let (at_whole, step_whole) = largest_step(&whole.out, 1);
     let (at, step) = largest_step(&dual.out, 1);
-    assert!(step <= step_whole + 1e-5, "a step of {step} at frame {at}; the whole render's largest is {step_whole} at {at_whole}");
+    assert!(
+        step <= step_whole + 1e-5,
+        "a step of {step} at frame {at}; the whole render's largest is {step_whole} at {at_whole}"
+    );
     // The same song as the whole render, every block, through both
     // switches (a bus sums what comes from ahead first: the last bit may
     // differ).
-    let parted: Vec<usize> = (0..260).filter(|b| (b * 256..(b + 1) * 256).any(|i| (whole.out[i] - dual.out[i]).abs() >= 1e-5)).collect();
+    let parted: Vec<usize> = (0..260)
+        .filter(|b| (b * 256..(b + 1) * 256).any(|i| (whole.out[i] - dual.out[i]).abs() >= 1e-5))
+        .collect();
     assert_eq!(parted, Vec::<usize>::new(), "blocks where Buffer Guard parts from the whole render");
 }
 
@@ -520,7 +534,10 @@ fn played_ahead_the_device_block_allocates_nothing() {
         Config {
             output: Output::Offline,
             block_frames: BLOCK,
-            buffer_guard: Some(BufferGuard { block: 512, window_ms: 200 }),
+            buffer_guard: Some(BufferGuard {
+                block: 512,
+                window_ms: 200,
+            }),
             ..Config::default()
         },
     );
@@ -532,7 +549,10 @@ fn played_ahead_the_device_block_allocates_nothing() {
         song.effect(Owner::Track(TrackId(id)), 200 + id, "fts:comp", &[]);
     }
     // Track 1 kept live by the song (its input would be the device's).
-    song.act(ProjectAction::LiveTracks(render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(1), live: true }));
+    song.act(ProjectAction::LiveTracks(render_ahead::LiveTrackAction::SetTrackRenderLive {
+        track: TrackId(1),
+        live: true,
+    }));
     set_render_ahead(&song, true);
     song.play_from(0.0);
     for _ in 0..40 {

@@ -21,12 +21,19 @@ impl Folder {
         let root = std::env::temp_dir().join(format!("fts-test-plugins-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("a crate/src")).unwrap();
-        let folder = Folder { root, made: SystemTime::now() + Duration::from_secs(3_600) };
+        let folder = Folder {
+            root,
+            made: SystemTime::now() + Duration::from_secs(3_600),
+        };
         let source = folder.source();
         std::fs::write(&source, "fn main() {}").unwrap();
         std::fs::write(folder.root.join("a crate/Cargo.toml"), "").unwrap();
         std::fs::write(folder.root.join(SCAN.file()), "a program").unwrap();
-        std::fs::write(folder.root.join("scan.d"), format!("/target/scan: {}\n", source.display().to_string().replace(' ', "\\ "))).unwrap();
+        std::fs::write(
+            folder.root.join("scan.d"),
+            format!("/target/scan: {}\n", source.display().to_string().replace(' ', "\\ ")),
+        )
+        .unwrap();
         folder.date(&folder.root.join(SCAN.file()), 0);
         folder.date(&source, after);
         folder
@@ -94,7 +101,10 @@ fn a_folder_given_is_used_as_it_is() {
 
 #[test]
 fn a_space_in_a_sources_name_is_kept() {
-    assert_eq!(made_from("/t/scan: /a/b.rs /my\\ disk/c.rs\n\n/a/b.rs:\n"), [PathBuf::from("/a/b.rs"), PathBuf::from("/my disk/c.rs")]);
+    assert_eq!(
+        made_from("/t/scan: /a/b.rs /my\\ disk/c.rs\n\n/a/b.rs:\n"),
+        [PathBuf::from("/a/b.rs"), PathBuf::from("/my disk/c.rs")]
+    );
     assert!(made_from("").is_empty());
 }
 

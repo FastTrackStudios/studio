@@ -21,7 +21,9 @@ use crate::{Event, Finished, InProgress, RecordingError, RecordingSettings, Star
 pub enum Recorder {
     #[default]
     Idle,
-    Recording { recording: InProgress },
+    Recording {
+        recording: InProgress,
+    },
 }
 
 /// What the recorder needs to know when it's told to start or stop.
@@ -119,9 +121,13 @@ mod tests {
         else {
             panic!("started")
         };
-        let recorder = Recorder::Recording { recording: start.recording };
+        let recorder = Recorder::Recording {
+            recording: start.recording,
+        };
         assert!(recorder.recording());
-        let stopped = recorder.apply(&RecorderAction::StopRecording, context(&settings, vec![], 10.0)).unwrap();
+        let stopped = recorder
+            .apply(&RecorderAction::StopRecording, context(&settings, vec![], 10.0))
+            .unwrap();
         assert_eq!(
             stopped,
             RecorderStep::Stopped(Finished {
@@ -140,7 +146,9 @@ mod tests {
         else {
             panic!("started")
         };
-        let recording = Recorder::Recording { recording: start.recording };
+        let recording = Recorder::Recording {
+            recording: start.recording,
+        };
         assert_eq!(
             recording.apply(&RecorderAction::StartRecording, context(&settings, vec![TrackId(1)], 1.0)),
             Err(RecordingError::AlreadyRecording)

@@ -1,16 +1,10 @@
 //! The dockspace and screenset model: what a layout does when panels move,
 //! close, attach and come back from disk.
 
-use dock_model::dockspace::{
-    AreaRef, Axis, Dockspace, Node, Panel, Place, Rect, Repair, Share, Shown, Side, Zone,
-};
+use dock_model::dockspace::{AreaRef, Axis, Dockspace, Node, Panel, Place, Rect, Repair, Share, Shown, Side, Zone};
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 
-fn arrange_with_mixer() -> (
-    Dockspace,
-    dock_model::dockspace::InstanceId,
-    dock_model::dockspace::InstanceId,
-) {
+fn arrange_with_mixer() -> (Dockspace, dock_model::dockspace::InstanceId, dock_model::dockspace::InstanceId) {
     let mut d = Dockspace::empty();
     let arr = d.open("arrangement", Place::Center).unwrap();
     let mix = d.open("mixer", Place::Edge(Side::Bottom)).unwrap();
@@ -42,25 +36,13 @@ fn moving_the_last_panel_out_of_a_split_collapses_it() {
     let (mut d, arr, mix) = arrange_with_mixer();
     let (_, stack) = d.locate(arr).unwrap();
     let fx = d
-        .open(
-            "fx-row",
-            Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.7))),
-        )
+        .open("fx-row", Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.7))))
         .unwrap();
-    assert!(matches!(
-        d.center,
-        Some(Node::Split {
-            axis: Axis::Row,
-            ..
-        })
-    ));
+    assert!(matches!(d.center, Some(Node::Split { axis: Axis::Row, .. })));
 
     d.move_panel(fx, Place::Edge(Side::Left)).unwrap();
 
-    assert!(
-        matches!(d.center, Some(Node::Stack(_))),
-        "split gone, stack left"
-    );
+    assert!(matches!(d.center, Some(Node::Stack(_))), "split gone, stack left");
     assert_eq!(d.locate(fx).unwrap().0, AreaRef::Edge(Side::Left));
     assert_eq!(d.locate(mix).unwrap().0, AreaRef::Edge(Side::Bottom));
 }
@@ -70,15 +52,9 @@ fn a_split_off_panel_lands_on_the_side_it_was_dropped() {
     let (mut d, arr, _) = arrange_with_mixer();
     let (_, stack) = d.locate(arr).unwrap();
     let tcp = d
-        .open(
-            "tcp",
-            Place::Stack(stack, Zone::Split(Side::Left, Share::First(240.0))),
-        )
+        .open("tcp", Place::Stack(stack, Zone::Split(Side::Left, Share::First(240.0))))
         .unwrap();
-    let Some(Node::Split {
-        axis, share, first, ..
-    }) = &d.center
-    else {
+    let Some(Node::Split { axis, share, first, .. }) = &d.center else {
         panic!("centre should be split");
     };
     assert_eq!(*axis, Axis::Row);
@@ -91,11 +67,8 @@ fn dropping_a_panel_onto_its_own_lone_stack_changes_nothing() {
     let (mut d, arr, _) = arrange_with_mixer();
     let before = d.clone();
     let (_, stack) = d.locate(arr).unwrap();
-    d.move_panel(
-        arr,
-        Place::Stack(stack, Zone::Split(Side::Left, Share::Ratio(0.5))),
-    )
-    .unwrap();
+    d.move_panel(arr, Place::Stack(stack, Zone::Split(Side::Left, Share::Ratio(0.5))))
+        .unwrap();
     d.move_panel(arr, Place::Stack(stack, Zone::Tab)).unwrap();
     assert_eq!(d, before);
 }
@@ -109,10 +82,7 @@ fn attaching_the_tcp_links_it_to_the_arrangement_at_a_fixed_width() {
     let link = d.panel(arr).unwrap().link;
     assert!(link.is_some());
     assert_eq!(d.panel(tcp).unwrap().link, link);
-    assert!(
-        d.edges.right.root.is_none(),
-        "the empty right dock is pruned"
-    );
+    assert!(d.edges.right.root.is_none(), "the empty right dock is pruned");
     assert!(matches!(
         d.center,
         Some(Node::Split {
@@ -134,27 +104,18 @@ fn closing_every_panel_leaves_an_empty_dockspace() {
 #[test]
 fn a_float_has_its_own_tree_and_goes_when_emptied() {
     let (mut d, arr, _) = arrange_with_mixer();
-    let ed = d
-        .open("editor", Place::Float(Rect::new(10.0, 10.0, 600.0, 400.0)))
-        .unwrap();
+    let ed = d.open("editor", Place::Float(Rect::new(10.0, 10.0, 600.0, 400.0))).unwrap();
     let AreaRef::Float(_) = d.locate(ed).unwrap().0 else {
         panic!("editor should float");
     };
     let (_, stack) = d.locate(ed).unwrap();
-    d.open(
-        "editor",
-        Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))),
-    )
-    .unwrap();
+    d.open("editor", Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))))
+        .unwrap();
     assert_eq!(d.floats[0].root.stacks().len(), 2);
 
     d.move_panel(ed, Place::Center).unwrap();
     assert_eq!(d.floats.len(), 1);
-    assert_eq!(
-        d.locate(ed).unwrap().1,
-        d.locate(arr).unwrap().1,
-        "a tab beside it"
-    );
+    assert_eq!(d.locate(ed).unwrap().1, d.locate(arr).unwrap().1, "a tab beside it");
 }
 
 #[test]
@@ -181,21 +142,14 @@ fn repair_mends_a_damaged_layout() {
     let orphan = Panel::new("chart");
     let orphan_id = orphan.id;
     d.panels.push(orphan);
-    d.edges.left.root = Some(Node::row(
-        Node::one(ghost),
-        Node::one(arr),
-        Share::Ratio(f32::NAN),
-    ));
+    d.edges.left.root = Some(Node::row(Node::one(ghost), Node::one(arr), Share::Ratio(f32::NAN)));
 
     let fixed = d.repair();
 
     assert!(fixed.contains(&Repair::DanglingTab(ghost)));
     assert!(fixed.contains(&Repair::Duplicate(arr)));
     assert!(fixed.contains(&Repair::Orphan(orphan_id)));
-    assert!(
-        d.edges.left.root.is_none(),
-        "left held only the ghost and a duplicate"
-    );
+    assert!(d.edges.left.root.is_none(), "left held only the ghost and a duplicate");
     assert!(d.locate(arr).is_some() && d.locate(mix).is_some());
     assert!(d.repair().is_empty(), "repair is idempotent");
 }
@@ -204,15 +158,8 @@ fn repair_mends_a_damaged_layout() {
 fn a_share_keeps_both_halves_visible() {
     assert_eq!(Share::First(900.0).first_of(1000.0, 200.0), 800.0);
     assert_eq!(Share::Second(50.0).first_of(1000.0, 100.0), 900.0);
-    assert_eq!(
-        Share::Ratio(0.5).first_of(100.0, 80.0),
-        50.0,
-        "too short for both minimums"
-    );
-    assert_eq!(
-        Share::Ratio(2.0).sanitized(),
-        Share::Ratio(1.0 - Share::MIN_RATIO)
-    );
+    assert_eq!(Share::Ratio(0.5).first_of(100.0, 80.0), 50.0, "too short for both minimums");
+    assert_eq!(Share::Ratio(2.0).sanitized(), Share::Ratio(1.0 - Share::MIN_RATIO));
 }
 
 fn signal_and_session() -> Screensets {
@@ -221,29 +168,17 @@ fn signal_and_session() -> Screensets {
     let mut phone = Dockspace::empty();
     phone.open("rig", Place::Center).unwrap();
     Screensets::new(vec![
-        Screenset::new("Session")
-            .with(FormClass::Desk, desk)
-            .in_slot(1),
-        Screenset::new("Signal")
-            .with(FormClass::PhoneLandscape, phone)
-            .in_slot(2),
+        Screenset::new("Session").with(FormClass::Desk, desk).in_slot(1),
+        Screenset::new("Signal").with(FormClass::PhoneLandscape, phone).in_slot(2),
     ])
 }
 
 #[test]
 fn a_set_without_a_class_shows_its_nearest_stand_in() {
     let mut s = signal_and_session();
-    assert_eq!(
-        s.current(FormClass::TabletLandscape).panels[0]
-            .kind
-            .as_str(),
-        "arrangement"
-    );
+    assert_eq!(s.current(FormClass::TabletLandscape).panels[0].kind.as_str(), "arrangement");
     s.recall(s.in_slot(2).unwrap().id);
-    assert_eq!(
-        s.current(FormClass::PhonePortrait).panels[0].kind.as_str(),
-        "rig"
-    );
+    assert_eq!(s.current(FormClass::PhonePortrait).panels[0].kind.as_str(), "rig");
     assert_eq!(s.current(FormClass::Desk).panels[0].kind.as_str(), "rig");
 }
 
@@ -269,15 +204,9 @@ fn saving_writes_this_class_and_recalling_drops_unsaved_edits() {
         .unwrap();
     assert!(s.save(FormClass::TabletLandscape));
     assert!(!s.is_dirty(FormClass::TabletLandscape));
-    assert!(s
-        .get(session)
-        .unwrap()
-        .variant(FormClass::TabletLandscape)
-        .is_some());
+    assert!(s.get(session).unwrap().variant(FormClass::TabletLandscape).is_some());
 
-    s.current(FormClass::Desk)
-        .open("chart", Place::Edge(Side::Right))
-        .unwrap();
+    s.current(FormClass::Desk).open("chart", Place::Edge(Side::Right)).unwrap();
     s.recall(session);
     assert_eq!(s.current(FormClass::Desk).panels.len(), 1);
 }
@@ -290,8 +219,7 @@ fn screensets_survive_json() {
     let tcp = d.open("tcp", Place::Edge(Side::Left)).unwrap();
     d.attach(tcp, arr, Side::Left, 200.0).unwrap();
     d.panel_mut(arr).unwrap().state = r#"{"zoom":4}"#.into();
-    d.open("editor", Place::Float(Rect::new(1.0, 2.0, 3.0, 4.0)))
-        .unwrap();
+    d.open("editor", Place::Float(Rect::new(1.0, 2.0, 3.0, 4.0))).unwrap();
     s.save(FormClass::Desk);
 
     let back = Screensets::from_json(&s.to_json().unwrap()).unwrap();
@@ -311,31 +239,16 @@ fn every_built_in_set_has_a_whole_layout_for_every_class() {
                 .for_class(class)
                 .unwrap_or_else(|| panic!("{} has no {class:?} layout", set.name))
                 .clone();
-            assert!(
-                space.repair().is_empty(),
-                "{} {class:?} is not whole",
-                set.name
-            );
+            assert!(space.repair().is_empty(), "{} {class:?} is not whole", set.name);
             // A phone's transport is in its centre (its docks are sheets, and
             // play/stop must stay one tap away); a desk's and a tablet's is
             // the window's bar, so their layouts hold none.
             let transport = space.of_kind(kind::TRANSPORT).next().map(|p| p.id);
-            let at = transport
-                .and_then(|t| space.locate(t))
-                .map(|(area, _)| area);
+            let at = transport.and_then(|t| space.locate(t)).map(|(area, _)| area);
             if class.is_phone() {
-                assert_eq!(
-                    at,
-                    Some(AreaRef::Center),
-                    "{} {class:?}: transport at {at:?}",
-                    set.name
-                );
+                assert_eq!(at, Some(AreaRef::Center), "{} {class:?}: transport at {at:?}", set.name);
             } else {
-                assert_eq!(
-                    at, None,
-                    "{} {class:?}: the window bar carries the transport",
-                    set.name
-                );
+                assert_eq!(at, None, "{} {class:?}: the window bar carries the transport", set.name);
             }
         }
     }
@@ -350,24 +263,12 @@ fn a_drop_near_the_window_edge_docks_and_over_a_stack_splits_or_tabs() {
     let (_, stack) = d.locate(a).unwrap();
     let stacks = [(stack, Rect::new(100.0, 100.0, 800.0, 600.0))];
 
-    assert_eq!(
-        target(5.0, 400.0, host, &stacks).unwrap().place,
-        Place::Edge(Side::Left)
-    );
-    assert_eq!(
-        target(500.0, 400.0, host, &stacks).unwrap().place,
-        Place::Stack(stack, Zone::Tab)
-    );
+    assert_eq!(target(5.0, 400.0, host, &stacks).unwrap().place, Place::Edge(Side::Left));
+    assert_eq!(target(500.0, 400.0, host, &stacks).unwrap().place, Place::Stack(stack, Zone::Tab));
     let right = target(880.0, 400.0, host, &stacks).unwrap();
-    assert_eq!(
-        right.place,
-        Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5)))
-    );
+    assert_eq!(right.place, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(0.5))));
     assert_eq!(right.highlight, Rect::new(500.0, 100.0, 400.0, 600.0));
-    assert!(
-        target(50.0, 50.0, host, &stacks).is_none(),
-        "between the edge band and the stack"
-    );
+    assert!(target(50.0, 50.0, host, &stacks).is_none(), "between the edge band and the stack");
     assert!(target(2000.0, 10.0, host, &stacks).is_none());
 }
 
@@ -388,11 +289,7 @@ fn built_in_stacks_show_tabs_only_where_panels_share_a_place() {
         for v in &set.variants {
             for (_, root) in v.space.areas() {
                 for s in root.stacks() {
-                    let want = if s.tabs.len() > 1 {
-                        Chrome::Tabs
-                    } else {
-                        Chrome::Bare
-                    };
+                    let want = if s.tabs.len() > 1 { Chrome::Tabs } else { Chrome::Bare };
                     assert_eq!(s.chrome, want, "{} {:?}", set.name, v.class);
                 }
             }

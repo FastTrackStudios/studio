@@ -68,12 +68,7 @@ pub fn nearest(written: &[f64], h: f64, window: f64) -> Option<f64> {
 /// sixteenth — past `sure` (15 ms) of either, and left as played, the
 /// roll ragged (Unbreakable, bar 63). In reach of the sixteenth it is the
 /// sixteenth's; a stroke played tight on a thirty-second stays on it.
-pub fn grid_choice(
-    line_of: impl Fn(u32) -> f64,
-    felt: f64,
-    division: u32,
-    sure: f64,
-) -> Option<f64> {
+pub fn grid_choice(line_of: impl Fn(u32) -> f64, felt: f64, division: u32, sure: f64) -> Option<f64> {
     let floor = if division.is_multiple_of(3) { 12 } else { 16 };
     let mut best: Option<(f64, f64)> = None;
     let mut level = division.max(1);
@@ -104,12 +99,7 @@ pub fn grid_choice(
 /// grid nearly every stroke is within reach of one, and the 89.1 kick
 /// Unbreakable's drummer pushed 68 ms ahead sat 15 ms from 88.4.875 —
 /// kept there against its own note on 89.1, a downbeat a 32nd early.
-pub fn keeps_own_line(
-    (felt, line): (f64, f64),
-    own: Option<(f64, f64)>,
-    on_a_line: bool,
-    (sure, step): (f64, f64),
-) -> bool {
+pub fn keeps_own_line((felt, line): (f64, f64), own: Option<(f64, f64)>, on_a_line: bool, (sure, step): (f64, f64)) -> bool {
     let Some((own, coarse)) = own else {
         return false;
     };
@@ -174,11 +164,7 @@ pub enum Placed {
 pub fn to_lines_either_side(
     placed: &mut [(f64, Option<f64>)],
     by: &[Placed],
-    (step_of, on_a_beat, with_next): (
-        impl Fn(usize) -> Option<f64>,
-        impl Fn(f64) -> bool,
-        impl Fn(usize, usize) -> bool,
-    ),
+    (step_of, on_a_beat, with_next): (impl Fn(usize) -> Option<f64>, impl Fn(f64) -> bool, impl Fn(usize, usize) -> bool),
 ) {
     let rank = |p: Option<&Placed>| match p {
         Some(Placed::Written) => 0_u8,
@@ -194,10 +180,7 @@ pub fn to_lines_either_side(
             continue;
         };
         let mut end = i.saturating_add(1);
-        while placed
-            .get(end)
-            .is_some_and(|(_, to)| to.is_some_and(|t| same(t, line)))
-        {
+        while placed.get(end).is_some_and(|(_, to)| to.is_some_and(|t| same(t, line))) {
             end = end.saturating_add(1);
         }
         // Strokes of different drums played a gesture apart are one
@@ -210,23 +193,15 @@ pub fn to_lines_either_side(
             continue;
         }
         let keeper = (i..end).min_by(|x, y| {
-            let off = |k: usize| {
-                placed
-                    .get(k)
-                    .map_or(f64::INFINITY, |(h, _)| (h - line).abs())
-            };
-            rank(by.get(*x))
-                .cmp(&rank(by.get(*y)))
-                .then(off(*x).total_cmp(&off(*y)))
+            let off = |k: usize| placed.get(k).map_or(f64::INFINITY, |(h, _)| (h - line).abs());
+            rank(by.get(*x)).cmp(&rank(by.get(*y))).then(off(*x).total_cmp(&off(*y)))
         });
         let (Some(keeper), Some(step)) = (keeper, step_of(i)) else {
             i = end;
             continue;
         };
         let reach = step * 1.25;
-        let fits = |k: usize, to: f64| -> bool {
-            placed.get(k).is_some_and(|(h, _)| (to - h).abs() <= reach)
-        };
+        let fits = |k: usize, to: f64| -> bool { placed.get(k).is_some_and(|(h, _)| (to - h).abs() <= reach) };
         // With `keeper` keeping the line: those before it back a line each,
         // pushing back what is on the line they take; those after it on a
         // line each, short of the next moment's line. `None`: does not fit.
@@ -236,12 +211,7 @@ pub fn to_lines_either_side(
             // tom's grace 35 ms before that: the kick went a sixteenth
             // late, Unbreakable 77.1 and 83.1). Off the beat it can go —
             // a double's first stroke near the "a" belongs on the "&".
-            let on_it = |k: usize| {
-                on_a_beat(line)
-                    && placed
-                        .get(k)
-                        .is_some_and(|(h, _)| (h - line).abs() < step * ON_THE_LINE)
-            };
+            let on_it = |k: usize| on_a_beat(line) && placed.get(k).is_some_and(|(h, _)| (h - line).abs() < step * ON_THE_LINE);
             if (i..end).any(|k| k != keeper && on_it(k)) {
                 return None;
             }
@@ -277,9 +247,9 @@ pub fn to_lines_either_side(
             // stroke to push the double back for (Unbreakable 67.1, 71.1).
             let next = placed.get(end).and_then(|(_, to)| *to);
             next.is_none_or(|next| {
-                moves.iter().all(|(k, t)| {
-                    *t < next - 0.002 || ((t - next).abs() < 0.002 && with_next(*k, end))
-                })
+                moves
+                    .iter()
+                    .all(|(k, t)| *t < next - 0.002 || ((t - next).abs() < 0.002 && with_next(*k, end)))
             })
             .then_some(moves)
         };
@@ -327,23 +297,15 @@ pub fn one_stroke_a_line(placed: &mut [(f64, Option<f64>)], by: &[Placed]) {
         };
         // The moments after it sent to the same line, a gesture apart.
         let mut end = start.saturating_add(1);
-        while let (Some(&(prev, _)), Some(&(next, Some(to)))) =
-            (placed.get(end.saturating_sub(1)), placed.get(end))
-        {
+        while let (Some(&(prev, _)), Some(&(next, Some(to)))) = (placed.get(end.saturating_sub(1)), placed.get(end)) {
             if (to - line).abs() >= 0.002 || next - prev < GESTURE {
                 break;
             }
             end = end.saturating_add(1);
         }
         let keeper = (start..end).min_by(|a, b| {
-            let off = |i: usize| {
-                placed
-                    .get(i)
-                    .map_or(f64::INFINITY, |(h, _)| (h - line).abs())
-            };
-            rank(by.get(*a))
-                .cmp(&rank(by.get(*b)))
-                .then(off(*a).total_cmp(&off(*b)))
+            let off = |i: usize| placed.get(i).map_or(f64::INFINITY, |(h, _)| (h - line).abs());
+            rank(by.get(*a)).cmp(&rank(by.get(*b))).then(off(*a).total_cmp(&off(*b)))
         });
         between.extend((start..end).filter(|i| Some(*i) != keeper));
         start = end;
@@ -356,21 +318,14 @@ pub fn one_stroke_a_line(placed: &mut [(f64, Option<f64>)], by: &[Placed]) {
     // Each moved by its neighbours' shifts, interpolated; with a moved
     // neighbour near on one side only, by that one's; with none near, cut
     // where it was played.
-    let shifts: Vec<Option<(f64, f64)>> = placed
-        .iter()
-        .map(|(h, to)| to.map(|t| (*h, t - h)))
-        .collect();
+    let shifts: Vec<Option<(f64, f64)>> = placed.iter().map(|(h, to)| to.map(|t| (*h, t - h))).collect();
     for &i in &between {
         let Some(&(h, _)) = placed.get(i) else {
             continue;
         };
         let near = |(at, _): &(f64, f64)| (at - h).abs() <= NEIGHBOUR_REACH;
         let before = shifts.iter().take(i).rev().find_map(|s| *s).filter(near);
-        let after = shifts
-            .iter()
-            .skip(i.saturating_add(1))
-            .find_map(|s| *s)
-            .filter(near);
+        let after = shifts.iter().skip(i.saturating_add(1)).find_map(|s| *s).filter(near);
         let shift = match (before, after) {
             (Some((a, sa)), Some((b, sb))) if b > a => {
                 let along = ((h - a) / (b - a)).clamp(0.0, 1.0);
@@ -427,11 +382,7 @@ pub fn hold_gestures(pairs: &[(f64, Option<f64>)], loudness: &[f64]) -> Vec<(f64
 /// [`hold_gestures`], with `apart(k)` saying the moments `k - 1` and `k`
 /// are two strokes whatever the gesture rules say — a double kick, its two
 /// kicks sent to lines of their own.
-pub fn hold_gestures_by(
-    pairs: &[(f64, Option<f64>)],
-    loudness: &[f64],
-    apart: impl Fn(usize) -> bool,
-) -> Vec<(f64, Option<f64>)> {
+pub fn hold_gestures_by(pairs: &[(f64, Option<f64>)], loudness: &[f64], apart: impl Fn(usize) -> bool) -> Vec<(f64, Option<f64>)> {
     let mut out: Vec<(f64, Option<f64>)> = Vec::with_capacity(pairs.len());
     let mut start = 0_usize;
     while start < pairs.len() {
@@ -461,13 +412,7 @@ pub fn hold_gestures_by(
             .enumerate()
             .filter_map(|(k, (h, t))| {
                 let t = (*t)?;
-                Some((
-                    loudness
-                        .get(start.saturating_add(k))
-                        .copied()
-                        .unwrap_or(0.0),
-                    t - h,
-                ))
+                Some((loudness.get(start.saturating_add(k)).copied().unwrap_or(0.0), t - h))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, shift)| shift);
@@ -533,11 +478,7 @@ pub fn lock_in_order(hits: &[f64], step: f64, line_of: impl Fn(f64) -> f64) -> V
             .into_iter()
             .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))
             .unwrap_or(0.0);
-        out.extend(
-            run.iter()
-                .zip(&idx)
-                .map(|(h, i)| (*h, (i + anchor).mul_add(step, base))),
-        );
+        out.extend(run.iter().zip(&idx).map(|(h, i)| (*h, (i + anchor).mul_add(step, base))));
         start = end;
     }
     out
@@ -551,12 +492,7 @@ pub fn lock_in_order(hits: &[f64], step: f64, line_of: impl Fn(f64) -> f64) -> V
 pub fn spread_between(hits: &[f64], (from, to): (f64, f64), step: f64) -> Vec<f64> {
     let lines = ((to - from) / step).round();
     let free = num_traits::ToPrimitive::to_usize(&(lines - 1.0).max(0.0)).unwrap_or(0);
-    let line = |k: usize| {
-        step.mul_add(
-            num_traits::ToPrimitive::to_f64(&k.saturating_add(1)).unwrap_or(0.0),
-            from,
-        )
-    };
+    let line = |k: usize| step.mul_add(num_traits::ToPrimitive::to_f64(&k.saturating_add(1)).unwrap_or(0.0), from);
     if hits.len() > free || free == 0 {
         return hits
             .iter()
@@ -598,12 +534,7 @@ pub fn spread_between(hits: &[f64], (from, to): (f64, f64), step: f64) -> Vec<f6
     }
     let mut k = cost
         .get(m.saturating_sub(1))
-        .and_then(|r| {
-            r.iter()
-                .enumerate()
-                .min_by(|a, b| a.1.total_cmp(b.1))
-                .map(|(k, _)| k)
-        })
+        .and_then(|r| r.iter().enumerate().min_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k))
         .unwrap_or(0);
     let mut out = vec![0.0; m];
     for i in (0..m).rev() {
@@ -626,14 +557,8 @@ pub fn spread_between(hits: &[f64], (from, to): (f64, f64), step: f64) -> Vec<f6
 /// Counted forward from where a run starts alone, a double kick that
 /// drags, then squeezes a beat to catch up, lands a whole 16th out by the
 /// next bar — the snare on 2 pulled to the 16th before it, on Unbreakable.
-pub fn lock_anchored(
-    hits: &[f64],
-    anchors: &[(usize, f64)],
-    step: f64,
-    line_of: impl Fn(f64) -> f64 + Copy,
-) -> Vec<(f64, f64)> {
-    let (Some(&(first, first_line)), Some(&(last, last_line))) = (anchors.first(), anchors.last())
-    else {
+pub fn lock_anchored(hits: &[f64], anchors: &[(usize, f64)], step: f64, line_of: impl Fn(f64) -> f64 + Copy) -> Vec<(f64, f64)> {
+    let (Some(&(first, first_line)), Some(&(last, last_line))) = (anchors.first(), anchors.last()) else {
         return lock_in_order(hits, step, line_of);
     };
     let mut to: Vec<f64> = vec![0.0; hits.len()];
@@ -654,10 +579,7 @@ pub fn lock_anchored(
             *t = *la;
         }
         let between = hits.get(a.saturating_add(1)..*b).unwrap_or_default();
-        for (k, line) in spread_between(between, (*la, *lb), step)
-            .into_iter()
-            .enumerate()
-        {
+        for (k, line) in spread_between(between, (*la, *lb), step).into_iter().enumerate() {
             if let Some(t) = to.get_mut(a.saturating_add(1).saturating_add(k)) {
                 *t = line;
             }
@@ -704,16 +626,10 @@ pub fn anchor_of(hits: &[f64], at: f64, step: f64) -> Option<usize> {
 /// the snare after, sent back over it onto its beat, played the snare
 /// twice. A hit that would cross stays, as the one it would cross does.
 pub fn uncrossed(mut pairs: Vec<(f64, Option<f64>)>) -> Vec<(f64, Option<f64>)> {
-    let stays: Vec<f64> = pairs
-        .iter()
-        .filter(|(_, t)| t.is_none())
-        .map(|(h, _)| *h)
-        .collect();
+    let stays: Vec<f64> = pairs.iter().filter(|(_, t)| t.is_none()).map(|(h, _)| *h).collect();
     for (h, t) in &mut pairs {
         if let Some(to) = *t
-            && stays
-                .iter()
-                .any(|s| (*s > *h && to >= *s - 0.002) || (*s < *h && to <= *s + 0.002))
+            && stays.iter().any(|s| (*s > *h && to >= *s - 0.002) || (*s < *h && to <= *s + 0.002))
         {
             *t = None;
         }
@@ -762,20 +678,14 @@ mod gesture_tests {
         let pairs = [(1.0, Some(1.01)), (1.02, Some(1.0))];
         let mut settings = editing::Settings::default();
         let by_kick = hold_gestures(&pairs, &weights(&moments, &settings));
-        assert!(
-            (by_kick[1].1.expect("moved") - 1.03).abs() < 1e-9,
-            "{by_kick:?}"
-        );
+        assert!((by_kick[1].1.expect("moved") - 1.03).abs() < 1e-9, "{by_kick:?}");
         settings.lead = Some(editing::ClassLabel::new("snare"));
         let by_snare = hold_gestures(&pairs, &weights(&moments, &settings));
         assert!(
             (by_snare[1].1.expect("moved") - 1.0).abs() < 1e-9,
             "the snare on its line: {by_snare:?}"
         );
-        assert!(
-            (by_snare[0].1.expect("moved") - 0.98).abs() < 1e-9,
-            "the kick with it"
-        );
+        assert!((by_snare[0].1.expect("moved") - 0.98).abs() < 1e-9, "the kick with it");
     }
 
     /// Unbreakable bar 63: a double kick's second stroke 70 ms after the
@@ -825,20 +735,11 @@ mod gesture_tests {
         );
         // A tom 35 ms before the one, a kick on it, the lines before taken:
         // the kick keeps the one, never pushed on (Unbreakable 77.1).
-        let mut end = vec![
-            (3.476, Some(3.5)),
-            (3.715, Some(3.75)),
-            (3.965, Some(4.0)),
-            (3.9985, Some(4.0)),
-        ];
+        let mut end = vec![(3.476, Some(3.5)), (3.715, Some(3.75)), (3.965, Some(4.0)), (3.9985, Some(4.0))];
         to_lines_either_side(
             &mut end,
             &[Placed::Line; 4],
-            (
-                |_| Some(0.25),
-                |t: f64| (t - t.round()).abs() < 1e-9,
-                |_, _| false,
-            ),
+            (|_| Some(0.25), |t: f64| (t - t.round()).abs() < 1e-9, |_, _| false),
         );
         assert_eq!(end[3].1, Some(4.0), "the kick on the one keeps it: {end:?}");
         // Both kicks nearest the "a", the snare on 2 next: the second keeps
@@ -848,11 +749,7 @@ mod gesture_tests {
         to_lines_either_side(
             &mut both,
             &[Placed::Line, Placed::Line, Placed::Written],
-            (
-                |_| Some(0.25),
-                |t: f64| (t - t.round()).abs() < 1e-9,
-                |_, _| false,
-            ),
+            (|_| Some(0.25), |t: f64| (t - t.round()).abs() < 1e-9, |_, _| false),
         );
         assert_eq!(
             both.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
@@ -864,11 +761,7 @@ mod gesture_tests {
         to_lines_either_side(
             &mut placed,
             &by,
-            (
-                |_| Some(0.25),
-                |t: f64| (t - t.round()).abs() < 1e-9,
-                |_, _| false,
-            ),
+            (|_| Some(0.25), |t: f64| (t - t.round()).abs() < 1e-9, |_, _| false),
         );
         assert_eq!(
             placed.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
@@ -876,15 +769,7 @@ mod gesture_tests {
         );
         // Too far to go — a step and a quarter — and it is left alone.
         let mut far = vec![(1.86, Some(1.75)), (1.95, Some(2.0)), (2.0, Some(2.0))];
-        to_lines_either_side(
-            &mut far,
-            &by,
-            (
-                |_| Some(0.25),
-                |t: f64| (t - t.round()).abs() < 1e-9,
-                |_, _| false,
-            ),
-        );
+        to_lines_either_side(&mut far, &by, (|_| Some(0.25), |t: f64| (t - t.round()).abs() < 1e-9, |_, _| false));
         assert_eq!(far[1].1, Some(2.0), "left to be moved between");
     }
 
@@ -898,12 +783,7 @@ mod gesture_tests {
         let felt = note - 0.068;
         let thirty_second = note - step / 2.0;
         assert!(
-            !keeps_own_line(
-                (felt, note),
-                Some((thirty_second, note - step)),
-                false,
-                (sure, step)
-            ),
+            !keeps_own_line((felt, note), Some((thirty_second, note - step)), false, (sure, step)),
             "a 32nd in reach is no line of the drummer's"
         );
         // A kick played 20 ms from its sixteenth, charted an eighth on:
@@ -950,28 +830,15 @@ mod gesture_tests {
             (263.0981, Some(263.0625)),
             (263.1995, Some(263.15625)),
         ];
-        let by = [
-            Placed::Written,
-            Placed::Near,
-            Placed::Written,
-            Placed::Written,
-        ];
+        let by = [Placed::Written, Placed::Near, Placed::Written, Placed::Written];
         one_stroke_a_line(&mut placed, &by);
-        assert_eq!(
-            placed[2].1,
-            Some(263.0625),
-            "the written stroke keeps its line"
-        );
+        assert_eq!(placed[2].1, Some(263.0625), "the written stroke keeps its line");
         let added = placed[1].1.expect("moved between");
         // Its neighbours move +23.0 ms and -35.6 ms; 54 % of the way from
         // the first to the second, it moves by -8.6 ms.
         assert!((added - 263.0192).abs() < 0.001, "{added}");
         let first = placed[0].1.expect("on its line");
-        assert!(
-            added - first > 0.040,
-            "clear of the stroke before: {}",
-            added - first
-        );
+        assert!(added - first > 0.040, "clear of the stroke before: {}", added - first);
         assert!(263.0625 - added > 0.040, "and of the one after");
         // Nothing then gathers them into one gesture.
         let held = hold_gestures(&placed, &[0.0, -4.0, -3.0, 0.0]);
@@ -996,11 +863,7 @@ mod gesture_tests {
         assert_eq!(lone[0], (1.000, None), "no neighbour near: as played");
         let mut flam = [(1.000, Some(1.031)), (1.020, Some(1.031))];
         one_stroke_a_line(&mut flam, &[Placed::Written, Placed::Near]);
-        assert_eq!(
-            flam,
-            [(1.000, Some(1.031)), (1.020, Some(1.031))],
-            "a flam is one gesture"
-        );
+        assert_eq!(flam, [(1.000, Some(1.031)), (1.020, Some(1.031))], "a flam is one gesture");
     }
 
     #[test]
@@ -1020,10 +883,7 @@ mod gesture_tests {
         // pulled to the same line. Apart, the first lands on the second.
         let pairs = [(1.000, Some(1.031)), (1.050, Some(1.031))];
         let got = hold_gestures(&pairs, &[0.0, -6.0]);
-        assert!(
-            (got[1].1.unwrap() - got[0].1.unwrap() - 0.050).abs() < 1e-9,
-            "{got:?}"
-        );
+        assert!((got[1].1.unwrap() - got[0].1.unwrap() - 0.050).abs() < 1e-9, "{got:?}");
     }
 
     #[test]
@@ -1077,9 +937,7 @@ mod lock_tests {
         // 16ths 93.75 ms apart played 97.8 ms apart: by the 16th kick the
         // player is 60 ms behind, nearer the next line than its own.
         let step = 0.09375;
-        let hits: Vec<f64> = (0..17)
-            .map(|k| f64::from(k).mul_add(0.0978, 0.02))
-            .collect();
+        let hits: Vec<f64> = (0..17).map(|k| f64::from(k).mul_add(0.0978, 0.02)).collect();
         let line = |h: f64| (h / step).round() * step;
         let got = lock_in_order(&hits, step, line);
         for (k, (_, t)) in got.iter().enumerate() {
@@ -1095,9 +953,7 @@ mod lock_tests {
         // squeezing to catch up, the last of them nearer 0.8 than 0.7.
         let step = 0.1;
         let hits = [0.0, 0.12, 0.24, 0.36, 0.47, 0.58, 0.68, 0.76, 0.8];
-        let got = super::lock_anchored(&hits, &[(0, 0.0), (8, 0.8)], step, |h| {
-            (h / step).round() * step
-        });
+        let got = super::lock_anchored(&hits, &[(0, 0.0), (8, 0.8)], step, |h| (h / step).round() * step);
         let to: Vec<f64> = got.iter().map(|p| (p.1 * 10.0).round() / 10.0).collect();
         assert_eq!(to, vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]);
     }

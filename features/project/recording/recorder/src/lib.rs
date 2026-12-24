@@ -42,7 +42,9 @@ use comping::{Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId, KindData};
 use midi_item::{MidiItem, Note, NoteId};
 use mixer::{Input, MidiPort, Monitoring};
-use recording::{Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take};
+use recording::{
+    Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
+};
 use track::TrackId;
 
 pub use crate::{
@@ -170,7 +172,10 @@ pub struct StopContext<'a> {
 /// One action a finished recording leaves, in order: a lane added or
 /// chosen on a track, or an item.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum TakeAction {
     Lanes { track: TrackId, action: CompingAction },
     Item(ItemAction),
@@ -200,7 +205,10 @@ impl From<RecorderError> for RecordingError {
         match why {
             RecorderError::Refused(why) => why,
             RecorderError::Create { path, why } => RecordingError::Write { path, why },
-            RecorderError::Write(failed) => RecordingError::Write { path: failed.path, why: failed.why },
+            RecorderError::Write(failed) => RecordingError::Write {
+                path: failed.path,
+                why: failed.why,
+            },
             RecorderError::WriterGone => RecordingError::NoRecorder {
                 why: "its writer has stopped".into(),
             },
@@ -223,7 +231,12 @@ pub enum RecorderError {
 
 enum State {
     Idle,
-    Recording { recording: recording::InProgress, epoch: u64, audio: Vec<(TrackId, String)>, midi: Vec<Armed> },
+    Recording {
+        recording: recording::InProgress,
+        epoch: u64,
+        audio: Vec<(TrackId, String)>,
+        midi: Vec<Armed>,
+    },
 }
 
 /// The control side.
@@ -255,7 +268,9 @@ impl Recorder {
     pub fn state(&self) -> recording::Recorder {
         match &*lock(&self.state) {
             State::Idle => recording::Recorder::Idle,
-            State::Recording { recording, .. } => recording::Recorder::Recording { recording: recording.clone() },
+            State::Recording { recording, .. } => recording::Recorder::Recording {
+                recording: recording.clone(),
+            },
         }
     }
 
@@ -287,7 +302,9 @@ impl Recorder {
         let mut state = lock(&self.state);
         let contract = match &*state {
             State::Idle => recording::Recorder::Idle,
-            State::Recording { recording, .. } => recording::Recorder::Recording { recording: recording.clone() },
+            State::Recording { recording, .. } => recording::Recorder::Recording {
+                recording: recording.clone(),
+            },
         };
         let recordable: Vec<&Armed> = context
             .armed
@@ -307,7 +324,9 @@ impl Recorder {
                 measure_seconds: context.measure_seconds,
             },
         )?;
-        let RecorderStep::Started(start) = step else { unreachable!("a start starts") };
+        let RecorderStep::Started(start) = step else {
+            unreachable!("a start starts")
+        };
 
         // Each audio track's file, made now: a folder that can't take it is
         // a refusal before anything plays.
@@ -467,9 +486,20 @@ impl Recorder {
             let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
             let (kind, data) = match media.get(&take.track) {
                 Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-                None => (midi_item::KIND, midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot)),
+                None => (
+                    midi_item::KIND,
+                    midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot),
+                ),
             };
-            let placement = take.place((context.next_item)(), kind, data, comping, on_track.iter(), context.policy, (context.next_lane)());
+            let placement = take.place(
+                (context.next_item)(),
+                kind,
+                data,
+                comping,
+                on_track.iter(),
+                context.policy,
+                (context.next_lane)(),
+            );
             if let Some(lane) = placement.lane {
                 if let Ok(next) = comping.apply(&lane) {
                     *comping = next;

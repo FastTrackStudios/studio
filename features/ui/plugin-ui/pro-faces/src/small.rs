@@ -51,7 +51,13 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet, layout: &Layout) 
         kit::toggle(b, sheet, main, id, legend, (20.0 + at as f64 * 150.0, 244.0, 136.0, 32.0));
     }
     for (at, (key, label, _, _)) in layout.files.iter().enumerate() {
-        kit::file_picker(b, main, &format!("{}/{key}", layout.ns), label, (20.0 + at as f64 * 376.0, 200.0, 364.0, 52.0));
+        kit::file_picker(
+            b,
+            main,
+            &format!("{}/{key}", layout.ns),
+            label,
+            (20.0 + at as f64 * 376.0, 200.0, 364.0, 52.0),
+        );
     }
     if !layout.note.is_empty() {
         kit::label(b, main, layout.note, (20.0, 266.0, 740.0), 10.0, DIM, TextAlign::Left);
@@ -100,7 +106,12 @@ fn pro(
         files: layout
             .files
             .iter()
-            .map(|(key, label, accepts, state)| crate::ProFile { key: format!("{}/{key}", layout.ns), label, accepts, state: *state })
+            .map(|(key, label, accepts, state)| crate::ProFile {
+                key: format!("{}/{key}", layout.ns),
+                label,
+                accepts,
+                state: *state,
+            })
             .collect(),
         power: Some(format!("{}/on", layout.ns)),
     }
@@ -172,7 +183,10 @@ pub fn amp_sim() -> Pro {
         knobs: &[(amp_sim::id::INPUT, "Input"), (amp_sim::id::OUTPUT, "Output")],
         toggles: &[],
         note: "The amp is a NAM capture and its cabinet an impulse response: choose each above. Input drives the capture; output trims after it.",
-        files: &[("choose_amp", "Amp capture", &["nam"], Some("amp")), ("choose_cab", "Cabinet", &["wav"], Some("cab"))],
+        files: &[
+            ("choose_amp", "Amp capture", &["nam"], Some("amp")),
+            ("choose_cab", "Cabinet", &["wav"], Some("cab")),
+        ],
     };
     pro(
         "amp-sim",

@@ -51,7 +51,21 @@ fn c_sharp_and_d_flat_are_one_pitch_two_spellings() {
 
 #[test]
 fn key_signatures_count_their_sharps_and_flats() {
-    for (name, sharps) in [("C", 0), ("G", 1), ("F#", 6), ("C#", 7), ("F", -1), ("Db", -5), ("Gb", -6), ("Am", 0), ("Em", 1), ("Dm", -1), ("Bbm", -5), ("G#m", 5), ("D#", 9)] {
+    for (name, sharps) in [
+        ("C", 0),
+        ("G", 1),
+        ("F#", 6),
+        ("C#", 7),
+        ("F", -1),
+        ("Db", -5),
+        ("Gb", -6),
+        ("Am", 0),
+        ("Em", 1),
+        ("Dm", -1),
+        ("Bbm", -5),
+        ("G#m", 5),
+        ("D#", 9),
+    ] {
         assert_eq!(key(name).sharps(), sharps, "{name}");
         if (-7..=7).contains(&sharps) {
             assert_eq!(KeySignature::from_sharps(sharps, key(name).minor), key(name), "{name}");
@@ -104,7 +118,12 @@ fn a_chord_spells_its_own_tones() {
     let tones = |semitones: &[u8]| chord_tones(semitones);
     let spelt = |root: &str, semitones: &[u8], pc: u8| {
         let tones = tones(semitones);
-        Chord { root: s(root), tones: &tones }.spell(pc).map(|s| s.to_string())
+        Chord {
+            root: s(root),
+            tones: &tones,
+        }
+        .spell(pc)
+        .map(|s| s.to_string())
     };
     assert_eq!(spelt("A", &[4, 7], 1).as_deref(), Some("C#"), "the third of A major is C#, not Db");
     assert_eq!(spelt("Db", &[4, 7], 5).as_deref(), Some("F"));
@@ -121,19 +140,72 @@ fn a_chord_spells_its_own_tones() {
 #[test]
 fn an_explicit_spelling_wins_then_the_chord_then_the_region_then_the_key() {
     let a_major = chord_tones(&[4, 7]);
-    let chord = Chord { root: s("A"), tones: &a_major };
+    let chord = Chord {
+        root: s("A"),
+        tones: &a_major,
+    };
     let flat_key = Some(key("Ab"));
     // Explicit beats everything, even the chord's theory.
-    let spelt = spell(1, Some(s("Db")), &Context { key: flat_key, chord: Some(chord), chosen: &[] });
+    let spelt = spell(
+        1,
+        Some(s("Db")),
+        &Context {
+            key: flat_key,
+            chord: Some(chord),
+            chosen: &[],
+        },
+    );
     assert_eq!(spelt, s("Db"));
     // An explicit spelling of another pitch is no spelling of this one.
-    assert_eq!(spell(1, Some(s("D")), &Context { key: flat_key, ..Context::default() }), s("Db"));
+    assert_eq!(
+        spell(
+            1,
+            Some(s("D")),
+            &Context {
+                key: flat_key,
+                ..Context::default()
+            }
+        ),
+        s("Db")
+    );
     // Chord beats the region's choice.
-    assert_eq!(spell(1, None, &Context { key: flat_key, chord: Some(chord), chosen: &[s("Db")] }), s("C#"));
+    assert_eq!(
+        spell(
+            1,
+            None,
+            &Context {
+                key: flat_key,
+                chord: Some(chord),
+                chosen: &[s("Db")]
+            }
+        ),
+        s("C#")
+    );
     // The region's choice beats the key.
-    assert_eq!(spell(1, None, &Context { key: Some(key("E")), chord: None, chosen: &[s("Db")] }), s("Db"));
+    assert_eq!(
+        spell(
+            1,
+            None,
+            &Context {
+                key: Some(key("E")),
+                chord: None,
+                chosen: &[s("Db")]
+            }
+        ),
+        s("Db")
+    );
     // And the key decides last.
-    assert_eq!(spell(1, None, &Context { key: Some(key("E")), ..Context::default() }), s("C#"));
+    assert_eq!(
+        spell(
+            1,
+            None,
+            &Context {
+                key: Some(key("E")),
+                ..Context::default()
+            }
+        ),
+        s("C#")
+    );
 }
 
 #[test]
@@ -143,23 +215,38 @@ fn a_choice_holds_for_the_rest_of_its_region() {
     assert_eq!(region.spell(73, Some(s("Db")), None), s("Db"));
     assert_eq!(region.spell(49, None, None), s("Db"), "chosen Db: Db the whole time there");
     let d_flat = chord_tones(&[4, 7]);
-    let a = Chord { root: s("A"), tones: &d_flat };
+    let a = Chord {
+        root: s("A"),
+        tones: &d_flat,
+    };
     assert_eq!(region.spell(61, None, Some(a)), s("C#"), "unless the theory there says C#");
     assert_eq!(region.chosen(), [s("Db")]);
     region.choose(s("C#"));
     assert_eq!(region.chosen(), [s("C#")], "one choice per pitch class");
-    assert_eq!(Region::new(Some(key("E"))).spell(61, None, None), s("C#"), "a new region starts again");
+    assert_eq!(
+        Region::new(Some(key("E"))).spell(61, None, None),
+        s("C#"),
+        "a new region starts again"
+    );
 }
 
 #[test]
 fn transposition_moves_the_letter_by_the_interval() {
     assert_eq!(s("Db").transposed(Interval::MAJOR_THIRD), s("F"));
     assert_eq!(s("C#").transposed(Interval::MAJOR_THIRD), s("E#"));
-    assert_eq!(s("B##").transposed(Interval::MAJOR_THIRD), s("E#"), "beyond a double sharp: the next letter");
+    assert_eq!(
+        s("B##").transposed(Interval::MAJOR_THIRD),
+        s("E#"),
+        "beyond a double sharp: the next letter"
+    );
     assert_eq!(s("Fb").transposed(Interval::new(-1, -1)), s("Eb"));
     assert_eq!(s("Gbb").transposed(Interval::new(-1, -2)), s("Fbb"));
     assert_eq!(s("Gb").transposed(Interval::for_semitones(-1)), s("F"));
-    assert_eq!(s("C").transposed(Interval::for_semitones(6)), s("F#"), "the tritone is an augmented fourth");
+    assert_eq!(
+        s("C").transposed(Interval::for_semitones(6)),
+        s("F#"),
+        "the tritone is an augmented fourth"
+    );
     assert_eq!(s("Eb").transposed(Interval::for_semitones(-14)), s("Db"));
     assert_eq!(Interval::between(s("Db"), s("F")), Interval::MAJOR_THIRD);
     assert_eq!(key("Db").transposed(Interval::for_semitones(2)), key("Eb"));

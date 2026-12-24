@@ -10,14 +10,17 @@
 use super::studio_parts;
 use std::sync::Arc;
 
+use crate::{Config, Engine, Output};
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
-use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
+use midi_ports::{
+    Clock, MidiPorts,
+    fake::{Computer, Source},
+};
 use mixer::{Input, MixerAction, Monitoring};
 use processor::{Format, Processor, Rig};
 use project::{Project, ProjectAction};
-use crate::{Config, Engine, Output};
 use time::{Block, SampleRate};
 use track::{Track, TrackAction, TrackId};
 
@@ -48,12 +51,16 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
-        buffer_guard: guarded.then_some(crate::BufferGuard { block: 2_048, window_ms: 200 }),
+        buffer_guard: guarded.then_some(crate::BufferGuard {
+            block: 2_048,
+            window_ms: 200,
+        }),
         ..Config::default()
     })
     .unwrap();
     if let Some(on) = guard {
-        let body: action_call::Value = serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).unwrap();
+        let body: action_call::Value =
+            serde_json::from_value(serde_json::json!({"action": "render_ahead.set_render_ahead", "on": on})).unwrap();
         engine
             .run(actions::Request {
                 by: session::Author::LOCAL,
@@ -62,13 +69,27 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
             .unwrap();
         let mut part = midi_item::MidiItem::new();
         for n in 0..8i64 {
-            part.notes.insert(midi_item::NoteId(n as u64), midi_item::Note::new(n * midi_item::TICKS_PER_QUARTER / 2, midi_item::TICKS_PER_QUARTER / 2, 48 + n as u8, 90));
+            part.notes.insert(
+                midi_item::NoteId(n as u64),
+                midi_item::Note::new(
+                    n * midi_item::TICKS_PER_QUARTER / 2,
+                    midi_item::TICKS_PER_QUARTER / 2,
+                    48 + n as u8,
+                    90,
+                ),
+            );
         }
         engine
             .project
             .execute_all(vec![
-                TrackAction::AddTrack { track: Track::new(TrackId(2), "Pad") }.into(),
-                item::ItemAction::AddItem { item: part.item(item::ItemId(2), TrackId(2), 0.0, 4.0) }.into(),
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "Pad"),
+                }
+                .into(),
+                item::ItemAction::AddItem {
+                    item: part.item(item::ItemId(2), TrackId(2), 0.0, 4.0),
+                }
+                .into(),
                 add_block(effect_chains::Owner::Track(TrackId(2)), effect_block(20, "fts:synth", "fts:synth")),
             ])
             .unwrap();
@@ -89,7 +110,10 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Keys"),
+            }
+            .into(),
             add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, "fts:synth", "fts:synth")),
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(1),
@@ -99,7 +123,10 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
                 }),
                 port: None,
             }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(1),
+                monitoring,
+            }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed }),
         ])
         .unwrap();
@@ -118,7 +145,11 @@ fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
     let (controller, processor) = synth_engine::Synth::new(BLOCK, RATE.hz() as f32);
     controller.play(Box::new(synth_dsp::NativeOscillator::new(RATE.hz()))).unwrap();
     let mut synth: Box<dyn Processor> = Box::new(processor);
-    let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
+    let format = Format {
+        max_frames: BLOCK,
+        channels: 2,
+        events: 64,
+    };
     let mut rig = Rig::new(&*synth, &format);
     let mut block = Block::new(0, BLOCK, RATE);
     let mut out = Vec::new();
@@ -143,7 +174,10 @@ fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, c
 /// [`play_c_with_song`], the note played only when `note`.
 fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, clock: &Clock, blocks: u32, note: bool) -> Vec<f32> {
     use transport::Transport as _;
-    engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
+    engine
+        .transport
+        .execute(transport::TransportAction::SetMetronome { on: false })
+        .unwrap();
     engine.transport.execute(transport::TransportAction::Play).unwrap();
     // A few blocks in, the pad rendered ahead.
     for _ in 0..8 {
@@ -183,7 +217,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -231,7 +269,10 @@ fn a_note_played_while_the_rest_plays_ahead_sounds_on_its_frame() {
     assert_eq!(health.ahead_underruns, 0);
     let worst = off.iter().zip(&on).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
     let first = off.iter().zip(&on).position(|(a, b)| (a - b).abs() >= 1e-5);
-    assert!(worst < 1e-5, "Buffer Guard parts from the song by {worst}, from frame {first:?} (blocks of {BLOCK}); {health:?}");
+    assert!(
+        worst < 1e-5,
+        "Buffer Guard parts from the song by {worst}, from frame {first:?} (blocks of {BLOCK}); {health:?}"
+    );
     assert!(on.iter().any(|s| *s != 0.0), "it sounds");
 }
 
@@ -251,14 +292,32 @@ fn note_to_sound_is_the_device_block_with_or_without_buffer_guard() {
             play_maybe_c(&engine, &ports, &mut keyboard, &clock, 4, note)
         };
         let (with, without) = (render(true), render(false));
-        with.iter().zip(&without).position(|(a, b)| (a - b).abs() > 1e-6).map(|onset| onset + BLOCK as usize - 120)
+        with.iter()
+            .zip(&without)
+            .position(|(a, b)| (a - b).abs() > 1e-6)
+            .map(|onset| onset + BLOCK as usize - 120)
     };
     for (monitoring, armed, expected, case) in [
         // The block, and one frame: the synth's attack starts from 0.
         (Monitoring::On, true, Some(BLOCK as usize + 1), "armed, monitoring on"),
-        (Monitoring::Auto, true, None, "armed, monitoring on auto, playing, not recording (tape style: heard only while stopped)"),
-        (Monitoring::On, false, None, "monitoring on, not armed: monitoring is an armed track's only"),
-        (Monitoring::Off, false, None, "neither armed nor monitored: its input is heard nowhere"),
+        (
+            Monitoring::Auto,
+            true,
+            None,
+            "armed, monitoring on auto, playing, not recording (tape style: heard only while stopped)",
+        ),
+        (
+            Monitoring::On,
+            false,
+            None,
+            "monitoring on, not armed: monitoring is an armed track's only",
+        ),
+        (
+            Monitoring::Off,
+            false,
+            None,
+            "neither armed nor monitored: its input is heard nowhere",
+        ),
     ] {
         let (off, on) = (latency(monitoring, armed, false), latency(monitoring, armed, true));
         assert_eq!(off, expected, "{case}, Buffer Guard off: note to sound");

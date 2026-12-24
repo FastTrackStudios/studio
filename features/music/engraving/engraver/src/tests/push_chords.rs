@@ -104,9 +104,18 @@ fn a_push_or_a_pull_in_six_eight_splits_a_dotted_beat() {
     for (second, comes_in) in [("'D", 480), ("''D", 600), ("D'", 960), ("D''", 840)] {
         let result = render(&format!("T - X\n#G 60bpm 6/8\n\nVS 2\nC /. {second} /.\nG\n"));
         let (_, x) = symbols(&result.scene).into_iter().find(|(text, _)| text == "D").expect("D prints");
-        let ticks: Vec<i32> = result.beat_positions.iter().filter(|beat| beat.measure == 0).map(|beat| beat.tick).collect();
+        let ticks: Vec<i32> = result
+            .beat_positions
+            .iter()
+            .filter(|beat| beat.measure == 0)
+            .map(|beat| beat.tick)
+            .collect();
         assert!(ticks.contains(&0) && ticks.contains(&720), "{second}: both beats: {ticks:?}");
-        let at = result.beat_positions.iter().find(|beat| beat.measure == 0 && beat.tick == comes_in).unwrap_or_else(|| panic!("{second}: {ticks:?}"));
+        let at = result
+            .beat_positions
+            .iter()
+            .find(|beat| beat.measure == 0 && beat.tick == comes_in)
+            .unwrap_or_else(|| panic!("{second}: {ticks:?}"));
         assert!((x - at.x).abs() < 1.0, "{second}: D at {x}, its note at {}", at.x);
     }
 }
@@ -117,18 +126,41 @@ fn a_push_or_a_pull_in_six_eight_splits_a_dotted_beat() {
 #[test]
 fn a_pulled_chord_prints_where_it_comes_in() {
     let ticks = |result: &ChartLayoutResult, measure: usize| {
-        let mut ticks: Vec<i32> = result.beat_positions.iter().filter(|beat| beat.measure == measure).map(|beat| beat.tick % 1920).collect();
+        let mut ticks: Vec<i32> = result
+            .beat_positions
+            .iter()
+            .filter(|beat| beat.measure == measure)
+            .map(|beat| beat.tick % 1920)
+            .collect();
         ticks.dedup();
         ticks
     };
     for (written, comes_in) in [("D' //", 1200), ("D'' //", 1080), ("D't //", 1120)] {
         let result = render(&format!("T - X\n#G 112bpm 4/4\n\nVS 2\nC // {written}\nG // Em //\n"));
-        let (_, x) = symbols(&result.scene).into_iter().find(|(text, _)| text == "D").expect("the pulled D prints");
-        let at = result.beat_positions.iter().find(|beat| beat.measure == 0 && beat.tick == comes_in).unwrap_or_else(|| panic!("{written}: {:?}", ticks(&result, 0)));
+        let (_, x) = symbols(&result.scene)
+            .into_iter()
+            .find(|(text, _)| text == "D")
+            .expect("the pulled D prints");
+        let at = result
+            .beat_positions
+            .iter()
+            .find(|beat| beat.measure == 0 && beat.tick == comes_in)
+            .unwrap_or_else(|| panic!("{written}: {:?}", ticks(&result, 0)));
         assert!((x - at.x).abs() < 1.0, "{written}: D at {x}, its note at {}", at.x);
-        assert_eq!(ticks(&result, 0).into_iter().filter(|tick| *tick != comes_in).collect::<Vec<_>>(), [0, 480, 960, 1440], "{written}");
-        let (_, em) = symbols(&result.scene).into_iter().find(|(text, _)| text == "Em").expect("Em prints");
-        let third = result.beat_positions.iter().find(|beat| beat.measure == 1 && beat.tick % 1920 == 960).expect("beat 3");
+        assert_eq!(
+            ticks(&result, 0).into_iter().filter(|tick| *tick != comes_in).collect::<Vec<_>>(),
+            [0, 480, 960, 1440],
+            "{written}"
+        );
+        let (_, em) = symbols(&result.scene)
+            .into_iter()
+            .find(|(text, _)| text == "Em")
+            .expect("Em prints");
+        let third = result
+            .beat_positions
+            .iter()
+            .find(|beat| beat.measure == 1 && beat.tick % 1920 == 960)
+            .expect("beat 3");
         assert!((em - third.x).abs() < 1.0, "{written}: the next bar's Em is on its beat");
     }
     // Over a barline: it's in its own bar, whose second chord stays on its beat.
@@ -146,13 +178,27 @@ fn a_sections_first_chord_pushed_leaves_its_own_bar_plain() {
     let chart = |push: &str| format!("T - X\n#G 112bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\n{push}Em\n");
     let onsets = |source: &str, measure: usize| {
         let result = render(source);
-        let mut ticks: Vec<i32> = result.beat_positions.iter().filter(|beat| beat.measure == measure).map(|beat| beat.tick).collect();
+        let mut ticks: Vec<i32> = result
+            .beat_positions
+            .iter()
+            .filter(|beat| beat.measure == measure)
+            .map(|beat| beat.tick)
+            .collect();
         ticks.dedup();
         ticks
     };
-    assert_eq!(onsets(&chart(""), 2).iter().filter(|tick| **tick < 1920).count(), 4, "four beats: {:?}", onsets(&chart(""), 2));
+    assert_eq!(
+        onsets(&chart(""), 2).iter().filter(|tick| **tick < 1920).count(),
+        4,
+        "four beats: {:?}",
+        onsets(&chart(""), 2)
+    );
     for (push, early) in [("'", 1680), ("''", 1800)] {
         assert_eq!(onsets(&chart(push), 2), onsets(&chart(""), 2), "{push}: the chorus's bar");
-        assert!(onsets(&chart(push), 1).contains(&early), "{push}: the push is in the verse's last bar: {:?}", onsets(&chart(push), 1));
+        assert!(
+            onsets(&chart(push), 1).contains(&early),
+            "{push}: the push is in the verse's last bar: {:?}",
+            onsets(&chart(push), 1)
+        );
     }
 }

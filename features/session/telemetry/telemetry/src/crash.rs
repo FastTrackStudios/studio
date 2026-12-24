@@ -80,10 +80,17 @@ pub fn write_local(dir: &Path, app: &str, text: &str) -> std::io::Result<PathBuf
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let folder = dir.join("crashes");
     std::fs::create_dir_all(&folder)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis());
-    let file = folder.join(format!("{now:016}-{:04}-{app}.txt", COUNTER.fetch_add(1, Ordering::Relaxed) % 10_000));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    let file = folder.join(format!(
+        "{now:016}-{:04}-{app}.txt",
+        COUNTER.fetch_add(1, Ordering::Relaxed) % 10_000
+    ));
     std::fs::write(&file, text)?;
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)?.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
     files.sort(); // the names start with the time
     for old in files.iter().take(files.len().saturating_sub(KEPT)) {
         let _ = std::fs::remove_file(old); // a file already gone is the goal
@@ -147,7 +154,14 @@ mod tests {
     use super::*;
 
     fn context() -> Context {
-        Context { app: "signal", version: "26.12.3", commit: "abc123", os: "macos", arch: "aarch64", install_id: "0123456789abcdef0123456789abcdef".into() }
+        Context {
+            app: "signal",
+            version: "26.12.3",
+            commit: "abc123",
+            os: "macos",
+            arch: "aarch64",
+            install_id: "0123456789abcdef0123456789abcdef".into(),
+        }
     }
 
     #[test]
@@ -159,10 +173,21 @@ mod tests {
             "  0: studio::open\n             at /Users/ada/dev/studio/src/lib.rs:42\n  1: std::rt::lang_start",
             Some("/Users/ada"),
         );
-        for line in ["app: signal", "version: 26.12.3", "commit: abc123", "os: macos", "arch: aarch64", "install: 0123456789abcdef0123456789abcdef", "location: ~/dev/studio/src/lib.rs:42"] {
+        for line in [
+            "app: signal",
+            "version: 26.12.3",
+            "commit: abc123",
+            "os: macos",
+            "arch: aarch64",
+            "install: 0123456789abcdef0123456789abcdef",
+            "location: ~/dev/studio/src/lib.rs:42",
+        ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
-        assert!(text.contains("message: couldn't open ~/Music/Song.session for <email> second line"), "{text}");
+        assert!(
+            text.contains("message: couldn't open ~/Music/Song.session for <email> second line"),
+            "{text}"
+        );
         assert!(!text.contains("ada"), "no username anywhere:\n{text}");
         assert!(text.contains("studio::open"), "the frames stay");
     }
@@ -170,7 +195,11 @@ mod tests {
     #[test]
     fn a_huge_backtrace_is_cut() {
         let text = report(&context(), "x", None, &"é".repeat(BACKTRACE_MAX), None);
-        assert!(text.len() < BACKTRACE_MAX + 400 && text.ends_with("(cut)\n"), "cut on a character boundary, {} bytes", text.len());
+        assert!(
+            text.len() < BACKTRACE_MAX + 400 && text.ends_with("(cut)\n"),
+            "cut on a character boundary, {} bytes",
+            text.len()
+        );
         assert!(text.contains("location: unknown"));
     }
 
@@ -191,7 +220,10 @@ mod tests {
             .output()
             .unwrap();
         assert!(!child.status.success(), "the child panicked on purpose");
-        let files: Vec<_> = std::fs::read_dir(dir.join("crashes")).unwrap().map(|entry| entry.unwrap().path()).collect();
+        let files: Vec<_> = std::fs::read_dir(dir.join("crashes"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
         assert_eq!(files.len(), 1, "{files:?}");
         let text = std::fs::read_to_string(&files[0]).unwrap();
         assert!(text.contains("app: signal") && text.contains("message: boom for <email>"), "{text}");
@@ -210,7 +242,11 @@ mod tests {
         }
         let kept = std::fs::read_dir(dir.join("crashes")).unwrap().count();
         assert_eq!(kept, KEPT, "the oldest are dropped");
-        assert_eq!(std::fs::read_to_string(&last).unwrap(), format!("crash {}\n", KEPT + 4), "the newest is kept");
+        assert_eq!(
+            std::fs::read_to_string(&last).unwrap(),
+            format!("crash {}\n", KEPT + 4),
+            "the newest is kept"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

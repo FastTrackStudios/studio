@@ -41,7 +41,16 @@ fn every_processor_is_in_the_graph_metered_and_named() {
     let names: Vec<_> = engine.meters().iter().map(|meter| meter.name).collect();
     assert_eq!(
         names,
-        ["graph", "transport", "metronome", "track fader", "strip meter", "recorder", "outlet", "wake-up lateness"],
+        [
+            "graph",
+            "transport",
+            "metronome",
+            "track fader",
+            "strip meter",
+            "recorder",
+            "outlet",
+            "wake-up lateness"
+        ],
         "in the order they run (the track fader and the strip meter are the master's; the recorder follows the transport)"
     );
     engine.render_wav(48_000).expect("it renders");
@@ -117,14 +126,19 @@ fn each_action_is_checked_against_the_ones_before_through_the_assembly() {
 /// takes it back.
 #[test]
 fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
+    use crate::EngineAction;
     use item::ItemId;
     use midi_item::{MidiItem, MidiItemAction, NewNote, Note, NoteId};
     use project::{HistoryAction, Project, ProjectAction};
-    use crate::EngineAction;
     use track::{Track, TrackAction, TrackId};
     let engine = offline();
     let project = |action: ProjectAction| engine.execute(EngineAction::Project(action)).expect("allowed");
-    project(TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into());
+    project(
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Keys"),
+        }
+        .into(),
+    );
     let item = MidiItem::default().item(ItemId(1), TrackId(1), 0.0, 2.0);
     project(item::ItemAction::AddItem { item }.into());
     let note = Note {
@@ -146,19 +160,24 @@ fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
     let content = |engine: &crate::Engine| MidiItem::of(engine.project.state().items.get(ItemId(1)).expect("the item")).expect("MIDI");
     assert_eq!(content(&engine).notes.get(&NoteId(1)), Some(&note));
     // Refused by the MIDI contract's own rule: no such item.
-    assert!(engine
-        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)].into() }))
-        .is_err());
+    assert!(
+        engine
+            .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes {
+                id: ItemId(9),
+                notes: vec![NoteId(1)].into()
+            }))
+            .is_err()
+    );
     project(ProjectAction::History(HistoryAction::Undo));
     assert!(content(&engine).notes.is_empty(), "one undo takes the edit back");
 }
 
 #[test]
 fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data() {
+    use crate::EngineAction;
     use item::ItemId;
     use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
     use project::{Project, ProjectAction};
-    use crate::EngineAction;
     use track::{Track, TrackAction, TrackId};
     let engine = offline();
     let run = |json: serde_json::Value| {
@@ -182,10 +201,16 @@ fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data
         .expect("a track");
     let timeline = LightingItem {
         lanes: vec![Lane::new(LaneId(1), "Wash")],
-        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+        clips: [(
+            ClipId(1),
+            Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }),
+        )]
+        .into(),
     };
     let item = timeline.item(ItemId(1), TrackId(1), 0.0, 2.0);
-    engine.execute(EngineAction::Project(item::ItemAction::AddItem { item }.into())).expect("a lighting item");
+    engine
+        .execute(EngineAction::Project(item::ItemAction::AddItem { item }.into()))
+        .expect("a lighting item");
     let muted = serde_json::json!({"action": "edit_lighting", "id": 1, "edit": {"edit": "set_lane_muted", "lane": 1, "muted": true}});
     assert_eq!(run(muted), Ok(None));
     let data = engine.project.state().items.get(ItemId(1)).expect("the item").data.clone();
@@ -194,8 +219,8 @@ fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data
 
 #[test]
 fn a_tracks_effects_read_as_its_signal_chain() {
-    use project::ProjectAction;
     use crate::EngineAction;
+    use project::ProjectAction;
     use track::{Track, TrackAction, TrackId};
     let engine = offline();
     let run = |json: serde_json::Value| {
@@ -203,17 +228,28 @@ fn a_tracks_effects_read_as_its_signal_chain() {
         engine.run(actions::Request::from_value(body).expect("a request"))
     };
     engine
-        .execute(EngineAction::Project(ProjectAction::from(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") })))
+        .execute(EngineAction::Project(ProjectAction::from(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Vocal"),
+        })))
         .expect("a track");
     let processor = plugin_host::PluginId::parse("clap:fts.eq").unwrap();
     let mut block = signal::Block::new("7", signal::BlockKind::from_processor(&processor, String::new()));
     block.name = "EQ".into();
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     let owner = effect_chains::Owner::Track(TrackId(1));
     engine
-        .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction { owner, action })))
+        .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action,
+        })))
         .expect("an effect");
-    let chain = run(serde_json::json!({"action": "get_chain", "owner": {"track": 1}})).expect("served").expect("an answer");
+    let chain = run(serde_json::json!({"action": "get_chain", "owner": {"track": 1}}))
+        .expect("served")
+        .expect("an answer");
     assert_eq!(chain["answer"], "chain");
     assert_eq!(chain["chain"]["lanes"][0]["blocks"][0]["id"], "7");
     assert!(matches!(
@@ -242,7 +278,9 @@ fn a_batch_is_all_or_nothing_one_undo_step_and_guarded_by_its_revision() {
         {"action": "add_track", "track": {"id": 2, "name": "Snare"}},
         {"action": "set_volume", "id": 2, "gain": 0.5}
     ]);
-    let revision = engine.run_batch(batch(serde_json::json!({"actions": two, "label": "Kit"}))).expect("all three");
+    let revision = engine
+        .run_batch(batch(serde_json::json!({"actions": two, "label": "Kit"})))
+        .expect("all three");
     assert_eq!(tracks(&engine), 2);
     let refused = engine.run_batch(batch(serde_json::json!({"actions": [
         {"action": "add_track", "track": {"id": 3, "name": "Tom"}},
@@ -250,12 +288,25 @@ fn a_batch_is_all_or_nothing_one_undo_step_and_guarded_by_its_revision() {
     ]})));
     assert!(matches!(refused, Err(actions::BatchError::Refused { step: 1, .. })), "{refused:?}");
     assert_eq!(tracks(&engine), 2, "none of a refused batch is applied");
-    let stale = engine.run_batch(batch(serde_json::json!({"actions": [{"action": "add_track", "track": {"id": 3, "name": "Tom"}}], "if_revision": revision})));
-    assert!(matches!(stale, Err(actions::BatchError::Stale { .. })), "the document moved on since");
+    let stale = engine.run_batch(batch(
+        serde_json::json!({"actions": [{"action": "add_track", "track": {"id": 3, "name": "Tom"}}], "if_revision": revision}),
+    ));
+    assert!(
+        matches!(stale, Err(actions::BatchError::Stale { .. })),
+        "the document moved on since"
+    );
     engine.run(request(serde_json::json!({"action": "undo"}))).expect("undo");
     assert_eq!(tracks(&engine), 0, "one undo takes the whole batch back");
-    let since = engine.run(request(serde_json::json!({"action": "changes_since", "since": revision}))).expect("served").expect("an answer");
-    let names: Vec<&str> = since["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    let since = engine
+        .run(request(serde_json::json!({"action": "changes_since", "since": revision})))
+        .expect("served")
+        .expect("an answer");
+    let names: Vec<&str> = since["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, ["track.add_track", "track.add_track", "mixer.set_volume", "history.undo"]);
 }
 
@@ -281,7 +332,10 @@ impl changes_conformance::Rig for Following {
 }
 
 fn following() -> Following {
-    Following { engine: offline(), tracks: 0 }
+    Following {
+        engine: offline(),
+        tracks: 0,
+    }
 }
 
 changes_conformance::suite!(following);
@@ -308,7 +362,10 @@ fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
         .expect("a song");
     engine.transport.execute(SetMetronome { on: false }).expect("off");
     engine.render_song_wav().expect("a quarter second rendered");
-    assert!(!engine.transport.sent().metronome, "what was asked is put back, not what a block had applied");
+    assert!(
+        !engine.transport.sent().metronome,
+        "what was asked is put back, not what a block had applied"
+    );
     engine.render_wav(512).expect("a block");
     assert!(!engine.transport.state().metronome, "and it's what plays");
 }
@@ -319,11 +376,17 @@ fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
 #[test]
 fn a_play_rate_in_range_is_taken_and_one_outside_is_refused() {
     let engine = offline();
-    engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 2.0}))).unwrap();
+    engine
+        .run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 2.0})))
+        .unwrap();
     assert_eq!(engine.transport.sent().play_rate, 2.0);
-    let refused = engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 8.0}))).unwrap_err();
+    let refused = engine
+        .run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 8.0})))
+        .unwrap_err();
     assert!(refused.to_string().contains("is outside"), "{refused}");
-    engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 1.0}))).unwrap();
+    engine
+        .run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 1.0})))
+        .unwrap();
     assert_eq!(engine.transport.sent().play_rate, 1.0);
 }
 
@@ -357,9 +420,16 @@ fn the_owners_song_opens_in_an_engine_made_for_fewer_processors() {
         .map(|track| track.id)
         .filter(|id| state.mixer.strip(*id).monitoring != mixer::Monitoring::Off && !state.mixer.strip(*id).armed)
         .collect();
-    assert_eq!(monitoring_unarmed.len(), 62, "kept as saved (63 before the second guide track left the session)");
+    assert_eq!(
+        monitoring_unarmed.len(),
+        62,
+        "kept as saved (63 before the second guide track left the session)"
+    );
     let live = engine.live_tracks();
-    assert!(monitoring_unarmed.iter().all(|id| !live.contains(id)), "none of them live: {live:?}");
+    assert!(
+        monitoring_unarmed.iter().all(|id| !live.contains(id)),
+        "none of them live: {live:?}"
+    );
     assert!(engine.graph_capacity() > 512, "it grew: {}", engine.graph_capacity());
     let wav = engine.render_wav(512).expect("a block renders");
     assert!(!wav.is_empty());
@@ -405,19 +475,38 @@ fn the_golden_sessions_click_lands_on_its_beats() {
     let folder = std::path::PathBuf::from(crate::tests::target_tmpdir()).join(format!("golden-click-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join("tempo.json");
-    let song = project::ProjectState { tempo: tempo.clone(), ..project::ProjectState::default() };
+    let song = project::ProjectState {
+        tempo: tempo.clone(),
+        ..project::ProjectState::default()
+    };
     std::fs::write(&path, serde_json::to_string(&song).unwrap()).unwrap();
     engine.open(&path).expect("the session opens");
-    assert_eq!(engine.transport.sent().bpm, tempo.tempo_at(Seconds(0.0)), "the transport's tempo is the song's");
+    assert_eq!(
+        engine.transport.sent().bpm,
+        tempo.tempo_at(Seconds(0.0)),
+        "the transport's tempo is the song's"
+    );
 
     // Every beat of the map, as (time in frames, downbeat), up to 360 s.
     let mut beats = Vec::new();
     for bar in 1.. {
-        let downbeat = tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let downbeat = tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         if downbeat > 360.0 {
             break;
         }
-        let next = tempo.seconds_at_bar(BarPosition { bar: bar + 1, beat: 1, fraction: 0.0 }).0;
+        let next = tempo
+            .seconds_at_bar(BarPosition {
+                bar: bar + 1,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         let signature = tempo.signature_at(Seconds(downbeat + 1e-6));
         for beat in 1..=signature.numerator as i32 {
             let at = tempo.seconds_at_bar(BarPosition { bar, beat, fraction: 0.0 }).0;
@@ -432,7 +521,11 @@ fn the_golden_sessions_click_lands_on_its_beats() {
         assert_eq!(heard.len(), wanted.len(), "from {from} s: heard {heard:?}");
         for ((frame, accent), (at, downbeat)) in heard.iter().zip(wanted) {
             let late = *frame as f64 - at;
-            assert!((0.0..1.0).contains(&late), "a click {late} frames from its beat at {} s", at / 48_000.0);
+            assert!(
+                (0.0..1.0).contains(&late),
+                "a click {late} frames from its beat at {} s",
+                at / 48_000.0
+            );
             assert_eq!(accent, downbeat, "the accent at {} s", at / 48_000.0);
         }
     }
@@ -451,12 +544,21 @@ fn the_songs_meter_is_the_transports() {
     use project::Project as _;
     let engine = offline();
     assert_eq!(engine.transport.sent().meter, transport::Meter::COMMON);
-    let six_eight = tempo_map::TimeSignature { numerator: 6, denominator: 8 };
+    let six_eight = tempo_map::TimeSignature {
+        numerator: 6,
+        denominator: 8,
+    };
     engine
         .project
         .execute_all(vec![tempo_map::TempoAction::SetSongSignature { signature: six_eight }.into()])
         .expect("a meter of 6/8");
-    assert_eq!(engine.transport.sent().meter, transport::Meter { numerator: 6, denominator: 8 });
+    assert_eq!(
+        engine.transport.sent().meter,
+        transport::Meter {
+            numerator: 6,
+            denominator: 8
+        }
+    );
 }
 
 /// An edit to the tempo map is the click's from the next block: the song's

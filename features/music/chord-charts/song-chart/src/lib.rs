@@ -202,7 +202,9 @@ mod tests {
 
     #[test]
     fn set_chart_keeps_the_text() {
-        let chart = SongChart::default().apply(&SongChartAction::SetChart { text: "VS 8".to_string() }).unwrap();
+        let chart = SongChart::default()
+            .apply(&SongChartAction::SetChart { text: "VS 8".to_string() })
+            .unwrap();
         assert_eq!(chart.text.as_deref(), Some("VS 8"));
     }
 
@@ -221,20 +223,37 @@ mod tests {
             document: Some(ChartDocument::default()),
         };
         assert_eq!(chart.apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
-        assert_eq!(SongChart::default().apply(&SongChartAction::ClearChart).unwrap(), SongChart::default());
+        assert_eq!(
+            SongChart::default().apply(&SongChartAction::ClearChart).unwrap(),
+            SongChart::default()
+        );
     }
 
     #[test]
     fn the_typed_chart_is_set_and_edited_field_by_field() {
         use chart_document::Header;
         let document = ChartDocument {
-            header: Header { title: "Steady".to_string(), ..Header::default() },
+            header: Header {
+                title: "Steady".to_string(),
+                ..Header::default()
+            },
             ..ChartDocument::default()
         };
-        let set = SongChart::default().apply(&SongChartAction::SetDocument { document: document.clone() }).unwrap();
+        let set = SongChart::default()
+            .apply(&SongChartAction::SetDocument {
+                document: document.clone(),
+            })
+            .unwrap();
         assert_eq!(set.document.as_ref(), Some(&document));
-        let header = Header { title: "Steady Ground".to_string(), ..Header::default() };
-        let edited = set.apply(&SongChartAction::EditDocument { edit: ChartDocumentAction::SetHeader { header } }).unwrap();
+        let header = Header {
+            title: "Steady Ground".to_string(),
+            ..Header::default()
+        };
+        let edited = set
+            .apply(&SongChartAction::EditDocument {
+                edit: ChartDocumentAction::SetHeader { header },
+            })
+            .unwrap();
         assert_eq!(edited.document.map(|d| d.header.title), Some("Steady Ground".to_string()));
         let texted = set.apply(&SongChartAction::SetChart { text: "VS 8".to_string() }).unwrap();
         assert_eq!(texted.document.as_ref(), Some(&document), "the text set leaves the typed chart");
@@ -242,12 +261,22 @@ mod tests {
 
     #[test]
     fn an_edit_with_no_typed_chart_or_one_its_rule_refuses_is_refused() {
-        let action = ChartDocumentAction::RemoveSection { section: chart_document::SectionId(1) };
-        assert_eq!(SongChart::default().apply(&SongChartAction::EditDocument { edit: action.clone() }), Err(SongChartError::NoDocument));
-        let typed = SongChart { text: None, document: Some(ChartDocument::default()) };
+        let action = ChartDocumentAction::RemoveSection {
+            section: chart_document::SectionId(1),
+        };
+        assert_eq!(
+            SongChart::default().apply(&SongChartAction::EditDocument { edit: action.clone() }),
+            Err(SongChartError::NoDocument)
+        );
+        let typed = SongChart {
+            text: None,
+            document: Some(ChartDocument::default()),
+        };
         assert_eq!(
             typed.apply(&SongChartAction::EditDocument { edit: action }),
-            Err(SongChartError::Document(ChartDocumentError::NoSuchSection { section: chart_document::SectionId(1) }))
+            Err(SongChartError::Document(ChartDocumentError::NoSuchSection {
+                section: chart_document::SectionId(1)
+            }))
         );
     }
 
@@ -266,15 +295,27 @@ mod tests {
     #[test]
     fn the_place_is_the_bar_holding_the_time() {
         let place = place_at(&bars(), ChartSource::Chart, 6.0);
-        assert_eq!(place.bar.map(|bar| (bar.bar, bar.pass)), Some((2, Some(2))), "a bar holds its start");
+        assert_eq!(
+            place.bar.map(|bar| (bar.bar, bar.pass)),
+            Some((2, Some(2))),
+            "a bar holds its start"
+        );
         assert_eq!(place_at(&bars(), ChartSource::Chart, 1.0).bar, None, "the count-in has no bar");
         assert_eq!(place_at(&bars(), ChartSource::Chart, 8.0).bar, None, "nor past the end");
     }
 
     #[test]
     fn actions_and_reads_read_as_json() {
-        let edit: SongChartAction = serde_json::from_str(r#"{"action": "edit_chart_document", "edit": {"action": "remove_bar", "bar": 3}}"#).unwrap();
-        assert_eq!(edit, SongChartAction::EditDocument { edit: ChartDocumentAction::RemoveBar { bar: chart_document::BarId(3) } });
+        let edit: SongChartAction =
+            serde_json::from_str(r#"{"action": "edit_chart_document", "edit": {"action": "remove_bar", "bar": 3}}"#).unwrap();
+        assert_eq!(
+            edit,
+            SongChartAction::EditDocument {
+                edit: ChartDocumentAction::RemoveBar {
+                    bar: chart_document::BarId(3)
+                }
+            }
+        );
         let action: SongChartAction = serde_json::from_str(r#"{"action": "clear_chart"}"#).unwrap();
         assert_eq!(action, SongChartAction::ClearChart);
         assert_eq!(serde_json::to_string(&ChartSource::Generated).unwrap(), r#""generated""#);

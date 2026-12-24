@@ -128,7 +128,10 @@ pub fn whole(file: &std::path::Path, raw: &str) -> Result<(Option<String>, Strin
 /// The file or its show's file doesn't read, or the show isn't session text.
 #[expect(clippy::result_large_err, reason = "the error says where and why the file does not read")]
 pub fn read_whole(file: &std::path::Path) -> Result<String, Unread> {
-    let raw = std::fs::read_to_string(file).map_err(|why| Unread::File { path: file.to_path_buf(), why })?;
+    let raw = std::fs::read_to_string(file).map_err(|why| Unread::File {
+        path: file.to_path_buf(),
+        why,
+    })?;
     Ok(whole(file, &raw)?.1)
 }
 
@@ -141,7 +144,12 @@ pub fn split(project: &ProjectState) -> (ProjectState, ProjectState) {
     song.tracks.retain(|entry| !lit.contains(&entry.track.id));
     song.items.retain(|item| !lit.contains(&item.track));
     song.parent_send_off.retain(|track| !lit.contains(track));
-    let lit_items: BTreeSet<item::ItemId> = parts.items.iter().filter(|item| lit.contains(&item.track)).map(|item| item.id).collect();
+    let lit_items: BTreeSet<item::ItemId> = parts
+        .items
+        .iter()
+        .filter(|item| lit.contains(&item.track))
+        .map(|item| item.id)
+        .collect();
     // A track's own: its chains (its items' too) and its envelopes go with it.
     let owned = |chain: &effect_chains::OwnedChain| match chain.owner {
         effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => lit.contains(&track),
@@ -184,13 +192,21 @@ pub fn join(song: &str, show: &str) -> Result<String, TextError> {
     let lit = read::read(show, &empty)?.parts;
     let tracks: BTreeSet<TrackId> = parts.tracks.iter().map(|entry| entry.track.id).collect();
     let items: BTreeSet<item::ItemId> = parts.items.iter().map(|item| item.id).collect();
-    parts.tracks.extend(lit.tracks.into_iter().filter(|entry| !tracks.contains(&entry.track.id)));
+    parts
+        .tracks
+        .extend(lit.tracks.into_iter().filter(|entry| !tracks.contains(&entry.track.id)));
     parts.items.extend(lit.items.into_iter().filter(|item| !items.contains(&item.id)));
-    parts.parent_send_off.extend(lit.parent_send_off.into_iter().filter(|track| !tracks.contains(track)));
+    parts
+        .parent_send_off
+        .extend(lit.parent_send_off.into_iter().filter(|track| !tracks.contains(track)));
     let chains: BTreeSet<effect_chains::Owner> = parts.effects.iter().map(|chain| chain.owner).collect();
-    parts.effects.extend(lit.effects.into_iter().filter(|chain| !chains.contains(&chain.owner)));
+    parts
+        .effects
+        .extend(lit.effects.into_iter().filter(|chain| !chains.contains(&chain.owner)));
     let envelopes: BTreeSet<automation::EnvelopeId> = parts.envelopes.iter().map(|envelope| envelope.id).collect();
-    parts.envelopes.extend(lit.envelopes.into_iter().filter(|envelope| !envelopes.contains(&envelope.id)));
+    parts
+        .envelopes
+        .extend(lit.envelopes.into_iter().filter(|envelope| !envelopes.contains(&envelope.id)));
     parts.show = lit.show;
     parts.safety = lit.safety;
     parts.declared = lit.declared;
@@ -205,8 +221,20 @@ pub fn join(song: &str, show: &str) -> Result<String, TextError> {
 /// group, an edit group, another track inside it) hangs on it. A track
 /// something else needs stays in the song's text.
 fn show_tracks(parts: &Parts) -> BTreeSet<TrackId> {
-    let parent_of = |id: TrackId| parts.tracks.iter().find(|entry| entry.track.id == id).and_then(|entry| entry.track.parent);
-    let name_of = |id: TrackId| parts.tracks.iter().find(|entry| entry.track.id == id).map(|entry| entry.track.name.as_str());
+    let parent_of = |id: TrackId| {
+        parts
+            .tracks
+            .iter()
+            .find(|entry| entry.track.id == id)
+            .and_then(|entry| entry.track.parent)
+    };
+    let name_of = |id: TrackId| {
+        parts
+            .tracks
+            .iter()
+            .find(|entry| entry.track.id == id)
+            .map(|entry| entry.track.name.as_str())
+    };
     let in_folder = |id: TrackId| {
         let mut at = Some(id);
         for _ in 0..parts.tracks.len() {
@@ -218,10 +246,19 @@ fn show_tracks(parts: &Parts) -> BTreeSet<TrackId> {
         }
         false
     };
-    let mut held: BTreeSet<TrackId> = parts.tracks.iter().map(|entry| entry.track.id).filter(|id| in_folder(*id)).collect();
+    let mut held: BTreeSet<TrackId> = parts
+        .tracks
+        .iter()
+        .map(|entry| entry.track.id)
+        .filter(|id| in_folder(*id))
+        .collect();
     let mut other: BTreeSet<TrackId> = BTreeSet::new();
     for item in &parts.items {
-        if item.kind == LIGHTING || held.contains(&item.track) { held.insert(item.track) } else { other.insert(item.track) };
+        if item.kind == LIGHTING || held.contains(&item.track) {
+            held.insert(item.track)
+        } else {
+            other.insert(item.track)
+        };
     }
     let item_track = |id: item::ItemId| parts.items.iter().find(|item| item.id == id).map(|item| item.track);
     let mut needed: BTreeSet<TrackId> = BTreeSet::new();
@@ -243,7 +280,11 @@ fn show_tracks(parts: &Parts) -> BTreeSet<TrackId> {
     for group in parts.editing.groups() {
         needed.extend(group.tracks.iter().map(|t| t.track));
     }
-    let mut lit: BTreeSet<TrackId> = held.iter().copied().filter(|track| !other.contains(track) && !needed.contains(track)).collect();
+    let mut lit: BTreeSet<TrackId> = held
+        .iter()
+        .copied()
+        .filter(|track| !other.contains(track) && !needed.contains(track))
+        .collect();
     // A folder with nothing on it whose tracks are all the show's is the show's.
     loop {
         let folders: Vec<TrackId> = parts
@@ -263,8 +304,19 @@ fn show_tracks(parts: &Parts) -> BTreeSet<TrackId> {
     }
     // A parent not taken keeps its children; a child not taken keeps its parent.
     loop {
-        let mut keep: Vec<TrackId> = lit.iter().copied().filter(|id| parent_of(*id).is_some_and(|parent| !lit.contains(&parent))).collect();
-        keep.extend(parts.tracks.iter().filter(|entry| !lit.contains(&entry.track.id)).filter_map(|entry| entry.track.parent).filter(|parent| lit.contains(parent)));
+        let mut keep: Vec<TrackId> = lit
+            .iter()
+            .copied()
+            .filter(|id| parent_of(*id).is_some_and(|parent| !lit.contains(&parent)))
+            .collect();
+        keep.extend(
+            parts
+                .tracks
+                .iter()
+                .filter(|entry| !lit.contains(&entry.track.id))
+                .filter_map(|entry| entry.track.parent)
+                .filter(|parent| lit.contains(parent)),
+        );
         if keep.is_empty() {
             return lit;
         }

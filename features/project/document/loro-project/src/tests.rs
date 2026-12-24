@@ -20,7 +20,11 @@ fn undo_outlives_every_way_of_reading_the_document() {
     let mut lost = Vec::new();
     for (name, read) in reads {
         let mut project = LoroProject::new(1);
-        let add = |id: u64| ProjectAction::from(track::TrackAction::AddTrack { track: Track::new(TrackId(id), "t") });
+        let add = |id: u64| {
+            ProjectAction::from(track::TrackAction::AddTrack {
+                track: Track::new(TrackId(id), "t"),
+            })
+        };
         project.execute_all(&[add(1)]).unwrap();
         let version = project.version();
         project.execute_all(&[add(2)]).unwrap();

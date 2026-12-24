@@ -63,11 +63,7 @@ pub fn SaveMark() -> Element {
     let keyflow: Keyflow = use_context();
     let saving = keyflow.saving.read().clone();
     let Some(said) = saving.said() else { return rsx! {} };
-    let ink = if matches!(saving, Saving::Failed(_)) {
-        "#FD7273"
-    } else {
-        FAINT
-    };
+    let ink = if matches!(saving, Saving::Failed(_)) { "#FD7273" } else { FAINT };
     let said_in_full = said.clone();
     let kind = kind_of(&saving);
     rsx! {
@@ -108,7 +104,11 @@ pub fn PhoneSaveNote() -> Element {
     if !matches!(saving, Saving::Merged | Saving::KeptAs(_) | Saving::Failed(_)) {
         return rsx! {};
     }
-    let ink = if matches!(saving, Saving::Failed(_)) { "#FD7273" } else { "var(--as-text)" };
+    let ink = if matches!(saving, Saving::Failed(_)) {
+        "#FD7273"
+    } else {
+        "var(--as-text)"
+    };
     rsx! {
         div {
             "data-save": kind_of(&saving),

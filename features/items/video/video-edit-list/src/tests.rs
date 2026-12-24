@@ -47,11 +47,25 @@ fn the_list_is_what_is_on_top_frame_by_frame() {
     let runs: Vec<_> = list
         .clips
         .iter()
-        .map(|clip| (clip.item.0, clip.source_in, clip.source_out, clip.record_in, clip.record_out, clip.fade_in, clip.fade_out))
+        .map(|clip| {
+            (
+                clip.item.0,
+                clip.source_in,
+                clip.source_out,
+                clip.record_in,
+                clip.record_out,
+                clip.fade_in,
+                clip.fade_out,
+            )
+        })
         .collect();
     assert_eq!(
         runs,
-        [(1, 50, 150, 0, 100, 25, 0), (2, 0, 100, 100, 150, 0, 10), (1, 200, 300, 150, 250, 0, 0)],
+        [
+            (1, 50, 150, 0, 100, 25, 0),
+            (2, 0, 100, 100, 150, 0, 10),
+            (1, 200, 300, 150, 250, 0, 0)
+        ],
         "the wide shot is cut around the close-up, and picks up where it would be"
     );
     assert_eq!(list.clips[1].rate, 2.0);
@@ -62,7 +76,10 @@ fn the_list_is_what_is_on_top_frame_by_frame() {
 fn the_track_order_decides_what_shows() {
     let list = edit_list("Song", &song(), &[UNDER, TOP], FrameRate::PAL);
     assert_eq!(list.clips.len(), 1, "the wide shot on top hides the close-up");
-    assert_eq!((list.clips[0].record_in, list.clips[0].record_out, list.clips[0].fade_in), (0, 250, 25));
+    assert_eq!(
+        (list.clips[0].record_in, list.clips[0].record_out, list.clips[0].fade_in),
+        (0, 250, 25)
+    );
 }
 
 #[test]

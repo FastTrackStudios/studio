@@ -616,14 +616,23 @@ pub fn covers(fixture_pos: Vec3, mount_rot: Quat, half_angle_deg: f32, target: V
 /// beam at rest lights `target`.
 #[must_use]
 pub fn covering<C: Copy>(fixtures: &[(C, Vec3, Quat, f32)], target: Vec3) -> Vec<C> {
-    fixtures.iter().filter(|(_, pos, rot, half)| covers(*pos, *rot, *half, target)).map(|(chan, _, _, _)| *chan).collect()
+    fixtures
+        .iter()
+        .filter(|(_, pos, rot, half)| covers(*pos, *rot, *half, target))
+        .map(|(chan, _, _, _)| *chan)
+        .collect()
 }
 
 #[cfg(test)]
 mod coverage {
     use super::*;
 
-    const DOWN: Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    const DOWN: Quat = Quat {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    };
 
     fn at(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3 { x, y, z }

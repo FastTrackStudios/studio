@@ -31,7 +31,12 @@ pub struct Reading {
 impl Desk {
     /// A song whose chart is `text` (the `.kf` read in).
     pub fn open(text: &str) -> Result<Desk, String> {
-        let mut desk = Desk { project: ProjectState::default(), undo: Vec::new(), redo: Vec::new(), revision: 0 };
+        let mut desk = Desk {
+            project: ProjectState::default(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            revision: 0,
+        };
         desk.execute(ChartAction::SetChartText { text: text.to_owned() })?;
         desk.undo.clear();
         Ok(desk)
@@ -80,7 +85,11 @@ impl Desk {
     }
 }
 
-const PLAIN: Held = Held { shift: false, ctrl: false, alt: false };
+const PLAIN: Held = Held {
+    shift: false,
+    ctrl: false,
+    alt: false,
+};
 
 /// `keys` in the input modes from `input`, each edit done to `desk`.
 fn type_keys(desk: &mut Desk, mut input: Input, keys: &[(&str, Held)]) -> Result<Input, String> {
@@ -121,8 +130,17 @@ pub fn check(mut desk: Desk) -> Result<String, String> {
     let mut said = Vec::new();
     // Normal: bar 1's first beat selected, Ctrl+K, a chord typed, Enter.
     let page = desk.reading().page;
-    let mut editing = Editing { selected: Selected::Beat { bar: 1, beat: 1 }, typing: None };
-    for (key, held) in [("k", Held { ctrl: true, ..PLAIN }), ("E", PLAIN), ("m", PLAIN), ("7", PLAIN), ("Enter", PLAIN)] {
+    let mut editing = Editing {
+        selected: Selected::Beat { bar: 1, beat: 1 },
+        typing: None,
+    };
+    for (key, held) in [
+        ("k", Held { ctrl: true, ..PLAIN }),
+        ("E", PLAIN),
+        ("m", PLAIN),
+        ("7", PLAIN),
+        ("Enter", PLAIN),
+    ] {
         let out = gesture::key(&page, &editing, key, held);
         editing = out.editing;
         if let Some(action) = out.action {
@@ -131,30 +149,75 @@ pub fn check(mut desk: Desk) -> Result<String, String> {
     }
     said.push(format!("normal: Ctrl+K Em7 Enter on bar 1 → {:?}", bar(&desk, 1)));
     // By note name: N, a half (6), F — at bar 2's start.
-    let at_bar_2 = Input { state: InputState { cursor: Pos { bar: 1, tick: 0 }, ..InputState::default() }, typed: String::new() };
+    let at_bar_2 = Input {
+        state: InputState {
+            cursor: Pos { bar: 1, tick: 0 },
+            ..InputState::default()
+        },
+        typed: String::new(),
+    };
     let after = type_keys(&mut desk, at_bar_2, &[("n", PLAIN), ("6", PLAIN), ("f", PLAIN), ("Escape", PLAIN)])?;
-    said.push(format!("by note name: N 6 F Esc at bar 2 → {:?} ({:?})", bar(&desk, 2), after.mode()));
+    said.push(format!(
+        "by note name: N 6 F Esc at bar 2 → {:?} ({:?})",
+        bar(&desk, 2),
+        after.mode()
+    ));
     // By duration: Shift+N, the pitch cursor up a step, a quarter (5) — at bar 3.
-    let at_bar_3 = Input { state: InputState { cursor: Pos { bar: 2, tick: 0 }, ..InputState::default() }, typed: String::new() };
+    let at_bar_3 = Input {
+        state: InputState {
+            cursor: Pos { bar: 2, tick: 0 },
+            ..InputState::default()
+        },
+        typed: String::new(),
+    };
     let before = desk.revision();
-    type_keys(&mut desk, at_bar_3, &[("N", Held { shift: true, ..PLAIN }), ("ArrowUp", PLAIN), ("5", PLAIN), ("Escape", PLAIN)])?;
-    said.push(format!("by duration: Shift+N ↑ 5 Esc at bar 3 → {:?} ({} step)", bar(&desk, 3), desk.revision() - before));
+    type_keys(
+        &mut desk,
+        at_bar_3,
+        &[
+            ("N", Held { shift: true, ..PLAIN }),
+            ("ArrowUp", PLAIN),
+            ("5", PLAIN),
+            ("Escape", PLAIN),
+        ],
+    )?;
+    said.push(format!(
+        "by duration: Shift+N ↑ 5 Esc at bar 3 → {:?} ({} step)",
+        bar(&desk, 3),
+        desk.revision() - before
+    ));
     // Via syntax: Ctrl+T, two bars typed, Enter — at bar 5.
-    let at_bar_5 = Input { state: InputState { cursor: Pos { bar: 4, tick: 0 }, ..InputState::default() }, typed: String::new() };
+    let at_bar_5 = Input {
+        state: InputState {
+            cursor: Pos { bar: 4, tick: 0 },
+            ..InputState::default()
+        },
+        typed: String::new(),
+    };
     let mut keys: Vec<(String, Held)> = vec![("t".into(), Held { ctrl: true, ..PLAIN })];
     keys.extend("Bbmaj7 // C // | F".chars().map(|c| (c.to_string(), PLAIN)));
     keys.push(("Enter".into(), PLAIN));
     let keys: Vec<(&str, Held)> = keys.iter().map(|(k, h)| (k.as_str(), *h)).collect();
     type_keys(&mut desk, at_bar_5, &keys)?;
-    said.push(format!("via syntax: Ctrl+T \"Bbmaj7 // C // | F\" Enter at bar 5 → {:?} {:?}", bar(&desk, 5), bar(&desk, 6)));
+    said.push(format!(
+        "via syntax: Ctrl+T \"Bbmaj7 // C // | F\" Enter at bar 5 → {:?} {:?}",
+        bar(&desk, 5),
+        bar(&desk, 6)
+    ));
     // The whole chart out as .kf and in again: the same chart.
     let exported = desk.export().ok_or("no chart to write out")?;
     let again = Desk::open(&exported)?;
-    said.push(format!(".kf out and in: the same chart: {}", again.reading().page == desk.reading().page));
+    said.push(format!(
+        ".kf out and in: the same chart: {}",
+        again.reading().page == desk.reading().page
+    ));
     let mut undone = 0;
     while desk.undo() {
         undone += 1;
     }
-    said.push(format!("undone {undone}: back to the chart as opened: {}", desk.reading() == opened));
+    said.push(format!(
+        "undone {undone}: back to the chart as opened: {}",
+        desk.reading() == opened
+    ));
     Ok(said.join("\n"))
 }

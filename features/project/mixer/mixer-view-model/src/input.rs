@@ -30,7 +30,13 @@ pub fn record_input_name(input: Option<Input>) -> String {
 /// keeps rather than its number: `Keystation 61`, `Keystation 61 ch 10`.
 pub fn input_name(input: Option<Input>, port: Option<&MidiPort>) -> String {
     match (mixer::input_device(input), port, input) {
-        (Some(_), Some(port), Some(Input::Midi { channel: Some(channel), .. })) => format!("{} ch {channel}", port.called()),
+        (
+            Some(_),
+            Some(port),
+            Some(Input::Midi {
+                channel: Some(channel), ..
+            }),
+        ) => format!("{} ch {channel}", port.called()),
         (Some(_), Some(port), _) => port.called().to_string(),
         _ => record_input_name(input),
     }
@@ -44,7 +50,10 @@ pub fn input_text(strip: &Strip) -> String {
     let input = if strip.input_missing { format!("Missing: {name}") } else { name };
     match strip.midi_output.filter(|_| strip.output_missing) {
         Some(output) => {
-            let port = strip.output_port.as_ref().map_or_else(|| format!("MIDI {}", output.device), |port| port.called().to_string());
+            let port = strip
+                .output_port
+                .as_ref()
+                .map_or_else(|| format!("MIDI {}", output.device), |port| port.called().to_string());
             format!("Missing out: {port} · {input}")
         }
         None => input,
@@ -86,7 +95,11 @@ pub fn record_input_label(input: Option<Input>) -> String {
 pub fn input_choices(names: &[String]) -> Vec<(String, Option<Input>)> {
     let channels = names.iter().enumerate().map(|(channel, name)| {
         let input = Input::Audio { channel: channel as u32 };
-        let shown = if name.trim().is_empty() { record_input_name(Some(input)) } else { name.clone() };
+        let shown = if name.trim().is_empty() {
+            record_input_name(Some(input))
+        } else {
+            name.clone()
+        };
         (shown, Some(input))
     });
     core::iter::once((record_input_name(None), None)).chain(channels).collect()

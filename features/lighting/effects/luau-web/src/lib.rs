@@ -64,7 +64,12 @@ mod wasm {
     /// # Safety
     /// wasi-libc's arguments: `len` iovecs at `iovs`, `written` writable.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn __imported_wasi_snapshot_preview1_fd_write(_fd: i32, iovs: *const [u32; 2], len: i32, written: *mut u32) -> i32 {
+    pub unsafe extern "C" fn __imported_wasi_snapshot_preview1_fd_write(
+        _fd: i32,
+        iovs: *const [u32; 2],
+        len: i32,
+        written: *mut u32,
+    ) -> i32 {
         let mut total = 0u32;
         for i in 0..usize::try_from(len).unwrap_or(0) {
             // SAFETY: the caller's iovec array, `len` long.

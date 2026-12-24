@@ -154,7 +154,14 @@ fn phrase_track_shaped(engine: &Engine, programs: &[(f64, u8)], cc1: Option<u8>)
     for (n, (qn, program)) in programs.iter().enumerate() {
         content.events.insert(
             EventId(10 + n as u64),
-            Event { at: tick(*qn), body: Body::Channel { channel: 0, message: Message::Program { program: *program }, shape: CurveShape::default() } },
+            Event {
+                at: tick(*qn),
+                body: Body::Channel {
+                    channel: 0,
+                    message: Message::Program { program: *program },
+                    shape: CurveShape::default(),
+                },
+            },
         );
     }
     let item = content.item(ItemId(1), TrackId(1), 0.0, 4.5);
@@ -229,9 +236,20 @@ fn an_offline_render_through_signal_is_the_same_bytes_every_time_and_at_any_bloc
     let heard = samples(&reference);
     for block in [64, 128, 1024] {
         let other = samples(&render_wav(&ready_with_blocks(&patch, block), frames));
-        let differ: Vec<usize> = heard.iter().zip(&other).enumerate().filter(|(_, (a, b))| a.to_bits() != b.to_bits()).map(|(i, _)| i / 2).collect();
+        let differ: Vec<usize> = heard
+            .iter()
+            .zip(&other)
+            .enumerate()
+            .filter(|(_, (a, b))| a.to_bits() != b.to_bits())
+            .map(|(i, _)| i / 2)
+            .collect();
         assert_eq!(other.len(), heard.len(), "blocks of {block}: the same length");
-        assert!(differ.is_empty(), "blocks of {block}: {} samples differ from {BLOCK}'s, the first at frame {:?}", differ.len(), differ.first());
+        assert!(
+            differ.is_empty(),
+            "blocks of {block}: {} samples differ from {BLOCK}'s, the first at frame {:?}",
+            differ.len(),
+            differ.first()
+        );
     }
 }
 
@@ -337,7 +355,12 @@ fn a_loop_set_through_the_engine_reaches_the_timelines_at_once() {
     let engine = ready(&patch);
     let seconds = |frames: usize| frames as f64 / f64::from(RATE);
     let given = || engine.mix.lock().unwrap().looping;
-    engine.move_transport(TransportAction::SetLoopRange { start: seconds(4 * QN), end: seconds(6 * QN) }).unwrap();
+    engine
+        .move_transport(TransportAction::SetLoopRange {
+            start: seconds(4 * QN),
+            end: seconds(6 * QN),
+        })
+        .unwrap();
     engine.move_transport(TransportAction::SetLooping { on: true }).unwrap();
     assert_eq!(given(), Some((2.0, 3.0)), "with no report between");
     engine.move_transport(TransportAction::SetLooping { on: false }).unwrap();
@@ -456,7 +479,13 @@ fn played_on_the_keyboard(live: Option<&str>) -> Vec<(usize, usize, usize)> {
     }
     let (starts, arrivals) = (legato::transition_starts(&audio), legato::arrivals(&audio));
     assert_eq!(arrivals.len(), 3, "{arrivals:?}");
-    let heard: Vec<_> = keys.iter().skip(1).zip(&starts).zip(&arrivals).map(|((key, start), arrival)| (*key, *start, *arrival)).collect();
+    let heard: Vec<_> = keys
+        .iter()
+        .skip(1)
+        .zip(&starts)
+        .zip(&arrivals)
+        .map(|((key, start), arrival)| (*key, *start, *arrival))
+        .collect();
     for (key, start, arrival) in &heard {
         println!(
             "Session, live ({}): key at {:>6.1} ms, transition starts {:>+5.1} ms, arrives {:>+5.1} ms",
@@ -474,7 +503,10 @@ fn assert_arrives_after_its_key(heard: &[(usize, usize, usize)], ms: u32) {
     let length = ms as usize * RATE as usize / 1000;
     for (key, start, arrival) in heard {
         assert!(start.abs_diff(*key) <= 48, "the transition starts at the key: {start} for {key}");
-        assert!(arrival.abs_diff(key + length) <= 1, "arrives {ms} ms after the key: {arrival} for {key}");
+        assert!(
+            arrival.abs_diff(key + length) <= 1,
+            "arrives {ms} ms after the key: {arrival} for {key}"
+        );
     }
 }
 
@@ -561,7 +593,8 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
     // its note, a key's 40 ms after it: they never overlap): the detector
     // reads spikes against the loudest, and the keyboard plays no CC1, so
     // its notes are quieter than the timeline's.
-    let within = |from: usize, to: usize| -> Vec<usize> { legato::arrivals(&audio[from * 2..to * 2]).into_iter().map(|a| from + a).collect() };
+    let within =
+        |from: usize, to: usize| -> Vec<usize> { legato::arrivals(&audio[from * 2..to * 2]).into_iter().map(|a| from + a).collect() };
     let length = LIVE_TRANSITION_MS as usize * RATE as usize / 1000;
     for (grid, key) in grid().into_iter().zip(keys.iter().skip(1)) {
         let timeline = within(grid - 4 * QN / 5, grid + QN / 5);
@@ -574,7 +607,10 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
         assert_eq!(timeline.len(), 1, "one timeline transition before {grid}: {timeline:?}");
         assert!(timeline[0].abs_diff(grid) <= 1, "on its grid: {timeline:?} for {grid}");
         assert_eq!(live.len(), 1, "one live transition after {key}: {live:?}");
-        assert!(live[0].abs_diff(key + length) <= 1, "its live length after the key: {live:?} for {key}");
+        assert!(
+            live[0].abs_diff(key + length) <= 1,
+            "its live length after the key: {live:?} for {key}"
+        );
     }
 }
 
@@ -586,18 +622,41 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
 fn a_program_change_on_the_timeline_switches_signals_patch_from_its_frame() {
     let patch = patch();
     let folder = patch.spec.parent().expect("the patch's folder").to_path_buf();
-    let quiet = |name: &str, db: f32| (name.to_owned(), signal::Chain::serial(name, vec![signal::Block::signal("gain", "gain").param("gain", db)]));
-    let rig = signal::Patches { patches: vec![quiet("clean", 0.0), quiet("quiet", -20.0)], playing: "clean".into() };
+    let quiet = |name: &str, db: f32| {
+        (
+            name.to_owned(),
+            signal::Chain::serial(name, vec![signal::Block::signal("gain", "gain").param("gain", db)]),
+        )
+    };
+    let rig = signal::Patches {
+        patches: vec![quiet("clean", 0.0), quiet("quiet", -20.0)],
+        playing: "clean".into(),
+    };
     std::fs::write(folder.join("rig.json"), serde_json::to_string(&rig).unwrap()).unwrap();
     let file = folder.join("patch.styx");
-    std::fs::write(&file, format!("spec \"{}\"\nrig \"{}\"\n", patch.spec.display(), folder.join("rig.json").display())).unwrap();
+    std::fs::write(
+        &file,
+        format!("spec \"{}\"\nrig \"{}\"\n", patch.spec.display(), folder.join("rig.json").display()),
+    )
+    .unwrap();
     let engine = engine();
     phrase_track_with(&engine, &[(3.0, 1)]);
-    signal_on(&engine, 1, &Patch { _folder: tempfile::tempdir().unwrap(), spec: file });
+    signal_on(
+        &engine,
+        1,
+        &Patch {
+            _folder: tempfile::tempdir().unwrap(),
+            spec: file,
+        },
+    );
     engine.report();
     // Each transition's spike, read at its own grid frame (the switch takes
     // the later ones 20 dB down, below the detector's relative threshold).
-    let level = |audio: &[f32], grid: usize| (grid.saturating_sub(4)..grid + 4).map(|frame| -audio[frame * 2]).fold(0.0f32, f32::max);
+    let level = |audio: &[f32], grid: usize| {
+        (grid.saturating_sub(4)..grid + 4)
+            .map(|frame| -audio[frame * 2])
+            .fold(0.0f32, f32::max)
+    };
     let mut heard = Vec::new();
     for _ in 0..50 {
         heard = render_from(&engine, 0, 9 * QN);
@@ -636,21 +695,38 @@ fn a_start_inside_the_rigs_delay_and_reverb_hears_their_tails() {
         let chain = signal::Chain::serial(
             "ambience",
             vec![
-                signal::Block::signal("delay", "delay").algorithm("clean").param("time", 375.0).param("mix", 0.5),
+                signal::Block::signal("delay", "delay")
+                    .algorithm("clean")
+                    .param("time", 375.0)
+                    .param("mix", 0.5),
                 signal::Block::signal("reverb", "reverb").algorithm("plate").param("mix", 0.3),
             ],
         );
-        let rig = signal::Patches { patches: vec![("ambience".into(), chain)], playing: "ambience".into() };
+        let rig = signal::Patches {
+            patches: vec![("ambience".into(), chain)],
+            playing: "ambience".into(),
+        };
         std::fs::write(folder.join("rig.json"), serde_json::to_string(&rig).unwrap()).unwrap();
         let file = folder.join("patch.styx");
         std::fs::write(
             &file,
-            format!("spec \"{}\"\nrig \"{}\"\neffect_tails {tails}\n", patch.spec.display(), folder.join("rig.json").display()),
+            format!(
+                "spec \"{}\"\nrig \"{}\"\neffect_tails {tails}\n",
+                patch.spec.display(),
+                folder.join("rig.json").display()
+            ),
         )
         .unwrap();
         let engine = engine();
         phrase_track(&engine);
-        signal_on(&engine, 1, &Patch { _folder: tempfile::tempdir().unwrap(), spec: file });
+        signal_on(
+            &engine,
+            1,
+            &Patch {
+                _folder: tempfile::tempdir().unwrap(),
+                spec: file,
+            },
+        );
         engine.report();
         let length = 12 * QN;
         let mut top = Vec::new();
@@ -675,7 +751,10 @@ fn a_start_inside_the_rigs_delay_and_reverb_hears_their_tails() {
     assert_eq!(worst, 0.0, "the tails, sample for sample");
     let (worst, tails, heard) = render_with("off");
     println!("Session, effect tails off: largest difference {worst:e} (tails peak {tails:.4}, heard {heard:.4})");
-    assert!(worst > tails * 0.5, "off: no replay, the tails aren't the play-through's ({worst} against {tails})");
+    assert!(
+        worst > tails * 0.5,
+        "off: no replay, the tails aren't the play-through's ({worst} against {tails})"
+    );
 }
 
 /// Real time: what Session does with a sound card, on the null device's
@@ -719,7 +798,12 @@ mod real_time {
         let path = clicks.path().join("clicks.wav");
         let mut writer = hound::WavWriter::create(
             &path,
-            hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float },
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: RATE,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
         )
         .unwrap();
         for n in 0..10 * RATE as usize {
@@ -730,15 +814,29 @@ mod real_time {
         engine
             .project
             .execute_all(vec![
-                TrackAction::AddTrack { track: Track::new(TrackId(2), "Clicks") }.into(),
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(2), "Clicks"),
+                }
+                .into(),
                 ItemAction::AddItem { item }.into(),
-                ProjectAction::Mixer(MixerAction::SetPan { id: mixer::StripId::Track(TrackId(1)), pan: -1.0 }),
-                ProjectAction::Mixer(MixerAction::SetPan { id: mixer::StripId::Track(TrackId(2)), pan: 1.0 }),
+                ProjectAction::Mixer(MixerAction::SetPan {
+                    id: mixer::StripId::Track(TrackId(1)),
+                    pan: -1.0,
+                }),
+                ProjectAction::Mixer(MixerAction::SetPan {
+                    id: mixer::StripId::Track(TrackId(2)),
+                    pan: 1.0,
+                }),
             ])
             .unwrap();
         engine.report();
         let heard = engine.device_heard().expect("the null output");
-        Played { engine, heard, _patch: patch, _clicks: clicks }
+        Played {
+            engine,
+            heard,
+            _patch: patch,
+            _clicks: clicks,
+        }
     }
 
     impl Played {
@@ -761,7 +859,14 @@ mod real_time {
             assert_eq!(channels, 2);
             let part = &tape[from * 2..to * 2];
             let signal: Vec<f32> = part.as_chunks::<2>().0.iter().flat_map(|f| [f[0], 0.0]).collect();
-            let clicks = part.as_chunks::<2>().0.iter().enumerate().filter(|(_, f)| f[1] > 0.5).map(|(n, _)| n).collect();
+            let clicks = part
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f[1] > 0.5)
+                .map(|(n, _)| n)
+                .collect();
             (signal, clicks)
         }
 
@@ -770,7 +875,12 @@ mod real_time {
         /// Signal builds the start there: its cue).
         fn play_from(&self, frame: usize) {
             let _ = self.engine.transport.execute(TransportAction::Stop);
-            self.engine.transport.execute(TransportAction::Seek { seconds: frame as f64 / f64::from(RATE) }).unwrap();
+            self.engine
+                .transport
+                .execute(TransportAction::Seek {
+                    seconds: frame as f64 / f64::from(RATE),
+                })
+                .unwrap();
             self.wait(RATE as usize / 3);
             self.engine.transport.execute(TransportAction::Play).unwrap();
         }
@@ -834,7 +944,10 @@ mod real_time {
                     }
                     return signal;
                 }
-                let line = format!("Session, real time, {what}: heard again ({dry} blocks passed dry, {} arrivals, attempt {attempt})", arrivals.len());
+                let line = format!(
+                    "Session, real time, {what}: heard again ({dry} blocks passed dry, {} arrivals, attempt {attempt})",
+                    arrivals.len()
+                );
                 eprintln!("{line}");
                 report.push(line);
             }
@@ -847,9 +960,18 @@ mod real_time {
 
         // From inside the slow transition (cued while stopped).
         let slow = grid()[0];
-        let signal = hear(&mut report, "from inside the slow transition", &|p| p.play_from(slow - 6_000), 9 * QN - slow + 6_000, 3);
+        let signal = hear(
+            &mut report,
+            "from inside the slow transition",
+            &|p| p.play_from(slow - 6_000),
+            9 * QN - slow + 6_000,
+            3,
+        );
         let first = signal.iter().step_by(2).position(|s| *s != 0.0).unwrap_or(usize::MAX);
-        report.push(format!("Session, real time, from inside the slow transition: first sound {:.1} ms after the start's block", ms(first as i64)));
+        report.push(format!(
+            "Session, real time, from inside the slow transition: first sound {:.1} ms after the start's block",
+            ms(first as i64)
+        ));
 
         // A seek while playing, into the fast transition 50 ms before QN 4,
         // as a person makes it (the engine's path). Unrolled, the start
@@ -860,13 +982,23 @@ mod real_time {
         let seek = |p: &Played| {
             p.play_from(0);
             p.wait(QN / 2);
-            p.engine.move_transport(TransportAction::Seek { seconds: seconds(grid()[1] - 2_400) }).unwrap();
+            p.engine
+                .move_transport(TransportAction::Seek {
+                    seconds: seconds(grid()[1] - 2_400),
+                })
+                .unwrap();
         };
         hear(&mut report, "after a seek while playing, pre-rolled (QN 4 and 6)", &seek, 5 * QN, 2);
         played.engine.wait_for_preroll();
 
         // Loop wraps: QN 3 to 5, three passes.
-        played.engine.move_transport(TransportAction::SetLoopRange { start: seconds(3 * QN), end: seconds(5 * QN) }).unwrap();
+        played
+            .engine
+            .move_transport(TransportAction::SetLoopRange {
+                start: seconds(3 * QN),
+                end: seconds(5 * QN),
+            })
+            .unwrap();
         played.engine.move_transport(TransportAction::SetLooping { on: true }).unwrap();
         hear(&mut report, "three loop passes", &|p| p.play_from(3 * QN), 3 * 2 * QN, 3);
 
@@ -874,8 +1006,20 @@ mod real_time {
         // back to a long replay; Signal has the loop's start built during
         // the pass (the host's loop, per block), so QN 4's transition
         // lands on every wrap.
-        played.engine.move_transport(TransportAction::SetLoopRange { start: seconds(4 * QN), end: seconds(6 * QN) }).unwrap();
-        hear(&mut report, "three passes of a loop that wraps onto an arrival", &|p| p.play_from(4 * QN), 3 * 2 * QN, 3);
+        played
+            .engine
+            .move_transport(TransportAction::SetLoopRange {
+                start: seconds(4 * QN),
+                end: seconds(6 * QN),
+            })
+            .unwrap();
+        hear(
+            &mut report,
+            "three passes of a loop that wraps onto an arrival",
+            &|p| p.play_from(4 * QN),
+            3 * 2 * QN,
+            3,
+        );
         let _ = played.engine.transport.execute(TransportAction::Stop);
         for line in &report {
             println!("{line}");
@@ -899,9 +1043,22 @@ mod real_time {
             .engine
             .project
             .execute_all(vec![
-                ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(1), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }), port: None }),
-                ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring: Monitoring::On }),
-                ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(1), armed: true }),
+                ProjectAction::Mixer(MixerAction::SetInput {
+                    id: TrackId(1),
+                    input: Some(Input::Midi {
+                        device: Some(mixer::VIRTUAL_KEYBOARD),
+                        channel: None,
+                    }),
+                    port: None,
+                }),
+                ProjectAction::Mixer(MixerAction::SetMonitoring {
+                    id: TrackId(1),
+                    monitoring: Monitoring::On,
+                }),
+                ProjectAction::Mixer(MixerAction::SetRecordArm {
+                    id: TrackId(1),
+                    armed: true,
+                }),
             ])
             .unwrap();
         let behind = QN / 2;
@@ -970,7 +1127,9 @@ mod real_time {
                 right = true;
                 break;
             }
-            report.push(format!("Session, real time, played along: heard again ({dry} blocks passed dry, attempt {attempt})"));
+            report.push(format!(
+                "Session, real time, played along: heard again ({dry} blocks passed dry, attempt {attempt})"
+            ));
         }
         let _ = played.engine.transport.execute(TransportAction::Stop);
         for line in &report {
@@ -994,7 +1153,10 @@ mod real_time {
 fn reaper_null_session_half() {
     let out = std::path::PathBuf::from(std::env::var("SIGNAL_NULL_DIR").expect("SIGNAL_NULL_DIR names the folder"));
     let written = legato::write(&out.join("patch")).expect("the proof patch writes");
-    let patch = Patch { _folder: tempfile::tempdir().unwrap(), spec: written.spec };
+    let patch = Patch {
+        _folder: tempfile::tempdir().unwrap(),
+        spec: written.spec,
+    };
     let frames = 9 * QN;
 
     // From the timeline: warmed until the patch answers, then from the top.
@@ -1019,14 +1181,35 @@ fn reaper_null_session_half() {
     let _ = engine.transport.execute(TransportAction::Stop);
     let clock = Clock::manual(0);
     engine.open_midi(Arc::new(Computer::new().ports("signal clap tests", clock.clone()).unwrap()));
-    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(2), "Keys") }.into()).unwrap();
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Keys"),
+            }
+            .into(),
+        )
+        .unwrap();
     signal_on(&engine, 2, &patch);
     engine
         .project
         .execute_all(vec![
-            ProjectAction::Mixer(MixerAction::SetInput { id: TrackId(2), input: Some(Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: None }), port: None }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring: Monitoring::On }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(2),
+                input: Some(Input::Midi {
+                    device: Some(mixer::VIRTUAL_KEYBOARD),
+                    channel: None,
+                }),
+                port: None,
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring: Monitoring::On,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: true,
+            }),
         ])
         .unwrap();
     let mut now_us = 0u64;
@@ -1063,7 +1246,12 @@ fn reaper_null_session_half() {
         keys.extend(block(&engine));
     }
     assert_eq!(legato::arrivals(&keys).len(), 3, "the keys play the phrase");
-    let spec = hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(out.join("session-keys.wav"), spec).unwrap();
     for sample in keys {
         writer.write_sample(sample).unwrap();

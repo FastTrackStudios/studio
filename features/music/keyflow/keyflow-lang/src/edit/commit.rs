@@ -99,7 +99,10 @@ fn in_slashes(was: &str, chords: &ChordBar, beat: u32) -> Option<String> {
     let mut at = 0;
     for (slot, ticks) in chords.folded() {
         // A chord set to be written in its value (`/` in note input) is.
-        let valued = chords.written.iter().any(|w| w.slot == slot && w.at == at && w.ticks == ticks && w.spelling == super::chords::Spelling::Value);
+        let valued = chords
+            .written
+            .iter()
+            .any(|w| w.slot == slot && w.at == at && w.ticks == ticks && w.spelling == super::chords::Spelling::Value);
         at += ticks;
         if valued {
             return None;
@@ -244,7 +247,8 @@ pub fn write_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize])
 pub fn written_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<(String, Chart), String> {
     // In the bar's own style first: a bar written in beat slashes
     // (`G ////`) is written in them again (`Gmaj7 ////`), else with values.
-    drawn_alike(|bars| bars_written(source, chart, score, changed, true, bars)).or_else(|_| drawn_alike(|bars| bars_written(source, chart, score, changed, false, bars)))
+    drawn_alike(|bars| bars_written(source, chart, score, changed, true, bars))
+        .or_else(|_| drawn_alike(|bars| bars_written(source, chart, score, changed, false, bars)))
 }
 
 /// A text written, and the chart it reads as.
@@ -273,7 +277,14 @@ fn drawn_alike(write: impl Fn(Between) -> Result<(Written, bool), String>) -> Re
 /// [`write_bars`], the chords of a bar written in beat slashes written in
 /// them again when `slashes`, else with values. And whether the other bars
 /// are drawn as they were.
-fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(Written, bool), String> {
+fn bars_written(
+    source: &str,
+    chart: &Chart,
+    score: &Score,
+    changed: &[usize],
+    slashes: bool,
+    between: Between,
+) -> Result<(Written, bool), String> {
     let (text, bars) = bars_text_in(source, chart, score, changed, slashes, between)?;
     let measures = measures(chart);
     let (reads, alike) = check(&text, &measures, &replays(chart), &bars, |after| {
@@ -317,7 +328,14 @@ pub fn bars_text(source: &str, chart: &Chart, score: &Score, changed: &[usize]) 
     bars_text_in(source, chart, score, changed, false, Between::Barlines)
 }
 
-fn bars_text_in(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(String, Vec<usize>), String> {
+fn bars_text_in(
+    source: &str,
+    chart: &Chart,
+    score: &Score,
+    changed: &[usize],
+    slashes: bool,
+    between: Between,
+) -> Result<(String, Vec<usize>), String> {
     let measures = measures(chart);
     let prefixes = prefixes(source, chart);
     let mut cells: Vec<(usize, String)> = Vec::new();
@@ -389,11 +407,7 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     // bars as note input runs off the end), so a chart can be sketched
     // from nothing.
     let fit = (measures.len() - from).min(cells.len());
-    let new: Vec<(usize, String)> = cells[..fit]
-        .iter()
-        .enumerate()
-        .map(|(k, cell)| (from + k, cell.clone()))
-        .collect();
+    let new: Vec<(usize, String)> = cells[..fit].iter().enumerate().map(|(k, cell)| (from + k, cell.clone())).collect();
     let prefixes = prefixes(source, chart);
     let written: Vec<usize> = (from..from + cells.len()).collect();
     let (mut text, _) = drawn_alike(|between| {
@@ -406,9 +420,14 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
     for rest in long_rests {
         let (first, last) = (from + rest.start, from + rest.end - 1);
         text = super::long_rests::joined(&text, first..last + 1)?;
-        let one = self::measures(&parse_chart(&text)?).get(last).is_some_and(|bar| rest.len() == 1 || bar.rest_run.is_some_and(|run| run.index >= last - first));
+        let one = self::measures(&parse_chart(&text)?)
+            .get(last)
+            .is_some_and(|bar| rest.len() == 1 || bar.rest_run.is_some_and(|run| run.index >= last - first));
         if !one {
-            return Err(format!("A rest of {} bars has to be bars of one section, with no marks between them", rest.len()));
+            return Err(format!(
+                "A rest of {} bars has to be bars of one section, with no marks between them",
+                rest.len()
+            ));
         }
     }
     Ok((text, cells.len()))
@@ -555,7 +574,8 @@ pub(crate) fn lead(bar: &str) -> &str {
         } else {
             let word = rest.split_whitespace().next().unwrap_or("");
             let meter = word.strip_prefix('!').unwrap_or(word).strip_prefix('T').is_some_and(|m| {
-                m.split_once('/').is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
+                m.split_once('/')
+                    .is_some_and(|(n, d)| !n.is_empty() && !d.is_empty() && n.chars().chain(d.chars()).all(|c| c.is_ascii_digit()))
             });
             let ending = word.starts_with('[') && word.ends_with(']') && word.len() > 2;
             let mut letters = word.chars();
@@ -614,7 +634,10 @@ fn placed(
                 let (s, e) = (s.start, s.start + s.len);
                 (s >= line.0 && e <= line.1).then(|| {
                     let own = own_text(source, measures, prefixes, i).unwrap_or_default();
-                    let text = cells.iter().find(|(j, _)| *j == i).map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
+                    let text = cells
+                        .iter()
+                        .find(|(j, _)| *j == i)
+                        .map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
                     (i, s, e, text, own)
                 })
             })
@@ -674,7 +697,12 @@ fn placed(
             let multi_repeat = text.trim().strip_prefix('%').is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n > 1));
             if !item.3 && !(beat_counted && multi_repeat) {
                 item.2 = text.to_owned();
-            } else if let Some(run) = on_line.iter().find(|x| (x.1, x.2) == (item.0, item.1)).map(|x| measures[x.0]).filter(|m| m.rest_run.is_some()) {
+            } else if let Some(run) = on_line
+                .iter()
+                .find(|x| (x.1, x.2) == (item.0, item.1))
+                .map(|x| measures[x.0])
+                .filter(|m| m.rest_run.is_some())
+            {
                 item.2 = rests_together(&item.2, run.time_signature);
             }
         }
@@ -750,7 +778,11 @@ fn own_text(source: &str, measures: &[&Measure], prefixes: &[String], i: usize) 
     if let Some(run) = measures[i].rest_run {
         let rest = rests::bar_rest(measures[i].time_signature);
         let marks = lead(text);
-        return Some(if run.is_first() && !marks.is_empty() { format!("{marks} {rest}") } else { rest });
+        return Some(if run.is_first() && !marks.is_empty() {
+            format!("{marks} {rest}")
+        } else {
+            rest
+        });
     }
     // The run it is in: the bars before and after it with this text.
     let has = |j: usize| measures[j].source_span.is_some_and(|s| s.start == a && s.start + s.len == b);
@@ -805,7 +837,12 @@ fn prefixes(source: &str, chart: &Chart) -> Vec<String> {
         .iter()
         .find_map(|s| {
             // Bars before any header: the chart's own ends at their line.
-            let bare = || s.measures().iter().find_map(|m| m.source_span).map(|sp| line_of(source, sp.start).0);
+            let bare = || {
+                s.measures()
+                    .iter()
+                    .find_map(|m| m.source_span)
+                    .map(|sp| line_of(source, sp.start).0)
+            };
             s.source_span.map(|sp| sp.start).or_else(bare)
         })
         .unwrap_or(0);
@@ -1055,7 +1092,12 @@ fn check(
             before.len() + grown
         ));
     }
-    let lengths = |m: &Measure| m.chords.iter().map(|c| matches!(c.rhythm, ChordRhythm::Explicit(_))).collect::<Vec<_>>();
+    let lengths = |m: &Measure| {
+        m.chords
+            .iter()
+            .map(|c| matches!(c.rhythm, ChordRhythm::Explicit(_)))
+            .collect::<Vec<_>>()
+    };
     let mut alike = true;
     for (i, (a, b)) in before.iter().zip(&measures).enumerate() {
         alike &= written.contains(&i) || lengths(a) == lengths(b);
@@ -1074,7 +1116,8 @@ fn check(
             .copied()
             .flatten()
             .is_some_and(|g| written.contains(&g) && measures.get(g).is_some_and(|w| plays_again(b, w)));
-        let pushed_into = || written.contains(&(i + 1)) && gives_a_push_its_time((a, before.get(i + 1).copied()), (b, measures.get(i + 1).copied()));
+        let pushed_into =
+            || written.contains(&(i + 1)) && gives_a_push_its_time((a, before.get(i + 1).copied()), (b, measures.get(i + 1).copied()));
         if !written.contains(&i) && !written_out && !follows && !same_music(a, b) && !pushed_into() {
             return Err(format!("That would change bar {} as well, so it was not written", i + 1));
         }
@@ -1347,7 +1390,10 @@ mod tests {
         assert_eq!(measures(&back).len(), 6, "{text2}");
         assert!(text2.contains("VS 6"), "{text2}");
         // The bar with a melody keeps it under its new chords.
-        assert!(text2.contains("| << Dm / / / ; m{ a:44 r2. } >> | G / / / |\n| C / / / | E7 / / / |"), "{text2}");
+        assert!(
+            text2.contains("| << Dm / / / ; m{ a:44 r2. } >> | G / / / |\n| C / / / | E7 / / / |"),
+            "{text2}"
+        );
     }
 
     #[test]
@@ -1480,7 +1526,10 @@ mod tests {
         let mut input = InputState::default();
         // The G (from beat 2: `C /` is one beat), selected: retyped, its
         // length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
+        input.selected = Some(crate::edit::Pos {
+            bar: 0,
+            tick: crate::edit::TICKS_PER_WHOLE / 2,
+        });
         assert_eq!(input.selected_symbol(&score).as_deref(), Some("G"));
         let out = input.set_chord(&mut score, "Gsus4");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
@@ -1501,7 +1550,10 @@ mod tests {
         let mut score = Score::from_text(text, &chart);
         let mut input = InputState::default();
         // The G: made a maj7, its length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
+        input.selected = Some(crate::edit::Pos {
+            bar: 0,
+            tick: crate::edit::TICKS_PER_WHOLE / 2,
+        });
         let out = input.set_quality(&mut score, "maj7");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
         assert!(new.contains("C / Gmaj7 /// | Am / / /"), "{new}");
@@ -1613,10 +1665,7 @@ mod tests {
         // written out is the bar's music without its cue.
         let text = "T - A\n#Bm 4/4\n\nINT 4\n^\"Intro groove\" Bm % Gmaj7 %\n";
         let chart = parse_chart(text).unwrap();
-        for (at, want) in [
-            (0usize, "^\"Intro groove\" C Bm Gmaj7 %"),
-            (2, "^\"Intro groove\" Bm % C Gmaj7"),
-        ] {
+        for (at, want) in [(0usize, "^\"Intro groove\" C Bm Gmaj7 %"), (2, "^\"Intro groove\" Bm % C Gmaj7")] {
             let mut score = Score::from_text(text, &chart);
             let mut input = InputState {
                 mode: Mode::NoteName,
@@ -1675,7 +1724,14 @@ mod tests {
             // Each bar's music (a `%` bar as the chord it repeats).
             let chords: Vec<String> = measures(&back)
                 .iter()
-                .map(|m| ChordBar { simile: false, ..ChordBar::from_measure(m) }.to_text().unwrap())
+                .map(|m| {
+                    ChordBar {
+                        simile: false,
+                        ..ChordBar::from_measure(m)
+                    }
+                    .to_text()
+                    .unwrap()
+                })
                 .collect();
             let mut want = vec!["Dm7_1"; 4];
             want.extend(["Fmaj7/G_1"; 4]);
@@ -1733,7 +1789,11 @@ mod tests {
     fn any_tuplet_is_entered_and_a_note_in_it_takes_its_ratio() {
         let entered = |ops: &[Op]| {
             let (chart, mut score) = setup();
-            let mut input = InputState { mode: Mode::NoteName, target: Target::Notes, ..InputState::default() };
+            let mut input = InputState {
+                mode: Mode::NoteName,
+                target: Target::Notes,
+                ..InputState::default()
+            };
             input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 1, tick: 0 }));
             let mut changed = Vec::new();
             for op in ops {
@@ -1745,7 +1805,17 @@ mod tests {
         };
         use Op::{Duration as Digit, Letter, Tuplet};
         // Five in a quarter, one of them an eighth, and quarters after.
-        let (input, text) = entered(&[Digit(Value::Quarter), Tuplet(5), Letter('C'), Digit(Value::Eighth), Letter('D'), Digit(Value::Sixteenth), Letter('E'), Letter('F'), Letter('G')]);
+        let (input, text) = entered(&[
+            Digit(Value::Quarter),
+            Tuplet(5),
+            Letter('C'),
+            Digit(Value::Eighth),
+            Letter('D'),
+            Digit(Value::Sixteenth),
+            Letter('E'),
+            Letter('F'),
+            Letter('G'),
+        ]);
         assert!(text.contains("m{ C:516t5 D:58t5 E:516t5 F:516t5 G:54 r2 }"), "{text}");
         assert_eq!(input.duration, crate::edit::music::Duration::new(Value::Quarter));
         // Back in it, what is entered is in it; seven in a half.
@@ -1796,7 +1866,10 @@ mod tests {
         assert_eq!(n, 2);
         // Chords typed over a bar with a melody: its chords, its melody kept
         // (as note input keeps it).
-        assert!(text.contains("| C / / / | Dm7 / G7 / | << Cmaj7 ; m{ a:44 r2. } >> | G / / / |"), "{text}");
+        assert!(
+            text.contains("| C / / / | Dm7 / G7 / | << Cmaj7 ; m{ a:44 r2. } >> | G / / / |"),
+            "{text}"
+        );
         // Past the end: added, not refused.
         let (text, n) = splice_syntax(CHART, &chart, 3, "C | D").unwrap();
         assert_eq!(n, 2);
@@ -1931,12 +2004,21 @@ mod tests {
     fn bars_before_any_section_header_are_edited_in_place() {
         for (text, wrote) in [
             ("T - A\n120bpm 4/4 #C\n\nC F G C\n", "T - A\n120bpm 4/4 #C\n\nC Bb G C\n"),
-            ("T - A\n4/4 #C\n\nC F G C\n\nVS\nC F G C\n", "T - A\n4/4 #C\n\nC Bb G C\n\nVS\nC F G C\n"),
-            ("T - A\n4/4 #C\n\nC F G C\n\nC F G C\n\nAm F\n", "T - A\n4/4 #C\n\nC Bb G C\n\nC F G C\n\nAm F\n"),
+            (
+                "T - A\n4/4 #C\n\nC F G C\n\nVS\nC F G C\n",
+                "T - A\n4/4 #C\n\nC Bb G C\n\nVS\nC F G C\n",
+            ),
+            (
+                "T - A\n4/4 #C\n\nC F G C\n\nC F G C\n\nAm F\n",
+                "T - A\n4/4 #C\n\nC Bb G C\n\nC F G C\n\nAm F\n",
+            ),
             ("| C | F | G | C |\n", "| C | Bb | G | C |\n"),
             ("T - A\nC F G/B F#m\n", "T - A\nC Bb G/B F#m\n"),
             ("T - A\n| C | F | G | C |\n", "T - A\n| C | Bb | G | C |\n"),
-            ("T - A\n4/4 #C\n\n| C | F | G |\n| C | F |\n", "T - A\n4/4 #C\n\n| C | Bb | G |\n| C | F |\n"),
+            (
+                "T - A\n4/4 #C\n\n| C | F | G |\n| C | F |\n",
+                "T - A\n4/4 #C\n\n| C | Bb | G |\n| C | F |\n",
+            ),
         ] {
             let chart = parse_chart(text).unwrap();
             let score = Score::from_text(text, &chart);

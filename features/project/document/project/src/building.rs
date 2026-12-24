@@ -122,9 +122,17 @@ impl ProjectState {
                 .map(|send| RoutingAction::AddSend { send: send.clone() }.into()),
         );
         let none = TrackPorts::default();
-        actions.extend(strip_actions(StripId::MASTER, (&Strip::default(), &none), (&self.mixer.master, &none)));
+        actions.extend(strip_actions(
+            StripId::MASTER,
+            (&Strip::default(), &none),
+            (&self.mixer.master, &none),
+        ));
         for (track, strip) in self.mixer.strips() {
-            actions.extend(strip_actions(track.into(), (&Strip::default(), &none), (strip, self.mixer.ports(track))));
+            actions.extend(strip_actions(
+                track.into(),
+                (&Strip::default(), &none),
+                (strip, self.mixer.ports(track)),
+            ));
         }
         for (id, look) in self.mixer.looks() {
             if look.color.is_some() {
@@ -165,7 +173,9 @@ impl ProjectState {
         actions.extend(self.effects.chains().iter().map(|owned| {
             EffectsAction {
                 owner: owned.owner,
-                action: signal::ChainAction::ReplaceChain { chain: owned.chain.clone() },
+                action: signal::ChainAction::ReplaceChain {
+                    chain: owned.chain.clone(),
+                },
             }
             .into()
         }));
@@ -175,12 +185,13 @@ impl ProjectState {
             }
             .into()
         }));
-        actions.extend(
-            self.automation
-                .modes()
-                .iter()
-                .map(|owned| AutomationAction::SetTrackMode { owner: owned.owner, mode: owned.mode }.into()),
-        );
+        actions.extend(self.automation.modes().iter().map(|owned| {
+            AutomationAction::SetTrackMode {
+                owner: owned.owner,
+                mode: owned.mode,
+            }
+            .into()
+        }));
         actions.extend(
             RecordingSettings::default()
                 .actions_to(&self.recording)
@@ -201,7 +212,12 @@ impl ProjectState {
         // holding a copy of the venue as well builds whole, then pairs, and
         // opening drops the copy (features/lighting/WIRING.md).
         if !self.show.venue.is_empty() {
-            actions.push(ShowAction::SetShowVenue { venue: self.show.venue.clone() }.into());
+            actions.push(
+                ShowAction::SetShowVenue {
+                    venue: self.show.venue.clone(),
+                }
+                .into(),
+            );
         }
         actions
     }
@@ -213,13 +229,30 @@ impl ProjectState {
         let mut actions: Vec<ProjectAction> = Vec::new();
         for (track, marks) in self.track_marks.tracks() {
             for region in &marks.regions {
-                actions.push(TrackMarkAction::AddTrackRegion { track, region: region.clone() }.into());
+                actions.push(
+                    TrackMarkAction::AddTrackRegion {
+                        track,
+                        region: region.clone(),
+                    }
+                    .into(),
+                );
             }
             for marker in &marks.markers {
-                actions.push(TrackMarkAction::AddTrackMarker { track, marker: marker.clone() }.into());
+                actions.push(
+                    TrackMarkAction::AddTrackMarker {
+                        track,
+                        marker: marker.clone(),
+                    }
+                    .into(),
+                );
             }
         }
-        actions.extend(self.points_of_interest.points().iter().map(|point| PointOfInterestAction::AddPointOfInterest { point: point.clone() }.into()));
+        actions.extend(
+            self.points_of_interest
+                .points()
+                .iter()
+                .map(|point| PointOfInterestAction::AddPointOfInterest { point: point.clone() }.into()),
+        );
         actions.extend(self.mix_variants.building_actions().into_iter().map(ProjectAction::from));
         for (group, holds) in &self.comp_holds {
             if let Some(take) = holds.main() {
@@ -235,31 +268,69 @@ impl ProjectState {
                 actions.push(CompHoldsAction { group: *group, action }.into());
             }
         }
-        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::SetKeyChange { change: *change }.into()));
+        actions.extend(
+            self.key
+                .changes()
+                .iter()
+                .map(|change| SongKeyAction::SetKeyChange { change: *change }.into()),
+        );
         if let Some(text) = &self.chart.text {
             actions.push(SongChartAction::SetChart { text: text.clone() }.into());
         }
         actions.extend(self.safety.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.declared.actions().into_iter().map(ProjectAction::from));
-        actions.extend(crate::SeekPreroll::default().actions_to(&self.seek_preroll).into_iter().map(ProjectAction::from));
+        actions.extend(
+            crate::SeekPreroll::default()
+                .actions_to(&self.seek_preroll)
+                .into_iter()
+                .map(ProjectAction::from),
+        );
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
-            actions.extend(leveler.items.values().map(|leveled| LevelerAction::SetLeveledItem { track, leveled: leveled.clone() }.into()));
+            actions.extend(leveler.items.values().map(|leveled| {
+                LevelerAction::SetLeveledItem {
+                    track,
+                    leveled: leveled.clone(),
+                }
+                .into()
+            }));
             for stage in vocal_leveling::Stage::ALL {
                 let dial = *leveler.dials.get(stage);
                 if dial != vocal_leveling::Dial::default() {
                     let (on, amount_percent) = (Some(dial.on), Some(dial.amount_percent));
-                    actions.push(LevelerAction::SetLevelerStage { track, stage: Some(stage), on, amount_percent }.into());
+                    actions.push(
+                        LevelerAction::SetLevelerStage {
+                            track,
+                            stage: Some(stage),
+                            on,
+                            amount_percent,
+                        }
+                        .into(),
+                    );
                 }
             }
             if leveler.expanded {
                 actions.push(LevelerAction::SetLevelerExpanded { track, expanded: true }.into());
             }
         }
-        actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::AddPool { pool: pool.clone() }.into()));
-        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::AddAutomationItem { item: *item }.into()));
-        actions.extend(self.live_tracks.tracks().map(|track| LiveTrackAction::SetTrackRenderLive { track, live: true }.into()));
+        actions.extend(
+            self.automation_items
+                .pools()
+                .iter()
+                .map(|pool| AutomationItemAction::AddPool { pool: pool.clone() }.into()),
+        );
+        actions.extend(
+            self.automation_items
+                .items()
+                .iter()
+                .map(|item| AutomationItemAction::AddAutomationItem { item: *item }.into()),
+        );
+        actions.extend(
+            self.live_tracks
+                .tracks()
+                .map(|track| LiveTrackAction::SetTrackRenderLive { track, live: true }.into()),
+        );
         actions
     }
 
@@ -267,36 +338,106 @@ impl ProjectState {
     pub(crate) fn extras_clearing_actions(&self) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
         actions.extend(self.track_marks.tracks().map(|(track, marks)| {
-            let ids = marks.regions.iter().map(|r| r.id).chain(marks.markers.iter().map(|m| m.id)).collect();
+            let ids = marks
+                .regions
+                .iter()
+                .map(|r| r.id)
+                .chain(marks.markers.iter().map(|m| m.id))
+                .collect();
             TrackMarkAction::RemoveTrackMarks { track, ids }.into()
         }));
         let points = self.points_of_interest.points().iter().map(|point| point.id).collect::<Vec<_>>();
         if !points.is_empty() {
             actions.push(PointOfInterestAction::RemovePointsOfInterest { ids: points }.into());
         }
-        actions.extend(self.mix_variants.all().map(|(id, _)| MixVariantAction::EndMixVariants { group: Some(id), drop: true }.into()));
+        actions.extend(self.mix_variants.all().map(|(id, _)| {
+            MixVariantAction::EndMixVariants {
+                group: Some(id),
+                drop: true,
+            }
+            .into()
+        }));
         for (group, holds) in &self.comp_holds {
             for kept in holds.kept() {
-                let action = CompHoldAction::ReleaseCompStretch { start: kept.start, end: kept.end };
+                let action = CompHoldAction::ReleaseCompStretch {
+                    start: kept.start,
+                    end: kept.end,
+                };
                 actions.push(CompHoldsAction { group: *group, action }.into());
             }
             if holds.main().is_some() {
-                actions.push(CompHoldsAction { group: *group, action: CompHoldAction::SetMainTake { take: None } }.into());
+                actions.push(
+                    CompHoldsAction {
+                        group: *group,
+                        action: CompHoldAction::SetMainTake { take: None },
+                    }
+                    .into(),
+                );
             }
         }
-        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::RemoveKeyChange { at: change.at }.into()));
+        actions.extend(
+            self.key
+                .changes()
+                .iter()
+                .map(|change| SongKeyAction::RemoveKeyChange { at: change.at }.into()),
+        );
         if self.chart.text.is_some() {
             actions.push(SongChartAction::ClearChart.into());
         }
-        actions.extend(self.safety.actions_to(&light_safety::SafetyRules::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.declared.actions_to(&show::Declarations::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.seek_preroll.actions_to(&crate::SeekPreroll::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.show.desk.actions_to(&playback::Desk::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.show.palettes.actions_to(&palette::Palettes::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.levelers.tracks().map(|(track, _)| LevelerAction::RemoveLeveler { track }.into()));
-        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::RemoveAutomationItem { id: item.id }.into()));
-        actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::RemovePool { pool: pool.id }.into()));
-        actions.extend(self.live_tracks.tracks().map(|track| LiveTrackAction::SetTrackRenderLive { track, live: false }.into()));
+        actions.extend(
+            self.safety
+                .actions_to(&light_safety::SafetyRules::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.declared
+                .actions_to(&show::Declarations::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.seek_preroll
+                .actions_to(&crate::SeekPreroll::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.show
+                .desk
+                .actions_to(&playback::Desk::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.show
+                .palettes
+                .actions_to(&palette::Palettes::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.levelers
+                .tracks()
+                .map(|(track, _)| LevelerAction::RemoveLeveler { track }.into()),
+        );
+        actions.extend(
+            self.automation_items
+                .items()
+                .iter()
+                .map(|item| AutomationItemAction::RemoveAutomationItem { id: item.id }.into()),
+        );
+        actions.extend(
+            self.automation_items
+                .pools()
+                .iter()
+                .map(|pool| AutomationItemAction::RemovePool { pool: pool.id }.into()),
+        );
+        actions.extend(
+            self.live_tracks
+                .tracks()
+                .map(|track| LiveTrackAction::SetTrackRenderLive { track, live: false }.into()),
+        );
         actions
     }
 
@@ -308,12 +449,35 @@ impl ProjectState {
     pub fn rig_actions(&self, fixtures: &fixture::FixtureLibrary, patch: &patch::Patch) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
         if !self.patch.bindings().is_empty() {
-            actions.push(PatchAction::SetBindings { bindings: patch::Bindings::default() }.into());
+            actions.push(
+                PatchAction::SetBindings {
+                    bindings: patch::Bindings::default(),
+                }
+                .into(),
+            );
         }
-        actions.extend(self.patch.fixtures().map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()));
-        actions.extend(self.patch.groups().iter().map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()));
-        actions.extend(self.patch.focus_points().iter().map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()));
-        actions.extend(self.fixtures.types().map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()));
+        actions.extend(
+            self.patch
+                .fixtures()
+                .map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()),
+        );
+        actions.extend(
+            self.patch
+                .groups()
+                .iter()
+                .map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()),
+        );
+        actions.extend(
+            self.patch
+                .focus_points()
+                .iter()
+                .map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()),
+        );
+        actions.extend(
+            self.fixtures
+                .types()
+                .map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()),
+        );
         if patch.venue.is_empty() && !self.patch.venue.is_empty() {
             actions.push(PatchAction::SetVenue { venue: String::new() }.into());
         }
@@ -335,10 +499,21 @@ impl ProjectState {
         }
         // The venue it's paired with (features/lighting/WIRING.md).
         if self.show.venue != source.show.venue {
-            actions.push(ShowAction::SetShowVenue { venue: source.show.venue.clone() }.into());
+            actions.push(
+                ShowAction::SetShowVenue {
+                    venue: source.show.venue.clone(),
+                }
+                .into(),
+            );
         }
         actions.extend(self.safety.actions_to(&source.safety).into_iter().map(ProjectAction::Safety));
-        actions.extend(self.show.palettes.actions_to(&source.show.palettes).into_iter().map(ProjectAction::Palette));
+        actions.extend(
+            self.show
+                .palettes
+                .actions_to(&source.show.palettes)
+                .into_iter()
+                .map(ProjectAction::Palette),
+        );
         actions.extend(self.show.desk.actions_to(&source.show.desk).into_iter().map(ProjectAction::Desk));
         actions
     }
@@ -350,13 +525,23 @@ impl ProjectState {
         let mut actions = rig_building_actions(&self.fixtures, &self.patch);
         let show = &self.show;
         if !show.library.is_empty() {
-            actions.push(ShowAction::SetLibrary { library: show.library.clone() }.into());
+            actions.push(
+                ShowAction::SetLibrary {
+                    library: show.library.clone(),
+                }
+                .into(),
+            );
         }
         if !show.name.is_empty() {
             actions.push(ShowAction::RenameShow { name: show.name.clone() }.into());
         }
         if !show.profile.is_empty() {
-            actions.push(ShowAction::SetProfile { profile: show.profile.clone() }.into());
+            actions.push(
+                ShowAction::SetProfile {
+                    profile: show.profile.clone(),
+                }
+                .into(),
+            );
         }
         for list in &show.lists {
             actions.extend(list_building_actions(list));
@@ -374,10 +559,20 @@ impl ProjectState {
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
         if !self.show.library.is_empty() {
-            actions.push(ShowAction::SetLibrary { library: show::Library::default() }.into());
+            actions.push(
+                ShowAction::SetLibrary {
+                    library: show::Library::default(),
+                }
+                .into(),
+            );
         }
         if !self.patch.bindings().is_empty() {
-            actions.push(PatchAction::SetBindings { bindings: patch::Bindings::default() }.into());
+            actions.push(
+                PatchAction::SetBindings {
+                    bindings: patch::Bindings::default(),
+                }
+                .into(),
+            );
         }
         for (empty, action) in [
             (self.show.name.is_empty(), ShowAction::RenameShow { name: String::new() }),
@@ -388,13 +583,31 @@ impl ProjectState {
                 actions.push(action.into());
             }
         }
-        actions.extend(self.patch.fixtures().map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()));
-        actions.extend(self.patch.groups().iter().map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()));
-        actions.extend(self.patch.focus_points().iter().map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()));
+        actions.extend(
+            self.patch
+                .fixtures()
+                .map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()),
+        );
+        actions.extend(
+            self.patch
+                .groups()
+                .iter()
+                .map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()),
+        );
+        actions.extend(
+            self.patch
+                .focus_points()
+                .iter()
+                .map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()),
+        );
         if !self.patch.venue.is_empty() {
             actions.push(PatchAction::SetVenue { venue: String::new() }.into());
         }
-        actions.extend(self.fixtures.types().map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()));
+        actions.extend(
+            self.fixtures
+                .types()
+                .map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()),
+        );
         actions.extend(
             self.editing
                 .groups()
@@ -479,7 +692,11 @@ impl ProjectState {
             );
         }
         let none = TrackPorts::default();
-        actions.extend(strip_actions(StripId::MASTER, (&self.mixer.master, &none), (&Strip::default(), &none)));
+        actions.extend(strip_actions(
+            StripId::MASTER,
+            (&self.mixer.master, &none),
+            (&Strip::default(), &none),
+        ));
         actions.extend(
             self.recording
                 .actions_to(&RecordingSettings::default())
@@ -645,7 +862,12 @@ fn rig_building_actions(fixtures: &fixture::FixtureLibrary, patch: &patch::Patch
     let mut actions: Vec<ProjectAction> = Vec::new();
     actions.extend(fixtures.types().map(|t| FixtureAction::AddType { fixture_type: t.clone() }.into()));
     if !patch.venue.is_empty() {
-        actions.push(PatchAction::SetVenue { venue: patch.venue.clone() }.into());
+        actions.push(
+            PatchAction::SetVenue {
+                venue: patch.venue.clone(),
+            }
+            .into(),
+        );
     }
     for patched in patch.fixtures() {
         let chan = patched.fixture.chan;
@@ -659,29 +881,69 @@ fn rig_building_actions(fixtures: &fixture::FixtureLibrary, patch: &patch::Patch
         );
         if !patched.addresses.is_empty() {
             let addresses = patched.addresses.clone();
-            actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
+            actions.push(
+                PatchAction::SetAddresses {
+                    chan,
+                    addresses,
+                    force: true,
+                }
+                .into(),
+            );
         }
         if patched.placement.is_some() {
             let placement = patched.placement.clone();
             actions.push(PatchAction::SetPlacement { chan, placement }.into());
         }
         if !patched.label.is_empty() {
-            actions.push(PatchAction::SetLabel { chan, label: patched.label.clone() }.into());
+            actions.push(
+                PatchAction::SetLabel {
+                    chan,
+                    label: patched.label.clone(),
+                }
+                .into(),
+            );
         }
         if !patched.gel.is_empty() {
-            actions.push(PatchAction::SetGel { chan, gel: patched.gel.clone() }.into());
+            actions.push(
+                PatchAction::SetGel {
+                    chan,
+                    gel: patched.gel.clone(),
+                }
+                .into(),
+            );
         }
         if patched.cell.is_some() {
             actions.push(PatchAction::SetCell { chan, cell: patched.cell }.into());
         }
         if !patched.tags.is_empty() {
-            actions.push(PatchAction::SetTags { chan, tags: patched.tags.clone() }.into());
+            actions.push(
+                PatchAction::SetTags {
+                    chan,
+                    tags: patched.tags.clone(),
+                }
+                .into(),
+            );
         }
     }
-    actions.extend(patch.groups().iter().map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()));
-    actions.extend(patch.focus_points().iter().map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()));
+    actions.extend(
+        patch
+            .groups()
+            .iter()
+            .map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()),
+    );
+    actions.extend(
+        patch
+            .focus_points()
+            .iter()
+            .map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()),
+    );
     if !patch.bindings().is_empty() {
-        actions.push(PatchAction::SetBindings { bindings: patch.bindings().clone() }.into());
+        actions.push(
+            PatchAction::SetBindings {
+                bindings: patch.bindings().clone(),
+            }
+            .into(),
+        );
     }
     actions
 }

@@ -98,10 +98,7 @@ fn every_action_changes_its_own_part_of_the_view() {
     .iter()
     .try_fold(view.clone(), |view, action| view.apply(action))
     .expect("all taken");
-    assert_eq!(
-        (after.tool, after.folder),
-        (EditTool::Slice, Some(kick))
-    );
+    assert_eq!((after.tool, after.folder), (EditTool::Slice, Some(kick)));
     assert!(after.alone.contains(&kick) && after.quantising && after.judging && after.looping && after.following);
     assert_eq!(after.quantise.grid, Some(12));
     let back = after

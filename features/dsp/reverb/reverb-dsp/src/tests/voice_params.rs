@@ -1,9 +1,9 @@
 //! `BigSky` MX pass-E: Voice pairs (MX/Classic), Hall Mid EQ + Swell,
 //! named-Size selection. Defaults must be bit-transparent.
 
-use reverb::AlgorithmType;
 use crate::algorithm::{HallParams, ReverbVoice, SwellType};
 use crate::chain::ReverbChain;
+use reverb::AlgorithmType;
 
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;

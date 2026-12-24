@@ -212,7 +212,11 @@ pub enum PointerOn {
 
 /// What the keymap was made from: your changes, when your files last changed,
 /// and your mouse map.
-type KeysFrom = (Option<key_bindings::Profile>, Option<std::time::SystemTime>, Vec<key_bindings::MouseBinding>);
+type KeysFrom = (
+    Option<key_bindings::Profile>,
+    Option<std::time::SystemTime>,
+    Vec<key_bindings::MouseBinding>,
+);
 
 /// Media files and their lengths, seconds, from the thread that looks.
 type MediaScan = std::sync::mpsc::Receiver<Vec<(String, f64)>>;
@@ -519,7 +523,11 @@ type StageFrom = Box<dyn std::any::Any>;
 
 /// Whether `now` is what `last` was: keep `now` in its place when it isn't.
 fn drawn_from_again<T: PartialEq + 'static>(last: &RefCell<Option<StageFrom>>, now: T) -> bool {
-    let same = last.borrow().as_ref().and_then(|last| last.downcast_ref::<T>()).is_some_and(|last| *last == now);
+    let same = last
+        .borrow()
+        .as_ref()
+        .and_then(|last| last.downcast_ref::<T>())
+        .is_some_and(|last| *last == now);
     if !same {
         *last.borrow_mut() = Some(Box::new(now));
     }
@@ -558,7 +566,13 @@ impl Screen {
         let (project, timeline, others, everyone, me) = {
             let studio = platform.studio.borrow();
             let (session, author) = (studio.session(), studio.who().author);
-            (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
+            (
+                studio.project(),
+                studio.timeline().clone(),
+                drawn(&studio.others()),
+                people::others(&session, author, now, &mut seen.borrow_mut()),
+                people::me(&session, author),
+            )
         };
         let version = platform.studio.borrow().version();
         let mode = platform.studio.borrow().workspace().mode;
@@ -728,7 +742,12 @@ impl Screen {
         if let DockIntent::Recall { set } = intent {
             let name = dock.sets.peek().get(set).map(|set| set.name.clone());
             if let Some(name) = name {
-                self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
+                self.run_action(
+                    workspace::WorkspaceAction::RecallScreenset {
+                        screenset: workspace::ScreensetRef::Name(name),
+                    }
+                    .into(),
+                );
             }
             return;
         }
@@ -751,7 +770,10 @@ impl Screen {
         // A window floating over the layout is nobody's screenset's: it closes.
         let floating = matches!(action, workspace::DockAction::ClosePanel { panel } if floats(&dock.space(), &panel.0));
         if let Some(why) = crate::dock_actions::by_screenset_only(action).filter(|_| !floating) {
-            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: name(), why: why.to_owned() }));
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
+                name: name(),
+                why: why.to_owned(),
+            }));
         }
         let Some(intent) = crate::dock_actions::intent(action)? else {
             return Ok(());
@@ -906,7 +928,11 @@ impl Screen {
         // or a second on (someone going idle): copying the session and
         // making everyone again was a frame's work at 240 frames a second.
         let heard = self.platform.studio.borrow().heard();
-        let people_due = self.fakes.is_some() || self.people_looked.get().is_none_or(|(at, was)| was != heard || now - at >= PEOPLE_EVERY_MS);
+        let people_due = self.fakes.is_some()
+            || self
+                .people_looked
+                .get()
+                .is_none_or(|(at, was)| was != heard || now - at >= PEOPLE_EVERY_MS);
         if people_due {
             self.people_looked.set(Some((now, heard)));
         }
@@ -929,7 +955,9 @@ impl Screen {
                 latest,
                 studio.timeline().clone(),
                 session.as_ref().map(|_| drawn(&studio.others())),
-                session.as_ref().map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
+                session
+                    .as_ref()
+                    .map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
                 session.as_ref().map(|session| people::me(session, author)),
             )
         };
@@ -1043,7 +1071,10 @@ impl Screen {
         };
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         if let Some(why) = self.not_shown_here(&action) {
-            return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+            return Err(actions::Refusal::Action(actions::ActionError::BadArguments {
+                name: action.name().to_string(),
+                why,
+            }));
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
@@ -1055,13 +1086,23 @@ impl Screen {
         if let Action::ChartView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
-            return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+            return self.chart_keys.run(*asked).map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments {
+                    name: action.name().to_string(),
+                    why,
+                })
+            });
         }
         // A tool armed in the arrangement (a held `z`): its tool host's.
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
-            return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+            return self.agent_pointer.arm(tool).map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments {
+                    name: action.name().to_string(),
+                    why,
+                })
+            });
         }
         // Where the mixer's strips are scrolled: the mixer shown.
         if let Action::MixerView(asked) = &action {
@@ -1073,13 +1114,25 @@ impl Screen {
                 }
                 return Ok(None);
             }
-            return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+            return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| {
+                actions::Refusal::Action(actions::ActionError::BadArguments {
+                    name: action.name().to_string(),
+                    why,
+                })
+            });
         }
         // The 3D stage's camera: the viewer keys were last pressed in.
         if let Action::StageCamera(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
-            return crate::stage_pane::camera(self.stage_keyed.get(), *asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
+            return crate::stage_pane::camera(self.stage_keyed.get(), *asked)
+                .map(|()| None)
+                .map_err(|why| {
+                    actions::Refusal::Action(actions::ActionError::BadArguments {
+                        name: action.name().to_string(),
+                        why,
+                    })
+                });
         }
         // A setlist's: the hub's, which loads the song in the engine and
         // has every window follow it.
@@ -1089,7 +1142,10 @@ impl Screen {
         // The 3D stage's viewer started again: this process's, as Restart does.
         if let Action::Workspace(workspace::WorkspaceAction::RestartStage3d) = &action {
             return crate::stage_pane::restart().map(|()| None).map_err(|why| {
-                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+                actions::Refusal::Action(actions::ActionError::BadArguments {
+                    name: action.name().to_string(),
+                    why,
+                })
             });
         }
         // A panel shown or hidden: this window's layout, not the workspace's.
@@ -1097,7 +1153,10 @@ impl Screen {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.toggle_panel(kind).map(|()| None).map_err(|why| {
-                actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why })
+                actions::Refusal::Action(actions::ActionError::BadArguments {
+                    name: action.name().to_string(),
+                    why,
+                })
             });
         }
         // A divider, a stack's tabs, a panel shown: this window's layout.
@@ -1111,7 +1170,10 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, AskedFor::Done);
+            self.engine_asks
+                .borrow_mut()
+                .get_or_insert_with(|| EngineAsks::start(apart))
+                .ask(action, AskedFor::Done);
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -1127,7 +1189,13 @@ impl Screen {
         let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let here = self.platform.studio.borrow_mut().execute(Request { by, action: action.clone() }, now);
+        let here = self.platform.studio.borrow_mut().execute(
+            Request {
+                by,
+                action: action.clone(),
+            },
+            now,
+        );
         let done = match here {
             // Not this window's copy's to do (saving the session, a render, a
             // device's setting): the engine's, as a request from outside goes.
@@ -1155,8 +1223,7 @@ impl Screen {
     /// panels beside it take its room; shown again in the same screenset
     /// (and form class), the layout it was hidden from comes back, the
     /// panel where it was. Anywhere else it opens where its kind lives.
-    pub
-    fn toggle_panel(&self, kind: &str) -> Result<(), String> {
+    pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
@@ -1202,8 +1269,16 @@ impl Screen {
             let layout = dock.space();
             dock.toggle_kind(kind);
             hidden.retain(|each| each.kind != kind);
-            hidden.push(Hidden { kind: kind.to_owned(), set, class, layout });
-        } else if let Some(at) = hidden.iter().position(|each| each.kind == kind && each.set == set && each.class == class) {
+            hidden.push(Hidden {
+                kind: kind.to_owned(),
+                set,
+                class,
+                layout,
+            });
+        } else if let Some(at) = hidden
+            .iter()
+            .position(|each| each.kind == kind && each.set == set && each.class == class)
+        {
             let back = hidden.remove(at).layout;
             dock.edit(|space| *space = back);
         } else if !dock.toggle_kind(kind) {
@@ -1218,7 +1293,13 @@ impl Screen {
     fn close_top_effect(&self) -> bool {
         let Some(dock) = self.dock.get() else { return false };
         let space = dock.space();
-        let top = space.floats.iter().rev().flat_map(|float| float.root.stacks()).flat_map(|stack| stack.tabs.clone()).find(|panel| space.panel(*panel).is_some_and(|panel| panel.kind == EFFECT.into()));
+        let top = space
+            .floats
+            .iter()
+            .rev()
+            .flat_map(|float| float.root.stacks())
+            .flat_map(|stack| stack.tabs.clone())
+            .find(|panel| space.panel(*panel).is_some_and(|panel| panel.kind == EFFECT.into()));
         let Some(panel) = top else { return false };
         dock.edit(|space| space.close(panel).ok());
         self.redraw();
@@ -1228,7 +1309,12 @@ impl Screen {
     /// Effect `block`'s window: the one it has, brought to the front, or a
     /// new one; a hosted plug-in's is its own editor.
     fn open_effect(&self, block: effect_chains::BlockId) {
-        let hosted = self.project.peek().effects.block(block.0).is_some_and(|(_, _, block)| block.kind.processor().format != plugin_host::Format::BuiltIn);
+        let hosted = self
+            .project
+            .peek()
+            .effects
+            .block(block.0)
+            .is_some_and(|(_, _, block)| block.kind.processor().format != plugin_host::Format::BuiltIn);
         if hosted {
             self.run_action(Action::PluginQuery(plugin_host::PluginQuery::OpenEditor { slot: block.0 }));
             return;
@@ -1238,7 +1324,16 @@ impl Screen {
         let space = dock.space();
         let here = space.of_kind(EFFECT).find(|panel| panel.state == state).map(|panel| panel.id);
         // Shut and opened again it's the last drawn: over the others.
-        let (count, bounds) = (space.of_kind(EFFECT).count(), here.and_then(|id| space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))).map(|float| float.bounds));
+        let (count, bounds) = (
+            space.of_kind(EFFECT).count(),
+            here.and_then(|id| {
+                space
+                    .floats
+                    .iter()
+                    .find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))
+            })
+            .map(|float| float.bounds),
+        );
         if let Some(here) = here {
             dock.edit(|space| space.close(here).ok());
         }
@@ -1246,8 +1341,19 @@ impl Screen {
         dock.set_state(panel, state);
         let stepped = 28.0 * (count % 6) as f32;
         dock.edit(|space| {
-            let Some(float) = space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel))).map(|float| (float.id, float.bounds)) else { return };
-            let bounds = bounds.unwrap_or(dock_model::dockspace::Rect { x: float.1.x + stepped, y: float.1.y + stepped, ..float.1 });
+            let Some(float) = space
+                .floats
+                .iter()
+                .find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel)))
+                .map(|float| (float.id, float.bounds))
+            else {
+                return;
+            };
+            let bounds = bounds.unwrap_or(dock_model::dockspace::Rect {
+                x: float.1.x + stepped,
+                y: float.1.y + stepped,
+                ..float.1
+            });
             // It was just found there.
             let _ = space.set_float_bounds(float.0, bounds);
         });
@@ -1265,7 +1371,10 @@ impl Screen {
         if holds(&set.name).is_some() {
             return None;
         }
-        let what = NOT_HERE_YET.iter().find(|(name, _)| *name == set.name).map_or("its panels", |(_, what)| *what);
+        let what = NOT_HERE_YET
+            .iter()
+            .find(|(name, _)| *name == set.name)
+            .map_or("its panels", |(_, what)| *what);
         Some(format!("the {} screenset isn't in this window yet ({what})", set.name))
     }
 
@@ -1331,7 +1440,13 @@ impl Screen {
         let armed = !selected.iter().all(|track| project.mixer.strip(*track).armed);
         let actions = selected
             .into_iter()
-            .filter_map(|id| named(mixer_view_model::gang::action(&project, mixer::MixerAction::SetRecordArm { id, armed }, false)))
+            .filter_map(|id| {
+                named(mixer_view_model::gang::action(
+                    &project,
+                    mixer::MixerAction::SetRecordArm { id, armed },
+                    false,
+                ))
+            })
             .collect();
         self.run_actions(actions);
     }
@@ -1388,13 +1503,22 @@ impl Screen {
         }
         // Escape puts the effect's window on top away first, once no
         // sequence is waiting for it.
-        if chord.key == "escape" && chord.modifiers == key_bindings::Modifiers::default() && !repeat && self.sequence.borrow().pending().0.is_empty() && self.close_top_effect() {
+        if chord.key == "escape"
+            && chord.modifiers == key_bindings::Modifiers::default()
+            && !repeat
+            && self.sequence.borrow().pending().0.is_empty()
+            && self.close_top_effect()
+        {
             return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
         // release kept for when it comes up; the key goes on to any
         // sequence it starts all the same.
-        let held = if repeat { None } else { self.keys.borrow().held(&context, &chord).cloned() };
+        let held = if repeat {
+            None
+        } else {
+            self.keys.borrow().held(&context, &chord).cloned()
+        };
         if let Some(binding) = &held {
             self.held_keys.borrow_mut().retain(|(key, _)| *key != chord.key);
             self.held_keys.borrow_mut().push((chord.key.clone(), binding.clone()));
@@ -1505,18 +1629,26 @@ impl Screen {
     fn follow_song_view(&self) {
         let set = self.set.peek();
         let key = set.current;
-        let part = key.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part);
+        let part = key
+            .and_then(|entry| set.songs.iter().find(|song| song.entry == entry))
+            .and_then(|song| song.part);
         drop(set);
         let geometry = self.geometry.borrow().clone();
         let to = {
             let studio = self.platform.studio.borrow();
             let timeline = studio.timeline();
             let now = crate::keys::zoom::Framed::of(&timeline.view);
-            let lanes = geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
+            let lanes = geometry
+                .as_deref()
+                .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows));
             // The project as this window last took it (`redraw`): asking
             // the copy again was a clone of the whole project every frame.
             let span = crate::song_views::span_of(part, &self.project.peek());
-            let growing = if self.zooming.0.get().drag.time { crate::song_views::Growing::Followed } else { crate::song_views::Growing::Held };
+            let growing = if self.zooming.0.get().drag.time {
+                crate::song_views::Growing::Followed
+            } else {
+                crate::song_views::Growing::Held
+            };
             let mut views = self.song_views.borrow_mut();
             views.grow(growing);
             views.follow(key, span, now, lanes.as_ref()).map(|to| to.actions(&now))
@@ -1533,7 +1665,10 @@ impl Screen {
         let asked = {
             let studio = self.platform.studio.borrow();
             let timeline = studio.timeline();
-            match geometry.as_deref().and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows)) {
+            match geometry
+                .as_deref()
+                .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, timeline.view.rows))
+            {
                 Some(lanes) => crate::keys::zoom::frame(zoom, &studio.project(), timeline, &lanes, &mut self.zooms.borrow_mut()),
                 None => Err("the arrangement isn't on screen to zoom".to_owned()),
             }
@@ -1572,7 +1707,14 @@ impl Screen {
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
             let project = self.platform.studio.borrow().project();
             let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
-            let folder = selected.map(|track| project.tracks.get(track).and_then(|t| t.parent).filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty()).unwrap_or(track));
+            let folder = selected.map(|track| {
+                project
+                    .tracks
+                    .get(track)
+                    .and_then(|t| t.parent)
+                    .filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty())
+                    .unwrap_or(track)
+            });
             match folder {
                 Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
                 None => {
@@ -1643,7 +1785,9 @@ impl Screen {
                 looping: shown.looping,
                 metronome: state.metronome,
                 playhead: f64::from(*self.playhead.peek()),
-                loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+                loop_range: state
+                    .loop_range
+                    .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
             crate::keys::actions(timeline_view_model::commands::resolve(command, &now))
         };
@@ -1672,8 +1816,21 @@ impl Screen {
             let studio = self.platform.studio.borrow();
             (studio.midi_selection().clone(), *studio.midi_view())
         };
-        let picked = if selection.item == Some(item.id) { midi_editor_view::model::roll::kept(&selection.notes, &content) } else { std::collections::BTreeSet::new() };
-        let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &picked, grid: view.grid, snap: view.snap, ids: self.midi_ids(), index: None, mouse: &midi_editor_view::model::mouse::MidiBindings::default() };
+        let picked = if selection.item == Some(item.id) {
+            midi_editor_view::model::roll::kept(&selection.notes, &content)
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        let ed = midi_editor_view::model::gesture::Editing {
+            item: item.id,
+            content: &content,
+            selection: &picked,
+            grid: view.grid,
+            snap: view.snap,
+            ids: self.midi_ids(),
+            index: None,
+            mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
+        };
         let done = midi_editor_view::model::gesture::key(&ed, key);
         midi_editor_view::send_done(item.id, &picked, done, |edit| self.run_midi_edit(edit).is_ok());
     }
@@ -1750,7 +1907,10 @@ impl Screen {
                 }
             }
             Asked::Unloop => self.run(Edit::Transport(transport::TransportAction::SetLooping { on: false })),
-            Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
+            Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems {
+                items,
+                how: timeline::Pick::Only,
+            })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
         }
     }
@@ -1772,9 +1932,18 @@ impl Screen {
                 }
             }
             Asked::Sung(item) => {
-                let source = self.project.peek().items.get(item).and_then(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source);
+                let source = self
+                    .project
+                    .peek()
+                    .items
+                    .get(item)
+                    .and_then(|item| audio_item::AudioItem::from_data(&item.data))
+                    .map(|audio| audio.source);
                 if let Some(source) = source {
-                    self.ask_apart(vec![(Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }), AskedFor::Sung(source))]);
+                    self.ask_apart(vec![(
+                        Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }),
+                        AskedFor::Sung(source),
+                    )]);
                 }
             }
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
@@ -1796,12 +1965,20 @@ impl Screen {
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
         };
         // An item's kind with no editor of its own here opens nothing.
-        let known = items.iter().all(|item| self.project.peek().items.get(*item).is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND));
+        let known = items.iter().all(|item| {
+            self.project
+                .peek()
+                .items
+                .get(*item)
+                .is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND)
+        });
         if !known {
             return;
         }
         self.run_audio_edit(audio_editor_view::Edit::Select(items));
-        self.run_audio_edit(audio_editor_view::Edit::View(audio_editor::AudioEditorAction::OpenFolder { folder }));
+        self.run_audio_edit(audio_editor_view::Edit::View(audio_editor::AudioEditorAction::OpenFolder {
+            folder,
+        }));
         if self.dock.get().is_some_and(|dock| !dock.shows(EDITOR)) {
             // It's in this window's catalog.
             let _ = self.toggle_panel(EDITOR);
@@ -1878,10 +2055,42 @@ impl Screen {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = match change {
-            Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
-            Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
-            Change::Palette(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Palette).collect(), now),
-            Change::Hand(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::Hand(action) }, now).map(drop),
+            Change::Item(action) => self
+                .platform
+                .studio
+                .borrow_mut()
+                .execute(
+                    Request {
+                        by,
+                        action: Action::LightingItem(action),
+                    },
+                    now,
+                )
+                .map(drop),
+            Change::Show(actions) => {
+                self.platform
+                    .studio
+                    .borrow_mut()
+                    .execute_all(by, actions.into_iter().map(Action::Show).collect(), now)
+            }
+            Change::Palette(actions) => {
+                self.platform
+                    .studio
+                    .borrow_mut()
+                    .execute_all(by, actions.into_iter().map(Action::Palette).collect(), now)
+            }
+            Change::Hand(action) => self
+                .platform
+                .studio
+                .borrow_mut()
+                .execute(
+                    Request {
+                        by,
+                        action: Action::Hand(action),
+                    },
+                    now,
+                )
+                .map(drop),
         };
         let mut refused = self.refused;
         let done = match done {
@@ -1906,7 +2115,12 @@ impl Screen {
     pub fn read_action(&self, action: Action) -> Option<serde_json::Value> {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        self.platform.studio.borrow_mut().execute(Request { by, action }, now).ok().flatten()
+        self.platform
+            .studio
+            .borrow_mut()
+            .execute(Request { by, action }, now)
+            .ok()
+            .flatten()
     }
 
     /// What's live on the show's desk, as the engine has it
@@ -1915,8 +2129,17 @@ impl Screen {
     pub fn desk_live(&self) -> playback::Live {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let read = self.platform.studio.borrow_mut().execute(Request { by, action: Action::PlaybackRead(playback::PlaybackRead::DeskState) }, now);
-        read.ok().flatten().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+        let read = self.platform.studio.borrow_mut().execute(
+            Request {
+                by,
+                action: Action::PlaybackRead(playback::PlaybackRead::DeskState),
+            },
+            now,
+        );
+        read.ok()
+            .flatten()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default()
     }
 
     /// A press on the desk, as the named action it is (`playback.*`, the
@@ -1924,7 +2147,13 @@ impl Screen {
     pub fn run_playback(&self, action: playback::PlaybackAction) -> Result<(), String> {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Playback(action) }, now);
+        let done = self.platform.studio.borrow_mut().execute(
+            Request {
+                by,
+                action: Action::Playback(action),
+            },
+            now,
+        );
         let mut refused = self.refused;
         let done = match done {
             Ok(_) => {
@@ -1948,7 +2177,13 @@ impl Screen {
     pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::Chart(action) }, now);
+        let done = self.platform.studio.borrow_mut().execute(
+            Request {
+                by,
+                action: Action::Chart(action),
+            },
+            now,
+        );
         let mut refused = self.refused;
         let done = match done {
             Ok(_) => {
@@ -1972,7 +2207,13 @@ impl Screen {
     pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
-        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::MidiItem(action) }, now);
+        let done = self.platform.studio.borrow_mut().execute(
+            Request {
+                by,
+                action: Action::MidiItem(action),
+            },
+            now,
+        );
         let mut refused = self.refused;
         let done = match done {
             Ok(_) => {
@@ -2055,7 +2296,10 @@ impl Screen {
                 .map(|ask| match ask {
                     EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
                     EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
-                    EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
+                    EngineAsk::CompAnalysis { group, action } => (
+                        Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
+                        AskedFor::BestComp(group),
+                    ),
                 })
                 .collect(),
         );
@@ -2083,9 +2327,18 @@ impl Screen {
     /// A read for the audio editor, on the same thread, in its turn: what's
     /// said lands in `audio_reads` with its number.
     fn read_engine(&self, number: u64, query: editing::EditQuery) {
-        let wanted = if matches!(query, editing::EditQuery::Judge { .. }) { AskedFor::Judged(number) } else { AskedFor::Preview(number) };
-        let Some(apart) = self.platform.studio.borrow().apart() else { return };
-        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), wanted);
+        let wanted = if matches!(query, editing::EditQuery::Judge { .. }) {
+            AskedFor::Judged(number)
+        } else {
+            AskedFor::Preview(number)
+        };
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        self.engine_asks
+            .borrow_mut()
+            .get_or_insert_with(|| EngineAsks::start(apart))
+            .ask(Action::EditRead(query), wanted);
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -2104,7 +2357,10 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        let done = answers.iter().filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_))).count();
+        let done = answers
+            .iter()
+            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_)))
+            .count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
@@ -2114,13 +2370,25 @@ impl Screen {
             if let AskedFor::Preview(number) = asked {
                 // Refused, there's nothing to show: the bar says so by
                 // saying nothing.
-                let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Preview(said) = answer { Some(Rc::new(said)) } else { None });
+                let said = answered(ran.answer).and_then(|answer| {
+                    if let editing::EditAnswer::Preview(said) = answer {
+                        Some(Rc::new(said))
+                    } else {
+                        None
+                    }
+                });
                 let mut reads = self.audio_reads;
                 reads.write().preview = Some((number, said));
                 continue;
             }
             if let AskedFor::Judged(number) = asked {
-                let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Judge(said) = answer { Some(Rc::new(said)) } else { None });
+                let said = answered(ran.answer).and_then(|answer| {
+                    if let editing::EditAnswer::Judge(said) = answer {
+                        Some(Rc::new(said))
+                    } else {
+                        None
+                    }
+                });
                 let mut reads = self.audio_reads;
                 reads.write().judged = Some((number, said));
                 continue;
@@ -2173,7 +2441,9 @@ impl Screen {
     /// shown once.
     fn take_media_finding(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let Some((look, finding)) = hub.borrow().engine().media_finding_after(self.media_look.get()) else { return };
+        let Some((look, finding)) = hub.borrow().engine().media_finding_after(self.media_look.get()) else {
+            return;
+        };
         self.media_look.set(look);
         let mut shown = self.missing_media;
         shown.set((!finding.is_empty()).then_some(finding));
@@ -2181,7 +2451,9 @@ impl Screen {
 
     /// Which of the song's effects the engine can't run.
     fn follow_effects(&self) {
-        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else { return };
+        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else {
+            return;
+        };
         let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
         let mut shown = self.effects_not_running;
         if *shown.peek() != now {
@@ -2192,9 +2464,18 @@ impl Screen {
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
-        let file = { let hub = hub.borrow(); hub.session_folder().or_else(|| hub.engine().imported_from()) };
+        let file = {
+            let hub = hub.borrow();
+            hub.session_folder().or_else(|| hub.engine().imported_from())
+        };
         // A folder may have a dot in its name; a project file ends in its kind.
-        let name = file.and_then(|file| if file.is_dir() { file.file_name().map(std::ffi::OsStr::to_owned) } else { file.file_stem().map(std::ffi::OsStr::to_owned) });
+        let name = file.and_then(|file| {
+            if file.is_dir() {
+                file.file_name().map(std::ffi::OsStr::to_owned)
+            } else {
+                file.file_stem().map(std::ffi::OsStr::to_owned)
+            }
+        });
         let name = name.map(|name| name.to_string_lossy().into_owned());
         let mut shown = self.song_name;
         if *shown.peek() != name {
@@ -2206,7 +2487,10 @@ impl Screen {
     /// and what it proposes is set as this window's own step.
     pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
-        self.ask_apart(vec![(gain_staging::GainStagingAction::MatchLoudness(measured).into(), AskedFor::Staging)]);
+        self.ask_apart(vec![(
+            gain_staging::GainStagingAction::MatchLoudness(measured).into(),
+            AskedFor::Staging,
+        )]);
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -2214,7 +2498,10 @@ impl Screen {
     /// ([`media_looked_for`](Self::media_looked_for)), so it undoes here.
     pub fn look_for_media(&self, folder: Option<&std::path::Path>) {
         let folder = folder.map(|folder| folder.display().to_string());
-        self.ask_apart(vec![(Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }), AskedFor::MissingMedia)]);
+        self.ask_apart(vec![(
+            Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }),
+            AskedFor::MissingMedia,
+        )]);
     }
 
     /// The answer to [`look_for_media`](Self::look_for_media).
@@ -2232,7 +2519,13 @@ impl Screen {
     #[must_use]
     pub fn folder_to_start_in(&self) -> std::path::PathBuf {
         let hub = self.platform.hub.as_ref();
-        let song = hub.and_then(|hub| hub.borrow().engine().imported_from().and_then(|file| file.parent().map(std::path::Path::to_path_buf)).or_else(|| hub.borrow().session_folder()));
+        let song = hub.and_then(|hub| {
+            hub.borrow()
+                .engine()
+                .imported_from()
+                .and_then(|file| file.parent().map(std::path::Path::to_path_buf))
+                .or_else(|| hub.borrow().session_folder())
+        });
         song.and_then(|folder| folder.parent().map(std::path::Path::to_path_buf))
             .or_else(|| self.platform.home.as_ref().map(|home| home.home.songs.clone()))
             .filter(|folder| folder.is_dir())
@@ -2243,10 +2536,21 @@ impl Screen {
     /// make one, called as the project file it came from.
     fn choose_first_save(&self) {
         let from = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().imported_from());
-        let name = from.as_deref().and_then(std::path::Path::file_stem).map_or_else(|| "Untitled".to_owned(), |stem| stem.to_string_lossy().into_owned());
-        let songs = self.platform.home.as_ref().map(|home| home.home.songs.clone()).filter(|songs| songs.is_dir());
+        let name = from
+            .as_deref()
+            .and_then(std::path::Path::file_stem)
+            .map_or_else(|| "Untitled".to_owned(), |stem| stem.to_string_lossy().into_owned());
+        let songs = self
+            .platform
+            .home
+            .as_ref()
+            .map(|home| home.home.songs.clone())
+            .filter(|songs| songs.is_dir());
         let mut picking = self.picking;
-        picking.set(Some(crate::folder_pick::Pick { what: crate::folder_pick::For::FirstSave { name }, at: songs.unwrap_or_else(|| self.folder_to_start_in()) }));
+        picking.set(Some(crate::folder_pick::Pick {
+            what: crate::folder_pick::For::FirstSave { name },
+            at: songs.unwrap_or_else(|| self.folder_to_start_in()),
+        }));
     }
 
     /// The folder chosen, used for what it was chosen for.
@@ -2254,7 +2558,12 @@ impl Screen {
         match what {
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::FirstSave { .. } => {
-                self.run_action(project_file::ProjectFileAction::SaveSession { to: Some(folder.display().to_string()) }.into());
+                self.run_action(
+                    project_file::ProjectFileAction::SaveSession {
+                        to: Some(folder.display().to_string()),
+                    }
+                    .into(),
+                );
             }
         }
     }
@@ -2315,7 +2624,9 @@ impl Screen {
         let mut refused = self.refused;
         let Some(hub) = &self.platform.hub else {
             refused.set(Some("setlists are played by the studio hosting the session".into()));
-            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: Action::Perform(action).name().to_string() }));
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed {
+                name: Action::Perform(action).name().to_string(),
+            }));
         };
         let now = self.now();
         let done = hub.borrow_mut().perform_typed(action, now);
@@ -2379,7 +2690,11 @@ impl Screen {
     /// title bar or no setlist is open.
     pub fn setlist_bar_height(&self) -> f32 {
         let shown = self.setlists.read().iter().any(|listed| listed.shown);
-        if shown && !self.in_title_bar.get() { setlist_bar::HEIGHT as f32 } else { 0.0 }
+        if shown && !self.in_title_bar.get() {
+            setlist_bar::HEIGHT as f32
+        } else {
+            0.0
+        }
     }
 
     /// How wide the navigator is (0: shut).
@@ -2394,7 +2709,9 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         // The song shown's view as it is, before a switch swaps its copy.
-        self.song_views.borrow_mut().remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
+        self.song_views
+            .borrow_mut()
+            .remember(crate::keys::zoom::Framed::of(&self.platform.studio.borrow().timeline().view));
         // An open inside the windows, a step on (the windows follow below
         // once the engine has it); why it failed said in the window.
         let opened = {
@@ -2435,7 +2752,11 @@ impl Screen {
             // The picture heard now (video_outlet's rule); a different
             // frame only redraws the panel.
             let engine = hub.engine();
-            let frame = if self.has_video.get() { engine.picture_at(engine.heard_frame()) } else { None };
+            let frame = if self.has_video.get() {
+                engine.picture_at(engine.heard_frame())
+            } else {
+                None
+            };
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(&engine.video_pool(), frame)));
@@ -2449,14 +2770,27 @@ impl Screen {
             let project = self.project.peek();
             // The paired venue's rig (features/lighting/WIRING.md), else
             // the session's own.
-            let venue = self.venue.borrow_mut().of(show_import::pairing::link(&project), &project.show.profile, now, || show_import::pairing::venue(&project));
+            let venue = self
+                .venue
+                .borrow_mut()
+                .of(show_import::pairing::link(&project), &project.show.profile, now, || {
+                    show_import::pairing::venue(&project)
+                });
             // Drawn again only when the lights, the venue or the project
             // moved: reading every fixture a frame was 40% of an idle
             // stage desk's thread.
-            let drawn_from = (lights, venue.as_ref().map(|venue| std::sync::Arc::as_ptr(venue) as usize), self.project_version.borrow().clone());
+            let drawn_from = (
+                lights,
+                venue.as_ref().map(|venue| std::sync::Arc::as_ptr(venue) as usize),
+                self.project_version.borrow().clone(),
+            );
             if !drawn_from_again(&self.stage_from, drawn_from) {
-                let (patch, fixtures) = venue.as_ref().map_or((&project.patch, &project.fixtures), |venue| (&venue.patch, &venue.fixtures));
-                let stage = stage_picture::picture(patch, fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)));
+                let (patch, fixtures) = venue
+                    .as_ref()
+                    .map_or((&project.patch, &project.fixtures), |venue| (&venue.patch, &venue.fixtures));
+                let stage = stage_picture::picture(patch, fixtures, |universe| {
+                    lights.as_ref().and_then(|lights| lights.universe(universe))
+                });
                 let mut shown = self.stage;
                 if shown.peek().as_ref() != Some(&stage) {
                     shown.set(Some(stage));
@@ -2596,7 +2930,9 @@ impl Screen {
     /// what this window's copy doesn't do. Not served without an engine.
     fn run_on_engine(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let Some(hub) = &self.platform.hub else {
-            return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() }));
+            return Err(actions::Refusal::Action(actions::ActionError::NotServed {
+                name: action.name().to_string(),
+            }));
         };
         let by = self.platform.studio.borrow().who().author;
         let source = self.platform.studio.borrow().source.get();
@@ -2626,7 +2962,9 @@ impl Screen {
 
     /// Your tools read again when a file in the Tools folder changed.
     fn follow_your_tools(&self) {
-        let Some(folder) = self.platform.keymaps.as_deref().map(crate::your_tools::folder) else { return };
+        let Some(folder) = self.platform.keymaps.as_deref().map(crate::your_tools::folder) else {
+            return;
+        };
         let changed = crate::your_tools::changed(&folder);
         if self.tools_changed.get() == changed {
             return;
@@ -2671,7 +3009,11 @@ impl Screen {
     /// Your changes to the keys and the mouse map on this device: what the
     /// Action List marks as yours.
     pub fn your_changes(&self) -> key_bindings::KeyBindings {
-        self.platform.hub.as_ref().map(|hub| hub.borrow().engine().device_settings().key_bindings).unwrap_or_default()
+        self.platform
+            .hub
+            .as_ref()
+            .map(|hub| hub.borrow().engine().device_settings().key_bindings)
+            .unwrap_or_default()
     }
 
     /// The keymap made again when what it's made from changed: your
@@ -2680,7 +3022,12 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.follow_keymap")]
     fn follow_keymap(&self) {
         self.follow_your_tools();
-        let device = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().device_settings().key_bindings).unwrap_or_default();
+        let device = self
+            .platform
+            .hub
+            .as_ref()
+            .map(|hub| hub.borrow().engine().device_settings().key_bindings)
+            .unwrap_or_default();
         let files = crate::keys::files_changed(self.platform.keymaps.as_deref());
         let now = (device.yours().cloned(), files, device.mouse().to_vec());
         if *self.keys_from.borrow() == now {
@@ -2689,12 +3036,22 @@ impl Screen {
         *self.keys.borrow_mut() = crate::keys::bindings(self.platform.keymaps.as_deref(), now.0.as_ref());
         // A value control's place is the value map's, a `midi.` place the
         // MIDI editor's; every other the arrangement's.
-        let (values, rest): (Vec<_>, Vec<_>) = now.2.iter().cloned().partition(|change| value_drag::ValueBindings::owns(&change.place));
-        let (midi, lanes): (Vec<_>, Vec<_>) = rest.into_iter().partition(|change| midi_editor_view::model::mouse::MidiBindings::owns(&change.place));
+        let (values, rest): (Vec<_>, Vec<_>) = now
+            .2
+            .iter()
+            .cloned()
+            .partition(|change| value_drag::ValueBindings::owns(&change.place));
+        let (midi, lanes): (Vec<_>, Vec<_>) = rest
+            .into_iter()
+            .partition(|change| midi_editor_view::model::mouse::MidiBindings::owns(&change.place));
         let (mouse, unapplied) = timeline_view_model::bindings::Bindings::default().with(&lanes);
         let (value_map, value_unapplied) = value_drag::ValueBindings::default().with(&values);
         let (midi_map, midi_unapplied) = midi_editor_view::model::mouse::MidiBindings::default().with(&midi);
-        let unapplied = unapplied.into_iter().map(|u| (u.change, u.why)).chain(value_unapplied.into_iter().map(|u| (u.change, u.why))).chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
+        let unapplied = unapplied
+            .into_iter()
+            .map(|u| (u.change, u.why))
+            .chain(value_unapplied.into_iter().map(|u| (u.change, u.why)))
+            .chain(midi_unapplied.into_iter().map(|u| (u.change, u.why)));
         for (change, why) in unapplied {
             tracing::warn!(place = %change.place, does = %change.does, why, "keys: a mouse binding of yours didn't apply");
         }
@@ -2741,8 +3098,9 @@ impl Screen {
             return;
         }
         let now = meters.levels();
-        let read: Vec<(mixer::StripId, mixer::Levels)> =
-            std::iter::once((mixer::StripId::MASTER, now.master)).chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels))).collect();
+        let read: Vec<(mixer::StripId, mixer::Levels)> = std::iter::once((mixer::StripId::MASTER, now.master))
+            .chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels)))
+            .collect();
         let mut levels = self.levels;
         let shown = mixer_view_model::meters::shown_all(&levels.peek(), &read, ((now_ms - last) / 1_000.0).max(0.0));
         if *levels.peek() != shown {
@@ -2793,15 +3151,27 @@ impl Screen {
     /// outputs, the reference monitor, whether it follows (Ignition's
     /// audio face).
     pub fn audio_now(&self) -> crate::audio_face::Audio {
-        let Some(hub) = &self.platform.hub else { return crate::audio_face::Audio::default() };
+        let Some(hub) = &self.platform.hub else {
+            return crate::audio_face::Audio::default();
+        };
         let hub = hub.borrow();
         let engine = hub.engine();
-        let outputs = self.project.peek().mixer.settings().master_outputs.first().map(|out| (out.outputs.start + 1, out.outputs.start + out.outputs.count.max(1)));
+        let outputs = self
+            .project
+            .peek()
+            .mixer
+            .settings()
+            .master_outputs
+            .first()
+            .map(|out| (out.outputs.start + 1, out.outputs.start + out.outputs.count.max(1)));
         crate::audio_face::Audio {
             device: engine.device_name(),
             outputs,
             monitor: engine.device_settings().output.reference_monitor.on,
-            following: !matches!(crate::link_mode::mode(&self.link.peek()), crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached),
+            following: !matches!(
+                crate::link_mode::mode(&self.link.peek()),
+                crate::link_mode::Mode::Local | crate::link_mode::Mode::Detached
+            ),
         }
     }
 
@@ -2845,7 +3215,10 @@ impl Screen {
     pub fn set_follow_offset(&self, ms: f64) {
         let Some(hub) = &self.platform.hub else { return };
         let by = self.platform.studio.borrow().who().author;
-        let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(transport_link::LinkAction::SetFollowOffset { ms }) });
+        let done = hub.borrow().engine().run(Request {
+            by,
+            action: Action::TransportLink(transport_link::LinkAction::SetFollowOffset { ms }),
+        });
         if let Err(why) = done {
             let mut refused = self.refused;
             refused.set(Some(why.to_string()));
@@ -2872,7 +3245,10 @@ impl Screen {
         let by = self.platform.studio.borrow().who().author;
         let mut refused = self.refused;
         for change in changes {
-            let done = hub.borrow().engine().run(Request { by, action: Action::TransportLink(change) });
+            let done = hub.borrow().engine().run(Request {
+                by,
+                action: Action::TransportLink(change),
+            });
             if let Err(why) = done {
                 refused.set(Some(why.to_string()));
                 return;
@@ -2898,7 +3274,11 @@ impl Screen {
         // What the speakers play is what the device was handed its output
         // latency ago: the cursor is drawn there, where the sound is (as a
         // video's picture is, `Engine::heard_frame`).
-        let late = self.platform.hub.as_ref().map_or(0, |hub| hub.borrow().engine().device_status().latency.output_frames);
+        let late = self
+            .platform
+            .hub
+            .as_ref()
+            .map_or(0, |hub| hub.borrow().engine().device_status().latency.output_frames);
         let seconds = playhead_seconds(&state, heard(now, late));
         let mut playhead = self.playhead;
         if (*playhead.peek() - seconds).abs() > 0.000_5 {
@@ -2917,7 +3297,9 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
-            loop_range: state.loop_range.map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            loop_range: state
+                .loop_range
+                .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
@@ -3260,7 +3642,11 @@ pub fn IgnitionStatus(screen: ScreenHandle) -> Element {
     let read_audio = use_callback(move |()| reading.audio_now());
     let monitoring = screen.clone();
     let on_monitor = move |on: bool| {
-        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
+        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor {
+            on: Some(on),
+            outputs: None,
+            master: false,
+        }));
     };
     let syncing = screen.clone();
     let read_manual = use_callback(move |()| syncing.desk_live().manual);
@@ -3408,50 +3794,56 @@ fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
 
 /// A change of the layout on show, or the dock's refusal.
 fn apply_to_dock(dock: Dock, intent: DockIntent) -> Result<(), workspace::DockError> {
-    dock.edit(|space| intent.apply_to(space)).map(drop).map_err(|why| crate::dock_actions::refusal(&why))
+    dock.edit(|space| intent.apply_to(space))
+        .map(drop)
+        .map_err(|why| crate::dock_actions::refusal(&why))
 }
 
 /// A key down in the window: what's typed, the focused panel's tools and
 /// the profile's bindings in that panel's context (`Screen::key`). Every
 /// window chord (⌘, Settings, ⌘N, ⌘1–9 screensets) is the keymap's.
 pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
-                    let held = e.modifiers();
-                    // Home isn't a session: no transport, no which-key; its
-                    // own fields take the typing.
-                    // (A panel that said the key is its own, Ignition's arrangement
-                    // there, takes the profile's keys all the same.)
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
-                        return;
-                    }
-                    // Typing, then the focused panel's tools (a key one used
-                    // comes with its default prevented), then the bindings in
-                    // that panel's context: `Screen::key`.
-                    let used = !e.default_action_enabled();
-                    // With Option (Alt) held, macOS types a symbol (Option+V
-                    // is "√"): the key named by where it is on the keyboard.
-                    let typed = e.key().to_string();
-                    let key = if held.alt() { crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed) } else { typed };
-                    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
-                    if let Some(chord) = chord
-                        && screen.key(chord, e.is_auto_repeating(), used)
-                    {
-                        e.prevent_default();
-                    }
-                }
+    let held = e.modifiers();
+    // Home isn't a session: no transport, no which-key; its
+    // own fields take the typing.
+    // (A panel that said the key is its own, Ignition's arrangement
+    // there, takes the profile's keys all the same.)
+    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
+        return;
+    }
+    // Typing, then the focused panel's tools (a key one used
+    // comes with its default prevented), then the bindings in
+    // that panel's context: `Screen::key`.
+    let used = !e.default_action_enabled();
+    // With Option (Alt) held, macOS types a symbol (Option+V
+    // is "√"): the key named by where it is on the keyboard.
+    let typed = e.key().to_string();
+    let key = if held.alt() {
+        crate::keys::under_alt(&e.code().to_string()).unwrap_or(typed)
+    } else {
+        typed
+    };
+    let chord = crate::keys::chord(&key, held.ctrl(), held.alt(), held.shift(), held.meta());
+    if let Some(chord) = chord
+        && screen.key(chord, e.is_auto_repeating(), used)
+    {
+        e.prevent_default();
+    }
+}
 
 /// A key up in the window: a held first key let go ends its sequence.
-pub(crate) fn key_up(screen: &Screen,e: & KeyboardEvent) {
-                    // A key a panel used while it was down (the zoom tool
-                    // dragged with `z`) comes with its default prevented.
-                    // (A panel that said the key is its own, Ignition's arrangement
-                    // there, takes the profile's keys all the same.)
-                    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
-                        return;
-                    }
-                    if let Some(key) = crate::keys::released(&e.key().to_string()) {
-                        screen.key_up(&key, !e.default_action_enabled());
-                    }
-                }
+pub(crate) fn key_up(screen: &Screen, e: &KeyboardEvent) {
+    // A key a panel used while it was down (the zoom tool
+    // dragged with `z`) comes with its default prevented.
+    // (A panel that said the key is its own, Ignition's arrangement
+    // there, takes the profile's keys all the same.)
+    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
+        return;
+    }
+    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+        screen.key_up(&key, !e.default_action_enabled());
+    }
+}
 
 // The title bar's drag rows are the family's (app-frame).
 pub(crate) use app_frame::title::{TitleDrag, TitleSpace};
@@ -3509,19 +3901,42 @@ enum Took {
 /// layout is switching screenset, not clicking a tab). The kit's `dock`
 /// draws a stack's tab strip only for `Chrome::Tabs`.
 fn catalog() -> Catalog {
-    let kind = |kind: &'static str, title: &'static str, short: &'static str, home: Place, chrome: Chrome, render: fn(InstanceId) -> Element| Kind {
-        kind,
-        title,
-        short,
-        home,
-        chrome,
-        attach: None,
-        render,
-    };
+    let kind =
+        |kind: &'static str, title: &'static str, short: &'static str, home: Place, chrome: Chrome, render: fn(InstanceId) -> Element| {
+            Kind {
+                kind,
+                title,
+                short,
+                home,
+                chrome,
+                attach: None,
+                render,
+            }
+        };
     Catalog::new(vec![
-        kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
-        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
-        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} },
+        kind(
+            "transport",
+            "Transport",
+            "▶",
+            Place::Edge(Side::Top),
+            Chrome::Bare,
+            |_| rsx! { TransportPanel {} },
+        ),
+        kind(
+            "arrangement",
+            "Arrangement",
+            "ARR",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { ArrangementPanel {} },
+        ),
+        kind(
+            "mixer",
+            "Mixer",
+            "MIX",
+            Place::Edge(Side::Bottom),
+            Chrome::Bare,
+            |_| rsx! { MixerPanelHere {} },
         ),
         kind(
             "browser",
@@ -3537,28 +3952,134 @@ fn catalog() -> Catalog {
             "INS",
             Place::Edge(Side::Left),
             Chrome::Bare,
-            |_| rsx! { crate::inspector::InspectorPanel {} }),
+            |_| rsx! { crate::inspector::InspectorPanel {} },
+        ),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
-        kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
+        kind(
+            "signal",
+            "Signal",
+            "SIG",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { SignalPanelHere {} },
+        ),
         kind(EDITOR, "Editor", "EDIT", Place::Center, Chrome::Bare, |_| rsx! { EditorPanel {} }),
-        kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
-        kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
-        kind(NOTES, "Notes", "NTS", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { NotesPanelHere {} }),
+        kind(
+            "chart",
+            "Chart",
+            "CHT",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { ChartPanel {} },
+        ),
+        kind(
+            dock::builtin::kind::LYRICS,
+            "Lyrics",
+            "LYR",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { LyricsPanel {} },
+        ),
+        kind(
+            NOTES,
+            "Notes",
+            "NTS",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { NotesPanelHere {} },
+        ),
         kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
-        kind("3d stage", "3D stage", "3D", Place::Center, Chrome::Bare, |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } }),
-        kind("fixture test", "Fixture test", "TEST", Place::Center, Chrome::Bare, |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} }),
-        kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
+        kind(
+            "3d stage",
+            "3D stage",
+            "3D",
+            Place::Center,
+            Chrome::Bare,
+            |instance| rsx! { crate::stage_pane::StagePane { instance: instance.to_string() } },
+        ),
+        kind(
+            "fixture test",
+            "Fixture test",
+            "TEST",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { crate::fixture_test_pane::FixtureTestPanel {} },
+        ),
+        kind(
+            "cue editor",
+            "Cue editor",
+            "CUE",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { CueEditorPanel {} },
+        ),
         kind("desk", "Desk", "DESK", Place::Center, Chrome::Bare, |_| rsx! { DeskPanel {} }),
-        kind("signal live", "Signal Live", "LIVE", Place::Center, Chrome::Bare, |_| rsx! { SignalLivePanel {} }),
-        kind("surface", "Surface", "SURF", Place::Center, Chrome::Bare, |_| rsx! { crate::surface_pane::SurfacePanel {} }),
-        kind("launcher", "Launcher", "LNCH", Place::Center, Chrome::Bare, |_| rsx! { crate::launcher::LauncherPanel {} }),
+        kind(
+            "signal live",
+            "Signal Live",
+            "LIVE",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { SignalLivePanel {} },
+        ),
+        kind(
+            "surface",
+            "Surface",
+            "SURF",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { crate::surface_pane::SurfacePanel {} },
+        ),
+        kind(
+            "launcher",
+            "Launcher",
+            "LNCH",
+            Place::Center,
+            Chrome::Bare,
+            |_| rsx! { crate::launcher::LauncherPanel {} },
+        ),
         // The bays and the track manager float over the window, as REAPER's windows do.
-        kind(key_bindings::command::MEDIA_BAY, "Project Media", "MEDIA", floating(120.0, 90.0, 1040.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::MediaBayHere {} }),
-        kind(key_bindings::command::FX_BAY, "FX Bay", "FX", floating(160.0, 110.0, 900.0, 540.0), Chrome::Bare, |_| rsx! { crate::bays::FxBayHere {} }),
+        kind(
+            key_bindings::command::MEDIA_BAY,
+            "Project Media",
+            "MEDIA",
+            floating(120.0, 90.0, 1040.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::MediaBayHere {} },
+        ),
+        kind(
+            key_bindings::command::FX_BAY,
+            "FX Bay",
+            "FX",
+            floating(160.0, 110.0, 900.0, 540.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::FxBayHere {} },
+        ),
         // One effect's own window, opened from its row over a strip: which one is its panel's state.
-        kind(EFFECT, "Effect", "FX", floating(220.0, 70.0, 920.0, 700.0), Chrome::Bare, |panel| rsx! { EffectPanelHere { panel } }),
-        kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
-        kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
+        kind(
+            EFFECT,
+            "Effect",
+            "FX",
+            floating(220.0, 70.0, 920.0, 700.0),
+            Chrome::Bare,
+            |panel| rsx! { EffectPanelHere { panel } },
+        ),
+        kind(
+            key_bindings::command::TRACK_MANAGER,
+            "Track Manager",
+            "TRKS",
+            floating(140.0, 100.0, 1080.0, 600.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::TrackManagerHere {} },
+        ),
+        kind(
+            key_bindings::command::ACTION_LIST,
+            "Action List",
+            "ACTS",
+            floating(160.0, 90.0, 1000.0, 640.0),
+            Chrome::Bare,
+            |_| rsx! { crate::action_list::ActionListHere {} },
+        ),
     ])
 }
 
@@ -3567,7 +4088,12 @@ const EFFECT: &str = "effect";
 
 /// Whether panel `id` is in a window floating over the layout.
 fn floats(space: &dock_model::dockspace::Dockspace, id: &str) -> bool {
-    dock_model::dockspace::InstanceId::parse(id).is_some_and(|id| space.floats.iter().any(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id))))
+    dock_model::dockspace::InstanceId::parse(id).is_some_and(|id| {
+        space
+            .floats
+            .iter()
+            .any(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))
+    })
 }
 
 /// A floating window at `x`, `y`, `w` by `h`: where a panel that opens over
@@ -3597,10 +4123,16 @@ fn SignalLivePanel() -> Element {
 /// What Signal Live shows in a window.
 pub(crate) enum SignalShown {
     /// A session track's rig, or the rig Load started: played.
-    Rig { live: Rc<Live>, loaded_here: bool },
+    Rig {
+        live: Rc<Live>,
+        loaded_here: bool,
+    },
     /// No rig on this engine: the profile unplugged, and why the last Load
     /// failed, if it did.
-    Controller { live: Rc<Live>, failed: Option<String> },
+    Controller {
+        live: Rc<Live>,
+        failed: Option<String>,
+    },
     Unavailable(String),
 }
 
@@ -3635,16 +4167,25 @@ pub(crate) fn signal_shown(screen: &Screen, track: Option<track::TrackId>) -> Si
     let live = |started: crate::signal_live::Started| Rc::new(started.live(screen.platform.studio.clone(), screen.platform.now_ms));
     match track {
         Some(track) => match hub.borrow_mut().signal_live_on(track) {
-            Some(started) => SignalShown::Rig { live: live(started), loaded_here: false },
+            Some(started) => SignalShown::Rig {
+                live: live(started),
+                loaded_here: false,
+            },
             None => SignalShown::Unavailable("that track's rig isn't playing".to_owned()),
         },
         None => {
             let playing = hub.borrow().signal_live_playing();
             match playing {
-                Some(started) => SignalShown::Rig { live: live(started), loaded_here: true },
+                Some(started) => SignalShown::Rig {
+                    live: live(started),
+                    loaded_here: true,
+                },
                 None => {
                     let (profile, failed) = hub.borrow().signal_live_unplugged();
-                    SignalShown::Controller { live: Rc::new(Live::unplugged(profile)), failed }
+                    SignalShown::Controller {
+                        live: Rc::new(Live::unplugged(profile)),
+                        failed,
+                    }
                 }
             }
         }
@@ -3656,7 +4197,11 @@ pub(crate) fn signal_shown(screen: &Screen, track: Option<track::TrackId>) -> Si
 /// on the screen made again; a failed Unload is refused.
 pub(crate) fn signal_load(screen: &Screen, load: bool, mut pressed: Signal<u32>) {
     let Some(hub) = &screen.platform.hub else { return };
-    let done = if load { hub.borrow_mut().load_signal_live().map(drop) } else { hub.borrow_mut().unload_signal_live() };
+    let done = if load {
+        hub.borrow_mut().load_signal_live().map(drop)
+    } else {
+        hub.borrow_mut().unload_signal_live()
+    };
     if let (Err(why), false) = (done, load) {
         let mut refused = screen.refused;
         refused.set(Some(why));
@@ -3671,7 +4216,10 @@ fn SignalLiveOn(track: Option<track::TrackId>, pressed: Signal<u32>) -> Element 
     // Load and Unload are the sidebar's, under the profile.
     if let Some(state) = shown.state() {
         let screen = screen.clone();
-        use_context_provider(|| signal_live_view::RigHere { state, on_load: EventHandler::new(move |load| signal_load(&screen, load, pressed)) });
+        use_context_provider(|| signal_live_view::RigHere {
+            state,
+            on_load: EventHandler::new(move |load| signal_load(&screen, load, pressed)),
+        });
     }
     match (&*shown, shown.live()) {
         (SignalShown::Unavailable(why), _) => rsx! {
@@ -3992,7 +4540,10 @@ struct Faces {
 /// audio face gives way first, then the phones' chip.
 fn faces_shown(width: f64, fixed: f64, wanted: Faces) -> Faces {
     let room = |faces: Faces| {
-        width - fixed - if faces.audio { crate::audio_face::WIDTH } else { 0.0 } - if faces.chip { crate::lights_link::CHIP_WIDTH } else { 0.0 }
+        width
+            - fixed
+            - if faces.audio { crate::audio_face::WIDTH } else { 0.0 }
+            - if faces.chip { crate::lights_link::CHIP_WIDTH } else { 0.0 }
     };
     [wanted, Faces { audio: false, ..wanted }, Faces { audio: false, chip: false }]
         .into_iter()
@@ -4008,9 +4559,15 @@ mod input_menu_tests {
     fn an_input_menu_choice_is_the_action_session_do_sends() {
         let track = track::TrackId(1);
         let named = |choice: input_select::Choice| super::input_action(input_select::action(track, &choice)).name().to_string();
-        let keyboard = Some(mixer::Input::Midi { device: Some(mixer::VIRTUAL_KEYBOARD), channel: Some(1) });
+        let keyboard = Some(mixer::Input::Midi {
+            device: Some(mixer::VIRTUAL_KEYBOARD),
+            channel: Some(1),
+        });
         assert_eq!(named(input_select::Choice::Input(keyboard, None)), "mixer.set_input");
-        assert_eq!(named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)), "mixer.set_monitoring");
+        assert_eq!(
+            named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)),
+            "mixer.set_monitoring"
+        );
         assert_eq!(named(input_select::Choice::Device("Galaxy 32".into())), "audio_output.choose_input");
     }
 }
@@ -4025,9 +4582,20 @@ mod faces_tests {
         let fixed = 206.0 + 150.0 + 112.0;
         assert_eq!(faces_shown(1440.0, fixed, all), all, "a laptop: every face");
         assert_eq!(faces_shown(1194.0, fixed, all), all, "an iPad: every face");
-        assert_eq!(faces_shown(1010.0, fixed, all), Faces { audio: false, chip: true }, "narrower: the audio face gives way");
-        assert_eq!(faces_shown(844.0, fixed, all), Faces { audio: false, chip: false }, "a phone sideways: both");
-        assert_eq!(faces_shown(844.0, fixed, Faces { audio: false, chip: false }), Faces { audio: false, chip: false });
+        assert_eq!(
+            faces_shown(1010.0, fixed, all),
+            Faces { audio: false, chip: true },
+            "narrower: the audio face gives way"
+        );
+        assert_eq!(
+            faces_shown(844.0, fixed, all),
+            Faces { audio: false, chip: false },
+            "a phone sideways: both"
+        );
+        assert_eq!(
+            faces_shown(844.0, fixed, Faces { audio: false, chip: false }),
+            Faces { audio: false, chip: false }
+        );
     }
 }
 
@@ -4039,7 +4607,10 @@ impl Default for WindowSize {
 
 /// What screenset `name` holds in this window, if it shows it.
 pub fn holds(name: &str) -> Option<Holds> {
-    LAYOUTS.iter().find(|(each, _)| each.eq_ignore_ascii_case(name.trim())).map(|(_, holds)| *holds)
+    LAYOUTS
+        .iter()
+        .find(|(each, _)| each.eq_ignore_ascii_case(name.trim()))
+        .map(|(_, holds)| *holds)
 }
 
 /// The dock's screensets: each of the workspace's that this window shows,
@@ -4050,7 +4621,9 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         .iter()
         .filter_map(|set| {
             let holds = holds(&set.name)?;
-            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds)).with(FormClass::Wide, wide_layout(holds));
+            let made = Screenset::new(set.name.clone())
+                .with(FormClass::Desk, layout(holds))
+                .with(FormClass::Wide, wide_layout(holds));
             Some(match set.slot {
                 Some(slot) => made.in_slot(slot),
                 None => made,
@@ -4058,7 +4631,10 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
         })
         .collect();
     let mut sets = Screensets::new(sets);
-    let shown = workspace.active().and_then(|active| sets.sets.iter().find(|set| set.name == active.name)).map(|set| set.id);
+    let shown = workspace
+        .active()
+        .and_then(|active| sets.sets.iter().find(|set| set.name == active.name))
+        .map(|set| set.id);
     if let Some(id) = shown {
         sets.recall(id);
     }
@@ -4089,7 +4665,11 @@ enum AskedFor {
 /// A read's answer; refused, or not one, none and why in the log.
 fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Option<editing::EditAnswer> {
     match answer {
-        Ok(value) => value.and_then(|value| serde_json::from_value(value).inspect_err(|why| tracing::warn!(%why, "the engine's answer isn't one")).ok()),
+        Ok(value) => value.and_then(|value| {
+            serde_json::from_value(value)
+                .inspect_err(|why| tracing::warn!(%why, "the engine's answer isn't one"))
+                .ok()
+        }),
         Err(why) => {
             tracing::info!(%why, "the engine refused a read");
             None
@@ -4192,13 +4772,24 @@ pub const MIXER_BESIDE: f32 = 1070.0;
 /// Studio's main window, `apps/studio/src/stage.rs:126-131`); any other
 /// screenset as on a desk.
 pub fn wide_layout(holds: Holds) -> Dockspace {
-    let Holds { centre: "arrangement", under: Some(("mixer", _)), .. } = holds else {
+    let Holds {
+        centre: "arrangement",
+        under: Some(("mixer", _)),
+        ..
+    } = holds
+    else {
         return layout(holds);
     };
     let mut space = layout(Holds { under: None, ..holds });
-    let arrangement = space.of_kind("arrangement").next().map(|panel| panel.id).expect("the arrangement is in the centre");
+    let arrangement = space
+        .of_kind("arrangement")
+        .next()
+        .map(|panel| panel.id)
+        .expect("the arrangement is in the centre");
     let (_, stack) = space.locate(arrangement).expect("just opened");
-    space.open("mixer", Place::Stack(stack, Zone::Split(Side::Right, Share::Second(MIXER_BESIDE)))).expect("a split beside the arrangement");
+    space
+        .open("mixer", Place::Stack(stack, Zone::Split(Side::Right, Share::Second(MIXER_BESIDE))))
+        .expect("a split beside the arrangement");
     space
 }
 
@@ -4273,14 +4864,26 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     let notes_at = notes.then(|| open_at(space, NOTES, Place::Edge(Side::Right))).flatten();
     let chart_at = chart
         .then(|| match notes_at {
-            Some(stack) => open_at(space, RIGHT_GROUP[0], Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))),
+            Some(stack) => open_at(
+                space,
+                RIGHT_GROUP[0],
+                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
+            ),
             None => open_at(space, RIGHT_GROUP[0], Place::Edge(Side::Right)),
         })
         .flatten();
     if lyrics {
         let _ = match (chart_at, notes_at) {
-            (Some(stack), _) => open_at(space, RIGHT_GROUP[1], Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5)))),
-            (None, Some(stack)) => open_at(space, RIGHT_GROUP[1], Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W)))),
+            (Some(stack), _) => open_at(
+                space,
+                RIGHT_GROUP[1],
+                Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))),
+            ),
+            (None, Some(stack)) => open_at(
+                space,
+                RIGHT_GROUP[1],
+                Place::Stack(stack, Zone::Split(Side::Left, Share::Second(NOTES_W))),
+            ),
             (None, None) => open_at(space, RIGHT_GROUP[1], Place::Edge(Side::Right)),
         };
     }
@@ -4374,14 +4977,19 @@ fn track_panel_state(width: f32) -> String {
 }
 
 fn track_panel_width(state: &str) -> Option<f32> {
-    state.split(';').find_map(|part| part.strip_prefix("tcp=")).and_then(|width| width.parse().ok())
+    state
+        .split(';')
+        .find_map(|part| part.strip_prefix("tcp="))
+        .and_then(|width| width.parse().ok())
 }
 
 /// The layout a screenset holding `holds` shows: every panel bare.
 pub fn layout(holds: Holds) -> Dockspace {
     let mut space = Dockspace::empty();
     if holds.transport {
-        space.open("transport", Place::Edge(Side::Top)).expect("an empty dockspace takes the transport");
+        space
+            .open("transport", Place::Edge(Side::Top))
+            .expect("an empty dockspace takes the transport");
         space.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
         // Hidden until asked for (the title bar's progress switch): an empty
         // session's bar is only black (the owner, 2026-12-15).
@@ -4393,11 +5001,15 @@ pub fn layout(holds: Holds) -> Dockspace {
     }
     if let Some((kind, share)) = holds.under {
         let (_, stack) = space.locate(centre).expect("just opened");
-        space.open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share)))).expect("a split under the centre");
+        space
+            .open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share))))
+            .expect("a split under the centre");
     }
     if let Some((kind, share)) = holds.beside {
         let (_, stack) = space.locate(centre).expect("just opened");
-        space.open(kind, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(1.0 - share)))).expect("a split beside the centre");
+        space
+            .open(kind, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(1.0 - share))))
+            .expect("a split beside the centre");
     }
     // The arrangement alone in the centre (the Session's): its editor, FX
     // and mixer one group along the bottom, the browser then the inspector
@@ -4447,7 +5059,10 @@ pub fn SongProgress() -> Element {
     let (project, set) = (screen.project, screen.set);
     let bar = use_memo(move || {
         let set = set.read();
-        let part = set.current.and_then(|entry| set.songs.iter().find(|song| song.entry == entry)).and_then(|song| song.part.map(|part| (part, song.title.clone())));
+        let part = set
+            .current
+            .and_then(|entry| set.songs.iter().find(|song| song.entry == entry))
+            .and_then(|song| song.part.map(|part| (part, song.title.clone())));
         setlist_bar::model::on_the_bar(&project.read(), part.as_ref().map(|(part, title)| (*part, title.as_str())))
     });
     // The bar's width before it's measured: the window's, less the page's
@@ -4524,16 +5139,38 @@ fn toolbar_buttons(shown: Shown, sessions: bool, listing: bool) -> Vec<ToolbarBu
         (false, armed) => format!("Record ({armed} armed)"),
     };
     let opening = [
-        ToolbarButton { press: ToolbarPress::NewSession, label: "New".to_owned(), lit: false },
-        ToolbarButton { press: ToolbarPress::OpenSession, label: "Open \u{25be}".to_owned(), lit: listing },
+        ToolbarButton {
+            press: ToolbarPress::NewSession,
+            label: "New".to_owned(),
+            lit: false,
+        },
+        ToolbarButton {
+            press: ToolbarPress::OpenSession,
+            label: "Open \u{25be}".to_owned(),
+            lit: listing,
+        },
     ];
     let session = if sessions { opening.to_vec() } else { Vec::new() };
-    session.into_iter().chain([
-        ToolbarButton { press: ToolbarPress::AddTrack, label: "+ Track".to_owned(), lit: false },
-        ToolbarButton { press: ToolbarPress::Transport(Press::PlayPause), label: (if shown.playing { "Stop" } else { "Play" }).to_owned(), lit: shown.playing },
-        ToolbarButton { press: ToolbarPress::Transport(Press::Record), label: record, lit: shown.recording },
-    ])
-    .collect()
+    session
+        .into_iter()
+        .chain([
+            ToolbarButton {
+                press: ToolbarPress::AddTrack,
+                label: "+ Track".to_owned(),
+                lit: false,
+            },
+            ToolbarButton {
+                press: ToolbarPress::Transport(Press::PlayPause),
+                label: (if shown.playing { "Stop" } else { "Play" }).to_owned(),
+                lit: shown.playing,
+            },
+            ToolbarButton {
+                press: ToolbarPress::Transport(Press::Record),
+                label: record,
+                lit: shown.recording,
+            },
+        ])
+        .collect()
 }
 
 /// The tool bar's id for a button: `data-toolbar` on screen.
@@ -4571,7 +5208,8 @@ fn on_the_right(press: ToolbarPress) -> bool {
 
 /// Whether the title bar offers New and Open: Session's window, which has
 /// no launcher in front.
-fn shows_sessions(screen: &Screen) -> bool { crate::launch::product() == crate::launch::Product::Session && screen.platform.home.is_some()
+fn shows_sessions(screen: &Screen) -> bool {
+    crate::launch::product() == crate::launch::Product::Session && screen.platform.home.is_some()
 }
 
 /// A command's icon, 16 by 16, stroked in `ink`.
@@ -4643,8 +5281,13 @@ fn WindowButtons(screen: ScreenHandle) -> Element {
 fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
-    let Shown { playing, looping, recording, armed,
-        .. } = (screen.transport)();
+    let Shown {
+        playing,
+        looping,
+        recording,
+        armed,
+        ..
+    } = (screen.transport)();
     let run = move |pressed: Press| {
         let screen = screen.clone();
         move |()| screen.press(pressed)
@@ -4693,7 +5336,12 @@ pub(crate) fn SignalPanelHere() -> Element {
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let (registry, catalog) = use_hook(signal_parts);
-    let track = timeline.presence.tracks.first().copied().or_else(|| project.tracks.all().first().map(|track| track.id));
+    let track = timeline
+        .presence
+        .tracks
+        .first()
+        .copied()
+        .or_else(|| project.tracks.all().first().map(|track| track.id));
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
@@ -4702,7 +5350,11 @@ pub(crate) fn SignalPanelHere() -> Element {
     let shown = track.map(|track| {
         let chain = project.effects.chain(effect_chains::Owner::Track(track));
         let plain = chain.is_some_and(|chain| chain.lanes.len() == 1 && chain.lanes[0].modules.is_empty());
-        let blocks = if plain { chain.map_or(0, |chain| chain.lanes[0].blocks.len() as u32) } else { 0 };
+        let blocks = if plain {
+            chain.map_or(0, |chain| chain.lanes[0].blocks.len() as u32)
+        } else {
+            0
+        };
         crate::live::Shown { track, blocks }
     });
     let wanting = screen.clone();
@@ -4724,7 +5376,11 @@ pub(crate) fn SignalPanelHere() -> Element {
     }
     let presets: Vec<signal_view::PresetEntry> = {
         let kept = screen.presets.read();
-        let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry { id: id.0.clone(), name: name.to_owned(), level };
+        let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry {
+            id: id.0.clone(),
+            name: name.to_owned(),
+            level,
+        };
         kept.blocks
             .iter()
             .map(|preset| entry(&preset.id, &preset.name, "block"))
@@ -4767,7 +5423,9 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     drop(project);
     let owner = chains.block(block()).map(|(owner, ..)| owner);
     let track = match owner {
-        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
+            tracks.get(track).map(|track| track.name.clone()).unwrap_or_default()
+        }
         Some(effect_chains::Owner::Master) => "Master".to_owned(),
         Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
         Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
@@ -4883,7 +5541,11 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // Lighting items' colour strips, when the engine's in this process
     // (their workers are threads of its own).
     use_input_sources(&screen);
-    let pictures = use_hook(|| screen.peak_store().map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures())));
+    let pictures = use_hook(|| {
+        screen
+            .peak_store()
+            .map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures()))
+    });
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);
     }
@@ -4906,78 +5568,77 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     let playing = use_memo(move || transport.read().playing);
     let keyed = screen.clone();
     rsx! {
-        div {
-            style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
-            // A key on its way to the window: the arrangement's bindings first.
-            onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
-            // The left rail (the track templates in Organize and Record):
-            // none in a mode that shows none there.
-            crate::toolbars::LeftToolbar {}
-            // The arrangement in the rest, its own box for what's drawn
-            // over it in its coordinates (the pointer's line).
-            div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
-            ArrangementView {
-                // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
-                view_settle_ms: 120,
-                driver: Some(screen.driver.clone()),
-                pointer: Some(screen.agent_pointer.clone()),
-                meter: Some(screen.arrangement.clone()),
-                project,
-                timeline,
-                play_position: screen.playhead,
-                playing: Some(playing.into()),
-                execute,
-                on_open: move |what| opening.open_editor(what),
-                track_panel_width: tcp,
-                // The window's title bar carries its commands (`WindowButtons`);
-                // the toolbars are the window's (`toolbars.rs`).
-                toolbar: false,
-                top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
-                corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
-                below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
-                bands_open: (screen.ruler_open)(),
-                // The loop on the ruler (its band, a drag there sets it).
-                loop_range: (screen.transport)().loop_range,
-                looping: (screen.transport)().looping,
-                people: Some(screen.people.into()),
-                key_and_chords,
-                me: screen.me.read().clone(),
-                media: screen.media.read().clone(),
-                on_pointer: move |at| pointing.pointer_at(at),
-                on_gesture: {
-                    let holding = screen.clone();
-                    move |(tool, gesture)| holding.hold(tool, gesture)
-                },
-                on_geometry: {
-                    let geometry = screen.geometry.clone();
-                    move |published| *geometry.borrow_mut() = Some(published)
-                },
-                on_scroll: move |at: (f64, f64)| {
-                    let mut scroll = scrolling;
-                    if *scroll.peek() != at {
-                        scroll.set(at);
-                    }
-                },
-            }
-            OwnPointer { row_w } }
-            }
-            }
+    div {
+        style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+        // A key on its way to the window: the arrangement's bindings first.
+        onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+        // The left rail (the track templates in Organize and Record):
+        // none in a mode that shows none there.
+        crate::toolbars::LeftToolbar {}
+        // The arrangement in the rest, its own box for what's drawn
+        // over it in its coordinates (the pointer's line).
+        div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
+        ArrangementView {
+            // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
+            view_settle_ms: 120,
+            driver: Some(screen.driver.clone()),
+            pointer: Some(screen.agent_pointer.clone()),
+            meter: Some(screen.arrangement.clone()),
+            project,
+            timeline,
+            play_position: screen.playhead,
+            playing: Some(playing.into()),
+            execute,
+            on_open: move |what| opening.open_editor(what),
+            track_panel_width: tcp,
+            // The window's title bar carries its commands (`WindowButtons`);
+            // the toolbars are the window's (`toolbars.rs`).
+            toolbar: false,
+            top_bar: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } },
+            corner: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } },
+            below_tracks: rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } },
+            bands_open: (screen.ruler_open)(),
+            // The loop on the ruler (its band, a drag there sets it).
+            loop_range: (screen.transport)().loop_range,
+            looping: (screen.transport)().looping,
+            people: Some(screen.people.into()),
+            key_and_chords,
+            me: screen.me.read().clone(),
+            media: screen.media.read().clone(),
+            on_pointer: move |at| pointing.pointer_at(at),
+            on_gesture: {
+                let holding = screen.clone();
+                move |(tool, gesture)| holding.hold(tool, gesture)
+            },
+            on_geometry: {
+                let geometry = screen.geometry.clone();
+                move |published| *geometry.borrow_mut() = Some(published)
+            },
+            on_scroll: move |at: (f64, f64)| {
+                let mut scroll = scrolling;
+                if *scroll.peek() != at {
+                    scroll.set(at);
+                }
+            },
         }
+        OwnPointer { row_w } }
+        }
+        }
+}
 
 /// The browser (the shared one, Logic's): Studio's library in it, drawn
 /// again as the project or the selection changes.
 #[component]
 fn BrowserHere() -> Element {
     let screen: Screen = use_context();
-    let library = use_hook(
-                {
-                    let screen = screen.clone();
+    let library = use_hook({
+        let screen = screen.clone();
         move || browser::Libraries(Rc::new(crate::browse::StudioLibrary { screen }) as Rc<dyn browser::Library>)
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
     // effects), the selection and the presets.
-                    let revision = {
+    let revision = {
         let project = screen.project.read();
         let timeline = screen.timeline.read();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -4986,7 +5647,7 @@ fn BrowserHere() -> Element {
         std::hash::Hash::hash(&format!("{:?}", screen.presets.read().blocks), &mut hasher);
         std::hash::Hasher::finish(&hasher)
     };
-                    rsx! { browser::Browser { revision
+    rsx! { browser::Browser { revision
         }
     }
 }
@@ -5002,7 +5663,15 @@ pub fn MixerPanelHere() -> Element {
     let (project_now, timeline_now) = (screen.project, screen.timeline);
     let project = use_memo(move || {
         let project = project_now.read();
-        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), automation: project.automation.modes_alone(), ..project::ProjectState::default() }
+        project::ProjectState {
+            tracks: project.tracks.clone(),
+            mixer: project.mixer.clone(),
+            routing: project.routing.clone(),
+            effects: project.effects.clone(),
+            groups: project.groups.clone(),
+            automation: project.automation.modes_alone(),
+            ..project::ProjectState::default()
+        }
     });
     let timeline = use_memo(move || {
         let timeline = timeline_now.read();
@@ -5022,7 +5691,12 @@ pub fn MixerPanelHere() -> Element {
     let (registry, catalog) = use_hook(signal_parts);
     let signal_running = screen.clone();
     let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
-    use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
+    use_context_provider(|| signal_view::strip::StripFaces {
+        chains: chains.into(),
+        registry,
+        catalog,
+        execute: signal_execute,
+    });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     // The inserts' presets, and their own windows.
@@ -5031,9 +5705,16 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
-    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
+    use_context_provider(|| mixer_view::InsertsHost {
+        presets: presets.into(),
+        open,
+        stage,
+    });
     // A held fader, heard as it moves and written where its strip's mode writes.
-    let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
+    let (touching, touches) = (
+        screen.clone(),
+        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))),
+    );
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
@@ -5081,10 +5762,20 @@ pub(crate) fn EditorPanel() -> Element {
     let screen: Screen = use_context();
     let audio = use_memo(move || {
         let (project, timeline) = (screen.project.read(), screen.timeline.read());
-        let kind = timeline.presence.items.iter().filter_map(|id| project.items.get(*id)).map(|item| item.kind.as_str()).find(|kind| [audio_item::KIND, midi_item::KIND].contains(kind));
+        let kind = timeline
+            .presence
+            .items
+            .iter()
+            .filter_map(|id| project.items.get(*id))
+            .map(|item| item.kind.as_str())
+            .find(|kind| [audio_item::KIND, midi_item::KIND].contains(kind));
         match kind {
             Some(kind) => kind == audio_item::KIND,
-            None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
+            None => screen
+                .audio_shown
+                .read()
+                .folder
+                .is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
     // The notes sung on one audio item's track, while they're asked for.
@@ -5194,7 +5885,13 @@ impl FaderTouches {
             let Some(address) = touched(id, drag) else { continue };
             let known = self.0.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
             let touch = known.or_else(|| {
-                let answer = tell(screen, WritingAction::BeginTouch { address: address.clone(), at: None })?;
+                let answer = tell(
+                    screen,
+                    WritingAction::BeginTouch {
+                        address: address.clone(),
+                        at: None,
+                    },
+                )?;
                 let touch = serde_json::from_value(answer).ok()?;
                 self.0.push((address.clone(), touch));
                 Some(touch)
@@ -5281,7 +5978,11 @@ fn MidiEditorPanel() -> Element {
     };
     let ids = screen.midi_ids();
     let (selection, view) = (screen.midi_shown)();
-    let selection = if selection.item == Some(item.id) { selection.notes } else { std::collections::BTreeSet::new() };
+    let selection = if selection.item == Some(item.id) {
+        selection.notes
+    } else {
+        std::collections::BTreeSet::new()
+    };
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
     let published = screen.midi_geometry.clone();
@@ -5324,7 +6025,8 @@ fn OwnPointer(row_w: f32) -> Element {
     let drawn = (screen.scroll)();
     // Off unless asked for in Settings (the owner, 2026-12-15).
     let shown = (screen.pointer)()
-        .filter(|_| screen.pointer_line.get()).and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
+        .filter(|_| screen.pointer_line.get())
+        .and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, drawn));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
@@ -5369,7 +6071,11 @@ fn WhichKeyPopup() -> Element {
 fn dev_display() -> &'static str {
     // layout:allow(static) read once: whether this run shows the developer's lines
     static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) { "block" } else { "none" }
+    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) {
+        "block"
+    } else {
+        "none"
+    }
 }
 
 /// What the last key did: always one line high, so it showing (or not)
@@ -5440,13 +6146,22 @@ fn PerfLine() -> Element {
 fn ChartPanel() -> Element {
     let screen: Screen = use_context();
     let (w, h) = use_body();
-    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "chart");
+    let holds = screen
+        .screenset()
+        .and_then(|name| holds(&name))
+        .filter(|holds| holds.centre == "chart");
     let share = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
-    let top = if holds.is_some_and(|holds| holds.transport) { TRANSPORT_WITH_PROGRESS } else { 0.0 } + screen.setlist_bar_height();
+    let top = if holds.is_some_and(|holds| holds.transport) {
+        TRANSPORT_WITH_PROGRESS
+    } else {
+        0.0
+    } + screen.setlist_bar_height();
     let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - top) * share).max(120.0));
     // On the stage desk's chart screen the page fills the pane's width (old
     // Studio's), and the pane's height is its place in the dock's split.
-    let stage = screen.screenset().is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
+    let stage = screen
+        .screenset()
+        .is_some_and(|name| name.eq_ignore_ascii_case(crate::studio::CHART_AND_LYRICS));
     let height = if stage { "100%".to_owned() } else { format!("{height}px") };
     rsx! { ChartSheet { width, height: Some(height), stand: stage } }
 }
@@ -5478,7 +6193,12 @@ pub fn ChartSheet(
         let project = reading.project.read();
         let song = song();
         let named = if song.is_empty() { chart_editing::UNTITLED } else { song.as_str() };
-        (chart_editing::page(&project, named), chart_editing::chart_source(&project, named).map(|text| launcher_home::titled(&text, &song)).unwrap_or_default())
+        (
+            chart_editing::page(&project, named),
+            chart_editing::chart_source(&project, named)
+                .map(|text| launcher_home::titled(&text, &song))
+                .unwrap_or_default(),
+        )
     });
     let playhead = f64::from((screen.playhead)());
     let running = screen.clone();
@@ -5516,9 +6236,12 @@ pub fn ChartSheet(
 /// with no setlist open.
 pub fn song_title(set: &setlist_bar::model::Set) -> String {
     let current = set.current.as_ref();
-    set.songs.iter().find(|song| Some(&song.entry) == current).map(|song| song.title.trim().to_owned()).unwrap_or_default()
+    set.songs
+        .iter()
+        .find(|song| Some(&song.entry) == current)
+        .map(|song| song.title.trim().to_owned())
+        .unwrap_or_default()
 }
-
 
 /// The window's body as it is now, logical px: a native window's as it's
 /// resized or made fullscreen (less the shell's title bar, app-shell's
@@ -5553,7 +6276,14 @@ fn NotesPanelHere() -> Element {
     let points = screen.project.read().points_of_interest.clone();
     let taken: Vec<marker::MarkId> = {
         let project = screen.project.read();
-        project.marks.markers().iter().map(|marker| marker.id).chain(project.marks.regions().iter().map(|region| region.id)).chain(points.points().iter().map(|point| point.id)).collect()
+        project
+            .marks
+            .markers()
+            .iter()
+            .map(|marker| marker.id)
+            .chain(project.marks.regions().iter().map(|region| region.id))
+            .chain(points.points().iter().map(|point| point.id))
+            .collect()
     };
     let playhead = f64::from((screen.playhead)());
     let (acting, going) = (screen.clone(), screen.clone());
@@ -5572,9 +6302,16 @@ fn NotesPanelHere() -> Element {
 fn LyricsPanel() -> Element {
     let screen: Screen = use_context();
     let (w, h) = use_body();
-    let under = screen.screenset().and_then(|name| holds(&name)).and_then(|holds| holds.under).filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
+    let under = screen
+        .screenset()
+        .and_then(|name| holds(&name))
+        .and_then(|holds| holds.under)
+        .filter(|(kind, _)| *kind == dock::builtin::kind::LYRICS);
     let share = under.map_or(1.0, |(_, share)| 1.0 - share);
-    let (width, height) = ((w - screen.navigator_width()).max(120.0), ((h - screen.setlist_bar_height()) * share).max(80.0));
+    let (width, height) = (
+        (w - screen.navigator_width()).max(120.0),
+        ((h - screen.setlist_bar_height()) * share).max(80.0),
+    );
     rsx! { LyricsSheet { width, height } }
 }
 
@@ -5626,7 +6363,9 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
         .iter()
         .filter_map(|section| {
             let plays = section.bars.iter().flat_map(|bar| bar.plays.iter());
-            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| (start.min(*s), end.max(*e)));
+            let (start, end) = plays.fold((f64::INFINITY, f64::NEG_INFINITY), |(start, end), (s, e)| {
+                (start.min(*s), end.max(*e))
+            });
             (start < end).then(|| (section.name.clone(), start, end, None))
         })
         .collect();
@@ -5639,10 +6378,16 @@ pub fn lyrics_of(page: &chart::ChartPage) -> lyrics_view::view::Words {
 pub(crate) fn StagePanel() -> Element {
     let screen: Screen = use_context();
     let WindowSize(w, h) = try_use_context().unwrap_or_default();
-    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage" || holds.centre == "3d stage");
+    let holds = screen
+        .screenset()
+        .and_then(|name| holds(&name))
+        .filter(|holds| holds.centre == "stage" || holds.centre == "3d stage");
     let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
     let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
-    let (width, height) = (((w as f32 - screen.navigator_width()) * wide).max(120.0), ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0));
+    let (width, height) = (
+        ((w as f32 - screen.navigator_width()) * wide).max(120.0),
+        ((h as f32 - screen.setlist_bar_height()) * tall).max(120.0),
+    );
     let look = ::theme::current::use_look();
     let look = stage_view::StageLook {
         ground: look.chrome.surface_deep.css(),
@@ -5665,7 +6410,14 @@ fn CueEditorPanel() -> Element {
     let editor = {
         let (project, timeline) = (screen.project.read(), screen.timeline.read());
         let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
-        let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+        let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| {
+            project
+                .items
+                .all()
+                .iter()
+                .find(|item| item.kind == lighting_item::KIND)
+                .map(|item| item.id)
+        });
         item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead))
     };
     let hand = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().hand());
@@ -5713,7 +6465,13 @@ mod lyrics_tests {
     use chart::{ChartPage, PageBar, PageSection};
 
     fn bar(number: u32, lyric: Option<&str>, at: f64) -> PageBar {
-        PageBar { number, meter: (4, 4), lyric: lyric.map(str::to_owned), plays: vec![(at, at + 2.0)], ..PageBar::default() }
+        PageBar {
+            number,
+            meter: (4, 4),
+            lyric: lyric.map(str::to_owned),
+            plays: vec![(at, at + 2.0)],
+            ..PageBar::default()
+        }
     }
 
     /// Each bar's words a line, at the time it plays; a word broken over
@@ -5723,8 +6481,14 @@ mod lyrics_tests {
         let page = ChartPage {
             title: "Silent Night".into(),
             sections: vec![
-                PageSection { name: "Verse 1".into(), bars: vec![bar(1, Some("Si-"), 0.0), bar(2, Some("lent night"), 2.0), bar(3, None, 4.0)] },
-                PageSection { name: "Verse 2".into(), bars: vec![bar(4, Some("Ho-ly night"), 6.0)] },
+                PageSection {
+                    name: "Verse 1".into(),
+                    bars: vec![bar(1, Some("Si-"), 0.0), bar(2, Some("lent night"), 2.0), bar(3, None, 4.0)],
+                },
+                PageSection {
+                    name: "Verse 2".into(),
+                    bars: vec![bar(4, Some("Ho-ly night"), 6.0)],
+                },
             ],
             ..ChartPage::default()
         };
@@ -5749,7 +6513,12 @@ mod playhead_tests {
     #[test]
     fn the_cursor_is_where_the_sound_is_not_where_the_device_was_handed_it() {
         let rate = SampleRate::constant(48_000);
-        let state = TransportState { playing: true, anchor: Samples((28.2352f64 * 48_000.0).round() as i64), anchor_clock: 1_000, ..TransportState::new(rate, 85.001) };
+        let state = TransportState {
+            playing: true,
+            anchor: Samples((28.2352f64 * 48_000.0).round() as i64),
+            anchor_clock: 1_000,
+            ..TransportState::new(rate, 85.001)
+        };
         let late = 32_640; // 0.68 s
         let now = 1_000 + 48_000;
         let drawn = f64::from(playhead_seconds(&state, heard(now, late)));
@@ -5767,8 +6536,14 @@ mod playhead_tests {
         assert!(!super::drawn_from_again(&last, lit(0)), "the first frame draws");
         assert!(super::drawn_from_again(&last, lit(0)), "the same again draws nothing");
         assert!(!super::drawn_from_again(&last, lit(255)), "the lights moved");
-        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![1_u8]))), "unpaired");
-        assert!(!super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![2_u8]))), "the project moved");
+        assert!(
+            !super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![1_u8]))),
+            "unpaired"
+        );
+        assert!(
+            !super::drawn_from_again(&last, (Some([255_u8; 4]), None::<usize>, Some(vec![2_u8]))),
+            "the project moved"
+        );
     }
 }
 
@@ -5785,7 +6560,10 @@ mod toolbar_tests {
     }
 
     fn labels(shown: Shown) -> Vec<(String, bool)> {
-        toolbar_buttons(shown, false, false).into_iter().map(|button| (button.label, button.lit)).collect()
+        toolbar_buttons(shown, false, false)
+            .into_iter()
+            .map(|button| (button.label, button.lit))
+            .collect()
     }
 
     /// Stopped with nothing armed: add a track, play, record. Two armed:
@@ -5793,15 +6571,32 @@ mod toolbar_tests {
     #[test]
     fn the_arrangement_adds_a_track_plays_and_records() {
         let idle = Shown::default();
-        assert_eq!(labels(idle), [("+ Track".into(), false), ("Play".into(), false), ("Record".into(), false)]);
+        assert_eq!(
+            labels(idle),
+            [("+ Track".into(), false), ("Play".into(), false), ("Record".into(), false)]
+        );
         assert_eq!(labels(Shown { armed: 2, ..idle })[2], ("Record (2 armed)".into(), false));
         assert_eq!(labels(Shown { playing: true, ..idle })[1], ("Stop".into(), true));
-        assert_eq!(labels(Shown { playing: true, recording: true, armed: 1, ..idle })[2], ("Stop recording".into(), true));
-        let ids: Vec<_> = toolbar_buttons(idle, false, false).into_iter().map(|button| toolbar_id(button.press)).collect();
+        assert_eq!(
+            labels(Shown {
+                playing: true,
+                recording: true,
+                armed: 1,
+                ..idle
+            })[2],
+            ("Stop recording".into(), true)
+        );
+        let ids: Vec<_> = toolbar_buttons(idle, false, false)
+            .into_iter()
+            .map(|button| toolbar_id(button.press))
+            .collect();
         assert_eq!(ids, ["add-track", "play", "record"]);
         assert_eq!(toolbar_buttons(idle, false, false)[2].press, ToolbarPress::Transport(Press::Record));
         // Session's window: New and Open first, Open lit while its list is out.
-        let session: Vec<_> = toolbar_buttons(idle, true, true).into_iter().map(|button| (toolbar_id(button.press), button.lit)).collect();
+        let session: Vec<_> = toolbar_buttons(idle, true, true)
+            .into_iter()
+            .map(|button| (toolbar_id(button.press), button.lit))
+            .collect();
         assert_eq!(session[..3], [("new-session", false), ("open-session", true), ("add-track", false)]);
     }
 }
@@ -5812,7 +6607,9 @@ mod right_group_tests {
     use dock_model::dockspace::{AreaRef, Shown};
 
     fn on_the_right(space: &Dockspace, kind: &str) -> bool {
-        space.of_kind(kind).any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Right), _))))
+        space
+            .of_kind(kind)
+            .any(|panel| matches!(space.locate(panel.id), Some((AreaRef::Edge(Side::Right), _))))
     }
 
     #[test]

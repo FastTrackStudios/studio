@@ -102,13 +102,28 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a lane's form", "the lane's form button: pedal, amp head, rack, strip, block, mini"),
     ("save a block preset", "Save on the block"),
     ("save a layer or chain preset", "Save layer, Save chain"),
-    ("load a preset", "press it: a block's into the block picked, a layer's into the lane picked, a chain's into the chain"),
+    (
+        "load a preset",
+        "press it: a block's into the block picked, a layer's into the lane picked, a chain's into the chain",
+    ),
     ("group blocks into a module", "Group on a block"),
     ("a macro", "touch a control, then assign on the macro"),
-    ("the chain played live", "an armed track monitoring its input: filmed in the signal script, where the engine plays"),
-    ("the same face in the mixer's insert", "an FX slot pressed in the mixer: the block's face in the strip, a block where it's narrow"),
-    ("save a module preset", "not yet: no button for it (the action is there, presets.save_module_preset)"),
-    ("parallel layers drawn as branches", "not yet: a send is shown as its text beside the lane"),
+    (
+        "the chain played live",
+        "an armed track monitoring its input: filmed in the signal script, where the engine plays",
+    ),
+    (
+        "the same face in the mixer's insert",
+        "an FX slot pressed in the mixer: the block's face in the strip, a block where it's narrow",
+    ),
+    (
+        "save a module preset",
+        "not yet: no button for it (the action is there, presets.save_module_preset)",
+    ),
+    (
+        "parallel layers drawn as branches",
+        "not yet: a send is shown as its text beside the lane",
+    ),
 ];
 
 /// What the editor names, for scripts (`showcase_kit::point`).
@@ -118,7 +133,10 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the block {name}", "[data-block-named={name}]"),
     ("the name of block {name}", "[data-block-named={name}] [data-block-name]"),
     ("the {knob} knob of block {name}", "[data-block-named={name}] [data-knob={knob}]"),
-    ("the {switch} switch of block {name}", "[data-block-named={name}] [data-switch={switch}]"),
+    (
+        "the {switch} switch of block {name}",
+        "[data-block-named={name}] [data-switch={switch}]",
+    ),
     ("the footswitch of block {name}", "[data-block-named={name}] [data-footswitch]"),
     ("the bypass of block {name}", "[data-block-named={name}] [data-block-bypass]"),
     ("the remove button of block {name}", "[data-block-named={name}] [data-remove-block]"),
@@ -133,11 +151,21 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the spectrum", "[data-spectrum]"),
     ("the live line", "[data-live]"),
     ("the strip face of block {id}", "[data-strip-face={id}]"),
-    ("the {knob} knob of the strip face of block {id}", "[data-strip-face={id}] [data-knob={knob}]"),
+    (
+        "the {knob} knob of the strip face of block {id}",
+        "[data-strip-face={id}] [data-knob={knob}]",
+    ),
 ];
 
 /// The forms a lane's form button goes round.
-pub const LANE_FORMS: [FormFactor; 6] = [FormFactor::Pedal, FormFactor::AmpHead, FormFactor::Rack { units: 2 }, FormFactor::Lane, FormFactor::Block, FormFactor::Mini];
+pub const LANE_FORMS: [FormFactor; 6] = [
+    FormFactor::Pedal,
+    FormFactor::AmpHead,
+    FormFactor::Rack { units: 2 },
+    FormFactor::Lane,
+    FormFactor::Block,
+    FormFactor::Mini,
+];
 
 /// Where a person is: the selected lane and block, the last control
 /// touched (for "assign"), a block being dragged, and replace mode.
@@ -167,7 +195,9 @@ pub fn ChainEditor(
 ) -> Element {
     let mut focus = use_signal(Focus::default);
     let registry_for_view = registry.clone();
-    let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_));
+    let own_face = move |processor: &str, name: &str, form: FormFactor| {
+        matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_))
+    };
     let Some(chain) = chains.chain(whose) else {
         return rsx! {
             div { "data-chain": "none", class: "chain chain-empty", style: "display:flex; gap:12px; align-items:flex-start; padding:12px; color:#aaa; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
@@ -188,7 +218,11 @@ pub fn ChainEditor(
         };
     };
     let view = chain_view(chain, whose, &own_face, &catalog, form);
-    let selected_layer = focus.read().layer.clone().or_else(|| view.layers.first().map(|layer| layer.name.clone()));
+    let selected_layer = focus
+        .read()
+        .layer
+        .clone()
+        .or_else(|| view.layers.first().map(|layer| layer.name.clone()));
     let send = move |edit: SignalEdit| {
         let _ = execute.call(edit);
     };
@@ -204,7 +238,11 @@ pub fn ChainEditor(
             send(edit);
         }
     };
-    let selected = focus.read().block.clone().and_then(|(layer, block)| view.block(&layer, &block).cloned().map(|view| (layer, view)));
+    let selected = focus
+        .read()
+        .block
+        .clone()
+        .and_then(|(layer, block)| view.block(&layer, &block).cloned().map(|view| (layer, view)));
     // Tapped between its blocks: a chain the engine runs block by block
     // (one layer, no modules: `project_graph::effects`' plain chain).
     let tapped = view.layers.len() == 1 && view.layers[0].groups.iter().all(|group| group.module.is_none());
@@ -273,7 +311,14 @@ fn fresh() -> u64 {
 }
 
 #[component]
-fn MacroKnob(whose: ChainOwner, name: String, value: f64, targets: usize, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn MacroKnob(
+    whose: ChainOwner,
+    name: String,
+    value: f64,
+    targets: usize,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
     let (set_name, assign_name) = (name.clone(), name.clone());
     let percent = (value * 100.0).round();
     rsx! {
@@ -294,15 +339,27 @@ fn MacroKnob(whose: ChainOwner, name: String, value: f64, targets: usize, focus:
 }
 
 #[component]
-fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>, selected: bool, #[props(default)] tapped: bool) -> Element {
+fn Lane(
+    whose: ChainOwner,
+    layer: LayerView,
+    registry: Registry,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+    selected: bool,
+    #[props(default)] tapped: bool,
+) -> Element {
     let send = move |edit: SignalEdit| {
         let _ = execute.call(edit);
     };
     let name = layer.name.clone();
-    let next_form = LANE_FORMS.iter().position(|form| *form == layer.form).map_or(LANE_FORMS[0], |at| LANE_FORMS[(at + 1) % LANE_FORMS.len()]);
+    let next_form = LANE_FORMS
+        .iter()
+        .position(|form| *form == layer.form)
+        .map_or(LANE_FORMS[0], |at| LANE_FORMS[(at + 1) % LANE_FORMS.len()]);
     let mute = layer.mute;
     let count = layer.blocks().count() as u32;
-    let (select_name, form_name, mute_name, save_name, drop_name, remove_name) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
+    let (select_name, form_name, mute_name, save_name, drop_name, remove_name) =
+        (name.clone(), name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
     let border = if selected { "#7aa2f7" } else { "#333" };
     rsx! {
         div { "data-layer": "{name}", "data-form": "{layer.form.id()}",
@@ -380,7 +437,13 @@ fn TapMeter(place: u32) -> Element {
         };
     };
     let fill = ((db + 60.0) / 60.0).clamp(0.0, 1.0) * 72.0;
-    let colour = if db > -6.0 { "#f7768e" } else if db > -18.0 { "#e0af68" } else { "#9ece6a" };
+    let colour = if db > -6.0 {
+        "#f7768e"
+    } else if db > -18.0 {
+        "#e0af68"
+    } else {
+        "#9ece6a"
+    };
     let shown = if db <= -120.0 { "silent".to_owned() } else { format!("{db:.0}") };
     rsx! {
         div { "data-tap-meter": "{place}", "data-db": "{db:.1}", title: "{shown} dBFS", style: "{column}",
@@ -396,9 +459,13 @@ fn TapMeter(place: u32) -> Element {
 /// chain's output, from the engine's taps; or why nothing is measured.
 #[component]
 fn LiveLine(tapped: bool) -> Element {
-    let Some(live) = try_use_context::<LiveTaps>() else { return rsx! {} };
+    let Some(live) = try_use_context::<LiveTaps>() else {
+        return rsx! {};
+    };
     let live = live.0.read().clone();
-    let note = live.note.clone().or_else(|| (!tapped).then(|| "A chain with more layers or modules plays as one node: the engine can't tap between its blocks yet.".to_owned()));
+    let note = live.note.clone().or_else(|| {
+        (!tapped).then(|| "A chain with more layers or modules plays as one node: the engine can't tap between its blocks yet.".to_owned())
+    });
     let (width, height) = (240.0, 40.0);
     let bars = spectrum_bars(&live.spectrum, width, height);
     rsx! {
@@ -433,7 +500,9 @@ fn spectrum_bars(spectrum: &[f32], width: f64, height: f64) -> String {
 /// A lane's level: a leaf of its own, so a meter moving re-renders nothing else.
 #[component]
 fn LaneMeter(layer: String) -> Element {
-    let level = try_use_context::<Meters>().and_then(|meters| meters.0.read().iter().find(|(name, _)| *name == layer).map(|(_, level)| *level)).unwrap_or(0.0);
+    let level = try_use_context::<Meters>()
+        .and_then(|meters| meters.0.read().iter().find(|(name, _)| *name == layer).map(|(_, level)| *level))
+        .unwrap_or(0.0);
     let width = (level.clamp(0.0, 1.0) * 60.0).round();
     rsx! {
         div { "data-meter": "{layer}", style: "width:60px; height:6px; background:#222; border-radius:3px; position:relative;",
@@ -443,16 +512,53 @@ fn LaneMeter(layer: String) -> Element {
 }
 
 #[component]
-fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn Block(
+    tapped: bool,
+    whose: ChainOwner,
+    layer: String,
+    block: BlockView,
+    registry: Registry,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
     let send = move |edit: SignalEdit| {
         let _ = execute.call(edit);
     };
     let (id, bypass) = (block.id.clone(), block.bypass);
-    let (grab_layer, grab_id, drop_layer, drop_id, select_layer, select_id, remove_layer, remove_id, save_layer, save_id, bypass_layer, bypass_id) =
-        (layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone());
+    let (
+        grab_layer,
+        grab_id,
+        drop_layer,
+        drop_id,
+        select_layer,
+        select_id,
+        remove_layer,
+        remove_id,
+        save_layer,
+        save_id,
+        bypass_layer,
+        bypass_id,
+    ) = (
+        layer.clone(),
+        id.clone(),
+        layer.clone(),
+        id.clone(),
+        layer.clone(),
+        id.clone(),
+        layer.clone(),
+        id.clone(),
+        layer.clone(),
+        id.clone(),
+        layer.clone(),
+        id.clone(),
+    );
     let index = block.index;
     let save_name = block.name.clone();
-    let selected = focus.read().block.as_ref().is_some_and(|(at, chosen)| *at == layer && *chosen == id);
+    let selected = focus
+        .read()
+        .block
+        .as_ref()
+        .is_some_and(|(at, chosen)| *at == layer && *chosen == id);
     let border = if selected { "#7aa2f7" } else { "#444" };
     rsx! {
         div { "data-block": "{id}", "data-block-named": "{block.name}", "data-processor": "{block.processor}",
@@ -493,26 +599,48 @@ fn Block(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, regis
 /// A block's face in `form`: a control moved sends the parameter by its
 /// id, and is remembered as the last touched (for a macro's "assign").
 #[component]
-fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, registry: Registry, form: FormFactor, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn BlockFace(
+    tapped: bool,
+    whose: ChainOwner,
+    layer: String,
+    block: BlockView,
+    registry: Registry,
+    form: FormFactor,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
     let taps = try_use_context::<LiveTaps>();
     let own_feeds = try_use_context::<ReadFeeds>();
     let selected = (form == FormFactor::Panel && matches!(block.processor.as_str(), "fts:comp" | "fts:de-esser")).then(|| block.id.clone());
     let meters = use_memo(use_reactive!(|selected| {
         let id = selected.as_ref()?;
         let live = taps?;
-        live.0.read().compressors.iter().find(|(slot, _)| slot == id).map(|(_, data)| data.clone())
+        live.0
+            .read()
+            .compressors
+            .iter()
+            .find(|(slot, _)| slot == id)
+            .map(|(_, data)| data.clone())
     }));
     let show_spectrum = form == FormFactor::Panel && block.processor == "fts:de-esser";
     let spectrum = use_memo(use_reactive!(|show_spectrum| {
-        taps.filter(|_| show_spectrum).map(|live| live.0.read().spectrum.clone()).unwrap_or_default()
+        taps.filter(|_| show_spectrum)
+            .map(|live| live.0.read().spectrum.clone())
+            .unwrap_or_default()
     }));
-    use_context_provider(|| deesser_view::Live { meters: meters.into(), spectrum: spectrum.into() });
+    use_context_provider(|| deesser_view::Live {
+        meters: meters.into(),
+        spectrum: spectrum.into(),
+    });
     use_context_provider(|| dynamics_view::pro_c_panel::LiveMeters(meters.into()));
     use_context_provider(|| gate_face::Tap(tapped.then_some(block.index as usize)));
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
     let parameters = block.parameters.clone();
     let on_change = use_callback(move |(parameter, value): (ParameterId, f64)| {
-        let range = parameters.iter().find(|each| each.id == parameter).map_or((0.0, 1.0), |each| (each.min, each.max));
+        let range = parameters
+            .iter()
+            .find(|each| each.id == parameter)
+            .map_or((0.0, 1.0), |each| (each.min, each.max));
         focus.with_mut(|focus| focus.touched = Some((change_layer.clone(), change_id.clone(), parameter.clone(), range.0, range.1)));
         let _ = execute.call(edit::set_parameter(whose, &change_layer, &change_id, &parameter, value));
     });
@@ -529,7 +657,10 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
     let faces = try_use_context::<effect_panel::window::Faces>();
     let effect = block.processor.strip_prefix("fts:").map(str::to_string);
     let packaged = form == FormFactor::Panel
-        && faces.as_ref().zip(effect.as_ref()).is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
+        && faces
+            .as_ref()
+            .zip(effect.as_ref())
+            .is_some_and(|(faces, effect)| faces.library.read().is_ok_and(|l| l.pro(effect).is_some()));
     if packaged && let Some(effect) = effect {
         let held = panel_held(&block);
         let mut feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
@@ -579,7 +710,13 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
 }
 
 /// A panel's changes, run: a refusal is said on the window's line.
-pub(crate) fn send_panel_changes(execute: Callback<SignalEdit, Result<(), String>>, whose: ChainOwner, layer: &str, id: &str, changes: Vec<effect_panel::Change>) {
+pub(crate) fn send_panel_changes(
+    execute: Callback<SignalEdit, Result<(), String>>,
+    whose: ChainOwner,
+    layer: &str,
+    id: &str,
+    changes: Vec<effect_panel::Change>,
+) {
     if let Some(edit) = panel_edit(whose, layer, id, changes) {
         let _ = execute.call(edit); // A refusal is said on the window's line.
     }
@@ -644,9 +781,18 @@ fn panel_feeds(readings: &comp::MeterReadings) -> Vec<(String, Vec<f64>)> {
         ("input".into(), pair(readings.input_peak_db)),
         ("output".into(), pair(readings.output_peak_db)),
         ("gain_reduction".into(), vec![-f64::from(readings.gr_db.max(0.0))]),
-        ("input_history".into(), readings.history.iter().map(|p| f64::from(p.input_db)).collect()),
-        ("output_history".into(), readings.history.iter().map(|p| f64::from(p.output_db)).collect()),
-        ("gain_reduction_history".into(), readings.history.iter().map(|p| -f64::from(p.gr_db.max(0.0))).collect()),
+        (
+            "input_history".into(),
+            readings.history.iter().map(|p| f64::from(p.input_db)).collect(),
+        ),
+        (
+            "output_history".into(),
+            readings.history.iter().map(|p| f64::from(p.output_db)).collect(),
+        ),
+        (
+            "gain_reduction_history".into(),
+            readings.history.iter().map(|p| -f64::from(p.gr_db.max(0.0))).collect(),
+        ),
     ]
 }
 
@@ -672,7 +818,12 @@ fn Browser(catalog: Catalog, on_pick: EventHandler<String>) -> Element {
 }
 
 #[component]
-fn PresetList(presets: Vec<PresetEntry>, whose: ChainOwner, focus: Signal<Focus>, execute: Callback<SignalEdit, Result<(), String>>) -> Element {
+fn PresetList(
+    presets: Vec<PresetEntry>,
+    whose: ChainOwner,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
     rsx! {
         div { "data-presets": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px;",
             div { style: "color:#888;", "Presets" }

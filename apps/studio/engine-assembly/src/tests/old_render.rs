@@ -57,9 +57,11 @@ use std::{
     },
 };
 
+use crate::{Config, Engine, Output};
 use audio::{Audio, AudioBuffer};
 use device_input::{Heard, Hearing, TrackInput, device_input};
 use effect_chains::{EffectsAction, Owner};
+use effect_making::{EffectStatus, Hosting, Unmade};
 use item::{ItemAction, ItemId};
 use jobs::Jobs as _;
 use midi::{Midi, MidiEvent};
@@ -73,8 +75,6 @@ use project::{Project, ProjectAction};
 use project_graph::{Makes, Plays, Role};
 use render::{Listen, Listening, Point, ReadTaps, RenderPoints, Span, Tap};
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
-use crate::{Config, Engine, Output};
-use effect_making::{EffectStatus, Hosting, Unmade};
 use time::{Block, SampleRate, Samples};
 use track::{Track, TrackAction, TrackId};
 use transport::{Timeline, TimelineEvent, Transport, TransportAction};
@@ -630,10 +630,13 @@ fn render_survives_poisoned_plugin_instances() {
     assert!(crashed.is_ok(), "the edit went through: the making's panic is caught");
     assert!(!panics.load(Ordering::SeqCst), "and it did panic");
     assert!(
-        engine
-            .effects()
-            .iter()
-            .any(|report| report.slot == Some(10) && matches!(&report.status, EffectStatus::Unavailable { why: Unmade::Panicked { .. } })),
+        engine.effects().iter().any(|report| report.slot == Some(10)
+            && matches!(
+                &report.status,
+                EffectStatus::Unavailable {
+                    why: Unmade::Panicked { .. }
+                }
+            )),
         "the plug-in is reported, as panicked: {:?}",
         engine.effects()
     );
@@ -875,7 +878,10 @@ fn an_offline_render_keeps_the_song_it_began_with() {
     // Past play's fade-in (`transport::DECLICK_FRAMES`, stereo), which a
     // render doesn't have.
     let faded = 2 * transport::DECLICK_FRAMES as usize;
-    assert!(worst(&live[faded..], &next[faded..live.len()]) < 1e-6, "what plays is the next render");
+    assert!(
+        worst(&live[faded..], &next[faded..live.len()]) < 1e-6,
+        "what plays is the next render"
+    );
     assert_ne!(next[..live.len()], untouched[..live.len()]);
 }
 

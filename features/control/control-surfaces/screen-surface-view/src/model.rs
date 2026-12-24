@@ -45,8 +45,12 @@ impl Cells {
 
     /// The cell under a point of the pane, inside the grid.
     pub fn cell_at(&self, x: f64, y: f64) -> (u16, u16) {
-        let column = (x / self.width * f64::from(self.grid.columns)).floor().clamp(0.0, f64::from(self.grid.columns - 1));
-        let row = (y / self.height * f64::from(self.grid.rows)).floor().clamp(0.0, f64::from(self.grid.rows - 1));
+        let column = (x / self.width * f64::from(self.grid.columns))
+            .floor()
+            .clamp(0.0, f64::from(self.grid.columns - 1));
+        let row = (y / self.height * f64::from(self.grid.rows))
+            .floor()
+            .clamp(0.0, f64::from(self.grid.rows - 1));
         (column as u16, row as u16)
     }
 }
@@ -54,21 +58,32 @@ impl Cells {
 /// A vertical fader's value with the pointer `from_top` pixels down a
 /// track `height` tall: `max` at the top, `min` at the bottom.
 pub fn fader_value(from_top: f64, height: f64, min: f32, max: f32) -> f32 {
-    let up = if height > 0.0 { (1.0 - from_top / height).clamp(0.0, 1.0) } else { 0.0 };
+    let up = if height > 0.0 {
+        (1.0 - from_top / height).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     min + (max - min) * up as f32
 }
 
 /// How full a fader showing `value` is, 0 to 1.
 pub fn fader_fill(value: f64, min: f32, max: f32) -> f64 {
     let span = f64::from(max - min);
-    if span.abs() < f64::EPSILON { 0.0 } else { ((value - f64::from(min)) / span).clamp(0.0, 1.0) }
+    if span.abs() < f64::EPSILON {
+        0.0
+    } else {
+        ((value - f64::from(min)) / span).clamp(0.0, 1.0)
+    }
 }
 
 /// The surface's variables as they start, read as `var.<name>`.
 pub fn starting(variables: &[Variable]) -> Readings {
     let mut readings = Readings::default();
     for variable in variables {
-        readings.set(format!("var.{}", variable.name), variable.initial.as_deref().map_or(Reading::Number(0.0), reading));
+        readings.set(
+            format!("var.{}", variable.name),
+            variable.initial.as_deref().map_or(Reading::Number(0.0), reading),
+        );
     }
     readings
 }
@@ -138,7 +153,12 @@ pub struct DeskColumn {
 /// The desk's columns the `families` filter keeps (all, when empty), each
 /// with its entries, in the desk's order.
 pub fn columns(columns: &[Record], entries: &[Record], families: &[String]) -> Vec<DeskColumn> {
-    let kept = |record: &Record| families.is_empty() || record.get("family").is_some_and(|family| families.iter().any(|f| *f == family.text()));
+    let kept = |record: &Record| {
+        families.is_empty()
+            || record
+                .get("family")
+                .is_some_and(|family| families.iter().any(|f| *f == family.text()))
+    };
     let mut by_column: std::collections::BTreeMap<Option<u64>, Vec<Record>> = std::collections::BTreeMap::new();
     for entry in entries {
         by_column.entry(whole(entry, "column")).or_default().push(entry.clone());
@@ -146,7 +166,10 @@ pub fn columns(columns: &[Record], entries: &[Record], families: &[String]) -> V
     columns
         .iter()
         .filter(|column| kept(column))
-        .map(|column| DeskColumn { column: column.clone(), entries: by_column.remove(&whole(column, "column")).unwrap_or_default() })
+        .map(|column| DeskColumn {
+            column: column.clone(),
+            entries: by_column.remove(&whole(column, "column")).unwrap_or_default(),
+        })
         .collect()
 }
 

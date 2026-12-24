@@ -38,7 +38,9 @@ pub fn read(folder: &Path) -> Vec<ToolFile> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            is_tool(&name).then(|| std::fs::read(entry.path()).ok().map(|bytes| (name, bytes))).flatten()
+            is_tool(&name)
+                .then(|| std::fs::read(entry.path()).ok().map(|bytes| (name, bytes)))
+                .flatten()
         })
         .collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -60,7 +62,11 @@ pub fn changed(folder: &Path) -> Option<std::time::SystemTime> {
 /// binds; one that doesn't load is left out.
 #[must_use]
 pub fn ids(files: &[ToolFile]) -> Vec<String> {
-    files.iter().filter_map(|(name, bytes)| ScriptTool::from_file(name, bytes).ok()).map(|tool| tool.id().to_owned()).collect()
+    files
+        .iter()
+        .filter_map(|(name, bytes)| ScriptTool::from_file(name, bytes).ok())
+        .map(|tool| tool.id().to_owned())
+        .collect()
 }
 
 /// What makes the tools in `files`, fresh each time, for the arrangement;
@@ -122,7 +128,10 @@ fn acts(out: Out<action_call::Call>) -> Out<Act> {
     match out {
         Out::Nothing => Out::Nothing,
         Out::Cursor(cursor) => Out::Cursor(cursor),
-        Out::Preview { actions, readout } => Out::Preview { actions: calls(actions, true), readout },
+        Out::Preview { actions, readout } => Out::Preview {
+            actions: calls(actions, true),
+            readout,
+        },
         Out::Commit(actions) => Out::Commit(calls(actions, false)),
         Out::Done(actions) => Out::Done(calls(actions, false)),
         Out::Cancel => Out::Cancel,
@@ -137,5 +146,6 @@ fn acts(out: Out<action_call::Call>) -> Out<Act> {
 pub fn refused(action: &actions::Action, live: bool) -> Option<String> {
     let name = action.name();
     let entry = actions::CATALOG.iter().find(|entry| entry.name == name)?;
-    (live && !action_surface::is_windows_own(entry)).then(|| format!("{name}: a preview may only change the view; commit it when the gesture is let go"))
+    (live && !action_surface::is_windows_own(entry))
+        .then(|| format!("{name}: a preview may only change the view; commit it when the gesture is let go"))
 }

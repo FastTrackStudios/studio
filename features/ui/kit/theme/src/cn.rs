@@ -78,23 +78,14 @@ mod tests {
 
     #[test]
     fn merge_helpers_preserve_non_conflicting_classes() {
-        assert_eq!(
-            merge_slice(&["bg-card ring-1", "py-2"]),
-            "bg-card ring-1 py-2"
-        );
+        assert_eq!(merge_slice(&["bg-card ring-1", "py-2"]), "bg-card ring-1 py-2");
         assert_eq!(merge_slice(&["", "px-4"]), "px-4");
     }
 
     #[test]
     fn merge_helpers_keep_variant_conflicts_scoped() {
-        assert_eq!(
-            merge_slice(&["hover:bg-muted", "focus:bg-muted"]),
-            "hover:bg-muted focus:bg-muted"
-        );
-        assert_eq!(
-            merge_slice(&["hover:bg-muted", "hover:bg-accent"]),
-            "hover:bg-accent"
-        );
+        assert_eq!(merge_slice(&["hover:bg-muted", "focus:bg-muted"]), "hover:bg-muted focus:bg-muted");
+        assert_eq!(merge_slice(&["hover:bg-muted", "hover:bg-accent"]), "hover:bg-accent");
     }
 
     #[test]
@@ -103,12 +94,7 @@ mod tests {
         let disabled = false;
 
         assert_eq!(
-            crate::cn!(
-                "btn",
-                (active, "bg-primary"),
-                (disabled, "opacity-50"),
-                Some("px-4")
-            ),
+            crate::cn!("btn", (active, "bg-primary"), (disabled, "opacity-50"), Some("px-4")),
             "btn bg-primary px-4"
         );
     }
@@ -119,9 +105,6 @@ mod tests {
         classes.insert("rounded-md".to_string(), true);
         classes.insert("hidden".to_string(), false);
 
-        assert_eq!(
-            crate::cn!(["px-2", "py-1"], classes, "py-3"),
-            "px-2 rounded-md py-3"
-        );
+        assert_eq!(crate::cn!(["px-2", "py-1"], classes, "py-3"), "px-2 rounded-md py-3");
     }
 }

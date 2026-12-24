@@ -49,11 +49,22 @@ fn every_track_of_the_song_is_a_row_in_order_with_its_values() {
     assert_eq!(kick_in.input, "In 1");
     assert!(kick_in.items > 0, "the kick's mic has the song's takes on it");
     assert_eq!(row(&rows, KICK).input, "MIDI 31 · ch all");
-    assert!(rows.iter().all(|row| row.in_arrangement), "the song shows every track in the arrangement");
+    assert!(
+        rows.iter().all(|row| row.in_arrangement),
+        "the song shows every track in the arrangement"
+    );
     for row in &rows {
-        assert_eq!(row.in_mixer, !project.mixer.look(row.id).hidden_in_mixer, "{}: in the mixer as the song says", row.name);
+        assert_eq!(
+            row.in_mixer,
+            !project.mixer.look(row.id).hidden_in_mixer,
+            "{}: in the mixer as the song says",
+            row.name
+        );
     }
-    assert!(rows.iter().any(|row| !row.in_mixer), "the golden song hides its DI tracks from the mixer");
+    assert!(
+        rows.iter().any(|row| !row.in_mixer),
+        "the golden song hides its DI tracks from the mixer"
+    );
     assert!(rows.iter().any(|row| row.effects > 0), "and has effects on some");
     let items: usize = rows.iter().map(|row| row.items).sum();
     assert_eq!(items, project.items.all().len(), "every item counted on its track");
@@ -87,21 +98,37 @@ fn inputs_read_as_a_person_says_them() {
     assert_eq!(input_words(Some(Input::Audio { channel: 2 }), None), "In 3");
     assert_eq!(input_words(Some(Input::Stereo { channel: 0 }), None), "In 1/2");
     assert_eq!(
-        input_words(Some(Input::Midi {
-            device: None,
-            channel: None
-        }), None),
+        input_words(
+            Some(Input::Midi {
+                device: None,
+                channel: None
+            }),
+            None
+        ),
         "MIDI all"
     );
     assert_eq!(
-        input_words(Some(Input::Midi {
-            device: Some(2),
-            channel: Some(10)
-        }), None),
+        input_words(
+            Some(Input::Midi {
+                device: Some(2),
+                channel: Some(10)
+            }),
+            None
+        ),
         "MIDI 2 · ch 10"
     );
     let keys = mixer::MidiPort::new("in:Keystation 61", "Keystation 61");
-    assert_eq!(input_words(Some(Input::Midi { device: Some(0), channel: None }), Some(&keys)), "Keystation 61 · ch all", "the port it keeps");
+    assert_eq!(
+        input_words(
+            Some(Input::Midi {
+                device: Some(0),
+                channel: None
+            }),
+            Some(&keys)
+        ),
+        "Keystation 61 · ch all",
+        "the port it keeps"
+    );
 }
 
 #[test]

@@ -20,26 +20,14 @@ const LCD_BG: (&str, &str) = ("#2d3a33", "#23302a");
 const LCD_INK: &str = "#d6e4d8";
 
 fn black(class: &'static str) -> Enclosure<'static> {
-    Enclosure::new(class, BLACK, "satin")
-        .base("#0b0b0b")
-        .jacks("top")
+    Enclosure::new(class, BLACK, "satin").base("#0b0b0b").jacks("top")
 }
 
 /// A hexagram (two interlaced triangles) printed at (`cx`, `cy`).
 fn hexagram(b: &mut Builder<'_>, p: NodeId, size: (f64, f64), (cx, cy): (f64, f64), r: f64) {
     for rot in [0.0, 180.0] {
-        let pts: Vec<(f64, f64)> = (0..3)
-            .map(|i| draw::polar(cx, cy, r, rot + 120.0 * f64::from(i)))
-            .collect();
-        let mut n = draw::path(
-            "hexagram",
-            0.0,
-            0.0,
-            size.0,
-            size.1,
-            draw::polygon(&pts),
-            draw::solid(INK),
-        );
+        let pts: Vec<(f64, f64)> = (0..3).map(|i| draw::polar(cx, cy, r, rot + 120.0 * f64::from(i))).collect();
+        let mut n = draw::path("hexagram", 0.0, 0.0, size.0, size.1, draw::polygon(&pts), draw::solid(INK));
         n.fills = Vec::new();
         n.stroke = frame::document::proto::Stroke {
             paints: vec![draw::solid(INK)],
@@ -94,10 +82,7 @@ fn delay() -> Face {
             let t = rk::mini_toggle(b, p, name, &a(addr), (x, 38.0), 14.0, "chrome");
             art::label_letter(b, t, name, (x, 22.0), art::knob_letter(6.8));
             for dx in [-6.0, 6.0] {
-                b.add(
-                    p,
-                    draw::circle("position dot", x + dx, 50.0, 1.2, draw::solid(INK)),
-                );
+                b.add(p, draw::circle("position dot", x + dx, 50.0, 1.2, draw::solid(INK)));
             }
         }
         // The LCD.
@@ -151,18 +136,7 @@ fn delay() -> Face {
         // The bottom corners: ENGAGE and TAP TEMPO, LEDs inboard of them.
         art::switch_ring(b, p, (30.0, 228.0), 19.0);
         art::switch_ring(b, p, (w - 30.0, 228.0), 19.0);
-        let on = art::stomp(
-            b,
-            p,
-            "Engage",
-            &a("on"),
-            (30.0, 228.0),
-            30.0,
-            GREEN,
-            (39.0, 5.0),
-            14.0,
-            false,
-        );
+        let on = art::stomp(b, p, "Engage", &a("on"), (30.0, 228.0), 30.0, GREEN, (39.0, 5.0), 14.0, false);
         art::label_letter(b, on, "ENGAGE", (66.0, 252.0), art::knob_letter(7.0));
         let tap = art::stomp(
             b,
@@ -176,13 +150,7 @@ fn delay() -> Face {
             14.0,
             true,
         );
-        art::label_letter(
-            b,
-            tap,
-            "TAP TEMPO",
-            (w - 66.0, 252.0),
-            art::knob_letter(7.0),
-        );
+        art::label_letter(b, tap, "TAP TEMPO", (w - 66.0, 252.0), art::knob_letter(7.0));
         art::badge(b, p, size, (w / 2.0, 247.0), 96.0);
     });
     let params = vec![
@@ -256,18 +224,7 @@ fn reverb() -> Face {
         art::flourish(b, p, size, (w / 2.0 - 26.0, 204.0), 22.0, true);
         art::flourish(b, p, size, (w / 2.0 + 26.0, 204.0), 22.0, false);
         art::switch_ring(b, p, (w / 2.0, 235.0), 21.0);
-        art::stomp(
-            b,
-            p,
-            "Bypass",
-            &a("on"),
-            (w / 2.0, 235.0),
-            34.0,
-            GREEN,
-            (0.0, -31.0),
-            17.0,
-            false,
-        );
+        art::stomp(b, p, "Bypass", &a("on"), (w / 2.0, 235.0), 34.0, GREEN, (0.0, -31.0), 17.0, false);
         art::badge(b, p, size, (w / 2.0, 265.0), 100.0);
     });
     let params = vec![

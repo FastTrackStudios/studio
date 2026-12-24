@@ -33,7 +33,13 @@ pub const MOST_LETTERS: usize = 280;
 /// `Harbor Lights.Ann.annotations.json`.
 #[must_use]
 pub fn file_name(stem: &str, who: &str) -> String {
-    let safe = |letter: char| if letter.is_alphanumeric() || matches!(letter, '-' | '_' | '@' | ' ') { letter } else { '-' };
+    let safe = |letter: char| {
+        if letter.is_alphanumeric() || matches!(letter, '-' | '_' | '@' | ' ') {
+            letter
+        } else {
+            '-'
+        }
+    };
     let who: String = who.trim().chars().map(safe).collect();
     let who = if who.is_empty() { "me" } else { &who };
     alloc::format!("{stem}.{who}.annotations.json")
@@ -110,9 +116,13 @@ pub struct Annotations {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AnnotationAction {
-    Draw { mark: Mark },
+    Draw {
+        mark: Mark,
+    },
     /// Rub one out.
-    Erase { id: u64 },
+    Erase {
+        id: u64,
+    },
     /// Rub all of them out.
     Clear,
 }
@@ -165,7 +175,11 @@ impl Annotations {
                 alloc::vec![AnnotationAction::Erase { id: mark.id }]
             }
             AnnotationAction::Erase { id } => {
-                let at = self.marks.iter().position(|mark| mark.id == *id).ok_or(AnnotationError::NoSuchMark)?;
+                let at = self
+                    .marks
+                    .iter()
+                    .position(|mark| mark.id == *id)
+                    .ok_or(AnnotationError::NoSuchMark)?;
                 let mark = after.marks.remove(at);
                 after.erased.insert(*id);
                 alloc::vec![after.drawn_again(mark)]

@@ -73,14 +73,8 @@ impl LibrarySettings {
     ///
     /// [`DefaultProfileError::NoDefault`] when no default is set,
     /// [`DefaultProfileError::DefaultMissing`] when it names an absent profile.
-    pub fn default_profile<'a>(
-        &self,
-        profiles: &'a [Profile],
-    ) -> Result<&'a Profile, DefaultProfileError> {
-        let id = self
-            .default_profile_id
-            .as_ref()
-            .ok_or(DefaultProfileError::NoDefault)?;
+    pub fn default_profile<'a>(&self, profiles: &'a [Profile]) -> Result<&'a Profile, DefaultProfileError> {
+        let id = self.default_profile_id.as_ref().ok_or(DefaultProfileError::NoDefault)?;
         profiles
             .iter()
             .find(|p| &p.id == id)
@@ -110,10 +104,7 @@ impl std::fmt::Display for DefaultProfileError {
             Self::DefaultMissing(id) => write!(f, "default profile {id} not found"),
             Self::NoDefaultPatch(id) => write!(f, "default profile {id} has no default patch"),
             Self::PatchNotFound(id) => write!(f, "patch {id} not found in any profile"),
-            Self::CannotDeleteDefault(id) => write!(
-                f,
-                "profile {id} is the library default; choose another default before deleting it"
-            ),
+            Self::CannotDeleteDefault(id) => write!(f, "profile {id} is the library default; choose another default before deleting it"),
         }
     }
 }
@@ -124,16 +115,8 @@ impl std::error::Error for DefaultProfileError {}
 
 /// A fresh All-Around profile with one patch (its default) on `target`.
 #[must_use]
-pub fn all_around_profile(
-    id: impl Into<ProfileId>,
-    patch_id: impl Into<PatchId>,
-    target: PatchTarget,
-) -> Profile {
-    Profile::new(
-        id,
-        ALL_AROUND_NAME,
-        Patch::new(patch_id, ALL_AROUND_DEFAULT_PATCH_NAME, target),
-    )
+pub fn all_around_profile(id: impl Into<ProfileId>, patch_id: impl Into<PatchId>, target: PatchTarget) -> Profile {
+    Profile::new(id, ALL_AROUND_NAME, Patch::new(patch_id, ALL_AROUND_DEFAULT_PATCH_NAME, target))
 }
 
 /// Deterministic ids for the seeded All-Around, so two devices seeding an
@@ -152,10 +135,7 @@ pub fn all_around_seed_ids() -> (ProfileId, PatchId) {
 /// "All-Around"; otherwise returns `None` and the caller seeds one with
 /// [`all_around_profile`].
 #[must_use]
-pub fn choose_default_profile<'a>(
-    settings: &LibrarySettings,
-    profiles: &'a [Profile],
-) -> Option<&'a Profile> {
+pub fn choose_default_profile<'a>(settings: &LibrarySettings, profiles: &'a [Profile]) -> Option<&'a Profile> {
     settings
         .default_profile(profiles)
         .ok()
@@ -282,15 +262,11 @@ mod tests {
     use crate::song::{SceneId, Song, SongId};
 
     fn gain() -> NodePath {
-        NodePath::module("drive")
-            .with_block("od")
-            .with_parameter("gain")
+        NodePath::module("drive").with_block("od").with_parameter("gain")
     }
 
     fn tone() -> NodePath {
-        NodePath::module("drive")
-            .with_block("od")
-            .with_parameter("tone")
+        NodePath::module("drive").with_block("od").with_parameter("tone")
     }
 
     fn rig_target() -> PatchTarget {
@@ -312,13 +288,9 @@ mod tests {
         let other = Profile::new(
             ProfileId::new(),
             "Blues",
-            Patch::new(PatchId::new(), "Crunch", rig_target())
-                .with_override(Override::set(gain(), 0.9)),
+            Patch::new(PatchId::new(), "Crunch", rig_target()).with_override(Override::set(gain(), 0.9)),
         );
-        (
-            vec![other, all_around],
-            LibrarySettings::with_default_profile(pid),
-        )
+        (vec![other, all_around], LibrarySettings::with_default_profile(pid))
     }
 
     fn all_around_main(profiles: &mut [Profile]) -> &mut Patch {
@@ -356,10 +328,7 @@ mod tests {
             .map(|i| Song::inheriting_default(SongId::new(), format!("Song {i}")))
             .collect();
 
-        upsert_override(
-            &mut all_around_main(&mut profiles).overrides,
-            Override::set(gain(), 0.7),
-        );
+        upsert_override(&mut all_around_main(&mut profiles).overrides, Override::set(gain(), 0.7));
 
         for song in &songs {
             let scene = song.default_scene().expect("scene");
@@ -376,47 +345,27 @@ mod tests {
         scene.set_override(Override::set(gain(), 0.9));
 
         {
-            let r = resolve_scene(&scene, &profiles, &settings)
-                .unwrap()
-                .unwrap();
+            let r = resolve_scene(&scene, &profiles, &settings).unwrap().unwrap();
             assert_eq!(r.param_value(&gain()), Some(0.9), "song override wins");
-            assert_eq!(
-                r.param_value(&tone()),
-                Some(0.3),
-                "untouched param inherits"
-            );
+            assert_eq!(r.param_value(&tone()), Some(0.3), "untouched param inherits");
             assert_eq!(r.label(&scene), "All-Around + overrides");
             assert_eq!(r.overrides.len(), 2, "one entry per path");
         }
 
         // All-Around moving gain does not move an overridden song…
-        upsert_override(
-            &mut all_around_main(&mut profiles).overrides,
-            Override::set(gain(), 0.2),
-        );
+        upsert_override(&mut all_around_main(&mut profiles).overrides, Override::set(gain(), 0.2));
         // …but does move its other params.
-        upsert_override(
-            &mut all_around_main(&mut profiles).overrides,
-            Override::set(tone(), 0.6),
-        );
+        upsert_override(&mut all_around_main(&mut profiles).overrides, Override::set(tone(), 0.6));
         {
-            let r = resolve_scene(&scene, &profiles, &settings)
-                .unwrap()
-                .unwrap();
+            let r = resolve_scene(&scene, &profiles, &settings).unwrap().unwrap();
             assert_eq!(r.param_value(&gain()), Some(0.9));
             assert_eq!(r.param_value(&tone()), Some(0.6));
         }
 
         assert!(scene.clear_override(&gain()));
         assert!(!scene.clear_override(&gain()), "already cleared");
-        let r = resolve_scene(&scene, &profiles, &settings)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            r.param_value(&gain()),
-            Some(0.2),
-            "falls back to All-Around"
-        );
+        let r = resolve_scene(&scene, &profiles, &settings).unwrap().unwrap();
+        assert_eq!(r.param_value(&gain()), Some(0.2), "falls back to All-Around");
         assert_eq!(r.label(&scene), "All-Around");
     }
 
@@ -427,9 +376,7 @@ mod tests {
         let blues_patch = profiles[0].default_patch_id.clone();
 
         let explicit = Scene::from_patch(SceneId::new(), "Verse", blues_patch.clone());
-        let r = resolve_scene(&explicit, &profiles, &settings)
-            .unwrap()
-            .unwrap();
+        let r = resolve_scene(&explicit, &profiles, &settings).unwrap().unwrap();
         assert!(!r.inherits_default);
         assert_eq!(r.patch.id, blues_patch);
         assert_eq!(r.profile.name, "Blues");
@@ -471,10 +418,7 @@ mod tests {
         let (profiles, settings) = library();
         let chosen = choose_default_profile(&LibrarySettings::default(), &profiles).unwrap();
         assert_eq!(chosen.name, ALL_AROUND_NAME);
-        assert_eq!(
-            choose_default_profile(&settings, &profiles).unwrap().id,
-            all_around_seed_ids().0
-        );
+        assert_eq!(choose_default_profile(&settings, &profiles).unwrap().id, all_around_seed_ids().0);
         assert!(choose_default_profile(&LibrarySettings::default(), &profiles[..1]).is_none());
     }
 }

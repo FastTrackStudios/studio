@@ -347,7 +347,11 @@ impl Strip {
         self.input = self.input.filter(|input| check_input(*input).is_ok());
         self.midi_output = self.midi_output.filter(|output| check_midi_output(*output).is_ok());
         self.width = if self.width.is_nan() { 1.0 } else { self.width.clamp(-1.0, 1.0) };
-        self.trim = if self.trim.is_nan() { 0.0 } else { self.trim.clamp(MIN_TRIM, MAX_TRIM) };
+        self.trim = if self.trim.is_nan() {
+            0.0
+        } else {
+            self.trim.clamp(MIN_TRIM, MAX_TRIM)
+        };
         self.pan_law = self.pan_law.filter(|law| check_pan_law(*law).is_ok());
         let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
         self.dual = DualPan {
@@ -535,10 +539,18 @@ impl Mixer {
     /// an output that can't be dropped.
     pub fn with_settings(mut self, settings: Settings) -> Mixer {
         self.pan_mode = settings.pan_mode;
-        self.pan_law = if check_pan_law(settings.pan_law).is_ok() { settings.pan_law } else { 1.0 };
+        self.pan_law = if check_pan_law(settings.pan_law).is_ok() {
+            settings.pan_law
+        } else {
+            1.0
+        };
         self.solo_mode = settings.solo_mode;
         self.exclusive_solo = settings.exclusive_solo;
-        self.master_outputs = settings.master_outputs.into_iter().filter(|output| check_output(output).is_ok()).collect();
+        self.master_outputs = settings
+            .master_outputs
+            .into_iter()
+            .filter(|output| check_output(output).is_ok())
+            .collect();
         self
     }
 
@@ -671,7 +683,11 @@ impl Mixer {
 
     /// The master's, as [`matrix`](Self::matrix).
     pub fn master_matrix(&self) -> Matrix {
-        if self.master.muted { Matrix::SILENT } else { self.strip_matrix(&self.master) }
+        if self.master.muted {
+            Matrix::SILENT
+        } else {
+            self.strip_matrix(&self.master)
+        }
     }
 
     fn strip_matrix(&self, strip: &Strip) -> Matrix {
@@ -701,7 +717,11 @@ impl Mixer {
 
     /// The master's fader.
     pub fn master_mix(&self) -> Mix {
-        if self.master.muted { Mix::SILENT } else { Mix::of_strip(&self.master) }
+        if self.master.muted {
+            Mix::SILENT
+        } else {
+            Mix::of_strip(&self.master)
+        }
     }
 
     /// What `track` does while something is soloed or a folder it's in is
@@ -740,7 +760,9 @@ impl Mixer {
     pub fn in_a_muted_folder(&self, tracks: &Tracks, track: TrackId) -> bool {
         let parent = |id: TrackId| tracks.get(id).and_then(|track| track.parent);
         // At most as deep as there are tracks, whatever a merge left.
-        core::iter::successors(parent(track), |id| parent(*id)).take(tracks.all().len()).any(|id| self.strip(id).muted)
+        core::iter::successors(parent(track), |id| parent(*id))
+            .take(tracks.all().len())
+            .any(|id| self.strip(id).muted)
     }
 
     fn solo_passes(&self, tracks: &Tracks, routing: &Routing) -> Option<Vec<Pass>> {
@@ -783,16 +805,37 @@ impl Mixer {
         match action {
             MixerAction::SetVolume { id, gain } => {
                 check_gain(*gain)?;
-                put(*id, Strip { gain: *gain, ..strip(*id)? });
+                put(
+                    *id,
+                    Strip {
+                        gain: *gain,
+                        ..strip(*id)?
+                    },
+                );
             }
             MixerAction::SetPan { id, pan } => {
                 check_pan(*pan)?;
                 put(*id, Strip { pan: *pan, ..strip(*id)? });
             }
-            MixerAction::SetMute { id, muted } => put(*id, Strip { muted: *muted, ..strip(*id)? }),
-            MixerAction::SetPolarity { id, inverted } => put(*id, Strip { inverted: *inverted, ..strip(*id)? }),
+            MixerAction::SetMute { id, muted } => put(
+                *id,
+                Strip {
+                    muted: *muted,
+                    ..strip(*id)?
+                },
+            ),
+            MixerAction::SetPolarity { id, inverted } => put(
+                *id,
+                Strip {
+                    inverted: *inverted,
+                    ..strip(*id)?
+                },
+            ),
             MixerAction::SetSolo { id, soloed } => {
-                let strip = Strip { soloed: *soloed, ..track_strip(*id)? };
+                let strip = Strip {
+                    soloed: *soloed,
+                    ..track_strip(*id)?
+                };
                 if *soloed && self.exclusive_solo {
                     for (other, strip) in self.strips().filter(|(other, _)| other != id) {
                         put(other.into(), Strip { soloed: false, ..*strip });
@@ -801,7 +844,10 @@ impl Mixer {
                 put((*id).into(), strip);
             }
             MixerAction::SoloOnly { id } => {
-                let soloed = Strip { soloed: true, ..track_strip(*id)? };
+                let soloed = Strip {
+                    soloed: true,
+                    ..track_strip(*id)?
+                };
                 for (other, strip) in self.strips().filter(|(other, _)| other != id) {
                     put(other.into(), Strip { soloed: false, ..*strip });
                 }
@@ -814,10 +860,22 @@ impl Mixer {
             }
             MixerAction::MuteAll { muted } => {
                 for track in tracks.all() {
-                    put(track.id.into(), Strip { muted: *muted, ..self.strip(track.id) });
+                    put(
+                        track.id.into(),
+                        Strip {
+                            muted: *muted,
+                            ..self.strip(track.id)
+                        },
+                    );
                 }
             }
-            MixerAction::SetRecordArm { id, armed } => put((*id).into(), Strip { armed: *armed, ..track_strip(*id)? }),
+            MixerAction::SetRecordArm { id, armed } => put(
+                (*id).into(),
+                Strip {
+                    armed: *armed,
+                    ..track_strip(*id)?
+                },
+            ),
             MixerAction::SetMonitoring { id, monitoring } => put(
                 (*id).into(),
                 Strip {
@@ -825,13 +883,31 @@ impl Mixer {
                     ..track_strip(*id)?
                 },
             ),
-            MixerAction::SetRecord { id, record } => put((*id).into(), Strip { record: *record, ..track_strip(*id)? }),
+            MixerAction::SetRecord { id, record } => put(
+                (*id).into(),
+                Strip {
+                    record: *record,
+                    ..track_strip(*id)?
+                },
+            ),
             MixerAction::SetInput { id, input, port } => {
                 if let Some(input) = input {
                     check_input(*input)?;
                 }
-                put((*id).into(), Strip { input: *input, ..track_strip(*id)? });
-                next.set_ports(*id, TrackPorts { input: port.clone(), ..self.ports(*id).clone() });
+                put(
+                    (*id).into(),
+                    Strip {
+                        input: *input,
+                        ..track_strip(*id)?
+                    },
+                );
+                next.set_ports(
+                    *id,
+                    TrackPorts {
+                        input: port.clone(),
+                        ..self.ports(*id).clone()
+                    },
+                );
             }
             MixerAction::SetMidiOutput { id, output, port } => {
                 if let Some(output) = output {
@@ -844,20 +920,44 @@ impl Mixer {
                         ..track_strip(*id)?
                     },
                 );
-                next.set_ports(*id, TrackPorts { output: port.clone(), ..self.ports(*id).clone() });
+                next.set_ports(
+                    *id,
+                    TrackPorts {
+                        output: port.clone(),
+                        ..self.ports(*id).clone()
+                    },
+                );
             }
             MixerAction::SetWidth { id, width } => {
                 if !(-1.0..=1.0).contains(width) {
                     return Err(MixerError::WidthOutOfRange { width: *width });
                 }
-                put(*id, Strip { width: *width, ..strip(*id)? });
+                put(
+                    *id,
+                    Strip {
+                        width: *width,
+                        ..strip(*id)?
+                    },
+                );
             }
-            MixerAction::SetPanMode { id, mode } => put(*id, Strip { pan_mode: *mode, ..strip(*id)? }),
+            MixerAction::SetPanMode { id, mode } => put(
+                *id,
+                Strip {
+                    pan_mode: *mode,
+                    ..strip(*id)?
+                },
+            ),
             MixerAction::SetPanLaw { id, law } => {
                 if let Some(law) = law {
                     check_pan_law(*law)?;
                 }
-                put(*id, Strip { pan_law: *law, ..strip(*id)? });
+                put(
+                    *id,
+                    Strip {
+                        pan_law: *law,
+                        ..strip(*id)?
+                    },
+                );
             }
             MixerAction::SetDualPan { id, left, right } => {
                 check_pan(*left)?;
@@ -865,12 +965,21 @@ impl Mixer {
                 put(
                     *id,
                     Strip {
-                        dual: DualPan { left: *left, right: *right },
+                        dual: DualPan {
+                            left: *left,
+                            right: *right,
+                        },
                         ..strip(*id)?
                     },
                 );
             }
-            MixerAction::SetSoloSafe { id, safe } => put((*id).into(), Strip { solo_safe: *safe, ..track_strip(*id)? }),
+            MixerAction::SetSoloSafe { id, safe } => put(
+                (*id).into(),
+                Strip {
+                    solo_safe: *safe,
+                    ..track_strip(*id)?
+                },
+            ),
             MixerAction::SetParentOffset { id, offset } => {
                 if *offset > routing::MAX_CHANNELS - 2 {
                     return Err(MixerError::OffsetOutOfRange { offset: *offset });
@@ -893,16 +1002,30 @@ impl Mixer {
             MixerAction::SetColor { id, color } => {
                 track_strip(*id)?;
                 if color.is_some_and(|color| color > 0xFF_FF_FF) {
-                    return Err(MixerError::BadColor { color: color.unwrap_or_default() });
+                    return Err(MixerError::BadColor {
+                        color: color.unwrap_or_default(),
+                    });
                 }
-                next.set_look(*id, Look { color: *color, ..self.look(*id) });
+                next.set_look(
+                    *id,
+                    Look {
+                        color: *color,
+                        ..self.look(*id)
+                    },
+                );
             }
             MixerAction::SetTrim { id, db } => {
                 if !(MIN_TRIM..=MAX_TRIM).contains(db) {
                     return Err(MixerError::TrimOutOfRange { db: *db });
                 }
                 let at = StripId::Track(*id);
-                put(at, Strip { trim: *db, ..track_strip(*id)? });
+                put(
+                    at,
+                    Strip {
+                        trim: *db,
+                        ..track_strip(*id)?
+                    },
+                );
             }
             MixerAction::SetNotes { id, notes } => {
                 track_strip(*id)?;
@@ -918,15 +1041,33 @@ impl Mixer {
                 if icon.as_ref().is_some_and(|icon| icon.trim().is_empty()) {
                     return Err(MixerError::EmptyIcon);
                 }
-                next.set_look(*id, Look { icon: icon.clone(), ..self.look(*id) });
+                next.set_look(
+                    *id,
+                    Look {
+                        icon: icon.clone(),
+                        ..self.look(*id)
+                    },
+                );
             }
             MixerAction::SetShownInArrangement { id, shown } => {
                 track_strip(*id)?;
-                next.set_look(*id, Look { hidden_in_arrangement: !*shown, ..self.look(*id) });
+                next.set_look(
+                    *id,
+                    Look {
+                        hidden_in_arrangement: !*shown,
+                        ..self.look(*id)
+                    },
+                );
             }
             MixerAction::SetShownInMixer { id, shown } => {
                 track_strip(*id)?;
-                next.set_look(*id, Look { hidden_in_mixer: !*shown, ..self.look(*id) });
+                next.set_look(
+                    *id,
+                    Look {
+                        hidden_in_mixer: !*shown,
+                        ..self.look(*id)
+                    },
+                );
             }
             MixerAction::SetMasterOutputs { outputs } => {
                 for output in outputs {
@@ -940,7 +1081,11 @@ impl Mixer {
 }
 
 fn check_pan_law(law: f64) -> Result<(), MixerError> {
-    if (MIN_PAN_LAW..=MAX_PAN_LAW).contains(&law) { Ok(()) } else { Err(MixerError::PanLawOutOfRange { law }) }
+    if (MIN_PAN_LAW..=MAX_PAN_LAW).contains(&law) {
+        Ok(())
+    } else {
+        Err(MixerError::PanLawOutOfRange { law })
+    }
 }
 
 /// An output pair (or one, or more) the sound card can have, at a gain a
@@ -955,11 +1100,19 @@ fn check_output(output: &MasterOutput) -> Result<(), MixerError> {
 }
 
 fn check_gain(gain: f64) -> Result<(), MixerError> {
-    if (0.0..=MAX_GAIN).contains(&gain) { Ok(()) } else { Err(MixerError::GainOutOfRange { gain }) }
+    if (0.0..=MAX_GAIN).contains(&gain) {
+        Ok(())
+    } else {
+        Err(MixerError::GainOutOfRange { gain })
+    }
 }
 
 fn check_pan(pan: f64) -> Result<(), MixerError> {
-    if (-1.0..=1.0).contains(&pan) { Ok(()) } else { Err(MixerError::PanOutOfRange { pan }) }
+    if (-1.0..=1.0).contains(&pan) {
+        Ok(())
+    } else {
+        Err(MixerError::PanOutOfRange { pan })
+    }
 }
 
 /// The highest input REAPER encodes (`I_RECINPUT` keeps 10 bits of it), and

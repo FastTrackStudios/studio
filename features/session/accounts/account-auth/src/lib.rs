@@ -72,7 +72,9 @@ pub fn organisations_from(status: u16, body: &str) -> Result<Vec<Organisation>, 
                     .map(str::to_owned)
                     .ok_or_else(|| server(format!("an organisation has no {field}")))
             };
-            let organisation = one.get("organization").ok_or_else(|| server("an entry has no organization".into()))?;
+            let organisation = one
+                .get("organization")
+                .ok_or_else(|| server("an entry has no organization".into()))?;
             let role = one.get("membership").map(|m| text(m, "role")).transpose()?.unwrap_or_default();
             Ok(Organisation {
                 id: OrgId(text(organisation, "slug")?),
@@ -172,7 +174,9 @@ impl Accounts for AuthAccounts {
                     email: me.email.clone(),
                     ..session
                 };
-                self.store.save(&session).map_err(|why| AccountError::Server { why: why.to_string() })?;
+                self.store
+                    .save(&session)
+                    .map_err(|why| AccountError::Server { why: why.to_string() })?;
                 next.signed_in(me, organisations)
             }
             AccountAction::Refresh => {
@@ -184,7 +188,9 @@ impl Accounts for AuthAccounts {
                     let token = session.refresh_token.as_deref().unwrap_or(&session.token);
                     // Signed out here either way: the grant ends at the
                     // server when it's reached, and expires when it isn't.
-                    let _ = self.server.post_form(oidc::REVOKE_PATH, &oidc::revoke_request_body(&self.client_id, token));
+                    let _ = self
+                        .server
+                        .post_form(oidc::REVOKE_PATH, &oidc::revoke_request_body(&self.client_id, token));
                 }
                 self.store.clear().map_err(|why| AccountError::Server { why: why.to_string() })?;
                 next

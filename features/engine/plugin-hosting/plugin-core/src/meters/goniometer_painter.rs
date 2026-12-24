@@ -60,14 +60,7 @@ impl GoniometerPainter {
 }
 
 impl SceneOverlay for GoniometerPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 4.0 || h < 4.0 {
@@ -98,20 +91,8 @@ impl SceneOverlay for GoniometerPainter {
         let axis_stroke = Stroke::new(0.5);
         scene.stroke(&axis_stroke, transform, COLOR_AXIS, None, &h_axis);
         scene.stroke(&axis_stroke, transform, COLOR_AXIS, None, &v_axis);
-        scene.stroke(
-            &axis_stroke,
-            transform,
-            COLOR_AXIS.with_alpha(0.4),
-            None,
-            &diag1,
-        );
-        scene.stroke(
-            &axis_stroke,
-            transform,
-            COLOR_AXIS.with_alpha(0.4),
-            None,
-            &diag2,
-        );
+        scene.stroke(&axis_stroke, transform, COLOR_AXIS.with_alpha(0.4), None, &diag1);
+        scene.stroke(&axis_stroke, transform, COLOR_AXIS.with_alpha(0.4), None, &diag2);
 
         // Dots
         let samples = self.state.goniometer_samples.read();
@@ -145,13 +126,7 @@ impl SceneOverlay for GoniometerPainter {
                 continue;
             }
 
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                color,
-                None,
-                &Circle::new((px, py), dot_r),
-            );
+            scene.fill(Fill::NonZero, transform, color, None, &Circle::new((px, py), dot_r));
         }
     }
 }

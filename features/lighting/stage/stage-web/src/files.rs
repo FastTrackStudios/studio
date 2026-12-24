@@ -21,11 +21,11 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
 
+use stage_3d::Venue;
 use stage_3d::camera::Cameras;
 use stage_3d::gdtf_geometry::GdtfLibrary;
 use stage_3d::recording::Recording;
 use stage_3d::venue::VenueFiles;
-use stage_3d::Venue;
 
 /// The venue Ignition's stage opens on: Room 138, the recital's.
 pub const VENUE: &str = "room138-cbu";
@@ -50,7 +50,10 @@ pub struct StageReader {
 impl StageReader {
     /// A reader over `read`, the room's model served under `model_base`.
     pub fn new(read: impl Fn(String) -> ReadFuture + 'static, model_base: Option<String>) -> StageReader {
-        StageReader { read: Rc::new(read), model_base }
+        StageReader {
+            read: Rc::new(read),
+            model_base,
+        }
     }
 
     /// The file at `path` under the root.
@@ -79,7 +82,9 @@ impl PartialEq for StageReader {
 
 impl std::fmt::Debug for StageReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StageReader").field("model_base", &self.model_base).finish_non_exhaustive()
+        f.debug_struct("StageReader")
+            .field("model_base", &self.model_base)
+            .finish_non_exhaustive()
     }
 }
 
@@ -122,8 +127,15 @@ pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, Strin
     let dir = format!("venues/{venue}");
     let file = |name: &str| format!("{dir}/{name}");
     let manifest_text = reader.optional(&file("venue.ig-venue")).await;
-    let manifest: serde_json::Value = manifest_text.as_deref().and_then(|raw| serde_json::from_str(raw).ok()).unwrap_or_default();
-    let profile_name = manifest.get("profile").and_then(serde_json::Value::as_str).unwrap_or("ignition").to_ascii_lowercase();
+    let manifest: serde_json::Value = manifest_text
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    let profile_name = manifest
+        .get("profile")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("ignition")
+        .to_ascii_lowercase();
     let files = VenueFiles {
         fixtures: reader.text(&file("fixtures.json")).await?,
         room: reader.text(&file("room.json")).await?,
@@ -173,7 +185,11 @@ pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, Strin
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_else(|| Cameras::builtin(min, max));
     let gdtf = profiles(reader).await;
-    let recording = match reader.read(RECORDING.0).await.and_then(|packed| Recording::from_packed(&packed, RECORDING.1, RECORDING.2)) {
+    let recording = match reader
+        .read(RECORDING.0)
+        .await
+        .and_then(|packed| Recording::from_packed(&packed, RECORDING.1, RECORDING.2))
+    {
         Ok(recording) => Some(recording),
         Err(why) => {
             tracing::warn!(%why, "stage-web: no recording");
@@ -181,7 +197,17 @@ pub async fn load(reader: &StageReader, venue: &str) -> Result<StageFiles, Strin
         }
     };
     let name = manifest.get("name").and_then(serde_json::Value::as_str).unwrap_or(venue).to_owned();
-    Ok(StageFiles { name, venue: built, gdtf, cameras, look: look(&manifest), recording, model, texts, profile })
+    Ok(StageFiles {
+        name,
+        venue: built,
+        gdtf,
+        cameras,
+        look: look(&manifest),
+        recording,
+        model,
+        texts,
+        profile,
+    })
 }
 
 /// The fixture profiles `gdtf/index.json` names, fetched together.
@@ -211,9 +237,18 @@ async fn join_all<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output>
 fn look(manifest: &serde_json::Value) -> Look {
     let number = |key: &str| {
         #[expect(clippy::cast_possible_truncation, reason = "a look's dials are small")]
-        manifest.get("look").and_then(|look| look.get(key)).and_then(serde_json::Value::as_f64).map(|v| v as f32)
+        manifest
+            .get("look")
+            .and_then(|look| look.get(key))
+            .and_then(serde_json::Value::as_f64)
+            .map(|v| v as f32)
     };
-    Look { haze: number("haze"), exposure: number("exposure"), ambient: number("ambient"), output: number("output") }
+    Look {
+        haze: number("haze"),
+        exposure: number("exposure"),
+        ambient: number("ambient"),
+        output: number("output"),
+    }
 }
 
 #[cfg(test)]
@@ -249,7 +284,10 @@ mod tests {
         let files = pollster::block_on(load(&checkout(), VENUE)).expect("the venue reads");
         assert_eq!(files.name, "Room 138 - CBU");
         assert!(!files.venue.fixtures.is_empty());
-        assert!(files.gdtf.as_ref().is_some_and(|gdtf| !gdtf.is_empty()), "the profiles read from memory");
+        assert!(
+            files.gdtf.as_ref().is_some_and(|gdtf| !gdtf.is_empty()),
+            "the profiles read from memory"
+        );
         assert_eq!(files.model.as_deref(), Some("/stage/data/venues/room138-cbu/model"));
         assert!(files.recording.as_ref().is_some_and(|recording| recording.frames() > 0));
         assert_eq!(files.look.haze, Some(0.35));

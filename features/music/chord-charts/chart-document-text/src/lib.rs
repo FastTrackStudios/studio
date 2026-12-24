@@ -1004,7 +1004,10 @@ fn read_key_line(line: &str, header: &mut Header) -> bool {
         if let Some(key) = key_of(word) {
             read.key = Some(key.to_owned());
             said = true;
-        } else if let Some(bpm) = Some(word).filter(|word| word.ends_with("bpm")).and_then(chord_chart::time::Tempo::parse_text) {
+        } else if let Some(bpm) = Some(word)
+            .filter(|word| word.ends_with("bpm"))
+            .and_then(chord_chart::time::Tempo::parse_text)
+        {
             read.tempo = Some(bpm.bpm);
             said = true;
         } else if let Some(meter) = fraction(word) {

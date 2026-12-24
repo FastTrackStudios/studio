@@ -14,9 +14,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
+use crate::{Config, Engine, Output};
 use item::{ItemAction, ItemId};
 use project::Project;
-use crate::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 use video_decoder::card;
@@ -25,7 +25,11 @@ const HZ: u64 = 48_000;
 const BLOCK: u32 = 480;
 
 fn config() -> Config {
-    Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() }
+    Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    }
 }
 
 /// Studio's engine with the card clip on a track.
@@ -34,7 +38,11 @@ fn engine(folder: &std::path::Path) -> Engine {
 }
 
 fn with_card(engine: Engine, folder: &std::path::Path) -> Engine {
-    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"), folder.join("card.mp4")).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"),
+        folder.join("card.mp4"),
+    )
+    .unwrap();
     engine.new_session(folder).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     // From 0.2 s, the whole clip (25 frames at 25 fps), 0.12 s into it.
@@ -42,7 +50,13 @@ fn with_card(engine: Engine, folder: &std::path::Path) -> Engine {
     item.offset = 0.12;
     engine
         .project
-        .execute_all(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Picture") }.into(), ItemAction::AddItem { item }.into()])
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Picture"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
         .unwrap();
     engine
 }
@@ -93,8 +107,18 @@ struct FakeVideo {
 impl FakeVideo {
     /// `card.mp4` as it is, each frame taking `pause` to decode.
     fn slow(pause: Duration) -> Arc<FakeVideo> {
-        let info = video_item::VideoInfo { rate: video::FrameRate::PAL, width: 64, height: 36, pixel_aspect: 1.0, frames: 25, has_audio: true };
-        Arc::new(FakeVideo { decoder: video_decoder_fake::FakeDecoder::new().with("card.mp4", info).slow(pause), started: AtomicU32::new(0) })
+        let info = video_item::VideoInfo {
+            rate: video::FrameRate::PAL,
+            width: 64,
+            height: 36,
+            pixel_aspect: 1.0,
+            frames: 25,
+            has_audio: true,
+        };
+        Arc::new(FakeVideo {
+            decoder: video_decoder_fake::FakeDecoder::new().with("card.mp4", info).slow(pause),
+            started: AtomicU32::new(0),
+        })
     }
 }
 
@@ -152,18 +176,33 @@ fn the_edit_list_is_the_items_the_engine_holds() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(2), "Sound") }.into(),
-            ItemAction::AddItem { item: audio_item::AudioItem::new("card.mp4").item(ItemId(2), TrackId(2), 0.2, 0.88) }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Sound"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new("card.mp4").item(ItemId(2), TrackId(2), 0.2, 0.88),
+            }
+            .into(),
         ])
         .unwrap();
-    engine.execute(crate::EngineAction::VideoItem(video_item::VideoItemAction::LinkAudio { id: ItemId(1), audio: ItemId(2) })).unwrap();
+    engine
+        .execute(crate::EngineAction::VideoItem(video_item::VideoItemAction::LinkAudio {
+            id: ItemId(1),
+            audio: ItemId(2),
+        }))
+        .unwrap();
     let list = engine.edit_list("Card", video::FrameRate::PAL);
     if cfg!(target_os = "macos") {
         let edl = video_edit_list::cmx3600(&list, 25 * 3_600);
         let events: Vec<&str> = edl.lines().filter(|line| line.starts_with("00")).collect();
         // From 0.2 s (frame 5) for 0.88 s (22 frames), 0.12 s (3 frames) in:
         // source 3 to 25 (one second, 1:00 at 25 fps).
-        assert_eq!(events, ["001  AX       B     C        00:00:00:03 00:00:01:00 01:00:00:05 01:00:01:02"], "{edl}");
+        assert_eq!(
+            events,
+            ["001  AX       B     C        00:00:00:03 00:00:01:00 01:00:00:05 01:00:01:02"],
+            "{edl}"
+        );
         assert!(list.left_out.is_empty());
     } else {
         assert!(list.clips.is_empty());

@@ -404,7 +404,13 @@ fn create_accent_marker(segment_x: f64, chord_y: f64, spatium: f64, above_stacca
 /// over the slash it is played on. Drawn whether or not the chord's symbol
 /// prints: `>X_4 >X_4 r2` names X once and accents both attacks.
 /// `at_its_push`: `chord_x` is where the chord is played, ahead of its beat.
-fn articulation_markers(chord: &ChordInstance, chord_x: f64, at_its_push: bool, ctx: &ChordRenderContext<'_>, id_counter: &mut u64) -> Vec<SceneNode> {
+fn articulation_markers(
+    chord: &ChordInstance,
+    chord_x: f64,
+    at_its_push: bool,
+    ctx: &ChordRenderContext<'_>,
+    id_counter: &mut u64,
+) -> Vec<SceneNode> {
     let has = |wanted: fn(&Command) -> bool| chord.commands.iter().any(wanted);
     let staccato = has(|c| matches!(c, Command::Staccato));
     let y = ctx.chord_y + ctx.articulation_lift;
@@ -710,7 +716,11 @@ const VERTICAL_BASS_LIFT_ROOTS: f64 = 0.65;
 /// into these: an accent on one is on this line.
 #[must_use]
 pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measure>, pushed_in: &[PushSpillback], spatium: f64) -> f64 {
-    let pushed = if pushed_in.iter().any(|chord| chord.has_accent) { spatium * ARTICULATION_CLEARANCE_SPATIUMS } else { 0.0 };
+    let pushed = if pushed_in.iter().any(|chord| chord.has_accent) {
+        spatium * ARTICULATION_CLEARANCE_SPATIUMS
+    } else {
+        0.0
+    };
     measures
         .into_iter()
         .flat_map(|m| m.chords.iter())
@@ -1231,10 +1241,7 @@ pub fn render_chord_symbols(
             vertical_bass_lift,
             "[chord-placement] anchor adjustment"
         );
-        params.position = kurbo::Point::new(
-            chord_x + chord_x_offset,
-            ctx.chord_y + chord_y_offset - vertical_bass_lift,
-        );
+        params.position = kurbo::Point::new(chord_x + chord_x_offset, ctx.chord_y + chord_y_offset - vertical_bass_lift);
         params.id = id_counter;
         id_counter += 1;
 

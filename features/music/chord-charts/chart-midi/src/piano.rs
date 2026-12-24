@@ -44,18 +44,34 @@ pub fn piano(item: &MidiItem) -> MidiItem {
     }
     melody.sort_by_key(|(_, note)| (note.start, note.pitch));
     for (id, note) in melody {
-        let token = said(id, names::MELODY).and_then(|token| token.values.get(1)).map_or("", String::as_str);
+        let token = said(id, names::MELODY)
+            .and_then(|token| token.values.get(1))
+            .map_or("", String::as_str);
         let (start, end) = (felt.at(note.start), felt.at(note.end()));
         // Tied from the one before: that one goes on.
         if token.starts_with('~')
-            && let Some(before) = held.get(&(note.channel, note.pitch)).and_then(|n| played.get_mut(*n)).filter(|before| before.end() == start)
+            && let Some(before) = held
+                .get(&(note.channel, note.pitch))
+                .and_then(|n| played.get_mut(*n))
+                .filter(|before| before.end() == start)
         {
             before.length = end - before.start;
             continue;
         }
-        let short = if token.contains("-!") { 4 } else if token.contains("-.") { 2 } else { 1 };
+        let short = if token.contains("-!") {
+            4
+        } else if token.contains("-.") {
+            2
+        } else {
+            1
+        };
         held.insert((note.channel, note.pitch), played.len());
-        played.push(Note { spelling: None, start, length: ((end - start) / short).max(1), ..*note });
+        played.push(Note {
+            spelling: None,
+            start,
+            length: ((end - start) / short).max(1),
+            ..*note
+        });
     }
     // Each chord's symbol, where it starts: a slash chord's bass.
     let symbols: BTreeMap<i64, &str> = item
@@ -74,9 +90,16 @@ pub fn piano(item: &MidiItem) -> MidiItem {
     // note among `played`.
     let mut tied: Option<(i64, &str, usize)> = None;
     for (at, tones) in chords {
-        let (start, end) = (felt.at(at), felt.at(at + tones.iter().map(|(_, note)| note.length).max().unwrap_or(1)));
+        let (start, end) = (
+            felt.at(at),
+            felt.at(at + tones.iter().map(|(_, note)| note.length).max().unwrap_or(1)),
+        );
         let symbol = symbols.get(&at).copied().unwrap_or_default();
-        let on_root = |wanted: &dyn Fn(&Notation) -> bool| tones.iter().any(|(id, _)| item.notation.get(id).is_some_and(|all| all.iter().any(wanted)));
+        let on_root = |wanted: &dyn Fn(&Notation) -> bool| {
+            tones
+                .iter()
+                .any(|(id, _)| item.notation.get(id).is_some_and(|all| all.iter().any(wanted)))
+        };
         let goes_on = on_root(&|n| n.name == names::RHYTHM && n.values.first().is_some_and(|rhythm| rhythm.ends_with('~')));
         if let Some((until, named, first)) = tied.take()
             && until == start
@@ -86,7 +109,11 @@ pub fn piano(item: &MidiItem) -> MidiItem {
             tied = goes_on.then_some((end, symbol, first));
             continue;
         }
-        let length = if on_root(&|n| n.kind == NotationKind::Articulation && n.name == "staccato") { ((end - start) / 2).clamp(1, TICKS_PER_QUARTER / 4) } else { (end - start).max(1) };
+        let length = if on_root(&|n| n.kind == NotationKind::Articulation && n.name == "staccato") {
+            ((end - start) / 2).clamp(1, TICKS_PER_QUARTER / 4)
+        } else {
+            (end - start).max(1)
+        };
         let velocity = tones.iter().map(|(_, note)| note.velocity).max().unwrap_or(80);
         let lowest = tones.iter().map(|(_, note)| note.pitch).min().unwrap_or(48);
         let class = slash_bass(symbol).unwrap_or(lowest % 12);
@@ -114,11 +141,16 @@ struct Swing {
 
 impl Swing {
     fn of(item: &MidiItem) -> Swing {
-        let mut swing = Swing { share: None, bars: Vec::new() };
+        let mut swing = Swing {
+            share: None,
+            bars: Vec::new(),
+        };
         for event in item.events.values() {
             let Body::Notation { notation } = &event.body else { continue };
             match (notation.name.as_str(), notation.values.as_slice()) {
-                (names::SETTING, [name, value]) if name == "swing" => swing.share = value.parse().ok().filter(|share| *share > 0.5 && *share < 1.0),
+                (names::SETTING, [name, value]) if name == "swing" => {
+                    swing.share = value.parse().ok().filter(|share| *share > 0.5 && *share < 1.0)
+                }
                 (names::BAR, [meter, ..]) => swing.bars.push((event.at, meter.ends_with("/4"))),
                 _ => {}
             }
@@ -131,9 +163,17 @@ impl Swing {
     fn at(&self, at: i64) -> i64 {
         let Some(share) = self.share else { return at };
         // A later pass of a bar has no event: it is on the same clock.
-        let (bar, quarters) = self.bars.partition_point(|(from, _)| *from <= at).checked_sub(1).map_or((0, true), |n| self.bars[n]);
+        let (bar, quarters) = self
+            .bars
+            .partition_point(|(from, _)| *from <= at)
+            .checked_sub(1)
+            .map_or((0, true), |n| self.bars[n]);
         let into = (at - bar).rem_euclid(TICKS_PER_QUARTER);
-        if quarters && into == TICKS_PER_QUARTER / 2 { at - into + (share * TICKS_PER_QUARTER as f64).round() as i64 } else { at }
+        if quarters && into == TICKS_PER_QUARTER / 2 {
+            at - into + (share * TICKS_PER_QUARTER as f64).round() as i64
+        } else {
+            at
+        }
     }
 }
 

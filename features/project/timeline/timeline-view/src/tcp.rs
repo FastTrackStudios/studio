@@ -33,19 +33,43 @@ const INDENT: f32 = 10.0;
 /// The track panel's width: the pack's `tcp.row` as it drew it.
 #[must_use]
 pub fn panel_width(look: &Look) -> f32 {
-    look.pages.theme_of("tcp.row").and_then(|t| t.authored_size("tcp.row")).map_or(343.0, |(w, _)| w as f32)
+    look.pages
+        .theme_of("tcp.row")
+        .and_then(|t| t.authored_size("tcp.row"))
+        .map_or(343.0, |(w, _)| w as f32)
 }
 
 /// A row's height when nothing says otherwise: the pack's `tcp.row` as
 /// drawn, less the line under it.
 #[must_use]
 pub fn row_height(look: &Look) -> f32 {
-    look.pages.theme_of("tcp.row").and_then(|t| t.authored_size("tcp.row")).map_or(70.0, |(_, h)| h as f32)
+    look.pages
+        .theme_of("tcp.row")
+        .and_then(|t| t.authored_size("tcp.row"))
+        .map_or(70.0, |(_, h)| h as f32)
 }
 
 /// What a row's controls are called in a page (`@name`) and to a script
 /// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "input", "monitor", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
+const CONTROLS: &[&str] = &[
+    "number",
+    "name",
+    "folder",
+    "arm",
+    "input",
+    "monitor",
+    "volume",
+    "pan",
+    "routing",
+    "fx",
+    "mute",
+    "solo",
+    "phase",
+    "envelopes",
+    "hits",
+    "best-comp",
+    "lanes",
+];
 
 /// What a track's icon shows: a glyph on a tile in its colour (Logic's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,11 +264,32 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
 
 /// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
 /// `tcp.row` puts them: what the arrangement publishes for its tools.
-pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, depth: u32, selected: bool,
-    ( collapsed, automation): ( bool, bool)) -> Vec<(String, kurbo::Rect)> {
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: None, hover: None,
-        automation };
-    look.pages.places("tcp.row", (f64::from(panel_width(look)), f64::from(height)), &row_values(look, track, at)).targets
+pub(crate) fn row_targets(
+    look: &Look,
+    track: &Track,
+    index: u32,
+    height: f32,
+    depth: u32,
+    selected: bool,
+    (collapsed, automation): (bool, bool),
+) -> Vec<(String, kurbo::Rect)> {
+    let at = RowAt {
+        index,
+        height,
+        depth,
+        selected,
+        collapsed,
+        renaming: None,
+        hover: None,
+        automation,
+    };
+    look.pages
+        .places(
+            "tcp.row",
+            (f64::from(panel_width(look)), f64::from(height)),
+            &row_values(look, track, at),
+        )
+        .targets
 }
 
 /// Where a row is and what it shows beyond its track.
@@ -321,8 +366,7 @@ pub fn TrackRow(
     /// A folder's editing tools: find its hits; comp its takes as proposed.
     #[props(default)]
     onhits: Option<EventHandler<()>>,
-    #[props(default)]
-    onbestcomp: Option<EventHandler<()>>,
+    #[props(default)] onbestcomp: Option<EventHandler<()>>,
     /// The envelope button: the track's volume and pan lanes shown.
     #[props(default)]
     onenvelopes: Option<EventHandler<()>>,
@@ -340,8 +384,16 @@ pub fn TrackRow(
     let mut hover = use_signal(|| None::<&'static str>);
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: renaming.as_deref(), hover: hover(),
-        automation: true };
+    let at = RowAt {
+        index,
+        height,
+        depth,
+        selected,
+        collapsed,
+        renaming: renaming.as_deref(),
+        hover: hover(),
+        automation: true,
+    };
     let values = row_values(&look, &track, at);
     let drawn = painted::draw(&look, "tcp.row", (width, height), &values, &format!("tcp{}", track.guid));
     let meter = drawn.slot("meter").map(|(at, ink)| (at, ink.to_owned()));
@@ -581,7 +633,9 @@ pub fn TrackPanel(
 
     // Project order, from the view model's rows. Shut folders: the
     // timeline's when there is one, the panel's own when not.
-    let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
+    let folded = timeline
+        .as_ref()
+        .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
     let (visible, depths) = mixer_view_model::visible(&strips, &folded);
 
     rsx! {
@@ -693,10 +747,25 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
-        let values = row_values(&look, &track, RowAt { index: 0, height: 70.0, depth: 0, selected: false, collapsed: false, renaming: None, hover: None,
-                automation: true });
+        let values = row_values(
+            &look,
+            &track,
+            RowAt {
+                index: 0,
+                height: 70.0,
+                depth: 0,
+                selected: false,
+                collapsed: false,
+                renaming: None,
+                hover: None,
+                automation: true,
+            },
+        );
         for name in values.named() {
-            assert!(part.fields.contains(&name), "the row hands {name}, which the spec doesn't list for tcp.row");
+            assert!(
+                part.fields.contains(&name),
+                "the row hands {name}, which the spec doesn't list for tcp.row"
+            );
         }
     }
 }

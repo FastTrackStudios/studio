@@ -24,7 +24,11 @@ fn main() {
         let (id, value) = pair.split_once('=').expect("parameter=value");
         values.0[delay::position(id).expect("a delay parameter")] = value.parse().expect("a number");
     }
-    let format = Format { max_frames: FRAMES, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: FRAMES,
+        channels: 2,
+        events: 8,
+    };
     for (at, profile) in delay::profiles::PROFILES.iter().enumerate() {
         values.0[0] = at as f64;
         let (_controller, mut delay) = Delay::with_values(values, RATE, FRAMES);
@@ -47,6 +51,10 @@ fn main() {
             }
             best = best.min(start.elapsed().as_secs_f64() * 1e9 / (BLOCKS * FRAMES as usize) as f64);
         }
-        println!("{:<14} {best:>7.1} ns/frame  {:>5.2} % of a core at 48 kHz", profile.id, best * 48_000.0 / 1e7);
+        println!(
+            "{:<14} {best:>7.1} ns/frame  {:>5.2} % of a core at 48 kHz",
+            profile.id,
+            best * 48_000.0 / 1e7
+        );
     }
 }

@@ -22,6 +22,4 @@ pub use context::{DockContext, DockProvider, PanelRenderer};
 pub use hooks::{init_dock_presets, init_rig_dock, load_rig_preset, use_dock_actions, DockActions};
 pub use panel_registry::PanelRendererRegistry;
 pub use signals::*;
-pub use transition::{
-    compute_transition, LayoutTransition, PanelTransition, TransitionKind, TransitionRect,
-};
+pub use transition::{compute_transition, LayoutTransition, PanelTransition, TransitionKind, TransitionRect};

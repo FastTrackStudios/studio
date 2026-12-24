@@ -33,8 +33,10 @@ impl Keymap {
     #[must_use]
     pub fn shipped() -> Keymap {
         let (profile, _) = factory_settings::keymaps::keymap(None);
-        let active = Some( profile.name.clone());
-        Keymap { bindings: KeyBindings::from_profiles(vec![profile], active) }
+        let active = Some(profile.name.clone());
+        Keymap {
+            bindings: KeyBindings::from_profiles(vec![profile], active),
+        }
     }
 
     /// What `keys` (one chord, or a sequence of them) do in the arrangement.
@@ -74,11 +76,17 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     };
     let held = |shift| Modifiers { ctrl, alt, shift, meta };
     if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
-        return Some(Chord { key: key.into(), modifiers: held(shift) });
+        return Some(Chord {
+            key: key.into(),
+            modifiers: held(shift),
+        });
     }
     if let Some(name) = named {
         let symbol = matches!(key, "+" | "-");
-        return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
+        return Some(Chord {
+            key: name.into(),
+            modifiers: held(shift && !symbol),
+        });
     }
     let mut chars = key.chars();
     let (Some(one), None) = (chars.next(), chars.next()) else {
@@ -87,12 +95,21 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
     if one.is_alphabetic() {
         let plain = !(ctrl || alt || meta);
         return Some(if plain {
-            Chord { key: one.to_string(), modifiers: held(false) }
+            Chord {
+                key: one.to_string(),
+                modifiers: held(false),
+            }
         } else {
-            Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
+            Chord {
+                key: one.to_lowercase().to_string(),
+                modifiers: held(shift),
+            }
         });
     }
-    Some(Chord { key: one.to_string(), modifiers: held(false) })
+    Some(Chord {
+        key: one.to_string(),
+        modifiers: held(false),
+    })
 }
 
 /// What a command asks of the arrangement.
@@ -131,7 +148,12 @@ pub fn answer(command: Command, song: &Song, end: f64, at: f64, playing: bool, l
 
 /// Every marker and section start, in order: what `,` and `.` step through.
 fn marks(song: &Song) -> Vec<f64> {
-    let mut marks: Vec<f64> = song.markers.iter().map(|marker| marker.at).chain(song.regions.iter().map(|region| region.start)).collect();
+    let mut marks: Vec<f64> = song
+        .markers
+        .iter()
+        .map(|marker| marker.at)
+        .chain(song.regions.iter().map(|region| region.start))
+        .collect();
     marks.sort_by(f64::total_cmp);
     marks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     marks
@@ -140,7 +162,10 @@ fn marks(song: &Song) -> Vec<f64> {
 /// Every beat, from the bars (each bar's beats evenly across it).
 fn beats(song: &Song) -> Vec<f64> {
     let per = f64::from(song.beats_per_bar.max(1));
-    song.bars.windows(2).flat_map(|bar| (0..song.beats_per_bar.max(1)).map(move |beat| bar[0] + (bar[1] - bar[0]) * f64::from(beat) / per)).collect()
+    song.bars
+        .windows(2)
+        .flat_map(|bar| (0..song.beats_per_bar.max(1)).map(move |beat| bar[0] + (bar[1] - bar[0]) * f64::from(beat) / per))
+        .collect()
 }
 
 /// The `by`th of `points` (sorted) after `at` (before it, below zero).

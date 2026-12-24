@@ -12,8 +12,8 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use studio_engine::Engine;
 use project::Project as _;
+use studio_engine::Engine;
 use transport::{Transport as _, TransportAction};
 
 /// Seconds rendered from each region's start.
@@ -68,7 +68,10 @@ pub fn lag(heard: &[f32], source: &[f32], centre: usize, search: usize) -> Optio
 }
 
 fn mono(samples: &[f32], channels: usize) -> Vec<f32> {
-    samples.chunks(channels.max(1)).map(|frame| frame.iter().sum::<f32>() / frame.len() as f32).collect()
+    samples
+        .chunks(channels.max(1))
+        .map(|frame| frame.iter().sum::<f32>() / frame.len() as f32)
+        .collect()
 }
 
 fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
@@ -78,7 +81,11 @@ fn read_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>().map_err(|why| why.to_string())?,
         hound::SampleFormat::Int => {
             let scale = (1i64 << (spec.bits_per_sample - 1)) as f32;
-            reader.samples::<i32>().map(|s| s.map(|s| s as f32 / scale)).collect::<Result<_, _>>().map_err(|why| why.to_string())?
+            reader
+                .samples::<i32>()
+                .map(|s| s.map(|s| s as f32 / scale))
+                .collect::<Result<_, _>>()
+                .map_err(|why| why.to_string())?
         }
     };
     Ok((mono(&samples, usize::from(spec.channels)), spec.sample_rate))
@@ -103,11 +110,20 @@ pub fn run(engine: &Engine, rpp: &Path, folder: &Path, playing_on: bool) -> Resu
         .flat_map(|track| &track.items)
         .find_map(|item| {
             let source = item.takes.first()?.source.as_ref()?;
-            source.file_path.to_ascii_lowercase().ends_with(".wav").then(|| (item.position, base.join(&source.file_path)))
+            source
+                .file_path
+                .to_ascii_lowercase()
+                .ends_with(".wav")
+                .then(|| (item.position, base.join(&source.file_path)))
         })
         .ok_or("no WAV item in the project")?;
     let (source, source_rate) = read_wav(&std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))?)?;
-    let mut regions: Vec<(String, f64)> = project.markers_regions.regions.iter().map(|r| (r.name.clone(), r.position)).collect();
+    let mut regions: Vec<(String, f64)> = project
+        .markers_regions
+        .regions
+        .iter()
+        .map(|r| (r.name.clone(), r.position))
+        .collect();
     regions.sort_by(|a, b| a.1.total_cmp(&b.1));
     engine.open(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     let _ = engine.transport.execute(TransportAction::SetMetronome { on: false });
@@ -129,11 +145,26 @@ pub fn run(engine: &Engine, rpp: &Path, folder: &Path, playing_on: bool) -> Resu
         source
     };
     let mut out = String::new();
-    let _ = writeln!(out, "{} against {} ({}):", folder.display(), rpp.display(), PathBuf::from(&file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let _ = writeln!(
+        out,
+        "{} against {} ({}):",
+        folder.display(),
+        rpp.display(),
+        PathBuf::from(&file)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    );
     let _ = writeln!(out, "| region | at (RPP) | session's region | audio heard there, off by | match |");
     let _ = writeln!(out, "|---|---:|---:|---:|---:|");
     for (name, at) in regions.iter().filter(|(name, _)| !name.trim().is_empty()) {
-        let theirs = session.marks.regions().iter().filter(|r| r.name.eq_ignore_ascii_case(name)).map(|r| r.start).min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()));
+        let theirs = session
+            .marks
+            .regions()
+            .iter()
+            .filter(|r| r.name.eq_ignore_ascii_case(name))
+            .map(|r| r.start)
+            .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()));
         if playing_on {
             // As a window does it: the transport playing, a seek (the
             // marker clicked), the play going on from there.
@@ -141,10 +172,16 @@ pub fn run(engine: &Engine, rpp: &Path, folder: &Path, playing_on: bool) -> Resu
                 engine.transport.execute(TransportAction::Play).map_err(|why| why.to_string())?;
                 let _ = engine.render_wav(u64::from(engine.config.block_frames) * 8);
             }
-            engine.transport.execute(TransportAction::Seek { seconds: *at }).map_err(|why| why.to_string())?;
+            engine
+                .transport
+                .execute(TransportAction::Seek { seconds: *at })
+                .map_err(|why| why.to_string())?;
         } else {
             let _ = engine.transport.execute(TransportAction::Stop);
-            engine.transport.execute(TransportAction::SeekNow { seconds: *at }).map_err(|why| why.to_string())?;
+            engine
+                .transport
+                .execute(TransportAction::SeekNow { seconds: *at })
+                .map_err(|why| why.to_string())?;
             engine.transport.execute(TransportAction::Play).map_err(|why| why.to_string())?;
         }
         // A block for the play to take effect, then the listening.
@@ -156,12 +193,17 @@ pub fn run(engine: &Engine, rpp: &Path, folder: &Path, playing_on: bool) -> Resu
         let wav = engine.render_wav((LISTEN * rate) as u64).map_err(|why| why.to_string())?;
         let (heard, _) = read_wav(&wav)?;
         let centre = ((started - position) * rate).round();
-        let found = (centre >= 0.0).then(|| lag(&heard, &source, centre as usize, (SEARCH * rate) as usize)).flatten();
+        let found = (centre >= 0.0)
+            .then(|| lag(&heard, &source, centre as usize, (SEARCH * rate) as usize))
+            .flatten();
         let _ = writeln!(
             out,
             "| {name} | {at:.3} | {} | {} | {} |",
             theirs.map_or_else(|| "none".into(), |s| format!("{s:.3} ({:+.3})", s - at)),
-            found.map_or_else(|| "silent / before the recording".into(), |(lag, _)| format!("{:+.1} ms", lag as f64 / rate * 1e3)),
+            found.map_or_else(
+                || "silent / before the recording".into(),
+                |(lag, _)| format!("{:+.1} ms", lag as f64 / rate * 1e3)
+            ),
             found.map_or_else(String::new, |(_, score)| format!("{score:.2}")),
         );
     }

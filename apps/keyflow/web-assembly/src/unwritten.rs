@@ -40,8 +40,12 @@ impl<S: Device> Unwritten<S> {
 
     /// `chart`, about to be written to the song at `at`, put away until it is.
     pub async fn put<D: DriveAccess>(&self, account: &Account<D>, at: &str, chart: &OpenChart) {
-        let (Some(path), Some(song)) = (DocPath::new(at), &chart.song) else { return };
-        let Some(waiting) = account.waiting(&path, &chart.title, song) else { return };
+        let (Some(path), Some(song)) = (DocPath::new(at), &chart.song) else {
+            return;
+        };
+        let Some(waiting) = account.waiting(&path, &chart.title, song) else {
+            return;
+        };
         let Ok(json) = serde_json::to_vec(&waiting) else { return };
         self.device.put(&self.key(at), json).await;
         let mut songs = self.songs().await;
@@ -63,7 +67,14 @@ impl<S: Device> Unwritten<S> {
     pub async fn resume<D: DriveAccess>(&self, account: &Account<D>) -> Vec<OpenChart> {
         let mut charts = Vec::new();
         for at in self.songs().await {
-            let Some(waiting) = self.device.get(&self.key(&at)).await.and_then(|json| serde_json::from_slice::<Waiting>(&json).ok()) else { continue };
+            let Some(waiting) = self
+                .device
+                .get(&self.key(&at))
+                .await
+                .and_then(|json| serde_json::from_slice::<Waiting>(&json).ok())
+            else {
+                continue;
+            };
             match account.resume(&waiting) {
                 Ok(song) => charts.push(OpenChart {
                     from: at,

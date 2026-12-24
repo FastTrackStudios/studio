@@ -302,9 +302,26 @@ pub fn values(
             out.insert("tone".into(), delay_tone(params.get("high_cut").copied().unwrap_or(8_000.0)));
             // Duck Sens 0 to 18, its amount sens / 18 (old `fx-blocks`).
             if let Some(sens) = params.get("duck_sens") {
-                out.insert("duck".into(), if *sens > 0.05 { (f64::from(*sens) / 18.0).clamp(0.0, 1.0) } else { 0.0 });
+                out.insert(
+                    "duck".into(),
+                    if *sens > 0.05 {
+                        (f64::from(*sens) / 18.0).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                );
             }
-            const MAPPED: [&str; 9] = ["style", "time", "tap_div_l", "tap_div_r", "feedback", "level", "mix", "high_cut", "duck_sens"];
+            const MAPPED: [&str; 9] = [
+                "style",
+                "time",
+                "tap_div_l",
+                "tap_div_r",
+                "feedback",
+                "level",
+                "mix",
+                "high_cut",
+                "duck_sens",
+            ];
             for p in params.keys().filter(|p| !MAPPED.contains(&p.as_str())) {
                 lost(report, p, "the new delay has no such value: its default kept");
             }

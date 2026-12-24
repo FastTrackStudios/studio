@@ -29,9 +29,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::screen::{App, Platform, Screen};
 use dioxus::prelude::*;
 use serde_json::{Value, json};
-use crate::screen::{App, Platform, Screen};
 use studio_engine::Engine;
 use transport::Transport as _;
 
