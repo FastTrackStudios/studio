@@ -33,11 +33,11 @@ pub struct ChartParser<'a> {
     /// four-bar row is an editing convenience, not a musical boundary, and a
     /// `%` at the start of the second row means the last bar of the first.
     carried_measure: Option<chord_chart::chart::types::Measure>,
-    /// Beats already consumed by earlier lines of the section currently being
+    /// Bars already written by earlier lines of the section currently being
     /// parsed. `parse_section_measures` refreshes this before each chord line
     /// so positions computed inside a single-line parse (e.g. key changes)
     /// are section-relative, not line-relative.
-    section_beats_offset: f64,
+    section_bars_before: i32,
     /// The section lines bars were read from, by the id a bar's provisional
     /// span carries (`TextSpan::column`, line 0) until
     /// `assign_measure_source_spans` places it in the document.
@@ -58,7 +58,7 @@ impl<'a> ChartParser<'a> {
             chart_letter_votes: 0,
             chart_degree_votes: 0,
             carried_measure: None,
-            section_beats_offset: 0.0,
+            section_bars_before: 0,
             line_texts: Vec::new(),
             in_parallel_part: false,
         }

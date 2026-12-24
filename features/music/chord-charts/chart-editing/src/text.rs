@@ -752,7 +752,8 @@ pub(crate) fn is_key_token(word: &str) -> bool {
 
 pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
     let (section, index) = place_of(chart, bar)?;
-    let token = key_token(key);
+    // Blank: the change taken off, the key before it going on.
+    let token = if key.trim().is_empty() { String::new() } else { key_token(key) };
     if bar == 1 {
         // The chart's first bar: its key is the chart's, on the header's
         // key line (`#C 120bpm 4/4`), and no key change on its section.
@@ -781,7 +782,10 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
         // A section's first bar: the key goes on its header, last.
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
-        return Ok(splice(text, vec![((start, end), format!("{} {token}\n", kept.join(" ")))]));
+        return Ok(splice(
+            text,
+            vec![((start, end), format!("{}\n", format!("{} {token}", kept.join(" ")).trim_end()))],
+        ));
     }
     let (start, end) = crate::marks::span(text, chart, bar)?;
     let mut own = text[start..end].to_owned();
@@ -794,7 +798,7 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
         let gap = own[to..].len() - own[to..].trim_start().len();
         own.replace_range(from..to + gap, "");
     }
-    Ok(splice(text, vec![((start, end), format!("{token} {own}"))]))
+    Ok(splice(text, vec![((start, end), format!("{token} {own}").trim_start().to_owned())]))
 }
 
 /// Drawn bar `bar`'s section (its index in `chart.sections`) and its place

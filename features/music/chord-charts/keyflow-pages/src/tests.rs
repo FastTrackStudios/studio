@@ -473,9 +473,10 @@ mod window {
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
+        window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
-        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        assert!(window.find(SHADOW).is_none(), "chord symbols (Y) come from the keys");
         at += 20.0;
         window.key("y", at);
         window.settle(at + 10.0);
@@ -2766,7 +2767,7 @@ mod annotating {
 
 #[test]
 fn a_rit_is_played_slower_and_slower_until_a_tempo() {
-    use tempo_map::Seconds;
+    use time::Seconds;
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
     let heard = crate::playback::heard(&chart).expect("it plays");
     let ends = 2.0 + 8.0 * 60.0 / 90.0;

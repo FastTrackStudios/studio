@@ -700,6 +700,12 @@ pub fn render_text_cues(
 
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
         node.set_element_type("text_cue");
+        node.metadata.insert(super::select::mark_keys::WORDS.to_string(), cue.text.clone());
+        node.metadata.insert(
+            super::select::mark_keys::WHOSE.to_string(),
+            cue.beat
+                .map_or_else(|| cue.group.to_string(), |beat| format!("{}:{beat}", cue.group)),
+        );
         *id_counter += 1;
         nodes.push(node);
     }
