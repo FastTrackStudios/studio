@@ -7103,7 +7103,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7930,7 +7930,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "serde",
  "serde_json",
@@ -7939,7 +7939,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7953,7 +7953,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7963,7 +7963,7 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "blitz-dom",
  "dioxus",
@@ -7983,7 +7983,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=6b3cc13dba56be675a8c235a533f07c757b0b693#6b3cc13dba56be675a8c235a533f07c757b0b693"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "editor-state",
  "tracing",

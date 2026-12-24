@@ -1818,9 +1818,11 @@ async function newChartsText(origin) {
     check(at("its title, key and section are in it"), all[0] === "Newer" && all.some((line) => line.includes("4/4")) && all.some((line) => /^VS\b/.test(line)), JSON.stringify(all));
     await ann.shot("opened");
     await ann.evaluate(`[...document.querySelectorAll("[data-editor-id] .cm-line")].at(-1).dataset.checked = "last"`);
+    // One press: the caret goes where it lands, not to the bar selected on the page.
     await ann.click('[data-checked="last"]');
-    await nowait(300);
-    await ann.click('[data-checked="last"]');
+    await nowait(400);
+    const caret = await ann.evaluate(`(() => { const s = getSelection(), all = [...document.querySelectorAll("[data-editor-id] .cm-line")]; return { line: all.findIndex((line) => line.contains(s.anchorNode)), last: all.length - 1, held: s.toString() }; })()`);
+    check(at("the first press puts the caret where it lands"), caret.line === caret.last && caret.held === "", JSON.stringify(caret));
     await ann.page("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
     for (const letter of " G C") {
       await ann.page("Input.insertText", { text: letter });
