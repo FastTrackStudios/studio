@@ -589,12 +589,17 @@ pub fn EngravedPage(
         Some(top) if whole_pages => *top as i64,
         _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
     });
-    let turning = if whole_pages { ScrollBehavior::Smooth } else { ScrollBehavior::Instant };
+    // Which page turn is the latest: only it may finish what the browser didn't.
+    let turns = use_signal(|| 0_u32);
     use_effect(use_reactive!(|follow| {
         let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
         spawn(async move {
+            if whole_pages {
+                turn_to(data, y as f64, turns).await;
+                return;
+            }
             // A view that can't scroll stays where it is.
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), turning).await;
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
@@ -807,9 +812,7 @@ pub fn EngravedPage(
                                 let Some(data) = scroller else { return };
                                 let Ok(offset) = data.get_scroll_offset().await else { return };
                                 match turned(&tops, offset.y, forward) {
-                                    Some(top) => {
-                                        let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, top), ScrollBehavior::Smooth).await;
-                                    }
+                                    Some(top) => turn_to(data, top, turns).await,
                                     // No page that way: a tap like any other.
                                     None => ontap.call(()),
                                 }
@@ -865,6 +868,35 @@ pub fn EngravedPage(
             }
         }
     }
+}
+
+/// How long the browser has to start moving to a page, milliseconds.
+const TURN_STARTS_WITHIN: u64 = 400;
+
+/// Turns to the page at `top`, moving there. A busy device's browser may
+/// never draw the movement and stay where it was (seen in Chrome, one tap in
+/// ten under heavy load): not moved by then, the page is simply shown.
+async fn turn_to(data: Rc<MountedData>, top: f64, mut turns: Signal<u32>) {
+    let to = dioxus::html::geometry::PixelsVector2D::new(0.0, top);
+    let turn = turns.peek().wrapping_add(1);
+    turns.set(turn);
+    // A view that can't say where it is, or can't scroll, stays where it is.
+    let Ok(from) = data.get_scroll_offset().await else { return };
+    if data.scroll(to, ScrollBehavior::Smooth).await.is_err() {
+        return;
+    }
+    futures_timer::Delay::new(std::time::Duration::from_millis(TURN_STARTS_WITHIN)).await;
+    let Ok(now) = data.get_scroll_offset().await else { return };
+    if *turns.peek() == turn && stalled(from.y, now.y, top) {
+        let _ = data.scroll(to, ScrollBehavior::Instant).await;
+    }
+}
+
+/// Whether a view asked to go from `from` to `top` hasn't set out, `now`
+/// where it is.
+fn stalled(from: f64, now: f64, top: f64) -> bool {
+    const STILL: f64 = 4.0;
+    (now - from).abs() < STILL && (top - now).abs() >= STILL
 }
 
 /// How near an edge a tap turns the page, of the page's width.
