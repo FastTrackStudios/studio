@@ -133,8 +133,14 @@ fn a_parameters_modulation_is_read_with_its_effect() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/envelopes/reaper-saved-parameter-modulation.RPP");
     let project = typed(&read(&path), &path);
     let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
-    let [FxChainNode::Plugin(eq)] = chain.nodes.as_slice() else { panic!("one effect: {:?}", chain.nodes) };
-    let read: Vec<(u32, bool, bool, bool)> = eq.modulations.iter().map(|m| (m.param.index, m.lfo, m.link, m.audio_control)).collect();
+    let [FxChainNode::Plugin(eq)] = chain.nodes.as_slice() else {
+        panic!("one effect: {:?}", chain.nodes)
+    };
+    let read: Vec<(u32, bool, bool, bool)> = eq
+        .modulations
+        .iter()
+        .map(|m| (m.param.index, m.lfo, m.link, m.audio_control))
+        .collect();
     assert_eq!(read, [(1, true, false, false), (4, false, true, false), (7, false, false, true)]);
     assert_eq!(eq.wak, Some([0, 0]), "the effect's WAK, after its modulation");
 }

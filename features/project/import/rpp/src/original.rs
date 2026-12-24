@@ -76,14 +76,26 @@ impl Original {
                 Some((key.to_owned(), value.parse().ok()?))
             })
             .collect::<Option<_>>()?;
-        Some(Self { shown, name, file, flags, tail, lines: state, values })
+        Some(Self {
+            shown,
+            name,
+            file,
+            flags,
+            tail,
+            lines: state,
+            values,
+        })
     }
 
     /// Whether `values` are still what the effect was converted to.
     #[must_use]
     pub fn untouched(&self, values: &BTreeMap<String, f64>) -> bool {
         let same = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(1.0);
-        self.values.len() == values.len() && self.values.iter().all(|(key, value)| values.get(key).is_some_and(|now| same(*value, *now)))
+        self.values.len() == values.len()
+            && self
+                .values
+                .iter()
+                .all(|(key, value)| values.get(key).is_some_and(|now| same(*value, *now)))
     }
 
     /// The `<VST` block REAPER reads, a line each, with the user's name for
@@ -94,10 +106,28 @@ impl Original {
             return None;
         }
         // REAPER quotes a name only when it's empty or has a space.
-        let word = |name: &str| if name.is_empty() || name.contains(char::is_whitespace) { format!("\"{name}\"") } else { name.to_owned() };
-        let header = format!("<VST {} {} {} {} {}", word(&self.name), word(&self.file), self.flags, word(custom), self.tail);
+        let word = |name: &str| {
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                format!("\"{name}\"")
+            } else {
+                name.to_owned()
+            }
+        };
+        let header = format!(
+            "<VST {} {} {} {} {}",
+            word(&self.name),
+            word(&self.file),
+            self.flags,
+            word(custom),
+            self.tail
+        );
         let state = self.lines.iter().map(|line| format!("  {line}"));
-        Some(std::iter::once(header.trim_end().to_owned()).chain(state).chain([">".to_owned()]).collect())
+        Some(
+            std::iter::once(header.trim_end().to_owned())
+                .chain(state)
+                .chain([">".to_owned()])
+                .collect(),
+        )
     }
 }
 
@@ -117,7 +147,10 @@ mod tests {
         assert!(!original.untouched(&now));
         assert_eq!(Original::parse("AAEC"), None);
         let block = original.block("Glue").unwrap();
-        assert_eq!(block[0], "<VST \"VST: ReaComp (Cockos)\" reacomp.vst.dylib 0 Glue 1919247213<5653547265636D726561636F6D700000> \"\"");
+        assert_eq!(
+            block[0],
+            "<VST \"VST: ReaComp (Cockos)\" reacomp.vst.dylib 0 Glue 1919247213<5653547265636D726561636F6D700000> \"\""
+        );
         assert_eq!(block[1].trim(), plugin.state_data[0]);
         assert!(original.block("a \" quote").is_none());
     }

@@ -23,9 +23,8 @@
 //! is applied. Where it dropped something silently, this says so instead.
 
 use audio_item::{AudioItem, ChannelMode};
-use video_item::VideoItem;
-use effect_chains::Owner as Chain;
 use comping::{Comping, LaneId};
+use effect_chains::Owner as Chain;
 use item::{Fade, FadeShape, Item, ItemId, StretchMarker};
 use project::{
     Parts, ProjectAction, ProjectState, TrackEntry,
@@ -41,6 +40,7 @@ use rpp::{
 use serde::Serialize;
 use timebase::Timebase;
 use track::{Track, TrackId};
+use video_item::VideoItem;
 
 mod carry;
 mod cockos;
@@ -194,7 +194,10 @@ pub fn open_with_studio_eq(file: &ReaperProject) -> Opened {
 }
 
 fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
-    let mut notes = Notes { studio_eq, ..Notes::default() };
+    let mut notes = Notes {
+        studio_eq,
+        ..Notes::default()
+    };
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
     let mut numbers = carry::Numbers::default();
@@ -215,8 +218,16 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     let mut items = Vec::new();
     let (master_chain, master_envelopes) = carry::chain(
         Chain::Master,
-        file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
-        carry::Inputs { channels: 2, key_source: None },
+        file.fx_chains
+            .iter()
+            .flat_map(|chain| &chain.nodes)
+            .cloned()
+            .collect::<Vec<_>>()
+            .as_slice(),
+        carry::Inputs {
+            channels: 2,
+            key_source: None,
+        },
         &mut numbers,
         &mut items,
         &Place::Master,
@@ -230,9 +241,15 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     // The sends first (their ids don't depend on anything after), so a
     // receive's envelopes can land on the send it became.
     let (sends, made_of) = carry::sends(file, &mut notes);
-    parts
-        .envelopes
-        .extend(carry::envelopes(None, &file.envelopes, &carry::TrackSends::default(), &mut numbers, &Place::Master, &mut notes, &mut items));
+    parts.envelopes.extend(carry::envelopes(
+        None,
+        &file.envelopes,
+        &carry::TrackSends::default(),
+        &mut numbers,
+        &Place::Master,
+        &mut notes,
+        &mut items,
+    ));
     for (n, from) in file.tracks.iter().enumerate() {
         let id = track_id(n);
         let place = Place::Track {
@@ -305,7 +322,10 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             rpp::types::track::AutomationMode::Unknown(number) => number,
         });
         if mode != automation::Mode::TrimRead {
-            parts.automation_modes.push(automation::OwnedMode { owner: automation::ModeOwner::Track(id), mode });
+            parts.automation_modes.push(automation::OwnedMode {
+                owner: automation::ModeOwner::Track(id),
+                mode,
+            });
         }
         for item in &from.items {
             let place = Place::Item {
@@ -316,11 +336,21 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             };
             let next = ItemId(parts.items.len() as u64 + 1);
             // `LANE`: an index into the track's lanes, an id here.
-            let lane = item.lane.and_then(|lane| usize::try_from(lane).ok()).and_then(|lane| lane_ids.get(lane).copied());
+            let lane = item
+                .lane
+                .and_then(|lane| usize::try_from(lane).ok())
+                .and_then(|lane| lane_ids.get(lane).copied());
             let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
             let take_count = item.takes.len();
             if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
-                parts.envelopes.extend(carry::item_envelopes(item.id, take_blocks, take_count, &mut numbers, &place, &mut notes));
+                parts.envelopes.extend(carry::item_envelopes(
+                    item.id,
+                    take_blocks,
+                    take_count,
+                    &mut numbers,
+                    &place,
+                    &mut notes,
+                ));
                 if let Some(comping) = takes {
                     parts.compings.push(OwnedComping {
                         owner: Owner::Item(item.id),
@@ -347,7 +377,12 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     let asked = parts.sends.len();
     let project = ProjectState::from(parts);
     if project.routing.sends().len() < asked {
-        notes.add(&Place::Project, What::Feedback { count: asked - project.routing.sends().len() });
+        notes.add(
+            &Place::Project,
+            What::Feedback {
+                count: asked - project.routing.sends().len(),
+            },
+        );
     }
     Opened {
         actions: project.building_actions(),
@@ -368,7 +403,10 @@ struct Notes {
 
 impl Notes {
     fn add(&mut self, place: &Place, what: What) {
-        self.list.push(NotCarried { place: place.clone(), what });
+        self.list.push(NotCarried {
+            place: place.clone(),
+            what,
+        });
     }
 }
 
@@ -381,7 +419,10 @@ fn project_notes(file: &ReaperProject, notes: &mut Notes) {
         }
     }
     // In range it's the mixer's (carry::mixing); out of it, noted.
-    if let Some(law) = properties.pan_law.filter(|law| !(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law)) {
+    if let Some(law) = properties
+        .pan_law
+        .filter(|law| !(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law))
+    {
         notes.add(&Place::Project, What::PanLaw { law });
     }
     if !file.items.is_empty() {
@@ -464,7 +505,12 @@ fn carried_item(
     match &source.source_type {
         SourceType::Wave | SourceType::OfflineWave => {}
         format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
-            notes.add(place, What::Undecoded { format: format!("{format:?}") });
+            notes.add(
+                place,
+                What::Undecoded {
+                    format: format!("{format:?}"),
+                },
+            );
         }
         SourceType::Midi => {
             if source.midi_data.as_ref().is_some_and(|midi| midi.pooled_evts_guid.is_some()) {
@@ -497,7 +543,12 @@ fn carried_item(
         }
         SourceType::Section => match section::read(&source.raw_content) {
             Some((_, inner)) if matches!(SourceType::from(inner.as_str()), SourceType::Wave | SourceType::OfflineWave) => {}
-            Some((_, inner)) if matches!(SourceType::from(inner.as_str()), SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
+            Some((_, inner))
+                if matches!(
+                    SourceType::from(inner.as_str()),
+                    SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis
+                ) =>
+            {
                 notes.add(place, What::Undecoded { format: inner });
             }
             _ => {
@@ -506,7 +557,12 @@ fn carried_item(
             }
         },
         other @ (SourceType::Empty | SourceType::Unknown(_)) => {
-            notes.add(place, What::NoAudio { source: format!("{other:?}") });
+            notes.add(
+                place,
+                What::NoAudio {
+                    source: format!("{other:?}"),
+                },
+            );
             return None;
         }
     }
@@ -538,7 +594,11 @@ fn carried_item(
         let mut chosen = None;
         for (n, other) in from.takes.iter().enumerate() {
             let lane = numbers.lane();
-            let name = if other.name.is_empty() { format!("Take {}", n + 1) } else { other.name.clone() };
+            let name = if other.name.is_empty() {
+                format!("Take {}", n + 1)
+            } else {
+                other.name.clone()
+            };
             lanes.push(comping::Lane::new(lane, name));
             if std::ptr::eq(other, take) {
                 chosen = Some(lane);
@@ -550,7 +610,8 @@ fn carried_item(
                 notes.add(place, What::TakeRate { rate: *other_rate });
             }
             let data = content.map(|(data, _)| data).unwrap_or_default();
-            item.takes.push(item::Take::new(lane, other.slip_offset.max(0.0) + moved.max(0.0), data));
+            item.takes
+                .push(item::Take::new(lane, other.slip_offset.max(0.0) + moved.max(0.0), data));
         }
         takes = Some(Comping::from_parts(lanes, None, [], chosen.map(comping::Choice::Lane)));
     }
@@ -582,7 +643,12 @@ fn cut_by(section: &section::Section, take: &Take, item: &mut Item, place: &Plac
     item.reversed = true;
     item.offset = section.start + section.length - take.slip_offset - played;
     if item.offset < section.start - 1e-9 {
-        notes.add(place, What::PastItsSection { seconds: section.start - item.offset });
+        notes.add(
+            place,
+            What::PastItsSection {
+                seconds: section.start - item.offset,
+            },
+        );
     }
 }
 
@@ -600,7 +666,13 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     item.fade_out = fade(from.fade_out.as_ref());
     for bent in [item.fade_in, item.fade_out] {
         if bent.seconds > 0.0 && bent.curve != 0.0 && !bent.shape.bends(bent.curve) {
-            notes.add(place, What::FadeCurve { shape: bent.shape, curve: bent.curve });
+            notes.add(
+                place,
+                What::FadeCurve {
+                    shape: bent.shape,
+                    curve: bent.curve,
+                },
+            );
         }
     }
     item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
@@ -632,7 +704,11 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         before_its_source(item, place, notes);
     }
     fit_fades(item);
-    if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
+    if from
+        .takes
+        .iter()
+        .any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some()))
+    {
         notes.add(place, What::TakeColor);
     }
     if !item.is_valid() {
@@ -650,7 +726,12 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     match &source.source_type {
         SourceType::Wave | SourceType::OfflineWave => {}
         format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
-            notes.add(place, What::Undecoded { format: format!("{format:?}") });
+            notes.add(
+                place,
+                What::Undecoded {
+                    format: format!("{format:?}"),
+                },
+            );
         }
         // A MIDI take of an audio item plays no audio.
         SourceType::Midi => {
@@ -658,7 +739,12 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
             return None;
         }
         other @ (SourceType::Empty | SourceType::Video | SourceType::Section | SourceType::Unknown(_)) => {
-            notes.add(place, What::NoAudio { source: format!("{other:?}") });
+            notes.add(
+                place,
+                What::NoAudio {
+                    source: format!("{other:?}"),
+                },
+            );
             return None;
         }
     }
@@ -671,7 +757,6 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     let data = audio.item(ItemId(0), TrackId(0), 0.0, 1.0).data;
     Some((data, take_rate(take, place, notes)))
 }
-
 
 /// The item's volume × its take's (`VOLPAN`, `TAKEVOLPAN`): the old loader's
 /// `item.volume` and take `volume` (`project_loader.rs:540`, `:905`), which
@@ -706,7 +791,12 @@ fn channel_mode(mode: &RppChannelMode, place: &Place, notes: &mut Notes) -> Chan
         | RppChannelMode::MonoChannel(_)
         | RppChannelMode::StereChannel(_)
         | RppChannelMode::Unknown(_)) => {
-            notes.add(place, What::ChannelMode { mode: format!("{other:?}") });
+            notes.add(
+                place,
+                What::ChannelMode {
+                    mode: format!("{other:?}"),
+                },
+            );
             ChannelMode::Normal
         }
     }

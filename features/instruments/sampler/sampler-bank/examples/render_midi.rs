@@ -132,5 +132,9 @@ fn main() {
     let end = audio.len() / 2 + frame_of(8.0); // the tails
     render_to(&mut bank, &mut audio, end);
     write_wav(output, &audio);
-    println!("wrote {output} ({:.1} s, {} events)", audio.len() as f64 / 2.0 / f64::from(SR), events.len());
+    println!(
+        "wrote {output} ({:.1} s, {} events)",
+        audio.len() as f64 / 2.0 / f64::from(SR),
+        events.len()
+    );
 }

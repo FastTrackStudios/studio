@@ -8,8 +8,8 @@
 use std::collections::BTreeSet;
 
 use editing::{
-    ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin, RequestError, Ride,
-    RideKind, Song, Span, TakeKey, Trust,
+    ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin,
+    RequestError, Ride, RideKind, Song, Span, TakeKey, Trust,
     service::{Explained, Fundamental, Heard, source_of},
 };
 use hits_dsp::{
@@ -50,7 +50,10 @@ fn trust(trust: Trust) -> analysis::Trust {
 /// hi-hat's, a ride's): bleed to refuse. A room or an overhead hears every
 /// drum as its own and says nothing of bleed.
 fn only_bleeds(group: &EditGroup, track: &GroupTrack) -> bool {
-    track.classes.iter().all(|class| Some(class) != group.preset.fallback.as_ref() && group.preset.class(class).is_some_and(|spec| !spec.detects))
+    track
+        .classes
+        .iter()
+        .all(|class| Some(class) != group.preset.fallback.as_ref() && group.preset.class(class).is_some_and(|spec| !spec.detects))
 }
 
 /// The kit detector's settings for these.
@@ -115,7 +118,12 @@ pub fn detect(
     let mut signals = Vec::new();
     for class in &classes {
         // The heaviest is heard; of equals, the first.
-        let heaviest = |key: bool| group.sources(class).filter(|t| t.key == key).reduce(|best, t| if t.weight > best.weight { t } else { best });
+        let heaviest = |key: bool| {
+            group
+                .sources(class)
+                .filter(|t| t.key == key)
+                .reduce(|best, t| if t.weight > best.weight { t } else { best })
+        };
         let (signal, key) = (heaviest(false), heaviest(true));
         let Some(heard_on) = signal.or(key) else {
             return Err(RequestError::NothingToHear {
@@ -154,7 +162,11 @@ pub fn detect(
         for (k, hit) in found.hits.iter().enumerate() {
             let at = at_of(hit.at);
             let mut event = Event::new(ids[k].clone(), (*class).clone(), at);
-            event.peak_db = if hit.peak > 0.0 { 20.0 * f64::from(hit.peak).log10() } else { -120.0 };
+            event.peak_db = if hit.peak > 0.0 {
+                20.0 * f64::from(hit.peak).log10()
+            } else {
+                -120.0
+            };
             event.confidence = hit.confidence.clamp(0.0, 1.0);
             event.heard = match (hit.from_trigger, hit.from_mic) {
                 (true, true) => HeardBy::Both,
@@ -224,7 +236,14 @@ pub fn recorded_at(song: &Song, group: &EditGroup, class: &ClassLabel, t: f64) -
 /// # Errors
 ///
 /// Media that can't be read.
-pub fn snapped(media: &MediaStoreRef, song: &Song, group: &EditGroup, class: &ClassLabel, at: f64, snap: bool) -> Result<f64, RequestError> {
+pub fn snapped(
+    media: &MediaStoreRef,
+    song: &Song,
+    group: &EditGroup,
+    class: &ClassLabel,
+    at: f64,
+    snap: bool,
+) -> Result<f64, RequestError> {
     let Some(track) = group.sources(class).find(|t| !t.key).or_else(|| group.sources(class).next()) else {
         return Ok(at);
     };
@@ -278,7 +297,13 @@ pub fn explain(
             })
         })
         .collect::<Result<_, RequestError>>()?;
-    Ok(Explained { event, at, from, to, tracks })
+    Ok(Explained {
+        event,
+        at,
+        from,
+        to,
+        tracks,
+    })
 }
 
 /// How long after an attack a fundamental is read, and for how long, s.

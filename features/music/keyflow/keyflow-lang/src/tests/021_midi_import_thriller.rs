@@ -14,10 +14,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::midi::import::{ChordMarker, MidiFile, PushPull, SectionMarker, SectionType as MidiSectionType, normalize_chord_name};
 use chord_chart::chord::{DetectedChord, MidiNote as KeyflowMidiNote, PushPullAmount, PushPullBase, detect_chords_from_midi_notes};
 use chord_chart::key::{KeySpelling, SpellingMode};
 use chord_chart::primitives::MusicalNote;
-use crate::midi::import::{ChordMarker, MidiFile, PushPull, SectionMarker, SectionType as MidiSectionType, normalize_chord_name};
 
 // ============================================================================
 // Chord Detection from MIDI Notes

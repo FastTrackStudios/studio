@@ -14,10 +14,10 @@
 
 use dioxus::prelude::*;
 
-use super::shell::{Meters, Rule, TopBar as SignalTopBar};
-use super::sidebar::{RigHere, RigState};
 use super::menu;
 use super::prefs::ViewPrefs;
+use super::shell::{Meters, Rule, TopBar as SignalTopBar};
+use super::sidebar::{RigHere, RigState};
 use super::tokens::*;
 use crate::adapter::Rig;
 
@@ -31,20 +31,28 @@ pub fn TopBar(
     mode: u32,
     on_mode: EventHandler<u32>,
     /// The player's layout choices, and where a change goes.
-    #[props(default)] prefs: ViewPrefs,
+    #[props(default)]
+    prefs: ViewPrefs,
     #[props(default)] on_prefs: Option<EventHandler<ViewPrefs>>,
     /// The app lends a progress bar (its toggle shows).
-    #[props(default)] has_strip: bool,
+    #[props(default)]
+    has_strip: bool,
 ) -> Element {
     let rig = use_context::<Rig>();
     let health = rig.health.read().clone();
     let device = cut(&rig.live.device, if narrow { 12 } else { 28 });
     let (block, rate) = (rig.live.block, rig.live.rate);
     // An unplugged profile has no block size to say.
-    let rate_words = if block > 0 { format!("{block} @ {} kHz", rate / 1000) } else { format!("{} kHz", rate / 1000) };
+    let rate_words = if block > 0 {
+        format!("{block} @ {} kHz", rate / 1000)
+    } else {
+        format!("{} kHz", rate / 1000)
+    };
     let xruns = health.xruns.unwrap_or(0);
     let round_trip = format!("{:.1} ms", health.round_trip_ms);
-    let label = format!("font-size: 13px; font-weight: 650; color: {INK_3}; white-space: nowrap; padding: 0 8px; font-variant-numeric: tabular-nums;");
+    let label = format!(
+        "font-size: 13px; font-weight: 650; color: {INK_3}; white-space: nowrap; padding: 0 8px; font-variant-numeric: tabular-nums;"
+    );
     // The engine's details, when chosen, and always while an xrun is fresh.
     let details = prefs.details_shown || !health.ok();
     rsx! {
@@ -219,18 +227,54 @@ mod tests {
     fn the_view_menu_checks_what_shows_and_offers_only_what_is_here() {
         let prefs = ViewPrefs::default();
         let all = ids(&view_items(prefs, true, true));
-        assert_eq!(all, [(SHOW_STRIP.into(), true), (COLLAPSE_SWITCHES.into(), true), (SHOW_DETAILS.into(), false), (SHOW_PROGRAM.into(), false)]);
+        assert_eq!(
+            all,
+            [
+                (SHOW_STRIP.into(), true),
+                (COLLAPSE_SWITCHES.into(), true),
+                (SHOW_DETAILS.into(), false),
+                (SHOW_PROGRAM.into(), false)
+            ]
+        );
         let bare = ids(&view_items(prefs, false, false));
-        assert_eq!(bare, [(COLLAPSE_SWITCHES.into(), true), (SHOW_DETAILS.into(), false)], "no strip lent, no Program: neither offered");
+        assert_eq!(
+            bare,
+            [(COLLAPSE_SWITCHES.into(), true), (SHOW_DETAILS.into(), false)],
+            "no strip lent, no Program: neither offered"
+        );
     }
 
     #[test]
     fn a_pick_turns_its_choice_over_and_nothing_else() {
         let prefs = ViewPrefs::default();
-        assert_eq!(view_picked(prefs, SHOW_STRIP), ViewPrefs { strip_shown: false, ..prefs });
-        assert_eq!(view_picked(prefs, SHOW_DETAILS), ViewPrefs { details_shown: true, ..prefs });
-        assert_eq!(view_picked(prefs, SHOW_PROGRAM), ViewPrefs { program_shown: true, ..prefs });
-        assert_eq!(view_picked(prefs, COLLAPSE_SWITCHES), ViewPrefs { switches_collapsed: false, ..prefs });
+        assert_eq!(
+            view_picked(prefs, SHOW_STRIP),
+            ViewPrefs {
+                strip_shown: false,
+                ..prefs
+            }
+        );
+        assert_eq!(
+            view_picked(prefs, SHOW_DETAILS),
+            ViewPrefs {
+                details_shown: true,
+                ..prefs
+            }
+        );
+        assert_eq!(
+            view_picked(prefs, SHOW_PROGRAM),
+            ViewPrefs {
+                program_shown: true,
+                ..prefs
+            }
+        );
+        assert_eq!(
+            view_picked(prefs, COLLAPSE_SWITCHES),
+            ViewPrefs {
+                switches_collapsed: false,
+                ..prefs
+            }
+        );
         assert_eq!(view_picked(prefs, "other"), prefs);
     }
 }
@@ -277,7 +321,11 @@ fn LoadBadge(narrow: bool) -> Element {
         (false, true) => "Load",
         (false, false) => "Load rig",
     };
-    let (ink, bg, edge) = if failed { (DANGER_INK, VOID, VOID) } else { (MODIFIED, CLEAR, MODIFIED) };
+    let (ink, bg, edge) = if failed {
+        (DANGER_INK, VOID, VOID)
+    } else {
+        (MODIFIED, CLEAR, MODIFIED)
+    };
     let on_load = here.on_load;
     rsx! {
         div { style: "align-self: stretch; display: flex; align-items: center; padding: 0 10px; flex-shrink: 0;",

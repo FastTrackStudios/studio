@@ -19,8 +19,8 @@ use dsp_core::num;
 
 use crate::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use crate::primitives::allpass::Allpass;
-use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::loop_eq::{self, LoopEq};
+use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;

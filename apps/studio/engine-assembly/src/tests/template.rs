@@ -7,9 +7,9 @@
 
 use std::path::Path;
 
+use crate::Engine;
 use golden_prepare::GoldenTemplate;
 use song_template::{PrepareOptions, PrepareReport, SongTemplate as _, TemplateError};
-use crate::Engine;
 
 /// Prepared with the chart beside `opened`, if there's one.
 pub fn beside(opened: &Path) -> PrepareOptions {

@@ -36,7 +36,13 @@ impl Ignition {
                 _ => Vec::new(),
             }
         }
-        self.patch.bindings().roles.iter().map(|(role, selection)| (role.clone(), groups(selection))).filter(|(_, g)| !g.is_empty()).collect()
+        self.patch
+            .bindings()
+            .roles
+            .iter()
+            .map(|(role, selection)| (role.clone(), groups(selection)))
+            .filter(|(_, g)| !g.is_empty())
+            .collect()
     }
 
     /// Library look `id` on the desk (seeded from its roles' levels, the
@@ -66,7 +72,14 @@ impl Ignition {
                 columns: cell
                     .columns
                     .iter()
-                    .map(|c| CellColumn { column: ColumnId(c.column), live: vec![EntryId(c.entry)], params: playback::Params { level: c.level.unwrap_or(1.0), ..playback::Params::default() } })
+                    .map(|c| CellColumn {
+                        column: ColumnId(c.column),
+                        live: vec![EntryId(c.entry)],
+                        params: playback::Params {
+                            level: c.level.unwrap_or(1.0),
+                            ..playback::Params::default()
+                        },
+                    })
                     .collect(),
             })
             .collect();
@@ -75,9 +88,23 @@ impl Ignition {
             name: seeded.name.clone(),
             cells,
             fx: Vec::new(),
-            steps: seeded.steps.iter().map(|s| playback::EnergyStep { id: s.id, name: s.name.clone(), at: s.at }).collect(),
+            steps: seeded
+                .steps
+                .iter()
+                .map(|s| playback::EnergyStep {
+                    id: s.id,
+                    name: s.name.clone(),
+                    at: s.at,
+                })
+                .collect(),
         };
-        self.desk = self.desk.apply(&DeskAction::AddLook { look: made, index: usize::MAX }).ok()?;
+        self.desk = self
+            .desk
+            .apply(&DeskAction::AddLook {
+                look: made,
+                index: usize::MAX,
+            })
+            .ok()?;
         self.rebuild();
         Some(seeded.name)
     }
@@ -88,21 +115,48 @@ impl Ignition {
     pub fn library_preset(&mut self, preset: &ignition_library::Preset) {
         use launcher_model::library_looks::scheme_slot;
         use palette::PaletteAction;
-        let Some(base) = self.palettes.scheme.as_deref().and_then(|name| self.palettes.scheme_named(name)).or_else(|| self.palettes.schemes.first()).cloned() else { return };
+        let Some(base) = self
+            .palettes
+            .scheme
+            .as_deref()
+            .and_then(|name| self.palettes.scheme_named(name))
+            .or_else(|| self.palettes.schemes.first())
+            .cloned()
+        else {
+            return;
+        };
         let mut steps = Vec::new();
         if self.palettes.scheme_named(LIVE_SCHEME).is_none() {
-            steps.push(PaletteAction::AddScheme { scheme: palette::Scheme { name: LIVE_SCHEME.to_owned(), slots: base.slots.clone(), meta: base.meta.clone() } });
+            steps.push(PaletteAction::AddScheme {
+                scheme: palette::Scheme {
+                    name: LIVE_SCHEME.to_owned(),
+                    slots: base.slots.clone(),
+                    meta: base.meta.clone(),
+                },
+            });
         }
-        let named = ["back", "accent", "front", "hit"].iter().any(|slot| base.slots.contains_key(scheme_slot(slot)));
+        let named = ["back", "accent", "front", "hit"]
+            .iter()
+            .any(|slot| base.slots.contains_key(scheme_slot(slot)));
         let order: Vec<&String> = base.slots.keys().collect();
         for (n, slot) in ["back", "accent", "front", "hit"].iter().enumerate() {
             let Some(colour) = preset.slots.get(*slot) else { continue };
-            let target = if named { base.slots.contains_key(scheme_slot(slot)).then(|| scheme_slot(slot).to_owned()) } else { order.get(n).map(|s| (*s).clone()) };
+            let target = if named {
+                base.slots.contains_key(scheme_slot(slot)).then(|| scheme_slot(slot).to_owned())
+            } else {
+                order.get(n).map(|s| (*s).clone())
+            };
             if let Some(target) = target {
-                steps.push(PaletteAction::SetSchemeSlot { scheme: LIVE_SCHEME.to_owned(), slot: target, colour: Some(colour.clone()) });
+                steps.push(PaletteAction::SetSchemeSlot {
+                    scheme: LIVE_SCHEME.to_owned(),
+                    slot: target,
+                    colour: Some(colour.clone()),
+                });
             }
         }
-        steps.push(PaletteAction::SetScheme { scheme: Some(LIVE_SCHEME.to_owned()) });
+        steps.push(PaletteAction::SetScheme {
+            scheme: Some(LIVE_SCHEME.to_owned()),
+        });
         for step in steps {
             if let Ok(next) = self.palettes.apply(&step) {
                 self.palettes = next;
@@ -143,7 +197,10 @@ impl Ignition {
                 PlanAct::Action { action, fx, .. } => {
                     let desk = self.phone_desk();
                     palette = match fx.as_ref().and_then(|f| f.name.clone()) {
-                        Some(name) => vec![Tagged { item: FxItem::Effect(name), tags: Vec::new() }],
+                        Some(name) => vec![Tagged {
+                            item: FxItem::Effect(name),
+                            tags: Vec::new(),
+                        }],
                         None => desk.choices_at(kind_of(action), self.busk.look.as_deref(), self.busk.energy),
                     };
                 }

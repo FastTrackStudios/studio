@@ -22,12 +22,7 @@ pub struct ModulationRoute {
 }
 
 impl ModulationRoute {
-    pub fn new(
-        id: impl Into<String>,
-        source: ModulationSource,
-        target: ParamTarget,
-        amount: f32,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, source: ModulationSource, target: ParamTarget, amount: f32) -> Self {
         Self {
             id: id.into(),
             source,
@@ -75,12 +70,7 @@ mod tests {
 
     #[test]
     fn modulation_route_clamps_amount() {
-        let route = ModulationRoute::new(
-            "test",
-            ModulationSource::Expression,
-            ParamTarget::new("amp", "gain"),
-            2.5,
-        );
+        let route = ModulationRoute::new("test", ModulationSource::Expression, ParamTarget::new("amp", "gain"), 2.5);
         assert_eq!(route.amount, 1.0);
     }
 

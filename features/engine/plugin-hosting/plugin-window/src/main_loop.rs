@@ -36,9 +36,20 @@ const TICK: Duration = Duration::from_millis(16);
 
 /// What the loop is asked from other threads.
 enum Ask {
-    Open { title: String, width: u32, height: u32, answer: SyncSender<Result<EditorWindow, PluginError>> },
-    Resize { id: u64, width: u32, height: u32 },
-    Close { id: u64 },
+    Open {
+        title: String,
+        width: u32,
+        height: u32,
+        answer: SyncSender<Result<EditorWindow, PluginError>>,
+    },
+    Resize {
+        id: u64,
+        width: u32,
+        height: u32,
+    },
+    Close {
+        id: u64,
+    },
     Adopt(MainThreadWork),
     Step,
     /// The program's work is done: the loop ends.
@@ -60,7 +71,10 @@ pub struct MainWindows {
 pub fn run_on_main_thread<R: Send + 'static>(work: impl FnOnce(Option<MainWindows>) -> R + Send + 'static) -> R {
     let Ok(event_loop) = event_loop() else { return work(None) };
     let closed = Arc::new(Mutex::new(Vec::new()));
-    let windows = MainWindows { proxy: event_loop.create_proxy(), closed: Arc::clone(&closed) };
+    let windows = MainWindows {
+        proxy: event_loop.create_proxy(),
+        closed: Arc::clone(&closed),
+    };
     let (finished, result) = mpsc::sync_channel(1);
     let done = windows.proxy.clone();
     std::thread::Builder::new()
@@ -124,7 +138,11 @@ impl Made {
             .with_inner_size(LogicalSize::new(width, height))
             .with_resizable(false);
         let window = event_loop.create_window(attributes).map_err(|_| PluginError::NoEditor)?;
-        let parent = window.window_handle().ok().and_then(|handle| parent_of(handle.as_raw())).ok_or(PluginError::NoEditor)?;
+        let parent = window
+            .window_handle()
+            .ok()
+            .and_then(|handle| parent_of(handle.as_raw()))
+            .ok_or(PluginError::NoEditor)?;
         let id = self.next;
         self.next += 1;
         self.windows.insert(id, window);
@@ -153,7 +171,14 @@ impl EditorWindows for MainWindows {
             return made;
         }
         let (answer, answered) = mpsc::sync_channel(1);
-        self.proxy.send_event(Ask::Open { title, width, height, answer }).map_err(|_| PluginError::NoEditor)?;
+        self.proxy
+            .send_event(Ask::Open {
+                title,
+                width,
+                height,
+                answer,
+            })
+            .map_err(|_| PluginError::NoEditor)?;
         answered.recv().map_err(|_| PluginError::NoEditor)?
     }
 
@@ -204,7 +229,12 @@ impl ApplicationHandler<Ask> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, ask: Ask) {
         match ask {
-            Ask::Open { title, width, height, answer } => {
+            Ask::Open {
+                title,
+                width,
+                height,
+                answer,
+            } => {
                 let made = MADE.with(|made| made.borrow_mut().open(event_loop, title, width, height));
                 let _ = answer.send(made);
             }

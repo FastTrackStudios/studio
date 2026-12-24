@@ -2,8 +2,8 @@
 //! with the bare `//` group occupying beats 1–2 of the second measure as
 //! continuation Spaces so D lands on beat 3.
 
-use chord_chart::chart::types::RhythmElement;
 use crate::text::chart::parse_chart;
+use chord_chart::chart::types::RhythmElement;
 
 #[test]
 fn bare_slash_group_continues_previous_chord() {

@@ -5,10 +5,10 @@
 //! passed; the controller then reads what the last block set, with no wait
 //! (the suite itself waits, without sleeping, for subscribers to be woken).
 
+use crate::{TransportController, TransportProcessor, transport};
 use processor::{Format, Rig};
 use time::Block;
 use transport::TransportState;
-use crate::{TransportController, TransportProcessor, transport};
 
 const FRAMES: u32 = 480; // 10 ms
 const FORMAT: Format = Format {
@@ -54,7 +54,11 @@ impl transport_conformance::Rig for Engine {
         }
         // Nothing to wait for: once a block returns, the controller reads
         // what it set (subscribers are woken a moment later).
-        assert_eq!(self.controller.state(), self.processor.state(), "the controller reads what the block set");
+        assert_eq!(
+            self.controller.state(),
+            self.processor.state(),
+            "the controller reads what the block set"
+        );
     }
 }
 

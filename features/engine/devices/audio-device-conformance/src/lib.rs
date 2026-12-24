@@ -56,7 +56,10 @@ pub fn it_opens_once_and_calls_back_block_after_block<D: AudioDevice>(new: impl 
         .open(CONFIG, Box::new(callback))
         .expect("the device opens the conformance config");
     assert_eq!(
-        device.open(CONFIG, Box::new(|_: &time::Block, _: u64, _: &audio::AudioBuffer, _: &mut audio::AudioBuffer| {})),
+        device.open(
+            CONFIG,
+            Box::new(|_: &time::Block, _: u64, _: &audio::AudioBuffer, _: &mut audio::AudioBuffer| {})
+        ),
         Err(DeviceError::AlreadyOpen)
     );
 

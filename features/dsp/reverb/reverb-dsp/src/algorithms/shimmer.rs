@@ -213,7 +213,11 @@ impl Shimmer {
         let tank = 1.0 / (1.0 - g * g).sqrt();
         let voices = if self.mx.voice2 { std::f64::consts::SQRT_2 } else { 1.0 };
         // A held tail has no room for more: the voices stay out of it.
-        self.injection = if self.held { 0.0 } else { self.amount.min(MAX_LOOP_GAIN / (tank * voices)) };
+        self.injection = if self.held {
+            0.0
+        } else {
+            self.amount.min(MAX_LOOP_GAIN / (tank * voices))
+        };
         self.gov.configure(g, self.injection * voices, voices, self.sample_rate);
     }
 }
@@ -400,13 +404,28 @@ impl ReverbAlgorithm for Shimmer {
             pitched_tail::t60s(
                 tank,
                 &[
-                    Voice { speed: self.shifter1_l.speed, power: returned(0.5), delay },
-                    Voice { speed: self.shifter2_l.speed, power: returned(0.5), delay },
+                    Voice {
+                        speed: self.shifter1_l.speed,
+                        power: returned(0.5),
+                        delay,
+                    },
+                    Voice {
+                        speed: self.shifter2_l.speed,
+                        power: returned(0.5),
+                        delay,
+                    },
                 ],
             )
         } else {
             let power = if self.mx.voice2 { 2.0 } else { 1.0 };
-            pitched_tail::t60s(tank, &[Voice { speed: self.shifter1_l.speed, power: returned(power), delay }])
+            pitched_tail::t60s(
+                tank,
+                &[Voice {
+                    speed: self.shifter1_l.speed,
+                    power: returned(power),
+                    delay,
+                }],
+            )
         })
     }
 

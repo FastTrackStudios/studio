@@ -15,9 +15,7 @@
 //! any of them into a render-tree
 //! [`PluginInstance`] leaf.
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 /// Which kind of generator a [`Soundsource`] is — defined in `signal-proto`
 /// (beside `BlockType`/`BlockKind`) so remotes classify generators over the
@@ -65,14 +63,7 @@ pub trait Soundsource: Send {
     /// (Oscillator, Sample) ignore it; the **Audio** generator emits it (the
     /// live guitar DI / a file) — matching the render-tree leaf signature so a
     /// `Soundsource` drops in without new plumbing.
-    fn render(
-        &mut self,
-        in_l: &[f32],
-        in_r: &[f32],
-        out_l: &mut [f32],
-        out_r: &mut [f32],
-        events: &PluginEvents<'_>,
-    );
+    fn render(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32], events: &PluginEvents<'_>);
 
     /// Parameters exposed to the Control/Edit UI and the mod engine.
     // r[impl signal.soundsource.params]
@@ -153,10 +144,7 @@ impl SoundsourceLeaf {
     /// Wrap an already-boxed generator.
     #[must_use]
     pub fn from_boxed(source: Box<dyn Soundsource>) -> Self {
-        Self {
-            source,
-            prepared: false,
-        }
+        Self { source, prepared: false }
     }
 
     /// Which kind of generator this leaf carries.
@@ -187,11 +175,7 @@ impl PluginInstance for SoundsourceLeaf {
     }
 
     fn param_value(&mut self, id: u32) -> Option<f64> {
-        self.source
-            .params()
-            .into_iter()
-            .find(|p| p.id == id)
-            .map(|p| p.default)
+        self.source.params().into_iter().find(|p| p.id == id).map(|p| p.default)
     }
 
     fn value_to_text(&mut self, _id: u32, _value: f64) -> Option<String> {
@@ -207,8 +191,7 @@ impl PluginInstance for SoundsourceLeaf {
     }
 
     fn prepare(&mut self, sample_rate: f64, block_size: u32) -> Result<(), PluginError> {
-        self.source
-            .prepare(sample_rate.max(1.0) as f32, block_size as usize);
+        self.source.prepare(sample_rate.max(1.0) as f32, block_size as usize);
         self.prepared = true;
         Ok(())
     }
@@ -252,14 +235,8 @@ mod tests {
         let in_r = vec![-0.25f32; n];
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
-        leaf.process_block(
-            &in_l,
-            &in_r,
-            &mut out_l,
-            &mut out_r,
-            &PluginEvents::default(),
-        )
-        .unwrap();
+        leaf.process_block(&in_l, &in_r, &mut out_l, &mut out_r, &PluginEvents::default())
+            .unwrap();
         assert!(out_l.iter().all(|&s| (s - 0.5).abs() < 1e-6));
         assert!(out_r.iter().all(|&s| (s + 0.25).abs() < 1e-6));
     }

@@ -1,14 +1,18 @@
 //! The fake keeps the account's promises.
 
-use account::{Me, OrgId, OrgRole, Organisation};
 use crate::ScriptedAccounts;
+use account::{Me, OrgId, OrgRole, Organisation};
 
 fn signed_out() -> ScriptedAccounts {
     ScriptedAccounts::new(Me::local(Some("Cody")))
 }
 
 fn signing_in() -> ScriptedAccounts {
-    let org = |id: &str| Organisation { id: OrgId(id.into()), name: id.into(), role: OrgRole::Member };
+    let org = |id: &str| Organisation {
+        id: OrgId(id.into()),
+        name: id.into(),
+        role: OrgRole::Member,
+    };
     signed_out().signs_in_as(Me::account("u-1", "Cody Wright", None), vec![org("band"), org("church")])
 }
 

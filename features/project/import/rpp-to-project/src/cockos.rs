@@ -70,7 +70,11 @@ impl Stock {
         if plugin.parallel {
             return Err("it runs in parallel with the effect before it");
         }
-        if plugin.param_envelopes.iter().any(|envelope| !super::carry::is_bypass(&envelope.param)) {
+        if plugin
+            .param_envelopes
+            .iter()
+            .any(|envelope| !super::carry::is_bypass(&envelope.param))
+        {
             return Err("its parameters are automated");
         }
         let state = match plugin.saved_state() {
@@ -88,7 +92,11 @@ impl Stock {
             near.push("a setting past Studio's range is held at its end");
         }
         let state = Original::of(plugin, self.shown(), &values).text();
-        Ok(Converted { values, near: (!near.is_empty()).then(|| near.join("; ")), state })
+        Ok(Converted {
+            values,
+            near: (!near.is_empty()).then(|| near.join("; ")),
+            state,
+        })
     }
 }
 
@@ -97,7 +105,9 @@ fn hold(parameters: &[parameters::Parameter], values: &mut Values) -> bool {
     let mut held = false;
     for (name, value) in values {
         let id = parameters::ParameterId::name(name.as_str());
-        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == id) else { continue };
+        let Some(parameter) = parameters.iter().find(|parameter| parameter.id == id) else {
+            continue;
+        };
         let plain = parameter.clamp(*value);
         held |= (*value - plain).abs() > 1e-6 * plain.abs().max(1.0);
         *value = plain;
@@ -119,7 +129,11 @@ fn floats<const N: usize>(state: &[u8], defaults: [f64; N]) -> Result<[f64; N], 
             *value = f64::from(f32::from_le_bytes(*word));
         }
     }
-    values.iter().all(|value| value.is_finite()).then_some(values).ok_or("its saved state isn't numbers")
+    values
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(values)
+        .ok_or("its saved state isn't numbers")
 }
 
 /// ReaEQ's bands and its gain: a version, the bands' count, each band's
@@ -164,7 +178,9 @@ fn equalizer(state: &[u8]) -> Result<Values, &'static str> {
     if parallel > 1 {
         return Err("its parallel band-passes add up, and Studio's EQ runs its bands in a row");
     }
-    let gain = number(8 + BAND * count + 8).filter(|gain| count > 0 && gain.is_finite()).unwrap_or(1.0);
+    let gain = number(8 + BAND * count + 8)
+        .filter(|gain| count > 0 && gain.is_finite())
+        .unwrap_or(1.0);
     values.push((id::OUTPUT.to_owned(), decibels(gain)));
     Ok(values)
 }
@@ -198,12 +214,49 @@ fn band_shape(kind: u32, gain: f64, octaves: f64) -> Option<(f64, f64, f64)> {
 }
 
 /// A new ReaComp: 0 dB, 4:1, 3 and 100 ms, 5 ms RMS.
-const NEW_COMPRESSOR: [f64; 18] = [1.0, 3.0 / 99.0, 0.006, 0.02, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.05, 0.0, 0.0, 0.0, 0.25];
+const NEW_COMPRESSOR: [f64; 18] = [
+    1.0,
+    3.0 / 99.0,
+    0.006,
+    0.02,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.05,
+    0.0,
+    0.0,
+    0.0,
+    0.25,
+];
 
 fn compressor(state: &[u8], near: &mut Vec<&'static str>) -> Result<Values, &'static str> {
     use comp::id;
-    let [threshold, ratio, attack, release, ahead, _, low_pass, high_pass, input, listen, dry, wet, preview, rms, knee, makeup, auto_release, curve] =
-        floats(state, NEW_COMPRESSOR)?;
+    let [
+        threshold,
+        ratio,
+        attack,
+        release,
+        ahead,
+        _,
+        low_pass,
+        high_pass,
+        input,
+        listen,
+        dry,
+        wet,
+        preview,
+        rms,
+        knee,
+        makeup,
+        auto_release,
+        curve,
+    ] = floats(state, NEW_COMPRESSOR)?;
     if [input, listen, preview].iter().any(|switch| *switch > 1e-4) {
         return Err("its detector hears another input, or it plays its detector");
     }
@@ -218,7 +271,11 @@ fn compressor(state: &[u8], near: &mut Vec<&'static str>) -> Result<Values, &'st
     // Studio's threshold ends at -60 and 0 dB; its detector's level does the rest.
     let held = threshold.clamp(-60.0, 0.0);
     // ReaComp's auto make-up: half of what a 0 dB peak loses.
-    let makeup = if makeup > 0.5 { -threshold * (1.0 - 1.0 / ratio) / 2.0 } else { 0.0 };
+    let makeup = if makeup > 0.5 {
+        -threshold * (1.0 - 1.0 / ratio) / 2.0
+    } else {
+        0.0
+    };
     // Its knee is this wide on each side; Studio's is softer over its width.
     // A new ReaComp bends in dB, one with the old curve in amplitude.
     let bend = if (0.1..0.9).contains(&curve) { 2.5 } else { 1.75 };
@@ -289,7 +346,13 @@ fn reverberation(state: &[u8], near: &mut Vec<&'static str>) -> Result<Values, &
     let high_cut = (low_pass < 19_500.0).then_some(low_pass.max(20.0));
     let cuts = [low_cut.map(|hertz| (3.0, hertz)), high_cut.map(|hertz| (4.0, hertz))];
     for (band, (shape, hertz)) in cuts.into_iter().flatten().enumerate() {
-        for (key, value) in [(id::POST_ON, 1.0), (id::POST_SHAPE, shape), (id::POST_FREQ, hertz), (id::POST_Q, 1.0), (id::POST_SLOPE, 1.0)] {
+        for (key, value) in [
+            (id::POST_ON, 1.0),
+            (id::POST_SHAPE, shape),
+            (id::POST_FREQ, hertz),
+            (id::POST_Q, 1.0),
+            (id::POST_SLOPE, 1.0),
+        ] {
             values.push((reverb::band_id(key, band), value));
         }
     }

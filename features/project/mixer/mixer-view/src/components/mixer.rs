@@ -1,6 +1,7 @@
 //! Mixer Panel — a channel strip for every track, each drawn by the look's
 //! pack (`mcp.strip`, `super::strip`).
 
+use super::touch::{TouchHost, Touching, touch};
 use crate::controls::{Execute, MeterFeed, run, use_strips, use_track_store};
 use crate::prelude::*;
 use mixer::{Levels, StripId};
@@ -8,7 +9,6 @@ use mixer_view_model::hit::{self, Control};
 use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::Row;
 use mixer_view_model::pointer;
-use super::touch::{TouchHost, Touching, touch};
 use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
@@ -69,7 +69,10 @@ pub fn MixerPanel(
     #[props(default)]
     master: bool,
 ) -> Element {
-    let selected: Vec<track::TrackId> = timeline.as_ref().map(|timeline| timeline.presence.tracks.clone()).unwrap_or_default();
+    let selected: Vec<track::TrackId> = timeline
+        .as_ref()
+        .map(|timeline| timeline.presence.tracks.clone())
+        .unwrap_or_default();
     let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
     let execute = use_context_provider(|| Execute(execute));
@@ -80,11 +83,25 @@ pub fn MixerPanel(
     use_strips(use_track_store(), strips.clone());
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
-    let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
-    let (track_list, depths) = if master { (vec![mixer_view_model::master(&project)], vec![0]) } else { mixer_view_model::visible_in_mixer(&strips, &folded) };
+    let folded = timeline
+        .as_ref()
+        .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
+    let (track_list, depths) = if master {
+        (vec![mixer_view_model::master(&project)], vec![0])
+    } else {
+        mixer_view_model::visible_in_mixer(&strips, &folded)
+    };
     // The inserts of the strips on the other side of the master's edge: the
     // two racks are as tall as each other, so every fader lines up.
-    let beside: Vec<effect_chains::Owner> = if master { mixer_view_model::visible_in_mixer(&strips, &folded).0.iter().map(|strip| owner_of(strip.id)).collect() } else { vec![effect_chains::Owner::Master] };
+    let beside: Vec<effect_chains::Owner> = if master {
+        mixer_view_model::visible_in_mixer(&strips, &folded)
+            .0
+            .iter()
+            .map(|strip| owner_of(strip.id))
+            .collect()
+    } else {
+        vec![effect_chains::Owner::Master]
+    };
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
     let strip_h = measured_h.read().unwrap_or(height);
@@ -105,7 +122,10 @@ pub fn MixerPanel(
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
     let feel = crate::core::sensitivity::DragSensitivity::DEFAULT;
-    let feel = mixer_view_model::gesture::Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
+    let feel = mixer_view_model::gesture::Feel {
+        normal_pixels: feel.normal_pixels,
+        fine_multiplier: feel.fine_multiplier,
+    };
     // What the tool reads (the strips shown, the value controls' mouse
     // map), the tool host that runs it, and the geometry it aims by.
     let values = try_use_context::<value_drag::ValueMap>().unwrap_or_default();
@@ -154,13 +174,29 @@ pub fn MixerPanel(
                 let values = super::strip::strip_values(&look, track, (strip_h - top).max(1.0), Levels::default(), None);
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
-                    let values = ::theme::pages::Values::new().color("folder.tint", look.track(own)).num("folder.level", f64::from(depths[i].max(1)));
-                    mixer_canvas::Step { key: hash_of(&values.key()), values }
+                    let values = ::theme::pages::Values::new()
+                        .color("folder.tint", look.track(own))
+                        .num("folder.level", f64::from(depths[i].max(1)));
+                    mixer_canvas::Step {
+                        key: hash_of(&values.key()),
+                        values,
+                    }
                 });
-                mixer_canvas::Strip { guid: track.guid.clone(), key: hash_of(&values.static_key()), values, step }
+                mixer_canvas::Strip {
+                    guid: track.guid.clone(),
+                    key: hash_of(&values.static_key()),
+                    values,
+                    step,
+                }
             })
             .collect();
-        std::rc::Rc::new(mixer_canvas::Strips { pages: look.pages.clone(), ink: ::theme::pages::paint_of(look.chrome.text), strips, width: f64::from(width), step_h: f64::from(STEP_H) })
+        std::rc::Rc::new(mixer_canvas::Strips {
+            pages: look.pages.clone(),
+            ink: ::theme::pages::paint_of(look.chrome.text),
+            strips,
+            width: f64::from(width),
+            step_h: f64::from(STEP_H),
+        })
     };
     let strips_shown = use_hook(mixer_canvas::Shown::new);
     strips_shown.set(canvas_strips.clone());
@@ -178,7 +214,10 @@ pub fn MixerPanel(
     {
         let at = scroll.get().clamp(0.0, (length - view_w.get()).max(0.0));
         scroll.set(at);
-        aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
+        aim.set(mixer_canvas::Camera {
+            scroll: at,
+            ..aim.get().unwrap_or_default()
+        });
         if *scrolled.peek() != at {
             scrolled.set(at);
         }
@@ -192,7 +231,10 @@ pub fn MixerPanel(
                 scroll.set(at);
                 let mut scrolled = scrolled;
                 scrolled.set(at);
-                aim.set(mixer_canvas::Camera { scroll: at, ..aim.get().unwrap_or_default() });
+                aim.set(mixer_canvas::Camera {
+                    scroll: at,
+                    ..aim.get().unwrap_or_default()
+                });
             }
             Ok(())
         })
@@ -257,9 +299,14 @@ pub fn MixerPanel(
             // Heard as it moves, too: and whether that's being written.
             let hold = |guid: &str, drag: hit::Drag, value: f64, alone: bool| -> (Vec<String>, bool) {
                 let mut drafts = drafts;
-                let Some(id) = mixer_view_model::id_of(guid) else { return (Vec::new(), false) };
+                let Some(id) = mixer_view_model::id_of(guid) else {
+                    return (Vec::new(), false);
+                };
                 let moving = mixer_view_model::gang::held(&song, id, drag, value, alone);
-                let writing = touch(touches, Touching::Held(moving.iter().map(|&(id, value)| (id, drag, value)).collect()));
+                let writing = touch(
+                    touches,
+                    Touching::Held(moving.iter().map(|&(id, value)| (id, drag, value)).collect()),
+                );
                 let moved = moving
                     .into_iter()
                     .map(|(id, value)| {
@@ -356,7 +403,11 @@ pub fn MixerPanel(
             }
             let size = (canvas_strips.width, (f64::from(strip_h) - top).max(1.0));
             let point = kurbo::Point::new(x - index as f64 * canvas_strips.width, y - top);
-            Some((index, canvas_strips.pages.hit(mixer_canvas::STRIP, size, &strip.values, point), false))
+            Some((
+                index,
+                canvas_strips.pages.hit(mixer_canvas::STRIP, size, &strip.values, point),
+                false,
+            ))
         }
     };
 
@@ -366,9 +417,16 @@ pub fn MixerPanel(
     // An agent's pointer: placed on the geometry, then given to the tool
     // host as the mouse's events are (a double click as the panel's).
     if let Some(remote) = &remote {
-        let (tools, aimed, origin, apply, wheel, last) = (tools.clone(), aimed.clone(), origin.clone(), std::cell::RefCell::new(apply.clone()), wheel.clone(), last_point.clone());
+        let (tools, aimed, origin, apply, wheel, last) = (
+            tools.clone(),
+            aimed.clone(),
+            origin.clone(),
+            std::cell::RefCell::new(apply.clone()),
+            wheel.clone(),
+            last_point.clone(),
+        );
         let feed: crate::remote::Feed = std::rc::Rc::new(move |input: crate::remote::PointerInput| {
-            use crate::remote::{Aim, PointerInput, Pointed, in_window, place};
+            use crate::remote::{Aim, Pointed, PointerInput, in_window, place};
             use tool_host::host::Raw;
             let geometry = aimed.borrow().clone();
             let from = last.get();
@@ -390,7 +448,15 @@ pub fn MixerPanel(
             let at = match input {
                 PointerInput::Press { at, held, clicks } => {
                     let at = point(Some(&at))?;
-                    give(Raw::Down { at, held, button: tool::Button::Left, clicks: clicks.max(1) }, at);
+                    give(
+                        Raw::Down {
+                            at,
+                            held,
+                            button: tool::Button::Left,
+                            clicks: clicks.max(1),
+                        },
+                        at,
+                    );
                     if clicks >= 2 {
                         give(Raw::Up { at, held }, at);
                     }
@@ -423,12 +489,20 @@ pub fn MixerPanel(
     // A move or a release anywhere over the panel: to the tool host, placed
     // in the strips' coordinates against the surface found at the press.
     let follow = {
-        let (tools, aimed, surface_top, scroll, mut apply) = (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
+        let (tools, aimed, surface_top, scroll, mut apply) =
+            (tools.clone(), aimed.clone(), surface_top.clone(), scroll.clone(), apply.clone());
         move |evt: MouseEvent, up: bool| {
             let client = evt.client_coordinates();
-            let at = tool::Point { x: client.x + scroll.get(), y: client.y - surface_top.get() };
+            let at = tool::Point {
+                x: client.x + scroll.get(),
+                y: client.y - surface_top.get(),
+            };
             let held = held_of(evt.modifiers());
-            let raw = if up { tool_host::host::Raw::Up { at, held } } else { tool_host::host::Raw::Move { at, held } };
+            let raw = if up {
+                tool_host::host::Raw::Up { at, held }
+            } else {
+                tool_host::host::Raw::Move { at, held }
+            };
             let effects = tools.borrow_mut().input(&aimed.borrow(), &raw);
             apply(effects, (at.x - scroll.get(), at.y));
         }
@@ -692,16 +766,24 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
                 ("Pan", hit::Menu::PanMode),
                 ("Groups", hit::Menu::Group),
             ];
-            let lists = lists.into_iter().map(|(label, which)| (label, rows_of(which, project, strip, picked)));
+            let lists = lists
+                .into_iter()
+                .map(|(label, which)| (label, rows_of(which, project, strip, picked)));
             let staging = match strip {
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
                 StripId::Master(_) => Vec::new(),
             };
-            lists.chain([("Gain stage", staging)]).filter(|(_, rows)| !rows.is_empty()).map(|(label, rows)| Row::Sub(label.into(), rows)).collect()
+            lists
+                .chain([("Gain stage", staging)])
+                .filter(|(_, rows)| !rows.is_empty())
+                .map(|(label, rows)| Row::Sub(label.into(), rows))
+                .collect()
         }
         // The master goes to the outputs, and is in no group. The input's
         // list is its own (`input_menu`); icons' lands with #856.
-        (hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output, StripId::Master(_)) | (hit::Menu::Input | hit::Menu::Icon, _) => Vec::new(),
+        (hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output, StripId::Master(_)) | (hit::Menu::Input | hit::Menu::Icon, _) => {
+            Vec::new()
+        }
     }
 }
 
@@ -732,16 +814,40 @@ impl Typing {
         };
         let rect = areas
             .iter()
-            .find_map(|area| geometry.anchors.iter().find(|anchor| anchor.id.as_ref() == format!("strip:{}@{area}", track.guid)))
-            .or_else(|| geometry.anchors.iter().find(|anchor| anchor.id.as_ref() == format!("strip:{}", track.guid)))
-            .map_or((0.0, 0.0, 64.0, 22.0), |anchor| (anchor.rect.x, anchor.rect.y, anchor.rect.w, anchor.rect.h.min(28.0)));
-        Typing { guid: track.guid.clone(), entry, rect, now: mixer_view_model::entry::shown(entry, track), text: String::new(), refused: None }
+            .find_map(|area| {
+                geometry
+                    .anchors
+                    .iter()
+                    .find(|anchor| anchor.id.as_ref() == format!("strip:{}@{area}", track.guid))
+            })
+            .or_else(|| {
+                geometry
+                    .anchors
+                    .iter()
+                    .find(|anchor| anchor.id.as_ref() == format!("strip:{}", track.guid))
+            })
+            .map_or((0.0, 0.0, 64.0, 22.0), |anchor| {
+                (anchor.rect.x, anchor.rect.y, anchor.rect.w, anchor.rect.h.min(28.0))
+            });
+        Typing {
+            guid: track.guid.clone(),
+            entry,
+            rect,
+            now: mixer_view_model::entry::shown(entry, track),
+            text: String::new(),
+            refused: None,
+        }
     }
 }
 
 /// The keys held, as the tool host has them.
 fn held_of(modifiers: Modifiers) -> tool::Held {
-    tool::Held { shift: modifiers.shift(), ctrl: modifiers.ctrl(), alt: modifiers.alt(), meta: modifiers.meta() }
+    tool::Held {
+        shift: modifiers.shift(),
+        ctrl: modifiers.ctrl(),
+        alt: modifiers.alt(),
+        meta: modifiers.meta(),
+    }
 }
 
 /// How far a wheel's line scrolls the strips, pixels.
@@ -764,24 +870,72 @@ fn geometry(strips: &mixer_canvas::Strips, shown: &[(Track, bool, bool)], (scrol
         let x = index as f64 * strips.width;
         let top = if strip.step.is_some() { strips.step_h } else { 0.0 };
         let id = format!("strip:{}", strip.guid);
-        let mut anchor = Anchor::new(id.clone(), "strip", Rect { x, y: top, w: strips.width, h: (height - top).max(1.0) }).with("name", Value::Text(track.name.as_str().into()));
+        let mut anchor = Anchor::new(
+            id.clone(),
+            "strip",
+            Rect {
+                x,
+                y: top,
+                w: strips.width,
+                h: (height - top).max(1.0),
+            },
+        )
+        .with("name", Value::Text(track.name.as_str().into()));
         if let StripId::Track(track) = track.id {
             anchor = anchor.with("track", Value::Num(track.0 as f64));
         }
         anchors.push(anchor);
         if strip.step.is_some() {
-            anchors.push(Anchor::new(format!("step:{}", strip.guid), "step", Rect { x, y: 0.0, w: strips.width, h: strips.step_h }).with("name", Value::Text(track.name.as_str().into())));
+            anchors.push(
+                Anchor::new(
+                    format!("step:{}", strip.guid),
+                    "step",
+                    Rect {
+                        x,
+                        y: 0.0,
+                        w: strips.width,
+                        h: strips.step_h,
+                    },
+                )
+                .with("name", Value::Text(track.name.as_str().into())),
+            );
         }
         // Hit areas near the view only: laying a page out for them costs.
         if x + strips.width < scroll - width || x > scroll + 2.0 * width {
             continue;
         }
-        let places = strips.pages.places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values);
+        let places = strips
+            .pages
+            .places(mixer_canvas::STRIP, (strips.width, (height - top).max(1.0)), &strip.values);
         for (area, at) in places.targets {
-            anchors.push(Anchor::new(format!("{id}@{area}"), format!("strip@{area}"), Rect { x: x + at.x0, y: top + at.y0, w: at.width(), h: at.height() }).inside(id.clone()));
+            anchors.push(
+                Anchor::new(
+                    format!("{id}@{area}"),
+                    format!("strip@{area}"),
+                    Rect {
+                        x: x + at.x0,
+                        y: top + at.y0,
+                        w: at.width(),
+                        h: at.height(),
+                    },
+                )
+                .inside(id.clone()),
+            );
         }
     }
-    tool::Geometry { view: "mixer".into(), revision: 0, size: (strips.length(), height), visible: Rect { x: scroll, y: 0.0, w: width, h: height }, anchors, axes: Vec::new() }
+    tool::Geometry {
+        view: "mixer".into(),
+        revision: 0,
+        size: (strips.length(), height),
+        visible: Rect {
+            x: scroll,
+            y: 0.0,
+            w: width,
+            h: height,
+        },
+        anchors,
+        axes: Vec::new(),
+    }
 }
 
 /// Every strip's meter, copied to the canvas: a leaf of its own, so a meter
@@ -828,9 +982,18 @@ pub fn ChannelStripPreview(
     let width = super::strip::strip_width(&look);
     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let step = stepped.then(|| {
-        let values = ::theme::pages::Values::new().color("folder.tint", look.track(own)).num("folder.level", f64::from(depth.max(1)));
+        let values = ::theme::pages::Values::new()
+            .color("folder.tint", look.track(own))
+            .num("folder.level", f64::from(depth.max(1)));
         look.pages
-            .draw("mcp.step", (f64::from(width), f64::from(STEP_H)), &values, &format!("step{guid}"), look.chrome.text, &mut |_, _| {})
+            .draw(
+                "mcp.step",
+                (f64::from(width), f64::from(STEP_H)),
+                &values,
+                &format!("step{guid}"),
+                look.chrome.text,
+                &mut |_, _| {},
+            )
             .map(|drawn| drawn.svg)
             .unwrap_or_default()
     });

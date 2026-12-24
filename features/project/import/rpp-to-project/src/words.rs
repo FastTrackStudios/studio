@@ -31,12 +31,24 @@ impl fmt::Display for What {
         match self {
             What::PanMode { mode } => write!(f, "pan mode {mode}: panned as stereo balance (mode 3)"),
             What::PanLaw { law } => write!(f, "pan law {law}: panned with a 0 dB law"),
-            What::FxContainer { name, channels } => write!(f, "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"),
+            What::FxContainer { name, channels } => write!(
+                f,
+                "effect container \"{name}\" routes {channels} channels: its effects play in the chain, in order, on the first two (channels 3 and up reach only sidechains)"
+            ),
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
-            What::FadeCurve { shape, curve } => write!(f, "a {shape:?} fade bent by curve {curve}: played unbent (that shape's curve isn't measured yet)"),
-            What::ParameterModulation { effect, parameter, kind } => write!(f, "\"{effect}\"'s parameter {parameter} is modulated by {kind}: it plays unmodulated"),
-            What::AutomationItems { count } => write!(f, "{count} automation items: the envelope's own points are kept, the items left out"),
+            What::FadeCurve { shape, curve } => write!(
+                f,
+                "a {shape:?} fade bent by curve {curve}: played unbent (that shape's curve isn't measured yet)"
+            ),
+            What::ParameterModulation { effect, parameter, kind } => write!(
+                f,
+                "\"{effect}\"'s parameter {parameter} is modulated by {kind}: it plays unmodulated"
+            ),
+            What::AutomationItems { count } => write!(
+                f,
+                "{count} automation items: the envelope's own points are kept, the items left out"
+            ),
             What::Envelopes { count } => write!(f, "{count} envelopes of a kind with no target: left out"),
             What::Receives { count } => write!(f, "{count} receives from no track in the file: left out"),
             What::Feedback { count } => write!(f, "{count} sends that would feed back or are out of range: left out"),
@@ -44,7 +56,10 @@ impl fmt::Display for What {
             What::GainClamped { gain } => write!(f, "gain {gain}: held at {}", audio_item::MAX_GAIN),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
-            What::PooledMidi => write!(f, "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"),
+            What::PooledMidi => write!(
+                f,
+                "pooled MIDI: each item keeps its own copy, so editing one no longer edits the others"
+            ),
             What::NoAudio { source } => write!(f, "no audio to play ({source}): left out"),
             What::VideoSound => write!(f, "a video item: its picture is carried, its sound isn't yet"),
             What::Undecoded { format } => write!(f, "{format} media: kept, but silent until the store decodes it"),
@@ -52,16 +67,33 @@ impl fmt::Display for What {
             What::Takes { count } => write!(f, "{count} takes of a MIDI or video item: only the playing one is kept"),
             What::SeveralLanesPlay { count } => write!(f, "{count} lanes play at once: only the first is chosen"),
             What::ChannelMode { mode } => write!(f, "channel mode {mode}: played as normal"),
-            What::PastItsSection { seconds } => write!(f, "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"),
+            What::PastItsSection { seconds } => write!(
+                f,
+                "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"
+            ),
             What::ReversedToTheSourcesEnd => write!(f, "a reversed section to its source's end: its end not known here, played forward"),
             What::BeforeItsSource { seconds } => {
-                write!(f, "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much")
+                write!(
+                    f,
+                    "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much"
+                )
             }
             What::Unplayable { length } => write!(f, "length {length} s, or its offset, rate or fades: no item can be that; left out"),
-            What::EqKeyRecovered { slot, source } => write!(f, "slot {slot} takes its external detector from track {source} on channels 3/4"),
+            What::EqKeyRecovered { slot, source } => {
+                write!(f, "slot {slot} takes its external detector from track {source} on channels 3/4")
+            }
             What::EqKeyUnmapped { slot } => write!(f, "slot {slot} uses an external detector with no mapped sidechain input"),
-            What::StockEffect { slot, name, kept: Some(reason), .. } => write!(f, "slot {slot}, \"{name}\", stays REAPER's own, which nothing here plays: {reason}"),
-            What::StockEffect { slot, name, near, .. } => write!(f, "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}", near.as_deref().unwrap_or("alike")),
+            What::StockEffect {
+                slot,
+                name,
+                kept: Some(reason),
+                ..
+            } => write!(f, "slot {slot}, \"{name}\", stays REAPER's own, which nothing here plays: {reason}"),
+            What::StockEffect { slot, name, near, .. } => write!(
+                f,
+                "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
+                near.as_deref().unwrap_or("alike")
+            ),
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

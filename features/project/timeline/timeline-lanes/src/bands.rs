@@ -47,7 +47,8 @@ pub struct Chip {
 impl Chip {
     #[must_use]
     pub fn says(text: impl Into<String>) -> Chip {
-        Chip { text: text.into(),
+        Chip {
+            text: text.into(),
             ..Chip::default()
         }
     }
@@ -66,7 +67,8 @@ impl Chip {
     pub fn repeat(text: impl Into<String>) -> Chip {
         Chip {
             yields: true,
-            ..Chip::faint(text) }
+            ..Chip::faint(text)
+        }
     }
 }
 
@@ -200,8 +202,7 @@ fn condensed_chips<'a>(shown: &'a Shown<'_>) -> impl Iterator<Item = (&'a Chips,
 /// merged lane ([`ONE_ROW`]), whatever's in it.
 #[must_use]
 pub fn count(shown: &Shown<'_>) -> f64 {
-    if shown.compact { ONE_ROW } else {
-    3.0 + shown.more.len() as f64 }
+    if shown.compact { ONE_ROW } else { 3.0 + shown.more.len() as f64 }
 }
 
 /// How wide a chip is for its text: about 6 px a character at the pages'
@@ -234,22 +235,42 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
             values: Values::new().text("band.label", ""),
             key: key_of(("band", "merged")),
         }]
-    } else { ["Regions", "Markers", "Tempo"].into_iter().chain(shown.more.iter().map(|band| band.name))
-        .enumerate()
-        .map(|(n, name)| Band { top: top + n as f64 * height, height, values: Values::new().text("band.label", name), key: key_of(("band", name, n)) })
-        .collect()
+    } else {
+        ["Regions", "Markers", "Tempo"]
+            .into_iter()
+            .chain(shown.more.iter().map(|band| band.name))
+            .enumerate()
+            .map(|(n, name)| Band {
+                top: top + n as f64 * height,
+                height,
+                values: Values::new().text("band.label", name),
+                key: key_of(("band", name, n)),
+            })
+            .collect()
     };
     let mut marks = Vec::new();
     let mut drops = Vec::new();
     let accent = ::theme::pages::paint_of(look.chrome.accent);
     let ink = ::theme::pages::paint_of(look.ruler.ink);
     let mark_values = |label: &str, colour: Option<u32>| {
-        Values::new().text("marker.label", label).flag("marker.has_color", colour.is_some()).color("marker.color", colour.map_or(look.ruler.marker, rgb))
+        Values::new()
+            .text("marker.label", label)
+            .flag("marker.has_color", colour.is_some())
+            .color("marker.color", colour.map_or(look.ruler.marker, rgb))
     };
-    for region in drawn_regions( shown) {
+    for region in drawn_regions(shown) {
         let (start, end) = (region.start, region.end);
-        marks.push(BandMark { band: 0, start, nudge: 0.0, end: Some(end), width: 0.0, page: "band.region", key: key_of(("region", &region.name, region.colour)), values: mark_values(&region.name, region.colour),
-            yields: false });
+        marks.push(BandMark {
+            band: 0,
+            start,
+            nudge: 0.0,
+            end: Some(end),
+            width: 0.0,
+            page: "band.region",
+            key: key_of(("region", &region.name, region.colour)),
+            values: mark_values(&region.name, region.colour),
+            yields: false,
+        });
         let tint = region.colour.map_or(accent, |c| ::theme::pages::paint_of(rgb(c)));
         // A section's edges: its start clearer than its end (old Studio's).
         drops.push((0usize, true, start, tint.multiply_alpha(0.45)));
@@ -273,21 +294,41 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
         let values = mark_values(&label, color)
             .flag("marker.hangs", hangs)
             .num("tag.width", tag_width(&label));
-        marks.push(BandMark { band: marker_band, start: at, nudge: 0.0, end: None, width: MARKER_W, page: "band.marker", key: key_of(("marker", &label, color, hangs)), values,
-            yields: false });
+        marks.push(BandMark {
+            band: marker_band,
+            start: at,
+            nudge: 0.0,
+            end: None,
+            width: MARKER_W,
+            page: "band.marker",
+            key: key_of(("marker", &label, color, hangs)),
+            values,
+            yields: false,
+        });
         let tint = color.map_or(ink, |c| ::theme::pages::paint_of(rgb(c)));
         drops.push((marker_band, true, at, tint.multiply_alpha(0.7)));
     }
     let mut chip = |band: usize, page: &'static str, at: f64, nudge: f64, chip: &Chip| {
         // On a section's start, hung under the ruler as a marker's name is.
         let hangs = meets.place(at);
-        let values = Values::new().text("mark.text", &chip.text).flag("mark.typing", chip.typing)
+        let values = Values::new()
+            .text("mark.text", &chip.text)
+            .flag("mark.typing", chip.typing)
             .flag("mark.faint", chip.faint)
             .flag("marker.hangs", hangs)
             .text("marker.label", &chip.text)
             .num("tag.width", tag_width(&chip.text));
-        marks.push(BandMark { band, start: at, nudge, end: None, width: chip_width(&chip.text, chip.typing), page, key: key_of((page, &chip.text, chip.typing, chip.faint, hangs)), values,
-            yields: chip.yields });
+        marks.push(BandMark {
+            band,
+            start: at,
+            nudge,
+            end: None,
+            width: chip_width(&chip.text, chip.typing),
+            page,
+            key: key_of((page, &chip.text, chip.typing, chip.faint, hangs)),
+            values,
+            yields: chip.yields,
+        });
     };
     for mark in tempo {
         chip(2, "band.tempo", mark.at, 0.0, &mark.tempo);
@@ -302,16 +343,16 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
         // Chips at one time in one band are laid one after another, never
         // over each other.
         let mut laid: Vec<(usize, f64, f64)> = Vec::new();
-    for (n, band) in shown.more.iter().enumerate() {
+        for (n, band) in shown.more.iter().enumerate() {
             let lane = 3 + n;
-        for (at, one) in &band.chips {
+            for (at, one) in &band.chips {
                 let nudge = laid
                     .iter()
                     .filter(|(on, there, _)| *on == lane && (there - at).abs() < 1e-6)
                     .map(|(.., width)| width + 2.0)
                     .sum();
                 laid.push((lane, *at, chip_width(&one.text, one.typing)));
-            chip(lane, band.page, *at, nudge, one);
+                chip(lane, band.page, *at, nudge, one);
             }
         }
     }
@@ -337,20 +378,42 @@ mod tests {
     use super::*;
 
     fn region(name: &str, start: f64, end: f64) -> Region {
-        Region { name: name.into(), start, end, colour: None }
+        Region {
+            name: name.into(),
+            start,
+            end,
+            colour: None,
+        }
     }
 
     fn marker(at: f64, name: &str, colour: Option<u32>) -> Marker {
-        Marker { name: name.into(), at, colour }
+        Marker {
+            name: name.into(),
+            at,
+            colour,
+        }
     }
 
     #[test]
     fn markers_at_one_place_are_one_mark_with_their_names_joined() {
-        let markers = [marker(0.0, "COUNT-IN", None), marker(0.0, "=START", None), marker(5.6, "SONGSTART", None)];
-        let shown = Shown { regions: &[], markers: &markers, tempo: &[], more: &[],
-            compact: false };
+        let markers = [
+            marker(0.0, "COUNT-IN", None),
+            marker(0.0, "=START", None),
+            marker(5.6, "SONGSTART", None),
+        ];
+        let shown = Shown {
+            regions: &[],
+            markers: &markers,
+            tempo: &[],
+            more: &[],
+            compact: false,
+        };
         let (_, marks, drops) = bands(&Look::fts(), &shown, 0.0, 16.0);
-        let placed: Vec<(f64, String)> = marks.iter().filter(|m| m.page == "band.marker").map(|m| (m.start, m.values.static_key())).collect();
+        let placed: Vec<(f64, String)> = marks
+            .iter()
+            .filter(|m| m.page == "band.marker")
+            .map(|m| (m.start, m.values.static_key()))
+            .collect();
         assert_eq!(placed.len(), 2, "one mark a place: {placed:?}");
         assert!(placed[0].0 == 0.0 && placed[0].1.contains("COUNT-IN · =START"), "{placed:?}");
         assert!(placed[1].0 == 5.6 && placed[1].1.contains("SONGSTART"), "{placed:?}");
@@ -362,8 +425,13 @@ mod tests {
         let look = Look::fts();
         let regions = [region("Verse 1", 4.0, 12.0)];
         let markers = [marker(6.0, "Chorus hit", Some(0xff0000))];
-        let shown = Shown { regions: &regions, markers: &markers, tempo: &[], more: &[],
-            compact: false };
+        let shown = Shown {
+            regions: &regions,
+            markers: &markers,
+            tempo: &[],
+            more: &[],
+            compact: false,
+        };
         let (bands, marks, drops) = bands(&look, &shown, 26.0, 20.0);
         assert_eq!(bands.len(), 3, "regions, markers, tempo");
         let named: Vec<(usize, &str, Option<f64>)> = marks.iter().map(|m| (m.band, m.page, m.end)).collect();
@@ -376,22 +444,54 @@ mod tests {
 
     #[test]
     fn a_tempo_draws_its_meter_beside_it_and_more_bands_follow_the_tempo_band() {
-        let tempo = [Tempo { at: 2.0, tempo: Chip::says("120"), meter: Chip { text: "7/".into(), typing: true,
-                ..Chip::default() } }];
-        let more = [Chips { name: "Key", page: "band.key", chips: vec![(0.0, Chip::says("Eb"))],
-            condensed: false, }];
-        let shown = Shown { regions: &[], markers: &[], tempo: &tempo, more: &more,
-            compact: false };
+        let tempo = [Tempo {
+            at: 2.0,
+            tempo: Chip::says("120"),
+            meter: Chip {
+                text: "7/".into(),
+                typing: true,
+                ..Chip::default()
+            },
+        }];
+        let more = [Chips {
+            name: "Key",
+            page: "band.key",
+            chips: vec![(0.0, Chip::says("Eb"))],
+            condensed: false,
+        }];
+        let shown = Shown {
+            regions: &[],
+            markers: &[],
+            tempo: &tempo,
+            more: &more,
+            compact: false,
+        };
         let (bands, marks, _) = bands(&Look::fts(), &shown, 0.0, 16.0);
         assert_eq!((bands.len(), count(&shown)), (4, 4.0));
         let placed: Vec<(usize, &str, f64, f64)> = marks.iter().map(|m| (m.band, m.page, m.nudge, m.width)).collect();
-        assert_eq!(placed, [(2, "band.tempo", 0.0, chip_width("120", false)), (2, "band.signature", METER_AFTER, chip_width("7/", true)), (3, "band.key", 0.0, chip_width("Eb", false))]);
+        assert_eq!(
+            placed,
+            [
+                (2, "band.tempo", 0.0, chip_width("120", false)),
+                (2, "band.signature", METER_AFTER, chip_width("7/", true)),
+                (3, "band.key", 0.0, chip_width("Eb", false))
+            ]
+        );
     }
 
     #[test]
     fn a_double_click_finds_the_chip_under_it_by_time() {
-        let marks = vec![BandMark { band: 2, start: 1.0, nudge: 0.0, end: None, width: 40.0, page: "band.tempo", values: Values::new(), key: 0,
-            yields: false, }];
+        let marks = vec![BandMark {
+            band: 2,
+            start: 1.0,
+            nudge: 0.0,
+            end: None,
+            width: 40.0,
+            page: "band.tempo",
+            values: Values::new(),
+            key: 0,
+            yields: false,
+        }];
         assert_eq!(chip_at(&marks, 2, 1.2, 100.0), Some(0), "20 px into a 40 px chip");
         assert_eq!(chip_at(&marks, 2, 1.5, 100.0), None, "past it");
         assert_eq!(chip_at(&marks, 1, 1.2, 100.0), None, "another band");
@@ -405,7 +505,7 @@ mod tests {
             name: "Hit".into(),
             at: 4.0,
             colour: None,
-}];
+        }];
         let tempo = [Tempo {
             at: 0.0,
             tempo: Chip::says("120"),

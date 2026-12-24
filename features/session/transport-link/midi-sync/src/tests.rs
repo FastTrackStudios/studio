@@ -24,7 +24,11 @@ fn clock(bpm: f64, ticks: u32, dropped: impl Fn(u32) -> bool) -> (ClockFollower,
 fn midi_clock_locks_at_once_on_a_start_and_has_its_tempo_within_a_beat() {
     let (follower, at) = clock(120.0, 3, |_| false);
     let heard = follower.heard(at);
-    assert_eq!((heard.lock, heard.playing, heard.wrapped), (Lock::Locked, true, false), "a start says where it is exactly");
+    assert_eq!(
+        (heard.lock, heard.playing, heard.wrapped),
+        (Lock::Locked, true, false),
+        "a start says where it is exactly"
+    );
     assert!((heard.position.unwrap() - 3.0 / 24.0).abs() < 1e-9);
     let (follower, at) = clock(120.0, 24, |_| false);
     let heard = follower.heard(at);
@@ -49,7 +53,10 @@ fn late_and_bunched_ticks_are_counted_once_each() {
     assert!((heard.position.unwrap() - 2.0).abs() < 1e-9, "two beats, as sent: {heard:?}");
     assert!((heard.rate.unwrap() - 120.0).abs() < 1.0, "{heard:?}");
     let (lost_one, at) = clock(120.0, 48, |k| k == 30);
-    assert!((lost_one.heard(at).position.unwrap() - (2.0 - 1.0 / 24.0)).abs() < 1e-9, "a tick lost alone: a 24th behind");
+    assert!(
+        (lost_one.heard(at).position.unwrap() - (2.0 - 1.0 / 24.0)).abs() < 1e-9,
+        "a tick lost alone: a 24th behind"
+    );
 }
 
 #[test]
@@ -78,7 +85,10 @@ fn a_clock_dropout_is_ridden_and_a_clock_gone_quiet_stops_where_it_was() {
     // 200 ms without a tick: riding, carried on at the tempo.
     let riding = follower.heard(at + 200_000);
     assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
-    assert!((riding.position.unwrap() - (2.0 + 200_000.0 / tick / 24.0)).abs() < 1e-6, "{riding:?}");
+    assert!(
+        (riding.position.unwrap() - (2.0 + 200_000.0 / tick / 24.0)).abs() < 1e-6,
+        "{riding:?}"
+    );
     // The ticks come back where they would have been: counted, on time.
     let mut back = follower.clone();
     let k = (200_000.0 / tick).round();
@@ -90,7 +100,15 @@ fn a_clock_dropout_is_ridden_and_a_clock_gone_quiet_stops_where_it_was() {
     let lost = follower.heard(at + 251_000);
     assert_eq!((lost.lock, lost.playing, lost.position), (Lock::Lost, false, Some(2.0)));
     assert_eq!(
-        follow(&lost, Some(1.0), Ours { playing: true, seconds: 1.2 }, 0.01),
+        follow(
+            &lost,
+            Some(1.0),
+            Ours {
+                playing: true,
+                seconds: 1.2
+            },
+            0.01
+        ),
         [TransportAction::Stop, TransportAction::Seek { seconds: 1.0 }],
         "stopped, at the place it stopped"
     );
@@ -104,19 +122,90 @@ fn a_clock_dropout_is_ridden_and_a_clock_gone_quiet_stops_where_it_was() {
 fn a_stop_is_followed_at_once_and_following_never_sets_the_tempo() {
     let (mut follower, at) = clock(126.0, 48, |_| false);
     let heard = follower.heard(at);
-    assert_eq!(follow(&heard, Some(10.0), Ours { playing: false, seconds: 10.0 }, 0.01), [TransportAction::Play]);
     assert_eq!(
-        follow(&heard, Some(10.0), Ours { playing: true, seconds: 9.5 }, 0.01),
+        follow(
+            &heard,
+            Some(10.0),
+            Ours {
+                playing: false,
+                seconds: 10.0
+            },
+            0.01
+        ),
+        [TransportAction::Play]
+    );
+    assert_eq!(
+        follow(
+            &heard,
+            Some(10.0),
+            Ours {
+                playing: true,
+                seconds: 9.5
+            },
+            0.01
+        ),
         [TransportAction::Seek { seconds: 10.0 }]
     );
-    assert!(follow(&heard, Some(10.0), Ours { playing: true, seconds: 10.005 }, 0.01).is_empty(), "within the tolerance");
+    assert!(
+        follow(
+            &heard,
+            Some(10.0),
+            Ours {
+                playing: true,
+                seconds: 10.005
+            },
+            0.01
+        )
+        .is_empty(),
+        "within the tolerance"
+    );
     // Nowhere to be (between songs, or not known): it stops and holds.
-    assert_eq!(follow(&heard, None, Ours { playing: true, seconds: 10.0 }, 0.01), [TransportAction::Stop]);
+    assert_eq!(
+        follow(
+            &heard,
+            None,
+            Ours {
+                playing: true,
+                seconds: 10.0
+            },
+            0.01
+        ),
+        [TransportAction::Stop]
+    );
     follower.message(at + 1_000, &[0xfc]);
     let stopped = follower.heard(at + 1_000);
-    assert_eq!((stopped.lock, stopped.playing), (Lock::Locked, false), "a stop is heard, still locked");
-    assert_eq!(follow(&stopped, Some(10.0), Ours { playing: true, seconds: 10.0 }, 0.01), [TransportAction::Stop]);
-    assert!(follow(&Heard { lock: Lock::Seeking, ..stopped }, Some(3.0), Ours { playing: true, seconds: 0.0 }, 0.01).is_empty());
+    assert_eq!(
+        (stopped.lock, stopped.playing),
+        (Lock::Locked, false),
+        "a stop is heard, still locked"
+    );
+    assert_eq!(
+        follow(
+            &stopped,
+            Some(10.0),
+            Ours {
+                playing: true,
+                seconds: 10.0
+            },
+            0.01
+        ),
+        [TransportAction::Stop]
+    );
+    assert!(
+        follow(
+            &Heard {
+                lock: Lock::Seeking,
+                ..stopped
+            },
+            Some(3.0),
+            Ours {
+                playing: true,
+                seconds: 0.0
+            },
+            0.01
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -125,7 +214,11 @@ fn a_song_position_and_continue_play_on_from_there() {
     follower.message(0, &[0xf2, 16, 0]); // 16 sixteenths: beat 4
     follower.message(10, &[0xfb]);
     let heard = follower.heard(10);
-    assert_eq!((heard.position, heard.playing, heard.lock), (Some(4.0), true, Lock::Locked), "locked at once");
+    assert_eq!(
+        (heard.position, heard.playing, heard.lock),
+        (Some(4.0), true, Lock::Locked),
+        "locked at once"
+    );
     assert!(heard.wrapped, "a pointer is known modulo 4,096 beats");
 }
 
@@ -146,7 +239,11 @@ fn the_song_note_is_held_until_its_end_or_the_next() {
     notes.message(&[0x90, 8, 9], true);
     notes.message(&[0x80, 8, 0], false);
     notes.message(&[0xb0, 123, 0], false);
-    assert_eq!(notes.held(), Some(8), "stopped, a note-off is the stop silencing it: the song stays");
+    assert_eq!(
+        notes.held(),
+        Some(8),
+        "stopped, a note-off is the stop silencing it: the song stays"
+    );
     let mut follower = ClockFollower::new();
     follower.message(0, &[0x90, 12, 100]);
     assert_eq!(follower.heard(0).note, Some(12), "the clock's port carries the note");
@@ -179,7 +276,11 @@ fn leading_starts_and_ticks_on_every_24th_of_a_beat_on_its_frame() {
     assert_eq!(out[0], (0, [0xfa, 0, 0]), "a start from the top");
     let ticks: Vec<u64> = out.iter().filter(|(_, bytes)| bytes[0] == 0xf8).map(|(frame, _)| *frame).collect();
     assert_eq!(ticks.len(), 52, "51,200 frames: ticks 0 to 51");
-    assert!(ticks.iter().enumerate().all(|(k, frame)| *frame == k as u64 * 1_000), "{:?}", &ticks[..5]);
+    assert!(
+        ticks.iter().enumerate().all(|(k, frame)| *frame == k as u64 * 1_000),
+        "{:?}",
+        &ticks[..5]
+    );
 }
 
 #[test]
@@ -187,13 +288,30 @@ fn playing_from_elsewhere_sends_a_pointer_and_continue_and_a_locate_stops_first(
     let out = led(120.0, 4.0, 1);
     assert_eq!(&out[..2], [(0, [0xf2, 16, 0]), (0, [0xfb, 0, 0])]);
     let mut leader = ClockLeader::new();
-    let run = |beats: f64| Run { playing: true, beats, seconds: 0.0, bpm: 120.0, frames: 512, rate: 48_000 };
+    let run = |beats: f64| Run {
+        playing: true,
+        beats,
+        seconds: 0.0,
+        bpm: 120.0,
+        frames: 512,
+        rate: 48_000,
+    };
     leader.block(&run(0.0), |_, _| {});
     let mut sent = Vec::new();
     leader.block(&run(8.0), |offset, bytes| sent.push((offset, bytes)));
-    assert_eq!(&sent[..3], [(0, [0xfc, 0, 0]), (0, [0xf2, 32, 0]), (0, [0xfb, 0, 0])], "a locate while playing");
+    assert_eq!(
+        &sent[..3],
+        [(0, [0xfc, 0, 0]), (0, [0xf2, 32, 0]), (0, [0xfb, 0, 0])],
+        "a locate while playing"
+    );
     let mut stopped = Vec::new();
-    leader.block(&Run { playing: false, ..run(8.1) }, |offset, bytes| stopped.push((offset, bytes)));
+    leader.block(
+        &Run {
+            playing: false,
+            ..run(8.1)
+        },
+        |offset, bytes| stopped.push((offset, bytes)),
+    );
     assert_eq!(stopped, [(0, [0xfc, 0, 0])]);
 }
 
@@ -210,7 +328,10 @@ fn what_one_studio_leads_another_follows_at_its_tempo_and_place() {
     assert_eq!(heard.lock, Lock::Locked);
     assert!((heard.rate.unwrap() - 97.0).abs() < 0.05, "{heard:?}");
     let led_beats = 200.0 * 512.0 / 48_000.0 * 97.0 / 60.0;
-    assert!((heard.position.unwrap() - led_beats).abs() <= LOCATE_BEYOND_BEATS, "within a tick: {heard:?} vs {led_beats}");
+    assert!(
+        (heard.position.unwrap() - led_beats).abs() <= LOCATE_BEYOND_BEATS,
+        "within a tick: {heard:?} vs {led_beats}"
+    );
 }
 
 /// The MTC leader's quarter frames from `seconds`, as (µs, bytes), for
@@ -251,14 +372,20 @@ fn mtc_led_is_followed_to_its_frame_and_locked() {
     assert_eq!(heard.lock, Lock::Locked);
     // The position carries on from the last whole frame decoded: within
     // a frame of where the leader is.
-    assert!((heard.position.unwrap() - (3_600.0 + now as f64 / 1e6)).abs() <= 1.0 / 25.0, "{heard:?}");
+    assert!(
+        (heard.position.unwrap() - (3_600.0 + now as f64 / 1e6)).abs() <= 1.0 / 25.0,
+        "{heard:?}"
+    );
     assert!((heard.rate.unwrap() - 1.0).abs() < 1e-3);
 }
 
 /// Quarter frames of 25 fps timecode from frame `from` for `frames`
 /// frames, as (µs, bytes), starting at `at_us`.
 fn quarters(from: u64, frames: u64, at_us: u64) -> Vec<(u64, [u8; 3])> {
-    mtc(from as f64 / 25.0, (frames * 4) as u32, 1.0).into_iter().map(|(at, bytes)| (at_us + at, bytes)).collect::<Vec<_>>()
+    mtc(from as f64 / 25.0, (frames * 4) as u32, 1.0)
+        .into_iter()
+        .map(|(at, bytes)| (at_us + at, bytes))
+        .collect::<Vec<_>>()
 }
 
 #[test]
@@ -275,7 +402,10 @@ fn an_mtc_dropout_is_ridden_a_stop_with_a_full_frame_is_at_once_and_one_without_
     // 200 ms with nothing: riding, carried on.
     let riding = follower.heard(last + 200_000);
     assert_eq!((riding.lock, riding.playing), (Lock::Riding, true));
-    assert!((riding.position.unwrap() - heard.position.unwrap() - 0.19).abs() < 0.002, "{riding:?}");
+    assert!(
+        (riding.position.unwrap() - heard.position.unwrap() - 0.19).abs() < 0.002,
+        "{riding:?}"
+    );
     assert_eq!(follower.heard(last + 49_000).lock, Lock::Locked, "a frame late is nothing");
     assert_eq!(follower.heard(last + 60_000).lock, Lock::Riding, "seen within 100 ms");
     // No full frame: stopped at the lost time, at the last frame heard.
@@ -317,7 +447,11 @@ fn timecode_is_spelled_from_seconds() {
         (tc.minutes, tc.seconds, tc.frames)
     };
     assert_eq!(drop(60.0), (0, 59, 28), "a real minute is frame 1,798");
-    assert_eq!(drop(1_800.0 / FrameRate::DropFrame2997.fps()), (1, 0, 2), "frame 1,800 is 00:01:00;02");
+    assert_eq!(
+        drop(1_800.0 / FrameRate::DropFrame2997.fps()),
+        (1, 0, 2),
+        "frame 1,800 is 00:01:00;02"
+    );
 }
 
 /// Two songs either side of beat 4,096 (as the recital's Not Too Much
@@ -334,7 +468,18 @@ fn across_the_pointer() -> transport_link::Arrangement {
     };
     let at_4200 = 4_200.0 * 60.0 / 116.0;
     Arrangement {
-        tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 116.0 }, TempoPoint { beats: 4_200.0, seconds: at_4200, bpm: 95.0 }],
+        tempo: vec![
+            TempoPoint {
+                beats: 0.0,
+                seconds: 0.0,
+                bpm: 116.0,
+            },
+            TempoPoint {
+                beats: 4_200.0,
+                seconds: at_4200,
+                bpm: 95.0,
+            },
+        ],
         songs: vec![song(18, 3_762.0, 4_270.0, 70), song(17, 4_282.0, 4_694.0, 71)],
         ..Arrangement::default()
     }
@@ -362,7 +507,10 @@ fn a_rehearsal_clock_is_followed_across_the_pointer_s_reach() {
         match place {
             transport_link::Place::Song { entry, seconds } => {
                 let song = table.songs.iter().find(|s| s.entry == entry).unwrap();
-                assert!(beats >= song.start_beats - 1e-5 && beats < song.end_beats + 1e-5, "beat {beats}: song {entry}");
+                assert!(
+                    beats >= song.start_beats - 1e-5 && beats < song.end_beats + 1e-5,
+                    "beat {beats}: song {entry}"
+                );
                 let want = song.session_start + table.seconds_at(beats) - table.seconds_at(song.start_beats);
                 assert!((seconds - want).abs() < 0.03, "beat {beats}: {seconds} vs {want}");
                 songs.insert(entry);
@@ -392,7 +540,10 @@ fn a_rehearsal_timecode_is_followed_and_stops() {
     let (at, _) = stream[stream.len() - 2];
     let heard = follower.heard(at);
     assert!(heard.playing);
-    assert!((heard.position.unwrap() - 3_600.0 - (2_000.0 + at as f64 / 1e6)).abs() < 0.1, "{heard:?}");
+    assert!(
+        (heard.position.unwrap() - 3_600.0 - (2_000.0 + at as f64 / 1e6)).abs() < 0.1,
+        "{heard:?}"
+    );
     let (end, full) = stream.last().unwrap();
     follower.message(*end, full);
     assert!(!follower.heard(*end).playing);
@@ -418,7 +569,10 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
     let mut rates = vec![];
     // Studio 0.1 ms ahead, ticked every 4 ms for 2 s.
     for tick in 0..500u64 {
-        let ours = crate::Ours { playing: true, seconds: 10.000_1 };
+        let ours = crate::Ours {
+            playing: true,
+            seconds: 10.000_1,
+        };
         for action in by_rate.follow(&heard, Some(10.0), ours, (tick * 4_000) as f64) {
             match action {
                 TransportAction::SetPlayRate { rate } => rates.push(rate),
@@ -435,7 +589,15 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
     let mut pulled = crate::ByRate::default();
     let (mut gap, mut fastest, mut rate) = (-0.005, 1.0f64, 1.0);
     for tick in 0..75u64 {
-        for action in pulled.follow(&heard, Some(10.0), crate::Ours { playing: true, seconds: 10.0 + gap }, (tick * 4_000) as f64) {
+        for action in pulled.follow(
+            &heard,
+            Some(10.0),
+            crate::Ours {
+                playing: true,
+                seconds: 10.0 + gap,
+            },
+            (tick * 4_000) as f64,
+        ) {
             match action {
                 TransportAction::SetPlayRate { rate: to } => rate = to,
                 other => panic!("only a rate, not {other:?}"),
@@ -448,10 +610,26 @@ fn a_small_gap_is_pulled_in_by_rate_and_only_a_large_one_seeks() {
     assert!(gap.abs() < 0.000_25, "inside 0.25 ms within 300 ms: {:.3} ms", gap * 1e3);
     assert_eq!(pulled.seeks(), 0);
     // A jump of the source (a second away): at once.
-    let jumped = by_rate.follow(&heard, Some(11.0), crate::Ours { playing: true, seconds: 10.0 }, 2_000_000.0);
+    let jumped = by_rate.follow(
+        &heard,
+        Some(11.0),
+        crate::Ours {
+            playing: true,
+            seconds: 10.0,
+        },
+        2_000_000.0,
+    );
     assert_eq!(jumped, [TransportAction::Seek { seconds: 11.0 }]);
     // 80 ms off: a seek, at the first tick that reads it.
-    let actions = by_rate.follow(&heard, Some(20.0), crate::Ours { playing: true, seconds: 20.08 }, 2_004_000.0);
+    let actions = by_rate.follow(
+        &heard,
+        Some(20.0),
+        crate::Ours {
+            playing: true,
+            seconds: 20.08,
+        },
+        2_004_000.0,
+    );
     assert_eq!(actions, [TransportAction::Seek { seconds: 20.0 }]);
     assert_eq!(by_rate.seeks(), 2);
 }

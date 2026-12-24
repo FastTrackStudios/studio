@@ -189,9 +189,10 @@ pub use stock_fx::{
     ReaSynth, ReaTune, ReaVerb, ReaVerbate, ReaXcomp, StockFx,
 };
 pub use types::{
-    DecodeOptions, Envelope, FxChain, FxChainNode, FxContainer, FxEnvelopePoint, FxParamEnvelope, FxParamModulation, FxParamRef, FxPlugin, Item, JsParamValue,
-    MarkerRegion, MarkerRegionCollection, MidiEvent, MidiEventType, MidiSource, MidiSourceEvent, PluginType, ReaperProject, RppSerialize,
-    SourceBlock, SourceType, StretchMarker, TempoTimeEnvelope, TempoTimePoint, Track, TrackParseOptions, parse_js_params,
+    DecodeOptions, Envelope, FxChain, FxChainNode, FxContainer, FxEnvelopePoint, FxParamEnvelope, FxParamModulation, FxParamRef, FxPlugin,
+    Item, JsParamValue, MarkerRegion, MarkerRegionCollection, MidiEvent, MidiEventType, MidiSource, MidiSourceEvent, PluginType,
+    ReaperProject, RppSerialize, SourceBlock, SourceType, StretchMarker, TempoTimeEnvelope, TempoTimePoint, Track, TrackParseOptions,
+    parse_js_params,
 };
 
 /// Main error type for RPP parsing

@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use crate::list::{ListCook, ListPlayer};
-use crate::live::{Lights, Playing};
 use crate::Stage;
+use crate::list::{ListCook, ListPlayer};
 use crate::live::UNIVERSES;
+use crate::live::{Lights, Playing};
 use song_map::{Section, SongMap};
 use tempo_map::{TempoMap, TimeSignature};
 use time::SampleRate;

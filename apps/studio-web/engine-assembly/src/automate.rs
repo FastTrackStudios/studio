@@ -18,7 +18,10 @@ pub(crate) struct Fader {
 
 impl Fader {
     pub fn new(controller: StripFaderController) -> Fader {
-        Fader { controller, lanes: Lanes::default() }
+        Fader {
+            controller,
+            lanes: Lanes::default(),
+        }
     }
 
     /// Follow `settings` and `lanes`; the lanes are sent only when they
@@ -84,7 +87,9 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
         gain: strip.gain,
         pan: strip.pan,
         inverted: strip.inverted,
-        silent: project.tracks.get(track).is_none() || strip.muted || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+        silent: project.tracks.get(track).is_none()
+            || strip.muted
+            || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
         mode: panning.mode,
         law: panning.law,
         width: panning.width,
@@ -94,11 +99,20 @@ pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings
 
 /// A track's trim: its gain at the centre, never silent.
 pub(crate) fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
-    Settings { gain: 10f64.powf(project.mixer.strip(track).trim / 20.0), ..Settings::UNITY }
+    Settings {
+        gain: 10f64.powf(project.mixer.strip(track).trim / 20.0),
+        ..Settings::UNITY
+    }
 }
 
 pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
-    lanes(project, Some(Target::Volume(track)), Some(Target::Pan(track)), Some(Target::Mute(track)), Some(Target::Width(track)))
+    lanes(
+        project,
+        Some(Target::Volume(track)),
+        Some(Target::Pan(track)),
+        Some(Target::Mute(track)),
+        Some(Target::Width(track)),
+    )
 }
 
 /// A track's pre-FX node: unity, its envelopes the only thing it plays.
@@ -106,7 +120,11 @@ pub(crate) const PRE_FX: Settings = Settings::UNITY;
 
 pub(crate) fn pre_fx_lanes(project: &ProjectState, track: TrackId) -> Lanes {
     let get = |target: Target| lane(project, target).map(|(lane, _)| lane);
-    Lanes { volume: get(Target::VolumePreFx(track)), pan: get(Target::PanPreFx(track)), ..Lanes::default() }
+    Lanes {
+        volume: get(Target::VolumePreFx(track)),
+        pan: get(Target::PanPreFx(track)),
+        ..Lanes::default()
+    }
 }
 
 pub(crate) fn master_settings(project: &ProjectState) -> Settings {
@@ -131,7 +149,9 @@ pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
 /// A send's level and pan (the old engine's rule): silent while muted or
 /// while its track plays nothing under a solo.
 pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
-    let Some(send) = project.routing.send(id) else { return Settings::SILENT };
+    let Some(send) = project.routing.send(id) else {
+        return Settings::SILENT;
+    };
     Settings {
         gain: send.gain,
         pan: send.pan,
@@ -142,7 +162,13 @@ pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
 }
 
 pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
-    lanes(project, Some(Target::SendVolume(id)), Some(Target::SendPan(id)), Some(Target::SendMute(id)), None)
+    lanes(
+        project,
+        Some(Target::SendVolume(id)),
+        Some(Target::SendPan(id)),
+        Some(Target::SendMute(id)),
+        None,
+    )
 }
 
 /// Every item's envelopes as its player applies them.
@@ -152,13 +178,22 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         if !project.plays(envelope) {
             continue;
         }
-        let Some(target) = Target::from_address(&envelope.target) else { continue };
+        let Some(target) = Target::from_address(&envelope.target) else {
+            continue;
+        };
         let id = match &target {
-            Target::ItemVolume(id) | Target::ItemPan(id) | Target::ItemMute(id) | Target::ItemPitch(id) | Target::TakeVolume { item: id, .. } => *id,
+            Target::ItemVolume(id)
+            | Target::ItemPan(id)
+            | Target::ItemMute(id)
+            | Target::ItemPitch(id)
+            | Target::TakeVolume { item: id, .. } => *id,
             _ => continue,
         };
         let Some(item) = project.items.get(id) else { continue };
-        let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
+        let curves = out.entry(id).or_insert_with(|| item::ItemCurves {
+            origin: item.position,
+            ..item::ItemCurves::default()
+        });
         let points = played(project, envelope);
         match target {
             Target::ItemVolume(_) => (curves.volume, curves.volume_scaling) = (points, envelope.scaling),
@@ -166,10 +201,17 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
             Target::ItemMute(_) => curves.mute = points,
             Target::ItemPitch(_) => curves.pitch = points,
             Target::TakeVolume { lane, .. } => {
-                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else { continue };
+                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else {
+                    continue;
+                };
                 for segment in comping.segments().iter().filter(|segment| segment.lane == lane) {
                     let (start, end) = (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0);
-                    curves.takes.push(item::TakeCurve { from: item.timeline_time(start), to: item.timeline_time(end), volume: points.clone(), scaling: envelope.scaling });
+                    curves.takes.push(item::TakeCurve {
+                        from: item.timeline_time(start),
+                        to: item.timeline_time(end),
+                        volume: points.clone(),
+                        scaling: envelope.scaling,
+                    });
                 }
             }
             _ => {}

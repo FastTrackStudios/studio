@@ -19,7 +19,9 @@ use plugin_host::ParameterChange;
 use vst3::{
     Class, ComWrapper, Interface,
     Steinberg::{
-        FIDString, IBStream, IBStreamTrait, IBStream_::IStreamSeekMode_, TUID,
+        FIDString, IBStream,
+        IBStream_::IStreamSeekMode_,
+        IBStreamTrait, TUID,
         Vst::{
             IAttributeList, IAttributeList_::AttrID, IAttributeListTrait, IComponentHandler, IComponentHandlerTrait, IHostApplication,
             IHostApplicationTrait, IMessage, IMessageTrait, ParamID, ParamValue, RestartFlags_, String128, TChar,
@@ -88,9 +90,13 @@ impl IHostApplicationTrait for HostApplication {
         let is = |id: &TUID, iid: &[u8; 16]| id.map(|byte| byte as u8) == *iid;
         let wanted = |iid: &[u8; 16]| is(class, iid) || is(interface, iid);
         let object = if wanted(&IMessage::IID) {
-            ComWrapper::new(Message::default()).to_com_ptr::<IMessage>().map(|message| message.into_raw().cast::<c_void>())
+            ComWrapper::new(Message::default())
+                .to_com_ptr::<IMessage>()
+                .map(|message| message.into_raw().cast::<c_void>())
         } else if wanted(&IAttributeList::IID) {
-            ComWrapper::new(Attributes::default()).to_com_ptr::<IAttributeList>().map(|list| list.into_raw().cast::<c_void>())
+            ComWrapper::new(Attributes::default())
+                .to_com_ptr::<IAttributeList>()
+                .map(|list| list.into_raw().cast::<c_void>())
         } else {
             None
         };
@@ -137,7 +143,9 @@ impl IMessageTrait for Message {
 
     unsafe fn getAttributes(&self) -> *mut IAttributeList {
         // Not a new reference: the message keeps it (the SDK's `getAttributes`).
-        self.attributes.as_com_ref::<IAttributeList>().map_or(std::ptr::null_mut(), |list| list.as_ptr())
+        self.attributes
+            .as_com_ref::<IAttributeList>()
+            .map_or(std::ptr::null_mut(), |list| list.as_ptr())
     }
 }
 
@@ -172,7 +180,9 @@ impl Attributes {
 
     fn get(&self, id: AttrID) -> Option<Attribute> {
         // SAFETY: the plug-in's zero-ended name, when given.
-        (!id.is_null()).then(|| unsafe { CStr::from_ptr(id) }).and_then(|name| self.0.borrow().get(name).cloned())
+        (!id.is_null())
+            .then(|| unsafe { CStr::from_ptr(id) })
+            .and_then(|name| self.0.borrow().get(name).cloned())
     }
 }
 
@@ -219,7 +229,9 @@ impl IAttributeListTrait for Attributes {
     }
 
     unsafe fn getString(&self, id: AttrID, string: *mut TChar, size_in_bytes: uint32) -> tresult {
-        let Some(Attribute::Text(text)) = self.get(id) else { return kResultFalse };
+        let Some(Attribute::Text(text)) = self.get(id) else {
+            return kResultFalse;
+        };
         let room = size_in_bytes as usize / std::mem::size_of::<TChar>();
         if string.is_null() || room == 0 {
             return kInvalidArgument;
@@ -251,7 +263,9 @@ impl IAttributeListTrait for Attributes {
         // SAFETY: the plug-in's zero-ended name.
         let name = unsafe { CStr::from_ptr(id) };
         let held = self.0.borrow();
-        let Some(Attribute::Bytes(bytes)) = held.get(name) else { return kResultFalse };
+        let Some(Attribute::Bytes(bytes)) = held.get(name) else {
+            return kResultFalse;
+        };
         // The bytes stay where the list keeps them until it's changed or
         // let go of (the SDK's `getBinary`): a pointer into them.
         // SAFETY: the plug-in's out-parameters.
@@ -262,7 +276,6 @@ impl IAttributeListTrait for Attributes {
         kResultOk
     }
 }
-
 
 /// What the controller tells the host: its own edits (a person at its
 /// editor), and that it must be restarted or its latency changed.
@@ -364,7 +377,9 @@ impl IBStreamTrait for Stream {
     }
 
     unsafe fn write(&self, buffer: *mut c_void, count: int32, written: *mut int32) -> tresult {
-        let Ok(count) = usize::try_from(count) else { return kInvalidArgument };
+        let Ok(count) = usize::try_from(count) else {
+            return kInvalidArgument;
+        };
         let (mut bytes, mut at) = (self.bytes.borrow_mut(), self.at.borrow_mut());
         // SAFETY: the plug-in's buffer holds `count` bytes.
         let from = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), count) };
@@ -390,7 +405,9 @@ impl IBStreamTrait for Stream {
             m if m == IStreamSeekMode_::kIBSeekEnd as u32 => len,
             _ => return kInvalidArgument,
         };
-        let Some(to) = from.checked_add(position).filter(|to| *to >= 0) else { return kResultFalse };
+        let Some(to) = from.checked_add(position).filter(|to| *to >= 0) else {
+            return kResultFalse;
+        };
         *at = to as usize;
         if !result.is_null() {
             // SAFETY: the plug-in's out-parameter.
@@ -429,7 +446,9 @@ mod tests {
         // SAFETY: our ids and out-parameter.
         let result = unsafe { host.createInstance(&mut id, &mut id, &mut object) };
         // SAFETY: what it made, with the one reference that's ours.
-        (result == kResultOk).then(|| unsafe { vst3::ComPtr::from_raw(object.cast::<I>()) }).flatten()
+        (result == kResultOk)
+            .then(|| unsafe { vst3::ComPtr::from_raw(object.cast::<I>()) })
+            .flatten()
     }
 
     #[test]

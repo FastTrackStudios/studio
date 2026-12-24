@@ -42,12 +42,12 @@ use dsp_core::playable;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
-use reverb_dsp::{ReverbChain, Spectra, Tail};
 use reverb_dsp::algorithm::{DECAY_RATE_MIN, DecayBand};
 use reverb_dsp::chain::{Placement, PostEqBand};
+use reverb_dsp::{ReverbChain, Spectra, Tail};
 use time::{Block, SampleRate};
+use transport::{Follow, Run, Timeline};
 
 pub use live::LONGEST_TAIL_S;
 use tails::{Asked, Tails};
@@ -222,7 +222,12 @@ pub fn sync_at(chain: &mut ReverbChain, values: &Values, tempo: Option<f64>) {
     chain.duck_amount = v[DUCK];
     chain.gate = v[GATE] >= 0.5;
     chain.gate_hold_ms = synced(v[GATE_SYNC] >= 0.5, v[GATE_HOLD], v[GATE_NOTE], tempo);
-    for ((band, at), more) in chain.post_eq.iter_mut().zip((POST_EQ..).step_by(4)).zip((POST_EQ_MORE..).step_by(3)) {
+    for ((band, at), more) in chain
+        .post_eq
+        .iter_mut()
+        .zip((POST_EQ..).step_by(4))
+        .zip((POST_EQ_MORE..).step_by(3))
+    {
         *band = PostEqBand {
             shape: v[at].round().max(0.0) as u32,
             freq_hz: v[at + 1],
@@ -233,7 +238,13 @@ pub fn sync_at(chain: &mut ReverbChain, values: &Values, tempo: Option<f64>) {
             placement: Placement::from_index(v[more + 2].round().max(0.0) as usize),
         };
     }
-    for ((band, at), more) in chain.params.decay_bands.iter_mut().zip((DECAY_EQ..).step_by(4)).zip((DECAY_EQ_MORE..).step_by(2)) {
+    for ((band, at), more) in chain
+        .params
+        .decay_bands
+        .iter_mut()
+        .zip((DECAY_EQ..).step_by(4))
+        .zip((DECAY_EQ_MORE..).step_by(2))
+    {
         if v[more] < 0.5 {
             *band = DecayBand::default();
             continue;
@@ -293,7 +304,8 @@ pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> ReverbChain 
 pub fn rebuilds(before: &Values, after: &Values) -> bool {
     let profile = after.profile();
     let changed = |at: usize| before.0[at] != after.0[at];
-    profile != before.profile() || (profile.algorithm == reverb::AlgorithmType::Convolution && (changed(SIZE) || changed(DECAY) || changed(DECAY_RATE_ALL)))
+    profile != before.profile()
+        || (profile.algorithm == reverb::AlgorithmType::Convolution && (changed(SIZE) || changed(DECAY) || changed(DECAY_RATE_ALL)))
 }
 
 /// Why a parameter wasn't set.
@@ -354,7 +366,11 @@ pub struct Reverb {
     right: Vec<f64>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 /// How many runs of a block are played apart; any after play at the last one's.
 const RUNS: usize = 64;
@@ -432,7 +448,12 @@ impl ReverbController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), ReverbError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(ReverbError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(ReverbError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -556,7 +577,9 @@ impl Processor for ReverbProcessor {
                 self.playing = values;
             }
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
@@ -577,7 +600,11 @@ impl Processor for ReverbProcessor {
         let mut at = 0;
         for k in 0..self.runs.len() {
             let run = self.runs[k];
-            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = if k + 1 == self.runs.len() {
+                frames
+            } else {
+                (run.offset + run.frames) as usize
+            };
             if self.tempo != Some(run.bpm) {
                 let first = self.tempo.is_none();
                 self.tempo = Some(run.bpm);

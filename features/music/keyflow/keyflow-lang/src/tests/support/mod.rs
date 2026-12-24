@@ -1,8 +1,8 @@
+use crate::midi::import::{MidiFile, normalize_chord_name};
 use chord_chart::chord::{
     Chord, ChordFamily, ChordQuality, DetectedChord, MidiNote as KeyflowMidiNote, detect_chords_from_midi_notes, midi_pitch_to_note_name,
 };
 use chord_chart::sections::SectionType;
-use crate::midi::import::{MidiFile, normalize_chord_name};
 
 #[derive(Debug)]
 struct MarkerMismatch {

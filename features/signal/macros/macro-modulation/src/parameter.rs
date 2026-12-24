@@ -67,12 +67,7 @@ impl BlockParameter {
     /// The value is normalized through `range` on the way in, which is the
     /// thing that was impossible before: `new(.., 5500.0)` silently clamped to
     /// 1.0, because a bare `ParameterValue` has nowhere to put the scale.
-    pub fn ranged(
-        id: impl Into<String>,
-        name: impl Into<String>,
-        real: f32,
-        range: ParameterRange,
-    ) -> Self {
+    pub fn ranged(id: impl Into<String>, name: impl Into<String>, real: f32, range: ParameterRange) -> Self {
         Self {
             id: id.into(),
             name: name.into(),

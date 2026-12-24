@@ -92,13 +92,7 @@ pub trait CanvasPainter: 'static {
     ///
     /// `transform` maps element-local CSS coords to window physical coords —
     /// pass it to all `scene.fill()` / `scene.stroke()` calls.
-    fn paint(
-        &self,
-        scene: &mut nice_plug_dioxus::prelude::vello::Scene,
-        transform: Affine,
-        width: f64,
-        height: f64,
-    );
+    fn paint(&self, scene: &mut nice_plug_dioxus::prelude::vello::Scene, transform: Affine, width: f64, height: f64);
 }
 
 /// Internal overlay adapter: wraps a shared `CanvasPainter` as a `SceneOverlay`.
@@ -107,17 +101,8 @@ struct CanvasOverlay {
 }
 
 impl SceneOverlay for CanvasOverlay {
-    fn paint(
-        &mut self,
-        scene: &mut nice_plug_dioxus::prelude::vello::Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
-        self.painter
-            .borrow()
-            .paint(scene, transform, width as f64, height as f64);
+    fn paint(&mut self, scene: &mut nice_plug_dioxus::prelude::vello::Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
+        self.painter.borrow().paint(scene, transform, width as f64, height as f64);
     }
 }
 
@@ -174,12 +159,7 @@ pub fn VelloCanvas(props: VelloCanvasProps) -> Element {
     } else {
         OverlayLayer::Foreground
     };
-    let overlay = use_scene_overlay_on_layer(
-        move || CanvasOverlay {
-            painter: painter_clone,
-        },
-        layer,
-    );
+    let overlay = use_scene_overlay_on_layer(move || CanvasOverlay { painter: painter_clone }, layer);
 
     // Store MountedData so we can re-query position on mount and resize
     let mut mounted: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
@@ -304,13 +284,7 @@ impl PeakWaveformPainter {
         self.gr_levels.extend_from_slice(gr_levels);
     }
 
-    pub fn update_transfer(
-        &mut self,
-        threshold_db: f32,
-        ratio: f32,
-        knee_db: f32,
-        input_level_db: Option<f32>,
-    ) {
+    pub fn update_transfer(&mut self, threshold_db: f32, ratio: f32, knee_db: f32, input_level_db: Option<f32>) {
         self.threshold_db = threshold_db;
         self.ratio = ratio;
         self.knee_db = knee_db;
@@ -328,13 +302,7 @@ impl PeakWaveformPainter {
 
     /// Paint the transfer curve as a transparent overlay in the left portion,
     /// and the threshold line + dB scale across the full width.
-    fn paint_transfer_overlay(
-        &self,
-        scene: &mut nice_plug_dioxus::prelude::vello::Scene,
-        transform: Affine,
-        w: f64,
-        h: f64,
-    ) {
+    fn paint_transfer_overlay(&self, scene: &mut nice_plug_dioxus::prelude::vello::Scene, transform: Affine, w: f64, h: f64) {
         let range = self.range_db as f64;
         let min_db = -self.range_db;
         let scale_margin = 28.0; // right margin for dB scale labels
@@ -405,20 +373,8 @@ impl PeakWaveformPainter {
         for db_val in [-48, -36, -24, -12] {
             let x = tc_db_to_x(db_val as f64);
             let y = tc_db_to_y(db_val as f64);
-            scene.stroke(
-                &Stroke::new(0.5),
-                transform,
-                grid_color,
-                None,
-                &Line::new((x, 0.0), (x, h)),
-            );
-            scene.stroke(
-                &Stroke::new(0.5),
-                transform,
-                grid_color,
-                None,
-                &Line::new((0.0, y), (curve_w, y)),
-            );
+            scene.stroke(&Stroke::new(0.5), transform, grid_color, None, &Line::new((x, 0.0), (x, h)));
+            scene.stroke(&Stroke::new(0.5), transform, grid_color, None, &Line::new((0.0, y), (curve_w, y)));
         }
 
         // 1:1 reference line (dashed diagonal)
@@ -434,10 +390,7 @@ impl PeakWaveformPainter {
                 transform,
                 ref_color,
                 None,
-                &Line::new(
-                    (tc_db_to_x(db0), tc_db_to_y(db0)),
-                    (tc_db_to_x(db1), tc_db_to_y(db1)),
-                ),
+                &Line::new((tc_db_to_x(db0), tc_db_to_y(db0)), (tc_db_to_x(db1), tc_db_to_y(db1))),
             );
         }
 
@@ -447,8 +400,7 @@ impl PeakWaveformPainter {
         let mut path = BezPath::new();
         for i in 0..=num_points {
             let input = min_db as f64 + (i as f64 / num_points as f64) * range;
-            let output =
-                compress_transfer(input as f32, self.threshold_db, self.ratio, self.knee_db) as f64;
+            let output = compress_transfer(input as f32, self.threshold_db, self.ratio, self.knee_db) as f64;
             let x = tc_db_to_x(input);
             let y = tc_db_to_y(output);
             if i == 0 {
@@ -483,13 +435,7 @@ impl PeakWaveformPainter {
     ///
     /// `x_offset`: shift all x-positions left by this amount (for phase scrolling).
     /// The caller should clip the resulting path to [0, w] to hide the overshoot.
-    fn build_smooth_path(
-        samples: &[f32],
-        w: f64,
-        h: f64,
-        from_bottom: bool,
-        x_offset: f64,
-    ) -> BezPath {
+    fn build_smooth_path(samples: &[f32], w: f64, h: f64, from_bottom: bool, x_offset: f64) -> BezPath {
         let n = samples.len();
         if n == 0 {
             return BezPath::new();
@@ -537,13 +483,7 @@ impl PeakWaveformPainter {
     }
 
     /// Build just the top edge as a BezPath (no fill close), with x_offset.
-    fn build_edge_path(
-        samples: &[f32],
-        w: f64,
-        h: f64,
-        from_bottom: bool,
-        x_offset: f64,
-    ) -> BezPath {
+    fn build_edge_path(samples: &[f32], w: f64, h: f64, from_bottom: bool, x_offset: f64) -> BezPath {
         let n = samples.len();
         if n == 0 {
             return BezPath::new();
@@ -579,13 +519,7 @@ impl PeakWaveformPainter {
 }
 
 impl CanvasPainter for PeakWaveformPainter {
-    fn paint(
-        &self,
-        scene: &mut nice_plug_dioxus::prelude::vello::Scene,
-        transform: Affine,
-        w: f64,
-        h: f64,
-    ) {
+    fn paint(&self, scene: &mut nice_plug_dioxus::prelude::vello::Scene, transform: Affine, w: f64, h: f64) {
         use nice_plug_dioxus::prelude::vello::peniko::Gradient;
 
         // Background — pure near-black, neutral (no color cast)
@@ -604,13 +538,7 @@ impl CanvasPainter for PeakWaveformPainter {
             (0.75f32, Color::from_rgba8(0, 0, 0, 0)),
             (1.0f32, Color::from_rgba8(0, 0, 0, 50)),
         ]);
-        scene.fill(
-            Fill::NonZero,
-            transform,
-            &vignette,
-            None,
-            &Rect::new(0.0, 0.0, w, h),
-        );
+        scene.fill(Fill::NonZero, transform, &vignette, None, &Rect::new(0.0, 0.0, w, h));
 
         // Phase offset: shift waveform left by `phase * step` pixels so it
         // glides continuously rather than jumping one step at a time.
@@ -638,20 +566,8 @@ impl CanvasPainter for PeakWaveformPainter {
 
             // Bright cyan edge with soft glow halo
             let edge = Self::build_edge_path(&self.levels, w, h, true, x_offset);
-            scene.stroke(
-                &Stroke::new(4.0),
-                transform,
-                Color::from_rgba8(0, 200, 210, 30),
-                None,
-                &edge,
-            );
-            scene.stroke(
-                &Stroke::new(1.5),
-                transform,
-                Color::from_rgba8(60, 210, 220, 200),
-                None,
-                &edge,
-            );
+            scene.stroke(&Stroke::new(4.0), transform, Color::from_rgba8(0, 200, 210, 30), None, &edge);
+            scene.stroke(&Stroke::new(1.5), transform, Color::from_rgba8(60, 210, 220, 200), None, &edge);
         }
 
         // ── Gain reduction — red fill from top (Pro-C 3 style) ──
@@ -667,20 +583,8 @@ impl CanvasPainter for PeakWaveformPainter {
 
             // Bright red edge with soft glow
             let edge = Self::build_edge_path(&self.gr_levels, w, h, false, x_offset);
-            scene.stroke(
-                &Stroke::new(4.0),
-                transform,
-                Color::from_rgba8(255, 60, 60, 30),
-                None,
-                &edge,
-            );
-            scene.stroke(
-                &Stroke::new(1.5),
-                transform,
-                Color::from_rgba8(255, 80, 80, 210),
-                None,
-                &edge,
-            );
+            scene.stroke(&Stroke::new(4.0), transform, Color::from_rgba8(255, 60, 60, 30), None, &edge);
+            scene.stroke(&Stroke::new(1.5), transform, Color::from_rgba8(255, 80, 80, 210), None, &edge);
         }
 
         scene.pop_layer();
@@ -738,8 +642,7 @@ pub fn PeakWaveform(
     let t = *t.read();
 
     // Create shared painter (persists across renders)
-    let painter: &Rc<RefCell<PeakWaveformPainter>> =
-        &use_hook(|| Rc::new(RefCell::new(PeakWaveformPainter::new())));
+    let painter: &Rc<RefCell<PeakWaveformPainter>> = &use_hook(|| Rc::new(RefCell::new(PeakWaveformPainter::new())));
 
     // Update data each render
     {

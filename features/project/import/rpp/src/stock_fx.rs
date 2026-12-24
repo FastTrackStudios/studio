@@ -1783,7 +1783,9 @@ mod tests {
     /// The floats of a state REAPER 7.86 saved, or of one built here, read
     /// where REAPER reads them.
     fn floats(plugin: &FxPlugin) -> Vec<f32> {
-        let Some(crate::plugin_state::SavedState::Vst2(bytes)) = plugin.saved_state() else { panic!("a VST2 state") };
+        let Some(crate::plugin_state::SavedState::Vst2(bytes)) = plugin.saved_state() else {
+            panic!("a VST2 state")
+        };
         assert_eq!(bytes[..8], SENTINEL, "the size is where REAPER reads it");
         bytes[8..].as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect()
     }
@@ -1802,7 +1804,15 @@ mod tests {
             "776t3g3wrd7NzMw91c6QPW8SAzvNzEw9bxKDOwAAAAAAAIA/AAAAAAAAAAAAAAAAnNEHMwAAAD8AAAAACtcjPAAAgD4AAAAAAAAAAAAAgD4AAAAAAAAAAAAAAAA=",
             "AAAQAAAA",
         ]);
-        let built = ReaComp::new().threshold_db(-20.0).ratio(8.0).attack_ms(1.0).release_ms(250.0).pre_comp_ms(1.0).knee(0.25).rms_size(0.01).wet(0.5);
+        let built = ReaComp::new()
+            .threshold_db(-20.0)
+            .ratio(8.0)
+            .attack_ms(1.0)
+            .release_ms(250.0)
+            .pre_comp_ms(1.0)
+            .knee(0.25)
+            .rms_size(0.01)
+            .wet(0.5);
         let (reaper, built) = (floats(&reaper), floats(&built.into_fx_plugin()));
         for (at, (reaper, built)) in reaper.iter().zip(&built).enumerate().filter(|(at, _)| *at != 17) {
             assert!((reaper - built).abs() < 1e-4, "{at}: {reaper} {built}");
@@ -1816,7 +1826,13 @@ mod tests {
             "776t3g3wrd6amZk+zczMPpqZGT8zMzM/zcxMPwAAAAAAAIA/AAAAAA==",
             "AAAQAAAA",
         ]);
-        let built = ReaVerbate::new().wet(0.3).dry(0.4).room_size(0.6).damping(0.7).stereo_width(0.6).into_fx_plugin();
+        let built = ReaVerbate::new()
+            .wet(0.3)
+            .dry(0.4)
+            .room_size(0.6)
+            .damping(0.7)
+            .stereo_width(0.6)
+            .into_fx_plugin();
         for (reaper, built) in floats(&reaper).iter().zip(&floats(&built)) {
             assert!((reaper - built).abs() < 1e-6, "{reaper} {built}");
         }

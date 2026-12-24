@@ -78,7 +78,12 @@ const UNMEASURED: (f64, f64) = (960.0, 640.0);
 
 /// `surface` drawn with `readings` (Studio's state now); each press `run`'s.
 #[component]
-pub fn SurfaceView(surface: Surface, readings: Readings, #[props(default)] palette: Palette, run: Callback<Call, Result<(), String>>) -> Element {
+pub fn SurfaceView(
+    surface: Surface,
+    readings: Readings,
+    #[props(default)] palette: Palette,
+    run: Callback<Call, Result<(), String>>,
+) -> Element {
     let mut size = use_signal(|| None::<(f64, f64)>);
     let mut origin = use_signal(|| (0.0f64, 0.0f64));
     let mut mounted = use_signal(|| None::<std::rc::Rc<MountedData>>);
@@ -113,13 +118,25 @@ pub fn SurfaceView(surface: Surface, readings: Readings, #[props(default)] palet
         }
     });
     let (width, height) = size().unwrap_or(UNMEASURED);
-    let cells = Cells { width, height, grid: surface.grid };
+    let cells = Cells {
+        width,
+        height,
+        grid: surface.grid,
+    };
     let all = model::all(&readings, &variables.read());
-    let ground = surface.ground.as_deref().map_or_else(|| palette.token("surface.deep"), |ground| palette.css(ground, &all, "surface.deep"));
+    let ground = surface
+        .ground
+        .as_deref()
+        .map_or_else(|| palette.token("surface.deep"), |ground| palette.css(ground, &all, "surface.deep"));
     let ink = palette.token("text");
     let fire = move |press: Result<Press, screen_surface::SurfaceError>| fire(press, run, variables, refused);
     // A fader follows the pointer from its press to its letting go.
-    let faders: Vec<Placed> = surface.elements.iter().filter(|element| matches!(element.kind, Kind::Fader { .. })).cloned().collect();
+    let faders: Vec<Placed> = surface
+        .elements
+        .iter()
+        .filter(|element| matches!(element.kind, Kind::Fader { .. }))
+        .cloned()
+        .collect();
     let fader_at = {
         let faders = faders.clone();
         move |x: f64, y: f64, only: Option<String>| {
@@ -127,7 +144,10 @@ pub fn SurfaceView(surface: Surface, readings: Readings, #[props(default)] palet
                 .iter()
                 .find(|fader| {
                     let r = cells.rect(fader.at);
-                    only.as_ref().map_or(x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height, |id| *id == fader.id)
+                    only.as_ref()
+                        .map_or(x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height, |id| {
+                            *id == fader.id
+                        })
                 })
                 .cloned()
         }
@@ -135,7 +155,17 @@ pub fn SurfaceView(surface: Surface, readings: Readings, #[props(default)] palet
     let moved = {
         let readings = readings.clone();
         move |fader: &Placed, y: f64| {
-            let Kind::Fader { value, min, max, moves, each, .. } = &fader.kind else { return };
+            let Kind::Fader {
+                value,
+                min,
+                max,
+                moves,
+                each,
+                ..
+            } = &fader.kind
+            else {
+                return;
+            };
             let r = cells.rect(fader.at);
             let to = model::fader_value(y - r.top - LABEL, r.height - LABEL, *min, *max);
             if let Some(name) = value.strip_prefix("var.") {
@@ -149,7 +179,11 @@ pub fn SurfaceView(surface: Surface, readings: Readings, #[props(default)] palet
     };
     let (down_at, move_at) = (fader_at.clone(), fader_at);
     // A press on the song's progress goes there.
-    let progress = surface.elements.iter().find(|element| matches!(element.kind, Kind::SongProgress)).map(|element| cells.rect(element.at));
+    let progress = surface
+        .elements
+        .iter()
+        .find(|element| matches!(element.kind, Kind::SongProgress))
+        .map(|element| cells.rect(element.at));
     let seek_readings = all.clone();
     let (mut down_moved, mut move_moved) = (moved.clone(), moved);
     let elements = surface.elements.iter().filter(|element| element.visible.as_deref().is_none_or(|visible| holds(visible, &all))).map(|element| {
@@ -222,7 +256,12 @@ fn ticks(every: std::time::Duration) -> futures_channel::mpsc::UnboundedReceiver
 
 /// A press run: an action handed to the window (its refusal shown), or a
 /// variable of the surface's set.
-fn fire(press: Result<Press, screen_surface::SurfaceError>, run: Callback<Call, Result<(), String>>, mut variables: Signal<Readings>, mut refused: Signal<Option<String>>) {
+fn fire(
+    press: Result<Press, screen_surface::SurfaceError>,
+    run: Callback<Call, Result<(), String>>,
+    mut variables: Signal<Readings>,
+    mut refused: Signal<Option<String>>,
+) {
     let outcome = match press {
         Ok(Press::Run(call)) => run.call(call),
         Ok(Press::Variable { name, to }) => {
@@ -249,7 +288,10 @@ fn draw(
     refused: Signal<Option<String>>,
 ) -> Element {
     let style = &element.style;
-    let colour = |text: &Option<String>, fallback: &str| text.as_deref().map_or_else(|| palette.token(fallback), |text| palette.css(text, all, fallback));
+    let colour = |text: &Option<String>, fallback: &str| {
+        text.as_deref()
+            .map_or_else(|| palette.token(fallback), |text| palette.css(text, all, fallback))
+    };
     let size = style.size.unwrap_or(12.0);
     let ink = colour(&style.ink, "text");
     let accent = colour(&style.accent, "accent");
@@ -257,7 +299,14 @@ fn draw(
     let faint = palette.token("text.faint");
     let rule = palette.token("border");
     let on_accent = palette.token("surface.deep");
-    let colours = || Colours { card: card.clone(), accent: accent.clone(), on_accent: on_accent.clone(), ink: ink.clone(), faint: faint.clone(), rule: rule.clone() };
+    let colours = || Colours {
+        card: card.clone(),
+        accent: accent.clone(),
+        on_accent: on_accent.clone(),
+        ink: ink.clone(),
+        faint: faint.clone(),
+        rule: rule.clone(),
+    };
     let run_call = move |call: Option<Call>| {
         let mut refused = refused;
         if let Some(call) = call {
@@ -267,18 +316,36 @@ fn draw(
             }
         }
     };
-    let text_style = format!("width:100%; height:100%; display:flex; align-items:center; padding:0 6px; font-size:{size}px; color:{ink}; white-space:nowrap; overflow:hidden;");
+    let text_style = format!(
+        "width:100%; height:100%; display:flex; align-items:center; padding:0 6px; font-size:{size}px; color:{ink}; white-space:nowrap; overflow:hidden;"
+    );
     match &element.kind {
         Kind::Panel => {
-            let edge = if style.accent.is_some() { format!("border:2px solid {accent};") } else { String::new() };
+            let edge = if style.accent.is_some() {
+                format!("border:2px solid {accent};")
+            } else {
+                String::new()
+            };
             rsx! { div { style: "width:100%; height:100%; background:{card}; border-radius:6px; box-sizing:border-box; {edge}" } }
         }
         Kind::Label { text } => rsx! { div { style: "{text_style}", "{render(text, all)}" } },
-        Kind::Button { label, press, release, lit } => {
+        Kind::Button {
+            label,
+            press,
+            release,
+            lit,
+        } => {
             let lit = lit.as_deref().is_some_and(|lit| holds(lit, all));
-            let fill = if lit { format!("background:{accent}; color:{on_accent};") } else { format!("background:{card}; color:{ink};") };
+            let fill = if lit {
+                format!("background:{accent}; color:{on_accent};")
+            } else {
+                format!("background:{card}; color:{ink};")
+            };
             // Read now: the press as it would run this frame.
-            let (down, up) = (press.as_deref().map(|line| Press::read(line, all)), release.as_deref().map(|line| Press::read(line, all)));
+            let (down, up) = (
+                press.as_deref().map(|line| Press::read(line, all)),
+                release.as_deref().map(|line| Press::read(line, all)),
+            );
             rsx! {
                 div {
                     "data-lit": "{lit}",
@@ -289,7 +356,9 @@ fn draw(
                 }
             }
         }
-        Kind::Fader { label, value, min, max, .. } => {
+        Kind::Fader {
+            label, value, min, max, ..
+        } => {
             let shown = all.number(value).unwrap_or(f64::from(*min));
             let fill = model::fader_fill(shown, *min, *max) * 100.0;
             rsx! {
@@ -315,9 +384,17 @@ fn draw(
         }
         Kind::SongProgress | Kind::SectionProgress => {
             let song = matches!(element.kind, Kind::SongProgress);
-            let (progress, name, left) = if song { ("song.progress", "song.title", "song.remaining") } else { ("section.progress", "section.name", "section.remaining") };
+            let (progress, name, left) = if song {
+                ("song.progress", "song.title", "song.remaining")
+            } else {
+                ("section.progress", "section.name", "section.remaining")
+            };
             let done = all.number(progress).unwrap_or(0.0).clamp(0.0, 1.0) * 100.0;
-            let words = format!("{}  −{}", all.get(name).map(Reading::text).unwrap_or_default(), render(&format!("${{{left} | time}}"), all));
+            let words = format!(
+                "{}  −{}",
+                all.get(name).map(Reading::text).unwrap_or_default(),
+                render(&format!("${{{left} | time}}"), all)
+            );
             rsx! {
                 div {
                     style: "width:100%; height:100%; position:relative; background:{card}; border-radius:4px; overflow:hidden; cursor:pointer;",
@@ -366,13 +443,19 @@ fn draw(
             });
             rsx! { div { style: "width:100%; height:100%; display:flex; flex-direction:row; align-items:center; gap:4px; overflow:hidden;", {songs} } }
         }
-        Kind::Looks { families } => rsx! { Looks { columns: all.shared_list("lighting.columns"), entries: all.shared_list("lighting.entries"), families: families.clone(), colours: colours(), run, refused } },
+        Kind::Looks { families } => {
+            rsx! { Looks { columns: all.shared_list("lighting.columns"), entries: all.shared_list("lighting.entries"), families: families.clone(), colours: colours(), run, refused } }
+        }
         Kind::Groups => rsx! { Groups { groups: all.shared_list("lighting.groups"), colours: colours() } },
     }
 }
 
 fn format_value(value: f64) -> String {
-    if value.abs() >= 10.0 { format!("{value:.0}") } else { format!("{value:.2}") }
+    if value.abs() >= 10.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.2}")
+    }
 }
 
 /// The colours a list element draws in.
@@ -400,8 +483,22 @@ fn hand_over(call: Option<Call>, run: Callback<Call, Result<(), String>>, mut re
 /// it. A component of its own, so a frame that changes nothing of the desk
 /// (the playhead moved) doesn't draw it again.
 #[component]
-fn Looks(columns: Shared, entries: Shared, families: Vec<String>, colours: Colours, run: Callback<Call, Result<(), String>>, refused: Signal<Option<String>>) -> Element {
-    let Colours { card, accent, on_accent, ink, faint, rule } = &colours;
+fn Looks(
+    columns: Shared,
+    entries: Shared,
+    families: Vec<String>,
+    colours: Colours,
+    run: Callback<Call, Result<(), String>>,
+    refused: Signal<Option<String>>,
+) -> Element {
+    let Colours {
+        card,
+        accent,
+        on_accent,
+        ink,
+        faint,
+        rule,
+    } = &colours;
     let columns = model::columns(&columns, &entries, &families);
     if columns.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "The show has no desk yet: Lighting ▸ Desk from rig makes one." } };

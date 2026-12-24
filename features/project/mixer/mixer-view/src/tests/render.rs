@@ -5,9 +5,9 @@
 //! mixer publishes. The gestures are pure functions, tested in
 //! `mixer-view-model`.
 
+use crate::MixerPanel;
 use dioxus::prelude::*;
 use mixer::{Input, MixerAction};
-use crate::MixerPanel;
 use mixer_view_model::{Edit, Refusal};
 use project::{ProjectAction, ProjectState};
 use timeline::{Timeline, TimelineAction};
@@ -42,7 +42,11 @@ fn project() -> ProjectState {
             track: Track::new(BASS, "Bass"),
         }
         .into(),
-        MixerAction::SetVolume { id: KICK.into(), gain: 0.5 }.into(),
+        MixerAction::SetVolume {
+            id: KICK.into(),
+            gain: 0.5,
+        }
+        .into(),
         MixerAction::SetInput {
             id: BASS,
             input: Some(Input::Audio { channel: 2 }),
@@ -105,7 +109,10 @@ fn every_track_gets_a_strip_with_its_values() {
 fn a_folder_shut_in_the_timeline_hides_its_tracks() {
     fn app() -> Element {
         let timeline = Timeline::default()
-            .apply(&TimelineAction::FoldTrack { track: DRUMS, folded: true })
+            .apply(&TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: true,
+            })
             .expect("folds");
         rsx! { MixerPanel { project: project(), timeline, execute: execute(), on_geometry: publish } }
     }
@@ -125,16 +132,34 @@ fn the_masters_mixer_is_its_strip_alone_with_no_tracks() {
 #[test]
 fn the_masters_loudness_reads_to_a_tenth_and_silence_as_a_dash() {
     fn app() -> Element {
-        let loudness = mixer::Loudness { momentary: -13.94, short_term: -14.2, integrated: -200.0, true_peak: -0.4 };
-        let levels = use_signal(|| vec![(mixer::StripId::MASTER, mixer::Levels { loudness: Some(loudness), ..mixer::Levels::default() })]);
+        let loudness = mixer::Loudness {
+            momentary: -13.94,
+            short_term: -14.2,
+            integrated: -200.0,
+            true_peak: -0.4,
+        };
+        let levels = use_signal(|| {
+            vec![(
+                mixer::StripId::MASTER,
+                mixer::Levels {
+                    loudness: Some(loudness),
+                    ..mixer::Levels::default()
+                },
+            )]
+        });
         let (playhead, playing, length) = (use_signal(|| 0.0_f32), use_signal(|| false), use_signal(|| 60.0));
         let history = use_signal(Default::default);
         rsx! { crate::MasterLoudness { levels, playhead, playing, length, history, reference: Some((true, -4.46)), on_reset: |()| {} } }
     }
     let page = render(app);
     let reading = |name: &str| {
-        let from = page.find(&format!("data-reading=\"{name}\"")).unwrap_or_else(|| panic!("no {name}: {page}"));
+        let from = page
+            .find(&format!("data-reading=\"{name}\""))
+            .unwrap_or_else(|| panic!("no {name}: {page}"));
         page[from..].split_once('>').unwrap().1.split_once('<').unwrap().0.to_owned()
     };
-    assert_eq!(["integrated", "momentary", "short-term", "true-peak", "matched"].map(reading), ["–", "-13.9", "-14.2", "-0.4", "-4.5 dB"]);
+    assert_eq!(
+        ["integrated", "momentary", "short-term", "true-peak", "matched"].map(reading),
+        ["–", "-13.9", "-14.2", "-0.4", "-4.5 dB"]
+    );
 }

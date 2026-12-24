@@ -172,7 +172,11 @@ impl Default for Channels {
 }
 
 fn check_channel(channel: u8) -> Result<(), MidiDeviceError> {
-    if (1..=16).contains(&channel) { Ok(()) } else { Err(MidiDeviceError::BadChannel { channel }) }
+    if (1..=16).contains(&channel) {
+        Ok(())
+    } else {
+        Err(MidiDeviceError::BadChannel { channel })
+    }
 }
 
 /// How an input is used. New inputs are off, as REAPER has them, with every
@@ -365,7 +369,9 @@ impl MidiState {
 
     /// The devices of `direction` in [`device`](Self::device)'s order.
     pub fn devices(&self, direction: Direction) -> impl Iterator<Item = &PortInfo> + '_ {
-        self.ports.iter().filter(move |port| port.direction == direction && !port.is_virtual_keyboard())
+        self.ports
+            .iter()
+            .filter(move |port| port.direction == direction && !port.is_virtual_keyboard())
     }
 
     /// The ports `selector` chooses, of `direction`, in the order they
@@ -430,7 +436,12 @@ impl MidiState {
                 output.clock = *clock;
                 output.transport = *transport;
             }
-            MidiDeviceAction::VirtualNote { note, velocity, channel, on } => {
+            MidiDeviceAction::VirtualNote {
+                note,
+                velocity,
+                channel,
+                on,
+            } => {
                 check_channel(*channel)?;
                 if *note > 127 {
                     return Err(MidiDeviceError::BadNote { value: *note });

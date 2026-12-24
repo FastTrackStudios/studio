@@ -2,8 +2,8 @@
 //! while events arrive on every universe it holds and the control side
 //! reads what it publishes.
 
-use dmx::{Dmx, DmxEvent};
 use crate::DmxOutlet;
+use dmx::{Dmx, DmxEvent};
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 

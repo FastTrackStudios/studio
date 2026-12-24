@@ -40,7 +40,14 @@
 
 extern crate alloc;
 
-use alloc::{boxed::Box, collections::{BTreeMap, BTreeSet}, format, string::String, sync::Arc, vec::Vec};
+use alloc::{
+    boxed::Box,
+    collections::{BTreeMap, BTreeSet},
+    format,
+    string::String,
+    sync::Arc,
+    vec::Vec,
+};
 
 use comping::LaneId;
 use processor::{Direction, Port, Processor};
@@ -248,7 +255,10 @@ impl FadeShape {
     pub fn to_reaper(self) -> f64 {
         match self {
             FadeShape::EqualPower => 1.1,
-            shape => FadeShape::ALL.iter().position(|listed| *listed == shape).expect("every other shape is listed") as f64,
+            shape => FadeShape::ALL
+                .iter()
+                .position(|listed| *listed == shape)
+                .expect("every other shape is listed") as f64,
         }
     }
 
@@ -785,7 +795,13 @@ impl FadeEdges {
     /// An item starting `start` frames into the timeline (its first frame,
     /// `start` rounded) and lasting `length`, as REAPER places its fades.
     pub fn placed(start: f64, length: f64) -> FadeEdges {
-        let nearest = |frames: f64| if frames < 0.0 { -((-frames + 0.5) as i64) } else { (frames + 0.5) as i64 };
+        let nearest = |frames: f64| {
+            if frames < 0.0 {
+                -((-frames + 0.5) as i64)
+            } else {
+                (frames + 0.5) as i64
+            }
+        };
         FadeEdges {
             fade_in_from: start - nearest(start) as f64,
             fade_out_to: nearest(length),
@@ -861,7 +877,10 @@ impl Items {
     }
 
     pub fn get(&self, id: ItemId) -> Option<&Item> {
-        self.list.binary_search_by_key(&id, |item| item.id).ok().and_then(|at| self.list.get(at))
+        self.list
+            .binary_search_by_key(&id, |item| item.id)
+            .ok()
+            .and_then(|at| self.list.get(at))
     }
 
     /// The items on one track, in id order.
@@ -879,19 +898,42 @@ impl Items {
             return Ok(alloc::vec![action.clone()]);
         };
         let original = self.get(*id).ok_or(ItemError::NoSuchItem { id: *id })?;
-        let landed = Item { id: copy.unwrap_or(*id), track: *track, position: *position, ..original.clone() };
+        let landed = Item {
+            id: copy.unwrap_or(*id),
+            track: *track,
+            position: *position,
+            ..original.clone()
+        };
         let mut actions = alloc::vec![match copy {
             Some(_) => ItemAction::AddItem { item: landed.clone() },
-            None => ItemAction::MoveItem { id: *id, track: *track, position: *position },
+            None => ItemAction::MoveItem {
+                id: *id,
+                track: *track,
+                position: *position
+            },
         }];
-        for other in self.all().iter().filter(|other| other.id != landed.id && other.track == landed.track) {
+        for other in self
+            .all()
+            .iter()
+            .filter(|other| other.id != landed.id && other.track == landed.track)
+        {
             let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
             if end <= start {
                 continue;
             }
             let overlap = end - start;
-            let (earlier, later) = if other.position <= landed.position { (other, &landed) } else { (&landed, other) };
-            let fit = |item: &Item, fade_in: f64, fade_out: f64| (fade_in + fade_out <= item.length).then_some(ItemAction::SetFades { id: item.id, fade_in, fade_out });
+            let (earlier, later) = if other.position <= landed.position {
+                (other, &landed)
+            } else {
+                (&landed, other)
+            };
+            let fit = |item: &Item, fade_in: f64, fade_out: f64| {
+                (fade_in + fade_out <= item.length).then_some(ItemAction::SetFades {
+                    id: item.id,
+                    fade_in,
+                    fade_out,
+                })
+            };
             actions.extend(fit(earlier, earlier.fade_in.seconds, overlap));
             actions.extend(fit(later, overlap, later.fade_out.seconds));
         }
@@ -899,7 +941,10 @@ impl Items {
     }
 
     fn item_mut(&mut self, id: ItemId) -> Result<&mut Item, ItemError> {
-        let at = self.list.binary_search_by_key(&id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id })?;
+        let at = self
+            .list
+            .binary_search_by_key(&id, |item| item.id)
+            .map_err(|_| ItemError::NoSuchItem { id })?;
         Ok(&mut Arc::make_mut(&mut self.list)[at])
     }
 
@@ -926,7 +971,9 @@ impl Items {
     /// Change one item through `change`, the list kept shared when it says
     /// there's nothing to change (or there's no such item).
     pub fn update_one(&mut self, id: ItemId, change: impl FnOnce(&Item) -> Option<Item>) {
-        let Ok(at) = self.list.binary_search_by_key(&id, |item| item.id) else { return };
+        let Ok(at) = self.list.binary_search_by_key(&id, |item| item.id) else {
+            return;
+        };
         if let Some(new) = change(&self.list[at]) {
             debug_assert_eq!(new.id, id, "an update keeps the item's id");
             Arc::make_mut(&mut self.list)[at] = new;
@@ -980,7 +1027,10 @@ impl Items {
     /// changed part way: for a holder that drops them on a refusal (a
     /// batch of edits run as one step).
     pub fn apply_in_place(&mut self, action: &ItemAction) -> Result<(), ItemError> {
-        if let Some(id) = action.moves_or_reshapes().filter(|id| self.get(*id).is_some_and(|item| item.locked)) {
+        if let Some(id) = action
+            .moves_or_reshapes()
+            .filter(|id| self.get(*id).is_some_and(|item| item.locked))
+        {
             return Err(ItemError::Locked { id });
         }
         if let ItemAction::PlaceItem { .. } = action {
@@ -1000,7 +1050,10 @@ impl Items {
                 Arc::make_mut(&mut next.list).insert(at, item.clone());
             }
             ItemAction::RemoveItem { id } => {
-                let at = next.list.binary_search_by_key(id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id: *id })?;
+                let at = next
+                    .list
+                    .binary_search_by_key(id, |item| item.id)
+                    .map_err(|_| ItemError::NoSuchItem { id: *id })?;
                 Arc::make_mut(&mut next.list).remove(at);
             }
             ItemAction::MoveItem { id, track, position } => {
@@ -1083,7 +1136,8 @@ impl Items {
                 for marker in &mut item.stretch_markers {
                     marker.source += content;
                 }
-                if item.offset.is_nan() || item.offset < -1e-9 || item.takes.iter().any(|take| take.offset.is_nan() || take.offset < -1e-9) {
+                if item.offset.is_nan() || item.offset < -1e-9 || item.takes.iter().any(|take| take.offset.is_nan() || take.offset < -1e-9)
+                {
                     return Err(ItemError::BeforeItsContent { id: *id });
                 }
                 item.offset = item.offset.max(0.0);
@@ -1196,7 +1250,10 @@ impl Items {
             ItemAction::SetSnapOffset { id, seconds } => {
                 let item = next.item_mut(*id)?;
                 if !(0.0..=item.length).contains(seconds) {
-                    return Err(ItemError::SnapOutside { id: *id, seconds: *seconds });
+                    return Err(ItemError::SnapOutside {
+                        id: *id,
+                        seconds: *seconds,
+                    });
                 }
                 item.snap_offset = *seconds;
             }
@@ -1238,7 +1295,9 @@ impl Items {
             }
             ItemAction::SetItemColor { id, color } => {
                 if color.is_some_and(|color| color > 0xff_ffff) {
-                    return Err(ItemError::NotAColor { color: color.unwrap_or_default() });
+                    return Err(ItemError::NotAColor {
+                        color: color.unwrap_or_default(),
+                    });
                 }
                 next.item_mut(*id)?.color = *color;
             }
@@ -1250,7 +1309,11 @@ impl Items {
 
 /// A take marker sits at a place in the content: never before its start.
 fn check_mark(at: f64) -> Result<(), ItemError> {
-    if at >= 0.0 && at.is_finite() { Ok(()) } else { Err(ItemError::BadTakeMarker { at }) }
+    if at >= 0.0 && at.is_finite() {
+        Ok(())
+    } else {
+        Err(ItemError::BadTakeMarker { at })
+    }
 }
 
 impl ItemAction {
@@ -1315,7 +1378,10 @@ fn check(item: &Item) -> Result<(), ItemError> {
 /// `{"action": "move_item", "id": 4, "track": 2, "position": 8.5}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum ItemAction {
     /// Add an item, of any kind, to a track.
     AddItem { item: Item },
@@ -1376,13 +1442,14 @@ pub enum ItemAction {
         at: f64,
     },
     /// Take a marker out of a take.
-    RemoveTakeMarker {
-        id: ItemId,
-        lane: LaneId,
-        marker: TakeMarkerId,
-    },
+    RemoveTakeMarker { id: ItemId, lane: LaneId, marker: TakeMarkerId },
     /// Set the shape of an item's fade in or out, and how it bends (−1 to 1).
-    SetFadeShape { id: ItemId, end: FadeEnd, shape: FadeShape, curve: f64 },
+    SetFadeShape {
+        id: ItemId,
+        end: FadeEnd,
+        shape: FadeShape,
+        curve: f64,
+    },
     /// Set where an item's content starts: `offset` seconds into it; the
     /// item stays where it is (what `slip_item` does by an amount, to a place).
     SetItemOffset { id: ItemId, offset: f64 },
@@ -1538,13 +1605,20 @@ pub struct TakeCurve {
 impl ItemCurves {
     /// Whether it moves nothing.
     pub fn is_empty(&self) -> bool {
-        self.volume.is_empty() && self.pan.is_empty() && self.mute.is_empty() && self.pitch.is_empty() && self.takes.iter().all(|take| take.volume.is_empty())
+        self.volume.is_empty()
+            && self.pan.is_empty()
+            && self.mute.is_empty()
+            && self.pitch.is_empty()
+            && self.takes.iter().all(|take| take.volume.is_empty())
     }
 
     /// The take curve playing at timeline second `at`, if any: of two
     /// overlapping there (a crossfade between takes), the later starting.
     pub fn take_at(&self, at: f64) -> Option<&TakeCurve> {
-        self.takes.iter().filter(|take| take.from <= at && at < take.to).max_by(|a, b| a.from.total_cmp(&b.from))
+        self.takes
+            .iter()
+            .filter(|take| take.from <= at && at < take.to)
+            .max_by(|a, b| a.from.total_cmp(&b.from))
     }
 }
 
@@ -1568,7 +1642,11 @@ pub struct Song<'a> {
 impl<'a> Song<'a> {
     /// A song with no item envelopes.
     pub fn new(tempo: &'a TempoMap, timebases: &'a Timebases) -> Song<'a> {
-        Song { tempo, timebases, envelopes: &NO_ENVELOPES }
+        Song {
+            tempo,
+            timebases,
+            envelopes: &NO_ENVELOPES,
+        }
     }
 }
 
@@ -1650,7 +1728,11 @@ impl ItemKinds {
         );
         for part in &self.players {
             let (processor, _) = part.player();
-            let made: Vec<&Port> = processor.ports().iter().filter(|port| port.direction == Direction::Output).collect();
+            let made: Vec<&Port> = processor
+                .ports()
+                .iter()
+                .filter(|port| port.direction == Direction::Output)
+                .collect();
             let declared = part.outputs();
             if declared.len() != made.len() || declared.iter().any(|port| !made.contains(&port)) {
                 missing.push(format!(

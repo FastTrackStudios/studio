@@ -113,7 +113,12 @@ impl FxPlugin {
     /// own channel (`PIN 4 2 3`: pin 4 on channels 3 and 4; `PIN 2`: on
     /// none). `None` for a plug-in whose pins REAPER keeps where they are.
     pub fn pin_maps(&self) -> Option<PinMaps> {
-        let numbered = |pins: Vec<u64>| pins.into_iter().enumerate().map(|(pin, mask)| (pin as u32, mask)).collect::<Vec<_>>();
+        let numbered = |pins: Vec<u64>| {
+            pins.into_iter()
+                .enumerate()
+                .map(|(pin, mask)| (pin as u32, mask))
+                .collect::<Vec<_>>()
+        };
         if let (Some(inputs), Some(outputs)) = (self.input_pins(), self.output_pins()) {
             return Some(PinMaps {
                 inputs: numbered(inputs),
@@ -134,7 +139,10 @@ impl FxPlugin {
                     let mut fields = line.split_whitespace();
                     (fields.next() == Some("PIN")).then_some(())?;
                     let pin = fields.next()?.parse::<u32>().ok()?;
-                    let mask = fields.filter_map(|channel| channel.parse::<u32>().ok()).filter(|channel| *channel < 64).fold(0u64, |mask, channel| mask | 1 << channel);
+                    let mask = fields
+                        .filter_map(|channel| channel.parse::<u32>().ok())
+                        .filter(|channel| *channel < 64)
+                        .fold(0u64, |mask, channel| mask | 1 << channel);
                     Some((pin, mask))
                 })
                 .collect()
@@ -180,7 +188,11 @@ fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
 /// follows them, a PRESETNAME or nothing, isn't base64), `None` without
 /// REAPER's magic.
 fn vst_header(lines: &[&str]) -> Option<Vec<u8>> {
-    let base64: Vec<&str> = lines.iter().copied().take_while(|line| !line.contains(' ') && !line.starts_with('<')).collect();
+    let base64: Vec<&str> = lines
+        .iter()
+        .copied()
+        .take_while(|line| !line.contains(' ') && !line.starts_with('<'))
+        .collect();
     let bytes = decode_lines(base64)?;
     MAGICS.contains(&u32_at(&bytes, 4)?).then_some(bytes)
 }
@@ -242,7 +254,11 @@ mod tests {
         let mut lines = Vec::new();
         for segment in [header, payload, vec![0u8; 6]] {
             let text = B64.encode(segment);
-            lines.extend(text.as_bytes().chunks(width).map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()));
+            lines.extend(
+                text.as_bytes()
+                    .chunks(width)
+                    .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()),
+            );
         }
         format!(
             "<FXCHAIN\n<VST \"VST3: Pro-Q 4 (FabFilter)\" \"FabFilter Pro-Q 4.vst3\" 0 \"\" 934538646{{ED57BD725C60467EA64DD2F400758B6F}} \"\"\n{}\n>\nFXID {{X}}\n>",
@@ -279,7 +295,17 @@ mod tests {
         let project = crate::io::parse_project_text(SERIALIZED).expect("REAPER's file");
         let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
         let states = js_states(chain);
-        let [SavedState::Js { sliders: dynamics, serialized: curve }, SavedState::Js { sliders: sequencer, serialized: steps }] = &states[..] else {
+        let [
+            SavedState::Js {
+                sliders: dynamics,
+                serialized: curve,
+            },
+            SavedState::Js {
+                sliders: sequencer,
+                serialized: steps,
+            },
+        ] = &states[..]
+        else {
             panic!("two JS states: {states:?}");
         };
         assert!(dynamics.starts_with("0 0 0 0 5 250 - - - 0 0 0 -150 - "), "{dynamics}");
@@ -302,7 +328,10 @@ mod tests {
             let found = plugin(&vst3_block(&component, &controller, inputs, outputs, 128));
             assert_eq!(
                 found.saved_state(),
-                Some(SavedState::Vst3 { component: component.clone(), controller: controller.clone() })
+                Some(SavedState::Vst3 {
+                    component: component.clone(),
+                    controller: controller.clone()
+                })
             );
         }
     }
@@ -317,7 +346,13 @@ mod tests {
     #[test]
     fn a_vst3_with_no_controller_state_has_an_empty_one() {
         let found = plugin(&vst3_block(b"VstW state", b"", 2, 2, 128));
-        assert_eq!(found.saved_state(), Some(SavedState::Vst3 { component: b"VstW state".to_vec(), controller: Vec::new() }));
+        assert_eq!(
+            found.saved_state(),
+            Some(SavedState::Vst3 {
+                component: b"VstW state".to_vec(),
+                controller: Vec::new()
+            })
+        );
     }
 
     #[test]
@@ -335,8 +370,12 @@ mod tests {
     #[test]
     fn a_claps_stream_is_its_state_blocks_bytes() {
         let stream: Vec<u8> = b"FFBS".iter().copied().chain(0..200u8).collect();
-        let lines: Vec<String> =
-            B64.encode(&stream).as_bytes().chunks(128).map(|chunk| String::from_utf8(chunk.to_vec()).unwrap()).collect();
+        let lines: Vec<String> = B64
+            .encode(&stream)
+            .as_bytes()
+            .chunks(128)
+            .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap())
+            .collect();
         let text = format!(
             "<FXCHAIN\n<CLAP \"CLAP: Pro-Q 4 (FabFilter)\" com.FabFilter.Pro-Q.4 \"\"\nCFG 4 760 520 \"\"\n<STATE\n{}\n>\n>\nFXID {{X}}\n>",
             lines.join("\n")

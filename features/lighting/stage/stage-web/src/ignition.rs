@@ -34,13 +34,23 @@ struct Files {
 
 /// Keeps what the stage read of venue `venue`, for the engine.
 pub(crate) fn keep(venue: &str, texts: BTreeMap<String, String>, profile: Option<String>) {
-    FILES.with(|files| *files.borrow_mut() = Some(Files { venue: venue.to_owned(), texts, profile }));
+    FILES.with(|files| {
+        *files.borrow_mut() = Some(Files {
+            venue: venue.to_owned(),
+            texts,
+            profile,
+        })
+    });
 }
 
 /// A message from the holding page, done when it's one of Ignition's:
 /// whether it was.
 pub(crate) fn heard(data: &JsValue) -> bool {
-    let field = |name: &str| js_sys::Reflect::get(data, &name.into()).ok().filter(|value| !value.is_undefined() && !value.is_null());
+    let field = |name: &str| {
+        js_sys::Reflect::get(data, &name.into())
+            .ok()
+            .filter(|value| !value.is_undefined() && !value.is_null())
+    };
     if js_sys::Reflect::has(data, &"show".into()).unwrap_or(false) {
         play_show(field("show").as_ref());
         return true;
@@ -49,7 +59,12 @@ pub(crate) fn heard(data: &JsValue) -> bool {
     if busk.is_none() && press.is_none() && drives.is_none() {
         return false;
     }
-    let json = |value: &JsValue| js_sys::JSON::stringify(value).ok().and_then(|text| text.as_string()).unwrap_or_default();
+    let json = |value: &JsValue| {
+        js_sys::JSON::stringify(value)
+            .ok()
+            .and_then(|text| text.as_string())
+            .unwrap_or_default()
+    };
     with_engine(|ignition| {
         if let Some(busk) = &busk {
             match serde_json::from_str::<launcher_model::busk::BuskPress>(&json(busk)) {
@@ -99,7 +114,10 @@ fn play_show(show: Option<&JsValue>) {
     HELD.set(0.0);
     let started = js_sys::Date::now();
     with_engine(|ignition| match ignition.play_song(&song, &file) {
-        Ok(items) => crate::page::mark("data-show", &format!("playing · {items} items · built in {} ms", (js_sys::Date::now() - started) as u64)),
+        Ok(items) => crate::page::mark(
+            "data-show",
+            &format!("playing · {items} items · built in {} ms", (js_sys::Date::now() - started) as u64),
+        ),
         Err(why) => {
             tracing::warn!(%why, "stage-web: a song's show didn't read");
             crate::page::mark("data-show", &format!("failed: {why}"));

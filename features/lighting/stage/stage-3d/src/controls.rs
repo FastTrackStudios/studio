@@ -110,7 +110,9 @@ pub fn key_action(key: KeyCode, held: Held) -> Option<StageCameraAction> {
 /// having no other way. None for any other key (the keymap's, not ours).
 #[must_use]
 pub fn action_of_key(key: &str) -> Option<StageCameraAction> {
-    serde_json::from_str::<StageCameraAction>(key).ok().filter(|action| action.is_valid())
+    serde_json::from_str::<StageCameraAction>(key)
+        .ok()
+        .filter(|action| action.is_valid())
 }
 
 /// What the hand did since the last frame, applied in order.
@@ -156,10 +158,15 @@ pub fn window_camera_input(
     if scroll.delta != Vec2::ZERO {
         match scroll.unit {
             // A mouse wheel's notches dolly.
-            MouseScrollUnit::Line => inputs.0.push(CameraInput::Dolly { dy: -scroll.delta.y * LINE }),
+            MouseScrollUnit::Line => inputs.0.push(CameraInput::Dolly {
+                dy: -scroll.delta.y * LINE,
+            }),
             // A trackpad's two fingers pan; with Ctrl they dolly.
             MouseScrollUnit::Pixel if ctrl => inputs.0.push(CameraInput::Dolly { dy: -scroll.delta.y }),
-            MouseScrollUnit::Pixel => inputs.0.push(CameraInput::Pan { dx: -scroll.delta.x, dy: -scroll.delta.y }),
+            MouseScrollUnit::Pixel => inputs.0.push(CameraInput::Pan {
+                dx: -scroll.delta.x,
+                dy: -scroll.delta.y,
+            }),
         }
     }
     for pinch in pinches.read() {
@@ -177,8 +184,16 @@ pub fn window_camera_input(
             _ => pointer.last_press = Some((now, at)),
         }
     }
-    let held = Held { ctrl, alt, meta: keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]) };
-    inputs.0.extend(keys.get_just_pressed().filter_map(|key| key_action(*key, held)).map(CameraInput::from));
+    let held = Held {
+        ctrl,
+        alt,
+        meta: keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight]),
+    };
+    inputs.0.extend(
+        keys.get_just_pressed()
+            .filter_map(|key| key_action(*key, held))
+            .map(CameraInput::from),
+    );
 }
 
 /// The queued inputs applied to the view on screen.
@@ -255,7 +270,11 @@ fn save_view(active: &mut ActiveCamera, now: f32, separate: bool, slot: Option<u
     let mut preset = CameraPreset::new(&name, state.eye.to_array(), state.look.to_array(), state.fov_deg);
     "saved from the viewer".clone_into(&mut preset.about);
     active.cameras.store(preset);
-    let free = slot.or_else(|| (0..10).filter_map(crate::camera::slot_key).find(|key| active.cameras.slot(*key, None).is_none_or(str::is_empty)));
+    let free = slot.or_else(|| {
+        (0..10)
+            .filter_map(crate::camera::slot_key)
+            .find(|key| active.cameras.slot(*key, None).is_none_or(str::is_empty))
+    });
     if let Some(key) = free {
         active.cameras.set_slot(key, &name);
     }

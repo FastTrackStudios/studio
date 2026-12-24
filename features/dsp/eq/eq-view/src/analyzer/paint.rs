@@ -16,14 +16,7 @@ use peniko::{Color, Fill};
 
 /// Build a polyline path over `(freq_hz, db)` points, skipping bins outside the
 /// visible frequency range. Returns `None` if fewer than two points are visible.
-fn spectrum_path<FX, FY>(
-    freq_hz: &[f32],
-    db: &[f32],
-    min_freq: f64,
-    max_freq: f64,
-    freq_to_x: &FX,
-    db_to_y: &FY,
-) -> Option<BezPath>
+fn spectrum_path<FX, FY>(freq_hz: &[f32], db: &[f32], min_freq: f64, max_freq: f64, freq_to_x: &FX, db_to_y: &FY) -> Option<BezPath>
 where
     FX: Fn(f64) -> f64,
     FY: Fn(f64) -> f64,
@@ -74,14 +67,7 @@ pub fn paint_spectrum_fill<FX, FY>(
     // Close the path down to the bottom for the fill.
     let mut fill_path = path.clone();
     let first_x = freq_to_x(min_freq.max(f64::from(freq_hz.first().copied().unwrap_or(0.0))));
-    let last_visible = f64::from(
-        freq_hz
-            .iter()
-            .rev()
-            .find(|&&f| f64::from(f) <= max_freq)
-            .copied()
-            .unwrap_or(0.0),
-    );
+    let last_visible = f64::from(freq_hz.iter().rev().find(|&&f| f64::from(f) <= max_freq).copied().unwrap_or(0.0));
     fill_path.line_to((freq_to_x(last_visible), bottom_y));
     fill_path.line_to((first_x, bottom_y));
     fill_path.close_path();
