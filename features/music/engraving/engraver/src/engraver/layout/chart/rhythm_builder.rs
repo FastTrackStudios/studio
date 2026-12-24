@@ -604,8 +604,8 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
             .push((segment.pitch == "/").then_some(NoteHeadOverride::Slash));
     }
 
+    result.tuplet_specs = melody_tuplets(&data.segments, &mut result.entries);
     result.total_ticks = result.entries.iter().map(|e| e.duration().ticks()).sum();
-    result.tuplet_specs = triplet_groups(&data.segments, &result.entries);
 
     // Store the count of melody notes so fill_to_measure can add Slash overrides
     // We use a marker by ensuring head_type_overrides has exactly num_melody_notes entries
@@ -615,32 +615,28 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
     result
 }
 
-/// The melody's triplets in their groups: each run of triplet values
-/// closed when it adds up to three of its shortest (three triplet eighths,
-/// or a triplet quarter and a triplet eighth), each group a `3` bracket.
-fn triplet_groups(segments: &[super::MelodyNoteSegment], entries: &[RhythmEntry]) -> Vec<TupletSpec> {
-    let mut specs = Vec::new();
-    let mut open: Option<(usize, i32, i32)> = None; // start, ticks, shortest
-    for (i, (seg, entry)) in segments.iter().zip(entries).enumerate() {
-        if !seg.triplet {
-            open = None;
-            continue;
-        }
-        let t = entry.duration().ticks();
-        let (start, sum, shortest) = match open {
-            Some((s, sum, short)) => (s, sum + t, short.min(t)),
-            None => (i, t, t),
-        };
-        if sum == 3 * shortest {
-            specs.push(TupletSpec::triplet(start, i + 1));
-            open = None;
-        } else if sum > 3 * shortest {
-            open = None;
-        } else {
-            open = Some((start, sum, shortest));
+/// The melody's tuplets, each group a bracket, and its entries made to add
+/// up to its time to the tick.
+fn melody_tuplets(segments: &[super::MelodyNoteSegment], entries: &mut [RhythmEntry]) -> Vec<TupletSpec> {
+    use chord_chart::core::TupletRatio as Written;
+    let plain = |duration: Duration| Duration { tuplet: None, over: 0, ..duration }.ticks();
+    let line: Vec<_> = segments
+        .iter()
+        .zip(&*entries)
+        .map(|(segment, entry)| (segment.tuplet.map(|r| Written::new(r.numerator, r.denominator)), plain(entry.duration()).unsigned_abs()))
+        .collect();
+    let groups = crate::chart::melody::tuplets(&line);
+    for &(from, to, ratio) in &groups {
+        let sounding = |written: u32| (written * u32::from(ratio.denominator) / u32::from(ratio.numerator)).cast_signed();
+        let mut written = 0;
+        for (entry, (_, its)) in entries[from..to].iter_mut().zip(&line[from..to]) {
+            let ticks = sounding(written + its) - sounding(written);
+            written += its;
+            let (RhythmEntry::Note(duration) | RhythmEntry::Rest(duration)) = entry;
+            duration.over = u8::try_from(ticks - duration.ticks()).unwrap_or(0);
         }
     }
-    specs
+    groups.into_iter().map(|(from, to, ratio)| TupletSpec::new(from, to, TupletRatio::new(ratio.numerator, ratio.denominator))).collect()
 }
 
 /// Info about a push that affects a particular beat.
@@ -1290,6 +1286,7 @@ pub fn lily_syntax_to_duration(lily: LilySyntax, dotted: bool, triplet: bool) ->
         if dotted {
             // Dotted triplet
             Duration {
+                over: 0,
                 kind,
                 dots: 1,
                 tuplet: Some(TupletRatio::triplet()),

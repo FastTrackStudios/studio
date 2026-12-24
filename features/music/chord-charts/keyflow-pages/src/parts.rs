@@ -237,7 +237,7 @@ fn Toolbar() -> Element {
                 Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: lit(Action::Dot) }
                 Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: lit(Action::Tie) }
                 Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: lit(Action::Rest) }
-                Tool { action: Action::Triplet, label: "3", lit: lit(Action::Triplet) }
+                Tool { action: Action::Tuplet(3), label: "3", lit: lit(Action::Tuplet(3)) }
             }
             ToolPill {
                 Tool { action: Action::Accidental(-1), label: "♭", lit: lit(Action::Accidental(-1)) }
