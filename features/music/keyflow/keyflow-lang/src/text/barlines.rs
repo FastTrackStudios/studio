@@ -52,6 +52,7 @@ mod tests {
             ("G | \\doubleBar % | % | G", vec![Plain, Double, Plain, Plain]),
             ("G | \\doubleBar R1*3 | G", vec![Plain, Plain, Plain, Double, Plain]),
             ("G\n<< \\doubleBar C ; m{ C:52 r2 } >>\nG", vec![Plain, Double, Plain]),
+            ("G\n\\doubleBar << C ; m{ C:52 r2 } >>\nG", vec![Plain, Double, Plain]),
         ] {
             let text = format!("Song - Band\n#G 100bpm 4/4\n\nVS {}\n{bars}\n", want.len());
             assert_eq!(lines(&text), want, "{bars}");

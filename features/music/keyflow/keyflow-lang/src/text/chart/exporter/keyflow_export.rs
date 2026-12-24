@@ -99,11 +99,14 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
                 }
                 // The line that closes it, or a long rest's last bar.
                 let last = number - 1 + measure.rest_run.map_or(0, |run| run.bars - 1);
-                if let Some(line) = measures.get(last).and_then(|bar| crate::text::barlines::written(bar.end_barline)) {
-                    out.push_str(line);
-                    out.push(' ');
+                let line = measures.get(last).and_then(|bar| crate::text::barlines::written(bar.end_barline));
+                let bar = measure_to_keyflow(measure, section_chord_length.as_ref());
+                match (line, bar.strip_prefix("<< ")) {
+                    // A block is a bar of its own: the line is said inside it.
+                    (Some(line), Some(inside)) => out.extend(["<< ", line, " ", inside]),
+                    (Some(line), None) => out.extend([line, " ", bar.as_str()]),
+                    (None, _) => out.push_str(&bar),
                 }
-                out.push_str(&measure_to_keyflow(measure, section_chord_length.as_ref()));
                 out.push(' ');
                 pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
                 // Always written, even the `x2` a bare repeat implies: a

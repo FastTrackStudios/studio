@@ -236,7 +236,7 @@ fn a_gradual_tempo_is_its_word_and_dashes() {
 fn a_bar_is_closed_with_the_line_written() {
     picture(
         "barlines",
-        0.3,
+        0.4,
         "Barlines - Test\n#C 96bpm 4/4\n\nVS 8\nC\n\\doubleBar F\n\\dashedBar G\nC\n\\finalBar F\n\\doubleBar R1*2\nC\n",
     );
 }

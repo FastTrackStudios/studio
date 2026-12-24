@@ -241,13 +241,19 @@ impl<'a> ChartParser<'a> {
             i += 1;
         }
         pieces.push((false, line[start..].to_string()));
-        // Nothing but quoted notes: `^"Band In"`, `"quiet" ^"Build"`.
+        // Nothing but quoted notes, page breaks and barlines: `^"Band In"`,
+        // `"quiet" ^"Build"`, `\break \doubleBar`.
         let is_annotation = |t: &str| {
             let mut rest = t.trim();
             if rest.is_empty() {
                 return false;
             }
             while !rest.is_empty() {
+                let word = rest.split_whitespace().next().unwrap_or_default();
+                if crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some() {
+                    rest = rest[word.len()..].trim_start();
+                    continue;
+                }
                 rest = rest.strip_prefix('^').unwrap_or(rest);
                 let Some(body) = rest.strip_prefix('"') else {
                     return false;
