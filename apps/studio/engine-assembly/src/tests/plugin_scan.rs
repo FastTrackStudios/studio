@@ -10,7 +10,7 @@ use super::studio_parts;
 use std::{
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -40,6 +40,9 @@ struct Scan {
     /// engine's own watcher's), and its signal.
     render_waiting: Mutex<bool>,
     asked: Condvar,
+    /// How often the host has refused to say what a plug-in is: an error each
+    /// time, in the log and the telemetry.
+    refused: AtomicUsize,
 }
 
 /// The engine's watcher waits at most this long at a time; a render, more.
@@ -128,7 +131,15 @@ impl PluginHost for Scanning {
         plugins
     }
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
-        self.host.describe(self.found(id)?)
+        let described = self.found(id).and_then(|id| self.host.describe(id));
+        if described.is_err() {
+            self.scan.refused.fetch_add(1, Ordering::SeqCst);
+        }
+        described
+    }
+
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.host.find(self.found(id).ok()?)
     }
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         self.host.instantiate(self.found(id)?)
@@ -250,6 +261,30 @@ fn a_vst2_waits_on_the_scan_and_is_made_by_its_vst3_when_it_is_found() {
         std::thread::yield_now();
     }
     assert!(ready(&engine), "{:?}", engine.effects().into_iter().map(|report| report.status).collect::<Vec<_>>());
+}
+
+/// An album's song has three plug-ins this machine hasn't: every edit used
+/// to log each of them as an error again, thousands in a mix.
+#[test]
+fn a_plug_in_that_isnt_here_is_refused_once_however_much_is_edited() {
+    let scan = Arc::new(Scan::default());
+    scan.finish();
+    let engine = engine_holding(&scan, &PluginId::new(Format::Clap, "com.example.gone"), "CLAP: Gone");
+    let said = engine.effects().into_iter().find_map(|report| match report.status {
+        EffectStatus::Unavailable { why } => Some(why.to_string()),
+        _ => None,
+    });
+    assert!(said.is_some_and(|why| why.contains("com.example.gone")), "the slot still says which plug-in is missing");
+    let refused = scan.refused.load(Ordering::SeqCst);
+    assert!(refused >= 1, "asked for when its slot was made");
+    for n in 2..6 {
+        engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(n), "Vox") }.into()).unwrap();
+        let block = Block::new(format!("{}", 10 * n), signal::BlockKind::from_processor(&plugin_host_fake::gain(), String::new()));
+        let action = ChainAction::AddBlock { layer: MAIN.into(), block, at: None };
+        engine.project.execute(ProjectAction::Effects(EffectsAction { owner: Owner::Track(TrackId(1)), action })).unwrap();
+    }
+    assert_eq!(engine.effects().len(), 5, "each edit is planned around it");
+    assert_eq!(scan.refused.load(Ordering::SeqCst), refused, "and it isn't refused again");
 }
 
 #[test]

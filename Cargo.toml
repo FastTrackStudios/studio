@@ -202,6 +202,7 @@ follower = { path = "features/session/transport-link/follower" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fts-theme = { path = "features/ui/themes/fts" }
 fx-bay = { path = "features/project/fx-chain/fx-bay" }
+gain-staging = { path = "features/project/mixer/gain-staging" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
@@ -258,6 +259,7 @@ plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
 plugin-window = { path = "features/engine/plugin-hosting/plugin-window" }
 pro-faces = { path = "features/ui/plugin-ui/pro-faces" }
+reference-compare = { path = "features/project/mixer/reference-compare" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }
@@ -606,6 +608,11 @@ view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }
 vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
+vocal-tuning = { path = "features/dsp/vocal-tuning/vocal-tuning" }
+vocal-tuning-dsp = { path = "features/dsp/vocal-tuning/vocal-tuning-dsp" }
+tuning-editor = { path = "features/dsp/vocal-tuning/tuning-editor" }
+tuning-editor-view = { path = "features/dsp/vocal-tuning/tuning-editor-view" }
+vocal-tuning-engine = { path = "features/dsp/vocal-tuning/vocal-tuning-engine" }
 vst3-host = { path = "features/engine/plugin-hosting/vst3-host" }
 web-canvas = { path = "features/ui/kit/web-canvas" }
 web-carrier = { path = "features/session/carriers/web-carrier" }

@@ -81,6 +81,11 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
+/* The name and the bar alone. */
+.loading.brief { padding: 0 24px; justify-content: center; }
+.loading.brief .title { margin-top: 0; font-size: 22px; }
+.loading.brief .fill { background: var(--on, var(--accent, #2dd4bf)); }
+
 /* Laid over a window already open: the window dimmed, the card centred. */
 .loading-over {
   position: absolute; inset: 0; z-index: 1000;

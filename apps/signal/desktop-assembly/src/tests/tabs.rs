@@ -148,6 +148,19 @@ fn a_pinned_rig_is_heard_beside_the_others() {
 }
 
 #[test]
+fn a_panic_reaches_a_pinned_rig_and_no_silent_one() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    desktop.panic_others();
+    assert!(bench.rig(GUITAR).told().panics.is_empty(), "not heard: left alone");
+    desktop.pin_rig(guitar, true);
+    desktop.panic_others();
+    let rig = bench.rig(GUITAR);
+    assert_eq!(rig.told().panics, [vec![rig.told().playing]]);
+    assert!(bench.rig(BASS).told().panics.is_empty(), "the one on is the page's own");
+}
+
+#[test]
 fn a_tab_gone_back_to_is_as_it_was_left() {
     let home = tempfile::tempdir().expect("a folder");
     let (desktop, _bench, guitar, bass) = both(home.path());

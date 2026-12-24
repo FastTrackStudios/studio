@@ -221,6 +221,7 @@ pub fn KeyflowWindow(
                     event.stop_propagation();
                 }
             },
+            style { dangerous_inner_html: UNDER_POINTER }
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
@@ -383,6 +384,16 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     }
 }
 
+/// What can be pressed, a little lighter under the pointer and darker while
+/// it's held: a wash over its own ground, so one lit stays lit. Only where
+/// there is a pointer: on a phone a touch would leave it on.
+const UNDER_POINTER: &str = "
+@media (hover: hover) {
+[data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
+[data-palette]:active, [data-tool]:active, [data-title-button]:active, [data-tab-new]:active { box-shadow: inset 0 0 0 99px rgba(0, 0, 0, 0.22); }
+}
+";
+
 /// The control bar, as Session's: the palette's switch at the left, the
 /// transport and the chart's tempo, meter and key (the family's display,
 /// `app_frame::song`) in the middle, the Text and Inspector switches at
@@ -415,7 +426,7 @@ fn ControlBar() -> Element {
     let pen_glyph = rsx! { path { d: "M3 13l.9-3.4L11 2.5l2.5 2.5-7.1 7.1z", fill: "none", stroke: ink(pen_out), stroke_width: "1.4", stroke_linejoin: "round" } };
     let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
-    let titled = |action: Action| format!("{} ({})", action.label(), action.key_here());
+    let titled = |action: Action| action.tip(&action.label());
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
@@ -587,6 +598,7 @@ fn ChartCentre() -> Element {
                             typing.set(false);
                         }
                     }
+                    keyflow.page_moved(&told.peek(), &state);
                     if *told.peek() != state {
                         told.set(state);
                     }
@@ -709,7 +721,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 29] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -732,9 +744,19 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 29] = [
     ("Alt+Shift+2 – 9, 0", "Add the interval below"),
     ("Ctrl+Alt+1 – 4", "Voice"),
     ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
+    // A browser closes its window on Ctrl+Shift+W: not offered there.
+    if cfg!(target_arch = "wasm32") {
+        ("Ctrl+Shift+Q", "Paste at half the length")
+    } else {
+        ("Ctrl+Shift+Q / W", "Paste at half / double the length")
+    },
+    ("Ctrl+Shift+X", "Swap with what was copied"),
     ("← / →", "Back / on"),
     ("Ctrl+← / Ctrl+→", "Bar back / on"),
     ("Shift+← / Shift+→", "Extend the selection"),
+    ("Ctrl+Shift+← / →", "Extend it by a bar"),
+    ("Ctrl+Shift+Home / End", "Extend it to the start / end"),
+    ("Ctrl+A", "Select the whole chart"),
     ("Ctrl+Home / Ctrl+End", "First / last bar"),
     ("Delete", "Take the note out"),
     ("Insert", "Insert a bar"),

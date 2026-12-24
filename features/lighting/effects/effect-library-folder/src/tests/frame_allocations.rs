@@ -5,6 +5,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::show::{LastGood, per_frame};
 use light_effect_library::{Library, Limits, Loaded};
@@ -101,8 +102,8 @@ fn per_frame_allocations(effect: &str) -> f64 {
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     assert_eq!(library.load("flash", FLASH), Loaded::Ok);
     assert_eq!(library.load("hears", HEARS), Loaded::Ok);
-    let mut player = per_frame(&library, &LastGood::default()).player();
     let clip = clip(effect);
+    let mut player = per_frame(&library, &LastGood::default()).player(&[Arc::new(clip.clone())]);
     let music = song();
     let mut scratch = MusicScratch::for_music(&music);
     let mut out = Vec::with_capacity(256);

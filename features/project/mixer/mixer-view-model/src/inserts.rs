@@ -25,6 +25,8 @@ pub enum Ask {
     Edit(Edit),
     /// This block added, its window opened with it.
     Added(BlockId, Edit),
+    /// These tracks measured and brought to a loudness, by the engine.
+    Stage(gain_staging::MatchLoudness),
     /// Its window: the face of one of ours, a plug-in's own editor.
     Open(BlockId),
     /// Its controls shown in the strip, under its row, or put away.

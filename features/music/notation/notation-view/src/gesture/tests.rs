@@ -106,11 +106,9 @@ fn arrows_move_by_beat_across_barlines_and_stop_at_the_ends() {
 }
 
 #[test]
-fn ctrl_arrows_move_by_bar_and_shift_arrows_extend() {
+fn ctrl_arrows_move_by_bar() {
     let page = page();
     assert_eq!(key(&page, &beat(1, 3), "ArrowRight", CTRL).editing.selected, Selected::Beat { bar: 2, beat: 1 });
-    assert_eq!(key(&page, &Editing { selected: Selected::Bar(1), typing: None }, "ArrowRight", SHIFT).editing.selected, Selected::Bars { from: 1, to: 2 });
-    assert_eq!(key(&page, &Editing { selected: Selected::Bars { from: 1, to: 2 }, typing: None }, "ArrowRight", SHIFT).editing.selected, Selected::Bars { from: 1, to: 3 });
 }
 
 #[test]

@@ -35,7 +35,7 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
     let choosing = try_use_context::<ChoosingSet>();
     // Whose lights this device plays, and the sheet that picks them.
     let link = try_use_context::<LinkChip>().and_then(|LinkChip(chip, open)| Some((chip.read().clone()?, open?)));
-    let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
+    let (_, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let on = launcher.map_or(0, |launcher| launcher.at.read().song);
     let songs: Vec<Song> = launcher.map_or_else(Vec::new, |launcher| {
         let order = launcher.order.read();
@@ -53,7 +53,6 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
                 .collect()
         })
     });
-    let _ = song;
     let load = move |_| {
         if let Some(ChoosingSet(mut choosing)) = choosing {
             choosing.set(true);
@@ -70,7 +69,7 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
             }
             div { class: "gn-songs",
                 for (n , song) in songs.into_iter().enumerate() {
-                    button { key: "{n}", class: if n == on { "gn-line on" } else { "gn-line" }, "data-home-song": "{song.title}",
+                    button { key: "{n}", class: if n == on { "gn-line on" } else if n < on { "gn-line done-with" } else { "gn-line" }, "data-home-song": "{song.title}",
                         onclick: move |_| {
                             let mut home = shell.home;
                             if let Some(launcher) = launcher && n != on {

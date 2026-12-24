@@ -284,7 +284,7 @@ fn EditButton() -> Element {
 #[component]
 fn TopButton(mark: &'static str, action: Action, icon: Icon, label: String) -> Element {
     let keyflow: Keyflow = use_context();
-    let title = format!("{label} ({})", action.key_here());
+    let title = action.tip(&label);
     rsx! {
         div {
             "data-phone": "{mark}",
@@ -403,7 +403,7 @@ fn InputModes() -> Element {
                             "data-action": "{action.id()}",
                             "data-lit": "{lit}",
                             role: "button",
-                            title: "{action.label()} ({action.key_here()})",
+                            title: action.tip(&action.label()),
                             style: "height:{TOUCH - 6.0}px; min-width:{TOUCH + 12.0}px; box-sizing:border-box; padding:0 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:{bg}; color:{ink}; font-size:13px; font-weight:650; cursor:pointer; touch-action:manipulation;",
                             onclick: move |_| keyflow.run(action),
                             "{each.name()}"
