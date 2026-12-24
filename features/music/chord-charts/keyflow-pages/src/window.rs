@@ -55,6 +55,7 @@ pub fn KeyflowWindow(
     ready: Option<EventHandler<Keyflow>>,
 ) -> Element {
     let keyflow = use_hook(|| Keyflow::new(library.clone(), open.clone(), saved, player.clone(), opener.clone(), supply.clone()));
+    crate::keyboard_in::use_keyboard(keyflow);
     // The shared document, read at the screen's pace: someone else's edit
     // (or the song arriving) followed, who's here heard, a typing burst
     // ended by a pause.
@@ -259,6 +260,7 @@ pub fn KeyflowWindow(
             }
             // Over the frame, not in it: a phone's frame draws nothing over itself.
             crate::naming::NameChart {}
+            crate::menu::ChartMenu {}
         }
     }
 }
@@ -337,6 +339,9 @@ fn key_down(keyflow: Keyflow, event: &KeyboardEvent) -> bool {
     } else {
         notation_view::keys::named(&pressed, &event.code().to_string(), notation_view::keys::Held { shift, ctrl, alt })
     };
+    if crate::menu::key_down(keyflow, &name) {
+        return true;
+    }
     // In a browser the keys it keeps have second ones (`Action::web_key`).
     let ran = (cfg!(target_arch = "wasm32") && keyflow.web_key_down(&event.code().to_string(), ctrl, alt, shift))
         || keyflow.key_down(&name, ctrl, alt, shift);
@@ -396,6 +401,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
 const UNDER_POINTER: &str = "
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
+[data-menu-row]:hover { background: #6D28D9; }
 [data-palette]:active, [data-tool]:active, [data-title-button]:active, [data-tab-new]:active { box-shadow: inset 0 0 0 99px rgba(0, 0, 0, 0.22); }
 }
 ";
@@ -571,6 +577,7 @@ fn ChartCentre() -> Element {
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
+                onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
                     .others
@@ -733,11 +740,12 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 36] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),
+    ("Ctrl+Shift+A – G", "Insert the note: the later ones move"),
     ("1 – 7", "64th to whole"),
     ("0", "Rest"),
     (".", "Dotted"),
@@ -763,6 +771,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
         ("Ctrl+Shift+Q / W", "Paste at half / double the length")
     },
     ("Ctrl+Shift+X", "Swap with what was copied"),
+    ("Drag sideways", "Move the notes (Ctrl: copy them)"),
     ("← / →", "Back / on"),
     ("Ctrl+← / Ctrl+→", "Bar back / on"),
     ("Shift+← / Shift+→", "Extend the selection"),

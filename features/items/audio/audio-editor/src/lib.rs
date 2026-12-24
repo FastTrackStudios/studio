@@ -164,34 +164,25 @@ pub struct AudioView {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AudioEditorAction {
-    SetEditTool {
-        tool: EditTool,
-    },
+    /// The tool in hand.
+    SetEditTool { tool: EditTool },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
         #[serde(default)]
         folder: Option<TrackId>,
     },
     /// Edit a track on its own, or with its group again.
-    SetTrackAlone {
-        track: TrackId,
-        alone: bool,
-    },
-    SetQuantise {
-        quantise: Quantise,
-    },
-    ShowQuantise {
-        on: bool,
-    },
-    ShowJudge {
-        on: bool,
-    },
-    SetAuditionLoop {
-        on: bool,
-    },
-    SetFollow {
-        on: bool,
-    },
+    SetTrackAlone { track: TrackId, alone: bool },
+    /// What the quantise bar is set to; its preview follows.
+    SetQuantise { quantise: Quantise },
+    /// The quantise bar open, its moves drawn, or put away.
+    ShowQuantise { on: bool },
+    /// The list of places worth a listen open, or put away.
+    ShowJudge { on: bool },
+    /// Whether a place heard plays round until stopped.
+    SetAuditionLoop { on: bool },
+    /// Whether the view turns its page with the playhead.
+    SetViewFollow { on: bool },
 }
 
 /// Why an audio editor action was refused.
@@ -202,6 +193,8 @@ pub enum AudioEditorError {
     NoGrid,
     #[error("swing goes to 50 %, strength to 100 %, and hits within at most 100 ms are left")]
     OutOfRange,
+    #[error("no audio editor is shown: select an audio item and open the Editor panel")]
+    NotShown,
 }
 
 impl AudioView {
@@ -230,7 +223,7 @@ impl AudioView {
             AudioEditorAction::ShowQuantise { on } => next.quantising = on,
             AudioEditorAction::ShowJudge { on } => next.judging = on,
             AudioEditorAction::SetAuditionLoop { on } => next.looping = on,
-            AudioEditorAction::SetFollow { on } => next.following = on,
+            AudioEditorAction::SetViewFollow { on } => next.following = on,
         }
         Ok(next)
     }

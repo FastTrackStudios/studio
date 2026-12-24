@@ -285,6 +285,7 @@ fn window() -> Element {
         Supply {
             marks: Some(marks),
             folder,
+            keyboard: Some(keyflow_desktop_assembly::keyboards()),
             ..Default::default()
         }
     });

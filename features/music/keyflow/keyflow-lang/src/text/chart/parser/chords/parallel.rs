@@ -118,6 +118,7 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
             let measure_offset = line_byte_offset + part_offset + trim_left;
+            let (bars_before, tempos_before) = (measures.len(), self.tempo_changes.len());
 
             if trimmed.starts_with("<<") && trimmed.ends_with(">>") {
                 measures.push(self.parse_parallel_measure(
@@ -160,6 +161,10 @@ impl<'a> ChartParser<'a> {
                 if let Some(measure) = parsed?.into_iter().next() {
                     measures.push(measure);
                 }
+            }
+            // A tempo written in this bar was placed as if the line began here.
+            for change in &mut self.tempo_changes[tempos_before..] {
+                change.position.total_duration.measure += i32::try_from(bars_before).unwrap_or(i32::MAX);
             }
         }
 
@@ -315,6 +320,7 @@ impl<'a> ChartParser<'a> {
         let inner_offset = container_byte_offset + 2 + inner_lead;
 
         let branches = Self::split_top_level_parallel_branches_spanned(inner);
+        let meter_after = self.one_bar_meter_over_block(inner);
         let mut merged: Vec<Measure> = Vec::new();
 
         for (branch_offset, branch) in branches {
@@ -343,6 +349,9 @@ impl<'a> ChartParser<'a> {
             }
         }
 
+        if let Some(after) = meter_after {
+            self.time_signature = after;
+        }
         Ok(merged)
     }
 
@@ -369,6 +378,7 @@ impl<'a> ChartParser<'a> {
         let inner_offset = measure_byte_offset + outer_lead + 2 /* "<<" */ + inner_lead;
 
         let branches = Self::split_top_level_parallel_branches_spanned(inner);
+        let meter_after = self.one_bar_meter_over_block(inner);
         let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
         let mut merged = Self::fresh_measure(time_sig);
 
@@ -395,7 +405,27 @@ impl<'a> ChartParser<'a> {
             Self::merge_parallel_branch_measure(&mut merged, branch_measure);
         }
 
+        if let Some(after) = meter_after {
+            self.time_signature = after;
+        }
         Ok(merged)
+    }
+
+    /// A one-bar meter (`<< !T3/4 C ; m{ … } >>`) opening a block of one bar
+    /// is every lane's: it is put in force, and the meter to go back to after
+    /// the block is returned.
+    fn one_bar_meter_over_block(&mut self, inner: &str) -> Option<Option<TimeSignature>> {
+        if inner.contains('|') {
+            return None;
+        }
+        let meter = crate::edit::commit::lead(inner)
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix("!T"))?;
+        let (numerator, denominator) = Self::parse_time_signature(meter)?;
+        Some(
+            self.time_signature
+                .replace(TimeSignature::new(numerator.into(), denominator.into())),
+        )
     }
 
     fn merge_parallel_branch_measure(merged: &mut Measure, branch_measure: Measure) {
@@ -456,8 +486,11 @@ impl<'a> ChartParser<'a> {
             cue,
             ..Melody::with_notes(notes)
         };
-        let mut split = Vec::new();
+        let mut split: Vec<Measure> = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
+        // What the lane opens with is its first bar's.
+        current.starts = measure.starts;
+        current.volta_start = measure.volta_start;
         let mut current_notes = Vec::new();
         let mut current_beats = 0.0;
 
