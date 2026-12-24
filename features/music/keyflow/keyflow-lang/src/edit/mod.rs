@@ -13,6 +13,9 @@
 //!   `…/input-by-duration-mode`, `…/editing-notes-and-rests`).
 //! - [`notes`]: selected notes, rests and noteheads ([`Pick`]), and what
 //!   changes them ([`Change`]), MuseScore's normal mode.
+//! - `insert`: a note put in before what is there, the later ones moved.
+//! - [`rhythm`]: bars of chords from beat slashes into their rhythm and
+//!   back, and a chord struck on a beat.
 //! - [`commit`]: the bars an operation changed written back into the
 //!   chart's text, each bar's own text and nothing else (a bar knows its
 //!   text by its `source_span`), and Keyflow's own syntax typed at the
@@ -29,10 +32,14 @@
 pub mod chords;
 pub mod commit;
 pub mod input;
+mod insert;
 pub mod long_rests;
 pub mod music;
 pub mod notes;
+pub mod respell;
+pub mod rhythm;
 pub mod select;
+pub mod symbols;
 
 pub use chords::{ChordBar, ChordEvent, Slot};
 pub use input::{InputState, Mode, Op, Outcome, Pos, Put, Score, Target, bars, replays, sections};

@@ -259,6 +259,24 @@ fn counted(spots: &[Spot]) -> BTreeMap<SpotKind, u32> {
     counts
 }
 
+/// How many moves a preview tells when it isn't said: an agent reads the
+/// answer whole, and a song has thousands.
+const MOST_MOVES: u32 = 40;
+
+/// Only the `most` that go furthest, in the order they were in.
+fn furthest(moved: &mut Vec<Moved>, most: usize) {
+    if moved.len() <= most {
+        return;
+    }
+    // One that starts or stops playing goes further than any that moves.
+    let far = |m: &Moved| m.from.zip(m.to).map_or(f64::INFINITY, |(from, to)| (to - from).abs());
+    let mut order: Vec<usize> = (0..moved.len()).collect();
+    order.sort_by(|a, b| far(&moved[*b]).total_cmp(&far(&moved[*a])));
+    let kept: BTreeSet<usize> = order.into_iter().take(most).collect();
+    let mut at = 0..;
+    moved.retain(|_| at.next().is_some_and(|n| kept.contains(&n)));
+}
+
 fn most(limit: Option<u32>) -> usize {
     limit.map_or(MOST_SPOTS, |n| n as usize)
 }
@@ -305,6 +323,7 @@ pub fn preview(
     against: &Against<'_>,
     items: bool,
     limit: Option<u32>,
+    moves: Option<u32>,
 ) -> Result<Previewed, RequestError> {
     let after = song.after(&outcome)?;
     let changed = after.group(group.id)?;
@@ -319,7 +338,7 @@ pub fn preview(
         (None, None) => true,
         _ => false,
     };
-    let moves = changed
+    let mut moved: Vec<Moved> = changed
         .events
         .iter()
         .map(|e| Moved {
@@ -330,10 +349,11 @@ pub fn preview(
         })
         .filter(|m| !same(m.from, m.to))
         .collect();
+    furthest(&mut moved, moves.unwrap_or(MOST_MOVES) as usize);
     Ok(Previewed {
         before,
         after: timing(&there),
-        moves,
+        moves: moved,
         spots,
         counts,
         items: if items { outcome.items } else { Vec::new() },

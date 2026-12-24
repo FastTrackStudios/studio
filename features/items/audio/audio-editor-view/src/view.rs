@@ -760,7 +760,7 @@ pub fn AudioEditor(
                     return send.call(Edit::View(AudioEditorAction::ShowQuantise { on }));
                 }
                 AudioKey::Quantise => return apply.call(()),
-                AudioKey::Judge => {
+                AudioKey::JudgeList => {
                     let on = !view.peek().judging;
                     return send.call(Edit::View(AudioEditorAction::ShowJudge { on }));
                 }
@@ -800,7 +800,8 @@ pub fn AudioEditor(
                 }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
-                AudioKey::Tool(tool) => {
+                AudioKey::ToolPointer | AudioKey::ToolSlice | AudioKey::ToolSlip | AudioKey::ToolTrim | AudioKey::ToolFade => {
+                    let Some(tool) = key.tool() else { return };
                     // In hand at once: the next press can come before the page is drawn.
                     scene.borrow_mut().tool = tool;
                     return send.call(Edit::View(AudioEditorAction::SetEditTool { tool }));
@@ -824,7 +825,7 @@ pub fn AudioEditor(
                     }
                     return;
                 }
-                AudioKey::FillGaps => {
+                AudioKey::FillShownGaps => {
                     let span = {
                         let (plays, selected) = (plays.peek(), selected.peek());
                         looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
@@ -1170,18 +1171,18 @@ pub fn AudioEditor(
                         onpress: move |()| send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
                     }
                 }
-                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
+                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillShownGaps) }
                 Gap {}
                 Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
                 Press { name: "Quantise bar", word: "Quantise", on: barred, off: !ready, onpress: move |()| press_key.call(AudioKey::QuantiseBar) }
-                Press { name: "Places worth a listen", word: "Judge", on: judging_shown(), off: !ready, onpress: move |()| press_key.call(AudioKey::Judge) }
+                Press { name: "Places worth a listen", word: "Judge", on: judging_shown(), off: !ready, onpress: move |()| press_key.call(AudioKey::JudgeList) }
                 if edited {
                     Gap {}
                     Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| switch.call(Side::Playing) }
                     Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| switch.call(Side::Recorded) }
                 }
                 div { style: "flex:1 1 0; min-width:0;" }
-                Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetFollow { on: !following })) }
+                Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetViewFollow { on: !following })) }
                 Gap {}
                 Press { name: "Zoom out", icon: icon::LESS_TIME, onpress: move |()| press_key.call(AudioKey::ZoomOut) }
                 Press { name: "Zoom in", icon: icon::MORE_TIME, onpress: move |()| press_key.call(AudioKey::ZoomIn) }
