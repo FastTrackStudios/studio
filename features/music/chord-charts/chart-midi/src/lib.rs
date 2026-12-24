@@ -130,12 +130,17 @@ pub fn written_bars(chart: &Chart) -> Vec<PlacedBar> {
 use chord_chart::chart::settings::{ChartSetting, SettingValue};
 
 /// The settings a chart can write as `\name = value`.
-pub const SETTINGS: [ChartSetting; 5] = [
+pub const SETTINGS: [ChartSetting; 10] = [
     ChartSetting::SmartRepeats,
     ChartSetting::AutoRhythmSlashes,
     ChartSetting::PushAltersRhythm,
     ChartSetting::ChordMemory,
     ChartSetting::RepeatChordSymbols,
+    ChartSetting::RepeatBarSigns,
+    ChartSetting::StaffSize,
+    ChartSetting::BarsPerLine,
+    ChartSetting::Paper,
+    ChartSetting::Footer,
 ];
 
 fn ticks(quarters: f64) -> i64 {
@@ -1298,6 +1303,9 @@ fn text(
             "clef" => {}
             "downbeat" | "swing" | "media" | "push" => {
                 let _ = writeln!(out, "\\{name} {value}");
+            }
+            "footer" => {
+                let _ = writeln!(out, "\\{name} = \"{value}\"");
             }
             _ => {
                 let _ = writeln!(out, "\\{name} = {value}");

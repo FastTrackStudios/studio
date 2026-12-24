@@ -957,6 +957,13 @@ mod window {
         let corner = (f64::from(SIZE.0) - 4.0, f64::from(SIZE.1) - 4.0);
         window.in_runtime(|| crate::menu::open(state(), corner));
         settled(&mut window, &mut at);
+        // Opened from outside the window's own events: drawn once it's polled.
+        for _ in 0..50 {
+            if window.find(MENU).is_some() {
+                break;
+            }
+            settled(&mut window, &mut at);
+        }
         let (x, y, w, h) = window.find(MENU).expect("the menu is open");
         assert!(
             x + w <= SIZE.0 as f32 && y + h <= SIZE.1 as f32,
@@ -2771,5 +2778,83 @@ fn a_rit_is_played_slower_and_slower_until_a_tempo() {
     for (n, bar) in page.bars().enumerate() {
         let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
         assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
+    }
+}
+
+/// Bars and sections taken out, put in and moved from the window, in a
+/// chart that is no song's.
+mod bars_and_sections {
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+    use notation_view::gesture::Selected;
+
+    use crate::actions::Action;
+    use crate::state::{Entry, Keyflow};
+    use crate::window::KeyflowWindow;
+
+    const TEXT: &str = "Steady\n#G 100bpm 4/4\n\nVS 4\nG\nC\nEm\nD\n\nCH 2\nAm\nD\n";
+
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let entry = Entry {
+            title: "Steady".into(),
+            from: "steady.kf".into(),
+            text: TEXT.into(),
+            song: None,
+            snippet: false,
+            unread: false,
+        };
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+    }
+
+    fn body(text: &str) -> &str {
+        text.split_once("\n\n").expect("a body").1
+    }
+
+    /// `selected`, then each of `actions` run in turn: the chart's body
+    /// after each.
+    fn after(selected: Selected, actions: &[Action]) -> Vec<String> {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        let mut at = 30.0;
+        actions
+            .iter()
+            .map(|action| {
+                window.in_runtime(|| keyflow.run(*action));
+                window.settle(at);
+                at += 20.0;
+                window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bars_cut_go_in_again_as_new_bars() {
+        let had = body(TEXT).to_owned();
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::CutNotes, Action::PasteAsNewBars]);
+        assert_eq!(made[0], "VS 2\nG\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], had, "before the bar after them, so where they were");
+    }
+
+    #[test]
+    fn a_section_is_copied_again_moved_and_taken_out() {
+        let section = Selected::Section(2);
+        let made = after(section, &[Action::CopyBars, Action::PasteAsNewBars]);
+        assert_eq!(made[1], "VS 4\nG\nC\nEm\nD\n\nCH 4\nAm\nD\nAm\nD\n");
+        let made = after(section, &[Action::SectionAgain, Action::SectionEarlier]);
+        assert_eq!(made[0].matches("CH 2\nAm\nD").count(), 2, "{}", made[0]);
+        assert_eq!(made[1].matches("CH 2\nAm\nD").count(), 2, "{}", made[1]);
+        let made = after(section, &[Action::SectionEarlier]);
+        assert!(made[0].starts_with("CH 2\nAm\nD\n\nVS 4\n"), "{}", made[0]);
+        let made = after(section, &[Action::RemoveSection]);
+        assert_eq!(made[0].trim_end(), "VS 4\nG\nC\nEm\nD");
     }
 }
