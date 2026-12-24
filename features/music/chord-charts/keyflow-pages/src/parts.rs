@@ -144,6 +144,8 @@ pub enum Glyph {
     Note(keyflow_lang::edit::Value),
     Dot,
     Tie,
+    /// A slur over two notes.
+    Slur,
     Rest,
     /// A fermata: held as long as it's wanted.
     Fermata,
@@ -186,6 +188,11 @@ impl Glyph {
             Glyph::Tie => {
                 rsx! { path { d: "M2.5 8.5q6.5 6 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" } }
             }
+            Glyph::Slur => rsx! {
+                path { d: "M3 9q6 -7.5 12 0", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round" }
+                ellipse { cx: "3.8", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
+                ellipse { cx: "14.2", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
+            },
             Glyph::Fermata => rsx! {
                 path { d: "M2.5 13a6.5 6.5 0 0 1 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" }
                 circle { cx: "9", cy: "11.6", r: "1.5", fill: ink }
@@ -230,7 +237,7 @@ fn Toolbar() -> Element {
                 Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: lit(Action::Dot) }
                 Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: lit(Action::Tie) }
                 Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: lit(Action::Rest) }
-                Tool { action: Action::Triplet, label: "3", lit: lit(Action::Triplet) }
+                Tool { action: Action::Tuplet(3), label: "3", lit: lit(Action::Tuplet(3)) }
             }
             ToolPill {
                 Tool { action: Action::Accidental(-1), label: "♭", lit: lit(Action::Accidental(-1)) }

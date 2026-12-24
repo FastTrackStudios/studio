@@ -1435,7 +1435,7 @@ mod tests {
         let mut input = InputState::default();
         // The G (from beat 2: `C /` is one beat), selected: retyped, its
         // length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: 192 });
+        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
         assert_eq!(input.selected_symbol(&score).as_deref(), Some("G"));
         let out = input.set_chord(&mut score, "Gsus4");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
@@ -1456,7 +1456,7 @@ mod tests {
         let mut score = Score::from_text(text, &chart);
         let mut input = InputState::default();
         // The G: made a maj7, its length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: 192 });
+        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
         let out = input.set_quality(&mut score, "maj7");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
         assert!(new.contains("C / Gmaj7 /// | Am / / /"), "{new}");
@@ -1670,7 +1670,7 @@ mod tests {
         let mut changed = Vec::new();
         for op in [
             Op::Duration(Value::Quarter),
-            Op::Triplet,
+            Op::Tuplet(3),
             Op::Letter('C'),
             Op::Letter('D'),
             Op::Letter('E'),
@@ -1682,6 +1682,32 @@ mod tests {
         assert_eq!(input.duration, crate::edit::music::Duration::new(Value::Quarter));
         let text = write_bars(CHART, &chart, &score, &changed).unwrap();
         assert!(text.contains("m{ C:58t D:58t E:58t F:54 r2 }"), "{text}");
+    }
+
+    #[test]
+    fn any_tuplet_is_entered_and_a_note_in_it_takes_its_ratio() {
+        let entered = |ops: &[Op]| {
+            let (chart, mut score) = setup();
+            let mut input = InputState { mode: Mode::NoteName, target: Target::Notes, ..InputState::default() };
+            input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 1, tick: 0 }));
+            let mut changed = Vec::new();
+            for op in ops {
+                let out = input.apply(&mut score, op.clone());
+                assert_eq!(out.refused, None, "{op:?}");
+                changed.extend(out.changed);
+            }
+            (input, write_bars(CHART, &chart, &score, &changed).unwrap())
+        };
+        use Op::{Duration as Digit, Letter, Tuplet};
+        // Five in a quarter, one of them an eighth, and quarters after.
+        let (input, text) = entered(&[Digit(Value::Quarter), Tuplet(5), Letter('C'), Digit(Value::Eighth), Letter('D'), Digit(Value::Sixteenth), Letter('E'), Letter('F'), Letter('G')]);
+        assert!(text.contains("m{ C:516t5 D:58t5 E:516t5 F:516t5 G:54 r2 }"), "{text}");
+        assert_eq!(input.duration, crate::edit::music::Duration::new(Value::Quarter));
+        // Back in it, what is entered is in it; seven in a half.
+        let (input, _) = entered(&[Digit(Value::Quarter), Tuplet(3), Letter('C'), Letter('D'), Letter('E'), Op::Prev]);
+        assert_eq!(input.duration.tuplet, Some(chord_chart::core::TupletRatio::TRIPLET));
+        let (_, text) = entered(&[Digit(Value::Half), Tuplet(7), Letter('C')]);
+        assert!(text.contains("m{ C:58t7 r8t7 r8t7 r8t7 r8t7 r8t7 r8t7 r2 }"), "{text}");
     }
 
     #[test]

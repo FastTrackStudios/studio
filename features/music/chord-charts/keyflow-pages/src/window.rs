@@ -298,7 +298,7 @@ impl Foot {
 
 /// The shell's keys in Keyflow: its defaults, but for Mod+K and Mod+1…9,
 /// which are the chart's (Ctrl+K retypes the chord in note input, Ctrl+3
-/// a triplet), and Mod+W and Mod+Tab, which are its open charts'
+/// makes a triplet), and Mod+W and Mod+Tab, which are its open charts'
 /// ([`crate::tabs`]). Keyflow has no shell tabs for them to go to, and
 /// the shell's search box found nothing in it.
 pub(crate) struct ShellKeys;
@@ -698,7 +698,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 28] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 29] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -706,10 +706,11 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 28] = [
     ("1 – 7", "64th to whole"),
     ("0", "Rest"),
     (".", "Dotted"),
-    ("Ctrl+3", "Triplet"),
+    ("Ctrl+2 – 9", "Tuplet: that many notes in one's time"),
     ("Q / W", "Next value shorter / longer"),
     ("Shift+Q / Shift+W", "Shorter / longer by a dot"),
     ("T", "Tie"),
+    ("S", "Slur over the notes selected"),
     ("Shift+R", "Repeat the note"),
     ("- / = / +", "Flat, natural, sharp"),
     ("J", "Respell: F♯ or G♭"),

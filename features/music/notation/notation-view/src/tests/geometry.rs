@@ -512,3 +512,19 @@ fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
     assert_eq!(brought_in((700.0, 717.0), 700.0), 580.0, "a tall view shows the lines before it too");
     assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
 }
+
+#[test]
+fn a_tuplet_of_any_size_adds_up_and_the_beat_after_it_is_on_the_beat() {
+    use crate::modes::{Model, pos};
+    let seven = ["C"; 7].map(|n| format!("{n}:416t7")).join(" ");
+    let five = ["D"; 5].map(|n| format!("{n}:416t5")).join(" ");
+    let text = format!("Song\n120bpm 4/4 #C\n\nVS 1\n| << C ; m{{ {seven} E:44 {five} F:44 }} >> |\n");
+    let engraved = engrave(&text, 1, Room::FULL).expect("it engraves");
+    let ticks: Vec<i32> = engraved.geometry.of_kind("note").map(|a| a.num("tick") as i32).collect();
+    let sevenths = (0..7).map(|n| n * 480 / 7);
+    assert_eq!(ticks, sevenths.chain([480]).chain((0..5).map(|n| 960 + n * 96)).chain([1440]).collect::<Vec<_>>());
+    // Each is found again as the note it is.
+    let model = Model::read(&text).expect("it reads");
+    let starts = model.score.bars[0].starts();
+    assert_eq!(ticks.iter().map(|tick| pos(&model.score, 1, *tick).tick).collect::<Vec<_>>(), starts);
+}

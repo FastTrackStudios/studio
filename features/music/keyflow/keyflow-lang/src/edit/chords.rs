@@ -150,7 +150,15 @@ pub(super) fn ticks_of(d: &MusicalDuration, time: (u8, u8)) -> u32 {
     use chord_chart::time::MusicalPositionExt as _;
     let sig = TimeSignature::new(u32::from(time.0), u32::from(time.1));
     let beats = d.to_beats(sig);
-    (beats * f64::from(TICKS_PER_WHOLE) / f64::from(time.1.max(1))).round() as u32
+    ticks_near(beats / f64::from(time.1.max(1)))
+}
+
+/// `wholes` of a whole note in ticks: the nearest value a chord symbol is
+/// written with (down to a 128th's triplet), as the parser's own fractions of
+/// a beat are rounded.
+pub(super) fn ticks_near(wholes: f64) -> u32 {
+    const FINEST: u32 = 384;
+    (wholes * f64::from(FINEST)).round() as u32 * (TICKS_PER_WHOLE / FINEST)
 }
 
 impl ChordBar {
@@ -811,6 +819,9 @@ pub fn beats_read(measure: &Measure) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A quarter.
+    const BEAT: u32 = TICKS_PER_WHOLE / 4;
+
     #[test]
     fn a_bar_s_chords_are_read_back_beat_by_beat() {
         // `/` is a beat and the chord itself none: `Em7 / A7 /` is one beat
@@ -832,28 +843,28 @@ mod tests {
             let bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
             (bar.folded(), bar.to_text())
         };
-        let chord = |t: &str, n: u32| (Slot::Chord(t.to_owned()), n);
-        let rest = |n: u32| (Slot::Rest, n);
-        assert_eq!(read("1 / 1 / r4 '37 /"), (vec![chord("1", 96), chord("1", 96), rest(96), chord("'37", 96)], Ok("1 / 1 / r4 '37 /".to_owned())));
-        assert_eq!(read("1_2 r4 '37_4"), (vec![chord("1", 192), rest(96), chord("'37", 96)], Ok("1_2 r4 '37_4".to_owned())));
+        let chord = |t: &str, beats: u32| (Slot::Chord(t.to_owned()), beats * BEAT);
+        let rest = |beats: u32| (Slot::Rest, beats * BEAT);
+        assert_eq!(read("1 / 1 / r4 '37 /"), (vec![chord("1", 1), chord("1", 1), rest(1), chord("'37", 1)], Ok("1 / 1 / r4 '37 /".to_owned())));
+        assert_eq!(read("1_2 r4 '37_4"), (vec![chord("1", 2), rest(1), chord("'37", 1)], Ok("1_2 r4 '37_4".to_owned())));
     }
 
     #[test]
     fn rests_are_written_on_the_beat() {
         let mut bar = ChordBar::empty((5, 4));
-        bar.overwrite(0, 72, &Slot::Chord("6".into()));
-        bar.overwrite(0, 72, &Slot::Rest);
+        bar.overwrite(0, BEAT * 3 / 4, &Slot::Chord("6".into()));
+        bar.overwrite(0, BEAT * 3 / 4, &Slot::Rest);
         assert_eq!(bar.to_text().as_deref(), Ok("r2. r2"), "a 5/4 bar's silence, as 3+2");
         let mut bar = ChordBar::empty((4, 4));
-        bar.overwrite(0, 96, &Slot::Chord("G".into()));
+        bar.overwrite(0, BEAT, &Slot::Chord("G".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("G / r4 r2"), "beat 3 seen");
-        bar.overwrite(96, 48, &Slot::Chord("C".into()));
+        bar.overwrite(BEAT, BEAT / 2, &Slot::Chord("C".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("G_4 C_8 r8 r2"), "the and of 2's rest, then beat 3's");
     }
 
     #[test]
     fn a_chord_filling_a_bar_of_seven_or_five_is_held_and_can_be_edited() {
-        for (meter, length, split) in [("7/8", 336, "G // D /////"), ("5/4", 480, "G // D ///")] {
+        for (meter, length, split) in [("7/8", BEAT * 7 / 2, "G // D /////"), ("5/4", BEAT * 5, "G // D ///")] {
             let chart = parse_chart(&format!("T - A\n#G {meter}\n\nVS 1\nG\n")).unwrap();
             let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
             assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Chord("G".into()), length)]), "{meter}");
@@ -868,8 +879,8 @@ mod tests {
     fn a_rest_in_a_bar_its_meter_outgrew_fills_it() {
         let chart = parse_chart("T - A\n#E 4/4\n\nVS 2\nC\nT5/4 r1\n").unwrap();
         let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
-        assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, 480)]));
-        bar.overwrite(0, 96, &Slot::Chord("6m".into()));
+        assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Rest, BEAT * 5)]));
+        bar.overwrite(0, BEAT, &Slot::Chord("6m".into()));
         assert_eq!(bar.to_text().as_deref(), Ok("6m / r2 r2"), "5/4 as 3+2: beat 4 seen");
     }
 

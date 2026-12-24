@@ -15,11 +15,9 @@ description = "Pure-Rust Neural Amp Modeler (.nam) inference, allocation-free in
 [package.metadata.style]
 kind = "library"
 
-# As in today's vendored copy: the unit tests read assets/ (models and
-# reference vectors), which were never vendored; they run in the fork's own
-# checkout (FTS-PATCH.md).
+# The doc examples load a model from assets/, which isn't copied here
+# (FTS-PATCH.md).
 [lib]
-test = false
 doctest = false
 
 [dependencies]
