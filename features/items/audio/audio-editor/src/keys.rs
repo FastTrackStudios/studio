@@ -1,5 +1,7 @@
 //! What a key does in the editor, by the name a keymap calls it.
 
+use crate::EditTool;
+
 /// One thing a key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AudioKey {
@@ -28,6 +30,12 @@ pub enum AudioKey {
     NudgeLater,
     NudgeFarEarlier,
     NudgeFarLater,
+    /// The tool in hand.
+    Tool(EditTool),
+    /// Every mic cut at the picked hits, else at the playhead.
+    SliceHere,
+    /// The gaps between slices filled.
+    FillGaps,
 }
 
 /// How far a nudge moves a hit, ms.
@@ -37,7 +45,7 @@ pub const FAR: f64 = 10.0;
 
 impl AudioKey {
     /// Each, as a keymap calls it.
-    pub const NAMES: [(AudioKey, &'static str); 20] = [
+    pub const NAMES: [(AudioKey, &'static str); 27] = [
         (AudioKey::ZoomIn, "audio_editor.zoom_in"),
         (AudioKey::ZoomOut, "audio_editor.zoom_out"),
         (AudioKey::LanesTaller, "audio_editor.lanes_taller"),
@@ -58,6 +66,13 @@ impl AudioKey {
         (AudioKey::NudgeLater, "audio_editor.nudge_later"),
         (AudioKey::NudgeFarEarlier, "audio_editor.nudge_far_earlier"),
         (AudioKey::NudgeFarLater, "audio_editor.nudge_far_later"),
+        (AudioKey::Tool(EditTool::Pointer), "audio_editor.tool_pointer"),
+        (AudioKey::Tool(EditTool::Slice), "audio_editor.tool_slice"),
+        (AudioKey::Tool(EditTool::Slip), "audio_editor.tool_slip"),
+        (AudioKey::Tool(EditTool::Trim), "audio_editor.tool_trim"),
+        (AudioKey::Tool(EditTool::Fade), "audio_editor.tool_fade"),
+        (AudioKey::SliceHere, "audio_editor.slice_here"),
+        (AudioKey::FillGaps, "audio_editor.fill_gaps"),
     ];
 
     /// The key a keymap's call names, if it's one of these.
