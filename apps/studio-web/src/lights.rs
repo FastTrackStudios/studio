@@ -106,7 +106,8 @@ pub fn LightsTab(
             output: ignition_pages::shell::Output::Off,
             playing,
             progress,
-            feed: rsx! { IgnitionStage { org, seconds, at, show, library: library.clone() } },
+            // The song stays loaded while it's stopped: the stage is told it stopped, or its clock stands still.
+            feed: rsx! { IgnitionStage { org, seconds: seconds.filter(|_| playing), at, show, library: library.clone() } },
             feed_stays: true,
             on_light,
             on_desk,
@@ -235,6 +236,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stopped_song_is_told_as_stopped_and_where() {
+        assert_eq!(song_word(Some(1.5), 1.5), r#"{"song":1.5,"at":1.5}"#);
+        assert_eq!(song_word(None, 1.5), r#"{"song":null,"at":1.5}"#);
+    }
+
+    #[test]
     fn an_arrangements_asks_are_the_pages_seek_and_play() {
         assert_eq!(asked(Ask::Seek(-1.0), 3.0), Asked::Seek(0.0));
         assert_eq!(asked(Ask::Nudge { ms: 500.0 }, 3.0), Asked::Seek(3.5));
@@ -253,6 +260,7 @@ mod tests {
 #[component(lazy)]
 pub fn IgnitionStage(
     org: Option<String>,
+    /// The song's seconds while it plays; stopped, none.
     seconds: Option<f64>,
     at: ReadSignal<f64>,
     show: Option<crate::library::SongShow>,
@@ -264,8 +272,7 @@ pub fn IgnitionStage(
     };
     // Where the song is, told to the stage as it moves.
     use_effect(use_reactive!(|(seconds,)| {
-        let song = seconds.map_or_else(|| "null".to_owned(), |seconds| seconds.to_string());
-        post(&format!(r#"{{"song":{song},"at":{}}}"#, at()));
+        post(&song_word(seconds, at()));
     }));
     // The song's show, read from Drive, and posted to the stage once it listens (it says so).
     let texts = use_resource(use_reactive!(|(show, library)| async move {
@@ -307,6 +314,13 @@ pub fn IgnitionStage(
             style: "position:absolute; inset:0; width:100%; height:100%; border:0; background:#000;",
         }
     }
+}
+
+/// Where the song is, as the stage's page reads it: `song` its seconds
+/// while it plays, else null, and `at` where it is either way.
+fn song_word(playing: Option<f64>, at: f64) -> String {
+    let song = playing.map_or_else(|| "null".to_owned(), |seconds| seconds.to_string());
+    format!(r#"{{"song":{song},"at":{at}}}"#)
 }
 
 /// `&lights=…` passed on, when this page was opened with one.

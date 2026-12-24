@@ -390,4 +390,10 @@ fn a_look_taken_before_the_first_cue_lights_the_stage() {
     ignition.ask(LightAsk::Drives(drives));
     let lit = run(&mut ignition, 340, 40, &stopped(1.5));
     assert!(lit > dark, "{lit} over {dark}");
+    // Another look made changes nothing that plays, however soon after.
+    for (from, name) in [(380, "Look 1"), (460, "Look 2")] {
+        ignition.ask(LightAsk::Look(LookPress::New(name.to_owned())));
+        let still = run(&mut ignition, from, 40, &stopped(1.5));
+        assert!(still > dark, "{name} made: {still} over {dark}");
+    }
 }
