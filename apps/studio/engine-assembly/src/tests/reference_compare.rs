@@ -3,8 +3,8 @@
 //! at the level that matches it to the mix, then the mix again, with
 //! nothing of the song changed.
 
-use project::Project as _;
 use super::studio_parts;
+use project::Project as _;
 
 use reference_compare::{Compared, ReferenceAction};
 use serde_json::json;
@@ -18,11 +18,18 @@ const RATE: u32 = 48_000;
 
 /// Four seconds of a 1 kHz sine at `amplitude` in `Media/<name>.wav`.
 fn sine(dir: &std::path::Path, name: &str, amplitude: f64) {
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     std::fs::create_dir_all(dir.join("Media")).unwrap();
     let mut writer = hound::WavWriter::create(dir.join(format!("Media/{name}.wav")), spec).unwrap();
     for n in 0..4 * RATE {
-        writer.write_sample(((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() * amplitude) as f32).unwrap();
+        writer
+            .write_sample(((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() * amplitude) as f32)
+            .unwrap();
     }
     writer.finalize().unwrap();
 }
@@ -40,16 +47,37 @@ fn song(dir: &std::path::Path) -> Engine {
         ]
     });
     std::fs::write(&description, text.to_string()).unwrap();
-    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, rate: SampleRate::constant(RATE), ..Config::default() }).unwrap();
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        rate: SampleRate::constant(RATE),
+        ..Config::default()
+    })
+    .unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
     engine.open(&description).unwrap();
-    engine.execute(EngineAction::Project(mixer::MixerAction::SetMute { id: TrackId(2).into(), muted: true }.into())).unwrap();
+    engine
+        .execute(EngineAction::Project(
+            mixer::MixerAction::SetMute {
+                id: TrackId(2).into(),
+                muted: true,
+            }
+            .into(),
+        ))
+        .unwrap();
     engine
 }
 
 fn run(engine: &Engine, action: ReferenceAction) -> Result<Compared, actions::Refusal> {
-    let request = actions::Request { by: session::Author::LOCAL, action: actions::Action::Reference(action) };
-    engine.run(request).map(|answer| serde_json::from_value(answer.expect("what it's set to")).expect("reads"))
+    let request = actions::Request {
+        by: session::Author::LOCAL,
+        action: actions::Action::Reference(action),
+    };
+    engine
+        .run(request)
+        .map(|answer| serde_json::from_value(answer.expect("what it's set to")).expect("reads"))
 }
 
 /// The loudest sample of the next tenth of a second, past the faders' glide.
@@ -74,14 +102,26 @@ fn the_reference_is_heard_at_the_mixs_loudness_then_the_mix_again() {
     let reference = heard(&engine);
     assert!((reference - 0.4).abs() < 1e-3, "the reference alone, its mute aside: {reference}");
 
-    let matched = run(&engine, ReferenceAction::Match { from: None, to: None, mix_lufs: None }).unwrap();
+    let matched = run(
+        &engine,
+        ReferenceAction::Match {
+            from: None,
+            to: None,
+            mix_lufs: None,
+        },
+    )
+    .unwrap();
     assert!((matched.db + 12.04).abs() < 0.1, "{matched:?}");
     assert_eq!(engine.compared(), matched);
     let reference = heard(&engine);
     assert!((reference - mix).abs() < 2e-3, "as loud as the mix: {reference}");
 
     // The mix's loudness as it was measured playing, 3 dB louder.
-    let measured = ReferenceAction::Match { from: Some(0.0), to: Some(2.0), mix_lufs: Some(-17.0) };
+    let measured = ReferenceAction::Match {
+        from: Some(0.0),
+        to: Some(2.0),
+        mix_lufs: Some(-17.0),
+    };
     assert!((run(&engine, measured).unwrap().db + 9.04).abs() < 0.1);
 
     assert!(!run(&engine, ReferenceAction::HearReference { reference: false }).unwrap().on);
@@ -95,7 +135,9 @@ fn a_song_without_a_reference_says_so_and_plays_its_mix() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
     run(&engine, ReferenceAction::Swap).unwrap();
-    engine.execute(EngineAction::Project(track::TrackAction::RemoveTrack { id: TrackId(2) }.into())).unwrap();
+    engine
+        .execute(EngineAction::Project(track::TrackAction::RemoveTrack { id: TrackId(2) }.into()))
+        .unwrap();
     assert!(!engine.compared().on, "its reference gone, the mix is heard");
     let refused = run(&engine, ReferenceAction::Swap).unwrap_err();
     assert!(refused.to_string().contains("no reference"), "{refused}");

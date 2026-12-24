@@ -14,8 +14,14 @@ pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
     moved
         .map(|moved| {
             project::ProjectAction::Mixer(match staged.control {
-                Where::Trim => mixer::MixerAction::SetTrim { id: moved.track, db: moved.to_db },
-                Where::Fader => mixer::MixerAction::SetVolume { id: mixer::StripId::Track(moved.track), gain: 10_f64.powf(moved.to_db / 20.0) },
+                Where::Trim => mixer::MixerAction::SetTrim {
+                    id: moved.track,
+                    db: moved.to_db,
+                },
+                Where::Fader => mixer::MixerAction::SetVolume {
+                    id: mixer::StripId::Track(moved.track),
+                    gain: 10_f64.powf(moved.to_db / 20.0),
+                },
             })
         })
         .collect()
@@ -23,8 +29,14 @@ pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
 
 impl Engine {
     /// [`run`](Self::run)'s gain-staging actions.
-    pub(crate) fn run_gain_staging(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        let actions::Action::GainStaging(GainStagingAction::MatchLoudness(asked)) = action else { unreachable!("routed here by `run`") };
+    pub(crate) fn run_gain_staging(
+        &self,
+        action: &actions::Action,
+        _request: Asked,
+    ) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let actions::Action::GainStaging(GainStagingAction::MatchLoudness(asked)) = action else {
+            unreachable!("routed here by `run`")
+        };
         let staged = self.match_loudness(asked).map_err(actions::Refusal::GainStaging)?;
         if staged.done {
             let made = gain_staged(&staged);
@@ -47,14 +59,27 @@ impl Engine {
             Where::Fader => Tap::PostFader,
         };
         let listen = render::Listen {
-            points: asked.tracks.iter().map(|track| render::Point { track: *track, at: at.clone() }).collect(),
-            span: asked.span.unwrap_or(render::Span { from: 0.0, to: state.end() }),
+            points: asked
+                .tracks
+                .iter()
+                .map(|track| render::Point {
+                    track: *track,
+                    at: at.clone(),
+                })
+                .collect(),
+            span: asked.span.unwrap_or(render::Span {
+                from: 0.0,
+                to: state.end(),
+            }),
             solo: Default::default(),
             fresh: false,
             exact: false,
             bands: Default::default(),
         };
-        let heard = self.listening.listen(listen).map_err(|why| Refused::NotMeasured { why: why.to_string() })?;
+        let heard = self
+            .listening
+            .listen(listen)
+            .map_err(|why| Refused::NotMeasured { why: why.to_string() })?;
         let heard: Vec<Heard> = heard
             .points
             .iter()
@@ -75,6 +100,11 @@ impl Engine {
         if moves.iter().all(|moved| moved.held == Some(gain_staging::Held::Silent)) {
             return Err(Refused::Silent);
         }
-        Ok(Staged { control: asked.control, target: asked.target, moves, done: !asked.dry_run })
+        Ok(Staged {
+            control: asked.control,
+            target: asked.target,
+            moves,
+            done: !asked.dry_run,
+        })
     }
 }

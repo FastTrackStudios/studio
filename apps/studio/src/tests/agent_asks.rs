@@ -16,7 +16,10 @@ use crate::control::{Host, Inbox, Slot};
 const SNARE: TrackId = TrackId(1);
 
 fn on_snare(action: ChainAction) -> Action {
-    Action::Effects(EffectsAction { owner: Owner::Track(SNARE), action })
+    Action::Effects(EffectsAction {
+        owner: Owner::Track(SNARE),
+        action,
+    })
 }
 
 fn set(parameter: &str, value: f64) -> Action {
@@ -34,13 +37,32 @@ fn a_parameter_that_isnt_there_or_a_value_out_of_range_is_refused_with_what_is()
     let mut room = Room::new(engine.clone(), 0);
     let studio = room.join(1, "Someone");
     room.pump();
-    run(&studio, TrackAction::AddTrack { track: Track::new(SNARE, "Snare") }).expect("a track");
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(SNARE, "Snare"),
+        },
+    )
+    .expect("a track");
     let block = Block::signal("10", "gate");
-    run(&studio, on_snare(ChainAction::AddBlock { layer: "Main".into(), block, at: None })).expect("a gate");
+    run(
+        &studio,
+        on_snare(ChainAction::AddBlock {
+            layer: "Main".into(),
+            block,
+            at: None,
+        }),
+    )
+    .expect("a gate");
     room.pump();
     let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
     let inbox = Inbox::default();
-    let host = Host { inbox: inbox.clone(), windows: 1, engine, shots: None };
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine,
+        shots: None,
+    };
     let slot = Slot { inbox, window: 0 };
     let mut ask = |action: Action| {
         std::thread::scope(|scope| {
@@ -66,18 +88,37 @@ fn listening_is_apart_from_the_window() {
     let engine = engine();
     let mut room = Room::new(engine.clone(), 0);
     let studio = room.join(1, "Someone");
-    run(&studio, TrackAction::AddTrack { track: Track::new(SNARE, "Snare") }).expect("a track");
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(SNARE, "Snare"),
+        },
+    )
+    .expect("a track");
     room.pump();
     let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
     let inbox = Inbox::default();
-    let host = Host { inbox: inbox.clone(), windows: 1, engine, shots: None };
+    let host = Host {
+        inbox: inbox.clone(),
+        windows: 1,
+        engine,
+        shots: None,
+    };
     let slot = Slot { inbox, window: 0 };
     let measure = render::MeasureMix {
         tracks: BTreeSet::from([SNARE]),
         ..serde_json::from_value(serde_json::json!({ "span": { "from": 0.0, "to": 1.0 } })).expect("a measure")
     };
     let answered = std::thread::scope(|scope| {
-        let asked = scope.spawn(|| host.run(None, Request { by: author(1), action: Action::Listen(render::ListenAction::MeasureMix(measure)) }));
+        let asked = scope.spawn(|| {
+            host.run(
+                None,
+                Request {
+                    by: author(1),
+                    action: Action::Listen(render::ListenAction::MeasureMix(measure)),
+                },
+            )
+        });
         // One request served, then the window's frames stop.
         while window.does(|screen| slot.serve(screen, &screen.platform)) == 0 {
             std::thread::park_timeout(Duration::from_millis(1));

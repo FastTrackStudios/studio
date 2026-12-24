@@ -95,8 +95,16 @@ pub enum Refused {
 /// song's own.
 #[must_use]
 pub fn tracks(project: &ProjectState, track: Option<TrackId>) -> BTreeSet<TrackId> {
-    let Some(chosen) = track else { return song_base::reference_tracks(&project.tracks) };
-    project.tracks.all().iter().map(|track| track.id).filter(|id| *id == chosen || over(project, *id).any(|folder| folder == chosen)).collect()
+    let Some(chosen) = track else {
+        return song_base::reference_tracks(&project.tracks);
+    };
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| *id == chosen || over(project, *id).any(|folder| folder == chosen))
+        .collect()
 }
 
 /// The folders `track` is in, the nearest first.
@@ -114,15 +122,30 @@ fn over(project: &ProjectState, track: TrackId) -> impl Iterator<Item = TrackId>
 /// A track that isn't there, a level that isn't a number, or the reference
 /// asked for in a song without one.
 pub fn after(compared: Compared, project: &ProjectState, action: &ReferenceAction) -> Result<Compared, Refused> {
-    let hear = |on: bool| if on && tracks(project, compared.track).is_empty() { Err(Refused::NoReference) } else { Ok(Compared { on, ..compared }) };
+    let hear = |on: bool| {
+        if on && tracks(project, compared.track).is_empty() {
+            Err(Refused::NoReference)
+        } else {
+            Ok(Compared { on, ..compared })
+        }
+    };
     match action {
         ReferenceAction::HearReference { reference } => hear(*reference),
         ReferenceAction::Swap => hear(!compared.on),
-        ReferenceAction::SetLevel { db } if db.is_finite() => Ok(Compared { db: db.clamp(-MOST_DB, MOST_DB), ..compared }),
+        ReferenceAction::SetLevel { db } if db.is_finite() => Ok(Compared {
+            db: db.clamp(-MOST_DB, MOST_DB),
+            ..compared
+        }),
         ReferenceAction::SetLevel { .. } => Err(Refused::NotALevel),
-        ReferenceAction::Choose { track: Some(track) } if project.tracks.get(*track).is_none() => Err(Refused::NoSuchTrack { track: *track }),
+        ReferenceAction::Choose { track: Some(track) } if project.tracks.get(*track).is_none() => {
+            Err(Refused::NoSuchTrack { track: *track })
+        }
         // Another reference isn't at this one's level.
-        ReferenceAction::Choose { track } if *track != compared.track => Ok(Compared { on: compared.on && !tracks(project, *track).is_empty(), db: 0.0, track: *track }),
+        ReferenceAction::Choose { track } if *track != compared.track => Ok(Compared {
+            on: compared.on && !tracks(project, *track).is_empty(),
+            db: 0.0,
+            track: *track,
+        }),
         ReferenceAction::Choose { .. } | ReferenceAction::Match { .. } => Ok(compared),
     }
 }
@@ -139,7 +162,9 @@ pub fn matched(mix: f64, reference: f64) -> Result<f64, Refused> {
     match (heard(mix), heard(reference)) {
         (true, true) => Ok((mix - reference).clamp(-MOST_DB, MOST_DB)),
         (false, _) => Err(Refused::Silent { what: "the mix".into() }),
-        (_, false) => Err(Refused::Silent { what: "the reference".into() }),
+        (_, false) => Err(Refused::Silent {
+            what: "the reference".into(),
+        }),
     }
 }
 
@@ -154,9 +179,15 @@ pub fn heard(project: &ProjectState, compared: &Compared) -> Option<ProjectState
     if reference.is_empty() {
         return None;
     }
-    let above: BTreeSet<TrackId> = reference.iter().flat_map(|id| over(project, *id)).filter(|id| !reference.contains(id)).collect();
+    let above: BTreeSet<TrackId> = reference
+        .iter()
+        .flat_map(|id| over(project, *id))
+        .filter(|id| !reference.contains(id))
+        .collect();
     let mut heard = project.clone();
-    heard.automation = heard.automation.retain_targets(|address| automation::mode_owner_of(address) != Some(ModeOwner::Master));
+    heard.automation = heard
+        .automation
+        .retain_targets(|address| automation::mode_owner_of(address) != Some(ModeOwner::Master));
     let mut run = |action: ProjectAction| {
         // Whatever's refused was already so (no chain to bypass).
         if let Ok(next) = heard.apply(&action) {
@@ -167,16 +198,34 @@ pub fn heard(project: &ProjectState, compared: &Compared) -> Option<ProjectState
     run(MixerAction::ClearSolo.into());
     run(MixerAction::SetExclusiveSolo { on: false }.into());
     // A track kept through solos would play along with the reference.
-    for track in project.tracks.all().iter().filter(|track| !reference.contains(&track.id) && project.mixer.strip(track.id).solo_safe) {
+    for track in project
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| !reference.contains(&track.id) && project.mixer.strip(track.id).solo_safe)
+    {
         run(MixerAction::SetSoloSafe { id: track.id, safe: false }.into());
     }
     for id in reference {
-        run(MixerAction::SetMute { id: id.into(), muted: false }.into());
+        run(MixerAction::SetMute {
+            id: id.into(),
+            muted: false,
+        }
+        .into());
         run(MixerAction::SetSolo { id, soloed: true }.into());
     }
-    let bypassed = |owner: Owner| ProjectAction::Effects(effect_chains::EffectsAction { owner, action: ChainAction::BypassChain { bypass: true } });
+    let bypassed = |owner: Owner| {
+        ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action: ChainAction::BypassChain { bypass: true },
+        })
+    };
     for id in above {
-        run(MixerAction::SetMute { id: id.into(), muted: false }.into());
+        run(MixerAction::SetMute {
+            id: id.into(),
+            muted: false,
+        }
+        .into());
         run(bypassed(Owner::Track(id)));
     }
     let master = StripId::MASTER;

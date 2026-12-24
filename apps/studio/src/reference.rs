@@ -24,7 +24,13 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
     let reference = use_memo(move || {
         let project = project.read();
         let tracks = reference_compare::tracks(&project, track());
-        let items: Vec<item::Item> = project.items.all().iter().filter(|item| tracks.contains(&item.track)).cloned().collect();
+        let items: Vec<item::Item> = project
+            .items
+            .all()
+            .iter()
+            .filter(|item| tracks.contains(&item.track))
+            .cloned()
+            .collect();
         let gains: Vec<f64> = tracks.iter().map(|id| project.mixer.strip(*id).gain).collect();
         (!items.is_empty()).then_some((items, gains))
     });
@@ -32,12 +38,18 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
     let wanted = use_memo(move || !history.read().is_empty());
     let hub = screen.platform.hub.clone();
     let known = use_resource(move || {
-        let (asked, engine) = (reference.read().is_some() && wanted(), hub.as_ref().map(|hub| hub.borrow().engine().clone()));
+        let (asked, engine) = (
+            reference.read().is_some() && wanted(),
+            hub.as_ref().map(|hub| hub.borrow().engine().clone()),
+        );
         let track = track();
         async move {
             let engine = engine.filter(|_| asked)?;
             let (tell, told) = std::sync::mpsc::channel();
-            std::thread::Builder::new().name("reference-loudness".into()).spawn(move || drop(tell.send(engine.reference_loudness(track)))).ok()?;
+            std::thread::Builder::new()
+                .name("reference-loudness".into())
+                .spawn(move || drop(tell.send(engine.reference_loudness(track))))
+                .ok()?;
             loop {
                 match told.try_recv() {
                     Ok(Ok(lufs)) => return Some(History::known(1.0, &lufs)),
@@ -53,7 +65,11 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
     });
     let matching = screen.clone();
     let to_match = use_callback(move |()| {
-        let db = known.peek().as_ref().and_then(Option::as_ref).and_then(|known| history.peek().to_match(known));
+        let db = known
+            .peek()
+            .as_ref()
+            .and_then(Option::as_ref)
+            .and_then(|known| history.peek().to_match(known));
         if let Some(db) = db {
             matching.run_action(ReferenceAction::SetLevel { db }.into());
         }

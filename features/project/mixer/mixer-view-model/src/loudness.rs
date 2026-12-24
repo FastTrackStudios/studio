@@ -41,8 +41,15 @@ impl History {
     #[must_use]
     pub fn known(each: f64, lufs: &[f64]) -> History {
         let readings = (lufs.len() as f64 * each * PER_SECOND).ceil().max(0.0) as usize;
-        let at = |reading: usize| lufs.get((reading as f64 / PER_SECOND / each) as usize).map(|lufs| *lufs as f32).filter(|lufs| *lufs > GATE);
-        History { heard: (0..readings).map(at).collect(), last: None }
+        let at = |reading: usize| {
+            lufs.get((reading as f64 / PER_SECOND / each) as usize)
+                .map(|lufs| *lufs as f32)
+                .filter(|lufs| *lufs > GATE)
+        };
+        History {
+            heard: (0..readings).map(at).collect(),
+            last: None,
+        }
     }
 
     /// How far `reference` is moved to be as loud as this, dB: both taken
@@ -50,7 +57,11 @@ impl History {
     #[must_use]
     pub fn to_match(&self, reference: &History) -> Option<f64> {
         let power = |lufs: f32| 10_f64.powf(f64::from(lufs) / 10.0);
-        let both = self.heard.iter().zip(&reference.heard).filter_map(|(mix, reference)| Some((power((*mix)?), power((*reference)?))));
+        let both = self
+            .heard
+            .iter()
+            .zip(&reference.heard)
+            .filter_map(|(mix, reference)| Some((power((*mix)?), power((*reference)?))));
         let (parts, mix, reference) = both.fold((0, 0.0, 0.0), |(parts, mix, reference), (a, b)| (parts + 1, mix + a, reference + b));
         (f64::from(parts) >= 3.0 * PER_SECOND).then(|| 10.0 * (mix / reference).log10())
     }

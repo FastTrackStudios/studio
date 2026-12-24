@@ -39,7 +39,10 @@ fn headroom() -> f64 {
 
 impl Default for Target {
     fn default() -> Target {
-        Target { lufs: staged(), max_true_peak: headroom() }
+        Target {
+            lufs: staged(),
+            max_true_peak: headroom(),
+        }
     }
 }
 
@@ -133,7 +136,10 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
     let one = together.then(|| {
         let sounding = heard.iter().filter(|of| of.integrated_lufs > GATE);
         let least = sounding.map(|of| wanted(of).0).min_by(f64::total_cmp).unwrap_or(0.0);
-        heard.iter().filter(|of| of.integrated_lufs > GATE).fold(least, |by, of| by.max(low - of.set_db))
+        heard
+            .iter()
+            .filter(|of| of.integrated_lufs > GATE)
+            .fold(least, |by, of| by.max(low - of.set_db))
     });
     heard
         .iter()
@@ -143,7 +149,14 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
                 Some(by) if held != Some(Held::Silent) => by,
                 _ => alone,
             };
-            Move { track: of.track, integrated_lufs: of.integrated_lufs, true_peak_dbtp: of.true_peak_dbtp, to_db: of.set_db + by, by_db: by, held: held.filter(|_| one.is_none() || alone <= by) }
+            Move {
+                track: of.track,
+                integrated_lufs: of.integrated_lufs,
+                true_peak_dbtp: of.true_peak_dbtp,
+                to_db: of.set_db + by,
+                by_db: by,
+                held: held.filter(|_| one.is_none() || alone <= by),
+            }
         })
         .collect()
 }
