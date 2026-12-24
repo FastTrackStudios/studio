@@ -73,6 +73,9 @@ pub enum Change {
     Delete,
     /// Given an articulation ([`MARKS`]), or rid of it when all have it.
     Mark(u8),
+    /// A slur from the first to the last (a note alone, to the next), or
+    /// the one there taken off (S).
+    Slur,
 }
 
 /// An event's address: voice, bar, index in the bar.
@@ -292,6 +295,7 @@ pub fn change(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Outco
     match apply(score, picks, change) {
         Ok(mut out) => {
             out.note = out.note.or(told);
+            mend_slurs(&was, score, &mut out.changed);
             settle(score, picks);
             out
         }
@@ -350,6 +354,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Tie => tie(score, picks),
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
+        Change::Slur => slur(score, picks),
     }
 }
 
@@ -403,10 +408,20 @@ pub struct Common {
     pub rests: bool,
     /// All tied into the next note.
     pub tied: bool,
+    /// Under one slur, from the first to the last.
+    pub slurred: bool,
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
     pub marks: u8,
+}
+
+impl Common {
+    /// Whether they all have the articulation called `name` ([`MARKS`]).
+    #[must_use]
+    pub fn marked(&self, name: &str) -> bool {
+        MARKS.iter().position(|mark| *mark == name).is_some_and(|i| self.marks >> i & 1 == 1)
+    }
 }
 
 /// What `picks` have in common: `None` with nothing selected.
@@ -425,6 +440,7 @@ pub fn common(score: &Score, picks: &[Pick]) -> Option<Common> {
         triplet: all(|event| event.duration.triplet),
         rests: all(|event| event.kind == EventKind::Rest),
         tied: sounding().next().is_some() && sounding().all(|event| event.tie),
+        slurred: sounding().next().is_some_and(|event| event.slur_start) && sounding().last().is_some_and(|event| event.slur_stop),
         accidental: accidental.filter(|_| pitches.iter().all(|pitch| against(pitch) == accidental)),
         marks: sounding().map(|event| event.marks).reduce(|a, b| a & b).unwrap_or(0),
     })
@@ -696,6 +712,136 @@ pub(super) fn untie(score: &mut Score, changed: &mut BTreeSet<usize>) {
     }
 }
 
+/// Notes copied: each voice's line from the first of them to the end of the
+/// last, what was not selected between them silent.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Phrase {
+    voices: Vec<(u8, Vec<Event>)>,
+}
+
+impl Phrase {
+    /// How many notes it has, a chord's each one.
+    #[must_use]
+    pub fn notes(&self) -> usize {
+        self.voices.iter().flat_map(|(_, line)| line).map(|event| event.notes().len()).sum()
+    }
+}
+
+/// `picks` copied, their lengths, ties, slurs and articulations with them,
+/// across barlines and voices.
+///
+/// # Errors
+/// Nothing selected, or part of a triplet: it has no length of its own.
+pub fn copy(score: &Score, picks: &[Pick]) -> Result<Phrase, String> {
+    let mut picks = picks.to_vec();
+    settle(score, &mut picks);
+    let (Some(from), Some(to)) = (picks.iter().map(|p| p.pos()).min(), picks.iter().map(|p| reach(score, *p)).max()) else {
+        return Err("Select the notes to copy".to_owned());
+    };
+    let voices: BTreeSet<u8> = picks.iter().map(|p| p.voice).collect();
+    let mut phrase = Phrase::default();
+    for voice in voices {
+        let mut line = Vec::new();
+        // Up to where the voice's own first note is: silent.
+        let mut at = from;
+        for on in spanned(score, voice, from, to) {
+            line.extend(silence(score, voice, at, on.pos()));
+            at = reach(score, on);
+            let Some(event) = event_of(score, on) else { continue };
+            let here: Vec<&Pick> = picks.iter().filter(|p| p.voice == voice && p.pos() == on.pos()).collect();
+            let mut kept = event;
+            if here.is_empty() {
+                kept = Event::rest(event.duration);
+            } else if !here.iter().any(|p| p.head.is_none()) {
+                let notes = event.notes();
+                let heads: Vec<Pitch> = here.iter().filter_map(|p| notes.get(usize::from(p.head?)).copied()).collect();
+                kept.set_notes(&heads);
+            }
+            line.push(kept);
+        }
+        if !whole_triplets(&line) {
+            return Err("Part of a triplet cannot be copied: select all of it".to_owned());
+        }
+        phrase.voices.push((voice, line));
+    }
+    Ok(phrase)
+}
+
+/// `phrase` written from `at` on, over what is there, and selected in place
+/// of `picks`: a line of one voice into `voice`, more into their own.
+pub fn paste(score: &mut Score, picks: &mut Vec<Pick>, voice: u8, at: Pos, phrase: &Phrase) -> Outcome {
+    let (was, mut changed, mut cut) = (score.clone(), BTreeSet::new(), false);
+    let mut pasted = Vec::new();
+    for (own, line) in &phrase.voices {
+        let into = if phrase.voices.len() == 1 { voice } else { *own };
+        match lay(score, into, at, line) {
+            Ok(laid) => {
+                changed.extend(laid.changed);
+                cut |= laid.cut;
+                pasted.push((into, laid.end));
+            }
+            Err(why) => {
+                *score = was;
+                return Outcome::refuse(why);
+            }
+        }
+    }
+    if pasted.is_empty() {
+        return Outcome::refuse("Copy some notes first (Ctrl+C)");
+    }
+    untie(score, &mut changed);
+    let mut changed = changed.into_iter().collect();
+    mend_slurs(&was, score, &mut changed);
+    *picks = pasted.into_iter().flat_map(|(voice, end)| spanned(score, voice, at, end)).filter(|p| event_of(score, *p).is_some_and(|event| event.pitch().is_some())).collect();
+    settle(score, picks);
+    Outcome {
+        refused: cut.then(|| "Cut at the end of the chart".to_owned()),
+        short: cut,
+        ..Outcome::bars(changed)
+    }
+}
+
+/// `picks` written again right after themselves, and selected there (R).
+pub fn repeat(score: &mut Score, picks: &mut Vec<Pick>) -> Outcome {
+    let end = picks.iter().map(|p| reach(score, *p)).max().unwrap_or_default();
+    let voice = picks.first().map_or(0, |p| p.voice);
+    match copy(score, picks) {
+        Ok(_) if end.bar >= score.voice_bars(voice).len() => Outcome { short: true, ..Outcome::refuse("There is no room after them") },
+        Ok(phrase) => paste(score, picks, voice, end, &phrase),
+        Err(why) => Outcome::refuse(why),
+    }
+}
+
+/// Where the note at `pick` ends by itself: the next bar's start for a
+/// bar's end, the last one's too.
+fn reach(score: &Score, pick: Pick) -> Pos {
+    let end = pick.tick + event_of(score, pick).map_or(0, |event| event.duration.ticks());
+    match score.voice_bars(pick.voice).get(pick.bar) {
+        Some(bar) if end < bar.length => Pos { bar: pick.bar, tick: end },
+        _ => Pos { bar: pick.bar + 1, tick: 0 },
+    }
+}
+
+/// Rests from `from` to `to`.
+fn silence(score: &Score, voice: u8, from: Pos, to: Pos) -> Vec<Event> {
+    let bars = score.voice_bars(voice);
+    let mut out = Vec::new();
+    for bar in from.bar..=to.bar.min(bars.len().saturating_sub(1)) {
+        let start = if bar == from.bar { from.tick } else { 0 };
+        let end = if bar == to.bar { to.tick } else { bars[bar].length };
+        out.extend(Duration::split_any(end.saturating_sub(start)).into_iter().map(Event::rest));
+    }
+    out
+}
+
+/// Whether every run of triplets in `line` adds up to plain values.
+fn whole_triplets(line: &[Event]) -> bool {
+    line.chunk_by(|a, b| a.duration.triplet == b.duration.triplet)
+        .filter(|run| run[0].duration.triplet)
+        .map(|run| run.iter().map(|event| event.duration.ticks()).sum::<u32>())
+        .all(|ticks| Duration::split(ticks).iter().map(|d| d.ticks()).sum::<u32>() == ticks)
+}
+
 /// The last of the notes `pick`'s is tied through, itself when it isn't.
 pub(super) fn tied_on(score: &Score, pick: Pick) -> Pick {
     let Some(i) = index_of(score, pick) else { return pick };
@@ -744,6 +890,74 @@ pub(super) fn add_note(score: &mut Score, pick: Pick, pitch: Pitch) -> Result<Ve
         next = if (bar, tick) < (last.bar, last.tick) { neighbour(score, address, true) } else { None };
     }
     Ok(changed.into_iter().collect())
+}
+
+/// A slur over `picks` in each voice, from the first note to the last; one
+/// already there, taken off.
+fn slur(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let notes: Vec<Address> = addresses(score, picks).into_iter().filter(|a| at(score, *a).pitch().is_some()).collect();
+    let mut changed = BTreeSet::new();
+    for line in notes.chunk_by(|a, b| a.0 == b.0) {
+        let (Some(&first), Some(&last)) = (line.first(), line.last()) else { continue };
+        let after = |from| std::iter::successors(neighbour(score, from, true), |a| neighbour(score, *a, true)).find(|a| at(score, *a).pitch().is_some());
+        let last = if first == last { after(first).ok_or("There is no note after it to slur to")? } else { last };
+        let on = !(at(score, first).slur_start && at(score, last).slur_stop);
+        for (address, stop) in [(first, false), (last, true)] {
+            let (voice, bar, i) = address;
+            editable(score, voice, bar)?;
+            let event = &mut score.line_mut(voice)[bar].events[i];
+            *(if stop { &mut event.slur_stop } else { &mut event.slur_start }) = on;
+            changed.insert(bar);
+        }
+    }
+    if changed.is_empty() {
+        return Err("A slur goes over notes: select some".to_owned());
+    }
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// The slur ends with no other end: the voice, bar and tick of each, and
+/// whether it is where one stops.
+fn loose_slurs(score: &Score) -> BTreeSet<(u8, usize, u32, bool)> {
+    let mut loose = BTreeSet::new();
+    for voice in 0..4u8 {
+        let mut open = None;
+        for (bar, line) in score.voice_bars(voice).iter().enumerate() {
+            for (event, tick) in line.events.iter().zip(line.starts()) {
+                if event.slur_stop && open.take().is_none() {
+                    loose.insert((voice, bar, tick, true));
+                }
+                if event.slur_start {
+                    loose.extend(open.replace((voice, bar, tick, false)));
+                }
+            }
+        }
+        loose.extend(open);
+    }
+    loose
+}
+
+/// The slurs an edit left with one end taken off: those whole in `was`.
+pub(super) fn mend_slurs(was: &Score, score: &mut Score, changed: &mut Vec<usize>) {
+    if changed.is_empty() {
+        return;
+    }
+    let before = loose_slurs(was);
+    for (voice, bar, tick, stop) in loose_slurs(score).difference(&before).copied() {
+        let replayed = score.replays.get(bar).copied().flatten().is_some();
+        if replayed || editable(score, voice, bar).is_err() {
+            continue;
+        }
+        let line = &mut score.line_mut(voice)[bar];
+        if let Some(i) = line.index_at(tick) {
+            let event = &mut line.events[i];
+            *(if stop { &mut event.slur_stop } else { &mut event.slur_start }) = false;
+            if !changed.contains(&bar) {
+                changed.push(bar);
+            }
+        }
+    }
+    changed.sort_unstable();
 }
 
 /// The events picked, each once.

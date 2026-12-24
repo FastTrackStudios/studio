@@ -76,8 +76,18 @@ pub enum ChartViewAction {
     AddInterval {
         interval: i8,
     },
-    /// The selected note or chord again at the cursor, as long (R).
+    /// The selected note or chord again at the cursor, as long; the notes
+    /// selected again after themselves (R).
     RepeatNote,
+    /// The notes selected kept to paste (Ctrl+C), and made rests (Ctrl+X).
+    ChartCopy,
+    ChartCut,
+    /// The notes kept written from the note or beat selected (Ctrl+V).
+    ChartPaste,
+    /// A slur over the notes selected, or away (S).
+    ToggleSlur,
+    /// The notes selected held their full length, or not.
+    ToggleTenuto,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
