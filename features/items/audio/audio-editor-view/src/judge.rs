@@ -35,6 +35,9 @@ pub fn Judging(
     now: ReadSignal<Option<usize>>,
     tall: f64,
     looping: bool,
+    /// There are more than are listed.
+    #[props(default)]
+    more: bool,
     /// Being judged again.
     #[props(default)]
     working: bool,
@@ -63,6 +66,12 @@ pub fn Judging(
     let chosen = now().and_then(|row| places.get(row));
     let (count, many) = (places.len(), places.len().saturating_sub(fit));
     let rows: Vec<(usize, Listed)> = places.iter().cloned().enumerate().skip(first).take(fit).collect();
+    let said = match count {
+        0 if working => "Listening\u{2026}".to_owned(),
+        0 => "Nothing to hear".to_owned(),
+        _ if more => format!("{count}+ to hear"),
+        _ => format!("{count} to hear"),
+    };
     let faded = if working { "0.55" } else { "1" };
     let other = chosen.is_some_and(|place| place.other);
     let any = chosen.is_some();
@@ -72,7 +81,7 @@ pub fn Judging(
             style: "flex:none; width:{WIDE}px; min-height:0; display:flex; flex-direction:column; border-left:1px solid {chrome.border.css()}; background:{chrome.surface_sunken.css()};",
             div {
                 style: "flex:none; height:{HEAD}px; box-sizing:border-box; padding:0 6px 0 12px; display:flex; align-items:center; border-bottom:1px solid {chrome.border.css()};",
-                span { style: "flex:1 1 0; font-size:12px; font-weight:600; color:{chrome.text_bright.css()};", if count == 0 { "Nothing to hear" } else { "{count} to hear" } }
+                span { style: "flex:1 1 0; font-size:12px; font-weight:600; color:{chrome.text_bright.css()};", "{said}" }
                 Press { name: "Loop round each", icon: icon::LOOP, on: looping, onpress: move |()| onloop.call(!looping) }
             }
             div {

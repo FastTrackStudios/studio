@@ -50,13 +50,25 @@ pub fn place_of(spot: &Spot) -> Place {
 pub fn left(judged: &Judged, group: &EditGroup, accepted: &BTreeSet<Place>) -> Vec<Spot> {
     let decided = |id: &EventId| group.event(id).is_none_or(|event| event.origin != Origin::Auto || event.placed.is_some());
     let mut seen = BTreeSet::new();
-    judged
+    let mut left: Vec<Spot> = judged
         .spots
         .iter()
         .filter(|spot| !accepted.contains(&place_of(spot)) && !spot.event.as_ref().is_some_and(decided))
         .filter(|spot| spot.event.as_ref().is_none_or(|event| seen.insert(event.clone())))
         .cloned()
-        .collect()
+        .collect();
+    // Past a point the engine calls them all as bad: then the further off.
+    left.sort_by(|a, b| b.weight.total_cmp(&a.weight).then_with(|| if a.kind == b.kind { badness(b).total_cmp(&badness(a)) } else { a.kind.cmp(&b.kind) }));
+    left
+}
+
+/// How bad a place is beside another of its kind.
+fn badness(spot: &Spot) -> f64 {
+    match spot.kind {
+        SpotKind::Stretched => (1.0 - spot.amount).abs(),
+        SpotKind::Unsure => -spot.amount,
+        _ => spot.amount.abs(),
+    }
 }
 
 /// The place after `now` in the list, or before it: round at the ends.
@@ -117,21 +129,33 @@ pub fn accepted(group: &EditGroup, spot: &Spot) -> Vec<EditingAction> {
 
 /// The place as recorded on every mic, up to the hits either side, and
 /// kept so. `plays` says where a hit plays now.
+///
+/// A hit is put back whole or not at all: were the stretch to end between
+/// where one was recorded and where it plays, its sound would be lost, or
+/// there twice.
 #[must_use]
 pub fn put_back(group: &EditGroup, spot: &Spot, lead: f64, plays: impl Fn(&Event) -> Option<f64>) -> EditRequest {
-    let own = spot.event.as_ref().and_then(|id| group.event(id));
-    let (first, last) = own.map_or((spot.at, spot.at), |event| (event.at.min(spot.at), event.at.max(spot.at)));
-    // Where each other hit is on both sides of the edit.
-    let spans = || group.events.iter().map(|event| {
+    let reach = |event: &Event| {
         let plays = plays(event).unwrap_or(event.at);
         (event.at.min(plays), event.at.max(plays))
-    });
-    let from = match own {
-        Some(_) => first,
-        // No hit of its own: from the hit it follows.
-        None => spans().map(|(from, _)| from).filter(|from| *from <= first + MOMENT && first - from < LONGEST).fold(f64::NEG_INFINITY, f64::max).max(first - LONGEST),
     };
-    let to = spans().map(|(from, _)| from).filter(|next| *next > last + MOMENT).fold(last + LONGEST, f64::min);
+    let reaches: Vec<(f64, f64)> = group.events.iter().map(reach).collect();
+    let own = spot.event.as_ref().and_then(|id| group.event(id)).map(reach);
+    // The next moment after `at`.
+    let next = |at: f64| reaches.iter().map(|(from, _)| *from).filter(|from| *from > at + MOMENT).fold(at + LONGEST, f64::min);
+    let (mut from, mut to) = match own {
+        Some((from, to)) => (from, next(to)),
+        // No hit of its own: from the hit it follows.
+        None => {
+            let before = reaches.iter().map(|(from, _)| *from).filter(|from| *from <= spot.at + MOMENT).fold(spot.at - LONGEST, f64::max);
+            (before, next(spot.at))
+        }
+    };
+    // Each turn takes in a hit more, so it ends.
+    while let Some((a, b)) = reaches.iter().find(|(a, b)| (*a < from && *b >= from) || (*a < to && *b >= to)) {
+        from = from.min(*a);
+        to = to.max(next(*b));
+    }
     let from = (from - lead).max(0.0);
     EditRequest::Revert { group: group.id, place: Where::span(from, (to - lead).max(from + MOMENT)), hold: true, keep_manual: false }
 }
@@ -212,5 +236,24 @@ mod tests {
         // A stretched slice has no hit of its own: from the one it follows.
         let (_, from, to) = back(&spot(SpotKind::Stretched, None, 1.7, 0.8));
         assert!((from - 1.475).abs() < 1e-9 && (to - 2.225).abs() < 1e-9, "{from} {to}");
+    }
+
+    #[test]
+    fn no_hit_is_put_back_by_half() {
+        // "b" was moved from 1.5 to past where "c" was, "c" further on: the
+        // stretch takes in both, on either side of the move.
+        let plays = |event: &Event| Some(match event.id.0.as_str() {
+            "b" => 2.3,
+            "c" => 2.6,
+            _ => event.at,
+        });
+        for at in ["b", "c"] {
+            let EditRequest::Revert { place, .. } = put_back(&group(), &spot(SpotKind::Off, Some(at), 2.3, 20.0), 0.005, plays) else { panic!("put back") };
+            let (from, to) = (place.spans[0].from, place.spans[0].to);
+            for event in &group().events {
+                let inside = |t: f64| (from..to).contains(&t);
+                assert_eq!(inside(event.at), inside(plays(event).unwrap()), "{at}: {} in {from}..{to}", event.id.0);
+            }
+        }
     }
 }

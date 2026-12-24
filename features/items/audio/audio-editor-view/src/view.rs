@@ -1165,6 +1165,7 @@ pub fn AudioEditor(
                         tall: size().1,
                         looping: looped,
                         working: judging_now.read().waits(),
+                        more: reads.read().judged.as_ref().and_then(|(_, said)| said.as_ref()).is_some_and(|said| said.spots.len() >= judging::MOST as usize),
                         onpick: move |row| hear.call(row),
                         onloop: move |on: bool| {
                             send.call(Edit::View(AudioEditorAction::SetAuditionLoop { on }));
