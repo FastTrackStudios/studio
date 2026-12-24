@@ -39,10 +39,16 @@ pub struct Placed {
     pub markers: Option<Markers>,
 }
 
+/// How long two spans of one stretched copy sound together where the rate
+/// changes, seconds: a stretched span starts on its own transform, not on
+/// the sample before it, and unfaded that is a click.
+const SPAN_JOIN: f64 = 0.005;
+
 /// The items `placed` is, copied from `source` onto `lane`: one when it
 /// isn't stretched, else one per marker span at that span's rate (the
 /// source's rate times the span's), the first fading in, the last out,
-/// each fade fitted to its item.
+/// each fade fitted to its item. A span plays on into the next one's
+/// start, crossfaded ([`SPAN_JOIN`]).
 pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
     let spans: Vec<(f64, f64, f64, f64)> = match &placed.markers {
         None => vec![(0.0, placed.length, placed.offset, source.rate)],
@@ -57,6 +63,16 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnM
             .collect(),
     };
     let last = spans.len().saturating_sub(1);
+    // Into the span after `k`, no further than half of it or than the
+    // source's own content goes.
+    let join = |k: usize| match spans.get(k + 1) {
+        Some((from, length, _, _)) if k < last => {
+            let (_, _, offset, rate) = spans[k];
+            let spare = (source.offset + source.length * source.rate - offset) / rate - (from - spans[k].0);
+            SPAN_JOIN.min(length / 2.0).min(spare).max(0.0)
+        }
+        _ => 0.0,
+    };
     spans
         .iter()
         .enumerate()
@@ -65,12 +81,12 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnM
             item.id = new_id();
             item.lane = Some(lane);
             item.position = placed.at + from;
-            item.length = *length;
+            item.length = length + join(k);
             item.offset = *offset;
             item.rate = *rate;
-            let fade_in = if k == 0 { placed.fade_in } else { 0.0 };
-            let fade_out = if k == last { placed.fade_out } else { 0.0 };
-            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, *length);
+            let fade_in = if k == 0 { placed.fade_in } else { join(k - 1) };
+            let fade_out = if k == last { placed.fade_out } else { join(k) };
+            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
             ItemAction::AddItem { item }
         })
         .collect()

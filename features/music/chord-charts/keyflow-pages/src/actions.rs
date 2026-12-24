@@ -155,6 +155,8 @@ pub enum Action {
     Print,
     /// The chart saved as a `.kf` file.
     SaveFile,
+    /// The chart saved as a file for other programs.
+    SaveAs(keyflow_export::Format),
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -459,6 +461,8 @@ impl Action {
             Action::NewChart,
             Action::Print,
             Action::SaveFile,
+            Action::SaveAs(keyflow_export::Format::MusicXml),
+            Action::SaveAs(keyflow_export::Format::Midi),
             Action::CopyChart,
             Action::CloseTab,
             Action::NextTab,
@@ -533,6 +537,7 @@ impl Action {
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
             Action::CopyChart => "chart.copy".into(),
             Action::CloseTab => "tab.close".into(),
             Action::NextTab => "tab.next".into(),
@@ -616,6 +621,8 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
+            Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
             Action::CloseTab => "Close the chart".into(),
             Action::NextTab => "Next open chart".into(),
@@ -688,6 +695,8 @@ impl Action {
             Action::NewChart => "Ctrl+N",
             Action::Print => "Ctrl+P",
             Action::SaveFile => "Ctrl+Alt+S",
+            Action::SaveAs(keyflow_export::Format::MusicXml) => "Ctrl+Alt+X",
+            Action::SaveAs(keyflow_export::Format::Midi) => "Ctrl+Alt+M",
             Action::CopyChart => "Ctrl+Alt+D",
             Action::CloseTab => "Ctrl+W",
             Action::NextTab => "Ctrl+Tab",
@@ -814,6 +823,7 @@ impl Action {
             | Action::NewChart
             | Action::Print
             | Action::SaveFile
+            | Action::SaveAs(_)
             | Action::CopyChart
             | Action::CloseTab
             | Action::NextTab
@@ -847,6 +857,8 @@ impl Action {
             ("tab", true, false, true) => Some(Action::PreviousTab),
             ("p", true, false, false) => Some(Action::Print),
             ("s", true, true, _) => Some(Action::SaveFile),
+            ("x", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::MusicXml)),
+            ("m", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::Midi)),
             ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
             ("v", true, false, false) => Some(Action::PasteBars),

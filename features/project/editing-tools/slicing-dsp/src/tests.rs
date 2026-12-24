@@ -134,6 +134,10 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     assert!(near(drawn.position - kick.position, 1.079 - 0.995));
     assert!(near(drawn.offset, 0.995 + (1.079 - 0.995)));
     assert!(near(drawn.rate, (1.295 - 1.079) / (1.349 - 1.079)));
+    // The recording plays on 5 ms into the stretch, the two crossfaded: a
+    // stretch starting bare is a click.
+    assert!(near(kick.end() - drawn.position, 0.005), "{kick:?}");
+    assert!(near(kick.fade_out.seconds, 0.005) && near(drawn.fade_in.seconds, 0.005));
     // The old fades: the kick's out and the snare's in, each 4 ms.
     assert!(near(drawn.fade_out.seconds, 0.004) && near(snare.fade_in.seconds, 0.004));
 }
@@ -156,12 +160,19 @@ fn rendered(items: &[Item]) -> Vec<Rendered> {
     let mut out: Vec<Rendered> = Vec::new();
     let mut last: Option<&Item> = None;
     for item in items {
+        // One copy's spans sound together for the crossfade between them.
+        let over = last.map_or(0.0, |l| (l.end() - item.position).max(0.0));
         let content = item.length * item.rate;
-        let joins_last = last.is_some_and(|l| near(l.end(), item.position) && near(l.offset + l.length * l.rate, item.offset) && l.data == item.data);
+        let joins_last = last.is_some_and(|l| {
+            near(over, if over > 0.0 { item.fade_in.seconds } else { 0.0 })
+                && item.position <= l.end() + 1e-9
+                && near(l.offset + (item.position - l.position) * l.rate, item.offset)
+                && l.data == item.data
+        });
         match out.last_mut() {
             Some(r) if joins_last => {
-                r.length += item.length;
-                r.natural += content;
+                r.length += item.length - over;
+                r.natural += content - over * last.map_or(1.0, |l| l.rate);
                 r.slowest = r.slowest.min(item.rate);
                 r.fastest = r.fastest.max(item.rate);
             }

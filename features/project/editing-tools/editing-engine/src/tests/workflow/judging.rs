@@ -172,11 +172,17 @@ fn with_a_flam(song: &Song) -> (Song, editing::EventId) {
 }
 
 fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
+    sent_without(song, to, &[])
+}
+
+/// [`sent`], these strokes' own cuts taken out as well.
+fn sent_without(song: &Song, to: &[(&editing::EventId, f64)], out: &[&editing::EventId]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
     let group = group(song);
     let mut edit = slip_dsp::solve::Edit::default();
     for (id, at) in to {
         edit.targets.insert(id.0.clone(), *at);
     }
+    edit.remove.extend(out.iter().map(|id| id.0.clone()));
     let base = crate::cut::Base::Now;
     let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base);
     let cut = crate::cut::cut(song, &group, &group.settings, &settled, base, &mut crate::cut::Ids::of(song));
@@ -192,6 +198,27 @@ fn a_loose_pair_sent_to_one_line_keeps_its_distance_and_is_said() {
     let edited = apply(&song, &cut.expect("nothing left to refuse"));
     let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
     assert!((apart - 0.060).abs() < 1e-6, "{apart}");
+}
+
+#[test]
+fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
+    // On the second kick, the first let go of: the solve's own count of
+    // the strokes is not the group's.
+    let (song, ..) = prepared();
+    let kicks: Vec<editing::Event> = group(&song).events.into_iter().filter(|e| e.class.0 == "Kick").collect();
+    let [gone, kick, ..] = kicks.as_slice() else { panic!("two kicks") };
+    let mut flam = kick.clone();
+    flam.id = editing::EventId("Snare@flam".into());
+    flam.class = ClassLabel::new("Snare");
+    flam.at += 0.015;
+    let mut song = song;
+    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam.clone() }).unwrap();
+    let flam = flam.id;
+    let (said, cut) = sent_without(&song, &[(&kick.id, kick.at), (&flam, kick.at + 0.060)], &[&gone.id]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let edited = apply(&song, &cut.expect("nothing to refuse"));
+    let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
+    assert!((apart - 0.015).abs() < 1e-6, "{apart}");
 }
 
 #[test]

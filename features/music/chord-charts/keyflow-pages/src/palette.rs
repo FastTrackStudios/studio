@@ -240,6 +240,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::NewChart
         | Action::Print
         | Action::SaveFile
+        | Action::SaveAs(_)
         | Action::CopyChart
         | Action::CloseTab
         | Action::NextTab

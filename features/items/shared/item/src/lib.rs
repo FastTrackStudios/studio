@@ -269,12 +269,13 @@ impl FadeShape {
             return level;
         }
         let x = x.clamp(0.0, 1.0);
-        let power = |t: f64, n: i32| t.powi(n);
+        // By hand: `core` has no `powi`, and this crate has no `std`.
+        let squared = |t: f64| t * t;
         let extreme = match (self, curve > 0.0) {
-            (FadeShape::FastEnd, true) => power(x, 2),
-            (FadeShape::FastEnd, false) => 1.0 - power(1.0 - x, 2),
-            (_, true) => power(x, 4),
-            (_, false) => 1.0 - power(1.0 - x, 4),
+            (FadeShape::FastEnd, true) => squared(x),
+            (FadeShape::FastEnd, false) => 1.0 - squared(1.0 - x),
+            (_, true) => squared(squared(x)),
+            (_, false) => 1.0 - squared(squared(1.0 - x)),
         };
         (1.0 - curve.abs()) * level + curve.abs() * extreme
     }
