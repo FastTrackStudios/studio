@@ -1,3 +1,4 @@
+mod clef;
 mod editing;
 mod lines;
 mod part;

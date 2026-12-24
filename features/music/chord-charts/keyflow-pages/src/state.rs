@@ -452,6 +452,7 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::Clef(clef) => self.section_clef(crate::actions::clef_word(clef)).err(),
                 Action::CutNotes if !self.on_notes() && !self.on_symbol() => Some("Select the notes or chord to cut".to_owned()),
                 Action::CopyBars | Action::CutNotes if self.on_notes() || self.on_symbol() => {
                     // What is pasted next is these, not bars copied before.
@@ -733,6 +734,16 @@ impl Keyflow {
         // add, or Enter, straight after must find it).
         self.select(notation_view::gesture::Selected::Section(after + 1));
         Ok(())
+    }
+
+    /// The selected section written in `clef`, the others as they were.
+    fn section_clef(self, clef: &str) -> Result<(), String> {
+        self.flush_typed();
+        let section = self.selected_section().ok_or("Select a bar of the section first")?;
+        let text = chart_editing::section_clef(&self.chart.peek().text, section, clef).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
     /// The selected bars kept, to paste: what's kept, said back.

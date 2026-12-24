@@ -139,7 +139,7 @@ pub(super) fn chart(part: &Part, sections: &[Section], heading: &Heading, care: 
             line.push(format!("{}bpm", counted(quarters, now.meter)));
         }
         line.push(format!("{}/{}", now.meter.0, now.meter.1));
-        line.extend(bar.clef.filter(|clef| matches!(*clef, "treble" | "bass")).map(str::to_owned));
+        line.extend(bar.clef.filter(|clef| *clef != "percussion").map(str::to_owned));
         let _ = writeln!(out, "{}", line.join(" "));
     }
     if care.title_apart {
@@ -696,7 +696,7 @@ impl Writer<'_, '_> {
     fn lines_before(&mut self, bar: &Bar, at: usize, opens: bool) -> Vec<String> {
         let mut out = Vec::new();
         if bar.clef != self.now.clef {
-            match bar.clef.filter(|clef| opens && matches!(*clef, "treble" | "bass")) {
+            match bar.clef.filter(|clef| opens && *clef != "percussion") {
                 Some(clef) => out.push(format!("\\clef {clef}")),
                 None => self.lose("Clef changes inside a section"),
             }
