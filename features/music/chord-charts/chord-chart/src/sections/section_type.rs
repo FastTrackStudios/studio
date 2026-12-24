@@ -457,14 +457,15 @@ impl SectionType {
             if let Some(close_bracket_idx) = input[1..].find(']') {
                 let name = &input[1..close_bracket_idx + 1]; // Extract name between brackets
 
-                // Exclude track markers - these are not sections
+                let remaining = input[close_bracket_idx + 2..].trim();
+
+                // Exclude track markers - these are not sections. One with a
+                // bar count is no track: `[Chords In] 2`.
                 let name_lower = name.to_lowercase();
                 let first_word = name_lower.split_whitespace().next().unwrap_or("");
-                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word) {
+                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word) && (remaining.is_empty() || MeasureExpression::parse(remaining).is_none()) {
                     return None; // This is a track marker, not a section
                 }
-
-                let remaining = input[close_bracket_idx + 2..].trim();
 
                 // Parse measure expression if present
                 let measure_expr = if remaining.is_empty() {
@@ -483,7 +484,7 @@ impl SectionType {
         }
 
         // Parse standard sections (case-insensitive)
-        let input_lower = input.to_lowercase();
+        let input_lower = joined_prefix(input.to_lowercase());
         let parts: Vec<&str> = input_lower.split_whitespace().collect();
 
         if parts.is_empty() {
@@ -552,7 +553,8 @@ impl SectionType {
         let comment = comment.or(sub_label_comment);
 
         // Resolve the base type, then a `pre-`/`post-` prefix wrapping it, so
-        // `Pre-Chorus`, `PRE-CH`, `post-verse`, … all parse (not just bare `pre`).
+        // `Pre-Chorus`, `PRE-CH`, `post-verse`, … all parse. Alone, `pre` and
+        // `post` are the chorus's.
         let section_type = base_section_type(section_str)
             .or_else(|| {
                 section_str
@@ -597,8 +599,20 @@ fn base_section_type(token: &str) -> Option<SectionType> {
         "refrain" | "ref" => Some(SectionType::Refrain),
         "turnaround" | "turn" => Some(SectionType::Turnaround),
         "transition" | "trans" => Some(SectionType::Transition),
+        "pre" => Some(SectionType::Pre(Box::new(SectionType::Chorus))),
+        "post" => Some(SectionType::Post(Box::new(SectionType::Chorus))),
         _ => None,
     }
+}
+
+/// `pre chorus 4` as `pre-chorus 4`.
+fn joined_prefix(mut line: String) -> String {
+    if let Some((before @ ("pre" | "post"), rest)) = line.split_once(' ')
+        && rest.split_whitespace().next().is_some_and(|word| base_section_type(word).is_some())
+    {
+        line = format!("{before}-{}", rest.trim_start());
+    }
+    line
 }
 
 /// Peel a trailing key-change token (`#G`, `bBb`) off a section-header line.

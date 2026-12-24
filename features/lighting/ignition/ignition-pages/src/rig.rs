@@ -9,8 +9,9 @@ use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
 use launcher_view::{FixtureTester, I, Icon, RigAddresses, RigTest};
 
-use crate::groups::{Hands, NoDesk};
-use crate::parts::{Guarded, Seg, bands};
+use crate::groups::{Hands, NoDesk, value_of};
+use crate::parts::{Guarded, Seg};
+use crate::picture::lamp_colour;
 use crate::shell::Output;
 
 /// What a group's row has a place for.
@@ -70,7 +71,7 @@ pub fn RigPage(
             match part {
                 Part::Groups => rsx! { Groups { hands, on_light } },
                 Part::Addresses => rsx! { if let Some(patch) = patch { Addresses { patch, press: on_address } } },
-                Part::Outputs => rsx! { Outputs { wire, output, on_output } },
+                Part::Outputs => rsx! { Outputs { wire, output, on_output, patch } },
             }
         }
     }
@@ -107,8 +108,7 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
             for (n , group) in desk.groups.iter().enumerate() {
                 {
                     let level = group.level().unwrap_or(0.0).clamp(0.0, 1.0) * 100.0;
-                    let colour = group.colour();
-                    let fill = if colour.is_empty() { "#d8d8de".to_owned() } else { bands(&colour) };
+                    let fill = lamp_colour(&group.colour());
                     rsx! {
                         div { key: "{group.name}", class: "gn-own",
                             button { class: "gn-own-name", "data-rig-group": "{group.name}",
@@ -124,10 +124,15 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
                                     None => rsx! { span { key: "{word}", class: "gn-own-part none" } },
                                     Some(column) => {
                                         let (id, who) = (column.id, holder(column));
+                                        let value = value_of(group, family);
                                         rsx! {
                                             button { key: "{word}", class: "gn-own-part {who}", disabled: who == "show", title: if who == "show" { "The show's" } else { "Give it back to the show" }, "data-rig-part-of": "{group.name}/{word}", "data-whose": who,
                                                 onclick: move |_| if who != "show" { hands.press.call(DeskPress::Release { column: id }) },
-                                                span {}
+                                                if family == Family::Colour && !value.is_empty() {
+                                                    span { class: "gn-own-swatch", style: "background:{fill};" }
+                                                } else {
+                                                    span { class: "gn-own-value", {value.trim_end_matches('%')} }
+                                                }
                                             }
                                         }
                                     }
@@ -145,6 +150,11 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     }
 }
 
+/// A universe's fixtures, and how many of its channels they take.
+fn load_of(patch: &PhonePatch, universe: u16) -> (usize, usize) {
+    (patch.on(universe).len(), patch.slots(universe).iter().filter(|slot| !matches!(slot, Slot::Free)).count())
+}
+
 fn wire_words(universe: &UniverseStatus) -> (bool, String) {
     let by: Vec<&str> = universe.protocols.iter().map(|protocol| match protocol { Protocol::Sacn => "sACN", Protocol::Artnet => "Art-Net", Protocol::Usb => "USB" }).collect();
     match &universe.usb {
@@ -157,7 +167,7 @@ fn wire_words(universe: &UniverseStatus) -> (bool, String) {
 /// What goes out: each universe and how, what's wrong, and the output held
 /// or live.
 #[component]
-fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_output: Callback<()>) -> Element {
+fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_output: Callback<()>, #[props(default)] patch: Option<PhonePatch>) -> Element {
     let status = wire.and_then(|wire| wire()).unwrap_or_default();
     let held = output == Output::Blind;
     let head = match &output {
@@ -165,12 +175,19 @@ fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_ou
         Output::Blind => "Held",
         Output::Off => "Nothing goes out",
         Output::Fault(_) => "Fault",
+        Output::Linked => "The lights machine sends",
+        Output::Linking => "Linking",
+        Output::Lost(_) => "No link",
     };
+    // Another machine's output is held there.
+    let here = !matches!(output, Output::Linked | Output::Linking | Output::Lost(_));
     rsx! {
         div { class: "gn-wire {output.class()}", "data-rig-output": output.class(),
             span { class: "gn-lamp on" }
             b { "{head}" }
-            button { class: "gn-key", "aria-pressed": "{held}", "data-rig-press": "hold-output", onclick: move |_| on_output.call(()), if held { "Go live" } else { "Hold" } }
+            if here {
+                button { class: "gn-key", "aria-pressed": "{held}", "data-rig-press": "hold-output", onclick: move |_| on_output.call(()), if held { "Go live" } else { "Hold" } }
+            }
         }
         div { class: "gn-lines", "data-rig-universes": "{status.universes.len()}",
             for why in status.errors.iter() {
@@ -179,12 +196,18 @@ fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_ou
             for universe in status.universes.iter() {
                 {
                     let (well, how) = wire_words(universe);
+                    let (fixtures, used) = patch.as_ref().map_or((0, 0), |patch| load_of(patch, universe.universe));
                     let lamp = if !well { "#e5484d" } else if status.enabled { "#46c46a" } else { "#7c818b" };
                     rsx! {
-                        div { key: "{universe.universe}", class: "gn-line", "data-rig-universe": "{universe.universe}",
+                        div { key: "{universe.universe}", class: if well { "gn-universe" } else { "gn-universe bad" }, "data-rig-universe": "{universe.universe}",
                             span { class: "gn-lamp on", style: "--c:{lamp};" }
-                            b { "Universe {universe.universe}" }
-                            i { "{how}" }
+                            div { class: "gn-universe-words",
+                                span { b { "Universe {universe.universe}" } i { "{how}" } }
+                                if patch.is_some() {
+                                    span { class: "gn-universe-load", span { style: "width:{used as f64 / 5.12:.1}%;" } }
+                                    span { i { if fixtures == 1 { "1 fixture" } else { "{fixtures} fixtures" } } i { "{used} of 512" } }
+                                }
+                            }
                         }
                     }
                 }
@@ -218,6 +241,9 @@ fn Addresses(patch: PhonePatch, press: Callback<AddressPress>) -> Element {
             if off > 0 {
                 button { class: "gn-chip", "aria-pressed": "{now.is_none()}", "data-address-universe": "off", onclick: move |_| { showing.set(None); picked.set(None); }, "No address  ·  {off}" }
             }
+        }
+        if patch.fixtures.is_empty() {
+            div { class: "gn-empty", b { "No fixtures" } }
         }
         if let Some(universe) = now {
             Channels { patch: patch.clone(), universe, picked }

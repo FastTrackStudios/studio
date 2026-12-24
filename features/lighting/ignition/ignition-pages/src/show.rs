@@ -22,11 +22,17 @@ struct Standing {
     through: f32,
 }
 
+/// Whether the show goes by the song's time: following it, or left to run
+/// on without the lights.
+fn by_the_song(ig: &Ignition) -> bool {
+    ig.synced && ig.shows.playback
+}
+
 impl Standing {
-    /// Where `ig` is: by the song's time when it follows, else by its last
-    /// GO.
+    /// Where `ig` is: by the song's time when it follows (taken over, where
+    /// it would be), else by its last GO.
     fn of(ig: &Ignition, at: f64) -> Standing {
-        let following = ig.mode() == Mode::Synced;
+        let following = by_the_song(ig);
         let cues = &ig.shows.cues;
         let on = if following { ig.cue_at(at) } else { ig.cue };
         let next = on.map_or(0, |n| n + 1);
@@ -58,6 +64,9 @@ pub fn ShowPage(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<I
     let loaded = shows.read().loaded.clone();
     let over = use_memo(move || ig.read().taken_over);
     let programmed = loaded.is_some();
+    if !programmed && shows.read().names.is_empty() {
+        return rsx! { div { class: "gn-empty", "data-ignition-shows": "none", b { "No show" } } };
+    }
     rsx! {
         div { class: "gn-show", "data-ignition-mode": mode().name(),
             div { class: "gn-show-head",
@@ -101,6 +110,7 @@ pub fn ShowPage(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<I
                     Seg { mark: "follow", class: "gn-show-seg", options: vec![(true, "Synced".to_owned()), (false, "Cue list".to_owned())], on: ig.read().synced, pick: move |on| press.call(IgnitionPress::Synced(on)) }
                 }
                 Now { ig, at, press }
+                Strip { ig, at }
                 Cues { ig, at, press }
                 if !over() {
                     Keys { ig, at, press }
@@ -127,7 +137,7 @@ fn Now(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionPr
     let soon = now.next.as_ref().and_then(|(_, _, to)| *to).is_some_and(|to| to <= SOON);
     let next = now.next.clone();
     rsx! {
-        div { class: "gn-now",
+        div { class: if ig.read().taken_over { "gn-now away" } else { "gn-now" },
             div { class: "gn-now-on", "data-ignition-now": "{now.now}",
                 span { class: "gn-now-n", "{number}" i { "/{total}" } }
                 b { "{now.now}" }
@@ -149,6 +159,62 @@ fn Now(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionPr
     }
 }
 
+/// The song's cues end to end, each as long as it lasts: what's played,
+/// what's on and what's ahead, at a glance.
+#[component]
+fn Strip(ig: ReadSignal<Ignition>, at: ReadSignal<f64>) -> Element {
+    let blocks = use_memo(move || {
+        let cues = ig.read().shows.cues.clone();
+        lengths(&cues)
+    });
+    let on = use_memo(move || Standing::of(&ig.read(), at()).on);
+    let head = use_memo(move || {
+        let ig = ig.read();
+        by_the_song(&ig).then(|| (place(&ig.shows.cues, at()) * 1000.0).round() / 10.0)
+    });
+    let blocks = blocks.read();
+    if blocks.len() < 2 {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "gn-strip-cues", "data-cue-strip": "{blocks.len()}",
+            for (n , share) in blocks.iter().enumerate() {
+                span { key: "{n}", class: match on() { Some(on) if n == on => "on", Some(on) if n < on => "past", _ => "" }, style: "width:{share * 100.0:.2}%;", i {} }
+            }
+            if let Some(head) = head() {
+                em { style: "left:{head}%;" }
+            }
+        }
+    }
+}
+
+/// Where the show's drawn end is: past its last cue by a cue's usual
+/// length (a show doesn't say when it ends).
+fn end_of(cues: &[Cue]) -> f64 {
+    let last = cues.last().map_or(0.0, |cue| cue.at);
+    let first = cues.first().map_or(0.0, |cue| cue.at);
+    last + ((last - first) / cues.len().saturating_sub(1).max(1) as f64).max(1.0)
+}
+
+/// Each cue's share of the show, together 1.
+fn lengths(cues: &[Cue]) -> Vec<f64> {
+    let Some(first) = cues.first() else { return Vec::new() };
+    let end = end_of(cues);
+    let whole = end - first.at;
+    (0..cues.len()).map(|n| (cues.get(n + 1).map_or(end, |next| next.at) - cues[n].at).max(0.0) / whole).collect()
+}
+
+/// `at`'s place along the show's cues, 0 to 1.
+fn place(cues: &[Cue], at: f64) -> f64 {
+    let first = cues.first().map_or(0.0, |cue| cue.at);
+    ((at - first) / (end_of(cues) - first).max(1e-6)).clamp(0.0, 1.0)
+}
+
+/// How long cue `n` lasts, when another follows it.
+fn lasts(cues: &[Cue], n: usize) -> Option<f64> {
+    Some(cues.get(n + 1)?.at - cues.get(n)?.at)
+}
+
 /// Every cue: those played dimmed, the one on lit; a press goes there.
 #[component]
 fn Cues(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionPress>) -> Element {
@@ -156,6 +222,7 @@ fn Cues(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionP
     let cues = use_memo(move || ig.read().shows.cues.clone());
     let list: Vec<Cue> = cues();
     let count = list.len();
+    let long: Vec<Option<f64>> = (0..count).map(|n| lasts(&list, n)).collect();
     // The cue on is kept in sight, with the ones after it.
     let mut rows = use_signal(Vec::<Option<std::rc::Rc<MountedData>>>::new);
     use_effect(move || {
@@ -181,7 +248,10 @@ fn Cues(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<IgnitionP
                     onclick: move |_| press.call(IgnitionPress::Cue(n)),
                     span { class: "gn-line-n", "{n + 1}" }
                     b { "{cue.name}" }
-                    i { {clock(cue.at)} }
+                    if let Some(long) = long[n] {
+                        i { class: "gn-cue-long", {clock(long)} }
+                    }
+                    i { class: "gn-cue-at", {clock(cue.at)} }
                 }
             }
         }
@@ -243,6 +313,24 @@ mod tests {
         assert_eq!((standing.on, standing.now.as_str()), (Some(1), "Verse"));
         assert_eq!(standing.next, Some((2, "Chorus".to_owned(), Some(5.0))));
         assert!((standing.through - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_show_taken_over_still_says_where_the_song_is() {
+        let mut ig = show(true);
+        ig.press(IgnitionPress::TakeOver);
+        assert_eq!(Standing::of(&ig, 25.0).now, "Verse");
+    }
+
+    #[test]
+    fn the_strip_is_the_whole_show() {
+        let cues = show(true).shows.cues;
+        let shares = lengths(&cues);
+        assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        assert!(shares[1] > shares[0]);
+        assert!((place(&cues, 10.0) - shares[0]).abs() < 1e-9);
+        assert_eq!((place(&cues, -5.0), place(&cues, 999.0)), (0.0, 1.0));
+        assert!(lengths(&[]).is_empty());
     }
 
     #[test]

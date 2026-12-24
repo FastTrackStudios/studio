@@ -27,6 +27,10 @@ use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
+/// How far our playhead is from where the others work it out to be before
+/// it's sent again, in seconds.
+const PLAYHEAD_OFF: f64 = 0.05;
+
 /// One person in the session, on one device.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Who {
@@ -84,6 +88,59 @@ impl Source {
     }
 }
 
+/// What runs apart from a window's frames, on any thread: edits the
+/// engine works out from this window's copy of the project and made on
+/// that copy, so each is this person's own step, theirs to undo.
+#[derive(Clone)]
+pub struct Apart {
+    project: ProjectRef,
+    shared: SharedDocumentRef,
+    engine: std::sync::Arc<dyn Recording + Send + Sync>,
+    by: Author,
+}
+
+/// Something run apart: its answer, and the version the copy was at when
+/// it took a step, for [`Studio::stepped_apart`].
+pub struct RanApart {
+    pub answer: Result<Option<Value>, Refusal>,
+    pub stepped_from: Option<sync::Version>,
+}
+
+impl Apart {
+    /// Run `action`: a computed edit or a project action as one step on
+    /// this copy, a read of it, anything else on the engine's.
+    pub fn run(&self, action: Action) -> RanApart {
+        let before = self.shared.version();
+        let ran = self.run_steps(action);
+        RanApart {
+            stepped_from: matches!(ran, Ok((_, true))).then_some(before),
+            answer: ran.map(|(answer, _)| answer),
+        }
+    }
+
+    /// The answer, and whether the copy took a step.
+    fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
+        match action {
+            Action::Edit(edit) => {
+                let worked = self.engine.work_out(self.project.state(), &edit)?;
+                let steps = !worked.actions.is_empty();
+                if steps {
+                    self.project.execute_all(worked.actions)?;
+                }
+                Ok((Some(worked.answer), steps))
+            }
+            Action::EditRead(query) => Ok((Some(self.engine.read_edit(self.project.state(), &query)?), false)),
+            action => match action.project() {
+                Some(step) => {
+                    self.project.execute(step)?;
+                    Ok((None, true))
+                }
+                None => Ok((self.engine.serve(Request { by: self.by, action })?, false)),
+            },
+        }
+    }
+}
+
 pub struct Studio {
     /// Where the action running now came from (`Screen::from` sets it).
     pub source: std::cell::Cell<Source>,
@@ -118,6 +175,9 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// Our playhead as it was last sent: who has our song's chart open
+    /// follows it, and works out where it is between sends.
+    playhead: Option<session::Playhead>,
     /// The folders the template shows shut on open that this window has
     /// seen: each is shut the first time it's here, then left as you leave it.
     shut_once: std::collections::HashSet<track::TrackId>,
@@ -151,6 +211,11 @@ pub trait Recording {
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
+    /// What a computed edit comes to for `project`, for the window to make
+    /// on its own copy (its undo's then).
+    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// What a read of `project` answers.
+    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal>;
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
@@ -174,6 +239,14 @@ impl Recording for studio_engine::Engine {
 
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
         self.run(request)
+    }
+
+    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal> {
+        studio_engine::Engine::work_out(self, project, edit)
+    }
+
+    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal> {
+        studio_engine::Engine::read_edit(self, project, query)
     }
 
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
@@ -359,6 +432,7 @@ impl Studio {
             midi_view: midi_editor::MidiView::default(),
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
+            playhead: None,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
             prune_behind: false,
@@ -495,10 +569,36 @@ impl Studio {
         self.recorder = Some(recorder);
     }
 
-    /// What serves what only the engine does, and who asks: for a thread
-    /// that runs it apart from the window's frames.
-    pub fn engine_asker(&self) -> Option<(std::sync::Arc<dyn Recording + Send + Sync>, Author)> {
-        self.recorder.clone().map(|engine| (engine, self.who.author))
+    /// What runs apart from the window's frames, for a thread to hold.
+    /// None without an engine in this process.
+    pub fn apart(&self) -> Option<Apart> {
+        self.recorder.clone().map(|engine| self.apart_on(engine))
+    }
+
+    /// Whether the session's rule lets this window's person do what needs
+    /// `needed`.
+    ///
+    /// # Errors
+    /// The rule's refusal.
+    pub fn may(&self, needed: Option<session::Permission>) -> Result<(), Refusal> {
+        needed.map_or(Ok(()), |needed| Ok(self.host.session().check(self.who.author, needed)?))
+    }
+
+    /// The same, with the engine given (a control socket's, whose window
+    /// may hold none).
+    pub fn apart_on(&self, engine: std::sync::Arc<dyn Recording + Send + Sync>) -> Apart {
+        Apart {
+            project: self.project.clone(),
+            shared: self.shared.clone(),
+            engine,
+            by: self.who.author,
+        }
+    }
+
+    /// A step made apart ([`Apart::run`]) since `before`: sent to everyone,
+    /// as one made here is.
+    pub fn stepped_apart(&mut self, before: sync::Version) {
+        self.stepped(before);
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
@@ -557,7 +657,7 @@ impl Studio {
         Presence {
             timeline: self.timeline.presence.clone(),
             pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
-            playhead: None,
+            playhead: self.playhead,
             gesture: self.gesture.clone(),
             midi: self.midi_selection.clone(),
             // Studio has no chart page of its own: Keyflow's are theirs.
@@ -588,9 +688,7 @@ impl Studio {
             // A window acts as its own person only.
             return Err(SessionError::NotHere { author: by }.into());
         }
-        if let Some(needed) = action.needs() {
-            self.host.session().check(by, needed)?;
-        }
+        self.may(action.needs())?;
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
@@ -849,6 +947,7 @@ impl Studio {
     /// Send our presence if it changed. Called at a steady rate (30 times a
     /// second), however often the pointer moves.
     pub fn send_presence(&mut self, now_ms: f64) {
+        self.look_at_playhead(now_ms);
         if !self.presence_changed {
             return;
         }
@@ -856,10 +955,29 @@ impl Studio {
         self.host.set_presence(self.presence(), now_ms);
     }
 
+    fn playhead_now(&self, now_ms: f64) -> session::Playhead {
+        let state = self.transport.state();
+        let time::Seconds(seconds) = state.rate.seconds(state.position_at(self.transport.now()));
+        session::Playhead { playing: state.playing, seconds, at_ms: now_ms, rate: state.play_rate }
+    }
+
+    /// Our playhead, sent when it isn't where everyone works it out to be:
+    /// started, stopped, moved, or at another speed.
+    fn look_at_playhead(&mut self, now_ms: f64) {
+        let here = self.playhead_now(now_ms);
+        let expected = self.playhead.unwrap_or(session::Playhead { playing: false, seconds: 0.0, at_ms: now_ms, rate: here.rate });
+        if here.playing != expected.playing || here.rate != expected.rate || (here.seconds - expected.seconds_at(now_ms)).abs() > PLAYHEAD_OFF {
+            self.playhead = Some(here);
+            self.presence_changed = true;
+        }
+    }
+
     /// Now and then (every two seconds): say who we are and what we have,
     /// so newcomers see us and anything lost is sent again, and forget
-    /// whoever has gone quiet.
+    /// whoever has gone quiet. Playing, where we are now: who has just
+    /// come, or has another clock, goes by when it reaches them.
     pub fn heartbeat(&mut self, now_ms: f64) {
+        self.playhead = Some(self.playhead_now(now_ms)).filter(|here| here.playing).or(self.playhead);
         self.host.set_presence(self.presence(), now_ms);
         self.host.heartbeat(now_ms);
     }

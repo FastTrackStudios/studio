@@ -40,7 +40,7 @@
 
 extern crate alloc;
 
-use alloc::{boxed::Box, collections::BTreeMap, format, string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::{BTreeMap, BTreeSet}, format, string::String, sync::Arc, vec::Vec};
 
 use comping::LaneId;
 use processor::{Direction, Port, Processor};
@@ -923,6 +923,35 @@ impl Items {
         }
     }
 
+    /// Change one item through `change`, the list kept shared when it says
+    /// there's nothing to change (or there's no such item).
+    pub fn update_one(&mut self, id: ItemId, change: impl FnOnce(&Item) -> Option<Item>) {
+        let Ok(at) = self.list.binary_search_by_key(&id, |item| item.id) else { return };
+        if let Some(new) = change(&self.list[at]) {
+            debug_assert_eq!(new.id, id, "an update keeps the item's id");
+            Arc::make_mut(&mut self.list)[at] = new;
+        }
+    }
+
+    /// Take several items out at once: the same as an
+    /// [`ItemAction::RemoveItem`] for each, but the list is gone through
+    /// once, not once an item (an edit replacing a kit's 25,000 pieces).
+    ///
+    /// # Errors
+    /// The first that isn't there, or is named twice; none are then taken.
+    pub fn remove_all(&mut self, ids: impl IntoIterator<Item = ItemId>) -> Result<(), ItemError> {
+        let mut gone = BTreeSet::new();
+        for id in ids {
+            if self.get(id).is_none() || !gone.insert(id) {
+                return Err(ItemError::NoSuchItem { id });
+            }
+        }
+        if !gone.is_empty() {
+            Arc::make_mut(&mut self.list).retain(|item| !gone.contains(&item.id));
+        }
+        Ok(())
+    }
+
     /// The items after `action`, or why it's refused. Whether the track
     /// exists is the project's rule, not this one.
     pub fn apply(&self, action: &ItemAction) -> Result<Items, ItemError> {
@@ -971,8 +1000,8 @@ impl Items {
                 Arc::make_mut(&mut next.list).insert(at, item.clone());
             }
             ItemAction::RemoveItem { id } => {
-                next.item_mut(*id)?;
-                Arc::make_mut(&mut next.list).retain(|item| item.id != *id);
+                let at = next.list.binary_search_by_key(id, |item| item.id).map_err(|_| ItemError::NoSuchItem { id: *id })?;
+                Arc::make_mut(&mut next.list).remove(at);
             }
             ItemAction::MoveItem { id, track, position } => {
                 let item = next.item_mut(*id)?;
@@ -1346,6 +1375,7 @@ pub enum ItemAction {
         marker: TakeMarkerId,
         at: f64,
     },
+    /// Take a marker out of a take.
     RemoveTakeMarker {
         id: ItemId,
         lane: LaneId,

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyrender::Scene;
 use blitz_dom::Widget;
@@ -31,6 +31,7 @@ use face_library::Library;
 use frame::embed::{AnyRender, Button, Modifiers};
 use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
+use web_time::Instant;
 
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::{KeyPress, PanelSurface};
@@ -339,6 +340,10 @@ pub fn EffectPanel(
     /// The block's files (its asset, its state): what its file pickers show.
     #[props(default)]
     files: effect_face::Files,
+    /// How far down the window its place starts: what is over it (a title
+    /// strip) stays over it when it's expanded.
+    #[props(default)]
+    top: f64,
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
@@ -445,16 +450,17 @@ pub fn EffectPanel(
     });
     let sources = try_use_context::<FileSources>();
     let bar = "display:flex; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let accent = accent();
     let chip = |on: bool| {
         if on {
-            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
+            format!("flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;")
         } else {
-            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
+            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
         }
     };
     rsx! {
         div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
-            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
+            style: if expanded() { "position:fixed; left:0; top:{top}px; width:100vw; height:calc(100vh - {top}px); z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
             // Takes the keyboard on a click: a key is the plug-in keymap's
             // (a key it doesn't bind goes on to the host).
             tabindex: "0",
@@ -593,6 +599,15 @@ pub fn EffectPanel(
     }
 }
 
+/// The app's accent (`#rrggbb`), for what is on or being typed in the
+/// panel. Given as a context by the app; the panel's own blue without it.
+#[derive(Clone, Copy)]
+pub struct Accent(pub &'static str);
+
+fn accent() -> &'static str {
+    try_consume_context::<Accent>().map_or("#38bdf8", |accent| accent.0)
+}
+
 /// The value being typed. Enter commits it (the panel's keymap, as the
 /// key bubbles out); leaving the field lets the entry go. It holds the
 /// keyboard while it's open, so the window's keys stand aside for the
@@ -600,11 +615,12 @@ pub fn EffectPanel(
 #[component]
 fn ValueEntry(address: String, text: String, entry: Signal<Option<(String, String)>>) -> Element {
     let _typing = use_hook(|| Rc::new(keyboard_focus::claim()));
+    let accent = accent();
     rsx! {
         input {
             "data-value-entry": "{address}",
             autofocus: true,
-            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid #38bdf8; border-radius:4px; padding:1px 6px;",
+            style: "width:110px; background:#14171c; color:#d9dde5; border:1px solid {accent}; border-radius:4px; padding:1px 6px;",
             value: "{text}",
             oninput: move |e| entry.set(Some((address.clone(), e.value()))),
             onblur: move |_| entry.set(None),
@@ -638,11 +654,12 @@ fn FilePicker(
         .cloned()
         .collect();
     let count = shown.len();
+    let accent = accent();
     rsx! {
         div { "data-file-picker": "{label}",
             style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:20; display:flex; flex-direction:column; background:#121419f2; font-family:Fira Sans, DejaVu Sans, sans-serif; color:#d9dde5;",
             div { style: "display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #2c313b;",
-                span { style: "font-size:12px; color:#38bdf8;", "Choose the {label}" }
+                span { style: "font-size:12px; color:{accent};", "Choose the {label}" }
                 input { "data-file-narrow": "", style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
                     placeholder: "Type to narrow", value: "{narrow}", oninput: move |e| narrow.set(e.value()) }
                 span { style: "font-size:11px; color:#8b93a3;", "{count} files" }
@@ -658,7 +675,7 @@ fn FilePicker(
                         let path = file.path.clone();
                         rsx! {
                             button { key: "{file.path}", "data-file": "{file.path}",
-                                style: if lit { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5; font-size:12px;" } else { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid transparent; background:#191c22; color:#d9dde5; font-size:12px;" },
+                                style: if lit { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5; font-size:12px;" } else { "display:flex; justify-content:space-between; gap:12px; text-align:left; padding:5px 8px; border-radius:4px; border:1px solid transparent; background:#191c22; color:#d9dde5; font-size:12px;" },
                                 onclick: move |_| on_pick.call(path.clone()),
                                 span { "{file.name}" }
                                 span { style: "color:#5d6574; font-size:10px; overflow:hidden; white-space:nowrap;", "{file.path}" }

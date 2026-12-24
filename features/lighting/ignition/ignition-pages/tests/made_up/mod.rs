@@ -9,14 +9,14 @@ use dmx_out::{OutputStatus, Protocol, UniverseStatus};
 use ignition_pages::pages::Pages;
 use ignition_pages::shell::{IgnitionFrame, Output};
 use launcher_model::address::{PatchedFixture, PhonePatch};
-use launcher_model::busk::{Busk, Focus, GoMode, Hold, View};
+use launcher_model::busk::{Busk, BuskPress, Focus, GoMode, Hold, View};
 use launcher_model::desk::{ColourPreset, DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, PhoneDesk, Whose};
-use launcher_model::ignition::{Ask, Cue, Mode, Shows};
+use launcher_model::ignition::{Ask, Cue, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::looks::{PhoneLook, Step};
 use launcher_model::navigation::{App, Opened, Tab, Where};
 use launcher_model::{Does, Launcher, Row, RowKind, RunningOrder, SetFacts};
-use launcher_view::{BuskShared, LauncherPage};
+use launcher_view::{BuskShared, LauncherPage, LinkChip, RemoteBusk};
 
 pub const GROUPS: [&str; 29] = [
     "Front wash", "Front spots", "Key light", "Band key", "Side L", "Side R", "Back wash", "Back spots", "Back beams", "Floor L", "Floor R", "Floor beams", "Drum riser", "Drum halo", "Movers 1", "Movers 2", "Movers 3",
@@ -46,7 +46,7 @@ pub fn desk() -> PhoneDesk {
         .map(|(g, name)| {
             let base = (g as u32 + 1) * 1000;
             let movers = name.contains("spots") || name.contains("Movers") || name.contains("beams");
-            let levels = [("Out", 0.0), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("Full", 1.0)];
+            let levels = [("Out", 0.0), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("Full", 1.0), ("Soft", 0.6)];
             let mut all = vec![
                 column(base, "Level", Family::Level, levels.iter().enumerate().map(|(n, (word, at))| DeskEntry { level: Some(*at), off: n == 0, live: n == (g * 3 + 2) % 5, ..entry(n as u32, word) }).collect()),
                 column(base + 1, "Colour", Family::Colour, COLOURS.iter().enumerate().map(|(n, (word, css))| DeskEntry { swatch: vec![(*css).to_owned()], live: n == (g / 4 + 1) % 10, ..entry(n as u32, word) }).collect()),
@@ -163,6 +163,11 @@ pub type Asked = Rc<RefCell<Vec<String>>>;
 #[derive(Clone, Default)]
 pub struct Standing(pub Rc<RefCell<String>>);
 
+/// The song's place and the rig's desk, for a test that plays: given as a
+/// context, filled as the page is made.
+#[derive(Clone, Default)]
+pub struct Moving(pub Rc<RefCell<Option<(Signal<f64>, Signal<PhoneDesk>)>>>);
+
 fn starting(words: &str) -> (Busk, Tab, Output, f64, bool, bool) {
     let mut busk = Busk::default();
     (busk.auto, busk.energy, busk.focus, busk.preset, busk.bpm) = (false, 0.5, Focus::Ambient.at(), 1, 128.0);
@@ -192,6 +197,17 @@ fn starting(words: &str) -> (Busk, Tab, Output, f64, bool, bool) {
     (busk, tab, output, at, show, home)
 }
 
+/// `link=…`: the chip's words and its dot.
+fn link_of(state: &str) -> (&'static str, &'static str) {
+    match state {
+        "up" => ("Lights · voyager ● 12 ms", "green"),
+        "late" => ("Lights · voyager ● late 1.4 s", "amber"),
+        "lost" => ("Lights · voyager ● lost 4 s", "red"),
+        "waiting" => ("Lights · voyager ● connecting", "grey"),
+        _ => ("On this phone", "here"),
+    }
+}
+
 /// The app: the window, the Launcher and Ignition's page in it.
 #[component]
 pub fn MadeUp(state: State) -> Element {
@@ -205,53 +221,33 @@ pub fn MadeUp(state: State) -> Element {
             *standing.0.borrow_mut() = now;
         }
     });
-    let old = state.words.split(',').any(|word| word.trim() == "old");
-    let size = use_signal(|| Some((f64::from(state.size.0), f64::from(state.size.1))));
-    rsx! {
-        IgnitionFrame { title: "Ignition", size,
-            if old {
-                OldPages { tab, seconds, show, asked: AskedHere(asked) }
-            } else {
-                Inside { tab, out, seconds, show, home, asked: AskedHere(asked), width: f64::from(state.size.0) }
+    // Linked to a lights machine, or able to be: its chip and its sheet.
+    let link = use_hook(|| state.words.split(',').find_map(|word| word.trim().strip_prefix("link=")).map(link_of));
+    let sheet = asked.clone();
+    let open_sheet = use_callback(move |()| sheet.borrow_mut().push("LinkSheet".to_owned()));
+    let sent = asked.clone();
+    let remote = use_callback(move |press: BuskPress| sent.borrow_mut().push(format!("Sent({press:?})")));
+    use_hook(|| {
+        if let Some((words, dot)) = link {
+            provide_context(LinkChip(Signal::new(Some((words.to_owned(), dot.to_owned()))), Some(open_sheet)));
+            if dot != "here" {
+                provide_context(RemoteBusk(remote));
             }
         }
-    }
-}
-
-/// The pages these replace, on the same desk: what their controls ask is
-/// what the new ones must.
-#[component]
-fn OldPages(tab: Tab, seconds: f64, show: bool, asked: AskedHere) -> Element {
-    let log = asked.0;
-    let mut desk = use_signal(desk);
-    let mut tab = use_signal(|| tab);
-    let say = use_callback(move |words: String| log.borrow_mut().push(words));
+    });
+    let size = use_signal(|| Some((f64::from(state.size.0), f64::from(state.size.1))));
+    // The set's songs, a wide window's tabs.
+    let songs = use_signal(|| ["Steady Ground", "Paper Boats", "Harbor Lights"].map(str::to_owned).to_vec());
+    let mut open_song = use_signal(|| Some(0));
+    let pressed_song = asked.clone();
+    let on_song = move |n: usize| {
+        open_song.set(Some(n));
+        pressed_song.borrow_mut().push(format!("Song({n})"));
+    };
     rsx! {
-        div { style: "position:absolute; inset:0;",
-            launcher_view::LightsView {
-                tab: tab(),
-                feed: rsx! { div {} },
-                status: "",
-                shows: shows(),
-                at: seconds,
-                start: if show { Mode::Synced } else { Mode::Manual },
-                desk: Some(desk()),
-                patch: patch(),
-                venue: "Gearbox Theater",
-                on_ask: move |ask: Ask| say.call(format!("{ask:?}")),
-                on_light: move |ask: LightAsk| {
-                    say.call(format!("{ask:?}"));
-                    if let LightAsk::Open(next) = ask {
-                        tab.set(next);
-                    }
-                },
-                on_desk: move |press: DeskPress| {
-                    say.call(format!("{press:?}"));
-                    pressed(&mut desk.write(), &press);
-                },
-                on_address: move |press| say.call(format!("{press:?}")),
-                on_test: move |press| say.call(format!("{press:?}")),
-            }
+        IgnitionFrame { title: "Ignition", size,
+            tabs: rsx! { ignition_pages::shell::SongTabs { songs, open: open_song, on_song } },
+            Inside { tab, out, seconds, show, home, asked: AskedHere(asked), width: f64::from(state.size.0) }
         }
     }
 }
@@ -273,6 +269,12 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
     let mut output = use_signal(|| out);
     let mut playhead = use_signal(|| seconds);
     let mut playing = use_signal(|| true);
+    let moving = try_use_context::<Moving>();
+    use_hook(|| {
+        if let Some(Moving(moving)) = moving {
+            *moving.borrow_mut() = Some((playhead, desk));
+        }
+    });
     let mut manual = use_signal(|| !show);
     let launcher = use_signal(Launcher::default);
     let running = use_signal(|| Some(order()));
@@ -298,6 +300,7 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
             on_address: { let say = say.clone(); move |press| say(format!("{press:?}")) },
             on_test: { let say = say.clone(); move |press| say(format!("{press:?}")) },
             venue: "Gearbox Theater",
+            on_settings: { let say = say.clone(); move |()| say("Settings".to_owned()) },
             output: output(),
             on_output: { let say = say.clone(); move |()| {
                 say("Output".to_owned());

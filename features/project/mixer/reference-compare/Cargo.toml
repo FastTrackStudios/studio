@@ -1,0 +1,23 @@
+[package]
+name = "reference-compare"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mix against a reference track at one loudness: what's heard while the reference is, its level, and the actions that choose it"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+automation.workspace = true
+effect-chains.workspace = true
+mix-variants.workspace = true
+mixer.workspace = true
+project.workspace = true
+signal.workspace = true
+song-base.workspace = true
+track.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true

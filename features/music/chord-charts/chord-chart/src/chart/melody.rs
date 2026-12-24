@@ -29,6 +29,7 @@
 //! - `3_8` - Scale degree 3 eighth note
 //! - `r4` - quarter rest
 
+use crate::core::TupletRatio;
 use crate::time::AbsolutePosition;
 use facet::Facet;
 use std::collections::HashMap;
@@ -76,8 +77,11 @@ pub struct MelodyNote {
     /// Is this note dotted?
     pub dotted: bool,
 
-    /// Is this a triplet duration?
-    pub triplet: bool,
+    /// The tuplet it is in: so many notes of its value in the time of so
+    /// many (`C8t`, three eighths in the time of two; `C16t5`, five in the
+    /// time of four; `C8t2:3`, both written).
+    #[facet(default)]
+    pub tuplet: Option<TupletRatio>,
 
     /// Original scale degree if parsed from number (1-7)
     pub scale_degree: Option<u8>,
@@ -109,6 +113,13 @@ pub struct MelodyNote {
     /// A slur ends on this note (`C:54)`).
     #[facet(default)]
     pub slur_stop: bool,
+    /// A beam written by hand begins on this note (`C:48[`), in place of
+    /// the meter's own; `C:48[]` is one note alone.
+    #[facet(default)]
+    pub beam_start: bool,
+    /// The beam written by hand ends on this note (`F:48]`).
+    #[facet(default)]
+    pub beam_stop: bool,
     /// Articulations, by name: `staccato` (`-.`), `accent` (`->`),
     /// `tenuto` (`--`), `marcato` (`-^`), `staccatissimo` (`-!`),
     /// `fall` (`-fall`), `fermata` (`-fermata`).
@@ -131,7 +142,7 @@ impl MelodyNote {
             octave_modifier: OctaveModifier::None,
             duration,
             dotted: false,
-            triplet: false,
+            tuplet: None,
             scale_degree: None,
             position: None,
             extra_pitches: Vec::new(),
@@ -140,6 +151,8 @@ impl MelodyNote {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            beam_start: false,
+            beam_stop: false,
             articulations: Vec::new(),
             lyric: None,
         }
@@ -153,7 +166,7 @@ impl MelodyNote {
             octave_modifier: OctaveModifier::None,
             duration,
             dotted: false,
-            triplet: false,
+            tuplet: None,
             scale_degree: None,
             position: None,
             extra_pitches: Vec::new(),
@@ -162,6 +175,8 @@ impl MelodyNote {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            beam_start: false,
+            beam_stop: false,
             articulations: Vec::new(),
             lyric: None,
         }
@@ -284,10 +299,10 @@ impl MelodyNote {
             return Err("Empty note string".to_string());
         }
 
-        // Leading marks: `~` ties from the note before, `(` starts a slur.
-        // `(C:4 D:4)` is how a slur is written by hand; `C:4( D:4)` is how
-        // it prints.
-        let (mut tie_stop, mut slur_start) = (false, false);
+        // Leading marks: `~` ties from the note before, `(` starts a slur,
+        // `[` a beam. `(C:4 D:4)` is how a slur is written by hand;
+        // `C:4( D:4)` is how it prints.
+        let (mut tie_stop, mut slur_start, mut beam_start) = (false, false, false);
         loop {
             if let Some(rest) = s.strip_prefix('~') {
                 tie_stop = true;
@@ -295,13 +310,16 @@ impl MelodyNote {
             } else if let Some(rest) = s.strip_prefix('(') {
                 slur_start = true;
                 s = rest.trim_start();
+            } else if let Some(rest) = s.strip_prefix('[') {
+                beam_start = true;
+                s = rest.trim_start();
             } else {
                 break;
             }
         }
         // Trailing marks, in any order: `~` ties into the next note, `(`
-        // starts a slur, `)` ends one.
-        let (mut tie_start, mut slur_stop) = (false, false);
+        // starts a slur, `)` ends one; `[` and `]` a beam.
+        let (mut tie_start, mut slur_stop, mut beam_stop) = (false, false, false);
         let mut articulations: Vec<String> = Vec::new();
         loop {
             if let Some((rest, name)) = strip_articulation(s) {
@@ -316,12 +334,18 @@ impl MelodyNote {
             } else if let Some(rest) = s.strip_suffix(')') {
                 slur_stop = true;
                 s = rest.trim_end();
+            } else if let Some(rest) = s.strip_suffix('[') {
+                beam_start = true;
+                s = rest.trim_end();
+            } else if let Some(rest) = s.strip_suffix(']') {
+                beam_stop = true;
+                s = rest.trim_end();
             } else {
                 break;
             }
         }
 
-        let (pitch_part, duration, dotted, triplet, _underscore_form) = Self::split_pitch_and_duration(s)?;
+        let (pitch_part, duration, dotted, tuplet, _underscore_form) = Self::split_pitch_and_duration(s)?;
 
         // `/8`, `/4.`: a rhythm slash inside a melody line, so a bar can play
         // its chord as slashes (hits) and then switch to written notes. It
@@ -329,10 +353,11 @@ impl MelodyNote {
         if pitch_part == "/" {
             let mut note = Self::new("/", duration);
             note.dotted = dotted;
-            note.triplet = triplet;
+            note.tuplet = tuplet;
             note.tie_start = tie_start;
             note.tie_stop = tie_stop;
             note.articulations = articulations;
+            (note.beam_start, note.beam_stop) = (beam_start, beam_stop);
             return Ok(note);
         }
 
@@ -342,7 +367,7 @@ impl MelodyNote {
             let mut primary = Self::parse(&format!("{first}{duration}"))?;
             primary.octave_modifier = combine_octave_modifiers(primary.octave_modifier, group_modifier);
             primary.dotted = dotted;
-            primary.triplet = triplet;
+            primary.tuplet = tuplet;
             for pitch in pitches {
                 let mut extra = Self::parse(&format!("{pitch}{duration}"))?;
                 extra.octave_modifier = combine_octave_modifiers(extra.octave_modifier, group_modifier);
@@ -353,6 +378,7 @@ impl MelodyNote {
             primary.tie_stop = tie_stop;
             primary.slur_start = slur_start;
             primary.slur_stop = slur_stop;
+            (primary.beam_start, primary.beam_stop) = (beam_start, beam_stop);
             primary.articulations = articulations;
             return Ok(primary);
         }
@@ -365,7 +391,7 @@ impl MelodyNote {
                 octave_modifier: OctaveModifier::None,
                 duration,
                 dotted,
-                triplet,
+                tuplet,
                 scale_degree: None,
                 position: None,
                 extra_pitches: Vec::new(),
@@ -374,6 +400,8 @@ impl MelodyNote {
                 tie_stop,
                 slur_start,
                 slur_stop,
+                beam_start,
+                beam_stop,
                 articulations: articulations.clone(),
                 lyric: None,
             });
@@ -415,7 +443,7 @@ impl MelodyNote {
                 octave_modifier,
                 duration,
                 dotted,
-                triplet,
+                tuplet,
                 scale_degree: Some(degree),
                 position: None,
                 extra_pitches: Vec::new(),
@@ -424,6 +452,8 @@ impl MelodyNote {
                 tie_stop,
                 slur_start,
                 slur_stop,
+                beam_start,
+                beam_stop,
                 articulations: articulations.clone(),
                 lyric: None,
             });
@@ -457,7 +487,7 @@ impl MelodyNote {
             octave_modifier,
             duration,
             dotted,
-            triplet,
+            tuplet,
             scale_degree: None,
             position: None,
             extra_pitches: Vec::new(),
@@ -466,21 +496,23 @@ impl MelodyNote {
             tie_stop,
             slur_start,
             slur_stop,
+            beam_start,
+            beam_stop,
             articulations: articulations.clone(),
             lyric: None,
         })
     }
 
-    fn split_pitch_and_duration(s: &str) -> Result<(&str, u8, bool, bool, bool), String> {
+    fn split_pitch_and_duration(s: &str) -> Result<(&str, u8, bool, Option<TupletRatio>, bool), String> {
         if let Some((pitch_part, duration_part)) = s.split_once('_') {
-            let (duration, dotted, triplet) = Self::parse_duration_part(duration_part)?;
-            return Ok((pitch_part, duration, dotted, triplet, true));
+            let (duration, dotted, tuplet) = Self::parse_duration_part(duration_part)?;
+            return Ok((pitch_part, duration, dotted, tuplet, true));
         }
 
         // A `:`-introduced octave takes a single digit (`C:4`); a duration, when
         // present, follows it with no separator (`C:48` = octave 4, eighth). The
         // octave digit therefore belongs to the pitch, not the duration.
-        if let Some(colon) = melody_octave_colon(s) {
+        if let Some(colon) = melody_octave_colon(without_tuplet(s)) {
             let oct_digit = colon + 1;
             if s[oct_digit..].chars().next().is_some_and(|c| c.is_ascii_digit()) {
                 let dur_start = oct_digit + 1;
@@ -488,12 +520,12 @@ impl MelodyNote {
                 if duration_part.is_empty() {
                     return Err(format!("Melody note '{}' has an octave but no duration", s));
                 }
-                let (duration, dotted, triplet) = Self::parse_duration_part(duration_part)?;
-                return Ok((pitch_part, duration, dotted, triplet, false));
+                let (duration, dotted, tuplet) = Self::parse_duration_part(duration_part)?;
+                return Ok((pitch_part, duration, dotted, tuplet, false));
             }
         }
 
-        let duration_start = s
+        let duration_start = without_tuplet(s)
             .char_indices()
             .rfind(|(_, c)| !c.is_ascii_digit() && *c != '.' && *c != 't')
             .map(|(idx, c)| idx + c.len_utf8())
@@ -514,20 +546,21 @@ impl MelodyNote {
             ));
         }
 
-        let (duration, dotted, triplet) = Self::parse_duration_part(duration_part)?;
-        Ok((pitch_part, duration, dotted, triplet, false))
+        let (duration, dotted, tuplet) = Self::parse_duration_part(duration_part)?;
+        Ok((pitch_part, duration, dotted, tuplet, false))
     }
 
-    fn parse_duration_part(duration_part: &str) -> Result<(u8, bool, bool), String> {
+    fn parse_duration_part(duration_part: &str) -> Result<(u8, bool, Option<TupletRatio>), String> {
         let mut digits = String::new();
         let mut dotted = false;
-        let mut triplet = false;
+        let plain = without_tuplet(duration_part);
+        let mut tuplet = duration_part.strip_prefix(plain).filter(|suffix| !suffix.is_empty()).map(tuplet_suffix).transpose()?;
 
-        for c in duration_part.chars() {
+        for c in plain.chars() {
             match c {
                 '0'..='9' => digits.push(c),
                 '.' if !dotted => dotted = true,
-                't' if !triplet => triplet = true,
+                't' if tuplet.is_none() => tuplet = Some(TupletRatio::TRIPLET),
                 _ => return Err(format!("Invalid duration: {}", duration_part)),
             }
         }
@@ -537,7 +570,7 @@ impl MelodyNote {
         }
 
         let duration = digits.parse().map_err(|_| format!("Invalid duration: {}", duration_part))?;
-        Ok((duration, dotted, triplet))
+        Ok((duration, dotted, tuplet))
     }
 
     /// Parse octave modifier (`'` or `,`) from character iterator
@@ -608,8 +641,8 @@ impl MelodyNote {
     /// Get duration in beats (assuming quarter note = 1 beat)
     pub fn duration_beats(&self) -> f64 {
         let mut base = 4.0 / self.duration as f64;
-        if self.triplet {
-            base *= 2.0 / 3.0;
+        if let Some(tuplet) = self.tuplet {
+            base *= tuplet.as_f64();
         }
         if self.dotted { base * 1.5 } else { base }
     }
@@ -657,8 +690,8 @@ impl fmt::Display for MelodyNote {
         if self.dotted {
             write!(f, ".")?;
         }
-        if self.triplet {
-            write!(f, "t")?;
+        if let Some(tuplet) = self.tuplet {
+            write!(f, "{}", TupletText(tuplet))?;
         }
         if self.tie_start {
             write!(f, "~")?;
@@ -670,7 +703,7 @@ impl fmt::Display for MelodyNote {
         if self.slur_start {
             write!(f, "(")?;
         }
-        Ok(())
+        write_beam(self, f)
     }
 }
 
@@ -704,8 +737,7 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
     write_pitch_without_duration(note, f)?;
     for (idx, (pitch, octave)) in note.extra_pitches.iter().enumerate() {
         write!(f, " ")?;
-        let modifier = note.extra_pitch_modifiers.get(idx).copied().unwrap_or_default();
-        match modifier {
+        match note.extra_pitch_modifiers.get(idx).copied().unwrap_or_default() {
             OctaveModifier::Up => write!(f, "'")?,
             OctaveModifier::Down => write!(f, ",")?,
             OctaveModifier::UpBy(count) => write!(f, "{}", "'".repeat(count as usize))?,
@@ -714,7 +746,7 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
         }
         write!(f, "{pitch}")?;
         if let Some(oct) = octave {
-            write!(f, "({oct})")?;
+            write!(f, ":{oct}")?;
         }
     }
     write!(f, ">")?;
@@ -727,8 +759,8 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
     if note.dotted {
         write!(f, ".")?;
     }
-    if note.triplet {
-        write!(f, "t")?;
+    if let Some(tuplet) = note.tuplet {
+        write!(f, "{}", TupletText(tuplet))?;
     }
     if note.tie_start {
         write!(f, "~")?;
@@ -740,7 +772,29 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
     if note.slur_start {
         write!(f, "(")?;
     }
-    Ok(())
+    write_beam(note, f)
+}
+
+/// The beams written by hand over a bar's notes, the first and last of each:
+/// `ends` says which begin one and which end it. An end with no other end
+/// (its note taken away) is none.
+#[must_use]
+pub fn beams(ends: impl IntoIterator<Item = (bool, bool)>) -> Vec<(usize, usize)> {
+    let mut open = None;
+    let mut out = Vec::new();
+    for (at, (begins, stops)) in ends.into_iter().enumerate() {
+        open = if begins { Some(at) } else { open };
+        if stops && let Some(first) = open.take() {
+            out.push((first, at));
+        }
+    }
+    out
+}
+
+/// The ends of a beam written by hand that `note` has.
+fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(if note.beam_start { "[" } else { "" })?;
+    f.write_str(if note.beam_stop { "]" } else { "" })
 }
 
 /// The articulation marks a note may carry after it, LilyPond's spellings.
@@ -770,14 +824,14 @@ fn write_articulations(names: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Res
     Ok(())
 }
 
-/// A token without its trailing marks — ties, slurs, articulations — which
+/// A token without its trailing marks — ties, slurs, beams, articulations — which
 /// are not part of its duration.
 fn strip_note_marks(token: &str) -> &str {
     let mut s = token;
     loop {
         if let Some((rest, _)) = strip_articulation(s) {
             s = rest;
-        } else if let Some(rest) = s.strip_suffix(&['~', '(', ')'][..]) {
+        } else if let Some(rest) = s.strip_suffix(&['~', '(', ')', '[', ']'][..]) {
             s = rest;
         } else {
             return s;
@@ -841,6 +895,83 @@ fn modifier_from_delta(delta: i16) -> OctaveModifier {
 /// Byte index of the `:` that introduces an octave on a melody token, i.e. a
 /// `:` that sits outside any `<…>` chord-note group. Returns `None` when there
 /// is no such colon (group-internal colons belong to the inner notes).
+/// `token` without the tuplet written with its number at its end (`t5`,
+/// `t2:3`); a bare `t` stays.
+fn without_tuplet(token: &str) -> &str {
+    let numbers = token.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
+    match numbers.strip_suffix('t') {
+        Some(plain) if numbers.len() < token.len() && plain.ends_with(|c: char| c.is_ascii_digit() || c == '.') => plain,
+        _ => token,
+    }
+}
+
+/// The ratio `t5` or `t2:3` names: its own, or the usual one of so many notes.
+fn tuplet_suffix(suffix: &str) -> Result<TupletRatio, String> {
+    let wrong = || format!("`{suffix}` is not a tuplet: write `t`, `t5` or `t5:4`");
+    let numbers = suffix.strip_prefix('t').ok_or_else(wrong)?;
+    let (notes, of) = match numbers.split_once(':') {
+        Some((notes, of)) => (notes, Some(of.parse::<u8>().map_err(|_| wrong())?)),
+        None => (numbers, None),
+    };
+    let notes = notes.parse::<u8>().map_err(|_| wrong())?;
+    let ratio = match of {
+        Some(of) => TupletRatio::new(notes, of),
+        None => TupletRatio::usual(notes).ok_or_else(wrong)?,
+    };
+    if !(2..=15).contains(&ratio.numerator) || !(1..=16).contains(&ratio.denominator) || ratio.numerator == ratio.denominator {
+        return Err(wrong());
+    }
+    Ok(ratio)
+}
+
+/// A tuplet as it's written after a length: as short as it reads back.
+pub struct TupletText(pub TupletRatio);
+
+impl fmt::Display for TupletText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ratio = self.0;
+        if ratio.is_triplet() {
+            write!(f, "t")
+        } else if TupletRatio::usual(ratio.numerator) == Some(ratio) {
+            write!(f, "t{}", ratio.numerator)
+        } else {
+            write!(f, "t{ratio}")
+        }
+    }
+}
+
+/// The tuplets of a line of notes, each the notes it holds (from, to) and
+/// its ratio. `line` has each note's ratio and its written length, before
+/// the ratio, in any one unit. Notes of one ratio are a tuplet once they
+/// add up to its count of the shortest of them, or twice or four times
+/// that; a run that never does is none.
+#[must_use]
+pub fn tuplets(line: &[(Option<TupletRatio>, u32)]) -> Vec<(usize, usize, TupletRatio)> {
+    let mut out = Vec::new();
+    let mut open: Option<(usize, u32, u32, TupletRatio)> = None;
+    for (i, &(ratio, written)) in line.iter().enumerate() {
+        let Some(ratio) = ratio else {
+            open = None;
+            continue;
+        };
+        let (start, sum, shortest) = match open {
+            Some((start, sum, shortest, same)) if same == ratio => (start, sum + written, shortest.min(written)),
+            _ => (i, written, written),
+        };
+        // Three triplet eighths, or a triplet quarter and a triplet eighth;
+        // or twice that (two sixteenths, two eighths).
+        let count = u32::from(ratio.numerator) * shortest;
+        let full = count > 0 && sum.is_multiple_of(count) && (sum / count).is_power_of_two();
+        open = if full {
+            out.push((start, i + 1, ratio));
+            None
+        } else {
+            Some((start, sum, shortest, ratio))
+        };
+    }
+    out
+}
+
 fn melody_octave_colon(token: &str) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in token.char_indices() {
@@ -859,7 +990,7 @@ fn melody_token_has_duration(token: &str) -> bool {
 }
 
 fn melody_token_duration_suffix(token: &str) -> Result<String, String> {
-    let clean_token = token.trim().trim_start_matches('~');
+    let clean_token = token.trim().trim_start_matches(['~', '(', '[']);
     let clean_token = strip_note_marks(clean_token).trim_start_matches('!');
     let Some(start) = melody_token_duration_start(clean_token) else {
         return Err(format!("Melody token '{}' has no duration", token));
@@ -869,7 +1000,8 @@ fn melody_token_duration_suffix(token: &str) -> Result<String, String> {
 
 fn melody_token_duration_start(token: &str) -> Option<usize> {
     // Trailing marks (`~` tie, `(` `)` slur) are not part of the duration.
-    let token = strip_note_marks(token.trim().trim_start_matches('~')).trim_start_matches('!');
+    let token = strip_note_marks(token.trim().trim_start_matches(['~', '(', '['])).trim_start_matches('!');
+    let plain = without_tuplet(token);
     if token.is_empty() {
         return None;
     }
@@ -884,7 +1016,7 @@ fn melody_token_duration_start(token: &str) -> Option<usize> {
     }
     // A `:` octave takes a single digit; any duration follows it directly. The
     // octave digit itself is never a duration.
-    if let Some(colon) = melody_octave_colon(token) {
+    if let Some(colon) = melody_octave_colon(plain) {
         let oct_digit = colon + 1;
         if token[oct_digit..].chars().next().is_some_and(|c| c.is_ascii_digit()) {
             let dur_start = oct_digit + 1;
@@ -899,7 +1031,7 @@ fn melody_token_duration_start(token: &str) -> Option<usize> {
         }
         return None;
     }
-    let start = token
+    let start = plain
         .char_indices()
         .rfind(|(_, c)| !c.is_ascii_digit() && *c != '.' && *c != 't')
         .map(|(idx, c)| idx + c.len_utf8())?;
@@ -931,8 +1063,7 @@ impl<'a> Iterator for MelodyTokenIter<'a> {
             return None;
         }
         let start = self.cursor;
-        let has_tie_stop = bytes[self.cursor] == b'~';
-        if has_tie_stop {
+        while self.cursor < bytes.len() && matches!(bytes[self.cursor], b'~' | b'(' | b'[') {
             self.cursor += 1;
         }
         while self.cursor < bytes.len() && matches!(bytes[self.cursor], b'\'' | b',') {
@@ -1116,10 +1247,10 @@ impl Melody {
                     .cloned()
                     .ok_or_else(|| "Melody dot repeat needs a previous note".to_string())?;
                 if !duration_override.is_empty() {
-                    let (duration, dotted, triplet) = MelodyNote::parse_duration_part(duration_override)?;
+                    let (duration, dotted, tuplet) = MelodyNote::parse_duration_part(duration_override)?;
                     note.duration = duration;
                     note.dotted = dotted;
-                    note.triplet = triplet;
+                    note.tuplet = tuplet;
                     if !no_memory {
                         inherited_duration = Some(duration_override.to_string());
                     }
@@ -1604,10 +1735,10 @@ mod tests {
         assert_eq!(melody.notes.len(), 4);
         assert_eq!(melody.notes[0].pitch, "G");
         assert_eq!(melody.notes[0].duration, 2);
-        assert!(!melody.notes[0].triplet);
+        assert!(melody.notes[0].tuplet.is_none());
         assert!(melody.notes[1].is_rest());
         assert_eq!(melody.notes[1].duration, 4);
-        assert!(melody.notes[1].triplet);
+        assert_eq!(melody.notes[1].tuplet, Some(TupletRatio::TRIPLET));
         assert_eq!(format!("{}", melody), "m{ G2 r4t F#4t F4t }");
         assert!((melody.total_beats() - 4.0).abs() < 0.0001);
     }
@@ -1647,7 +1778,7 @@ mod tests {
         assert_eq!(melody.notes.len(), 4);
         for note in &melody.notes {
             assert_eq!(note.duration, 4);
-            assert!(!note.dotted && !note.triplet);
+            assert!(!note.dotted && note.tuplet.is_none());
         }
         // The default applies until an explicit duration takes over and sticks.
         let melody = Melody::parse("C D E8 F").unwrap();
@@ -1682,6 +1813,27 @@ mod tests {
         assert_eq!(before, after);
         assert_eq!(before.to_string(), after.to_string());
         assert!(before.notes[0].slur_start && before.notes[2].slur_stop);
+    }
+
+    #[test]
+    fn a_beam_by_hand_opens_and_closes_on_its_notes() {
+        let melody = Melody::parse("C:48[ D:48 E:48)] F:48[] <G:4 B:4>8[ A:48]").unwrap();
+        assert_eq!(melody, Melody::parse("[C:48 D:48 E:48]) [F:48] [<G:4 B:4>8 A:48]").unwrap());
+        assert_eq!(beams(melody.notes.iter().map(|note| (note.beam_start, note.beam_stop))), [(0, 2), (3, 3), (4, 5)]);
+        assert_eq!(melody.to_string(), Melody::parse(melody.to_string().trim_start_matches("m{").trim_end_matches('}')).unwrap().to_string());
+        assert!(melody.to_string().contains("E:48)] F:48[]"), "{melody}");
+        // One end alone is none.
+        assert!(beams([(true, false), (false, false)]).is_empty() && beams([(false, true)]).is_empty());
+    }
+
+    #[test]
+    fn a_printed_chord_of_notes_reads_back() {
+        for text in ["<G:4 B:4 D:5>4", "<G B' D''>8", "<C, E G>2.", "<Bb:3 F#:4>8t"] {
+            let melody = Melody::parse(text).unwrap();
+            let printed = melody.to_string();
+            let inside = printed.trim_start_matches("m{").trim_end_matches('}');
+            assert_eq!(Melody::parse(inside).expect(inside), melody, "{text} was printed as {inside}");
+        }
     }
 
     #[test]

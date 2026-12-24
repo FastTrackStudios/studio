@@ -28,9 +28,9 @@ use serde::{Deserialize, Serialize};
 
 pub use self::view::ChartViewAction;
 
-/// Ticks of a whole note: a bar's places are counted in these (a quarter
-/// is 96).
-pub const TICKS_PER_WHOLE: u32 = 384;
+/// Ticks of a whole note: a bar's places are counted in these, a whole
+/// number of them for every note value and tuplet (a quarter is 40,320).
+pub const TICKS_PER_WHOLE: u32 = 161_280;
 
 /// The chart, as it's drawn.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -319,8 +319,8 @@ pub enum HeaderField {
     Credit,
     /// The count-in's bars before the first (0: none).
     CountIn,
-    /// The clef its staves open with, one of [`CLEFS`] (blank: bass, as a
-    /// chart with none written is drawn).
+    /// The clef its staves open with, one of [`CLEFS`] (blank: the
+    /// one its melodies sit in, bass for a chart of slashes).
     Clef,
 }
 
@@ -352,9 +352,17 @@ pub enum BarMark {
     Navigation { sign: Navigation },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
-    /// Louder or softer little by little, from this bar's start to the end
-    /// of the last of `bars` bars, all in its section.
-    Hairpin { swell: Swell, bars: u8 },
+    /// Louder or softer little by little, from beat `beat` of this bar to
+    /// the end of beat `until` (0: the bar's end) of the last of `bars`
+    /// bars, all in its section.
+    Hairpin {
+        swell: Swell,
+        bars: u8,
+        #[serde(default = "first_beat")]
+        beat: u8,
+        #[serde(default)]
+        until: u8,
+    },
     /// The bar plays the one before it again, and is drawn as the sign that
     /// says so (`%`). Off: its chords are written out.
     RepeatBar,
@@ -702,6 +710,7 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         BarMark::RepeatEnd { times } if !(2..=9).contains(times) => refuse("a repeat is played 2 to 9 times"),
         BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
         BarMark::Hairpin { bars, .. } if !(1..=64).contains(bars) => refuse("a hairpin is over 1 to 64 bars"),
+        BarMark::Hairpin { bars: 1, beat, until, .. } if *until != 0 && until < beat => refuse("a hairpin ends after it starts"),
         BarMark::Dynamic { .. }
         | BarMark::Tempo { .. }
         | BarMark::Meter { .. }

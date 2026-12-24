@@ -107,7 +107,7 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, 
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
-    let title = format!("{} ({})", action.label(), action.key_here());
+    let title = action.tip(&action.label());
     rsx! {
         div {
             "data-tool": "{action.id()}",
@@ -144,6 +144,9 @@ pub enum Glyph {
     Note(keyflow_lang::edit::Value),
     Dot,
     Tie,
+    /// A slur over two notes.
+    Slur,
+    Beam,
     Rest,
     /// A fermata: held as long as it's wanted.
     Fermata,
@@ -186,6 +189,17 @@ impl Glyph {
             Glyph::Tie => {
                 rsx! { path { d: "M2.5 8.5q6.5 6 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" } }
             }
+            Glyph::Slur => rsx! {
+                path { d: "M3 9q6 -7.5 12 0", fill: "none", stroke: ink, stroke_width: "1.4", stroke_linecap: "round" }
+                ellipse { cx: "3.8", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
+                ellipse { cx: "14.2", cy: "13", rx: "2.2", ry: "1.6", fill: ink }
+            },
+            Glyph::Beam => rsx! {
+                path { d: "M5.6 13V4.2M15.4 13V4.2", fill: "none", stroke: ink, stroke_width: "1.2" }
+                path { d: "M5 2.8H16V5.6H5z", fill: ink }
+                ellipse { cx: "3.8", cy: "13.4", rx: "2.2", ry: "1.6", fill: ink }
+                ellipse { cx: "13.6", cy: "13.4", rx: "2.2", ry: "1.6", fill: ink }
+            },
             Glyph::Fermata => rsx! {
                 path { d: "M2.5 13a6.5 6.5 0 0 1 13 0", fill: "none", stroke: ink, stroke_width: "1.6", stroke_linecap: "round" }
                 circle { cx: "9", cy: "11.6", r: "1.5", fill: ink }
@@ -230,7 +244,7 @@ fn Toolbar() -> Element {
                 Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: lit(Action::Dot) }
                 Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: lit(Action::Tie) }
                 Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: lit(Action::Rest) }
-                Tool { action: Action::Triplet, label: "3", lit: lit(Action::Triplet) }
+                Tool { action: Action::Tuplet(3), label: "3", lit: lit(Action::Tuplet(3)) }
             }
             ToolPill {
                 Tool { action: Action::Accidental(-1), label: "♭", lit: lit(Action::Accidental(-1)) }
@@ -589,18 +603,20 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
     }
 }
 
-/// The clef the chart's staves open with, chosen: bass is how a chart with
-/// none written is drawn, so choosing it takes the word off the header.
+/// The clef the chart's staves open with, chosen: the one it has by itself
+/// ([`clef_of_notes`](chord_chart::Chart::clef_of_notes)) takes the word off
+/// the header.
 #[component]
 fn ClefChoice(clef: String) -> Element {
     let keyflow: Keyflow = use_context();
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
-    let now = if clef.is_empty() { chart::CLEFS[0].to_owned() } else { clef };
+    let by_itself = use_memo(move || keyflow_lang::parse(keyflow.chart.read().text.as_str()).map_or(chart::CLEFS[0], |chart| chart.clef_of_notes().word()));
+    let now = if clef.is_empty() { by_itself().to_owned() } else { clef };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "Clef" }
             div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px;",
-                for (n, name) in chart::CLEFS.into_iter().enumerate() {
+                for name in chart::CLEFS {
                     button {
                         key: "{name}",
                         "data-clef": "{name}",
@@ -611,7 +627,7 @@ fn ClefChoice(clef: String) -> Element {
                             if now == name { ACCENT } else { "#1D1E22" },
                             if now == name { ON_ACCENT } else { INK },
                         ),
-                        onclick: move |_| keyflow.set_header_line(chart::HeaderField::Clef, if n == 0 { String::new() } else { name.to_owned() }),
+                        onclick: move |_| keyflow.set_header_line(chart::HeaderField::Clef, if name == by_itself() { String::new() } else { name.to_owned() }),
                         "{name}"
                     }
                 }
@@ -741,6 +757,8 @@ fn Status() -> Element {
     let errors = use_context::<crate::state::Problems>().0.read().iter().filter(|problem| problem.error).count();
     let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
+    // The mode is said beside it.
+    let said = said.strip_prefix("Normal mode · ").unwrap_or(&said);
     let errors = if errors == 1 {
         "1 error".to_owned()
     } else {

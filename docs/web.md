@@ -286,7 +286,7 @@ its tabs opens:
 |---|---|---|
 | `session` | Session, Mixer, Editor, FX | view-shell, timeline-view, mixer-view, Frame, web-canvas |
 | `signal` | Signal, Switches, Macros, Browser | signal-live-view's pages, the rig's link |
-| `ignition` | every `Tab::is_lights` tab, Realtime | the Lights pages (launcher-view's `LightsView`), the desk and busk, the stage |
+| `ignition` | every `Tab::is_lights` tab, Realtime | the lighting pages (`ignition-pages`), their settings, the stage. The Ignition web app isn't split: its window (`lights::IgnitionWindow`) is the family's, as the desktop's |
 
 The audio engine (`engine/`) and Signal's rig (`signal/signal_web.wasm`)
 were already their own files, fetched only in a mode that hears and on

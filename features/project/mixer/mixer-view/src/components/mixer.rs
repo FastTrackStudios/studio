@@ -65,6 +65,9 @@ pub fn MixerPanel(
     /// scrolls itself.
     #[props(default)]
     on_scroll: Option<EventHandler<mixer::MixerViewAction>>,
+    /// The master's strip alone, to stand beside the tracks'.
+    #[props(default)]
+    master: bool,
 ) -> Element {
     let selected: Vec<track::TrackId> = timeline.as_ref().map(|timeline| timeline.presence.tracks.clone()).unwrap_or_default();
     let mut folders = mixer_store::use_folder_state();
@@ -79,16 +82,20 @@ pub fn MixerPanel(
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
     let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
-    let (track_list, depths) = mixer_view_model::visible_in_mixer(&strips, &folded);
+    let (track_list, depths) = if master { (vec![mixer_view_model::master(&project)], vec![0]) } else { mixer_view_model::visible_in_mixer(&strips, &folded) };
+    // The inserts of the strips on the other side of the master's edge: the
+    // two racks are as tall as each other, so every fader lines up.
+    let beside: Vec<effect_chains::Owner> = if master { mixer_view_model::visible_in_mixer(&strips, &folded).0.iter().map(|strip| owner_of(strip.id)).collect() } else { vec![effect_chains::Owner::Master] };
     // Measured beats seeded: the strips draw at the row the dock actually
     // gave them, or the prop until the measurement lands.
     let strip_h = measured_h.read().unwrap_or(height);
     // A strip's input menu, open: whose, and where in the strips' box.
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
     // One of a strip's other lists, open: which, whose, and where.
-    let mut list_open = use_signal(|| None::<(hit::Menu, track::TrackId, f64, f64)>);
+    let mut list_open = use_signal(|| None::<(hit::Menu, StripId, f64, f64)>);
     // The inserts with their controls shown, and a preset being named.
-    let inserts_open = use_signal(Vec::new);
+    let own_open = use_signal(Vec::new);
+    let inserts_open = try_use_context::<super::rack::InsertsShown>().map_or(own_open, |shown| shown.0);
     let naming = use_signal(|| None);
     let inserts_host = try_use_context::<super::rack::InsertsHost>();
 
@@ -278,8 +285,8 @@ pub fn MixerPanel(
                 touch(touches, Touching::LetGo);
             }
             let mut open = |which: hit::Menu, guid: &str| {
-                if let Some(StripId::Track(track)) = mixer_view_model::id_of(guid) {
-                    list_open.set(Some((which, track, at.0, at.1)));
+                if let Some(strip) = mixer_view_model::id_of(guid) {
+                    list_open.set(Some((which, strip, at.0, at.1)));
                 }
             };
             for act in effects.commit {
@@ -446,7 +453,8 @@ pub fn MixerPanel(
             // The tracks' inserts, over their strips.
             super::rack::InsertRack {
                 project: project.clone(),
-                tracks: shown.iter().filter_map(|(track, ..)| if let StripId::Track(id) = track.id { Some(id) } else { None }).collect::<Vec<_>>(),
+                owners: shown.iter().map(|(track, ..)| owner_of(track.id)).collect::<Vec<_>>(),
+                beside,
                 picked: selected.clone(),
                 width: f64::from(width),
                 scroll: scrolled,
@@ -579,14 +587,14 @@ pub fn MixerPanel(
                 if let Some((track, left, top)) = choosing_input() {
                     super::input_menu::StripInputMenu { track, left, top, onchosen: move |()| choosing_input.set(None) }
                 }
-                if let Some((which, track, left, top)) = list_open() {
+                if let Some((which, strip, left, top)) = list_open() {
                     super::strip_list::AskList {
                         named: which.name(),
-                        rows: rows_of(which, &project, track, &selected),
+                        rows: rows_of(which, &project, strip, &selected),
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
-                        onpick: move |ask: Ask| super::rack::done(ask, effect_chains::Owner::Track(track), execute, inserts_host, inserts_open, naming),
+                        onpick: move |ask: Ask| super::rack::done(ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
                         onchosen: move |()| list_open.set(None),
                     }
                 }
@@ -657,18 +665,26 @@ pub fn MixerPanel(
     }
 }
 
-/// The list button `which` of `track`'s strip opens.
-fn rows_of(which: hit::Menu, project: &ProjectState, track: track::TrackId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
+/// Whose effects strip `id`'s inserts are.
+fn owner_of(id: StripId) -> effect_chains::Owner {
+    match id {
+        StripId::Track(track) => effect_chains::Owner::Track(track),
+        StripId::Master(_) => effect_chains::Owner::Master,
+    }
+}
+
+/// The list button `which` of `strip` opens.
+fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[track::TrackId]) -> Vec<Row<Ask>> {
     use mixer_view_model::{groups, inserts, modes, output, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
-    match which {
-        hit::Menu::Sends => edits(sends::menu(project, track)),
-        hit::Menu::Group => edits(groups::menu(project, track, picked)),
-        hit::Menu::Output => edits(output::menu(project, track, picked)),
-        hit::Menu::Automation => edits(modes::automation_menu(project, track.into(), picked)),
-        hit::Menu::PanMode => edits(modes::pan_menu(project, track.into(), picked)),
-        hit::Menu::Fx => inserts::chain_menu(project, effect_chains::Owner::Track(track), picked, &super::rack::presets()),
-        hit::Menu::Strip => {
+    match (which, strip) {
+        (hit::Menu::Sends, StripId::Track(track)) => edits(sends::menu(project, track)),
+        (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
+        (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
+        (hit::Menu::Automation, _) => edits(modes::automation_menu(project, strip, picked)),
+        (hit::Menu::PanMode, _) => edits(modes::pan_menu(project, strip, picked)),
+        (hit::Menu::Fx, _) => inserts::chain_menu(project, owner_of(strip), picked, &super::rack::presets()),
+        (hit::Menu::Strip, _) => {
             let lists = [
                 ("Output", hit::Menu::Output),
                 ("Sends", hit::Menu::Sends),
@@ -677,10 +693,16 @@ fn rows_of(which: hit::Menu, project: &ProjectState, track: track::TrackId, pick
                 ("Pan", hit::Menu::PanMode),
                 ("Groups", hit::Menu::Group),
             ];
-            lists.into_iter().map(|(label, which)| Row::Sub(label.into(), rows_of(which, project, track, picked))).collect()
+            let lists = lists.into_iter().map(|(label, which)| (label, rows_of(which, project, strip, picked)));
+            let staging = match strip {
+                StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
+                StripId::Master(_) => Vec::new(),
+            };
+            lists.chain([("Gain stage", staging)]).filter(|(_, rows)| !rows.is_empty()).map(|(label, rows)| Row::Sub(label.into(), rows)).collect()
         }
-        // The input's list is its own (`input_menu`); icons' lands with #856.
-        hit::Menu::Input | hit::Menu::Icon => Vec::new(),
+        // The master goes to the outputs, and is in no group. The input's
+        // list is its own (`input_menu`); icons' lands with #856.
+        (hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output, StripId::Master(_)) | (hit::Menu::Input | hit::Menu::Icon, _) => Vec::new(),
     }
 }
 

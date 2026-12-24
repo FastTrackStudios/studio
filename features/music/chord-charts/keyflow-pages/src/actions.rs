@@ -85,10 +85,16 @@ pub enum Action {
     Note(Value),
     Dot,
     Tie,
+    /// A slur over the notes selected.
+    Slur,
+    /// One beam over the notes selected, or a note by itself.
+    Beam,
+    Tenuto,
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
     SilentSpace,
-    Triplet,
+    /// This many notes in the time of one.
+    Tuplet(u8),
     /// The next note flat (-1), natural (0) or sharp (1).
     Accidental(i8),
     /// The key's chord on degree 1 to 7, written on the selected beat.
@@ -114,6 +120,8 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
+    /// The notes selected kept, and rests in their place.
+    CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
     /// In note input the last note again; else the selected bars written
@@ -150,6 +158,8 @@ pub enum Action {
     Loop,
     /// A click on every beat while it plays, on or off.
     Click,
+    /// The chords alone played, the melody alone, or both again.
+    Plays,
     /// The pen out over the chart, or put away: the person's own marks.
     Annotate,
     /// The selected bars kept as a snippet.
@@ -347,8 +357,8 @@ impl Mark {
             Mark::Sign(sign) => sign.words().into(),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
-            Mark::Hairpin(Swell::Crescendo) => "Crescendo over the selected bars".into(),
-            Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over the selected bars".into(),
+            Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
+            Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over what is selected".into(),
         }
     }
 
@@ -387,7 +397,7 @@ impl Mark {
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
             Mark::Break(starts) => BarMark::Break { starts },
-            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1 },
+            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1, beat: 1, until: 0 },
         }
     }
 
@@ -432,6 +442,11 @@ pub enum Does {
     Own,
 }
 
+/// What a tuplet of `notes` (2 to 9) is called.
+fn tuplet_name(notes: u8) -> &'static str {
+    ["Duplet", "Triplet", "Quadruplet", "Quintuplet", "Sextuplet", "Septuplet", "Octuplet", "Nonuplet"][usize::from(notes.clamp(2, 9)) - 2]
+}
+
 impl Action {
     /// Every action, in the `?` sheet's order.
     #[must_use]
@@ -440,7 +455,8 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Rest, Action::SilentSpace, Action::Triplet]);
+        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Beam, Action::Rest, Action::SilentSpace]);
+        all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
         all.extend([
@@ -455,6 +471,7 @@ impl Action {
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
             Action::Articulate(Articulation::Marcato),
+            Action::Tenuto,
             Action::Articulate(Articulation::Fermata),
             Action::Articulate(Articulation::Stop),
             Action::AddBar,
@@ -467,9 +484,9 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::Repeat, Action::LongRest]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::CutNotes, Action::PasteBars, Action::Repeat, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
-        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Annotate]);
+        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Plays, Action::Annotate]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -509,9 +526,12 @@ impl Action {
             Action::Note(value) => format!("note.{}", value_name(value).0.to_lowercase()),
             Action::Dot => "note.dot".into(),
             Action::Tie => "note.tie".into(),
+            Action::Slur => "note.slur".into(),
+            Action::Beam => "note.beam".into(),
+            Action::Tenuto => "note.tenuto".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
-            Action::Triplet => "note.triplet".into(),
+            Action::Tuplet(notes) => format!("note.{}", tuplet_name(notes).to_lowercase()),
             Action::Accidental(-1) => "note.flat".into(),
             Action::Accidental(0) => "note.natural".into(),
             Action::Accidental(_) => "note.sharp".into(),
@@ -533,6 +553,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
@@ -551,6 +572,7 @@ impl Action {
             Action::Speed(_) => "practise.slower".into(),
             Action::Loop => "practise.loop".into(),
             Action::Click => "practise.click".into(),
+            Action::Plays => "practise.parts".into(),
             Action::Annotate => "view.annotate".into(),
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
@@ -595,9 +617,12 @@ impl Action {
             Action::Note(value) => format!("{} note", value_name(value).0),
             Action::Dot => "Dot".into(),
             Action::Tie => "Tie".into(),
+            Action::Slur => "Slur".into(),
+            Action::Beam => "Beam".into(),
+            Action::Tenuto => "Tenuto".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
-            Action::Triplet => "Triplet".into(),
+            Action::Tuplet(notes) => tuplet_name(notes).into(),
             Action::Accidental(-1) => "Flat".into(),
             Action::Accidental(0) => "Natural".into(),
             Action::Accidental(_) => "Sharp".into(),
@@ -621,8 +646,9 @@ impl Action {
             }
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
-            Action::CopyBars => "Copy the bars".into(),
-            Action::PasteBars => "Paste the bars".into(),
+            Action::CopyBars => "Copy".into(),
+            Action::CutNotes => "Cut the notes".into(),
+            Action::PasteBars => "Paste".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
@@ -640,6 +666,7 @@ impl Action {
             Action::Speed(_) => "Play slower".into(),
             Action::Loop => "Loop the bars or the section".into(),
             Action::Click => "Click on every beat".into(),
+            Action::Plays => "Play the chords, the melody or both".into(),
             Action::Annotate => "Your own marks on the chart".into(),
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
@@ -682,9 +709,10 @@ impl Action {
             Action::Note(value) => ["1", "2", "3", "4", "5", "6", "7"][usize::from(value_name(value).1 - 1)],
             Action::Dot => ".",
             Action::Tie => "T",
+            Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace => "palette",
-            Action::Triplet => "Ctrl+3",
+            Action::SilentSpace | Action::Beam => "palette",
+            Action::Tuplet(notes) => ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2],
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
@@ -696,6 +724,7 @@ impl Action {
             Action::Speed(_) => "Ctrl+Alt+-",
             Action::Loop => "Ctrl+Alt+L",
             Action::Click => "Ctrl+Alt+K",
+            Action::Plays => "Ctrl+Alt+J",
             Action::Annotate => "Ctrl+Alt+P",
             Action::Push(Push::Eighth) => "'",
             Action::Push(Push::Sixteenth) => "\"",
@@ -707,11 +736,12 @@ impl Action {
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Marcato) => "Shift+O",
-            Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
+            Action::Tenuto | Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
             Action::CopyBars => "Ctrl+C",
+            Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
@@ -762,7 +792,7 @@ impl Action {
             Action::PreviousTab => Some("Alt+Shift+Z"),
             Action::Space(SpaceId::Home) => Some("Alt+Shift+1"),
             Action::Space(SpaceId::Chart) => Some("Alt+Shift+2"),
-            Action::Triplet => Some("Alt+Shift+3"),
+            Action::Tuplet(3) => Some("Alt+Shift+3"),
             _ => None,
         }
     }
@@ -778,6 +808,16 @@ impl Action {
     #[must_use]
     pub fn key_here(self) -> &'static str {
         self.key_on(cfg!(target_arch = "wasm32"))
+    }
+
+    /// `name` with the key that does this after it, as a tooltip says it:
+    /// `Tie (T)`, or `name` alone when no key does.
+    #[must_use]
+    pub fn tip(self, name: &str) -> String {
+        match self.key_here() {
+            "palette" | "" => name.to_owned(),
+            key => format!("{name} ({key})"),
+        }
     }
 
     /// The action a browser's second key asks for ([`Action::web_key`]):
@@ -812,9 +852,12 @@ impl Action {
             }),
             Action::Dot => page(V::ToggleDot),
             Action::Tie => page(V::ToggleTie),
+            Action::Slur => page(V::ToggleSlur),
+            Action::Beam => page(V::ToggleBeam),
+            Action::Tenuto => page(V::ToggleTenuto),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),
-            Action::Triplet => page(V::ToggleTriplet),
+            Action::Tuplet(notes) => page(V::MakeTuplet { notes }),
             Action::Accidental(by) => page(V::SetAccidental { by }),
             Action::Push(by) => page(V::TogglePush { by }),
             Action::TypeChord => page(V::TypeChord),
@@ -863,6 +906,7 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CutNotes
             | Action::PasteBars
             | Action::Repeat
             | Action::LongRest
@@ -871,6 +915,7 @@ impl Action {
             | Action::Speed(_)
             | Action::Loop
             | Action::Click
+            | Action::Plays
             | Action::Annotate
             | Action::Mix(_) => Does::Own,
         }
@@ -895,6 +940,7 @@ impl Action {
             ("m", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::Midi)),
             ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
+            ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
@@ -909,6 +955,7 @@ impl Action {
             ("-", true, true, _) => Some(Action::Speed(-1)),
             ("l", true, true, _) => Some(Action::Loop),
             ("k", true, true, _) => Some(Action::Click),
+            ("j", true, true, _) => Some(Action::Plays),
             ("p", true, true, _) => Some(Action::Annotate),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),

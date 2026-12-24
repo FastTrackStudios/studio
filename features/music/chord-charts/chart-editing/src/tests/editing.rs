@@ -482,7 +482,7 @@ fn a_dynamic_is_on_its_beat_and_a_bar_has_one_a_beat() {
 #[test]
 fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
     use chart::{BarMark, Swell};
-    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars };
+    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars, beat: 1, until: 0 };
     let louder = marked(MARKED, 1, hairpin(Swell::Crescendo, 2), true);
     assert!(louder.contains("\nhairpin < 1..+1\nG\n"), "{louder}");
     assert_eq!(crate::bar_marks(&louder, 1), [hairpin(Swell::Crescendo, 2)]);
@@ -496,6 +496,13 @@ fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
     assert!(again.contains("@drums \"Down\"\ndyn p\n") && !again.contains("Build"), "one cue, over the dynamic: {again}");
     let off = marked(&marks, 1, hairpin(Swell::Diminuendo, 1), false);
     assert!(off.contains("\ndyn p\nG\n") && !off.contains("hairpin"), "{off}");
+    // Over beats of a bar, one after another, each its own.
+    let beats = |swell, beat, until| BarMark::Hairpin { swell, bars: 1, beat, until };
+    let both = marked(&marked(MARKED, 1, beats(Swell::Crescendo, 1, 2), true), 1, beats(Swell::Diminuendo, 3, 4), true);
+    assert!(both.contains("\nhairpin < 1..+0:2\nhairpin > 3..+0\nG\n"), "{both}");
+    assert_eq!(crate::bar_marks(&both, 1), [beats(Swell::Crescendo, 1, 2), beats(Swell::Diminuendo, 3, 0)]);
+    let one = marked(&both, 1, beats(Swell::Crescendo, 1, 2), false);
+    assert!(!one.contains("hairpin <") && one.contains("hairpin > 3..+0"), "{one}");
     let past = edit_text(MARKED, &ChartAction::SetBarMark { bar: 2, mark: hairpin(Swell::Crescendo, 40), on: true });
     assert!(matches!(past, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "past its section's end: {past:?}");
 }

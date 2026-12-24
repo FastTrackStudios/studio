@@ -122,3 +122,41 @@ fn six_eight_reads_in_dotted_quarters() {
          dyn f@4\n<< C ; m{ E:48 F:48 G:48 A:44 G:48 } >>\nF\n->90bpm G\n",
     );
 }
+
+/// Hits name each new chord, and once; a chord pushed inside its bar keeps
+/// its accent, and one pushed in from the next line has room for it under
+/// its symbol and is named again over that line's first beat; a tie reaches over a barline that's written out.
+#[test]
+fn accents_stand_under_their_chords() {
+    picture(
+        "accents",
+        0.56,
+        "Accents - Test\n#D 120bpm 4/4\n\n[Hits] 2\n>F_4 >F_4 r8 >F_8 >C_4 | C_8 >G_4. >F_2\n\n\
+         VS 2\nF_2. C_4 ~ | C_8 G_4. F_2\n\nBR 4\nG | Em // >'D // | G | A\n\nPRE 2\n>'G / >'G / >'G / >'G / | C\n",
+    );
+}
+
+/// A beam written by hand (`[` to `]`) replaces the meter's own; `[]` is a
+/// note by itself, with its flag.
+#[test]
+fn beams_go_where_they_are_written() {
+    picture(
+        "beams-by-hand",
+        0.3,
+        "Beams - Test\n#C 96bpm 4/4\n\nVS 3\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 } >>\n\
+         << F ; m{ E:48[ F:48 G:48] A:48[ G:48 F:48] E:48[ D:48] } >>\n\
+         << G ; m{ G:48[] A:48 G:416[ F:416 E:416 D:416] C:42 } >>\n",
+    );
+}
+
+/// The plain beats of a bar a push spills into are slashes, however the bar
+/// is written, and the pushed chord stands over the eighth it comes in on.
+#[test]
+fn a_push_spills_into_plain_beats() {
+    picture(
+        "push-spills",
+        0.55,
+        "Spills - Test\n#C 96bpm 4/4\n\nVS 12\nA | >'G | C | 'F\nA //// | >'G //// | C //// | 'F ////\nA D | 'G | C_2 E_4 F_4 | 'F\n",
+    );
+}

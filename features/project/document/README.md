@@ -104,7 +104,7 @@ groups (
     {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}
 )
 editing (
-    {id 1, name "Kit", detect {crest_db 5, key_under_db 24, retrig_ms 40, trust "Auto"}, note_map {}, plan (), preset {name "plain", classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, strength 1, sure_ms 15, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({track 2, classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, weight 1})}
+    {id 1, name "Kit", detect {crest_db 5, key_under_db 24, retrig_ms 40, sensitivity_db 0, trust "Auto"}, note_map {}, plan (), preset {name "plain", classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, method "slice", strength 1, sure_ms 15, swing 50, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({track 2, classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, weight 1})}
 )
 edit-events (
     {group 1, id "k1", at 1.5, class "Kick", confidence 1, flags (), heard "unknown", note "", origin "auto", peak_db 0, take ""}

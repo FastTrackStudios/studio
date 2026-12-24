@@ -2,9 +2,6 @@
 //! the stage's picture, the show's bar, the song's bar and the transport.
 //! It tells the window's strip ([`crate::shell::Strip`]) what's live and
 //! does what the strip's presses ask.
-//!
-//! The app mounts it where it mounted `launcher_view::LightsView`, with the
-//! same props and the same asks out.
 
 use dioxus::prelude::*;
 use launcher_model::Press;
@@ -13,7 +10,7 @@ use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::ignition::{Ask, Ignition, IgnitionPress, Mode, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
-use launcher_view::{InLauncher, now_ms, use_busk, use_send};
+use launcher_view::{InLauncher, LinkChip, RemoteBusk, now_ms, use_busk, use_send};
 
 use crate::busk::{BuskPage, Ui, ViewBar};
 use crate::fx::FxPage;
@@ -23,14 +20,17 @@ use crate::looks::LooksPage;
 use crate::parts::{Room, Say};
 use crate::show::ShowPage;
 use crate::rig::RigPage;
+use crate::safety::Safety;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
 
-/// How the page is laid out: a phone's one column, an iPad upright (the
+/// How the page is laid out: a phone's one column, a phone on its
+/// side (two, and no stage), an iPad upright (the
 /// stage over the page), a wide window (the page beside the stage and the
 /// arrangement).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Phone,
+    Side,
     Tall,
     Wide,
 }
@@ -40,6 +40,7 @@ impl Layout {
     pub fn of(size: Option<(f64, f64)>) -> Layout {
         match size {
             None => Layout::Phone,
+            size if crate::shell::on_its_side(size) => Layout::Side,
             Some((width, height)) if crate::shell::form_factor(width, height) == app_shell::ui::FormFactor::Phone => Layout::Phone,
             Some((width, height)) if width >= 960.0 && width > height => Layout::Wide,
             Some(_) => Layout::Tall,
@@ -50,6 +51,7 @@ impl Layout {
     pub fn class(self) -> &'static str {
         match self {
             Layout::Phone => "is-phone",
+            Layout::Side => "is-side",
             Layout::Tall => "is-tall",
             Layout::Wide => "is-wide",
         }
@@ -124,6 +126,9 @@ pub fn Pages(
     /// The lights off the show by hand, as the engine says.
     #[props(default)]
     manual: Option<bool>,
+    /// Opens the app's settings, from Home (none: no button).
+    #[props(default)]
+    on_settings: Option<EventHandler<()>>,
     /// The song's progress bar (a phone's; a wide window has the arrangement).
     #[props(default)]
     progress: Option<Element>,
@@ -165,6 +170,7 @@ pub fn Pages(
     let send = use_send(light);
     let say = use_context_provider(Say::new);
     let mut ui = use_signal(Ui::default);
+    let mut safety = use_signal(|| false);
     let empty = use_signal(PhoneDesk::default);
     let here: ReadSignal<PhoneDesk> = desk.unwrap_or_else(|| empty.into());
     let ig = use_ignition(&shows, start, manual);
@@ -176,6 +182,10 @@ pub fn Pages(
         }
     });
     let page = Page::of(tab);
+    // On a device that plays another machine's lights, the output is that machine's.
+    let link = try_use_context::<LinkChip>();
+    let linked = try_use_context::<RemoteBusk>().is_some();
+    let output = link.filter(|_| linked).and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref())).unwrap_or(output);
     // Something to play: a set's song.
     let playing = launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine()).then_some(playing);
     tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
@@ -183,6 +193,7 @@ pub fn Pages(
         let mut home = shell.home;
         match press {
             ShellPress::Page(to) => {
+                safety.set(false);
                 home.set(false);
                 ui.write().more = false;
                 if to != page {
@@ -191,6 +202,11 @@ pub fn Pages(
             }
             ShellPress::Home => home.toggle(),
             ShellPress::Stage => stage.toggle(),
+            ShellPress::Output if linked => {
+                if let Some(LinkChip(_, Some(open))) = link {
+                    open.call(());
+                }
+            }
             ShellPress::Output => {
                 // A fault says what's wrong; the output is turned from the rest.
                 let fault = match &shell.strip.peek().output {
@@ -211,7 +227,11 @@ pub fn Pages(
                 }
             }
             ShellPress::Tap => send.call(BuskPress::Tap(now_ms())),
-            ShellPress::Black => send.call(BuskPress::Hold(Hold::BlackOut)),
+            ShellPress::Black => {
+                safety.set(false);
+                send.call(BuskPress::Hold(Hold::BlackOut));
+            }
+            ShellPress::Safety => safety.toggle(),
             ShellPress::Play => ask_launcher(launcher, Press::PlaySong),
             ShellPress::Song(by) => ask_launcher(launcher, Press::Step(by)),
             ShellPress::Section(by) => ask_launcher(launcher, Press::Section(by)),
@@ -225,9 +245,10 @@ pub fn Pages(
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();
     let view = busk.read().view;
+    let black = busk.read().hold == Some(Hold::BlackOut);
     let mode = ig.read().mode();
     let body = if home {
-        rsx! { HomePage { venue: venue.clone(), on_light: light } }
+        rsx! { HomePage { venue: venue.clone(), on_light: light, on_settings } }
     } else {
         match page {
             Page::Busk => rsx! {
@@ -246,27 +267,35 @@ pub fn Pages(
     };
     // An action's controls open where the stage was: the pads don't move.
     let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Busk && ui.read().controls_open());
+    // The busk page has its own view badge, and Home has none.
+    let viewed = page != Page::Busk && !home;
     // A wide window's transport is on its control bar.
-    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Busk | Page::Show) || home } });
+    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: layout == Layout::Side || !matches!(page, Page::Busk | Page::Show) || home } });
     rsx! {
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
-                if staged {
-                    div { class: if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                // Kept while Home or an action's controls cover it: a stage takes seconds to start.
+                if layout == Layout::Phone && stage() {
+                    div { class: if !staged { "gn-stage out" } else if page == Page::Busk { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
-                div { class: if staged { "gn-body staged" } else { "gn-body" },
-                    if page != Page::Busk && !home {
+                div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
+                    if viewed {
                         ViewBar { send }
                     }
                     {body}
                 }
                 {song}
-                if view != View::Live {
+                if safety() {
+                    Safety { show: shows.loaded.is_some(), desk: here, send, press: desk_press, on_show: move |()| press.call(IgnitionPress::Resume), on_close: move |()| safety.set(false) }
+                }
+                if black {
+                    div { class: "gn-ring v-black" }
+                } else if view != View::Live {
                     div { class: "gn-ring v-{view.name().to_lowercase()}" }
                 }
             }
-            if layout != Layout::Phone {
+            if matches!(layout, Layout::Tall | Layout::Wide) {
                 div { class: "gn-beside",
                     if stage() || arrangement.is_none() {
                         div { class: "gn-stage", "data-lights-feed": "", {feed} }
@@ -284,6 +313,17 @@ fn ask_launcher(launcher: Option<InLauncher>, press: Press) {
     if let Some(launcher) = launcher {
         launcher.press.call(press);
     }
+}
+
+/// What the strip says of a link to the lights machine, from its chip (its
+/// words and its dot).
+fn linked_output(chip: Option<&(String, String)>) -> Option<Output> {
+    let (words, dot) = chip?;
+    Some(match dot.as_str() {
+        "green" => Output::Linked,
+        "amber" | "red" => Output::Lost(words.clone()),
+        _ => Output::Linking,
+    })
 }
 
 /// The strip told what's live, only when it changed.
@@ -345,6 +385,7 @@ mod tests {
     #[test]
     fn an_ipad_upright_stacks_and_a_wide_window_sits_side_by_side() {
         assert_eq!(Layout::of(Some((402.0, 874.0))), Layout::Phone);
+        assert_eq!(Layout::of(Some((844.0, 390.0))), Layout::Side);
         assert_eq!(Layout::of(Some((820.0, 1180.0))), Layout::Tall);
         assert_eq!(Layout::of(Some((1180.0, 820.0))), Layout::Wide);
         assert_eq!(Layout::of(Some((1440.0, 900.0))), Layout::Wide);

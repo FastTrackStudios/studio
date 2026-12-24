@@ -70,6 +70,7 @@
 //!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
+mod tuned;
 pub mod varispeed;
 pub mod voice;
 pub mod warp;
@@ -85,13 +86,15 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use audio_item::{AudioItem, ChannelMode, KIND};
-use item::{Fade, FadeFrames, Item, ItemId, ItemPlayer, KindPlayer, Song};
+use item::{Fade, FadeFrames, Item, ItemId, ItemPlayer, KindData, KindPlayer, Song};
 use media::{Decoded, MediaId, MediaStore, MediaStoreRef, Source, Window};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Seconds};
 use transport::{Follow, Run, Timeline};
+use vocal_tuning::{Tuner as _, TunerRef, Tuning};
 
-use crate::{varispeed::History, voice::Voice, warp::Warp};
+pub use crate::tuned::{Room, Tuned};
+use crate::{tuned::Raw, varispeed::History, voice::Voice, warp::Warp};
 
 /// An item's envelopes as one clip of it plays them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -197,11 +200,16 @@ pub struct Clip {
     pub pan: f64,
     pub channels: ChannelMode,
     pub media: Source,
+    /// What its voice keeps in phase with, and how many frames later in it
+    /// what is heard with a frame of [`Clip::media`] is.
+    pub guide: Option<(Source, i64)>,
     pub how: How,
     /// Its media starts again where it runs out.
     pub looped: bool,
     /// Its envelopes, if it has any.
     pub curves: Option<Curves>,
+    /// Its recording's notes tuned, if any are.
+    pub tuned: Option<Tuned>,
 }
 
 /// A clip's media, as the reading paths read it.
@@ -209,6 +217,8 @@ enum Media<'a> {
     Resident(&'a Decoded),
     /// Frames of a window already checked to be there.
     Window(&'a media::Reading<'a>, usize, usize),
+    /// Tuned frames of a recording this many frames and channels.
+    Tuned(&'a tuned::Held, usize, usize),
 }
 
 impl Media<'_> {
@@ -217,21 +227,21 @@ impl Media<'_> {
     fn locate(&self, clip: &Clip, at: i64) -> Option<i64> {
         match self {
             Media::Resident(media) => clip.wrapped(at, media.frames() as i64),
-            Media::Window(_, frames, _) => if clip.looped { (at >= 0).then_some(at) } else { (0..*frames as i64).contains(&at).then_some(at) },
+            Media::Window(_, frames, _) | Media::Tuned(_, frames, _) => if clip.looped { (at >= 0).then_some(at) } else { (0..*frames as i64).contains(&at).then_some(at) },
         }
     }
 
     fn frames(&self) -> usize {
         match self {
             Media::Resident(media) => media.frames(),
-            Media::Window(_, frames, _) => *frames,
+            Media::Window(_, frames, _) | Media::Tuned(_, frames, _) => *frames,
         }
     }
 
     fn channel_count(&self) -> usize {
         match self {
             Media::Resident(media) => media.channel_count(),
-            Media::Window(_, _, count) => *count,
+            Media::Window(_, _, count) | Media::Tuned(_, _, count) => *count,
         }
     }
 
@@ -239,6 +249,7 @@ impl Media<'_> {
         match self {
             Media::Resident(media) => media.channel(channel).get(frame).copied().unwrap_or(0.0),
             Media::Window(reading, _, _) => reading.sample(frame as u64, channel),
+            Media::Tuned(held, _, _) => held.get(frame as i64, channel),
         }
     }
 }
@@ -248,34 +259,60 @@ enum Feed<'a> {
     Resident(&'a Decoded),
     /// A window, read a request at a time: what the last request found.
     Streamed { window: &'a Window, reading: Option<media::Reading<'a>> },
+    /// Tuned, a request at a time.
+    Tuned { raw: Raw<'a>, take: &'a dyn vocal_tuning::TunedTake, held: std::sync::MutexGuard<'a, tuned::Held> },
 }
 
 /// A clip's frames as its voice reads them: by content frame, looped or
-/// silent outside its media; before the clip's first frame (below it
-/// forward, above it reversed), silent too unless it loops (the vocoder
-/// reads half a frame or more around where it plays, and what's before
-/// the item isn't the item's, nor in its window).
+/// silent outside its media; a reversed clip's silent above its first
+/// frame too unless it loops (the vocoder reads half a frame or more
+/// around where it plays, and that isn't in its window).
 struct ClipFrames<'a> {
     clip: &'a Clip,
     feed: Feed<'a>,
+    /// The guide's, if the clip has one.
+    guide: Option<(Feed<'a>, i64)>,
 }
 
 impl<'a> ClipFrames<'a> {
-    /// The content frames the clip's own are within: from its first
-    /// frame on, the way it plays.
+    fn of(clip: &'a Clip, feed: Feed<'a>) -> ClipFrames<'a> {
+        let guide = clip.guide.as_ref().map(|(source, later)| {
+            let feed = match source {
+                Source::Resident(media) => Feed::Resident(media),
+                Source::Streamed(window) => Feed::Streamed { window, reading: None },
+            };
+            (feed, *later)
+        });
+        ClipFrames { clip, feed, guide }
+    }
+
+    /// The content frames a voice may read: all of the recording, what
+    /// leads up to the clip's first frame too (none of it plays, but a
+    /// vocoder started on silence hears an edge there and rings with it: a
+    /// click a few milliseconds in). A reversed clip's from its first frame
+    /// down, for its window holds nothing above it.
     fn bounds(&self) -> (i64, i64) {
         let reversed = matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some());
         match (self.clip.looped, reversed) {
             (true, _) => (i64::MIN, i64::MAX),
             (false, true) => (i64::MIN, self.clip.from),
-            (false, false) => (self.clip.from, i64::MAX),
+            (false, false) => (0, i64::MAX),
         }
     }
 
     /// The window's last reading checked: counted as missed if it was
     /// rewritten under it.
     fn finish(&mut self) {
-        if let Feed::Streamed { window, reading } = &mut self.feed
+        self.feed.finish();
+        if let Some((feed, _)) = &mut self.guide {
+            feed.finish();
+        }
+    }
+}
+
+impl Feed<'_> {
+    fn finish(&mut self) {
+        if let Feed::Streamed { window, reading } = self
             && let Some(reading) = reading.take()
             && !reading.kept()
         {
@@ -285,16 +322,59 @@ impl<'a> ClipFrames<'a> {
 }
 
 impl voice::Frames for ClipFrames<'_> {
-    fn prepare(&mut self, from: i64, until: i64) {
-        self.finish();
-        let (floor, ceiling) = self.bounds();
-        if let Feed::Streamed { window, reading } = &mut self.feed {
-            let (from, until) = (from.max(floor).max(0), until.min(ceiling.saturating_add(1)));
+    fn guided(&self) -> bool {
+        self.guide.is_some()
+    }
+
+    fn prepare_guide(&mut self, from: i64, until: i64) {
+        let (floor, _) = self.bounds();
+        let Some((feed, later)) = &mut self.guide else { return };
+        feed.finish();
+        if let Feed::Streamed { window, reading } = feed {
+            let (from, until) = (from.max(floor).saturating_add(*later).max(0), until.saturating_add(*later));
             if from < until {
-                // Offline, a waiting window waits for its frames (Window::read_waiting).
                 *reading = window.read_waiting(from as u64, until as u64);
                 if reading.is_none() {
                     window.missed();
+                }
+            }
+        }
+    }
+
+    fn guide_frame(&mut self, at: i64) -> f32 {
+        let (floor, ceiling) = self.bounds();
+        let Some((feed, later)) = &self.guide else { return 0.0 };
+        if at < floor || at > ceiling {
+            return 0.0;
+        }
+        let Ok(at) = usize::try_from(at.saturating_add(*later)) else { return 0.0 };
+        match feed {
+            Feed::Resident(media) => (0..media.channel_count()).filter_map(|n| media.channel(n).get(at)).sum(),
+            Feed::Streamed { window, reading: Some(reading) } if at < window.frames() => (0..window.channel_count()).map(|n| reading.sample(at as u64, n)).sum(),
+            // A guide is never tuned.
+            Feed::Streamed { .. } | Feed::Tuned { .. } => 0.0,
+        }
+    }
+
+    fn prepare(&mut self, from: i64, until: i64) {
+        self.feed.finish();
+        let (floor, ceiling) = self.bounds();
+        let (from, until) = (from.max(floor), until.min(ceiling.saturating_add(1)));
+        match &mut self.feed {
+            Feed::Resident(_) => {}
+            Feed::Streamed { window, reading } => {
+                let from = from.max(0);
+                if from < until {
+                    // Offline, a waiting window waits for its frames (Window::read_waiting).
+                    *reading = window.read_waiting(from as u64, until as u64);
+                    if reading.is_none() {
+                        window.missed();
+                    }
+                }
+            }
+            Feed::Tuned { raw, take, held } => {
+                if from < until {
+                    held.fill(*take, *raw, self.clip.looped, (from, until));
                 }
             }
         }
@@ -318,6 +398,7 @@ impl voice::Frames for ClipFrames<'_> {
                 }
                 self.clip.sample(window.channel_count(), |n| reading.sample(at as u64, n))
             }
+            Feed::Tuned { raw, held, .. } => self.clip.sample(tuned::channels(raw.channel_count()), |n| held.get(at, n)),
         }
     }
 }
@@ -362,9 +443,9 @@ impl Clip {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
-        if let Ok(at) = u64::try_from(at) {
+        if let Ok(at) = u64::try_from(first_read(self.tuned.as_ref(), at)) {
             window.offer(pass, distance, at);
         }
     }
@@ -400,10 +481,16 @@ impl Clip {
             return false;
         }
         let k = (from - self.start, until - self.start);
+        if let Some(tuned) = &self.tuned
+            && let Some(held) = tuned.room.take()
+        {
+            self.play_tuned(run, out, k, tuned, held);
+            return true;
+        }
         match (&self.media, &self.how) {
             (Source::Resident(media), _) => self.read(run, out, k, Media::Resident(media)),
             (Source::Streamed(window), How::Vocoder(voice)) => {
-                let mut frames = ClipFrames { clip: self, feed: Feed::Streamed { window, reading: None } };
+                let mut frames = ClipFrames::of(self, Feed::Streamed { window, reading: None });
                 self.vocode(run, out, k, voice, &mut frames);
                 frames.finish();
             }
@@ -424,6 +511,30 @@ impl Clip {
             }
         }
         true
+    }
+
+    /// Item frames `from..until` of the clip, its recording tuned.
+    fn play_tuned<'a>(&'a self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), tuned: &'a Tuned, mut held: std::sync::MutexGuard<'a, tuned::Held>) {
+        let raw = match &self.media {
+            Source::Resident(media) => Raw::Resident(media),
+            Source::Streamed(window) => Raw::Window(window),
+        };
+        if let How::Vocoder(voice) = &self.how {
+            let feed = Feed::Tuned { raw, take: &*tuned.take, held };
+            // By its own sound, never a guide's: the guide isn't sung at the
+            // pitches this is.
+            return self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed, guide: None });
+        }
+        let mut k = from;
+        while k < until {
+            let end = (k + tuned::STRETCH).min(until);
+            let reads = self.reads((k, end));
+            // Silent only past any rate a voice is played at.
+            if held.fill(&*tuned.take, raw, self.looped, reads) {
+                self.read(run, out, (k, end), Media::Tuned(&held, raw.frames() as usize, tuned::channels(raw.channel_count())));
+            }
+            k = end;
+        }
     }
 
     /// Item frames `from..until` of the clip, read from `media` as it's
@@ -449,7 +560,7 @@ impl Clip {
             }),
             How::Vocoder(voice) => {
                 if let Media::Resident(media) = media {
-                    self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed: Feed::Resident(media) });
+                    self.vocode(run, out, (from, until), voice, &mut ClipFrames::of(self, Feed::Resident(media)));
                 }
             }
         }
@@ -652,9 +763,14 @@ pub fn clip_with<M: Into<Source>>(
         pan: audio.pan,
         channels: audio.channels,
         media: media(&audio)?.into(),
+        guide: audio.guide.as_ref().filter(|_| matches!(how, How::Vocoder(_)) && !item.loop_source && !item.reversed).and_then(|guide| {
+            let guiding = AudioItem::new(guide.source.0.clone());
+            Some((media(&guiding)?.into(), frames(guide.later)))
+        }),
         how,
         looped: item.loop_source,
         curves: curves.and_then(|curves| Curves::of(item, curves, per_second)),
+        tuned: None,
     })
 }
 
@@ -715,6 +831,12 @@ pub fn first_frame(item: &Item, rate: SampleRate) -> i64 {
     Warp::of(item, f64::from(rate.hz())).at(0.0).floor().max(0.0) as i64
 }
 
+/// The first media frame read to play content frame `at`: `at` itself,
+/// unless a tuned take reads from before it.
+fn first_read(tuned: Option<&Tuned>, at: i64) -> i64 {
+    tuned.map_or(at, |tuned| tuned.take.first_read(at).min(at).max(0))
+}
+
 /// The audio kind's player part, registered in the engine's
 /// [`item::ItemKinds`]: makes a player per track, loading media through
 /// the store as items need it.
@@ -723,6 +845,8 @@ pub struct AudioItems {
     pub rate: SampleRate,
     /// Every player's [`KeepPitch`].
     pub keep_pitch: KeepPitch,
+    /// Who plays a take whose notes are tuned.
+    pub tuner: TunerRef,
 }
 
 impl KindPlayer for AudioItems {
@@ -747,6 +871,9 @@ impl KindPlayer for AudioItems {
             landings: Mutex::new(Vec::new()),
             voices: Mutex::new(HashMap::new()),
             missing: Mutex::new(HashMap::new()),
+            tuner: self.tuner.clone(),
+            tuned: Mutex::new(HashMap::new()),
+            room: std::sync::OnceLock::new(),
         };
         (Box::new(processor), Box::new(follower))
     }
@@ -761,6 +888,7 @@ struct Landing {
     how: How,
     source: MediaId,
     window: Arc<Window>,
+    tuned: Option<Tuned>,
 }
 
 impl Landing {
@@ -770,9 +898,9 @@ impl Landing {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
-        u64::try_from(at).ok()
+        u64::try_from(first_read(self.tuned.as_ref(), at)).ok()
     }
 }
 
@@ -802,6 +930,24 @@ struct Follower {
     /// whose audio isn't on this machine asked for 25,000 files an edit,
     /// each failure told), only after [`RETRY_MISSING`].
     missing: Mutex<HashMap<MediaId, std::time::Instant>>,
+    tuner: TunerRef,
+    /// Each tuned item's take, and the fields it was made of: kept while
+    /// they're the same, so an edit elsewhere works nothing out again.
+    tuned: Mutex<HashMap<ItemId, (KindData, Arc<dyn vocal_tuning::TunedTake>)>>,
+    /// The room its tuned clips work in: made with the first of them.
+    room: std::sync::OnceLock<Arc<Room>>,
+}
+
+impl Follower {
+    /// What plays `item` tuned, if any of its notes are and its recording
+    /// has been heard; `before` was made when it was last followed.
+    fn tuned(&self, item: &Item, before: Option<(KindData, Arc<dyn vocal_tuning::TunedTake>)>) -> Option<Arc<dyn vocal_tuning::TunedTake>> {
+        if let Some((_, take)) = before.filter(|(data, _)| data.shares(&item.data)) {
+            return Some(take);
+        }
+        let tuning = Tuning::from_data(&item.data).filter(Tuning::is_heard)?;
+        self.tuner.take(AudioItem::from_data(&item.data)?.source, tuning, self.rate.hz())
+    }
 }
 
 /// How long media that couldn't be opened is left before it's tried again
@@ -842,13 +988,21 @@ impl ItemPlayer for Follower {
         let landings: RefCell<Vec<Landing>> = RefCell::new(Vec::new());
         let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
         let old_voices = std::mem::take(&mut *voices);
+        let mut takes = self.tuned.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut old_takes = std::mem::take(&mut *takes);
         let (open, kept) = (RefCell::new(std::mem::take(&mut *windows)), RefCell::new(HashMap::new()));
         let missing = RefCell::new(std::mem::take(&mut *self.missing.lock().unwrap_or_else(PoisonError::into_inner)));
         missing.borrow_mut().retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
         let clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
-                let from = u64::try_from(first_frame(item, self.rate)).unwrap_or(0);
+                let tuned = (item.kind == KIND).then(|| self.tuned(item, old_takes.remove(&item.id))).flatten().map(|take| {
+                    takes.insert(item.id, (item.data.clone(), take.clone()));
+                    Tuned { take, room: self.room.get_or_init(|| Arc::new(Room::new())).clone() }
+                });
+                // A window of its own opens on the first frame read.
+                let first = first_frame(item, self.rate);
+                let from = u64::try_from(if item.reversed { first } else { first_read(tuned.as_ref(), first) }).unwrap_or(0);
                 // Looped, it plays through to its end inside the file: as if not.
                 let unlooped = std::cell::Cell::new(false);
                 let media = |audio: &AudioItem| -> Option<Source> {
@@ -895,6 +1049,7 @@ impl ItemPlayer for Follower {
                 };
                 let mut clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
                 clip.looped &= !unlooped.get();
+                clip.tuned = tuned;
                 // Streamed: where a locate lands in it can be read ahead.
                 if let Source::Streamed(window) = &clip.media
                     && let Some(source) = AudioItem::from_data(&item.data).map(|audio| audio.source)
@@ -906,6 +1061,20 @@ impl ItemPlayer for Follower {
                         how: clip.how.clone(),
                         source,
                         window: window.clone(),
+                        tuned: clip.tuned.clone(),
+                    });
+                }
+                if let Some((Source::Streamed(window), later)) = &clip.guide
+                    && let Some(guide) = AudioItem::from_data(&item.data).and_then(|audio| audio.guide)
+                {
+                    landings.borrow_mut().push(Landing {
+                        start: clip.start,
+                        length: clip.length,
+                        from: clip.from + later,
+                        how: clip.how.clone(),
+                        source: guide.source,
+                        window: window.clone(),
+                        tuned: None,
                     });
                 }
                 if let How::Vocoder(voice) = &clip.how {

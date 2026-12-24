@@ -147,11 +147,20 @@ pub struct Event {
     /// a requantize that keeps hand placements), project seconds.
     #[serde(default)]
     pub placed: Option<f64>,
+    /// Where the detector heard it, when a hand has moved its marker since:
+    /// the same stroke, heard there again, is this event and no new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_at: Option<f64>,
     /// A velocity set by hand, winning over the one its peak gives when it
     /// is written as a note.
     #[serde(default)]
     pub velocity: Option<u8>,
 }
+
+/// Two times this close, seconds, are one stroke of a class: well under
+/// the closest two strokes a hand plays, over what two ways of placing an
+/// attack differ by.
+pub const SAME_STROKE: f64 = 0.010;
 
 fn sure() -> f64 {
     1.0
@@ -174,8 +183,16 @@ impl Event {
             note: String::new(),
             ride: None,
             placed: None,
+            found_at: None,
             velocity: None,
         }
+    }
+
+    /// Whether a stroke of `class` heard at `at` is this event, heard again:
+    /// within [`SAME_STROKE`] of where it is or of where it was first heard.
+    #[must_use]
+    pub fn is_heard_at(&self, class: &ClassLabel, at: f64) -> bool {
+        &self.class == class && [Some(self.at), self.found_at].into_iter().flatten().any(|mine| (mine - at).abs() < SAME_STROKE)
     }
 
     #[must_use]

@@ -23,6 +23,8 @@ launcher-model.workspace = true
 # The busk shared by the pages, the link to a lights machine, the fixture tester, the icons.
 launcher-view.workspace = true
 fixture-test.workspace = true
+# The library's looks and their colours, for the looks' pictures.
+ignition-library.workspace = true
 # What the outputs say of themselves (Rig's Outputs).
 dmx-out.workspace = true
 playback.workspace = true
@@ -35,6 +37,8 @@ futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 [dev-dependencies]
 # The pages laid out by Blitz with no screen, pressed and read back, and drawn.
 headless-window.workspace = true
-# The library's looks and presets, for the pages' tests and pictures.
-ignition-library.workspace = true
 setlist.workspace = true
+# A phone's busk page against a lights machine in the test (`over_the_link`).
+carrier.workspace = true
+carrier-fake.workspace = true
+ignition-link.workspace = true

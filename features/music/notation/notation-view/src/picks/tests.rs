@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use keyflow_lang::edit::Pos;
+use keyflow_lang::edit::{Pos, TICKS_PER_WHOLE};
 use tool::{Button, Input, Out, Tool, Value as Field};
 
 use super::*;
@@ -16,6 +16,11 @@ fn chart(bars: &[&str]) -> String {
     format!("Song\n120bpm 4/4 #C\n\nvs {}\n| {} |\n", bars.len(), bars.join(" | "))
 }
 
+/// `ticks` as the tests write them: 96 a quarter.
+fn shown(ticks: u32) -> u32 {
+    ticks * 384 / TICKS_PER_WHOLE
+}
+
 /// The page of `model` as the engraving publishes it: bars 400 wide side by
 /// side, a pixel a tick, each head on its step (middle C's bottom at 200).
 fn geometry(model: &Model) -> Geometry {
@@ -24,7 +29,7 @@ fn geometry(model: &Model) -> Geometry {
         let left = n as f64 * 400.0;
         let number = Field::Num(n as f64 + 1.0);
         anchors.push(Anchor::new(format!("bar:{}", n + 1).as_str(), "bar", Rect { x: left, y: 100.0, w: 400.0, h: 40.0 }).with("number", number.clone()));
-        for (tick, event) in bar.starts().into_iter().zip(&bar.events) {
+        for (tick, event) in bar.starts().into_iter().map(shown).zip(&bar.events) {
             let at = |kind: &str, id: String, y: f64| {
                 Anchor::new(id.as_str(), kind, Rect { x: left + f64::from(tick), y, w: 12.0, h: 2.0 * STEP })
                     .with("bar", number.clone())
@@ -117,7 +122,7 @@ impl Page {
     /// What's selected, as `bar.tick` with the note of a chord.
     fn picked(&self) -> Vec<String> {
         let context = self.context.borrow();
-        context.input.state.picks.iter().map(|p| format!("{}.{}{}", p.bar + 1, p.tick, p.head.map_or(String::new(), |h| format!("/{h}")))).collect()
+        context.input.state.picks.iter().map(|p| format!("{}.{}{}", p.bar + 1, shown(p.tick), p.head.map_or(String::new(), |h| format!("/{h}")))).collect()
     }
 
     /// Bar `n`'s notes (from 1): each its pitches and length.
@@ -125,7 +130,7 @@ impl Page {
         let model = self.model();
         let events = model.score.bars[n - 1].events.iter().map(|event| {
             let notes: Vec<String> = event.notes().iter().map(|p| p.name()).collect();
-            format!("{}:{}", if notes.is_empty() { "r".to_owned() } else { notes.join("+") }, event.duration.ticks())
+            format!("{}:{}", if notes.is_empty() { "r".to_owned() } else { notes.join("+") }, shown(event.duration.ticks()))
         });
         events.collect::<Vec<_>>().join(" ")
     }
@@ -265,6 +270,59 @@ fn the_arrows_go_note_by_note_and_change_the_one_selected() {
 }
 
 #[test]
+fn a_selection_reaches_by_the_bar_and_to_the_ends_of_the_chart() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:42 A:42", "B:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288"], "to the end of its bar");
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192"]);
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(page.picked(), ["1.0", "1.96"], "from where it began, the other way");
+    page.run(A::ExtendChartToLast);
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192", "3.0"]);
+}
+
+#[test]
+fn bars_selected_reach_either_way_from_where_they_began() {
+    use ChartViewAction as A;
+    let bar = "C:44 D:44 E:44 F:44";
+    let mut page = Page::new(&[bar; 5]);
+    let selected = |page: &Page| page.context.borrow().editing.selected;
+    let bars = |from, to| Selected::Bars { from, to };
+    {
+        let mut context = page.context.borrow_mut();
+        let bars = (1..=5)
+            .map(|number| chart::PageBar {
+                number,
+                ..chart::PageBar::default()
+            })
+            .collect();
+        context.page.sections = vec![chart::PageSection {
+            name: "Verse".into(),
+            bars,
+        }];
+        context.editing.selected = Selected::Bar(3);
+    }
+    page.run(A::ExtendChartSelection { by: -1 });
+    page.run(A::ExtendChartSelection { by: -1 });
+    assert_eq!(selected(&page), bars(1, 3), "further back, not in again");
+    for _ in 0..3 {
+        page.run(A::ExtendChartSelectionBar { by: 1 });
+    }
+    assert_eq!(selected(&page), bars(3, 4), "back past where it began, and on");
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(selected(&page), bars(1, 3));
+    // All of it, from note input too: its notes there to be changed at once.
+    page.run(A::NoteInputByName);
+    page.run(A::SelectWholeChart);
+    assert_eq!((selected(&page), page.picked().len()), (bars(1, 5), 20));
+    assert_eq!(page.run(A::StepOctave { up: true }), 1);
+    assert_eq!(page.bar(5).matches('5').count(), 4, "{}", page.bar(5));
+}
+
+#[test]
 fn a_chord_s_length_changes_with_all_its_notes() {
     let mut page = Page::new(&["<C:4 E:4 G:4>4 r4 r2"]);
     page.click("note:1.0.0.1", PLAIN);
@@ -313,5 +371,116 @@ fn a_letter_begins_note_input_there_and_escape_leaves_its_note_selected() {
     assert!(page.bar(1).split(' ').nth(1).unwrap().starts_with('A'), "{}", page.bar(1));
     page.run(A::LeaveChartInput);
     assert_eq!(page.picked(), ["1.96"]);
-    assert_eq!(page.context.borrow().input.state.selected, Some(Pos { bar: 0, tick: 96 }));
+    assert_eq!(page.context.borrow().input.state.selected, Some(Pos { bar: 0, tick: TICKS_PER_WHOLE / 4 }));
+}
+
+#[test]
+fn notes_are_copied_repeated_pasted_and_cut() {
+    let mut page = Page::new(&["C:44 D:44 r2", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::ChartCopy), 0);
+    assert!(page.context.borrow().said.as_deref().is_some_and(|said| said.contains("2 notes copied")));
+    assert_eq!(page.run(ChartViewAction::RepeatNote), 1, "after themselves, one edit");
+    assert_eq!(page.picked(), ["1.192", "1.288"]);
+    let names = |page: &Page, bar: usize| page.bar(bar).split(' ').map(|e| e.chars().next().unwrap()).collect::<String>();
+    assert_eq!(names(&page, 1), "CDCD");
+    page.click("rest:2.0.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::ChartPaste), 1);
+    assert_eq!((names(&page, 2).as_str(), page.picked()), ("CDr", vec!["2.0".to_owned(), "2.96".to_owned()]));
+    // Past the end, a bar is added for them.
+    page.click("note:2.0.96.0", PLAIN);
+    page.click("rest:2.0.192", SHIFT);
+    assert_eq!(page.run(ChartViewAction::RepeatNote), 1);
+    assert_eq!(names(&page, 3), "Drr", "the rests after it are grouped by the meter");
+    assert_eq!(page.run(ChartViewAction::ChartCut), 1);
+    assert_eq!(page.bar(3), "r:384");
+}
+
+#[test]
+fn what_was_copied_is_pasted_at_half_or_double_its_length_or_swapped() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44. E:48 F:44", "r1", "r1", "G:42 A:42"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    page.run(A::ChartCopy);
+    page.click("rest:2.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteHalf), 1);
+    assert_eq!(page.bar(2), "C4:48 D4:72 E4:24 F4:48 r:192");
+    page.click("rest:3.0.0", PLAIN);
+    page.click("note:2.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteDouble), 1);
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("C4:192 D4:192", "D4:96 E4:96 F4:192"),
+        "a note past the barline tied over it"
+    );
+    // The two of bar 4 for the first of them, which is then what is copied.
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(A::ChartCopy);
+    page.click("note:4.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartSwap), 1);
+    assert_eq!(page.bar(4), "C4:96 r:96 A4:192");
+    page.click("note:4.0.192.0", PLAIN);
+    page.run(A::ChartPaste);
+    assert_eq!(page.bar(4), "C4:96 r:96 G4:192", "what was there before is what's copied now");
+}
+
+#[test]
+fn a_slur_and_an_accent_go_on_the_notes_selected() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.192.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::ToggleSlur), 1);
+    assert_eq!(page.run(ChartViewAction::ToggleChordMark { articulation: Articulation::Accent }), 1);
+    let line = page.model().score.bars[0].to_melody();
+    assert_eq!(line.matches("->").count(), 3, "{line}");
+    assert!(line.contains('(') && line.contains(')'), "{line}");
+}
+
+#[test]
+fn a_note_is_divided_in_place_and_its_notes_picked_one_by_one() {
+    let mut page = Page::new(&["C:44 D:44 r2"]);
+    page.click("note:1.0.0.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::MakeTuplet { notes: 5 }), 1);
+    let line = |page: &Page| page.model().score.bars[0].to_melody();
+    assert_eq!(line(&page), "m{ C:416t5 r16t5 r16t5 r16t5 r16t5 D:44 r2 }");
+    assert_eq!(page.picked(), ["1.0"], "the first of them");
+    for _ in 0..4 {
+        page.run(ChartViewAction::ExtendChartSelection { by: 1 });
+    }
+    assert_eq!(page.run(ChartViewAction::ChartDelete), 1);
+    assert_eq!(line(&page), "m{ r4 D:44 r2 }", "all of it deleted: plain rest");
+}
+
+#[test]
+fn a_note_lengthened_past_the_last_bar_gets_a_bar_to_go_on_in() {
+    let mut page = Page::new(&["r2. C:44"]);
+    page.click("note:1.0.288.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::ChartDigit { digit: 6 }), 1);
+    assert_eq!((page.model().score.bars.len(), page.bar(2)), (2, "C4:96 r:96 r:192".to_owned()));
+}
+
+/// A bar of chords is drawn as slashes, and with its own rests: each is its
+/// beat's, for the chord there, never the empty line's rest under them all.
+#[test]
+fn a_slash_or_a_rest_of_a_bar_of_chords_is_no_note() {
+    let anchor = |kind: &str, bar: f64, beat: f64| {
+        let rect = Rect { x: beat * 100.0, y: 115.0, w: 12.0, h: 10.0 };
+        let anchor = Anchor::new(format!("{kind}:{bar}.0.{beat}").as_str(), kind, rect).with("bar", Field::Num(bar)).with("tick", Field::Num(beat * 480.0)).with("voice", Field::Num(0.0));
+        if kind == "note" { anchor.with("nth", Field::Num(0.0)) } else { anchor }
+    };
+    let on = |text: &str, anchor: Anchor| {
+        let model = Model::read(text).expect("reads");
+        let middle = Point { x: anchor.rect.x + 6.0, y: anchor.rect.y + 5.0 };
+        let geometry = Geometry { view: "keyflow".into(), anchors: vec![anchor], ..Geometry::default() };
+        at(&geometry, &model.score, middle).map(|(pick, _)| pick.pos())
+    };
+    let chords = "Song\n4/4 #C\n\nvs 2\nBb\nG_2 r2\n";
+    for beat in 0..4 {
+        assert_eq!(on(chords, anchor("note", 1.0, f64::from(beat))), None, "beat {beat}");
+    }
+    assert_eq!(on(chords, anchor("rest", 2.0, 2.0)), None);
+    // An empty bar's rest is one to change.
+    assert_eq!(on("Song\n4/4 #C\n\nvs 1\nr1\n", anchor("rest", 1.0, 0.0)), Some(Pos { bar: 0, tick: 0 }));
 }

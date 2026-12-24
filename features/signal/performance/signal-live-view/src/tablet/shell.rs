@@ -54,9 +54,28 @@ pub fn Frame(
     // The effects' Pros and faces, for the FX row's editor.
     #[cfg(not(target_arch = "wasm32"))]
     effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
+    #[cfg(not(target_arch = "wasm32"))]
+    use_context_provider(|| effect_panel::window::Accent(LIVE));
+    let page = try_use_context::<crate::PageGround>();
+    let mut mounted = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_drop(move || {
+        // Unless the next rig's page is there already.
+        let mine = mounted.peek().clone();
+        if let (Some(mut page), Some(mine)) = (page, mine) {
+            if page.0.peek().as_ref().is_some_and(|there| std::rc::Rc::ptr_eq(there, &mine)) {
+                page.0.set(None);
+            }
+        }
+    });
     rsx! {
         div {
             tabindex: "0",
+            onmounted: move |e: MountedEvent| {
+                mounted.set(Some(e.data()));
+                if let Some(mut page) = page {
+                    page.0.set(Some(e.data()));
+                }
+            },
             style: "position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: {DESK}; color: {INK}; font-family: {FONT}; font-weight: 500; overflow: hidden; outline: none;",
             onpointerdown: move |e| {
                 if let Some(h) = onpointerdown {
@@ -466,6 +485,7 @@ fn foot_title(label: &str) -> String {
     let command = match label {
         "Perform" => Command::Perform,
         "Build" => Command::Build,
+        "Stage" => Command::Stage,
         "Chart" => Command::Chart,
         "Routing" => Command::Routing,
         "Browser" => Command::Browser,
@@ -490,7 +510,7 @@ pub fn SetupButton(on: bool, onclick: EventHandler<MouseEvent>) -> Element {
 #[component]
 pub fn Group(children: Element) -> Element {
     rsx! {
-        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 5px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
+        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 3px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
     }
 }
 

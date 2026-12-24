@@ -1,0 +1,85 @@
+//! Requests from outside the app (an agent, the command line, HTTP): run as
+//! any other, after what only the registry can tell. A chain is a
+//! contract's and holds any name, so an effect that doesn't exist, or a
+//! parameter one doesn't have, would be kept and do nothing; here it's
+//! refused, naming what there is ([`effect_making::Vocabulary`]). The app's
+//! own edits, and opening a session, never come through here.
+//!
+//! Part of [`Engine`] (see the crate's README for what goes where).
+
+use actions::{Action, Refusal, Request};
+use effect_making::{Holds, Vocabulary};
+use project::{Project as _, ProjectState};
+use signal::Block;
+
+use crate::{Engine, effects::BLOCKS, rig};
+
+impl Engine {
+    /// [`run`](Self::run), for a request from outside the app: refused
+    /// first if it puts in an effect or a parameter that doesn't exist.
+    ///
+    /// # Errors
+    /// What `run` refuses, and an effect or a parameter nothing here has.
+    pub fn run_from_outside(&self, request: Request) -> Result<Option<serde_json::Value>, Refusal> {
+        self.check_from_outside(&request.action)?;
+        self.run(request)
+    }
+
+    /// [`run_from_outside`](Self::run_from_outside)'s check alone, for a
+    /// host that runs the request itself (a window), on the open song.
+    ///
+    /// # Errors
+    /// An effect or a parameter nothing here has.
+    pub fn check_from_outside(&self, action: &Action) -> Result<(), Refusal> {
+        if matches!(action, Action::Effects(_)) {
+            self.check_effects(&self.project.state(), action)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// [`check_from_outside`](Self::check_from_outside) against `state`, a
+    /// window's own copy, which may hold edits the engine hasn't yet.
+    ///
+    /// # Errors
+    /// An effect or a parameter nothing here has.
+    pub fn check_from_outside_on(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {
+        self.check_effects(state, action)
+    }
+
+    /// `action` on the project `state`: whether the effects and parameters
+    /// it adds are ones this engine has.
+    pub(crate) fn check_effects(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {
+        let Action::Effects(action) = action else { return Ok(()) };
+        let built_ins = self.built_ins();
+        // What the engine makes itself, beside the app's.
+        let own: Vec<&str> = BLOCKS.iter().copied().chain([project_graph::effects::SIGNAL, rig::NAME]).collect();
+        let host = self.plugin_host();
+        let hosted = |name: &str| {
+            use plugin_host::{Format, PluginHost as _, PluginId};
+            host.as_ref()
+                .is_some_and(|host| host.find(PluginId::new(Format::BuiltIn, name.to_owned())).is_some())
+        };
+        let vocabulary = Vocabulary {
+            built_ins: built_ins.as_ref(),
+            own: &own,
+            hosted: &hosted,
+            holds: &holds,
+        };
+        vocabulary.check(&state.effects, action).map_err(Refusal::Effects)
+    }
+}
+
+/// What a Signal fx's state is: a rig's patches, or its one chain.
+fn holds(block: &Block) -> Holds {
+    if let Some(patches) = rig::patches_of(block) {
+        return Holds::Patches(patches.patches);
+    }
+    let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == project_graph::effects::SIGNAL);
+    let chain = block
+        .state
+        .as_deref()
+        .filter(|_| signal)
+        .and_then(|state| serde_json::from_str(state).ok());
+    chain.map_or(Holds::Nothing, Holds::Chain)
+}

@@ -39,7 +39,7 @@ impl PartialEq for HandsOut {
 ///
 /// The text doesn't read as a chart.
 pub fn paper(text: &str) -> Result<Vec<String>, String> {
-    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(notation_view::engraving::Page::svg).collect())
+    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(|page| page.svg()).collect())
 }
 
 /// `title` as the name of a file with `extension`: what a disk won't take in
@@ -107,7 +107,7 @@ pub fn HandOutChoice() -> Element {
                 button {
                     key: "{words}",
                     "data-hand-out": "{action.id()}",
-                    title: "{action.label()} ({action.key_here()})",
+                    title: action.tip(&action.label()),
                     style: "height:{height}px; padding:0 12px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; font-weight:700; cursor:pointer;",
                     onclick: move |_| keyflow.run(action),
                     "{words}"

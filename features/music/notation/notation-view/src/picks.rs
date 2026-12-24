@@ -8,12 +8,13 @@
 //! in. [`Editing::selected`] follows it: the beat of its first note, or, for
 //! a bar pressed, that bar, whose notes are then the picks.
 
-use chart::{ChartAction, ChartPage, ChartViewAction};
-use keyflow_lang::edit::notes::{self, Change, Pick};
-use keyflow_lang::edit::{Duration, EventKind, Score, Target, Value};
+use chart::{Articulation, ChartAction, ChartPage, ChartViewAction};
+use keyflow_lang::edit::music::{Event, MARKS};
+use keyflow_lang::edit::notes::{self, Change, Phrase, Pick};
+use keyflow_lang::edit::{Duration, EventKind, Mode, Outcome, Pos, Score, Target, Value};
 use tool::{Anchor, Geometry, Point, Rect};
 
-use crate::gesture::{Editing, Selected};
+use crate::gesture::{self, Editing, Selected};
 use crate::modes::{self, Model};
 use crate::tools::Context;
 
@@ -41,8 +42,15 @@ fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     if bar == 0 {
         return None;
     }
-    let pick = notes::drawn(score, modes::pos(bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
-    is_note(score, pick).then_some(pick)
+    let at = modes::pos(score, bar, anchor.num("tick") as i32);
+    let pick = notes::drawn(score, at, anchor.num("voice") as u8, nth)?;
+    // Under a bar of chords with no line written is a bar's rest: what's
+    // drawn there is the chords' slashes and rests, not it.
+    let chords_own = match nth {
+        Some(_) => !is_pitched(score, pick),
+        None => pick.tick != at.tick && score.voice_bars(pick.voice).get(pick.bar).is_some_and(|bar| !bar.written),
+    };
+    (!chords_own && is_note(score, pick)).then_some(pick)
 }
 
 /// Whether `pick` is a note or a rest, not a slash.
@@ -109,7 +117,7 @@ pub fn drawn<'a>(geometry: &'a Geometry, score: &Score, picks: &[Pick]) -> Vec<&
 /// The beat `pick` is on, as Normal mode selects it.
 fn beat_of(page: &ChartPage, pick: Pick) -> Selected {
     let bar = pick.bar as u32 + 1;
-    let beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks).max(1);
+    let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
     Selected::Beat { bar, beat: pick.tick / beat + 1 }
 }
 
@@ -124,6 +132,20 @@ impl Context {
     #[must_use]
     pub fn has_notes(&self) -> bool {
         !self.input.mode().is_input() && !self.input.state.picks.is_empty() && matches!(self.editing.selected, Selected::Beat { .. })
+    }
+
+    /// A step of the input's taken: what it is now, and what it says. In an
+    /// input mode what was just entered is what a mark or a palette goes on,
+    /// or the cursor's place with nothing entered. Returns the edit it makes.
+    pub fn take(&mut self, step: modes::Step) -> Option<ChartAction> {
+        self.input = step.input;
+        self.said = step.said;
+        if self.input.mode().is_input() {
+            let state = &self.input.state;
+            let Pos { bar, tick } = state.selected.unwrap_or(state.cursor);
+            self.editing.selected = beat_of(&self.page, Pick { bar, tick, voice: state.voice, head: None });
+        }
+        step.action
     }
 
     /// `picks` selected, and nothing else.
@@ -153,6 +175,44 @@ impl Context {
             (Some((from, to)), Some(model)) if from > 0 => only_notes(&model.score, notes::in_bars(&model.score, from as usize - 1, to as usize - 1)),
             _ => Vec::new(),
         };
+    }
+
+    /// `action` as a reach over the bars selected: one bar further, on to an
+    /// end of the chart, or all of it. The end that moves is the one away
+    /// from where the reach began, so going back past that goes on the other
+    /// way. False when it isn't one, or no bar is selected.
+    pub fn reach_bars(&mut self, action: ChartViewAction) -> bool {
+        use ChartViewAction as A;
+        let numbers = gesture::numbers(&self.page);
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
+            return false;
+        };
+        let (from, to) = match self.editing.selected {
+            _ if action == A::SelectWholeChart => (first, first),
+            Selected::Bar(bar) | Selected::Beat { bar, .. } => (bar, bar),
+            Selected::Bars { from, to } => (from, to),
+            _ => return false,
+        };
+        let pivot = self.bar_pivot.filter(|bar| [from, to].contains(bar)).unwrap_or(from);
+        let moving = if pivot == from { to } else { from };
+        let reached = match action {
+            A::ExtendChartSelection { by } | A::ExtendChartSelectionBar { by } => gesture::bar_from(&self.page, moving, by.signum()),
+            A::ExtendChartToFirst => first,
+            A::ExtendChartToLast | A::SelectWholeChart => last,
+            _ => return false,
+        };
+        self.input.state.mode = Mode::Normal;
+        self.editing = Editing {
+            selected: Selected::Bars {
+                from: pivot.min(reached),
+                to: pivot.max(reached),
+            },
+            typing: None,
+        };
+        self.bar_pivot = Some(pivot);
+        self.pick_bars();
+        self.said = None;
+        true
     }
 
     /// `pick` pressed: selected alone; with Shift, everything from the last
@@ -206,8 +266,13 @@ impl Context {
 
     /// `change` done to the notes selected, as one edit.
     pub fn change(&mut self, change: Change) -> Option<ChartAction> {
+        self.edit(|picks, score| notes::change(score, picks, change))
+    }
+
+    /// The notes selected and the chart changed by `how`, as one edit.
+    fn edit(&mut self, how: impl Fn(&mut Vec<Pick>, &mut Score) -> Outcome) -> Option<ChartAction> {
         let model = self.model.clone()?;
-        let step = modes::edit(&model, &self.input, |state, score| notes::change(score, &mut state.picks, change));
+        let step = modes::edit(&model, &self.input, |state, score| how(&mut state.picks, score));
         self.input = step.input;
         self.said = step.said;
         let picks = self.input.state.picks.clone();
@@ -221,10 +286,90 @@ impl Context {
     }
 }
 
+std::thread_local! {
+    /// The notes last copied, for every chart open.
+    static KEPT: std::cell::RefCell<Option<Phrase>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The notes selected copied, cut, or written again after themselves, or
+/// those copied before pasted at what is selected. None when it isn't one
+/// of these.
+fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
+    use ChartViewAction as A;
+    if context.input.mode().is_input() || context.editing.typing.is_some() {
+        return None;
+    }
+    match action {
+        A::ChartCopy | A::ChartCut => {
+            let model = context.model.clone()?;
+            match notes::copy(&model.score, &context.input.state.picks) {
+                Ok(phrase) => {
+                    let notes = phrase.notes();
+                    KEPT.set(Some(phrase));
+                    let out = if action == A::ChartCut { context.change(Change::Delete) } else { None };
+                    context.said = Some(format!("{notes} {} copied", if notes == 1 { "note" } else { "notes" }));
+                    Some(out)
+                }
+                Err(why) => {
+                    context.said = Some(why);
+                    Some(None)
+                }
+            }
+        }
+        A::ChartPaste | A::ChartPasteHalf | A::ChartPasteDouble | A::ChartSwap => {
+            let picked = context.input.state.picks.first().map(|pick| (pick.pos(), pick.voice));
+            let ticks = |bar: u32| context.page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
+            let at = match context.editing.selected {
+                Selected::Beat { bar, beat } => picked.or(Some((Pos { bar: bar as usize - 1, tick: (beat - 1) * ticks(bar) }, 0))),
+                Selected::Bar(bar) | Selected::Bars { from: bar, .. } => Some((Pos { bar: bar as usize - 1, tick: 0 }, 0)),
+                _ => None,
+            };
+            let kept = KEPT.with_borrow(Clone::clone);
+            let (Some((at, voice)), Some(phrase)) = (at, &kept) else {
+                context.said = Some(if kept.is_none() { "Copy some notes first (Ctrl+C)" } else { "Select where to paste" }.into());
+                return Some(None);
+            };
+            // What's pasted, and what's kept of what was there (a swap's).
+            let phrase = match action {
+                A::ChartPasteHalf | A::ChartPasteDouble => phrase.stretched(action == A::ChartPasteDouble).map(|phrase| (phrase, None)),
+                A::ChartSwap => context
+                    .model
+                    .as_ref()
+                    .ok_or_else(String::new)
+                    .and_then(|model| Ok((phrase.clone(), Some(notes::copy(&model.score, &context.input.state.picks)?)))),
+                _ => Ok((phrase.clone(), None)),
+            };
+            let (phrase, given) = match phrase {
+                Ok(phrase) => phrase,
+                Err(why) => {
+                    context.said = Some(why);
+                    return Some(None);
+                }
+            };
+            // On what plays an earlier bar again: that bar.
+            let at = context.model.as_ref().and_then(|model| *model.score.replays.get(at.bar)?).map_or(at, |bar| Pos { bar, ..at });
+            let out = context.edit(|picks, score| notes::paste(score, picks, voice, at, &phrase));
+            if out.is_some() {
+                if let Some(given) = given {
+                    KEPT.set(Some(given));
+                }
+                let picks = context.input.state.picks.clone();
+                context.choose(picks);
+            }
+            Some(out)
+        }
+        A::RepeatNote if context.has_notes() => Some(context.edit(|picks, score| notes::repeat(score, picks))),
+        _ => None,
+    }
+}
+
 /// `action` on the notes selected in Normal mode: them moved, changed, or
 /// others selected instead. None when it isn't theirs: Normal mode's own.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
     use ChartViewAction as A;
+    if let Some(done) = clipboard(context, action) {
+        return Some(done);
+    }
     if context.input.mode().is_input() || context.editing.typing.is_some() || context.input.state.picks.is_empty() {
         return None;
     }
@@ -252,11 +397,16 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             return Some(None);
         }
         match action {
-            A::ExtendChartSelection { by } => {
+            A::ExtendChartSelection { .. } | A::ExtendChartSelectionBar { .. } | A::ExtendChartToFirst | A::ExtendChartToLast => {
                 // The end that moves is the one away from what was pressed.
                 let pivot = context.input.state.pivot.unwrap_or(first);
                 let moving = if last.pos() > pivot.pos() { last } else { first };
-                if let Some(to) = beside(score, moving, by >= 0) {
+                let to = match action {
+                    A::ExtendChartSelectionBar { by } => Some(bar_end(score, moving, by >= 0)),
+                    A::ExtendChartSelection { by } => beside(score, moving, by >= 0),
+                    _ => end(score, moving.voice, action == A::ExtendChartToFirst),
+                };
+                if let Some(to) = to {
                     let picks = only_notes(score, notes::between(score, pivot, to));
                     context.input.state.pivot = Some(pivot);
                     context.choose(picks);
@@ -288,16 +438,40 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
                 return Some(None);
             }
         },
+        A::MakeTuplet { notes } => Change::Tuplet(notes),
         A::ToggleDot => Change::Dot,
         A::DoubleDuration => Change::Double(true),
         A::HalveDuration => Change::Double(false),
         A::LengthenNote => Change::ByDot(true),
         A::ShortenNote => Change::ByDot(false),
         A::ToggleTie => Change::Tie,
+        A::ToggleSlur => Change::Slur,
+        A::ToggleBeam => Change::Beam,
+        A::ToggleTenuto => Change::Mark(mark("tenuto")?),
+        // The band's stop is a chord's.
+        A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
         A::ChartDelete | A::EnterRest => Change::Delete,
         _ => return None,
     };
     Some(context.change(change))
+}
+
+/// The mark on a note that is `articulation`; none for the band's stop,
+/// which only a chord has.
+#[must_use]
+pub fn mark_name(articulation: Articulation) -> Option<&'static str> {
+    match articulation {
+        Articulation::Accent => Some("accent"),
+        Articulation::Staccato => Some("staccato"),
+        Articulation::Marcato => Some("marcato"),
+        Articulation::Fermata => Some("fermata"),
+        Articulation::Stop => None,
+    }
+}
+
+/// The place of the mark called `name` in [`MARKS`].
+fn mark(name: &str) -> Option<u8> {
+    MARKS.iter().position(|known| *known == name).and_then(|i| u8::try_from(i).ok())
 }
 
 /// The note or rest beside `pick`, slashes passed over.
@@ -325,6 +499,16 @@ fn bar_beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
     found
 }
 
+/// The last note or rest of `pick`'s bar (its first, going back); from
+/// there, the next bar's.
+fn bar_end(score: &Score, pick: Pick, forward: bool) -> Pick {
+    let Some(next) = beside(score, pick, forward) else { return pick };
+    std::iter::successors(Some(next), |at| beside(score, *at, forward))
+        .take_while(|at| at.bar == next.bar)
+        .last()
+        .unwrap_or(next)
+}
+
 /// `voice`'s first note or rest, or its last.
 fn end(score: &Score, voice: u8, first: bool) -> Option<Pick> {
     let bars = score.voice_bars(voice).len();
@@ -337,7 +521,9 @@ fn end(score: &Score, voice: u8, first: bool) -> Option<Pick> {
 #[must_use]
 pub fn entering(input: &modes::Input, model: Option<&Model>, at: Pick) -> modes::Input {
     let mut input = input.clone();
-    if let Some(event) = model.and_then(|model| notes::event_of(&model.score, at)) {
+    // A bar's whole rest is no length to go on with (MuseScore's neither).
+    let whole_bar = |event: &Event| matches!(event.kind, EventKind::Rest) && model.is_some_and(|m| m.score.bars.get(at.bar).is_some_and(|bar| event.duration.ticks() == bar.length));
+    if let Some(event) = model.and_then(|model| notes::event_of(&model.score, at)).filter(|event| !whole_bar(event)) {
         input.state.duration = Duration { dots: event.duration.dots, ..Duration::new(event.duration.value) };
     }
     input.state.voice = at.voice;
@@ -350,9 +536,7 @@ pub fn entering(input: &modes::Input, model: Option<&Model>, at: Pick) -> modes:
 fn enter(context: &mut Context, model: &Model, at: Pick, action: ChartViewAction) -> Option<ChartAction> {
     let entered = modes::run(model, &entering(&context.input, Some(model), at), ChartViewAction::NoteInputByName)?;
     let step = modes::run(model, &entered.input, action)?;
-    context.input = step.input;
-    context.said = step.said;
-    step.action
+    context.take(step)
 }
 
 #[cfg(test)]

@@ -147,6 +147,10 @@ pub enum Modifier {
     NoLeadWhenFollow,
     /// Its VCA acts before its effects rather than at its fader.
     VcaPreFx,
+    /// Following, its volume gives back its share of what the moved one
+    /// takes: a balance group, whose members' moves add up to nothing. Ours,
+    /// not one of REAPER's flags.
+    VolumeBalance,
 }
 
 /// One track's membership of a group.
@@ -273,6 +277,31 @@ impl Vca {
 pub struct Follower {
     pub track: TrackId,
     pub reversed: bool,
+    /// Its volume makes up its share of the move ([`Modifier::VolumeBalance`]).
+    pub balances: bool,
+}
+
+/// Below this gain a fader is out of a balance group: it is not moved, nor
+/// does its first move back up move the others.
+const OUT: f64 = 1e-5;
+
+/// A fader pulled to nothing counts as moved down to here (-60 dB), and a
+/// fader making room for another goes no lower.
+const BOTTOM: f64 = 1e-3;
+
+/// `x`'s `n`th root (Newton's, `core` having no powers).
+fn root(x: f64, n: usize) -> f64 {
+    let n = n.max(1) as i32;
+    let mut y = if x > 1.0 { x } else { 1.0 };
+    for _ in 0..200 {
+        let power = (1..n).fold(1.0, |power, _| power * y);
+        let next = (f64::from(n - 1) * y + x / power) / f64::from(n);
+        if (next - y).abs() <= 1e-15 * y {
+            return next;
+        }
+        y = next;
+    }
+    y
 }
 
 /// The 128 slots in old Studio's instrument partition (`groups.rs`,
@@ -367,16 +396,17 @@ impl Groups {
             Family::Width => Some(Modifier::WidthReverse),
             _ => None,
         };
-        let mut out: BTreeMap<TrackId, bool> = BTreeMap::new();
+        let mut out: BTreeMap<TrackId, (bool, bool)> = BTreeMap::new();
         for group in self.groups.values().filter(|group| group.enabled && group.leads(origin, family)) {
             for (track, member) in &group.members {
                 if *track != origin && group.role(*track, family).is_some_and(Role::follows) {
                     let reversed = reverse.is_some_and(|reverse| member.modifiers.contains(&reverse));
-                    out.entry(*track).or_insert(reversed);
+                    let balances = family == Family::Volume && member.modifiers.contains(&Modifier::VolumeBalance);
+                    out.entry(*track).or_insert((reversed, balances));
                 }
             }
         }
-        out.into_iter().map(|(track, reversed)| Follower { track, reversed }).collect()
+        out.into_iter().map(|(track, (reversed, balances))| Follower { track, reversed, balances }).collect()
     }
 
     /// `action` with what it does to `origin`'s followers: the action
@@ -385,14 +415,16 @@ impl Groups {
     /// [`MAX_GAIN`], so a group pushed into the top keeps its balance; a pan
     /// or a width stops alone (overheads panned hard apart must not hold the
     /// rest). An action on the master, or on nothing a group links, is
-    /// itself alone.
+    /// itself alone. In a balance group ([`Modifier::VolumeBalance`]) the
+    /// others move against it, so what one takes the rest give back.
     pub fn ganged(&self, mixer: &Mixer, action: &MixerAction) -> Vec<MixerAction> {
         let mut out = vec![action.clone()];
         match action {
             MixerAction::SetVolume { id: StripId::Track(origin), gain } => {
                 let old = mixer.strip(*origin).gain;
                 let asked = if old > 1e-12 { gain / old } else { 0.0 };
-                let followers: Vec<(Follower, f64)> = self.followers(*origin, Family::Volume).into_iter().map(|follower| (follower, mixer.strip(follower.track).gain)).collect();
+                let (balancing, followers): (Vec<_>, Vec<_>) =
+                    self.followers(*origin, Family::Volume).into_iter().map(|follower| (follower, mixer.strip(follower.track).gain)).partition(|(follower, _)| follower.balances);
                 // As far as the first follower to reach the top lets it go:
                 // one going up with it, or a reversed one as it goes down.
                 // A volume the mixer refuses is left as it is, for it to refuse.
@@ -403,7 +435,18 @@ impl Groups {
                 if ratio != asked {
                     out[0] = MixerAction::SetVolume { id: StripId::Track(*origin), gain: old * ratio };
                 }
-                for (Follower { track, reversed }, now) in followers {
+                // Each of a balance group still in takes an equal share, in dB,
+                // of the move the other way.
+                let balancing: Vec<_> = balancing.into_iter().filter(|(_, now)| *now > OUT).collect();
+                if old > OUT && !balancing.is_empty() {
+                    let share = root(old.max(BOTTOM) / (old * ratio).max(BOTTOM), balancing.len());
+                    for (Follower { track, .. }, now) in balancing {
+                        // Making up for one pulled out never boosts it past unity.
+                        let gain = (now * share).clamp(BOTTOM.min(now), now.max(1.0));
+                        out.push(MixerAction::SetVolume { id: track.into(), gain });
+                    }
+                }
+                for (Follower { track, reversed, .. }, now) in followers {
                     let next = match (ratio > 0.0, reversed) {
                         (false, _) => *gain,
                         (true, false) => now * ratio,
@@ -417,7 +460,7 @@ impl Groups {
             }
             MixerAction::SetPan { id: StripId::Track(origin), pan } => {
                 let delta = pan - mixer.strip(*origin).pan;
-                for Follower { track, reversed } in self.followers(*origin, Family::Pan) {
+                for Follower { track, reversed, .. } in self.followers(*origin, Family::Pan) {
                     let moved = mixer.strip(track).pan + if reversed { -delta } else { delta };
                     out.push(MixerAction::SetPan {
                         id: track.into(),
@@ -427,7 +470,7 @@ impl Groups {
             }
             MixerAction::SetWidth { id: StripId::Track(origin), width } => {
                 let delta = width - mixer.strip(*origin).width;
-                for Follower { track, reversed } in self.followers(*origin, Family::Width) {
+                for Follower { track, reversed, .. } in self.followers(*origin, Family::Width) {
                     let moved = mixer.strip(track).width + if reversed { -delta } else { delta };
                     out.push(MixerAction::SetWidth {
                         id: track.into(),
@@ -691,7 +734,9 @@ pub enum GroupAction {
         #[serde(default)]
         linked: Option<BTreeSet<Family>>,
     },
+    /// Take a group away; its tracks stay.
     DeleteGroup { id: GroupId },
+    /// Rename a group.
     RenameGroup { id: GroupId, name: String },
     /// Let a group gang, or not. Its VCA applies either way.
     SetGroupEnabled { id: GroupId, enabled: bool },
@@ -699,6 +744,7 @@ pub enum GroupAction {
     SetLinked { id: GroupId, linked: BTreeSet<Family> },
     /// Add a track to a group with one role in every linked family.
     AddMember { id: GroupId, track: TrackId, role: Role },
+    /// Take a track out of a group.
     RemoveMember { id: GroupId, track: TrackId },
     /// A member's role: in every linked family (`family` none), or in one
     /// (`role` none takes it out of that family).

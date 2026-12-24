@@ -7,7 +7,10 @@
 //! first, so a file of the same name in the song's own `Media` isn't taken
 //! for it.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use rpp::ReaperProject;
 
@@ -16,14 +19,15 @@ use rpp::ReaperProject;
 const ABOVE: usize = 3;
 
 /// Give every source of `file` whose absolute path isn't `here` the path
-/// it has now, if it's found from `folder` (the project's). How many were.
-pub fn find_moved_media(file: &mut ReaperProject, folder: &Path, here: &dyn Fn(&Path) -> bool) -> usize {
-    let mut found = 0;
+/// it has now, if it's found from `folder` (the project's). The files that
+/// were: the path each had, and its path now.
+pub fn find_moved_media(file: &mut ReaperProject, folder: &Path, here: &dyn Fn(&Path) -> bool) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
     let items = file.tracks.iter_mut().flat_map(|track| &mut track.items).chain(&mut file.items);
     for source in items.flat_map(|item| &mut item.takes).filter_map(|take| take.source.as_mut()) {
         if let Some(now) = moved(&source.file_path, folder, here) {
-            source.file_path = now;
-            found += 1;
+            let named = std::mem::replace(&mut source.file_path, now.clone());
+            found.insert(named, now);
         }
     }
     found

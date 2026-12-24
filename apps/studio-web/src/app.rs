@@ -496,7 +496,12 @@ pub fn Studio(ready: Ready) -> Element {
     // One handler for the page and Ignition's transport bar: a press made
     // into what it does as Home makes it (`launcher_model::press`).
     let on_does = EventHandler::new(on_does);
-    let on_press = EventHandler::new(move |pressed: launcher_model::Press| on_does.call(launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed)));
+    #[cfg(feature = "lights-pages")]
+    let on_press = EventHandler::new(move |pressed: launcher_model::Press| {
+        // Read before the call: it writes `at`.
+        let does = launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed);
+        on_does.call(does);
+    });
     let shows_playing = library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
     let playing = shows_playing && position.read().playing;
     let guide = position.read().guide;
@@ -504,11 +509,8 @@ pub fn Studio(ready: Ready) -> Element {
     // The song's bar: the foot's, and a laptop Ignition's beside the stage.
     let project = use_memo(move || chart.read().as_ref().map(|read| read.project.clone()).unwrap_or_default());
     let playhead = use_memo(move || seconds().max(0.0) as f32);
-    // The other songs' sections on the title bar's tabs: none yet (reading
-    // every session at once held the page; the current song's are drawn from
-    // its project).
-    let song_outlines = || std::collections::BTreeMap::<setlist::EntryId, setlist_bar::model::Outline>::new();
     // Where the song is for Ignition's arrangement on a laptop.
+    #[cfg(feature = "lights-pages")]
     let song_at = use_memo(move || seconds().max(0.0));
     let page = match tab {
         #[cfg(feature = "session-pages")]
@@ -561,13 +563,18 @@ pub fn Studio(ready: Ready) -> Element {
                 }
             });
             let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: song_at.into(), playing, on_seek: seek, on_play });
-            let on_open = EventHandler::new(move |tab: Tab| on_does.call(Does::Go(at.peek().show_tab(tab))));
+            let on_open = EventHandler::new(move |tab: Tab| {
+                // Read before the call: it writes `at`.
+                let there = at.peek().show_tab(tab);
+                on_does.call(Does::Go(there));
+            });
             let props = crate::lights::LightsTabProps {
                 tab,
-                realtime: matches!(at.read().top(), Some(launcher_model::navigation::Opened::Realtime)),
-                width: width(),
                 library: library.clone(),
                 seconds: song,
+                at: song_at.into(),
+                playing,
+                progress: Some(rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true } }),
                 folder,
                 arranged,
                 on_open: Some(on_open),
@@ -584,28 +591,20 @@ pub fn Studio(ready: Ready) -> Element {
     let progress = Some(rsx! {
         progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true }
     });
-    // Ignition on a laptop wears the desktop's title bar over its page
-    // (crate::title): the set's switcher and its songs, while one is open.
-    let titled = crate::product::get().app == launcher_model::navigation::App::Ignition && width() > launcher_view::PHONE_WIDTH;
-    let title = titled
-        .then(|| {
-            let id = library::setlist_of(&at.read().stack)?;
-            let current = order.read().as_ref().and_then(|order| order.songs().get(at.read().song).map(|row| row.entry));
-            Some((crate::title::listed(&store, Some(&id)), crate::title::set_of(&store, &id, current)?))
-        })
-        .flatten();
-    let set_in_title = title.is_some();
-    let on_title = EventHandler::new(move |asked: crate::title::Asked| match asked {
-        crate::title::Asked::Press(pressed) => on_press.call(pressed),
-        crate::title::Asked::Open(id) => on_does.call(Does::Go(Where::at(launcher_model::navigation::Place::Setlists).push(launcher_model::navigation::Opened::Setlist(id)))),
-        crate::title::Asked::Close => on_does.call(Does::Go(Where::default())),
-        crate::title::Asked::Play(play) => {
-            if play != playing {
-                on_press.call(launcher_model::Press::PlaySong);
-            }
-        }
-        crate::title::Asked::Nothing => {}
-    });
+    let launcher = move |foot: bool| {
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, foot } }
+    };
+    // Ignition is its own window, its pages with their own foot; the other
+    // apps are Home's.
+    #[cfg(all(feature = "lights-pages", not(feature = "split")))]
+    let body = if crate::product::get().app == launcher_model::navigation::App::Ignition {
+        rsx! { crate::lights::IgnitionWindow { at, order, on_press, launcher: launcher(false) } }
+    } else {
+        launcher(true)
+    };
+    #[cfg(not(all(feature = "lights-pages", not(feature = "split"))))]
+    let body = launcher(true);
+    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH { 60 } else { 8 };
     rsx! {
         div {
             "data-studio-web": "",
@@ -615,17 +614,13 @@ pub fn Studio(ready: Ready) -> Element {
             if let Some(sandbox) = sandbox {
                 crate::demo::Banner { sandbox, playing: position.read().playing, song: position.read().song.as_ref().map(|song| song.song) }
             }
-            if let Some((setlists, set)) = title {
-                crate::title::TitleBar { setlists, set, outlines: song_outlines(), project, playhead, width: width(), on_ask: on_title, on_seek: seek }
-            }
-            div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;",
-                launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title }
-            }
+            div { style: "position:relative; flex:1 1 0px; min-height:0; display:flex;", {body} }
             if let Some(words) = said() {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                div { "data-note": "", style: "position:absolute; right:12px; top:8px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+                // Under a phone's strip, which has the live state at its right.
+                div { "data-note": "", style: "position:absolute; right:12px; top:{note_top}px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
             }
         }
     }

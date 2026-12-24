@@ -76,6 +76,41 @@ A venue's `safety.json` sets `venue_ceiling_hz` and protected fixtures; the
 safety clamp applies it after everything else, on every frame. A look's
 Strobe step on a venue with a ceiling of 8 Hz plays at 8 Hz at most. (Wired.)
 
+`movement` says where moving heads may point, whatever a show asks for. A
+venue with an audience in front of its movers has something like:
+
+```json
+{
+  "movement": [
+    {
+      "target": { "Group": "Movers" },
+      "max_deg_per_second": 180,
+      "keep_out": [
+        { "name": "Audience", "from": { "x": -6, "y": -12.5, "z": 0 }, "to": { "x": 6, "y": -3, "z": 2.2 }, "margin_deg": 8 }
+      ]
+    }
+  ]
+}
+```
+
+- **`keep_out`** is a box in the room, in the venue's own metres (as its
+  focus points are). A head asked to point into it stops at its edge, lit. On
+  its way past it, the head is dark. A head with no place in the venue stays
+  dark, since nobody can tell where it points.
+- **`margin_deg`** keeps the edge of the beam out as well as its middle: at
+  least half the fixture's beam angle.
+- **`max_deg_per_second`** is needed with a zone. Set it at or below what the
+  heads can do, so that where they're told to be is where they are.
+- **`pan` and `tilt`** (`{"from_deg": -90, "to_deg": 90}`) limit how far they
+  turn, from the head's centre.
+
+Unpaired, a session holds the same rules itself (`light_safety.set_movement`).
+What's being held shows in `lights_read.safety`: panic, strobes off, and how
+many flashes, levels and heads were held in the last frame and since the
+engine started. Nothing is limited until someone says so. A fixture under test
+(`playback.test_fixture`) and a frozen stage are above all of this, as they
+are above the strobe ceiling. (Wired.)
+
 ## Unmapped findings
 
 A name nothing on the venue answers (a role with no binding and no fallback, a

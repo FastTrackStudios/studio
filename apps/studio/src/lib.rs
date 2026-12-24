@@ -35,10 +35,12 @@ pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engi
 }
 
 pub mod agent;
+pub mod tune;
 /// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
 pub mod agent_devices;
 /// The Project Media Bay, the FX Bay and the Track Manager in a window (View menu).
 pub mod action_list;
+pub mod effects_not_running;
 pub mod your_tools;
 pub mod bays;
 pub mod faces;
@@ -59,6 +61,7 @@ pub mod dmx_blind;
 pub mod ignition_window;
 pub mod fakes;
 pub mod fixture_test_pane;
+pub mod folder_pick;
 pub mod follow_table;
 pub mod freezes;
 pub mod gallery;
@@ -85,10 +88,12 @@ pub mod loading_film;
 #[cfg(feature = "window")]
 pub mod menus;
 pub mod meter;
+pub mod missing_media;
 pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
+pub mod reference;
 pub mod rehearse;
 pub mod render_window;
 pub mod screen;

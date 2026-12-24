@@ -1,3 +1,33 @@
 mod chart_document;
 mod midi_ports;
 mod old_session_sync;
+
+use super::*;
+
+/// Reading the document out (to save it, to send it, to look at how it
+/// was) is no edit: the step before is still there to take back.
+#[test]
+fn undo_outlives_every_way_of_reading_the_document() {
+    type Read = fn(&LoroProject, &[u8]);
+    let reads: [(&str, Read); 6] = [
+        ("snapshot", |p, _| drop(p.snapshot())),
+        ("shallow snapshot", |p, _| drop(p.shallow_snapshot())),
+        ("missing from", |p, v| drop(p.missing_from(v))),
+        ("updates since", |p, v| drop(p.updates_since(v))),
+        ("state at", |p, v| assert!(p.state_at(v).is_some())),
+        ("state", |p, _| drop(p.state())),
+    ];
+    let mut lost = Vec::new();
+    for (name, read) in reads {
+        let mut project = LoroProject::new(1);
+        let add = |id: u64| ProjectAction::from(track::TrackAction::AddTrack { track: Track::new(TrackId(id), "t") });
+        project.execute_all(&[add(1)]).unwrap();
+        let version = project.version();
+        project.execute_all(&[add(2)]).unwrap();
+        read(&project, &version);
+        if project.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).is_err() {
+            lost.push(name);
+        }
+    }
+    assert!(lost.is_empty(), "the undo stack was emptied by: {lost:?}");
+}

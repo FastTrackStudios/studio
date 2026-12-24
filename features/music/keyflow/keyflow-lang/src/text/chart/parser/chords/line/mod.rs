@@ -221,8 +221,12 @@ impl<'a> ChartParser<'a> {
             // prevailing meter. The freshly started measure was stamped with the
             // one-shot meter when it was created; correct it (it has no content
             // yet) so following chords land in the reverted time signature.
+            // A chord alone fills its bar until a slash after it says how long
+            // it is (`G#m / D /`): that slash is still the bar's.
+            let still_its_last_chord = token_str.starts_with('/') && !st.last_token_was_slash;
             if let Some((revert_ts, revert_bpm)) = oneshot_revert
                 && st.measures.len() > oneshot_measure_idx
+                && !still_its_last_chord
             {
                 st.time_sig = revert_ts;
                 st.beats_per_measure = revert_bpm;

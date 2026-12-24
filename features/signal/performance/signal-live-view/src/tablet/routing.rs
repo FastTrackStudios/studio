@@ -54,16 +54,32 @@ pub fn Routing() -> Element {
     let modules = canvas_modules(placed, &faces);
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
     let picking = rig.clone();
+    let host = signal_widgets::PopupHost::try_use();
+    let mut ground = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let on_pick = move |pick: CanvasPick| match pick {
-        // A slot the patch doesn't play: nothing to show.
-        CanvasPick::Block(id) if id.starts_with("slot:") => picking.select(None),
+        // A slot nothing fills: filled.
+        CanvasPick::Block(id) if id.starts_with("slot:") => match slot_of(&layout, &id) {
+            Some(slot) => picking.fill_slot(slot),
+            None => picking.select(None),
+        },
         CanvasPick::Block(id) => picking.select(Some(id)),
         // A module: its first block's controls.
         CanvasPick::Module(_, ids) => picking.select(ids.into_iter().find(|id| !id.starts_with("slot:"))),
+        CanvasPick::Menu(id, (x, y)) => {
+            picking.select(Some(id.clone()));
+            let (rig, ground) = (picking.clone(), ground.peek().clone());
+            spawn(async move {
+                let Some(ground) = ground else { return };
+                if let Ok(rect) = ground.get_client_rect().await {
+                    super::block_menu::open(&rig, host, &id, rect.min_x() + x, rect.min_y() + y);
+                }
+            });
+        }
+        CanvasPick::Move(id, onto) => super::block_menu::drop_on(&picking, &id, &onto),
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {
-        div { style: "position: relative; height: 100%; min-height: 0; background: {DESK}; overflow: hidden;",
+        div { onmounted: move |e: MountedEvent| ground.set(Some(e.data())), style: "position: relative; height: 100%; min-height: 0; background: {DESK}; overflow: hidden;",
             super::routing_canvas::RoutingCanvas { modules, selected, fold: false, fit: 0, focus: ("Input".to_string(), "Master".to_string()), on_pick }
         }
     }
@@ -172,12 +188,28 @@ pub(super) fn place(
         };
         out[*m].1.push(live);
     }
+    for (_, cells) in &mut out {
+        in_chain_order(cells, &blocks);
+    }
     let home = layout.iter().position(|m| m.name == LOOSE).unwrap_or(layout.len().saturating_sub(1));
     if let Some((module, cells)) = out.get_mut(home) {
         let name = module.name.clone();
         cells.extend(loose.into_iter().map(|b| live(b, &name, "", "utility", &preset, &algorithm, limiter)));
     }
     out
+}
+
+/// A module's `cells` that a block fills, in the order the sound meets
+/// those blocks (a drive moved before another is drawn before it); the
+/// slots nothing plays stay where they are.
+fn in_chain_order(cells: &mut [Live], blocks: &[&Block]) {
+    let place = |cell: &Live| blocks.iter().position(|block| block.id == cell.id);
+    let filled: Vec<usize> = (0..cells.len()).filter(|&at| place(&cells[at]).is_some()).collect();
+    let mut played: Vec<Live> = filled.iter().map(|&at| cells[at].clone()).collect();
+    played.sort_by_key(|cell| place(cell));
+    for (at, cell) in filled.into_iter().zip(played) {
+        cells[at] = cell;
+    }
 }
 
 /// A block on its slot.
@@ -228,13 +260,22 @@ fn live(
     }
 }
 
+/// A slot nothing fills, on the grid (names repeat between modules).
+fn slot_id(module: &str, slot: &Slot) -> String {
+    format!("slot:{module}/{}", slot.name)
+}
+
+fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<&'a Slot> {
+    layout.iter().find_map(|module| module.slots.iter().find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id))
+}
+
 /// A slot the patch doesn't play: off, or empty when it's an open one (a
 /// pedal slot, the second amp). The trim always plays, at the patch's
 /// level.
 fn slot(module: &str, slot: &Slot, limiter: Option<&Block>) -> Live {
     let trim = slot.name == "Patch Trim";
     Live {
-        id: format!("slot:{}", slot.name),
+        id: slot_id(module, slot),
         name: slot.name.clone(),
         module: module.to_string(),
         kind: slot.kind.clone(),
@@ -564,9 +605,21 @@ mod tests {
         assert_eq!(cell("drive-1").sub, "King of Tone");
         assert_eq!(cell("drive-1").keys[0], "drive:king of tone");
         assert!(!cell("chorus").lit);
-        assert!(!cell("slot:Rotary").lit);
-        assert!(cell("slot:Drive 3").empty);
-        assert!(cell("slot:Amp R").empty);
+        assert!(!cell("slot:Motion/Rotary").lit);
+        assert!(cell("slot:Drive/Drive 3").empty);
+        assert!(cell("slot:Amp/Amp R").empty);
+    }
+
+    #[test]
+    fn a_modules_blocks_are_drawn_in_the_order_they_sound() {
+        let layout = signal_performance::layout::guitar();
+        let drives = |ids: [&str; 2]| -> Vec<String> {
+            let blocks = ids.map(|id| Block::signal(id, "saturation"));
+            let placed = place(&layout, &blocks, |_| None, |_| None);
+            placed.into_iter().find(|(module, _)| module.name == "Drive").expect("the drives").1.into_iter().map(|cell| cell.id).collect()
+        };
+        assert_eq!(drives(["drive-1", "drive-3"]), ["slot:Drive/Clean Boost", "drive-1", "slot:Drive/Drive 2", "drive-3"]);
+        assert_eq!(drives(["drive-3", "drive-1"]), ["slot:Drive/Clean Boost", "drive-3", "slot:Drive/Drive 2", "drive-1"], "the other way round");
     }
 
     #[test]

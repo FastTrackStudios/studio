@@ -315,8 +315,12 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
         }
         // Realtime's clock running: effects, hits and fills move on the
         // transport's time, which stands still while it's stopped.
-        if !screen.transport.peek().playing {
-            screen.run_action(transport::TransportAction::Play.into());
+        // Asked quietly: the window hears of a transport already running a
+        // moment after the engine refuses to start it twice.
+        if !screen.transport.peek().playing
+            && let Err(why) = screen.run_request(transport::TransportAction::Play.into())
+        {
+            tracing::debug!(%why, "realtime defaults: not played");
         }
     });
 }

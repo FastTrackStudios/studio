@@ -156,6 +156,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("select notes in a box", "drag over the paper round them"),
     ("move notes", "drag one up or down, or ↑ / ↓ by a semitone, Alt+Shift+↑ / ↓ by a step, Ctrl+↑ / ↓ by an octave"),
     ("change selected notes", "1 to 7 their length, . a dot, + - = an accidental, J its spelling, T a tie"),
+    ("divide a note into a tuplet", "Ctrl+2 to 9 with it picked: that many in its time"),
     ("make notes rests", "Delete with notes picked"),
     // The note input modes.
     ("enter notes by name", "N, a duration (1 to 7), a letter"),
@@ -178,14 +179,14 @@ pub const GESTURES: &[(&str, &str)] = &[
 ];
 
 /// What the anchors `under` (topmost first) are, as a selection: a
-/// chord's beat, a bar, a section; anything else in a bar (a cue, a rest)
-/// its bar. What a press picks and what the pointer is over.
+/// chord's beat, a slash's or a rest's, a bar, a section; anything else in
+/// a bar (a cue) its bar. What a press picks and what the pointer is over.
 pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
     under
         .iter()
         .find_map(|id| geometry.get(id))
         .map(|anchor| match anchor.kind.as_str() {
-            "chord" | "beat" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
+            "chord" | "beat" | "note" | "rest" => Selected::Beat { bar: anchor.num("bar") as u32, beat: (anchor.num("beat").floor() as u32).max(1) },
             "bar" => Selected::Bar(anchor.num("number") as u32),
             "section" if anchor.num("section") > 0.0 => Selected::Section(anchor.num("section") as u32),
             _ if anchor.num("bar") > 0.0 => Selected::Bar(anchor.num("bar") as u32),
@@ -346,12 +347,12 @@ pub fn drop(geometry: &Geometry, from: &str, under: &[&str]) -> Option<ChartActi
 }
 
 /// The bar numbers of `page`, in order.
-fn numbers(page: &ChartPage) -> Vec<u32> {
+pub(crate) fn numbers(page: &ChartPage) -> Vec<u32> {
     page.bars().map(|bar| bar.number).collect()
 }
 
 /// The bar `by` bars from `bar` (clamped to the chart).
-fn bar_from(page: &ChartPage, bar: u32, by: i32) -> u32 {
+pub(crate) fn bar_from(page: &ChartPage, bar: u32, by: i32) -> u32 {
     let numbers = numbers(page);
     let at = numbers.iter().position(|n| *n == bar).unwrap_or(0) as i32;
     numbers.get((at + by).clamp(0, numbers.len() as i32 - 1) as usize).copied().unwrap_or(bar)
@@ -408,11 +409,6 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
     let kept = Editing { selected, typing: None };
     match (action, selected) {
         (A::LeaveChartInput, _) => moved(Selected::Nothing),
-        (A::ExtendChartSelection { by }, Selected::Bars { from, to }) => moved(Selected::Bars { from, to: bar_from(page, to, by.signum()).max(from) }),
-        (A::ExtendChartSelection { by }, Selected::Bar(bar) | Selected::Beat { bar, .. }) => {
-            let to = bar_from(page, bar, by.signum());
-            moved(Selected::Bars { from: bar.min(to), to: bar.max(to) })
-        }
         // Nothing selected: → (or Ctrl+→) takes the first beat, ← the last
         // bar's, as MuseScore's arrows start a selection.
         (A::StepChart { by } | A::StepChartBar { by }, Selected::Nothing) => match (numbers(page).first(), numbers(page).last()) {

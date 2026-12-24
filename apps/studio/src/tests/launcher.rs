@@ -71,6 +71,18 @@ fn new_project_opens_within_its_bound() {
     assert!(took < NEW_PROJECT_MS, "New project took {took:.0} ms");
 }
 
+/// What's opening apart from the window's frames stepped to its end, as
+/// each frame does; `Ok` at once with nothing opening.
+fn opened(hub: &mut Hub) -> Result<(), String> {
+    while hub.opening_in_window() {
+        if let Some(over) = hub.step_opening(0.0) {
+            return over;
+        }
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
 #[test]
 fn a_recent_project_opens_again_and_comes_first() {
     let root = tempfile::tempdir().expect("a folder");
@@ -80,13 +92,7 @@ fn a_recent_project_opens_again_and_comes_first() {
     home::new_project(&mut hub, &places, 0.0).expect("another");
     home::open_project(&mut hub, &places, &first, 0.0).expect("opening");
     // Opened apart from the window's frames: each frame steps it on.
-    let opened = loop {
-        if let Some(opened) = hub.step_opening(0.0) {
-            break opened;
-        }
-        std::thread::yield_now();
-    };
-    opened.expect("opens");
+    opened(&mut hub).expect("opens");
     assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()));
     assert_eq!(places.recents().list()[0].title, "Untitled");
     assert!(hub.engine().loading.progress().is_some_and(|load| load.finished() && load.name == "Untitled"), "a load, over");
@@ -329,12 +335,58 @@ fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
 
 fn browse(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, entry: setlist::EntryId, now_ms: f64) -> Result<(), String> {
     let loaded = loaded(hub, playing);
-    home::browse_song(hub, &loaded, setlist, entry, now_ms)
+    home::browse_song(hub, &loaded, setlist, entry, now_ms)?;
+    opened(hub)
 }
 
 fn play(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, from: Option<setlist::EntryId>, now_ms: f64) -> Result<bool, String> {
     let loaded = loaded(hub, playing);
-    home::play_from(hub, &loaded, setlist, from, now_ms)
+    let moved = home::play_from(hub, &loaded, setlist, from, now_ms, Box::new(|_, _| Ok(())))?;
+    opened(hub).map(|()| moved)
+}
+
+/// Realtime runs the transport for its effects; a set opened after it waits
+/// for Play.
+#[test]
+fn a_set_opened_while_busking_does_not_play() {
+    use setlist::{EntryId, SetlistId};
+    use transport::Transport as _;
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let engine = hub.engine().clone();
+    let mut rendered = Vec::new();
+    engine.transport.execute(transport::TransportAction::Play).expect("the busk's clock");
+    engine.render_into(4_800, &mut rendered).expect("rendered");
+    assert!(engine.transport.state().playing, "busking, the clock runs");
+    browse(&mut hub, true, &SetlistId("sunday".into()), EntryId(1), 0.0).expect("opened");
+    engine.render_into(4_800, &mut rendered).expect("rendered");
+    assert!(!engine.transport.state().playing, "the set waits for Play");
+}
+
+/// Loading a set gives the window back at once: the engine opens it on a
+/// thread of its own, and what comes after (Play) waits for it.
+#[test]
+fn a_set_opens_apart_from_the_window_and_what_follows_waits_for_it() {
+    use setlist::{EntryId, SetPerformer as _, SetlistId};
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let friday = SetlistId("friday".into());
+    let nothing = loaded(&hub, false);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let after = {
+        let seen = seen.clone();
+        Box::new(move |hub: &mut Hub, _: f64| {
+            *seen.borrow_mut() = hub.engine().performer().and_then(|performer| performer.performance()).map(|performance| performance.current);
+            Ok(())
+        })
+    };
+    assert!(home::play_from(&mut hub, &nothing, &friday, Some(EntryId(2)), 0.0, after).expect("opening"));
+    assert!(hub.opening_in_window(), "the window has its frame back while the set opens");
+    assert_eq!(hub.sets().shown, None, "not shown before it's open");
+    assert_eq!(*seen.borrow(), None, "nothing follows yet");
+    opened(&mut hub).expect("opened");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
+    assert_eq!(*seen.borrow(), Some(EntryId(2)), "then what follows, on the song asked for");
 }
 
 /// Browsing never unloads the loaded set (docs/devices-and-modes.md,

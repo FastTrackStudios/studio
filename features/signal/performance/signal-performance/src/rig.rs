@@ -149,6 +149,16 @@ pub trait LiveRig: Send + Sync {
     ///
     /// No such patch, a block that can't be built, or [`RigError::Busy`].
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError>;
+    /// Panic: everything sounding cut off, tails too, and `patches` (the one
+    /// playing, and any whose tail may still be in it) built again with
+    /// nothing in them. The rig is heard again as soon as they are.
+    ///
+    /// # Errors
+    ///
+    /// The first patch that couldn't be built; the rest still are.
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+    }
     /// The parameters block `block` has (ids, names, ranges, defaults), for
     /// a face to draw; none for one the engine has no contract for.
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>>;
@@ -156,6 +166,21 @@ pub trait LiveRig: Send + Sync {
     fn health(&self) -> DeviceHealth;
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
+    /// Let the rig be heard, or not, beside the others open on its device:
+    /// one let go of rings on. A rig alone on its device is always heard,
+    /// and needn't heed this.
+    fn sound(&self, on: bool) {
+        let _ = on;
+    }
+    /// Whether it was last let be heard.
+    fn sounds(&self) -> bool {
+        true
+    }
+    /// Whether its device was closed under it (another was chosen): it plays
+    /// nothing from then on, and has to be made again.
+    fn closed(&self) -> bool {
+        false
+    }
 }
 
 /// The MIDI foot controller, listened for.
@@ -312,6 +337,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     fn heard(&self) -> Vec<f32> {
         (**self).heard()
     }
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        (**self).panic(patches)
+    }
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         (**self).replace_patch(id, chain)
     }
@@ -323,6 +351,15 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn rate(&self) -> u32 {
         (**self).rate()
+    }
+    fn sound(&self, on: bool) {
+        (**self).sound(on);
+    }
+    fn sounds(&self) -> bool {
+        (**self).sounds()
+    }
+    fn closed(&self) -> bool {
+        (**self).closed()
     }
 }
 
@@ -342,6 +379,20 @@ pub trait ProfileDocument {
     ///
     /// The session refused it (the track or its fx is gone).
     fn edit(&self, profile: &Profile) -> Result<(), RigError>;
+    /// Whether it has edits the library's profile hasn't; none where the
+    /// document doesn't know.
+    fn unsaved(&self) -> Option<bool> {
+        None
+    }
+    /// The profile saved over the library's. False: this document leaves
+    /// that to [`RigFiles::save_profile`].
+    ///
+    /// # Errors
+    ///
+    /// The file couldn't be written.
+    fn save(&self) -> Result<bool, RigError> {
+        Ok(false)
+    }
 }
 
 impl<T: ProfileDocument + ?Sized> ProfileDocument for alloc::rc::Rc<T> {
@@ -350,5 +401,11 @@ impl<T: ProfileDocument + ?Sized> ProfileDocument for alloc::rc::Rc<T> {
     }
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
         (**self).edit(profile)
+    }
+    fn unsaved(&self) -> Option<bool> {
+        (**self).unsaved()
+    }
+    fn save(&self) -> Result<bool, RigError> {
+        (**self).save()
     }
 }

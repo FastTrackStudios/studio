@@ -42,6 +42,9 @@ pub enum Place {
     MixerPan,
     /// A knob on a mixer strip (a send's level, an input's trim).
     MixerKnob,
+    /// A number in the audio editor (a drum's sensitivity, a quantise's
+    /// strength).
+    AudioNumber,
 }
 
 /// What a gesture on a value control does.
@@ -109,7 +112,7 @@ impl Held {
 
 impl Place {
     /// Every place, in the order the Action List shows them.
-    pub const ALL: [Place; 9] = [
+    pub const ALL: [Place; 10] = [
         Place::TitleTempo,
         Place::TitlePosition,
         Place::TitleRate,
@@ -119,6 +122,7 @@ impl Place {
         Place::MixerFader,
         Place::MixerPan,
         Place::MixerKnob,
+        Place::AudioNumber,
     ];
 
     /// Its name in the mouse map.
@@ -134,6 +138,7 @@ impl Place {
             Place::MixerFader => "mixer.fader",
             Place::MixerPan => "mixer.pan",
             Place::MixerKnob => "mixer.knob",
+            Place::AudioNumber => "audio.number",
         }
     }
 
@@ -170,7 +175,7 @@ impl Place {
             Place::TitleTempo => &[Adjust, AdjustFine, Reset, TypeValue],
             Place::TitleRate | Place::ZoomTime | Place::ZoomRows => &[Adjust, AdjustFine, Reset],
             Place::MixerFader | Place::MixerPan => &[Adjust, AdjustFine, AdjustAlone, Reset, TypeValue],
-            Place::MixerKnob => &[Adjust, AdjustFine, Reset, TypeValue],
+            Place::MixerKnob | Place::AudioNumber => &[Adjust, AdjustFine, Reset, TypeValue],
         }
     }
 }

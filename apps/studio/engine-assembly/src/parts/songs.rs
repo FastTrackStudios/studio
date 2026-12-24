@@ -152,7 +152,7 @@ impl Engine {
         }
         let target = self.find_song(song)?;
         if target.open {
-            return self.run(request);
+            return self.run_from_outside(request);
         }
         let opened = self.session.song(&target.folder).map_err(|why| not_found(song, why.to_string()))?;
         match opened {
@@ -160,10 +160,19 @@ impl Engine {
             Some(_) if matches!(request.action, Action::Jobs(_)) => self.run(request),
             Some(doc) => match &request.action {
                 Action::Listen(listen) => self.listen_on_song(&doc, &target.folder, listen.clone()),
+                Action::Preview(asked) => {
+                    let preview = self.preview(doc.state(), None, asked);
+                    Ok(Some(serde_json::to_value(preview).expect("our own values serialize")))
+                }
+                // From outside the app, as every request on a song by name.
+                action @ Action::Effects(_) => {
+                    self.check_effects(&doc.state(), action)?;
+                    run_document(&self.parts(), &doc, &target.folder, request)
+                }
                 _ => run_document(&self.parts(), &doc, &target.folder, request),
             },
             // Opened here while it was looked for.
-            None => self.run(request),
+            None => self.run_from_outside(request),
         }
     }
 
@@ -240,7 +249,7 @@ fn run_document(
     let action = request.action;
     match &action {
         // What needs the engine's state, sound or media: not here.
-        Action::Transport(_) | Action::Recording(_) | Action::Edit(_) | Action::EditRead(_) | Action::CompAnalysis(_) => {
+        Action::Transport(_) | Action::Recording(_) | Action::Edit(_) | Action::EditRead(_) | Action::CompAnalysis(_) | Action::Tuner(_) | Action::TuningRead(_) => {
             Err(needs_the_song_open(&action, folder))
         }
         Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(doc.state())),
@@ -282,6 +291,7 @@ fn run_document(
             let Some(engine_action) = engine_action_of(other) else {
                 return Err(needs_the_song_open(other, folder));
             };
+            doc.close_abandoned(history::When(now_seconds()));
             let edits = document_actions(parts, &doc.state(), &engine_action).map_err(Refusal::from)?;
             project::Project::execute_all(doc, edits).map_err(Refusal::from)?;
             let name = other.name().to_string();

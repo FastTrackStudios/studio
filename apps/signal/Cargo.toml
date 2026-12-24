@@ -42,8 +42,11 @@ telemetry = { workspace = true, features = ["setup"] }
 # The pages, and the desktop they run on.
 signal-pages.workspace = true
 signal-assembly.workspace = true
-# A Mac window's buttons' room and its drag, given to the rig screen.
+# The rig screen: the window's first size, given to it.
 signal-live-view.workspace = true
+# The title strip: a Mac window's buttons' room and its drag, given to it.
+app-shell.workspace = true
+app-frame = { workspace = true, features = ["window"] }
 # The effect panels, told when the window loses the keyboard.
 effect-panel = { workspace = true, features = ["window"] }
 # Where the library is: Studio's configuration.

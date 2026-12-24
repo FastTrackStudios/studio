@@ -232,10 +232,14 @@ dependencies = [
  "actions",
  "architect-surface",
  "changes",
+ "effect-chains",
+ "history",
  "mixer",
  "serde_json",
  "session",
+ "signal",
  "track",
+ "transport",
 ]
 
 [[package]]
@@ -251,6 +255,7 @@ dependencies = [
  "carrier",
  "changes",
  "chart",
+ "chart-document",
  "comping",
  "control-surface",
  "dmx-out",
@@ -258,6 +263,7 @@ dependencies = [
  "effect-chains",
  "effect-library",
  "fixture",
+ "gain-staging",
  "group",
  "history",
  "item",
@@ -267,6 +273,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -284,6 +291,7 @@ dependencies = [
  "project-export",
  "project-file",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "room",
@@ -311,6 +319,7 @@ dependencies = [
  "video-decoder",
  "video-item",
  "vocal-leveling",
+ "vocal-tuning",
  "workspace",
 ]
 
@@ -383,6 +392,7 @@ dependencies = [
  "actions",
  "architect-surface",
  "getrandom 0.3.4",
+ "history",
  "libc",
  "mixer",
  "serde",
@@ -1815,6 +1825,7 @@ dependencies = [
  "audio-editor-canvas",
  "audio-item",
  "comping",
+ "components",
  "dioxus",
  "edit-classes-dsp",
  "editing",
@@ -1822,12 +1833,15 @@ dependencies = [
  "media",
  "peniko 0.6.1",
  "project",
+ "slicing-dsp",
+ "tempo-map",
  "theme",
  "timeline-editing",
  "tool",
  "tool-conformance",
  "tool-host",
  "track",
+ "value-drag",
  "web-time",
 ]
 
@@ -1896,6 +1910,8 @@ dependencies = [
  "timebase",
  "track",
  "transport",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
 ]
 
 [[package]]
@@ -7810,6 +7826,7 @@ name = "edit-classes-dsp"
 version = "26.12.3"
 dependencies = [
  "editing",
+ "track",
 ]
 
 [[package]]
@@ -8018,6 +8035,7 @@ name = "effect-making"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "effect-chains",
  "parameters",
  "plugin-host",
  "processor",
@@ -8054,6 +8072,7 @@ dependencies = [
  "studio-utils",
  "tracing",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -8827,6 +8846,7 @@ dependencies = [
  "audio-editor",
  "key-bindings",
  "key-profiles",
+ "tuning-editor",
 ]
 
 [[package]]
@@ -9512,6 +9532,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"
 dependencies = [
  "byteorder",
+]
+
+[[package]]
+name = "gain-staging"
+version = "26.12.3"
+dependencies = [
+ "mixer",
+ "render",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -11429,12 +11461,15 @@ version = "26.12.3"
 dependencies = [
  "app-frame",
  "app-shell",
+ "carrier",
+ "carrier-fake",
  "dioxus",
  "dmx-out",
  "fixture-test",
  "futures-timer",
  "headless-window",
  "ignition-library",
+ "ignition-link",
  "launcher-model",
  "launcher-view",
  "playback",
@@ -12477,17 +12512,12 @@ name = "launcher-dev"
 version = "26.12.3"
 dependencies = [
  "base64 0.22.1",
- "carrier",
- "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
- "ignition-library",
- "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",
- "serde_json",
  "setlist",
  "setlist-files",
  "song",
@@ -12536,7 +12566,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",
@@ -12924,6 +12953,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 
@@ -13994,12 +14024,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -14530,6 +14570,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "gain-staging",
  "group",
  "input-select",
  "kurbo 0.13.1",
@@ -14558,6 +14599,7 @@ dependencies = [
  "automation",
  "curve",
  "effect-chains",
+ "gain-staging",
  "group",
  "key-bindings",
  "mixer",
@@ -18881,6 +18923,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-compare"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "effect-chains",
+ "mix-variants",
+ "mixer",
+ "project",
+ "schemars",
+ "serde",
+ "signal",
+ "song-base",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "reference-lane"
 version = "26.12.3"
 dependencies = [
@@ -21022,6 +21081,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21376,6 +21437,8 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",
@@ -21745,6 +21808,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",
@@ -22592,6 +22656,8 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "effect-library",
  "effect-panel",
@@ -22609,6 +22675,7 @@ dependencies = [
  "fts-theme",
  "futures-timer",
  "fx-bay",
+ "gain-staging",
  "golden-template",
  "group",
  "headless-window",
@@ -22644,6 +22711,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22676,6 +22744,7 @@ dependencies = [
  "project",
  "project-file",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "render-view",
@@ -22742,9 +22811,13 @@ dependencies = [
  "transport",
  "transport-bar",
  "transport-link",
+ "tuning-editor",
+ "tuning-editor-view",
  "value-drag",
  "video-view",
  "view-fixtures",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
@@ -22950,6 +23023,7 @@ dependencies = [
  "fixture",
  "fixture-test",
  "flate2",
+ "gain-staging",
  "gate",
  "gate-engine",
  "golden-prepare",
@@ -22985,6 +23059,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",
@@ -23039,6 +23114,7 @@ dependencies = [
  "realtime-thread",
  "recorder",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "render-ahead-player",
@@ -23133,6 +23209,9 @@ dependencies = [
  "video-outlet",
  "video-recorder",
  "view-fixtures",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+ "vocal-tuning-engine",
  "vst3-host",
 ]
 
@@ -23218,6 +23297,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23234,7 +23314,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",
@@ -23327,6 +23406,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "transport-sync",
+ "vocal-tuning-engine",
 ]
 
 [[package]]
@@ -25603,6 +25683,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuning-editor"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "media",
+ "tool",
+ "tool-conformance",
+ "track",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+]
+
+[[package]]
+name = "tuning-editor-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-editor-view",
+ "audio-item",
+ "components",
+ "dioxus",
+ "frame",
+ "item",
+ "keyboard-focus",
+ "kurbo 0.13.1",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "tempo-map",
+ "theme",
+ "tool",
+ "tool-host",
+ "track",
+ "tuning-editor",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+ "web-time",
+]
+
+[[package]]
 name = "turso"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -26788,6 +26910,48 @@ dependencies = [
  "dsp-core",
  "dynamics-dsp",
  "facet",
+]
+
+[[package]]
+name = "vocal-tuning"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "item",
+ "media",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "vocal-tuning-dsp"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "pitch-detection-dsp",
+ "realfft",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "vocal-tuning-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "hound",
+ "item",
+ "jobs",
+ "media",
+ "tempfile",
+ "tracing",
+ "track",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
 ]
 
 [[package]]

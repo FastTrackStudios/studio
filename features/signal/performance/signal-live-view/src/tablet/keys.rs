@@ -6,6 +6,7 @@
 //! key-bindings profile) replace a command's defaults ([`bindings`]).
 //! [`hint`] is a command's keys as a tooltip says them.
 
+use super::block_menu::Act;
 use action_call::Call;
 use key_bindings::{Binding, Chord, Context, KeyBindings, Keys, Lookup, Modifiers, Profile};
 
@@ -30,24 +31,42 @@ pub enum Command {
     Routing,
     Browser,
     Arrangement,
+    /// The rig's changes saved in the library.
+    Save,
+    /// To the block picked in the chain.
+    Block(Act),
     /// The progress bar shown or put away.
     ProgressBar,
+    /// The rig as it's played on stage, over the whole page, or put away.
+    Stage,
+    /// Whatever sounds cut off.
+    Panic,
 }
 
 /// Each command, its call's name, what it's called, and its default keys.
-const COMMANDS: [(Command, &str, &str, &[&str]); 12] = [
+const COMMANDS: [(Command, &str, &str, &[&str]); 22] = [
     (Command::Undo, "signal.undo", "Undo", &["<C-z>", "<D-z>"]),
+    (Command::Save, "signal.save", "Save", &["<C-s>", "<D-s>"]),
     (Command::Redo, "signal.redo", "Redo", &["<C-S-z>", "<D-S-z>", "<C-y>"]),
     (Command::NewPatch, "signal.new_patch", "New preset", &["<C-n>", "<D-n>"]),
     (Command::Duplicate, "signal.duplicate", "Duplicate", &["<C-d>", "<D-d>"]),
     (Command::NewStack, "signal.new_stack", "New stack", &["<C-A-n>", "<D-A-n>"]),
-    (Command::Perform, "signal.view_perform", "Perform", &["<C-1>", "<D-1>"]),
-    (Command::Build, "signal.view_build", "Build", &["<C-2>", "<D-2>"]),
-    (Command::Chart, "signal.view_chart", "Chart", &["<A-1>"]),
-    (Command::Routing, "signal.view_routing", "Routing", &["<A-2>"]),
-    (Command::Browser, "signal.view_browser", "Browser", &["<A-3>", "<C-b>", "<D-b>"]),
-    (Command::Arrangement, "signal.view_arrangement", "Arrangement", &["<A-4>"]),
+    (Command::Perform, "signal.view_perform", "Perform", &["<A-1>"]),
+    (Command::Build, "signal.view_build", "Build", &["<A-2>"]),
+    (Command::Chart, "signal.view_chart", "Chart", &["<A-3>"]),
+    (Command::Routing, "signal.view_routing", "Routing", &["<A-4>"]),
+    (Command::Browser, "signal.view_browser", "Browser", &["<A-5>", "<C-b>", "<D-b>"]),
+    (Command::Arrangement, "signal.view_arrangement", "Arrangement", &["<A-6>"]),
+    (Command::Block(Act::Bypass), "signal.block_bypass", "Bypass block", &["<A-b>"]),
+    (Command::Block(Act::Copy), "signal.block_copy", "Copy block", &["<C-c>", "<D-c>"]),
+    (Command::Block(Act::Cut), "signal.block_cut", "Cut block", &["<C-x>", "<D-x>"]),
+    (Command::Block(Act::Paste), "signal.block_paste", "Paste block", &["<C-v>", "<D-v>"]),
+    (Command::Block(Act::Delete), "signal.block_delete", "Delete block", &["<C-BS>", "<D-BS>"]),
+    (Command::Block(Act::Earlier), "signal.block_earlier", "Move block earlier", &["<A-Left>"]),
+    (Command::Block(Act::Later), "signal.block_later", "Move block later", &["<A-Right>"]),
     (Command::ProgressBar, "signal.progress_bar", "Progress bar", &["<C-p>", "<D-p>"]),
+    (Command::Stage, "signal.view_stage", "Stage", &["<A-7>"]),
+    (Command::Panic, "signal.panic", "Panic", &["<A-.>"]),
 ];
 
 impl Command {
@@ -169,7 +188,7 @@ mod tests {
         assert_eq!(command(&b, press("z", false, false, false, true)), Some(Command::Undo), "⌘Z");
         assert_eq!(command(&b, press("Z", true, false, true, false)), Some(Command::Redo), "Ctrl+Shift+Z");
         assert_eq!(command(&b, press("n", true, true, false, false)), Some(Command::NewStack));
-        assert_eq!(command(&b, press("2", false, true, false, false)), Some(Command::Routing));
+        assert_eq!(command(&b, press("4", false, true, false, false)), Some(Command::Routing));
         assert_eq!(command(&b, press("b", false, false, false, true)), Some(Command::Browser));
         assert_eq!(command(&b, press("z", false, false, false, false)), None, "no modifier, nothing (yet: the owner's call)");
         assert_eq!(command(&b, press(" ", false, false, false, false)), None);
@@ -195,6 +214,6 @@ mod tests {
         assert_eq!(hint(&b, Command::Redo, true), "⇧⌘Z");
         assert_eq!(hint(&b, Command::Undo, false), "Ctrl+Z");
         assert_eq!(hint(&b, Command::NewStack, false), "Ctrl+Alt+N");
-        assert_eq!(hint(&b, Command::Routing, true), "⌥2");
+        assert_eq!(hint(&b, Command::Routing, true), "⌥4");
     }
 }

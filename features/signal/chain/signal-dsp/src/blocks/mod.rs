@@ -21,8 +21,10 @@
 //! Every one runs everywhere the core builds.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use crate::block::{BlockProcessor, BuildContext, Unavailable};
+use crate::param::ParamSpec;
 use crate::state::BlockSpec;
 
 pub mod cab;
@@ -49,6 +51,29 @@ pub fn exists(name: &str) -> bool {
 /// Every block name this build makes.
 pub fn names() -> impl Iterator<Item = &'static str> {
     plugin_processors::NAMES.iter().chain(RIG_BLOCKS).copied()
+}
+
+/// The ids of block `name`'s parameters on `algorithm` (`None`: its
+/// default), without building it: what [`build`]'s block answers to.
+/// `None` for a block or an algorithm this build doesn't have.
+#[must_use]
+pub fn parameter_ids(name: &str, algorithm: Option<&str>) -> Option<Vec<&'static str>> {
+    let specs: &'static [ParamSpec] = match name {
+        #[cfg(feature = "nam")]
+        "nam" => nam::PARAMS,
+        "cab" => cab::PARAMS,
+        "sample" => sample::PARAMS,
+        crate::offline::level::NAME => &crate::offline::level::PARAMS,
+        crate::offline::align::NAME => &crate::offline::align::PARAMS,
+        #[cfg(feature = "std")]
+        _ => plugin_processors::algorithms::find(name, algorithm)?.controls,
+        #[cfg(not(feature = "std"))]
+        _ => {
+            let _ = algorithm;
+            return None;
+        }
+    };
+    Some(specs.iter().map(|spec| spec.id).collect())
 }
 
 /// Build Signal's block `name` for `spec`, compiled in.

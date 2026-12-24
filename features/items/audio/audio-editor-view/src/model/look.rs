@@ -49,6 +49,28 @@ pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, select
             let (from, to) = selection?;
             camera.spanning(from, to, extent)
         }
-        AudioKey::SwitchSides => return None,
+        AudioKey::SwitchSides
+        | AudioKey::FindHits
+        | AudioKey::NextHit
+        | AudioKey::PreviousHit
+        | AudioKey::PickAllHits
+        | AudioKey::PickNone
+        | AudioKey::DeleteHits
+        | AudioKey::LockHits
+        | AudioKey::NudgeEarlier
+        | AudioKey::NudgeLater
+        | AudioKey::NudgeFarEarlier
+        | AudioKey::NudgeFarLater
+        | AudioKey::Tool(_)
+        | AudioKey::SliceHere
+        | AudioKey::FillGaps
+        | AudioKey::Quantise
+        | AudioKey::Judge
+        | AudioKey::NextPlace
+        | AudioKey::PreviousPlace
+        | AudioKey::AcceptPlace
+        | AudioKey::PutBackPlace
+        | AudioKey::OtherLine
+        | AudioKey::QuantiseBar => return None,
     })
 }

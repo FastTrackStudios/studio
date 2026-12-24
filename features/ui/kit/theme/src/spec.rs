@@ -575,7 +575,7 @@ pub const PARTS: &[Part] = &[
     drawn("tcp.empty", "the track panel under its last track", &[], &["add"], &[]),
     drawn("lane.track", "a track's lane behind its items: its ground and the line under it", LANE, &[], &[]),
     drawn("lane.take", "one take lane across a track whose lanes show", &["take.index", "take.count", "take.active", "track.color", "track.has_color"], &[], &[]),
-    drawn("comp.area", "the part of a take lane a comp plays", &["take.index", "take.count"], &[], &[]),
+    drawn("comp.area", "the part of a take lane a comp plays, faded into its neighbours", &["take.index", "take.count", "item.fade_in", "item.fade_out"], &[], &[]),
     drawn("grid.bar", "a bar line down the lanes (1 wide)", &["tick.bar", "tick.label"], &[], &[]),
     drawn("grid.beat", "a beat line down the lanes (1 wide)", &[], &[], &[]),
     drawn("item.audio", "an audio item", ITEM, ITEM_TARGETS, &["peaks"]),

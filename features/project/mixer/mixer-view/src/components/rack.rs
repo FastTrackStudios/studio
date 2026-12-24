@@ -20,6 +20,8 @@ use track::TrackId;
 pub struct InsertsHost {
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
+    /// Tracks to bring to a loudness: measured and moved by the engine.
+    pub stage: Callback<gain_staging::MatchLoudness>,
 }
 
 /// The presets kept, and none with no host.
@@ -46,6 +48,11 @@ pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, ho
                 host.open.call(block);
             }
         }
+        Ask::Stage(wanted) => {
+            if let Some(host) = host {
+                host.stage.call(wanted);
+            }
+        }
         Ask::Open(block) => {
             if let Some(host) = host {
                 host.open.call(block);
@@ -62,12 +69,19 @@ pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, ho
     }
 }
 
-/// The rack over the strips shown (`tracks`, in order), scrolled with them
+/// The inserts with their controls shown, kept by a host that shows more
+/// than one mixer (the tracks' and the master's), so their racks agree.
+#[derive(Clone, Copy, PartialEq)]
+pub struct InsertsShown(pub Signal<Vec<BlockId>>);
+
+/// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
 #[component]
 pub(super) fn InsertRack(
     project: ProjectState,
-    tracks: Vec<TrackId>,
+    owners: Vec<Owner>,
+    /// The owners of the inserts in the rack next to it, as tall as this one.
+    beside: Vec<Owner>,
     picked: Vec<TrackId>,
     width: f64,
     scroll: ReadSignal<f64>,
@@ -91,9 +105,9 @@ pub(super) fn InsertRack(
         let x = index as f64 * width - at;
         x + width >= -room.0 && x <= 2.0 * room.0.max(width)
     };
-    let columns = tracks.iter().map(|track| Owner::Track(*track)).map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) });
-    let rack = std::rc::Rc::new(Rack { columns: columns.collect(), width, open: open() });
-    let height = rack.height();
+    let of = |owners: Vec<Owner>| Rack { columns: owners.into_iter().map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) }).collect(), width, open: open() };
+    let rack = std::rc::Rc::new(of(owners));
+    let height = rack.height().max(of(beside).height());
     let total = rack.columns.len() as f64 * width;
     let tall = height.min((room.1 * 0.45).max(3.0 * ROW));
     let ground = look.mixer.strip.css();
@@ -153,7 +167,7 @@ pub(super) fn InsertRack(
                                                 div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }
                                             }
                                             div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{row.name}" }
-                                            div { style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
+                                            div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
                                         }
                                     }
                                     div { "data-fx-add": "{column.owner:?}", style: "position:absolute; left:0; right:0; top:{add}px; height:{ROW}px; display:flex; align-items:center; justify-content:center; font-size:13px; color:{faint};", "+" }

@@ -1,12 +1,13 @@
 //! The values a note-input edit is made of: durations, pitches, and a
 //! bar's notes.
 
-use chord_chart::chart::melody::{MelodyNote, OctaveModifier};
+use chord_chart::chart::melody::{MelodyNote, OctaveModifier, TupletText, tuplets};
 use chord_chart::chart::types::Measure;
+use chord_chart::core::TupletRatio;
 
-/// Ticks in a whole note. Divisible by every note value down to a dotted
-/// 64th (6 × 1.5 = 9) and by three, for tuplets later.
-pub const TICKS_PER_WHOLE: u32 = 384;
+/// Ticks in a whole note: a whole number of them in every value down to a
+/// dotted 64th, and in one of those in a tuplet of up to 9 (2⁹ × 9 × 5 × 7).
+pub const TICKS_PER_WHOLE: u32 = 161_280;
 
 /// A note value, MuseScore's duration keys 1–7: 1 a 64th up to 7 a whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -92,13 +93,15 @@ impl Value {
     }
 }
 
-/// A written duration: a note value, its dots, and whether it is a
-/// triplet (three in the time of two: `C:48t`).
+/// A written duration: a note value, its dots, and the
+/// tuplet it is in (`C:48t`, three in the time of two; `C:416t5`, five in
+/// the time of four).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Duration {
     pub value: Value,
     pub dots: u8,
-    pub triplet: bool,
+    /// The tuplet it is in.
+    pub tuplet: Option<TupletRatio>,
 }
 
 impl Duration {
@@ -107,7 +110,7 @@ impl Duration {
         Self {
             value,
             dots: 0,
-            triplet: false,
+            tuplet: None,
         }
     }
 
@@ -116,7 +119,7 @@ impl Duration {
         Self {
             value,
             dots: 1,
-            triplet: false,
+            tuplet: None,
         }
     }
 
@@ -126,7 +129,7 @@ impl Duration {
         Self {
             value,
             dots: 0,
-            triplet: true,
+            tuplet: Some(TupletRatio::TRIPLET),
         }
     }
 
@@ -142,7 +145,47 @@ impl Duration {
             total += add;
             d += 1;
         }
-        if self.triplet { total * 2 / 3 } else { total }
+        match self.tuplet {
+            Some(ratio) => total * ratio.denominator as u32 / ratio.numerator as u32,
+            None => total,
+        }
+    }
+
+    /// It in the tuplet `tuplet`, or in none.
+    #[must_use]
+    pub const fn within(self, tuplet: Option<TupletRatio>) -> Self {
+        Self { tuplet, ..self }
+    }
+
+    /// Its length as written, before the tuplet's ratio.
+    #[must_use]
+    pub const fn written(self) -> u32 {
+        self.within(None).ticks()
+    }
+
+    /// `notes` in its time, as MuseScore makes them: the value each is
+    /// written with and their ratio. A quarter is three eighths in the time
+    /// of two, or five sixteenths of four; a dotted quarter two eighths, or
+    /// four, in the time of three.
+    ///
+    /// # Errors
+    /// It is in a tuplet already, that many are plain values (two in a
+    /// quarter), or they are too short to write.
+    pub fn divided(self, notes: u8) -> Result<Self, String> {
+        if self.tuplet.is_some() {
+            return Err("It is in a tuplet already".to_owned());
+        }
+        let short = || format!("{notes} notes in a {} are too short to write", self.name().to_lowercase());
+        let mut of = if self.dots == 0 { 1u8 } else { 3 };
+        let mut unit = (self.value.index() as usize).checked_sub(usize::from(self.dots)).ok_or_else(short)?;
+        while notes >= of.saturating_mul(2) {
+            of = of.saturating_mul(2);
+            unit = unit.checked_sub(1).ok_or_else(short)?;
+        }
+        if notes < 2 || notes == of {
+            return Err(format!("{notes} notes in a {} are plain notes, not a tuplet", self.name().to_lowercase()));
+        }
+        Ok(Self::new(Value::ALL[unit]).within(Some(TupletRatio::new(notes, of))))
     }
 
     /// `ticks` as written durations, longest first, each a value or a
@@ -230,43 +273,32 @@ impl Duration {
             1 => format!("Dotted {}", self.value.name().to_lowercase()),
             _ => format!("Double-dotted {}", self.value.name().to_lowercase()),
         };
-        if self.triplet {
-            format!("Triplet {}", name.to_lowercase())
-        } else {
-            name
+        match self.tuplet {
+            Some(TupletRatio::TRIPLET) => format!("Triplet {}", name.to_lowercase()),
+            Some(ratio) => format!("{name} in a {ratio} tuplet"),
+            None => name,
         }
     }
 
-    /// `ticks` as triplet values, longest first: what is left of a
-    /// triplet group when a note is written over part of it.
+    /// `ticks` as values in the tuplet `ratio`, longest first: what is left
+    /// of one of its notes when another is written over part of it.
     #[must_use]
-    pub fn split_triplets(mut ticks: u32) -> Vec<Self> {
+    pub fn split_tuplet(mut ticks: u32, ratio: TupletRatio) -> Vec<Self> {
         let mut out = Vec::new();
         while ticks > 0 {
-            let Some(d) = Value::ALL
-                .iter()
-                .rev()
-                .map(|v| Self::triplet(*v))
-                .find(|d| d.ticks() <= ticks && d.ticks() > 0)
-            else {
-                break;
-            };
+            let fit = Value::ALL.iter().rev().map(|v| Self::new(*v).within(Some(ratio))).find(|d| d.ticks() <= ticks);
+            let Some(d) = fit else { break };
             out.push(d);
             ticks -= d.ticks();
         }
         out
     }
 
-    /// `ticks` as written durations: plain values when they add up to it,
-    /// else triplet values (the rest of a triplet group).
+    /// `ticks` of a note in `tuplet` as written durations: plain values when
+    /// it is in none.
     #[must_use]
-    pub fn split_any(ticks: u32) -> Vec<Self> {
-        let plain = Self::split(ticks);
-        if plain.iter().map(|d| d.ticks()).sum::<u32>() == ticks {
-            plain
-        } else {
-            Self::split_triplets(ticks)
-        }
+    pub fn split_in(ticks: u32, tuplet: Option<TupletRatio>) -> Vec<Self> {
+        tuplet.map_or_else(|| Self::split(ticks), |ratio| Self::split_tuplet(ticks, ratio))
     }
 }
 
@@ -442,6 +474,8 @@ pub struct Event {
     pub slur_start: bool,
     /// A slur ends on it (`)`).
     pub slur_stop: bool,
+    /// A beam written by hand starts on it (`[`), and ends on it (`]`).
+    pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
 }
@@ -456,6 +490,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -469,6 +504,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -612,15 +648,44 @@ impl Bar {
         self.index_at(at).unwrap_or(0)
     }
 
-    /// A triplet group of `unit`s (three in the time of two) made at `at`:
-    /// three triplet rests over what was there, as MuseScore's Ctrl+3 in
-    /// note input makes one for the notes to fill. Returns how long it is.
-    pub fn triplet_group(&mut self, at: u32, unit: Value) -> u32 {
-        let span = Duration::new(unit).ticks() * 2;
-        let rests = (0..3).map(|_| Event::rest(Duration::triplet(unit))).collect();
-        self.splice(at, span, rests);
-        self.regroup_rests();
-        span
+    /// The tuplet the event at or round `tick` is in: where it starts and
+    /// ends, and its ratio.
+    #[must_use]
+    pub fn tuplet_at(&self, tick: u32) -> Option<(u32, u32, TupletRatio)> {
+        self.tuplets().into_iter().find(|(from, to, _)| (*from..*to).contains(&tick))
+    }
+
+    /// Its tuplets: where each starts and ends, and its ratio.
+    #[must_use]
+    pub fn tuplets(&self) -> Vec<(u32, u32, TupletRatio)> {
+        let line: Vec<_> = self.events.iter().map(|event| (event.duration.tuplet, event.duration.written())).collect();
+        let starts = self.starts();
+        tuplets(&line)
+            .into_iter()
+            .map(|(from, to, ratio)| (starts[from], starts[to - 1] + self.events[to - 1].duration.ticks(), ratio))
+            .collect()
+    }
+
+    /// The tuplets `[at, at + len)` cuts into made plain rest, all of each,
+    /// unless what is written there (`new`) is in one itself.
+    fn clear_tuplets(&mut self, at: u32, len: u32, new: &[Event]) {
+        let end = at + len;
+        for (from, to, ratio) in self.tuplets() {
+            let whole = at <= from && to <= end;
+            let inside = from <= at && end <= to && new.iter().all(|event| event.duration.tuplet == Some(ratio));
+            if to <= at || end <= from || whole || inside {
+                continue;
+            }
+            self.silence_tuplet(from, to);
+        }
+    }
+
+    /// The tuplet from `from` to `to` made plain rest.
+    pub fn silence_tuplet(&mut self, from: u32, to: u32) {
+        let starts = self.starts();
+        let places = starts.partition_point(|start| *start < from)..starts.partition_point(|start| *start < to);
+        self.events.splice(places, Duration::split(to - from).into_iter().map(Event::rest));
+        self.written = true;
     }
 
     /// `events` written from `at` on, as they are, over what was there, and
@@ -634,8 +699,9 @@ impl Bar {
     /// `new` written over `[at, at + len)`: what was there cut, and what is
     /// left of a cut event made rest.
     fn splice(&mut self, at: u32, len: u32, new: Vec<Event>) {
+        self.clear_tuplets(at, len, &new);
         let end = at + len;
-        let rests = |ticks: u32| Duration::split_any(ticks).into_iter().map(Event::rest);
+        let rests = |ticks: u32, of: &Event| Duration::split_in(ticks, of.duration.tuplet).into_iter().map(Event::rest);
         let mut out: Vec<Event> = Vec::new();
         let mut new = Some(new);
         let mut tick = 0;
@@ -652,13 +718,13 @@ impl Bar {
                 continue;
             }
             if s < at {
-                out.extend(rests(at - s));
+                out.extend(rests(at - s, event));
             }
             if let Some(n) = new.take() {
                 out.extend(n);
             }
             if e > end {
-                out.extend(rests(e - end));
+                out.extend(rests(e - end, event));
             }
         }
         if let Some(n) = new.take() {
@@ -678,8 +744,8 @@ impl Bar {
         // Where the run of rests being read started.
         let mut run: Option<u32> = None;
         for event in &self.events {
-            // A triplet group's rests stay as the group has them.
-            if event.kind == EventKind::Rest && event.marks == 0 && !event.duration.triplet {
+            // A tuplet's rests stay as it has them.
+            if event.kind == EventKind::Rest && event.marks == 0 && event.duration.tuplet.is_none() {
                 run.get_or_insert(tick);
             } else {
                 if let Some(from) = run.take() {
@@ -710,14 +776,14 @@ impl Bar {
 fn rests(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Event> {
     let grouped = Duration::split_from(at, ticks, beat, length);
     let whole = grouped.iter().map(|d| d.ticks()).sum::<u32>() == ticks;
-    let durations = if whole { grouped } else { Duration::split_any(ticks) };
+    let durations = if whole { grouped } else { Duration::split(ticks) };
     durations.into_iter().map(Event::rest).collect()
 }
 
 /// The new event `kind` over `len` ticks: one value if one fits, else
 /// tied values (a rest is not tied).
 fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
-    let parts = Duration::split_any(len);
+    let parts = Duration::split(len);
     let n = parts.len();
     parts
         .into_iter()
@@ -729,6 +795,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         })
         .collect()
@@ -763,7 +830,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
     let duration = Duration {
         value,
         dots: u8::from(note.dotted),
-        triplet: note.triplet,
+        tuplet: note.tuplet,
     };
     let mut marks = 0u8;
     for name in &note.articulations {
@@ -807,6 +874,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         marks,
         slur_start: note.slur_start,
         slur_stop: note.slur_stop,
+        beam: (note.beam_start, note.beam_stop),
         above,
     })
 }
@@ -864,8 +932,8 @@ fn note_text(event: &Event) -> String {
     for _ in 0..event.duration.dots {
         out.push('.');
     }
-    if event.duration.triplet {
-        out.push('t');
+    if let Some(tuplet) = event.duration.tuplet {
+        out.push_str(&TupletText(tuplet).to_string());
     }
     if event.tie {
         out.push('~');
@@ -881,6 +949,8 @@ fn note_text(event: &Event) -> String {
     if event.slur_start {
         out.push('(');
     }
+    out.push_str(if event.beam.0 { "[" } else { "" });
+    out.push_str(if event.beam.1 { "]" } else { "" });
     out
 }
 
@@ -905,11 +975,12 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.tie_start = event.tie;
             n.slur_start = event.slur_start;
             n.slur_stop = event.slur_stop;
+            (n.beam_start, n.beam_stop) = event.beam;
             n
         }
     };
     note.dotted = d.dots > 0;
-    note.triplet = d.triplet;
+    note.tuplet = d.tuplet;
     note.articulations = MARKS
         .iter()
         .enumerate()
@@ -931,13 +1002,37 @@ mod tests {
         assert_eq!(Value::from_key(1), Some(Value::SixtyFourth));
         assert_eq!(Value::from_key(7), Some(Value::Whole));
         assert_eq!(Value::from_key(8), None);
-        assert_eq!(Duration::new(Value::Quarter).ticks(), 96);
-        assert_eq!(Duration::dotted(Value::Quarter).ticks(), 144);
-        assert_eq!(Duration::dotted(Value::SixtyFourth).ticks(), 9);
+        assert_eq!(Duration::new(Value::Quarter).ticks(), 40_320);
+        assert_eq!(Duration::dotted(Value::Quarter).ticks(), 60_480);
+        assert_eq!(Duration::dotted(Value::SixtyFourth).ticks(), 3_780);
         assert_eq!(
-            Duration::split(96 + 48 + 24),
+            Duration::split(40_320 + 20_160 + 10_080),
             vec![Duration::dotted(Value::Quarter), Duration::new(Value::Sixteenth)]
         );
+    }
+
+    #[test]
+    fn a_duration_is_divided_as_musescore_divides_it() {
+        let of = |duration: Duration, notes| duration.divided(notes).map(|d| (d.value, d.tuplet.map(|r| (r.numerator, r.denominator))));
+        let quarter = Duration::new(Value::Quarter);
+        assert_eq!(of(quarter, 3), Ok((Value::Eighth, Some((3, 2)))));
+        assert_eq!(of(quarter, 5), Ok((Value::Sixteenth, Some((5, 4)))));
+        assert_eq!(of(quarter, 7), Ok((Value::Sixteenth, Some((7, 4)))));
+        assert_eq!(of(quarter, 9), Ok((Value::ThirtySecond, Some((9, 8)))));
+        assert_eq!(of(Duration::dotted(Value::Quarter), 2), Ok((Value::Eighth, Some((2, 3)))));
+        assert_eq!(of(Duration::dotted(Value::Quarter), 4), Ok((Value::Eighth, Some((4, 3)))));
+        assert!(of(quarter, 2).is_err() && of(quarter, 4).is_err() && of(quarter, 8).is_err(), "plain notes");
+        assert!(of(Duration::triplet(Value::Quarter), 3).is_err() && of(Duration::new(Value::SixtyFourth), 3).is_err());
+        // Every one adds up to the note it was made of, to the tick.
+        for value in Value::ALL {
+            for whole in [Duration::new(value), Duration::dotted(value)] {
+                for notes in 2..=9 {
+                    if let Ok(each) = whole.divided(notes) {
+                        assert_eq!(each.ticks() * u32::from(notes), whole.ticks(), "{notes} in {whole:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

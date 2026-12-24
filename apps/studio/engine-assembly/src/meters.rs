@@ -66,6 +66,20 @@ impl Meters {
             .unwrap_or_default()
     }
 
+    /// The master's loudness, true peak and clips measured afresh.
+    pub fn measure_master_afresh(&self) {
+        if let Some(master) = &self.bank.read().unwrap_or_else(PoisonError::into_inner).master {
+            master.measure_afresh();
+        }
+    }
+
+    /// The master hears a reference in the mix's place, or the mix again.
+    pub(crate) fn measure_master_aside(&self, aside: bool) {
+        if let Some(master) = &self.bank.read().unwrap_or_else(PoisonError::into_inner).master {
+            master.measure_aside(aside);
+        }
+    }
+
     pub(crate) fn set_master(&self, meter: StripMeterController) {
         self.bank.write().unwrap_or_else(PoisonError::into_inner).master = Some(meter);
     }

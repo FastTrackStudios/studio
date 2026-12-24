@@ -1,15 +1,23 @@
-//! The rig on this machine's sound card: a profile's patches made by the
+//! The rigs on this machine's sound card: a profile's patches made by the
 //! registry (`crate::effects`, signal-web's, its files read from disk),
 //! run a block at a time by `crate::rig::WebRig` on the device's real-time
 //! thread, the instrument on the setup's input. No engine, no session:
 //! Signal alone plays nothing else.
+//!
+//! The card is opened once and every open rig has a seat in its rack
+//! ([`signal_engine::rack`]), so going from one rig to another neither
+//! closes it nor clicks. It closes with the last rig on it.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError, Weak,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use audio::AudioBuffer;
 use audio_device::{AudioDevice as _, Config};
 use signal_engine::patches::PatchesControl;
+use signal_engine::rack::{Rack, Seat, rack};
 use signal_performance::setup::RigSetup;
 use signal_performance::{DeviceHealth, LiveRig, Profile, RigError};
 use sound_card::{Choice, SoundCard};
@@ -30,71 +38,133 @@ pub struct Made {
 /// so the window stays drawn while it works.
 pub type MakeRig = Arc<dyn Fn(&Profile) -> Result<Made, RigError> + Send + Sync>;
 
-/// The rig of `profile` on the interface `setup` names (its device, input
-/// and outputs; a rate or buffer of 0 is 48 kHz, 128 frames).
-///
-/// # Errors
-///
-/// A block that can't be made, or the device wouldn't open.
-pub fn on_sound_card(profile: &Profile, setup: &RigSetup) -> Result<Made, RigError> {
-    let not_started = |why: String| RigError::NotStarted { why };
-    let rate = if setup.rate == 0 { 48_000 } else { setup.rate };
-    let block = if setup.buffer == 0 { 128 } else { setup.buffer };
-    let patches = profile.rig_patches();
-    let assets = Assets::default();
-    for path in Assets::wanted(&patches) {
-        if let Ok(bytes) = std::fs::read(Path::new(&path)) {
-            assets.insert(path, bytes);
+/// The sound card the open rigs share: opened for the first, held by each,
+/// closed with the last.
+#[derive(Default)]
+pub struct SharedCard {
+    open: Mutex<Weak<OpenCard>>,
+}
+
+impl SharedCard {
+    /// The rig of `profile` on the interface `setup` names (its device,
+    /// input and outputs; a rate or buffer of 0 is 48 kHz, 128 frames),
+    /// silent until it's let sound. When the card is open on another
+    /// interface, it's closed under the rigs on it ([`LiveRig::closed`])
+    /// once this one is ready to play.
+    ///
+    /// # Errors
+    ///
+    /// A block that can't be made, the device wouldn't open, or as many
+    /// rigs are open as the rack holds.
+    pub fn rig(&self, profile: &Profile, setup: &RigSetup) -> Result<Made, RigError> {
+        let (rate, block) = rate_and_block(setup);
+        let patches = profile.rig_patches();
+        let assets = Assets::default();
+        for path in Assets::wanted(&patches) {
+            if let Ok(bytes) = std::fs::read(Path::new(&path)) {
+                assets.insert(path, bytes);
+            }
         }
+        let played = WebRig::load(&patches, Arc::new(assets), rate, block)?;
+        let card = self.card(setup)?;
+        let device = card.name.clone();
+        let rig = Arc::new(CardRig::on(card, played)?);
+        Ok(Made { rig, device, block })
     }
-    let mut played = WebRig::load(&patches, Arc::new(assets), rate, block)?;
-    let control = played.control().clone();
-    let outputs = Outputs::of(setup);
-    let mut card = SoundCard::choosing(Choice {
-        output: setup.device.clone(),
-        input: String::new(),
-        input_from: setup.input_channel,
-        output_at: outputs.first,
-        buffer: 0,
-    });
-    let config = Config {
-        rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?,
-        block_frames: block,
-        channels: outputs.channels,
-        inputs: 1,
-    };
-    card.open(
-        config,
-        Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
-            let frames = block.frames as usize;
-            let mut channels = out.channels_mut();
-            let (Some(left), Some(right)) = (channels.next(), channels.next()) else { return };
-            let (left, right) = (&mut left[..frames], &mut right[..frames]);
-            played.process(&input.channel(0)[..frames], left, right);
-            // The second pair plays the same; the channels between, nothing.
-            let Some(gap) = outputs.mirror_at else { return };
-            for _ in 2..gap {
-                if let Some(between) = channels.next() {
-                    between.fill(0.0);
+
+    /// The card open on `setup`'s interface.
+    fn card(&self, setup: &RigSetup) -> Result<Arc<OpenCard>, RigError> {
+        // Held while it opens: two rigs made at once share one card.
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(card) = open.upgrade() {
+            if same_interface(&card.setup, setup) {
+                return Ok(card);
+            }
+            card.close();
+        }
+        let card = Arc::new(OpenCard::open(setup)?);
+        *open = Arc::downgrade(&card);
+        Ok(card)
+    }
+}
+
+/// `setup`'s rate and block, its own or the usual ones.
+fn rate_and_block(setup: &RigSetup) -> (u32, u32) {
+    let or = |value, usual| if value == 0 { usual } else { value };
+    (or(setup.rate, 48_000), or(setup.buffer, 128))
+}
+
+/// Whether a card open for `a` plays `b` as it is (its name and levels
+/// aren't the card's).
+fn same_interface(a: &RigSetup, b: &RigSetup) -> bool {
+    let of = |setup: &RigSetup| (setup.device.clone(), setup.input_channel, Outputs::of(setup), rate_and_block(setup));
+    of(a) == of(b)
+}
+
+/// The sound card open, and the rack its rigs sit in.
+struct OpenCard {
+    rack: Rack,
+    card: Mutex<SoundCard>,
+    closed: AtomicBool,
+    name: String,
+    setup: RigSetup,
+}
+
+impl OpenCard {
+    fn open(setup: &RigSetup) -> Result<OpenCard, RigError> {
+        let not_started = |why: String| RigError::NotStarted { why };
+        let (rate, block) = rate_and_block(setup);
+        let outputs = Outputs::of(setup);
+        let mut card = SoundCard::choosing(Choice {
+            output: setup.device.clone(),
+            input: String::new(),
+            input_from: setup.input_channel,
+            output_at: outputs.first,
+            buffer: 0,
+        });
+        let config = Config {
+            rate: SampleRate::new(rate).map_err(|why| not_started(why.to_string()))?,
+            block_frames: block,
+            channels: outputs.channels,
+            inputs: 1,
+        };
+        let (rack, mut played) = rack(rate, block);
+        card.open(
+            config,
+            Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+                let frames = block.frames as usize;
+                let mut channels = out.channels_mut();
+                let (Some(left), Some(right)) = (channels.next(), channels.next()) else { return };
+                let (left, right) = (&mut left[..frames], &mut right[..frames]);
+                played.process(&input.channel(0)[..frames], left, right);
+                // The second pair plays the same; the channels between, nothing.
+                let Some(gap) = outputs.mirror_at else { return };
+                for _ in 2..gap {
+                    if let Some(between) = channels.next() {
+                        between.fill(0.0);
+                    }
                 }
-            }
-            if let (Some(mirror_left), Some(mirror_right)) = (channels.next(), channels.next()) {
-                mirror_left[..frames].copy_from_slice(left);
-                mirror_right[..frames].copy_from_slice(right);
-            }
-        }),
-    )
-    .map_err(|why| not_started(why.to_string()))?;
-    let device = card.name();
-    Ok(Made {
-        rig: Arc::new(CardRig {
-            control,
-            rate,
+                if let (Some(mirror_left), Some(mirror_right)) = (channels.next(), channels.next()) {
+                    mirror_left[..frames].copy_from_slice(left);
+                    mirror_right[..frames].copy_from_slice(right);
+                }
+            }),
+        )
+        .map_err(|why| not_started(why.to_string()))?;
+        Ok(OpenCard {
+            rack,
+            name: card.name(),
             card: Mutex::new(card),
-        }),
-        device,
-        block,
-    })
+            closed: AtomicBool::new(false),
+            setup: setup.clone(),
+        })
+    }
+
+    /// Close it under the rigs still on it.
+    fn close(&self) {
+        self.closed.store(true, Relaxed);
+        *self.card.lock().unwrap_or_else(PoisonError::into_inner) = SoundCard::default();
+    }
 }
 
 /// The device's channels a rig plays on: from `first`, `channels` of them,
@@ -129,12 +199,24 @@ impl Outputs {
     }
 }
 
-/// The rig playing on a sound card: its patches' control, and the card,
-/// held open while the rig lives (dropped, the stream closes).
+/// A rig on the sound card: its patches' control, its seat in the rack
+/// (dropped, it fades out), and the card, open while a rig is on it.
 struct CardRig {
     control: Arc<PatchesControl>,
-    rate: u32,
-    card: Mutex<SoundCard>,
+    seat: Seat,
+    card: Arc<OpenCard>,
+}
+
+impl CardRig {
+    /// `played` on `card`, silent.
+    fn on(card: Arc<OpenCard>, mut played: WebRig) -> Result<CardRig, RigError> {
+        let control = played.control().clone();
+        let seat = card
+            .rack
+            .join(Box::new(move |input, left, right| played.process(input, left, right)))
+            .map_err(|why| RigError::NotStarted { why: why.to_string() })?;
+        Ok(CardRig { control, seat, card })
+    }
 }
 
 impl LiveRig for CardRig {
@@ -168,11 +250,16 @@ impl LiveRig for CardRig {
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
         self.control.replace_patch(id, chain).map_err(RigError::from)
     }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
+        self.control.panic(patches).map_err(RigError::from)
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         crate::effects::parameters_of(block)
     }
     fn health(&self) -> DeviceHealth {
-        let status = self.card.lock().unwrap_or_else(PoisonError::into_inner).status();
+        // Asked for every so often: when the rigs closed since are freed.
+        self.card.rack.collect();
+        let status = self.card.card.lock().unwrap_or_else(PoisonError::into_inner).status();
         DeviceHealth {
             xruns: status.xruns,
             input_dropped: status.input_dropped,
@@ -180,7 +267,16 @@ impl LiveRig for CardRig {
         }
     }
     fn rate(&self) -> u32 {
-        self.rate
+        rate_and_block(&self.card.setup).0
+    }
+    fn sound(&self, on: bool) {
+        self.seat.sound(on);
+    }
+    fn sounds(&self) -> bool {
+        self.seat.sounds()
+    }
+    fn closed(&self) -> bool {
+        self.card.closed.load(Relaxed)
     }
 }
 
@@ -203,20 +299,77 @@ pub fn choose_interface(setup: &signal_performance::setup::Setup) -> RigSetup {
 
 #[cfg(test)]
 mod tests {
+    use signal_engine::rack::RackPlayer;
+
     use super::*;
 
-    /// The card rig's promises, over a card never opened: its patches made
-    /// as a sound card's are, their control what the rig answers with.
+    /// A card never opened, its rack played by hand.
+    fn unopened() -> (Arc<OpenCard>, RackPlayer) {
+        let (rack, player) = rack(48_000, 128);
+        let card = OpenCard {
+            rack,
+            card: Mutex::default(),
+            closed: AtomicBool::new(false),
+            name: String::new(),
+            setup: RigSetup::default(),
+        };
+        (Arc::new(card), player)
+    }
+
+    fn loaded(patches: &signal::Patches) -> WebRig {
+        WebRig::load(patches, Arc::new(Assets::default()), 48_000, 128).expect("built-in blocks always load")
+    }
+
+    fn gain() -> signal::Patches {
+        let chain = signal::Chain::serial("clean", vec![signal::Block::signal("gain", "gain")]);
+        signal::Patches { patches: vec![("clean/one".into(), chain)], playing: "clean/one".into() }
+    }
+
+    /// The card rig's promises: its patches made as a sound card's are,
+    /// their control what the rig answers with.
     fn unplugged(patches: &signal::Patches) -> CardRig {
-        let played = WebRig::load(patches, Arc::new(Assets::default()), 48_000, 128).expect("built-in blocks always load");
-        CardRig {
-            control: played.control().clone(),
-            rate: 48_000,
-            card: Mutex::new(SoundCard::choosing(Choice::default())),
-        }
+        CardRig::on(unopened().0, loaded(patches)).expect("an empty rack has a seat")
     }
 
     signal_performance_conformance::suite!(rig, unplugged);
+
+    #[test]
+    fn two_rigs_share_the_card_and_only_the_one_let_sound_is_heard() {
+        let (card, mut player) = unopened();
+        let patches = gain();
+        let rigs = [(); 2].map(|()| CardRig::on(card.clone(), loaded(&patches)).expect("a seat"));
+        assert!(rigs.iter().all(|rig| !rig.sounds()), "silent until let sound");
+        let mut peak = || {
+            let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
+            (0..200).fold(0.0_f32, |peak, block| {
+                let input: [f32; 128] = std::array::from_fn(|at| ((block * 128 + at) as f32 * 0.03).sin() * 0.3);
+                player.process(&input, &mut left, &mut right);
+                left.iter().fold(peak, |peak, sample| peak.max(sample.abs()))
+            })
+        };
+        assert_eq!(peak(), 0.0);
+        rigs[1].sound(true);
+        assert!(peak() > 0.0);
+        assert!(rigs[1].take_peak() > 0.0 && rigs[0].take_peak() == 0.0, "the other isn't even run");
+    }
+
+    #[test]
+    fn a_card_closed_for_another_interface_says_so_to_its_rigs() {
+        let (card, _player) = unopened();
+        let rig = CardRig::on(card.clone(), loaded(&gain())).expect("a seat");
+        assert!(!rig.closed());
+        card.close();
+        assert!(rig.closed());
+    }
+
+    #[test]
+    fn only_what_the_card_is_opened_with_makes_it_another_interface() {
+        let setup = RigSetup::default();
+        let renamed = RigSetup { name: "Church".into(), trim_db: -3.0, rate: 48_000, ..setup.clone() };
+        assert!(same_interface(&setup, &renamed), "48 kHz is what a rate of 0 means");
+        assert!(!same_interface(&setup, &RigSetup { input_channel: 1, ..setup.clone() }));
+        assert!(!same_interface(&setup, &RigSetup { buffer: 64, ..setup.clone() }));
+    }
 
     #[test]
     fn a_mirrored_pair_plays_beside_the_main_one() {

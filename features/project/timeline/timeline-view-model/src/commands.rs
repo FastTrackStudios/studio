@@ -149,6 +149,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
         Command::FlattenComp => together(flatten_comps(now.project, &presence.tracks)),
+        Command::RateTake { stars } => together(rate_takes(now.project, now.timeline, stars)),
         Command::MuteSelectedItems => {
             let items: Vec<&item::Item> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).collect();
             let muted = !items.iter().all(|item| item.muted);
@@ -281,6 +282,30 @@ fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
         taken.insert(id);
         id
     }
+}
+
+/// The takes rated `stars` (0: no rating): the selected items that are on
+/// a take lane, or with none selected the take that plays under the edit
+/// cursor on each selected track.
+fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) -> Vec<ProjectAction> {
+    let (picked, cursor) = (&timeline.presence.items, timeline.presence.edit_cursor);
+    let rating = (stars > 0).then(|| item::Rating::Up(stars.min(5)));
+    let rate = |item: &item::Item| Some(ItemAction::RateTake { id: item.id, lane: item.lane?, rating }.into());
+    if !picked.is_empty() {
+        return picked.iter().filter_map(|id| project.items.get(*id)).filter_map(rate).collect();
+    }
+    let playing = |track: &TrackId| {
+        let comping = project.comping(Owner::Track(*track));
+        let lane = match comping.active()? {
+            comping::Choice::Lane(lane) => lane,
+            comping::Choice::Comp(comp) => {
+                let comp = comping.comp(comp)?;
+                comp.areas.get(comp.area_at(cursor)?)?.lane
+            }
+        };
+        project.items.on(*track).find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&cursor)).and_then(rate)
+    };
+    timeline.presence.tracks.iter().filter_map(playing).collect()
 }
 
 /// The comp playing on each of `tracks` made into plain items on a lane of
@@ -564,6 +589,39 @@ mod tests {
         let mut heard: Vec<_> = pieces.into_iter().map(|piece| (piece.position, piece.length, piece.offset, piece.fade_in, piece.fade_out, piece.data)).collect();
         heard.sort_by(|a, b| a.0.total_cmp(&b.0));
         heard
+    }
+
+    /// The take playing under the edit cursor is rated on its lane, the
+    /// selected takes when some are, and 0 takes a rating away; the item is
+    /// named with its stars.
+    #[test]
+    fn a_take_is_rated_under_the_cursor_or_where_it_is_selected() {
+        use comping::{Lane, LaneId};
+        let on = |action| ProjectAction::from(LaneAction { owner: Owner::Track(DRUMS), action });
+        let take = |id: u64, lane: u64| ProjectAction::from(ItemAction::AddItem { item: item::Item { lane: Some(LaneId(lane)), ..item::Item::new(ItemId(id), DRUMS, "audio", 0.0, 4.0) } });
+        let project = project()
+            .apply_all(&[
+                on(CompingAction::AddLane { lane: Lane::new(LaneId(1), "Take 1"), at: None }),
+                on(CompingAction::AddLane { lane: Lane::new(LaneId(2), "Take 2"), at: None }),
+                take(901, 1),
+                take(902, 2),
+                on(CompingAction::PlayLane { lane: LaneId(2) }),
+            ])
+            .expect("takes");
+        let mut timeline = Timeline::default();
+        timeline.presence.tracks = vec![DRUMS];
+        timeline.presence.edit_cursor = 1.0;
+        let rated = |project: &ProjectState, timeline: &Timeline, stars| {
+            let actions = rate_takes(project, timeline, stars);
+            project.apply_all(&actions).expect("rated")
+        };
+        let stars = |project: &ProjectState, id| crate::rating_of(project.items.get(ItemId(id)).expect("the take"));
+        let four = rated(&project, &timeline, 4);
+        assert_eq!((stars(&four, 901), stars(&four, 902)), (None, Some(item::Rating::Up(4))), "the one playing");
+        assert!(crate::items(&four, None).iter().any(|row| row.name.starts_with("\u{2605}\u{2605}\u{2605}\u{2605} ")));
+        timeline.presence.items = vec![ItemId(901), ItemId(902)];
+        let none = rated(&four, &timeline, 0);
+        assert_eq!((stars(&none, 901), stars(&none, 902)), (None, None));
     }
 
     /// Two takes comped with a crossfade: flattened, the same is heard, from

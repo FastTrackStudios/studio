@@ -11,6 +11,8 @@ use signal_arrangement_view::SongOnDisk;
 use signal_live_view::Live;
 
 use crate::mode::{Link, Mode};
+use crate::new_rig::NewRig;
+use crate::open_rigs::{OpenRigs, TabId};
 
 /// The rig, as the mode bar says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +164,16 @@ pub struct SongSection {
     pub patch: String,
 }
 
+/// A rig as Home lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RigCard {
+    pub name: String,
+    /// Its stacks, and how many patches each has.
+    pub stacks: Vec<(String, usize)>,
+    /// When it was last opened, seconds since 1970.
+    pub opened: Option<u64>,
+}
+
 /// The machine under Signal's pages. Used on the screen's thread only.
 pub trait SignalHost {
     /// The mode it runs in.
@@ -190,10 +202,94 @@ pub trait SignalHost {
     fn rigs(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The rigs as Home lists them, those opened last first.
+    fn library(&self) -> Vec<RigCard> {
+        self.rigs().into_iter().map(|name| RigCard { name, stacks: Vec::new(), opened: None }).collect()
+    }
+    /// A copy of rig `name` in the library: its name.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be read or written (why, in words).
+    fn duplicate_rig(&self, name: &str) -> Result<String, String> {
+        let _ = name;
+        Err("not here".to_owned())
+    }
+    /// Rig `name` called `to` from now on, everywhere it's named.
+    ///
+    /// # Errors
+    ///
+    /// The name is taken or is none, or it couldn't be written.
+    fn rename_rig(&self, name: &str, to: &str) -> Result<(), String> {
+        let _ = (name, to);
+        Err("not here".to_owned())
+    }
+    /// Rig `name` to the trash, its tab closed: what
+    /// [`undelete_rig`](Self::undelete_rig) takes.
+    ///
+    /// # Errors
+    ///
+    /// It couldn't be moved.
+    fn delete_rig(&self, name: &str) -> Result<String, String> {
+        let _ = name;
+        Err("not here".to_owned())
+    }
+    /// The rig `deleted` ([`delete_rig`](Self::delete_rig)'s) back where it
+    /// was.
+    ///
+    /// # Errors
+    ///
+    /// There's another of its name now, or it couldn't be moved.
+    fn undelete_rig(&self, deleted: &str) -> Result<(), String> {
+        let _ = deleted;
+        Err("not here".to_owned())
+    }
     /// The rig `name` chosen: loaded (in place of the one playing) and
     /// remembered for the next start.
     fn load_rig(&self, name: &str) {
         let _ = name;
+    }
+    /// Whether rigs open here, each in a tab, from Home. False: it has the
+    /// one rig (a device's, over its link).
+    fn opens_rigs(&self) -> bool {
+        false
+    }
+    /// The rigs open, in their tabs, and the one the player is on.
+    fn open_rigs(&self) -> OpenRigs {
+        OpenRigs::default()
+    }
+    /// The player to tab `id`: its rig is the one heard, from now.
+    fn show_rig(&self, id: TabId) {
+        let _ = id;
+    }
+    /// Tab `id` closed: its rig rings out, its changes are kept.
+    fn close_rig(&self, id: TabId) {
+        let _ = id;
+    }
+    /// Tab `id` heard whatever tab is on (`pinned`), or not.
+    fn pin_rig(&self, id: TabId, pinned: bool) {
+        let _ = (id, pinned);
+    }
+    /// Panic was pressed on the rig on screen: the rigs heard beside it are
+    /// cut off too, and the tempo is set on their delays again.
+    fn panic_others(&self) {}
+    /// Tab `id`'s changes saved in the library.
+    ///
+    /// # Errors
+    ///
+    /// They couldn't be written (why, in words).
+    fn save_rig(&self, id: TabId) -> Result<(), String> {
+        let _ = id;
+        Err("not here".to_owned())
+    }
+    /// A new rig written in the library (not opened).
+    ///
+    /// # Errors
+    ///
+    /// There's one of that name, or it couldn't be written (why, in words).
+    fn new_rig(&self, new: &NewRig) -> Result<(), String> {
+        let _ = new;
+        Err("not here".to_owned())
     }
     /// Song `entry` of the set open chosen on the screen: its first
     /// section's patch played, where the host has cues.

@@ -14,6 +14,7 @@
 
 use chord_chart::Chart;
 use chord_chart::chart::types::{Measure, RhythmElement};
+use chord_chart::chord::ChordRhythm;
 use chord_chart::time::{MusicalDuration, MusicalPositionExt as _, TimeSignature};
 
 use super::chords::ChordBar;
@@ -233,20 +234,49 @@ fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
 /// as `score` says: the message says which and why, and nothing is
 /// written.
 pub fn write_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<String, String> {
+    written_bars(source, chart, score, changed).map(|(text, _)| text)
+}
+
+/// [`write_bars`], and the chart its text reads as.
+///
+/// # Errors
+/// As [`write_bars`].
+pub fn written_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<(String, Chart), String> {
     // In the bar's own style first: a bar written in beat slashes
     // (`G ////`) is written in them again (`Gmaj7 ////`), else with values.
-    match bars_written(source, chart, score, changed, true) {
-        Ok(text) => Ok(text),
-        Err(_) => bars_written(source, chart, score, changed, false),
+    drawn_alike(|bars| bars_written(source, chart, score, changed, true, bars)).or_else(|_| drawn_alike(|bars| bars_written(source, chart, score, changed, false, bars)))
+}
+
+/// A text written, and the chart it reads as.
+type Written = (String, Chart);
+
+/// How a changed bar goes back into a line with no barlines (`C F G C`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Between {
+    /// The line barlined from then on (`C | Bb | G | C`).
+    Barlines,
+    /// Where it was, the line as it is (`C Bb G C`).
+    Spaces,
+}
+
+/// `write`'s text with barlines, unless they'd have the line's other bars
+/// drawn another way (a chord alone between barlines is one long note, and
+/// not in a line of chords) and it reads without them.
+fn drawn_alike(write: impl Fn(Between) -> Result<(Written, bool), String>) -> Result<Written, String> {
+    match write(Between::Barlines) {
+        Ok((text, true)) => Ok(text),
+        Ok((text, false)) => Ok(write(Between::Spaces).map_or(text, |(spaced, _)| spaced)),
+        Err(why) => write(Between::Spaces).map(|(text, _)| text).map_err(|_| why),
     }
 }
 
 /// [`write_bars`], the chords of a bar written in beat slashes written in
-/// them again when `slashes`, else with values.
-fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool) -> Result<String, String> {
-    let (text, bars) = bars_text_in(source, chart, score, changed, slashes)?;
+/// them again when `slashes`, else with values. And whether the other bars
+/// are drawn as they were.
+fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(Written, bool), String> {
+    let (text, bars) = bars_text_in(source, chart, score, changed, slashes, between)?;
     let measures = measures(chart);
-    check(&text, &measures, &replays(chart), &bars, |after| {
+    let (reads, alike) = check(&text, &measures, &replays(chart), &bars, |after| {
         for &index in &bars {
             let chords = ChordBar::from_measure(after[index]);
             if chords.folded() != score.chords[index].folded() {
@@ -275,7 +305,7 @@ fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
         }
         Ok(())
     })?;
-    Ok(text)
+    Ok(((text, reads), alike))
 }
 
 /// The text [`write_bars`] would write, not yet checked, and the bars it
@@ -284,10 +314,10 @@ fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
 /// # Errors
 /// A bar with no text of its own.
 pub fn bars_text(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<(String, Vec<usize>), String> {
-    bars_text_in(source, chart, score, changed, false)
+    bars_text_in(source, chart, score, changed, false, Between::Barlines)
 }
 
-fn bars_text_in(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool) -> Result<(String, Vec<usize>), String> {
+fn bars_text_in(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(String, Vec<usize>), String> {
     let measures = measures(chart);
     let prefixes = prefixes(source, chart);
     let mut cells: Vec<(usize, String)> = Vec::new();
@@ -323,7 +353,7 @@ fn bars_text_in(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
         }
         cells.push((index, own));
     }
-    let text = splice(source, placed(source, &measures, &prefixes, cells)?);
+    let text = splice(source, placed(source, &measures, &prefixes, cells, between)?);
     Ok((text, bars))
 }
 
@@ -365,12 +395,14 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
         .map(|(k, cell)| (from + k, cell.clone()))
         .collect();
     let prefixes = prefixes(source, chart);
-    let mut edits = placed(source, &measures, &prefixes, new)?;
-    edits.extend(appended(source, chart, &measures, &cells[fit..]));
-    let text = splice(source, edits);
     let written: Vec<usize> = (from..from + cells.len()).collect();
-    check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
-    let mut text = text;
+    let (mut text, _) = drawn_alike(|between| {
+        let mut edits = placed(source, &measures, &prefixes, new.clone(), between)?;
+        edits.extend(appended(source, chart, &measures, &cells[fit..]));
+        let text = splice(source, edits);
+        let (reads, alike) = check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
+        Ok(((text, reads), alike))
+    })?;
     for rest in long_rests {
         let (first, last) = (from + rest.start, from + rest.end - 1);
         text = super::long_rests::joined(&text, first..last + 1)?;
@@ -454,7 +486,8 @@ fn appended(source: &str, chart: &Chart, measures: &[&Measure], extra: &[String]
 /// out by beat counting (`C F G C`, bars told apart by their length) cannot
 /// take a cell that says its own length (`<< F ; m{ … } >>`, `Dm7 G7`), so
 /// that line is written with a barline between each of its bars, every bar
-/// keeping its own text: `C | << F ; m{ … } >> | G | C`.
+/// keeping its own text: `C | << F ; m{ … } >> | G | C`; or left with
+/// its spaces when `between` says to try it.
 /// `new`, a bar's text, with the marks `own` (what the bar had) opens
 /// with put back before it when `new` doesn't open with them: a tempo
 /// change (`->95`), a meter (`T3/4`, `!T3/4`), an ending (`[1]`), a key
@@ -545,6 +578,7 @@ fn placed(
     measures: &[&Measure],
     prefixes: &[String],
     mut cells: Vec<(usize, String)>,
+    between: Between,
 ) -> Result<Vec<(usize, usize, String)>, String> {
     // The `%` bars right after an edited bar repeated it as it was: they
     // are written out as that, so they keep their music.
@@ -625,7 +659,8 @@ fn placed(
                 return Err(format!("Bar {} is read-only: {PUSHED_OVER}", bar + 1));
             }
         }
-        let beat_counted = items.len() > 1
+        let beat_counted = between == Between::Barlines
+            && items.len() > 1
             && items
                 .windows(2)
                 .all(|w| source.get(w[0].1..w[1].0).is_some_and(|gap| !gap.contains('|')));
@@ -768,7 +803,11 @@ fn prefixes(source: &str, chart: &Chart) -> Vec<String> {
     let first = chart
         .sections
         .iter()
-        .find_map(|s| s.source_span.as_ref().map(|sp| sp.start))
+        .find_map(|s| {
+            // Bars before any header: the chart's own ends at their line.
+            let bare = || s.measures().iter().find_map(|m| m.source_span).map(|sp| line_of(source, sp.start).0);
+            s.source_span.map(|sp| sp.start).or_else(bare)
+        })
         .unwrap_or(0);
     let header = source[..first].trim_end();
     super::input::sections(chart)
@@ -987,13 +1026,15 @@ fn splice(source: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 /// `text` read back: it parses, it has as many bars as `before`, every
 /// bar but `written` reads as it did, and `more` agrees. `replays` is
 /// `before`'s bars' [`replays`]: a bar that plays a written one follows it.
+/// The chart it reads as, and whether every bar but `written` is drawn as it
+/// was too, its chords' lengths written out or not as they were.
 fn check(
     text: &str,
     before: &[&Measure],
     replays: &[Option<usize>],
     written: &[usize],
     more: impl FnOnce(&[&Measure]) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<(Chart, bool), String> {
     let after = parse_chart(text).map_err(|e| {
         if e.contains("is a bar of its own") {
             "That bar shares its line with a tie or a chord carried over from the bar \
@@ -1014,7 +1055,10 @@ fn check(
             before.len() + grown
         ));
     }
+    let lengths = |m: &Measure| m.chords.iter().map(|c| matches!(c.rhythm, ChordRhythm::Explicit(_))).collect::<Vec<_>>();
+    let mut alike = true;
     for (i, (a, b)) in before.iter().zip(&measures).enumerate() {
+        alike &= written.contains(&i) || lengths(a) == lengths(b);
         // A `%` written out (`placed`) is the same bar without the sign.
         // (A `%` copy's chords keep the places of the bar it copies.)
         let written_out = a.simile && !b.simile && {
@@ -1035,7 +1079,8 @@ fn check(
             return Err(format!("That would change bar {} as well, so it was not written", i + 1));
         }
     }
-    more(&measures)
+    more(&measures)?;
+    Ok((after, alike))
 }
 
 /// Whether a bar and the one after it, `was` and now `is`, hold the same
@@ -1435,7 +1480,7 @@ mod tests {
         let mut input = InputState::default();
         // The G (from beat 2: `C /` is one beat), selected: retyped, its
         // length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: 192 });
+        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
         assert_eq!(input.selected_symbol(&score).as_deref(), Some("G"));
         let out = input.set_chord(&mut score, "Gsus4");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
@@ -1456,7 +1501,7 @@ mod tests {
         let mut score = Score::from_text(text, &chart);
         let mut input = InputState::default();
         // The G: made a maj7, its length kept.
-        input.selected = Some(crate::edit::Pos { bar: 0, tick: 192 });
+        input.selected = Some(crate::edit::Pos { bar: 0, tick: crate::edit::TICKS_PER_WHOLE / 2 });
         let out = input.set_quality(&mut score, "maj7");
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
         assert!(new.contains("C / Gmaj7 /// | Am / / /"), "{new}");
@@ -1563,14 +1608,14 @@ mod tests {
 
     #[test]
     fn a_line_with_a_cue_before_it_is_edited_and_the_cue_stays() {
-        // `^"Intro groove" Bm % Gmaj7 %`: written barlined after an edit,
+        // `^"Intro groove" Bm % Gmaj7 %`: after an edit
         // the cue stays on the first bar, takes no beat of it, and a `%`
         // written out is the bar's music without its cue.
         let text = "T - A\n#Bm 4/4\n\nINT 4\n^\"Intro groove\" Bm % Gmaj7 %\n";
         let chart = parse_chart(text).unwrap();
         for (at, want) in [
-            (0usize, "^\"Intro groove\" C | Bm | Gmaj7 | %"),
-            (2, "^\"Intro groove\" Bm | % | C | Gmaj7"),
+            (0usize, "^\"Intro groove\" C Bm Gmaj7 %"),
+            (2, "^\"Intro groove\" Bm % C Gmaj7"),
         ] {
             let mut score = Score::from_text(text, &chart);
             let mut input = InputState {
@@ -1655,7 +1700,7 @@ mod tests {
         input.apply(&mut score, Op::Duration(Value::Whole));
         let out = input.apply(&mut score, Op::Letter('A'));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
-        assert!(new.contains("E /// G#m / | A | B /// C#sus2 / | C#sus2"), "{new}");
+        assert!(new.contains("E /// G#m / A B /// C#sus2 / C#sus2"), "{new}");
     }
 
     #[test]
@@ -1670,7 +1715,7 @@ mod tests {
         let mut changed = Vec::new();
         for op in [
             Op::Duration(Value::Quarter),
-            Op::Triplet,
+            Op::Tuplet(3),
             Op::Letter('C'),
             Op::Letter('D'),
             Op::Letter('E'),
@@ -1682,6 +1727,32 @@ mod tests {
         assert_eq!(input.duration, crate::edit::music::Duration::new(Value::Quarter));
         let text = write_bars(CHART, &chart, &score, &changed).unwrap();
         assert!(text.contains("m{ C:58t D:58t E:58t F:54 r2 }"), "{text}");
+    }
+
+    #[test]
+    fn any_tuplet_is_entered_and_a_note_in_it_takes_its_ratio() {
+        let entered = |ops: &[Op]| {
+            let (chart, mut score) = setup();
+            let mut input = InputState { mode: Mode::NoteName, target: Target::Notes, ..InputState::default() };
+            input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 1, tick: 0 }));
+            let mut changed = Vec::new();
+            for op in ops {
+                let out = input.apply(&mut score, op.clone());
+                assert_eq!(out.refused, None, "{op:?}");
+                changed.extend(out.changed);
+            }
+            (input, write_bars(CHART, &chart, &score, &changed).unwrap())
+        };
+        use Op::{Duration as Digit, Letter, Tuplet};
+        // Five in a quarter, one of them an eighth, and quarters after.
+        let (input, text) = entered(&[Digit(Value::Quarter), Tuplet(5), Letter('C'), Digit(Value::Eighth), Letter('D'), Digit(Value::Sixteenth), Letter('E'), Letter('F'), Letter('G')]);
+        assert!(text.contains("m{ C:516t5 D:58t5 E:516t5 F:516t5 G:54 r2 }"), "{text}");
+        assert_eq!(input.duration, crate::edit::music::Duration::new(Value::Quarter));
+        // Back in it, what is entered is in it; seven in a half.
+        let (input, _) = entered(&[Digit(Value::Quarter), Tuplet(3), Letter('C'), Letter('D'), Letter('E'), Op::Prev]);
+        assert_eq!(input.duration.tuplet, Some(chord_chart::core::TupletRatio::TRIPLET));
+        let (_, text) = entered(&[Digit(Value::Half), Tuplet(7), Letter('C')]);
+        assert!(text.contains("m{ C:58t7 r8t7 r8t7 r8t7 r8t7 r8t7 r8t7 r2 }"), "{text}");
     }
 
     #[test]
@@ -1799,7 +1870,7 @@ mod tests {
         }
         let new = write_bars(text, &chart, &score, &changed).unwrap();
         // The other run (C#sus2 held into bar 4) keeps its text.
-        assert!(new.contains("E /// G#m / | A | B /// C#sus2 / | C#sus2"), "{new}");
+        assert!(new.contains("E /// G#m / A B /// C#sus2 / C#sus2"), "{new}");
         // Unchanged, typed back over itself: the text stays as written.
         let (same, _) = splice_syntax(text, &chart, 1, "G#m").unwrap();
         assert_eq!(same, text);
@@ -1834,5 +1905,45 @@ mod tests {
         assert_eq!(again(1), text, "a tempo change between its chords kept");
         assert_eq!(again(2), text, "its melody kept");
         assert_eq!(again(4), text, "a `%` bar stays `%`");
+    }
+
+    /// A chord entered in a line of chords leaves the others as drawn: four
+    /// slashes, not the one long note a chord alone between barlines is. A
+    /// line that needs its barlines has them.
+    #[test]
+    fn a_line_of_chords_stays_one_when_a_bar_of_it_is_edited() {
+        for (line, at, typed, want) in [
+            ("C F G Am", 1, "C_4 D_2.", "C C_4 D_2. G Am"),
+            ("C F G Am", 3, "Bb", "C F G Bb"),
+            ("C | F | G", 1, "Bb", "C | Bb | G"),
+            ("C F G", 1, "<< F ; m{ C:42 D:32 } >>", "C | << F ; m{ C:42 D:32 } >> | G"),
+        ] {
+            let text = format!("T - A\n4/4 #C\n\nVS\n{line}\n");
+            let chart = parse_chart(&text).unwrap();
+            let new = splice_syntax(&text, &chart, at, typed).unwrap().0;
+            assert_eq!(new, text.replace(line, want));
+        }
+    }
+
+    /// Chords typed with no section named: every bar is edited where it is
+    /// written, under a title that reads like a line of chords too.
+    #[test]
+    fn bars_before_any_section_header_are_edited_in_place() {
+        for (text, wrote) in [
+            ("T - A\n120bpm 4/4 #C\n\nC F G C\n", "T - A\n120bpm 4/4 #C\n\nC Bb G C\n"),
+            ("T - A\n4/4 #C\n\nC F G C\n\nVS\nC F G C\n", "T - A\n4/4 #C\n\nC Bb G C\n\nVS\nC F G C\n"),
+            ("T - A\n4/4 #C\n\nC F G C\n\nC F G C\n\nAm F\n", "T - A\n4/4 #C\n\nC Bb G C\n\nC F G C\n\nAm F\n"),
+            ("| C | F | G | C |\n", "| C | Bb | G | C |\n"),
+            ("T - A\nC F G/B F#m\n", "T - A\nC Bb G/B F#m\n"),
+            ("T - A\n| C | F | G | C |\n", "T - A\n| C | Bb | G | C |\n"),
+            ("T - A\n4/4 #C\n\n| C | F | G |\n| C | F |\n", "T - A\n4/4 #C\n\n| C | Bb | G |\n| C | F |\n"),
+        ] {
+            let chart = parse_chart(text).unwrap();
+            let score = Score::from_text(text, &chart);
+            assert!(score.read_only.iter().all(Option::is_none), "{text}: {:?}", score.read_only);
+            assert!(score.read_only.len() >= 4, "{text}");
+            let got = splice_syntax(text, &chart, 1, "Bb").map(|w| w.0);
+            assert_eq!(got.as_deref(), Ok(wrote), "{text}");
+        }
     }
 }

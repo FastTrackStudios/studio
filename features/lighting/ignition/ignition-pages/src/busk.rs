@@ -173,11 +173,36 @@ pub fn BuskPage(desk: ReadSignal<PhoneDesk>, on_light: Callback<LightAsk>, ui: S
     let view = use_memo(move || busk.read().view);
     let auto = use_memo(move || busk.read().auto);
     let more = use_memo(move || ui.read().more);
+    // A phone on its side: what's chosen on the left, what's hit on the right.
+    let shell = crate::shell::use_shell();
+    let side = use_memo(move || crate::shell::on_its_side((shell.size)()));
+    let main = rsx! {
+        div { class: "gn-main",
+            Energy { here }
+            div { class: "gn-side",
+                Tempo { here }
+                Pads { here }
+            }
+        }
+    };
     let class = format!("gn-busk v-{}{}", view().name().to_lowercase(), if auto() { " auto" } else { "" });
     rsx! {
         div { class, "data-console": "", "data-console-view": "{view().name()}",
             if more() {
                 More { here }
+            } else if side() {
+                div { class: "gn-cols",
+                    div { class: "gn-chosen",
+                        Panel { here }
+                        if !ui.read().controls_open() {
+                            Look { here }
+                            FocusRow { here }
+                        }
+                        Go { here }
+                        Holds { here }
+                    }
+                    {main}
+                }
             } else {
                 Panel { here }
                 if !ui.read().controls_open() {
@@ -186,13 +211,7 @@ pub fn BuskPage(desk: ReadSignal<PhoneDesk>, on_light: Callback<LightAsk>, ui: S
                 Look { here }
                 FocusRow { here }
                 Go { here }
-                div { class: "gn-main",
-                    Energy { here }
-                    div { class: "gn-side",
-                        Tempo { here }
-                        Pads { here }
-                    }
-                }
+                {main}
                 Holds { here }
             }
         }

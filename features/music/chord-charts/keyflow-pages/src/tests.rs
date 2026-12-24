@@ -294,6 +294,26 @@ mod window {
     }
 
     #[test]
+    fn the_status_line_gives_way_to_what_the_page_says_next() {
+        use notation_view::{PageState, gesture::Selected};
+        let still = PageState::default();
+        let on_a_bar = PageState {
+            selected: Selected::Bar(1),
+            ..PageState::default()
+        };
+        let hovering = PageState {
+            hovered: Selected::Bar(1),
+            ..PageState::default()
+        };
+        let mut entering = PageState::default();
+        entering.input.mode = keyflow_lang::edit::Mode::NoteName;
+        assert!(crate::state::speaks(&still, &on_a_bar));
+        assert!(crate::state::speaks(&still, &entering));
+        assert!(!crate::state::speaks(&still, &hovering), "the pointer passing over says nothing");
+        assert!(!crate::state::speaks(&on_a_bar, &still), "nor letting go of what was selected");
+    }
+
+    #[test]
     fn note_input_shows_the_note_under_the_pointer_and_a_click_enters_it() {
         const SHADOW: &str = "[data-overlay=notation-shadow]";
         let quiet = |window: &mut Headless, at: &mut f64| {
@@ -598,6 +618,24 @@ mod window {
     }
 
     #[test]
+    fn a_palette_searched_puts_what_it_found_and_gives_the_page_the_keyboard() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        click(&mut window, "[data-palette-search]", &mut at);
+        for key in "marcato".chars() {
+            at += 50.0;
+            window.key(&key.to_string(), at);
+        }
+        at += 50.0;
+        window.key("Enter", at);
+        settled(&mut window, &mut at);
+        assert!(text_of(&mut window).contains("\\marcato"), "{}", text_of(&mut window));
+        n_is_the_pages(&mut window, &mut at);
+    }
+
+    #[test]
     fn escape_in_the_text_gives_the_page_the_keyboard() {
         let mut window = window();
         let mut at = 0.0;
@@ -855,6 +893,51 @@ mod window {
         }
     }
 
+    /// What a note moved by a key costs, until it's drawn, in charts of a
+    /// few lines and of many. Run by hand, as the one above.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn what_a_note_moved_costs() {
+        for sections in [1_usize, 5, 20] {
+            let mut window = window();
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+            let verses: String = (0..sections)
+                .map(|_| "VS 4\n<< G ; m{ G:44 A:44 B:44 C:44 } >>\nC Em D\n\n")
+                .collect();
+            let entry = Entry {
+                text: format!("Steady - Keyflow\n#G 92bpm 4/4\n\n{verses}"),
+                ..other_chart()
+            };
+            window.in_runtime(|| keyflow.open(&entry));
+            let mut at = 0.0;
+            settled(&mut window, &mut at);
+            click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+            let mut costs = Vec::new();
+            for key in ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowUp"] {
+                at += 16.0;
+                let begun = std::time::Instant::now();
+                window.key(key, at);
+                let handled = begun.elapsed();
+                let frame = window.frame_cost(at + 1.0);
+                costs.push((
+                    key,
+                    handled.as_micros(),
+                    frame.work.as_micros(),
+                    frame.resolve.as_micros(),
+                    frame.scene.as_micros(),
+                ));
+                settled(&mut window, &mut at);
+            }
+            let written = text_of(&mut window);
+            assert_ne!(written, entry.text, "a note was selected and moved");
+            std::io::Write::write_all(
+                &mut std::io::stderr(),
+                format!("{} bars, (key, handled, work, layout, scene) us: {costs:?}\n", sections * 4).as_bytes(),
+            )
+            .expect("said");
+        }
+    }
+
     #[test]
     fn a_change_settles_once_left_alone_or_once_its_old() {
         use crate::state::{TYPING_LONGEST, TYPING_SETTLE, settled};
@@ -865,6 +948,9 @@ mod window {
         assert!(settled(first, last, TYPING_SETTLE, last + TYPING_SETTLE));
         let long_run = first + TYPING_LONGEST;
         assert!(settled(first, long_run, TYPING_SETTLE, long_run), "a run of keys isn't kept from the page for longer");
+        let millis = std::time::Duration::from_millis;
+        let pauses = [0, 40, 400].map(|drawing| crate::state::typing_pause(millis(drawing)));
+        assert_eq!(pauses, [millis(30), millis(60), TYPING_SETTLE], "a quick chart follows every key, a slow one waits for the pause");
     }
 
     #[test]
@@ -1517,7 +1603,7 @@ mod palette {
             assert!(lit(on, &page, &[]), "{on:?}");
             assert!(!lit(on, &PageState::default(), &[]), "{on:?} with nothing selected");
         }
-        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Triplet] {
+        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Tuplet(3)] {
             assert!(!lit(off, &page, &[]), "{off:?}");
         }
     }
@@ -1827,7 +1913,7 @@ mod keys_in_a_browser {
         assert_eq!(Action::for_web_key("KeyT", false, true, true), Some(Action::Input(InputMode::Text)));
         assert_eq!(Action::for_web_key("KeyN", false, true, true), Some(Action::NewChart));
         assert_eq!(Action::for_web_key("Digit1", false, true, true), Some(Action::Space(SpaceId::Home)));
-        assert_eq!(Action::for_web_key("Digit3", false, true, true), Some(Action::Triplet));
+        assert_eq!(Action::for_web_key("Digit3", false, true, true), Some(Action::Tuplet(3)));
         assert_eq!(Action::for_web_key("KeyT", true, true, true), None, "Ctrl too is something else");
         assert_eq!(Action::for_web_key("KeyT", false, false, true), None);
         assert_eq!(Action::for_web_key("KeyQ", false, true, true), None);

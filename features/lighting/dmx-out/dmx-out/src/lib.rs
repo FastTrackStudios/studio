@@ -401,34 +401,22 @@ impl Outputs {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum OutputAction {
     /// A universe starts going out.
-    AddOutput {
-        output: Output,
-    },
+    AddOutput { output: Output },
     /// Change how a universe goes out.
-    ReplaceOutput {
-        output: Output,
-    },
+    ReplaceOutput { output: Output },
     /// A universe stops going out (sACN receivers are told it's gone).
-    RemoveOutput {
-        universe: u16,
-    },
-    SetUniverseEnabled {
-        universe: u16,
-        enabled: bool,
-    },
+    RemoveOutput { universe: u16 },
+    /// Send a universe, or stop sending it while its output is kept.
+    SetUniverseEnabled { universe: u16, enabled: bool },
     /// The desk toggle: nothing goes out while off, and every universe is
     /// sent again at once when it comes back on.
-    SetEnabled {
-        enabled: bool,
-    },
+    SetEnabled { enabled: bool },
     /// Blind (`on`): the room's lights hold the frame going out now and
     /// don't change, while the show, the desk, the visualizer and every
     /// read of the lights go on with what would go out. Off: live again,
     /// over a short crossfade. Never remembered: every start is live. Not
     /// [`SetEnabled`](OutputAction::SetEnabled), which sends nothing at all.
-    SetBlind {
-        on: bool,
-    },
+    SetBlind { on: bool },
 }
 
 /// Why an output action was refused.

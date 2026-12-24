@@ -15,7 +15,7 @@
 
 use std::borrow::Cow;
 
-use chart::{ChartViewAction as A, Push};
+use chart::{Articulation, ChartViewAction as A, Push};
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -66,6 +66,9 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("ArrowRight" | "ArrowLeft", false, false, true) => Some(A::ExtendChartSelection { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", false, false, false) => Some(A::StepChart { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", true, false, false) => Some(A::StepChartBar { by: way(forward) }),
+        ("ArrowRight" | "ArrowLeft", true, false, true) => Some(A::ExtendChartSelectionBar { by: way(forward) }),
+        ("Home", true, false, true) => Some(A::ExtendChartToFirst),
+        ("End", true, false, true) => Some(A::ExtendChartToLast),
         ("Home", true, false, false) => Some(A::ChartToFirst),
         ("End", true, false, false) => Some(A::ChartToLast),
         ("ArrowUp" | "ArrowDown", false, false, false) => Some(A::StepPitch { up }),
@@ -102,10 +105,22 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+I is the window's.
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),
+        ('a', true, false) => Some(A::SelectWholeChart),
+        ('c', true, false) => Some(A::ChartCopy),
+        ('x', true, false) => Some(A::ChartCut),
+        ('v', true, false) => Some(A::ChartPaste),
+        // Shift held too: Ctrl+W is the window's.
+        ('Q', true, false) => Some(A::ChartPasteHalf),
+        ('W', true, false) => Some(A::ChartPasteDouble),
+        ('X', true, false) => Some(A::ChartSwap),
+        ('s', false, false) => Some(A::ToggleSlur),
+        ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
+        ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
+        ('O', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Marcato }),
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
-        ('3', true, false) => Some(A::ToggleTriplet),
+        ('2'..='9', true, false) => digit.map(|notes| A::MakeTuplet { notes }),
         ('1'..='4', true, true) => digit.map(|voice| A::SetVoice { voice }),
         ('0'..='9', false, true) => interval(c).map(|interval| A::AddInterval { interval }),
         ('1'..='7', false, false) => digit.map(|digit| A::ChartDigit { digit }),
@@ -173,9 +188,9 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         _ if !input => None,
         A::LeaveChartInput => Some(Op::Escape),
         A::StepChart { by } | A::ExtendChartSelection { by } => Some(if by >= 0 { Op::Next } else { Op::Prev }),
-        A::StepChartBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
-        A::ChartToFirst => Some(Op::First),
-        A::ChartToLast => Some(Op::Last),
+        A::StepChartBar { by } | A::ExtendChartSelectionBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
+        A::ChartToFirst | A::ExtendChartToFirst => Some(Op::First),
+        A::ChartToLast | A::ExtendChartToLast => Some(Op::Last),
         A::StepPitch { up } => Some(Op::Semitone(up)),
         A::StepOctave { up } => Some(Op::Octave(up)),
         A::StepDiatonic { up } => Some(Op::Diatonic(up)),
@@ -185,7 +200,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
-        A::ToggleTriplet => Some(Op::Triplet),
+        A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),
         A::ToggleDot => Some(Op::Dot),
         A::DoubleDuration => Some(Op::Double),
         A::HalveDuration => Some(Op::Halve),
@@ -199,7 +214,27 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
+        A::SelectWholeChart
+        | A::ChartCopy
+        | A::ChartCut
+        | A::ChartPaste
+        | A::ChartPasteHalf
+        | A::ChartPasteDouble
+        | A::ChartSwap
+        | A::ToggleSlur
+        | A::ToggleBeam
+        | A::ToggleTenuto
+        | A::SwitchNoteTarget
+        | A::ChartRemoveBar
+        | A::TypeChord
+        | A::TypeKeyChange
+        | A::TypeWords
+        | A::TypeCue
+        | A::ToggleChordMark { .. }
+        | A::ToggleSpelling
+        | A::TogglePush { .. }
+        | A::InsertBar
+        | A::RenameSection => None,
     }
 }
 
@@ -250,7 +285,7 @@ mod tests {
         assert_eq!(op("0", NONE, Mode::NoteName), Some(Op::Rest));
         assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
-        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Triplet));
+        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Tuplet(3)));
         assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
         assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }

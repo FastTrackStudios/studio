@@ -10,6 +10,10 @@
 //! Moved out of `studio-engine`'s `effects.rs` as it was: the types, and
 //! the registry's questions as a trait.
 
+mod vocabulary;
+
+pub use vocabulary::{Holds, Vocabulary};
+
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use parameters::Normalized;
@@ -173,6 +177,25 @@ pub trait BuiltIns: Send + Sync {
     /// (another built-in: the host's to describe, if one runs).
     fn takes(&self, name: &str) -> Option<Takes>;
 
+    /// Every block Signal's own chain makes (`cab`, `level`, …): what a
+    /// chain that isn't plain, and a block in a chain of it alone, can hold
+    /// beside [`names`](Self::names).
+    fn chain_names(&self) -> Vec<&'static str>;
+
+    /// The parameters Signal's chain has for its block `name` on
+    /// `algorithm` (`None`: its default); `None` for a block or an
+    /// algorithm it doesn't have.
+    fn chain_parameters(&self, name: &str, algorithm: Option<&str>) -> Option<Vec<&'static str>>;
+
+    /// How many numbered parameters `chain` has as a slot's effect
+    /// ([`chain`](Self::chain)): the instance's own, then every block's.
+    /// `None` when it holds a block whose parameters aren't known here.
+    fn chain_numbered(&self, chain: &signal::Chain) -> Option<usize>;
+
+    /// Whether Signal's chain reads `key` on its block `name` as a
+    /// parameter's old name (`band.1.gain` on an EQ).
+    fn reads_old(&self, name: &str, algorithm: Option<&str>, key: &str) -> bool;
+
     /// Whether built-in `name` puts out MIDI (a `midi` output, part of its
     /// track's MIDI).
     fn midi_out(&self, name: &str) -> bool;
@@ -228,6 +251,14 @@ pub trait LivePatches: Send + Sync {
     /// # Errors
     /// It didn't build, or the audio side hasn't taken the last swap ([`signal::PatchesError::Busy`]).
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), signal::PatchesError>;
+    /// Everything sounding cut off, tails too, and `patches` built again
+    /// with nothing in them.
+    ///
+    /// # Errors
+    /// As [`replace_patch`](Self::replace_patch), the first; the rest are built all the same.
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), signal::PatchesError> {
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+    }
 }
 
 /// A live rig's patches made: their control, and the processor for the graph.
@@ -248,6 +279,18 @@ impl BuiltIns for NoBuiltIns {
     }
     fn takes(&self, _: &str) -> Option<Takes> {
         None
+    }
+    fn chain_names(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn chain_parameters(&self, _: &str, _: Option<&str>) -> Option<Vec<&'static str>> {
+        None
+    }
+    fn chain_numbered(&self, _: &signal::Chain) -> Option<usize> {
+        None
+    }
+    fn reads_old(&self, _: &str, _: Option<&str>, _: &str) -> bool {
+        false
     }
     fn midi_out(&self, _: &str) -> bool {
         false

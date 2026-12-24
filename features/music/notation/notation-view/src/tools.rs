@@ -42,6 +42,9 @@ pub struct Context {
     pub model: Option<Rc<Model>>,
     /// Normal mode's selection and what's typed.
     pub editing: Editing,
+    /// The bar a reach over bars began at ([`Context::reach_bars`]): it
+    /// stays, the other end moves.
+    pub bar_pivot: Option<u32>,
     /// The note input modes' state.
     pub input: NoteInput,
     /// What the last input couldn't do, or should be told.
@@ -199,9 +202,7 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
     if let Some(model) = context.model.clone()
         && let Some(step) = modes::typed(&model, &context.input, key)
     {
-        context.input = step.input;
-        context.said = step.said;
-        return step.action;
+        return context.take(step);
     }
     let typing = context.editing.typing.clone()?;
     // A chord retyped in note input: Enter writes it, its length kept.
@@ -210,10 +211,8 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         && let Some(model) = context.model.clone()
     {
         let step = modes::retype(&model, &context.input, typing.text.trim());
-        context.input = step.input;
-        context.said = step.said;
         context.editing.typing = None;
-        return step.action;
+        return context.take(step);
     }
     let out = gesture::typing(&context.page, &context.editing, &typing, key);
     context.editing = out.editing;
@@ -257,12 +256,14 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         return None;
     }
     if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
-        context.input = step.input;
-        context.said = step.said;
+        let edit = context.take(step);
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
         }
-        return step.action;
+        return edit;
+    }
+    if context.reach_bars(action) {
+        return None;
     }
     let out = gesture::run(&context.page, &context.editing, action);
     context.editing = out.editing;
@@ -332,10 +333,9 @@ impl Tool for ChartTool {
                         _ => return Out::Nothing,
                     };
                     let step = modes::put(&model, &context.input, shadow.at, shadow.step, how);
-                    context.input = step.input;
-                    context.said = step.said;
+                    let edit = context.take(step);
                     drop(context);
-                    return self.after(step.action);
+                    return self.after(edit);
                 }
                 if context.input.mode().is_input() {
                     // Elsewhere in note input a press moves the cursor to the place pressed.
@@ -343,11 +343,10 @@ impl Tool for ChartTool {
                     let model = context.model.clone();
                     if let (Some(model), Some(anchor)) = (model, place) {
                         let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
-                        if let Some(step) = modes::press(&model, &context.input, modes::pos(bar, anchor.num("tick") as i32)) {
-                            context.input = step.input;
-                            context.said = step.said;
+                        if let Some(step) = modes::press(&model, &context.input, modes::pos(&model.score, bar, anchor.num("tick") as i32)) {
+                            let edit = context.take(step);
                             drop(context);
-                            return self.after(step.action);
+                            return self.after(edit);
                         }
                     }
                     drop(context);
@@ -472,14 +471,14 @@ pub fn held_of(held: tool::Held) -> Held {
 }
 
 /// Where an input mode entered from `selected` starts: its bar (from 1)
-/// and the tick of its beat (keyflow's 384 a whole).
+/// and the tick of its beat (keyflow's).
 fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
     let (bar, beat) = match selected {
         Selected::Nothing | Selected::Section(_) => return None,
         Selected::Beat { bar, beat } => (bar, beat),
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => (bar, 1),
     };
-    let per_beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
+    let per_beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks);
     Some((bar, (beat - 1) * per_beat))
 }
 

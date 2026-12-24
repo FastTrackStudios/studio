@@ -1,0 +1,284 @@
+//! Several rigs open, each in a tab: which one is heard as the player goes
+//! between them, what a tab keeps, and what comes back at the next start.
+//! The rigs are fakes, each made when the test lets it be.
+
+use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use signal_pages::new_rig::NewRig;
+use signal_pages::open_rigs::TabId;
+use signal_pages::{Mode, RigNow, SignalHost as _};
+use signal_performance::{LiveRig, Profile, Template};
+use signal_performance_fake::FakeRig;
+
+use crate::{Desktop, Made, Plan};
+
+const GUITAR: &str = "Worship Guitar";
+const BASS: &str = "Worship Bass";
+
+/// The rigs made, in order, and whether more may be.
+#[derive(Default)]
+struct Bench {
+    made: Mutex<Vec<(String, Arc<FakeRig>)>>,
+    shut: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Bench {
+    /// Rig `name`, as last made.
+    fn rig(&self, name: &str) -> Arc<FakeRig> {
+        let made = self.made.lock().expect("the rigs");
+        made.iter().rev().find(|(each, _)| each == name).unwrap_or_else(|| panic!("{name} isn't made")).1.clone()
+    }
+
+    fn count(&self) -> usize {
+        self.made.lock().expect("the rigs").len()
+    }
+
+    fn sounds(&self, name: &str) -> bool {
+        self.rig(name).sounds()
+    }
+
+    fn shut(&self, shut: bool) {
+        *self.shut.lock().expect("the gate") = shut;
+        self.opened.notify_all();
+    }
+}
+
+fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
+    let bench = Arc::new(Bench::default());
+    let kept = bench.clone();
+    let desktop = Desktop::open(Plan {
+        mode: Mode::Standalone,
+        songs: home.join("songs"),
+        setlists: home.join("setlists"),
+        home: home.join("signal-home"),
+        profile: GUITAR.to_owned(),
+        setlist: None,
+        make_rig: Arc::new(move |profile: &Profile| {
+            let shut = kept.shut.lock().expect("the gate");
+            drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
+            let rig = Arc::new(FakeRig::new(&profile.rig_patches()));
+            kept.made.lock().expect("the rigs").push((profile.name.clone(), rig.clone()));
+            Ok(Made { rig, device: "Test rig".to_owned(), block: 128 })
+        }),
+        session_pass: None,
+        rig_pass_file: home.join("rig-link.pass"),
+        rig_pass: None,
+        rig_port: 0,
+        load,
+        into_rig: load,
+    })
+    .expect("Signal opens");
+    (desktop, bench)
+}
+
+fn until(desktop: &Desktop, what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        desktop.tick();
+        if done() {
+            return;
+        }
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::yield_now();
+    }
+}
+
+fn plays(desktop: &Desktop, name: &str) -> bool {
+    matches!(desktop.rig(), RigNow::Playing { profile, .. } if profile == name)
+}
+
+/// The guitar and the bass open and made, the player on the bass.
+fn both(home: &Path) -> (Desktop, Arc<Bench>, TabId, TabId) {
+    let (desktop, bench) = open(home, true);
+    until(&desktop, "the guitar", || plays(&desktop, GUITAR));
+    desktop.load_rig(BASS);
+    until(&desktop, "the bass", || plays(&desktop, BASS));
+    let rigs = desktop.open_rigs();
+    let (guitar, bass) = (rigs.named(GUITAR).expect("its tab"), rigs.named(BASS).expect("its tab"));
+    (desktop, bench, guitar, bass)
+}
+
+fn slower(desktop: &Desktop) {
+    let live = desktop.live();
+    let mut profile = live.document.profile().expect("a profile");
+    profile.tempo_bpm = 61.0;
+    live.document.edit(&profile).expect("edited");
+}
+
+#[test]
+fn only_the_tab_the_player_is_on_is_heard() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    assert!(bench.sounds(BASS) && !bench.sounds(GUITAR));
+    desktop.show_rig(guitar);
+    assert!(bench.sounds(GUITAR) && !bench.sounds(BASS), "switched at once");
+    assert!(plays(&desktop, GUITAR));
+    assert_eq!(bench.count(), 2, "nothing is made again");
+}
+
+#[test]
+fn the_rig_before_plays_on_until_the_next_is_made() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "the guitar", || plays(&desktop, GUITAR));
+    bench.shut(true);
+    desktop.load_rig(BASS);
+    desktop.tick();
+    assert!(matches!(desktop.rig(), RigNow::Loading { .. }));
+    assert!(bench.sounds(GUITAR), "no gap while the bass loads");
+    bench.shut(false);
+    until(&desktop, "the bass", || plays(&desktop, BASS));
+    assert!(bench.sounds(BASS) && !bench.sounds(GUITAR));
+}
+
+#[test]
+fn a_pinned_rig_is_heard_beside_the_others() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, bass) = both(home.path());
+    desktop.pin_rig(guitar, true);
+    assert!(bench.sounds(GUITAR) && bench.sounds(BASS));
+    desktop.pin_rig(guitar, false);
+    assert!(!bench.sounds(GUITAR));
+    desktop.close_rig(bass);
+    assert!(!bench.sounds(BASS), "closed, it isn't heard");
+    assert!(plays(&desktop, GUITAR) && bench.sounds(GUITAR), "the player is on the one left");
+}
+
+#[test]
+fn a_panic_reaches_a_pinned_rig_and_no_silent_one() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    desktop.panic_others();
+    assert!(bench.rig(GUITAR).told().panics.is_empty(), "not heard: left alone");
+    desktop.pin_rig(guitar, true);
+    desktop.panic_others();
+    let rig = bench.rig(GUITAR);
+    assert_eq!(rig.told().panics, [vec![rig.told().playing]]);
+    assert!(bench.rig(BASS).told().panics.is_empty(), "the one on is the page's own");
+}
+
+#[test]
+fn a_tab_gone_back_to_is_as_it_was_left() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, guitar, bass) = both(home.path());
+    let left = desktop.live();
+    slower(&desktop);
+    desktop.show_rig(guitar);
+    assert_ne!(desktop.live().document.profile().expect("a profile").tempo_bpm, 61.0, "the guitar's own");
+    desktop.show_rig(bass);
+    assert!(std::rc::Rc::ptr_eq(&left, &desktop.live()), "its undo with it");
+    let rigs = desktop.open_rigs();
+    assert!(rigs.get(bass).expect("its tab").unsaved && !rigs.get(guitar).expect("its tab").unsaved);
+    desktop.save_rig(bass).expect("saved");
+    assert!(!desktop.open_rigs().get(bass).expect("its tab").unsaved);
+}
+
+#[test]
+fn the_tabs_and_their_changes_come_back_at_the_next_start() {
+    let home = tempfile::tempdir().expect("a folder");
+    {
+        let (desktop, _bench) = open(home.path(), true);
+        desktop.new_rig(&NewRig { name: "Sunday".into(), template: Template::Guitar }).expect("made");
+        desktop.new_rig(&NewRig { name: "Low end".into(), template: Template::Bass }).expect("made");
+        assert!(desktop.new_rig(&NewRig { name: "Sunday".into(), template: Template::Bass }).is_err(), "never over another");
+        desktop.load_rig("Sunday");
+        desktop.load_rig("Low end");
+        until(&desktop, "the last", || plays(&desktop, "Low end"));
+        slower(&desktop);
+        let rigs = desktop.open_rigs();
+        desktop.pin_rig(rigs.named("Sunday").expect("its tab"), true);
+        desktop.tick();
+    }
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "every rig made", || bench.count() >= 2);
+    let rigs = desktop.open_rigs();
+    assert!(rigs.get(rigs.named("Sunday").expect("its tab")).expect("a rig").pinned);
+    assert!(rigs.get(rigs.named("Low end").expect("its tab")).expect("a rig").unsaved, "its dot is back");
+}
+
+#[test]
+fn closed_with_no_tab_it_opens_on_home() {
+    let home = tempfile::tempdir().expect("a folder");
+    {
+        let (desktop, _bench, guitar, bass) = both(home.path());
+        desktop.close_rig(bass);
+        desktop.close_rig(guitar);
+        assert!(matches!(desktop.rig(), RigNow::None { failed: None }));
+        desktop.tick();
+    }
+    let (desktop, _bench) = open(home.path(), true);
+    assert_eq!(desktop.open_rigs().active(), None);
+}
+
+#[test]
+fn an_open_starter_comes_back_with_the_others() {
+    let home = tempfile::tempdir().expect("a folder");
+    {
+        let (desktop, ..) = both(home.path());
+        desktop.tick();
+    }
+    let (desktop, _bench) = open(home.path(), true);
+    let rigs = desktop.open_rigs();
+    assert_eq!(rigs.rigs().iter().map(|rig| rig.name.as_str()).collect::<Vec<_>>(), [GUITAR, BASS]);
+}
+
+#[test]
+fn a_rig_copied_renamed_and_deleted_comes_back() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    slower(&desktop);
+    let copy = desktop.duplicate_rig(BASS).expect("copied");
+    assert_eq!(copy, "Worship Bass 2");
+    assert!(desktop.rename_rig(BASS, &copy).is_err(), "never over another");
+    desktop.rename_rig(BASS, "Low end").expect("renamed");
+    desktop.tick();
+    assert!(plays(&desktop, "Low end"), "its tab is called so");
+    assert_eq!(bench.count(), 2, "and plays on");
+    let open = desktop.open_rigs();
+    assert!(open.active_rig().expect("a rig").unsaved, "its changes with it");
+    assert!(!desktop.rigs().contains(&BASS.to_owned()));
+
+    let deleted = desktop.delete_rig("Low end").expect("deleted");
+    assert!(!desktop.rigs().contains(&"Low end".to_owned()));
+    assert_eq!(desktop.open_rigs().active(), Some(guitar), "its tab closed");
+    desktop.undelete_rig(&deleted).expect("back");
+    desktop.load_rig("Low end");
+    assert!(desktop.open_rigs().active_rig().expect("a rig").unsaved, "and its changes");
+}
+
+#[test]
+fn a_starter_deleted_stays_deleted_and_the_last_opened_is_first() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, ..) = both(home.path());
+    assert!(desktop.library()[0].opened.is_some());
+    assert!(!desktop.library()[0].stacks.is_empty());
+    let deleted = desktop.delete_rig(BASS).expect("deleted");
+    assert_eq!(desktop.rigs(), [GUITAR]);
+    desktop.undelete_rig(&deleted).expect("back");
+    assert_eq!(desktop.rigs(), [GUITAR, BASS]);
+}
+
+#[test]
+fn a_patch_added_plays_once_the_rig_is_made_again_and_a_knob_makes_nothing() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench) = open(home.path(), true);
+    until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
+    let made = bench.count();
+    slower(&desktop);
+    until(&desktop, "the edit is kept", || desktop.open_rigs().rigs().iter().any(|rig| rig.unsaved));
+    assert_eq!(bench.count(), made, "a value is only told");
+
+    let live = desktop.live();
+    let mut profile = live.document.profile().expect("its profile");
+    let stack = profile.stacks[0].id.clone();
+    profile
+        .edit(signal_performance::ProfileEdit::NewPatch { stack, name: "Bridge".into(), from: signal_performance::PatchFrom::Empty })
+        .expect("a patch");
+    live.document.edit(&profile).expect("kept");
+    let ids: Vec<String> = profile.rig_patches().patches.into_iter().map(|(id, _)| id).collect();
+    until(&desktop, "the rig has the patch", || bench.rig(GUITAR).patches() == ids);
+    assert_eq!(bench.count(), made + 1, "made once more");
+}

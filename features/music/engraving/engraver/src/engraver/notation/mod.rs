@@ -64,6 +64,9 @@ pub struct Duration {
     pub dots: u8,
     /// Optional tuplet ratio (e.g., 3:2 for triplet)
     pub tuplet: Option<TupletRatio>,
+    /// Ticks it lasts beyond its ratio's, rounded down: what makes seven
+    /// notes in the time of four add up to the time of four.
+    pub over: u8,
 }
 
 #[allow(non_upper_case_globals)] // CamelCase constants for enum-like API backward compatibility
@@ -117,6 +120,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: None,
+            over: 0,
         }
     }
 
@@ -127,6 +131,7 @@ impl Duration {
             kind,
             dots: 1,
             tuplet: None,
+            over: 0,
         }
     }
 
@@ -137,6 +142,7 @@ impl Duration {
             kind,
             dots: 2,
             tuplet: None,
+            over: 0,
         }
     }
 
@@ -147,6 +153,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(TupletRatio::triplet()),
+            over: 0,
         }
     }
 
@@ -156,6 +163,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(TupletRatio::TRIPLET),
+            over: 0,
         }
     }
 
@@ -166,6 +174,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(TupletRatio::quintuplet()),
+            over: 0,
         }
     }
 
@@ -176,6 +185,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(TupletRatio::sextuplet()),
+            over: 0,
         }
     }
 
@@ -186,6 +196,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(TupletRatio::septuplet()),
+            over: 0,
         }
     }
 
@@ -196,6 +207,7 @@ impl Duration {
             kind,
             dots: 0,
             tuplet: Some(ratio),
+            over: 0,
         }
     }
 
@@ -215,10 +227,11 @@ impl Duration {
         };
 
         // Apply tuplet ratio
-        match &self.tuplet {
+        let ticks = match &self.tuplet {
             Some(ratio) => dotted_ticks * ratio.denominator as i32 / ratio.numerator as i32,
             None => dotted_ticks,
-        }
+        };
+        ticks + self.over as i32
     }
 
     /// Check if this duration is dotted.

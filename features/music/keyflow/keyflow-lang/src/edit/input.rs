@@ -16,7 +16,7 @@
 //! Backspace a rest in a note's place and the cursor back to it, a note too
 //! long for the bar split and tied over the barline, chords (Shift+letter,
 //! Alt+number), four voices, Esc back to normal mode. What it does not do:
-//! insert (a bar's length is its meter's), and tuplets other than triplets.
+//! insert (a bar's length is its meter's).
 
 use chord_chart::Chart;
 use chord_chart::chart::ChartClef;
@@ -25,6 +25,8 @@ use chord_chart::sections::SectionType;
 
 use super::chords::{ChordBar, Slot, transpose};
 use super::notes::{self, Change, Pick};
+use chord_chart::core::TupletRatio;
+
 use super::music::{Bar, Duration, Event, EventKind, MARKS, Pitch, TICKS_PER_WHOLE, Value};
 
 /// Whether a section's bars are bars of the chart as the engraver lays it
@@ -170,12 +172,12 @@ impl Score {
             read_only,
             replays,
             key,
-            // Bass is what the page draws when the chart says nothing.
-            middle: match chart.initial_clef {
-                Some(ChartClef::Treble | ChartClef::Percussion) => Pitch::new('B', 0, 4),
-                Some(ChartClef::Alto) => Pitch::new('C', 0, 4),
-                Some(ChartClef::Tenor) => Pitch::new('A', 0, 3),
-                Some(ChartClef::Bass) | None => Pitch::new('D', 0, 3),
+            // The clef the page draws.
+            middle: match chart.clef() {
+                ChartClef::Treble | ChartClef::Percussion => Pitch::new('B', 0, 4),
+                ChartClef::Alto => Pitch::new('C', 0, 4),
+                ChartClef::Tenor => Pitch::new('A', 0, 3),
+                ChartClef::Bass => Pitch::new('D', 0, 3),
             },
             numbers,
         }
@@ -435,10 +437,10 @@ pub enum Op {
     /// Alt+↑ / Alt+↓: the selected chord symbol's quality stepped
     /// (`G` → `Gm` → `G7` …), its root and bass kept.
     Quality(bool),
-    /// Ctrl+3: a triplet group made at the cursor, as long as the chosen
-    /// duration, its three values entered next (MuseScore's tuplets; a
-    /// triplet is the one tuplet Keyflow's text writes).
-    Triplet,
+    /// Ctrl+2–9: this many notes in the time of the chosen duration, made
+    /// at the cursor and entered next; in Normal mode, in the selected
+    /// note's time (MuseScore's tuplets).
+    Tuplet(u8),
     /// W / Q: the selected note or chord's length doubled or halved.
     Double,
     Halve,
@@ -523,7 +525,7 @@ impl Op {
             | Self::Halve
             | Self::Longer
             | Self::Shorter
-            | Self::Triplet
+            | Self::Tuplet(_)
             | Self::Quality(_) => true,
             // A duration key enters a note only in input by duration; ↑ ↓
             // there move the pitch cursor, elsewhere the selected note.
@@ -656,6 +658,11 @@ impl InputState {
             }
         }
         let mut out = self.apply_op(score, op);
+        // What is entered next is in the tuplet the cursor is in, if any.
+        if self.mode.is_input() && self.target == Target::Notes {
+            let tuplet = score.bars.get(self.cursor.bar).and_then(|bar| bar.tuplet_at(self.cursor.tick));
+            self.duration.tuplet = tuplet.map(|(_, _, ratio)| ratio);
+        }
         if out.note.is_none() {
             out.note = note;
         }
@@ -703,7 +710,7 @@ impl InputState {
             Op::Duration(value) => {
                 // By duration, the dot is part of what the key enters.
                 let dots = if self.mode == Mode::Duration { self.duration.dots } else { 0 };
-                self.duration = Duration { dots, ..Duration::new(value) };
+                self.duration = Duration { value, dots, ..self.duration };
                 match self.mode {
                     Mode::Duration if self.target == Target::Chords => {
                         let slot = if self.rest {
@@ -903,7 +910,7 @@ impl InputState {
                 self.look(score);
                 Outcome::default()
             }
-            Op::Triplet => self.triplet(score),
+            Op::Tuplet(notes) => self.tuplet(score, notes),
             Op::Quality(up) => {
                 if self.target != Target::Chords {
                     return Outcome::refuse("Alt+↑ ↓ change a chord symbol's quality: select one, or Y for chord symbols");
@@ -988,7 +995,7 @@ impl InputState {
                 self.duration = chord.duration;
                 self.enter_chord(score, &chord.slot)
             }
-            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, ..note }),
+            (Target::Notes, Some(note), _) => self.enter_event(score, Event { tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..note }),
             _ => Outcome::refuse("Nothing there to repeat"),
         };
         self.duration = chosen;
@@ -1465,34 +1472,40 @@ impl InputState {
         if at.tick >= length {
             return Outcome { short: true, ..Outcome::refuse("The cursor is at the end of the chart") };
         }
-        let was = score.bars.clone();
+        // In a tuplet, a note takes its ratio.
+        let tuplet = score.bars[at.bar].tuplet_at(at.tick);
+        let event = Event { duration: event.duration.within(tuplet.map(|(_, _, ratio)| ratio)), ..event };
+        if tuplet.is_some_and(|(_, to, _)| at.tick + event.duration.ticks() > to) {
+            return Outcome::refuse("That is longer than what is left of the tuplet");
+        }
+        let was = score.clone();
         let laid = match notes::lay(score, score.voice, at, &[event]) {
             Ok(laid) => laid,
             Err(why) => {
-                score.bars = was;
+                *score = was;
                 return Outcome::refuse(why);
             }
         };
         let mut changed = laid.changed.into_iter().collect();
         notes::untie(score, &mut changed);
+        let mut changed = changed.into_iter().collect();
+        notes::mend_slurs(&was, score, &mut changed);
         // The end of the last bar has no bar after it to start.
         let last = score.bars.len() - 1;
         let end = if laid.end.bar > last { Pos { bar: last, tick: score.bars[last].length } } else { laid.end };
         self.selected = Some(at);
         self.cursor = end;
-        // Out of the triplet group: back to the value it was made from.
-        if self.duration.triplet
-            && !score.bars[end.bar]
-                .index_at(end.tick)
-                .is_some_and(|i| score.bars[end.bar].events[i].duration.triplet)
+        // Out of the tuplet: back to the value it was made of.
+        if let Some((from, to, _)) = tuplet
+            && end >= (Pos { bar: at.bar, tick: to })
         {
-            self.duration = Duration::new(Value::ALL[(self.duration.value.index() as usize + 1).min(Value::ALL.len() - 1)]);
+            self.duration = Duration::split(to - from)[0];
         }
         if let Some(top) = event.notes().pop() {
             self.pitch = top;
         }
         self.accidental = None;
-        let mut outcome = Outcome::bars(changed.into_iter().collect());
+        let mut outcome = Outcome::bars(changed);
         if laid.cut {
             outcome.refused = Some("Cut at the barline: there is no bar after it to tie into".into());
             outcome.short = true;
@@ -1576,21 +1589,29 @@ impl InputState {
         }
     }
 
-    /// Ctrl+3: a triplet group at the cursor as long as the chosen
-    /// duration (a quarter makes three triplet eighths), and the duration
-    /// made its value, so the next three entries fill it.
-    fn triplet(&mut self, score: &mut Score) -> Outcome {
-        if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
-            return Outcome::refuse("A triplet is made in note input (N)");
+    /// Ctrl+2–9: `notes` in the time of the chosen duration made at the
+    /// cursor (three eighths in a quarter's), and the duration made theirs,
+    /// so the next ones entered fill it.
+    fn tuplet(&mut self, score: &mut Score, notes: u8) -> Outcome {
+        if !self.mode.is_input() && self.target == Target::Notes {
+            return self.touch(score, Change::Tuplet(notes));
         }
+        if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
+            return Outcome::refuse("A tuplet of chord symbols is made in note input (N)");
+        }
+        let total = self.duration.within(None);
+        let unit = match total.divided(notes) {
+            Ok(unit) => unit,
+            Err(why) => return Outcome::refuse(why),
+        };
         // Chord symbols: the next three chords are the triplet's (a half
         // makes three triplet quarters: `Am_4t Am_4t Am_4t`).
         if self.target == Target::Chords {
-            let Some(unit) = (self.duration.value.index() as usize).checked_sub(1).map(|i| Value::ALL[i]) else {
-                return Outcome::refuse("A triplet of 128ths is too short to write");
-            };
+            if unit.tuplet != Some(TupletRatio::TRIPLET) {
+                return Outcome::refuse("Chord symbols are written in triplets only (Ctrl+3)");
+            }
             let at = self.cursor;
-            let total = Duration::new(self.duration.value).ticks();
+            let total = total.ticks();
             let Some(bar) = score.chords.get_mut(at.bar) else {
                 return Outcome::refuse("The cursor is past the last bar");
             };
@@ -1612,34 +1633,32 @@ impl InputState {
                 .unwrap_or(Slot::Rest);
             bar.overwrite(at.tick, total, &sounding);
             if let Some(i) = bar.starts().iter().position(|start| *start == at.tick) {
-                let held = super::chords::ChordEvent { slot: sounding, duration: Duration::triplet(unit) };
+                let held = super::chords::ChordEvent { slot: sounding, duration: unit };
                 bar.events.splice(i..=i, [held.clone(), held.clone(), held]);
             }
-            self.duration = Duration::triplet(unit);
+            self.duration = unit;
             self.selected = Some(at);
             return Outcome::bars(vec![at.bar]);
         }
-        let total = Duration::new(self.duration.value);
-        let Some(unit) = (total.value.index() as usize).checked_sub(1).map(|i| Value::ALL[i]) else {
-            return Outcome::refuse("A triplet of 128ths is too short to write");
-        };
+        self.past_the_end(score);
         let at = self.cursor;
-        if let Some(why) = score.read_only.get(at.bar).cloned().flatten() {
-            return Outcome::refuse(format!("Bar {} is read-only: {why}", at.bar + 1));
-        }
-        let Some(bar) = score.bars.get_mut(at.bar) else {
+        let Some(bar) = score.bars.get(at.bar) else {
             return Outcome::refuse("The cursor is past the last bar");
         };
-        if let Some(why) = &bar.locked {
-            return Outcome::refuse(format!("Bar {} cannot be edited here: {why}", at.bar + 1));
+        if bar.tuplet_at(at.tick).is_some() {
+            return Outcome::refuse("The cursor is in a tuplet already");
         }
         if at.tick + total.ticks() > bar.length {
-            return Outcome::refuse("The triplet would run over the barline");
+            return Outcome::refuse("The tuplet would run over the barline");
         }
-        bar.triplet_group(at.tick, unit);
-        self.duration = Duration::triplet(unit);
-        self.selected = Some(at);
-        Outcome::bars(vec![at.bar])
+        match notes::lay(score, score.voice, at, &vec![Event::rest(unit); usize::from(notes)]) {
+            Ok(laid) => {
+                self.duration = unit;
+                self.selected = Some(at);
+                Outcome::bars(laid.changed)
+            }
+            Err(why) => Outcome::refuse(why),
+        }
     }
 
     /// The selected note's pitch changed by `to` (all of a tied note in
@@ -1747,7 +1766,7 @@ impl InputState {
         let saved = self.accidental.take();
         let mut out = self.enter_event(
             score,
-            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, ..event },
+            Event { duration: self.duration, tie: false, marks: 0, slur_start: false, slur_stop: false, beam: (false, false), ..event },
         );
         self.accidental = saved;
         if out.changed.is_empty() {
@@ -1867,10 +1886,12 @@ impl InputState {
             _ => "",
         };
         let what = if self.rest { "rest" } else { "note" };
-        let locked = bar
-            .and_then(|b| b.locked.as_deref())
-            .map(|why| format!(" · this bar cannot be edited here: {why}"))
-            .unwrap_or_default();
+        // The first voice is the usual one, and goes without saying.
+        let voice = if self.voice == 0 { String::new() } else { format!(" · voice {}", self.voice + 1) };
+        // Why nothing can be entered here comes first: the end of a long
+        // line is cut off on a narrow page.
+        let refused = |locked: Option<&str>| locked.map(|why| format!("Can't be edited here: {why} · ")).unwrap_or_default();
+        let locked = refused(bar.and_then(|b| b.locked.as_deref()));
         match self.mode {
             Mode::Normal => match self.selected {
                 Some(p) => format!(
@@ -1880,32 +1901,24 @@ impl InputState {
                 None => "Normal mode · N: input by note name · M: input by duration".to_owned(),
             },
             Mode::NoteName if self.target == Target::Chords => format!(
-                "Input by note name · chord symbols · {} {}{accidental} · next at {at} · A–G a chord root, 0 no chord, ↑ ↓ the root, Y: notes instead, Esc leave{}",
+                "{}Chord symbols · {} {}{accidental} · {at} · A–G a root · Y: notes · Esc: done",
+                refused(score.chords.get(self.cursor.bar).and_then(|b| b.locked.as_deref())),
                 self.duration.name(),
                 if self.rest { "rest" } else { "chord" },
-                score
-                    .chords
-                    .get(self.cursor.bar)
-                    .and_then(|b| b.locked.as_deref())
-                    .map(|why| format!(" · this bar's chords cannot be edited here: {why}"))
-                    .unwrap_or_default()
             ),
-            Mode::NoteName if self.repitch && self.target == Target::Notes => format!(
-                "Input by note name · re-pitch · voice {} · next note at {at}{accidental} · A–G give it that pitch, its length kept, and go on to the next · ⌘⇧I: enter notes again, Esc leave{locked}",
-                self.voice + 1,
-            ),
+            Mode::NoteName if self.repitch && self.target == Target::Notes => {
+                format!("{locked}Re-pitch · {at}{accidental}{voice} · A–G the next note's pitch · Esc: done")
+            }
             Mode::NoteName => format!(
-                "Input by note name · notes · voice {} · {} {what}{accidental} · next at {at} · A–G enter, Shift+A–G or Alt+1–9 add to the chord, J respell, 0 rest, T tie, Y: chord symbols instead, Esc leave{locked}",
-                self.voice + 1,
+                "{locked}Notes · {} {what}{accidental} · {at}{voice} · A–G enter · Y: chords · Esc: done",
                 self.duration.name()
             ),
             Mode::Duration => format!(
-                "Input by duration · voice {} · pitch {}{accidental} · next at {at} · 1–7 enter at that duration (at the length of the note there, it joins its chord), A–G or ↑ ↓ move the pitch, Esc leave{locked}",
-                self.voice + 1,
+                "{locked}By duration · {}{accidental} · {at}{voice} · 1–7 enter · ↑ ↓ the pitch · Esc: done",
                 self.armed(self.pitch).name()
             ),
             Mode::Syntax => {
-                format!("Input via syntax · from {at} · type Keyflow bars (`C / / / | Am7 / F G`), Enter to write them, Esc to leave")
+                format!("Keyflow text · from {at} · `C / / / | Am7 / F G` · Enter: write it · Esc: done")
             }
         }
     }
@@ -2050,7 +2063,7 @@ mod tests {
             target: Target::Notes,
             ..InputState::default()
         };
-        i.cursor = Pos { bar: 0, tick: 192 };
+        i.cursor = Pos { bar: 0, tick: Half.ticks() };
         i.apply(&mut s, Op::Duration(Quarter));
         let out = i.toggle_spelling(&mut s);
         assert_eq!(out.refused, None);
@@ -2088,7 +2101,7 @@ mod tests {
         let (chart, _) = crate::text::chart::parse_document(text).expect("a chart");
         let mut s = Score::from_text(text, &chart);
         let mut i = InputState { mode: Mode::NoteName, ..InputState::default() };
-        i.selected = Some(Pos { bar: 0, tick: 192 });
+        i.selected = Some(Pos { bar: 0, tick: Half.ticks() });
         let out = i.toggle_spelling(&mut s);
         let written = crate::edit::commit::write_bars(text, &chart, &s, &out.changed).expect("written");
         assert!(written.contains("<< >D_8 >D_8 s4 s2 ; m{"), "{written}");
@@ -2096,7 +2109,7 @@ mod tests {
         let (chart, _) = crate::text::chart::parse_document(&written).expect("a chart");
         let mut s = Score::from_text(&written, &chart);
         assert_eq!(chords(&s.chords[0]), ">D_8 >D_8 s4 s2");
-        i.selected = Some(Pos { bar: 0, tick: 96 });
+        i.selected = Some(Pos { bar: 0, tick: Quarter.ticks() });
         i.toggle_spelling(&mut s);
         assert_eq!(chords(&s.chords[0]), ">D_8 >D_8 r4 r2");
     }
@@ -2140,7 +2153,7 @@ mod tests {
             mode: Mode::NoteName,
             ..InputState::default()
         };
-        i.cursor = Pos { bar: 0, tick: 192 };
+        i.cursor = Pos { bar: 0, tick: Half.ticks() };
         i.apply(&mut s, Op::Duration(Eighth));
         let out = i.apply(&mut s, Op::Tie);
         assert_eq!(out.refused, None);
@@ -2180,12 +2193,12 @@ mod tests {
         i.apply(&mut s, Op::Letter('f'));
         i.cursor = Pos { bar: 0, tick: 0 };
         i.apply(&mut s, Op::Duration(Half));
-        assert!(i.apply(&mut s, Op::Triplet).refused.is_none());
+        assert!(i.apply(&mut s, Op::Tuplet(3)).refused.is_none());
         for _ in 0..3 {
             i.apply(&mut s, Op::Letter('a'));
         }
         i.apply(&mut s, Op::Duration(Half));
-        i.apply(&mut s, Op::Triplet);
+        i.apply(&mut s, Op::Tuplet(3));
         for letter in ['g', 'g', 'e'] {
             i.apply(&mut s, Op::Letter(letter));
         }
@@ -2211,12 +2224,12 @@ mod tests {
         let mut s = score(2);
         // From chord symbols: the staff holds notes.
         let mut i = InputState { mode: Mode::NoteName, ..InputState::default() };
-        let out = i.put(&mut s, Pos { bar: 0, tick: 192 }, step('D', 3), Put::Add);
+        let out = i.put(&mut s, Pos { bar: 0, tick: Half.ticks() }, step('D', 3), Put::Add);
         assert_eq!((out.changed, out.refused), (vec![0], None));
         assert_eq!(notes(&s.bars[0]), ["r2", "D34", "r4"]);
         assert_eq!(i.target, Target::Notes);
-        assert_eq!(i.selected, Some(Pos { bar: 0, tick: 192 }), "the note entered is selected");
-        assert_eq!(i.cursor, Pos { bar: 0, tick: 288 }, "and the cursor past it");
+        assert_eq!(i.selected, Some(Pos { bar: 0, tick: Half.ticks() }), "the note entered is selected");
+        assert_eq!(i.cursor, Pos { bar: 0, tick: Duration::dotted(Half).ticks() }, "and the cursor past it");
     }
 
     #[test]
@@ -2244,7 +2257,7 @@ mod tests {
     fn a_right_click_takes_away_one_note_of_a_chord_then_leaves_a_rest() {
         let mut s = score(1);
         let mut i = input(Mode::NoteName);
-        let at = Pos { bar: 0, tick: 96 };
+        let at = Pos { bar: 0, tick: Quarter.ticks() };
         i.put(&mut s, at, step('C', 4), Put::Add);
         i.put(&mut s, at, step('E', 4), Put::Add);
         i.put(&mut s, at, step('C', 4), Put::Remove);
@@ -2261,7 +2274,7 @@ mod tests {
         let mut i = input(Mode::NoteName);
         i.put(&mut s, Pos::default(), step('F', 4), Put::Add);
         i.accidental = Some(0);
-        i.put(&mut s, Pos { bar: 0, tick: 96 }, step('F', 4), Put::Add);
+        i.put(&mut s, Pos { bar: 0, tick: Quarter.ticks() }, step('F', 4), Put::Add);
         assert_eq!(&notes(&s.bars[0])[..2], ["F♯44", "F44"]);
         assert_eq!(i.accidental, None, "used up");
         i.rest = true;
@@ -2330,6 +2343,29 @@ mod tests {
         // As chord symbols, Shift+letter says what it is for.
         i.target = Target::Chords;
         assert!(i.apply(&mut s, Op::AddToChord('B')).refused.is_some());
+    }
+
+    #[test]
+    fn the_line_of_every_input_mode_fits_the_page_and_a_refusal_comes_first() {
+        let mut s = score(12);
+        let mut i = input(Mode::NoteName);
+        i.cursor = Pos { bar: 11, tick: TICKS_PER_WHOLE * 5 / 8 };
+        i.voice = 1;
+        let set = |mode, target, repitch| InputState { mode, target, repitch, ..i.clone() };
+        let ways = [
+            set(Mode::NoteName, Target::Notes, false),
+            set(Mode::NoteName, Target::Notes, true),
+            set(Mode::NoteName, Target::Chords, false),
+            set(Mode::Duration, Target::Notes, false),
+            set(Mode::Syntax, Target::Notes, false),
+        ];
+        for way in &ways {
+            let line = way.status(&s);
+            assert!(line.chars().count() <= 100, "{line}");
+            assert!(line.contains("bar 12, beat 3.5") && line.contains("Esc"), "{line}");
+        }
+        s.bars[11].locked = Some("it holds two voices".into());
+        assert!(ways[0].status(&s).starts_with("Can't be edited here: it holds two voices"));
     }
 
     #[test]

@@ -68,7 +68,7 @@ pub fn profile_of(block: &signal::Block) -> Option<Profile> {
 
 /// The patches `block` holds, if it's a Signal fx with patches (a profile,
 /// patches alone, or a rig saved by `signal-live`).
-fn patches_of(block: &signal::Block) -> Option<Patches> {
+pub(crate) fn patches_of(block: &signal::Block) -> Option<Patches> {
     is_signal(block).then(|| patches_in(block.state.as_deref())).flatten()
 }
 
@@ -267,6 +267,9 @@ impl LiveRig for EngineRig {
     }
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
         self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.replace_patch(id, chain).map_err(RigError::from)
+    }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
+        self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.panic(patches).map_err(RigError::from)
     }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         parameters_of(block, &self.engine.built_ins())

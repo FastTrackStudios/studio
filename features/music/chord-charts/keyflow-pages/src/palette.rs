@@ -89,9 +89,10 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
     rhythm.extend([
         cell(Action::Dot, Face::Glyph(Glyph::Dot)),
         cell(Action::Tie, Face::Glyph(Glyph::Tie)),
+        cell(Action::Slur, Face::Glyph(Glyph::Slur)),
+        cell(Action::Beam, Face::Glyph(Glyph::Beam)),
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::SilentSpace, "s"),
-        text(Action::Triplet, "3"),
         text(Action::Push(Push::Eighth), "'"),
         text(Action::Push(Push::Sixteenth), "''"),
         text(Action::Push(Push::LateEighth), "Pull"),
@@ -99,14 +100,17 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),
+        text(Action::Tenuto, "–"),
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
+    let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
     let hairpins = [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
     vec![
         Section { id: "chords", title: "Chords in the key", cells: chords },
         Section { id: "rhythm", title: "Rhythm", cells: rhythm },
+        Section { id: "tuplets", title: "Tuplets", cells: tuplets },
         Section {
             id: "accidentals",
             title: "Accidentals",
@@ -126,6 +130,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::Transpose(1), "M12 19V5M6 11l6-6 6 6"),
                 icon(Action::Transpose(-1), "M12 5v14M6 13l6 6 6-6"),
                 icon(Action::CopyBars, "M9 9h11v11H9zM15 9V4H4v11h5"),
+                icon(Action::CutNotes, "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"),
                 icon(Action::PasteBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6"),
                 icon(Action::LongRest, "M4 7v10M20 7v10M4 11h16v2H4z"),
             ],
@@ -201,7 +206,7 @@ pub fn matching(sections: Vec<Section>, query: &str) -> Vec<Section> {
 
 /// Whether `action` works on what's selected (dimmed with nothing
 /// selected): what it writes goes at the selection. The note values,
-/// dot, triplet, accidentals and the input mode set how the next note goes
+/// dot, tuplets, accidentals and the input mode set how the next note goes
 /// in, selected or not.
 #[must_use]
 pub fn needs_selection(action: Action) -> bool {
@@ -210,6 +215,9 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::TypeChord
         | Action::Push(_)
         | Action::Tie
+        | Action::Slur
+        | Action::Beam
+        | Action::Tenuto
         | Action::Rest
         | Action::SilentSpace
         | Action::KeyChange
@@ -217,6 +225,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Cue
         | Action::Articulate(_)
         | Action::CopyBars
+        | Action::CutNotes
         | Action::PasteBars
         | Action::LongRest
         | Action::AddBar
@@ -235,7 +244,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Leave
         | Action::Note(_)
         | Action::Dot
-        | Action::Triplet
+        | Action::Tuplet(_)
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
@@ -261,6 +270,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Speed(_)
         | Action::Loop
         | Action::Click
+        | Action::Plays
         | Action::Annotate
         | Action::Help
         | Action::Play
@@ -269,12 +279,12 @@ pub fn needs_selection(action: Action) -> bool {
     }
 }
 
-/// Bar `bar`'s marks with beat `beat` selected: of its dynamics, that
-/// beat's.
+/// Bar `bar`'s marks with beat `beat` selected: of its dynamics and
+/// hairpins, those from that beat.
 #[must_use]
 pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
     let mut marks = chart_editing::bar_marks(text, bar);
-    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } if u32::from(*on) != beat));
+    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } if u32::from(*on) != beat));
     marks
 }
 
@@ -294,7 +304,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
             Action::Note(value) => input.duration.value == value,
             Action::Dot => input.duration.dots > 0,
             Action::Rest => input.rest,
-            Action::Triplet => input.duration.triplet,
+            Action::Tuplet(n) => input.duration.tuplet.is_some_and(|ratio| ratio.numerator == n),
             Action::Accidental(by) => input.accidental == Some(by),
             _ => false,
         };
@@ -303,8 +313,12 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Note(value) => notes.value == Some(value),
         Action::Dot => notes.dotted,
         Action::Rest => notes.rests,
-        Action::Triplet => notes.triplet,
+        Action::Tuplet(n) => notes.tuplet.is_some_and(|ratio| ratio.numerator == n),
         Action::Tie => notes.tied,
+        Action::Slur => notes.slurred,
+        Action::Beam => notes.beamed,
+        Action::Tenuto => notes.marked("tenuto"),
+        Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
         Action::Accidental(by) => notes.accidental == Some(by),
         _ => false,
     })
@@ -313,10 +327,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
 /// The tooltip: the cell's name and its key, when it has one.
 #[must_use]
 pub fn tooltip(cell: &Cell) -> String {
-    match cell.action.key_here() {
-        "palette" | "" => cell.name.clone(),
-        key => format!("{} ({key})", cell.name),
-    }
+    cell.action.tip(&cell.name)
 }
 
 /// The palette panel: where the selection is, the search, then every
@@ -339,15 +350,20 @@ pub fn Palette() -> Element {
     let (side, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32 + 4, 6) } else { (38, 4) };
     let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
+    let first_found = shown_sections.iter().flat_map(|section| &section.cells).map(|cell| cell.action).next();
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range, the
-    // dynamic on the selected beat.
+    // dynamic on the selected beat, or where the notes selected start.
+    let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
     let marked = match state.selected {
+        _ if let Some(notes) = notes => marks_on(&keyflow.chart.read().text, notes.over[0].0, u32::from(notes.over[0].1)),
         Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
         Selected::Section(_) | Selected::Nothing => Vec::new(),
     };
     let at = match state.selected {
+        _ if let Some([(from, _), (to, _)]) = notes.map(|notes| notes.over).filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
+        _ if let Some([(bar, from), (_, to)]) = notes.map(|notes| notes.over).filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
         Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
         Selected::Bar(bar) => format!("Bar {bar}"),
         Selected::Bars { from, to } => format!("Bars {from}–{to}"),
@@ -364,11 +380,23 @@ pub fn Palette() -> Element {
                     value: "{query}",
                     style: "flex:1 1 0; min-width:0; height:{search_h}px; box-sizing:border-box; padding:0 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:{search_font}px;",
                     oninput: move |event| query.set(event.value()),
-                    // The field's keys are its own, never the window's.
+                    // The field's keys are its own, never the window's:
+                    // Enter puts the first found, Escape clears it, and
+                    // done with it the keys are the page's again.
                     onkeydown: move |event| {
                         event.stop_propagation();
-                        if event.key().to_string() == "Escape" {
-                            query.set(String::new());
+                        let searched = !query.peek().trim().is_empty();
+                        match event.key().to_string().as_str() {
+                            "Enter" => {
+                                if let Some(action) = first_found.filter(|_| searched) {
+                                    query.set(String::new());
+                                    keyflow.run(action);
+                                    keyflow.page_takes_keys();
+                                }
+                            }
+                            "Escape" if searched => query.set(String::new()),
+                            "Escape" => keyflow.page_takes_keys(),
+                            _ => {}
                         }
                     },
                 }
@@ -418,6 +446,7 @@ pub fn Palette() -> Element {
                                             if event.key().to_string() == "Enter" {
                                                 keyflow.run(Action::Mark(Mark::Tempo));
                                             }
+                                            back_to_the_page(keyflow, &event);
                                         },
                                     }
                                 }
@@ -436,7 +465,10 @@ pub fn Palette() -> Element {
                                             }
                                         },
                                         // Its keys are its own.
-                                        onkeydown: move |event| event.stop_propagation(),
+                                        onkeydown: move |event| {
+                                            event.stop_propagation();
+                                            back_to_the_page(keyflow, &event);
+                                        },
                                     }
                                     "bars"
                                 }
@@ -453,6 +485,14 @@ pub fn Palette() -> Element {
                 }
             }
         }
+    }
+}
+
+/// Enter or Escape in a palette's own field: done with it, the keys the
+/// page's again.
+fn back_to_the_page(keyflow: Keyflow, event: &KeyboardEvent) {
+    if matches!(event.key().to_string().as_str(), "Enter" | "Escape") {
+        keyflow.page_takes_keys();
     }
 }
 

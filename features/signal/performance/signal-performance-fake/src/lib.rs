@@ -28,6 +28,10 @@ pub struct Told {
     pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
     pub bypassed: BTreeMap<(String, String), bool>,
     pub muted: bool,
+    /// The patches each panic built again.
+    pub panics: Vec<Vec<String>>,
+    /// Not heard, beside the others open on its device.
+    pub silent: bool,
     /// What the instrument "played", for the tuner.
     pub heard: Vec<f32>,
     pub peak: f32,
@@ -144,6 +148,11 @@ impl LiveRig for FakeRig {
         Ok(())
     }
 
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        lock(&self.told).panics.push(patches.iter().map(|(id, _)| id.clone()).collect());
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+    }
+
     /// Every block has a made-up `level` (−24 to 24 dB) and an `on` switch.
     fn parameters_of(&self, _block: &signal::Block) -> Option<Vec<Parameter>> {
         Some(vec![Parameter::new("level", "Level", Unit::Decibels, -24.0, 24.0, 0.0), Parameter::toggle("on", "On", true)])
@@ -155,6 +164,14 @@ impl LiveRig for FakeRig {
 
     fn rate(&self) -> u32 {
         48_000
+    }
+
+    fn sound(&self, on: bool) {
+        lock(&self.told).silent = !on;
+    }
+
+    fn sounds(&self) -> bool {
+        !lock(&self.told).silent
     }
 }
 

@@ -41,8 +41,19 @@ pub enum ChartViewAction {
     ExtendChartSelection {
         by: i32,
     },
+    /// The notes selected reaching to the end of the bar, then of the one
+    /// after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars
+    /// selected, by one more; in note input, as [`ChartViewAction::StepChartBar`].
+    ExtendChartSelectionBar { by: i32 },
+    /// The selection reaching back to the chart's start (Ctrl+Shift+Home).
+    ExtendChartToFirst,
+    /// The selection reaching on to the chart's end (Ctrl+Shift+End).
+    ExtendChartToLast,
+    /// Every bar of the chart selected (Ctrl+A).
+    SelectWholeChart,
     /// The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End).
     ChartToFirst,
+    /// The input's cursor to the chart's last note (Ctrl+End).
     ChartToLast,
     /// The note a semitone up or down (↑, ↓).
     StepPitch {
@@ -76,20 +87,46 @@ pub enum ChartViewAction {
     AddInterval {
         interval: i8,
     },
-    /// The selected note or chord again at the cursor, as long (R).
+    /// The selected note or chord again at the cursor, as long; the notes
+    /// selected again after themselves (R).
     RepeatNote,
+    /// The notes selected kept to paste (Ctrl+C).
+    ChartCopy,
+    /// The notes selected kept to paste, and made rests (Ctrl+X).
+    ChartCut,
+    /// The notes kept written from the note or beat selected (Ctrl+V).
+    ChartPaste,
+    /// The notes copied, pasted at half their length (Ctrl+Shift+Q).
+    ChartPasteHalf,
+    /// The notes copied, pasted at double their length (Ctrl+Shift+W).
+    ChartPasteDouble,
+    /// What was copied before pasted at the notes selected, and they copied
+    /// in its place (Ctrl+Shift+X).
+    ChartSwap,
+    /// A slur over the notes selected, or away (S).
+    ToggleSlur,
+    /// One beam over the notes selected in place of the meter's, a note
+    /// alone by itself, or the meter's again.
+    ToggleBeam,
+    /// The notes selected held their full length, or not.
+    ToggleTenuto,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
-    /// Triplets on or off (Ctrl+3).
-    ToggleTriplet,
+    /// `notes` (2 to 9) in the time of the duration chosen, or of each note
+    /// selected (Ctrl+2 to 9).
+    MakeTuplet {
+        notes: u8,
+    },
     /// The duration dotted (.).
     ToggleDot,
     /// The note twice as long, or half (W, Q).
     DoubleDuration,
+    /// The note half as long (Q).
     HalveDuration,
     /// The note a dot longer or shorter (Shift+W, Shift+Q).
     LengthenNote,
+    /// The note a dot shorter (Shift+Q).
     ShortenNote,
     /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
     SetAccidental {

@@ -143,6 +143,22 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         }
     }
 
+    fn chain_names(&self) -> Vec<&'static str> {
+        signal_dsp::blocks::names().collect()
+    }
+
+    fn chain_parameters(&self, name: &str, algorithm: Option<&str>) -> Option<Vec<&'static str>> {
+        signal_dsp::blocks::parameter_ids(name, algorithm)
+    }
+
+    fn chain_numbered(&self, chain: &signal::Chain) -> Option<usize> {
+        super::signal::numbered(chain)
+    }
+
+    fn reads_old(&self, name: &str, algorithm: Option<&str>, key: &str) -> bool {
+        signal_dsp::legacy::reads(name, algorithm, key)
+    }
+
     fn midi_out(&self, name: &str) -> bool {
         PUT_OUT_MIDI.contains(&name)
     }

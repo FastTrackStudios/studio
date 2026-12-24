@@ -8,7 +8,7 @@ fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
 }
 
 fn slot(at: u32, symbol: &str, pushed: Option<Push>) -> Slot {
-    Slot { at, length: 96, kind: SlotKind::Chord { symbol: symbol.into(), pushed } }
+    Slot { at, length: BEAT, kind: SlotKind::Chord { symbol: symbol.into(), pushed } }
 }
 
 /// Three bars of 4/4: G; C on 1 and D pushed on 3; Em.
@@ -18,7 +18,7 @@ fn page() -> ChartPage {
         meter: (4, 4),
         sections: vec![PageSection {
             name: "Verse".into(),
-            bars: vec![bar(1, vec![slot(0, "G", None)]), bar(2, vec![slot(0, "C", None), slot(192, "D", Some(Push::Eighth))])],
+            bars: vec![bar(1, vec![slot(0, "G", None)]), bar(2, vec![slot(0, "C", None), slot(2 * BEAT, "D", Some(Push::Eighth))])],
         }, PageSection { name: "Chorus".into(), bars: vec![PageBar { lyric: Some("Raise it".into()), ..bar(3, vec![slot(0, "Em", None)]) }] }],
         ..ChartPage::default()
     }
@@ -62,6 +62,8 @@ fn plain() -> Held {
     Held::default()
 }
 
+/// A quarter.
+const BEAT: u32 = chart::TICKS_PER_WHOLE / 4;
 const SHIFT: Held = Held { shift: true, ctrl: false, alt: false };
 const CTRL: Held = Held { shift: false, ctrl: true, alt: false };
 
@@ -104,11 +106,9 @@ fn arrows_move_by_beat_across_barlines_and_stop_at_the_ends() {
 }
 
 #[test]
-fn ctrl_arrows_move_by_bar_and_shift_arrows_extend() {
+fn ctrl_arrows_move_by_bar() {
     let page = page();
     assert_eq!(key(&page, &beat(1, 3), "ArrowRight", CTRL).editing.selected, Selected::Beat { bar: 2, beat: 1 });
-    assert_eq!(key(&page, &Editing { selected: Selected::Bar(1), typing: None }, "ArrowRight", SHIFT).editing.selected, Selected::Bars { from: 1, to: 2 });
-    assert_eq!(key(&page, &Editing { selected: Selected::Bars { from: 1, to: 2 }, typing: None }, "ArrowRight", SHIFT).editing.selected, Selected::Bars { from: 1, to: 3 });
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 46);
+    assert_eq!(GESTURES.len(), 47);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();

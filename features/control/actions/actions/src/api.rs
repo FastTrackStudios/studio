@@ -1,0 +1,146 @@
+//! The table as something a program outside Studio depends on: its version,
+//! when each action arrived, which are going away, and the old names of
+//! those renamed.
+//!
+//! **The rule.** One version for the whole table ([`API_VERSION`],
+//! `major.minor`): an agent, a script or a macro pins one thing.
+//! - **Minor**: what breaks nobody. A new action (its line in [`ARRIVED`]),
+//!   a new optional field, a new value a field takes, a wider range.
+//! - **An alias or a deprecation**: a renamed action keeps answering to its
+//!   old name ([`ALIASES`]), one that's going away says so ([`DEPRECATED`])
+//!   and keeps running, each until the major version it names.
+//! - **Major**: anything else a caller would notice. A name gone, a field
+//!   gone or newly needed, a type or a range narrower, an action that now
+//!   changes or destroys where it didn't.
+//!
+//! `reference/api/actions.json` is the table as published; the test beside
+//! `action_surface::api` compares it with the table as it is and fails on
+//! what would break a caller, with what to do instead.
+
+use core::fmt;
+
+use crate::Entry;
+
+/// A version of the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ApiVersion {
+    pub major: u16,
+    pub minor: u16,
+}
+
+impl ApiVersion {
+    /// Version `major.minor`.
+    #[must_use]
+    pub const fn new(major: u16, minor: u16) -> ApiVersion {
+        ApiVersion { major, minor }
+    }
+}
+
+impl fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+/// The table's version now.
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 3);
+
+/// The first version published: what every action not in [`ARRIVED`] has
+/// been there since.
+const FIRST: ApiVersion = ApiVersion::new(1, 0);
+
+/// The actions added since the first version, by full name, and the version
+/// each came in.
+pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("chart_view.chart_paste_half", ApiVersion::new(1, 3)),
+    ("chart_view.chart_paste_double", ApiVersion::new(1, 3)),
+    ("chart_view.chart_swap", ApiVersion::new(1, 3)),
+    ("chart_view.extend_chart_selection_bar", ApiVersion::new(1, 2)),
+    ("chart_view.extend_chart_to_first", ApiVersion::new(1, 2)),
+    ("chart_view.extend_chart_to_last", ApiVersion::new(1, 2)),
+    ("chart_view.select_whole_chart", ApiVersion::new(1, 2)),
+    ("tuning.set_tuned_notes", TUNING),
+    ("tuning.move_tuned_notes", TUNING),
+    ("tuning.set_tuned_pitch", TUNING),
+    ("tuning.snap_tuned_notes", TUNING),
+    ("tuning.set_tuned_drift", TUNING),
+    ("tuning.set_tuned_vibrato", TUNING),
+    ("tuning.set_tuned_formant", TUNING),
+    ("tuning.set_tuned_gain", TUNING),
+    ("tuning.set_tuned_time", TUNING),
+    ("tuning.split_tuned_note", TUNING),
+    ("tuning.join_tuned_notes", TUNING),
+    ("tuning.reset_tuned_notes", TUNING),
+    ("tuning.bypass_tuning", TUNING),
+    ("tuning.clear_tuning", TUNING),
+    ("tuner.analyse_takes", TUNING),
+    ("tuner.render_tuned_take", TUNING),
+    ("tuning_read.list_tuned_notes", TUNING),
+    ("tuning_read.propose_tuning", TUNING),
+    ("tuning_read.measure_tuning", TUNING),
+    ("tuning_read.get_sung_curve", TUNING),
+];
+
+/// Vocal tuning, note by note.
+const TUNING: ApiVersion = ApiVersion::new(1, 1);
+
+/// An action that's going away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deprecated {
+    /// Its full name.
+    pub name: &'static str,
+    pub since: ApiVersion,
+    /// The action to use instead, by full name.
+    pub replaced_by: Option<&'static str>,
+    /// The major version it's gone in.
+    pub removed_in: u16,
+}
+
+/// The actions going away. Each still runs.
+pub const DEPRECATED: &[Deprecated] = &[];
+
+/// An action's old name, still answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alias {
+    /// The full name it had.
+    pub old: &'static str,
+    /// The full name it has.
+    pub new: &'static str,
+    pub since: ApiVersion,
+    /// The major version the old name is gone in.
+    pub removed_in: u16,
+}
+
+/// The renamed actions. An old name runs the new action.
+pub const ALIASES: &[Alias] = &[];
+
+/// The alias of `aliases` that `name` is the old name of.
+#[must_use]
+pub fn alias_in<'a>(aliases: &'a [Alias], name: &str) -> Option<&'a Alias> {
+    aliases.iter().find(|alias| alias.old == name)
+}
+
+impl Entry {
+    /// The version it arrived in.
+    #[must_use]
+    pub fn since(&self) -> ApiVersion {
+        let full = self.name;
+        ARRIVED
+            .iter()
+            .find(|(name, _)| is(name, full))
+            .map_or(FIRST, |(_, version)| *version)
+    }
+
+    /// That it's going away, if it is.
+    #[must_use]
+    pub fn deprecated(&self) -> Option<&'static Deprecated> {
+        let full = self.name;
+        DEPRECATED.iter().find(|deprecated| is(deprecated.name, full))
+    }
+}
+
+/// Whether `name` is `full` written out.
+fn is(name: &str, full: crate::ActionName) -> bool {
+    name.split_once('.')
+        .is_some_and(|(contract, action)| contract == full.contract && action == full.action)
+}
