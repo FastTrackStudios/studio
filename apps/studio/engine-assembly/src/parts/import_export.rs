@@ -31,13 +31,19 @@ impl Engine {
 
     /// The song's title: its session folder's name, or none yet.
     /// Write the song as `request` asks (a REAPER project) beside its
-    /// session's text file, so its media paths still find the audio; what
-    /// the file can't hold is said in the answer (`project-to-rpp`).
+    /// session's text file, or beside the REAPER project it was opened from
+    /// while it has none, so its media paths still find the audio; what the
+    /// file can't hold is said in the answer (`project-to-rpp`).
     pub(crate) fn export_project(&self, importing: &dyn project_import::Importing, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
-        let opened_from = self.session.text_file();
+        let imported = self.imported_from().filter(|file| file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp")));
+        let opened_from = self.session.text_file().or(imported);
         let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
-        let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
-        let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
+        let title = match self.song_title() {
+            title if !title.is_empty() => title,
+            _ => opened_from.as_ref().and_then(|file| file.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
+        };
+        let file = project_export::file_name(request, &title, name.as_deref())?;
+        let folder = opened_from.as_deref().and_then(Path::parent).ok_or(project_export::ExportError::NoFile)?;
         let state = self.project.state();
         let written = importing.write_reaper(&state);
         let path = folder.join(&file);

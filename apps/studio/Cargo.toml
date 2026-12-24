@@ -170,6 +170,7 @@ action-call.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true
+editing.workspace = true
 # The screens.
 timeline-view.workspace = true
 # A track's input menu (track panel and mixer), REAPER's.
@@ -355,6 +356,7 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+edit-classes-dsp.workspace = true
 group.workspace = true
 tool-conformance.workspace = true
 tool-host.workspace = true

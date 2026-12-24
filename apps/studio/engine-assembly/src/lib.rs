@@ -48,6 +48,7 @@ mod taps;
 mod parts;
 
 pub use parts::hosting::{EffectReport};
+pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -94,7 +95,7 @@ use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
-use editing::{EditOutcome, Editor, service::EditorRef};
+use editing::{EditOutcome, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
 use dmx_out::DmxOutRef;

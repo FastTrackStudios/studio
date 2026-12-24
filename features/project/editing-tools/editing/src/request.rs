@@ -14,7 +14,7 @@
 //!
 //! [`EditQuery`] are the reads; their answers are the algorithms' values.
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
 use comping::CompingAction;
 use item::ItemAction;
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 use crate::{
-    ClassLabel, DetectPatch, Editing, EditingAction, EditingError, EditGroupId, EventId, Patch, PlanStep, Scope, Shift, Span, Where,
+    ClassLabel, DetectPatch, Editing, EditingAction, EditingError, EditGroupId, EventId, Patch, PlanStep, Scope, Shift, Span, SpotKind, Where,
 };
 
 /// One note an edit writes as MIDI: where, how long, which, how hard.
@@ -187,6 +187,14 @@ pub enum BenchFrom {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum EditRequest {
+    /// Make a folder's tracks an edit group, ready to work on: every track
+    /// under it read by name (its class, whether it is a trigger), and its
+    /// lanes set up. Without a folder, the song's drum kit.
+    SetUpKit {
+        group: EditGroupId,
+        #[serde(default)]
+        folder: Option<TrackId>,
+    },
     /// Give every track a source lane (the comp that plays) and an edit
     /// lane holding a copy of it, playing; `reset` copies the source onto
     /// the edit lane again. Old `DRUMS_EDIT_LANES`.
@@ -498,6 +506,33 @@ pub enum EditQuery {
         #[serde(default)]
         page: u32,
     },
+    /// How the edit stands: how far every event plays from its line, and
+    /// the places worth a listen, worst first. Lines as the group's
+    /// settings (`settings` over them) say; an approved or hand-placed
+    /// event has been judged and is not listed again.
+    Judge {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        settings: Patch,
+        /// Only these kinds of place (every kind when none).
+        #[serde(default)]
+        kinds: Vec<SpotKind>,
+        /// How many places to list, 50 unless said.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// What a request would come to, with nothing changed: every event's
+    /// move, the timing before and after, the places to listen to after.
+    Preview {
+        request: Box<EditRequest>,
+        /// Its item actions too.
+        #[serde(default)]
+        items: bool,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
 }
 
 /// Which written notes: a class's, through the note map, or a note number's.
@@ -533,6 +568,15 @@ pub enum RequestError {
     /// What the document refuses.
     #[error(transparent)]
     Editing(#[from] EditingError),
+    /// What the document refuses of a tried outcome.
+    #[error("{why}")]
+    Refused { why: String },
+    #[error("no folder of the song is a drum kit: name the folder")]
+    NoKit,
+    #[error("nothing under track {} holds anything", folder.0)]
+    EmptyFolder { folder: TrackId },
+    #[error("there is no track {}", track.0)]
+    NoSuchTrack { track: TrackId },
     #[error("a revert needs a stretch of time: the whole song isn't put back by accident")]
     NeedsAStretch,
     #[error("a consistency of {percent} % isn't between 0 and 100")]
@@ -615,7 +659,8 @@ impl EditRequest {
     #[must_use]
     pub fn group(&self) -> EditGroupId {
         match self {
-            EditRequest::SetUpLanes { group, .. }
+            EditRequest::SetUpKit { group, .. }
+            | EditRequest::SetUpLanes { group, .. }
             | EditRequest::Detect { group, .. }
             | EditRequest::AddSnappedEvent { group, .. }
             | EditRequest::Apply { group, .. }
@@ -653,7 +698,8 @@ impl EditRequest {
             | EditRequest::Delete { .. }
             | EditRequest::RemoveSpan { .. } => true,
             EditRequest::Plan { apply, .. } => *apply,
-            EditRequest::SetUpLanes { .. }
+            EditRequest::SetUpKit { .. }
+            | EditRequest::SetUpLanes { .. }
             | EditRequest::MarkKinds { .. }
             | EditRequest::Detect { .. }
             | EditRequest::AddSnappedEvent { .. }
@@ -676,6 +722,10 @@ impl EditRequest {
     /// a revert of the whole song; a change list of another format.
     pub fn check(&self, editing: &Editing) -> Result<(), RequestError> {
         let id = self.group();
+        if let EditRequest::SetUpKit { .. } = self {
+            // The one request that makes its group.
+            return if editing.group(id).is_some() { Err(EditingError::GroupExists { id }.into()) } else { Ok(()) };
+        }
         let group = editing.group(id).ok_or(EditingError::NoSuchGroup { id })?;
         let known = |ids: &[EventId]| -> Result<(), RequestError> {
             for event in ids {
@@ -689,7 +739,8 @@ impl EditRequest {
             return Err(RequestError::NoLanes { track: bare.track });
         }
         match self {
-            EditRequest::SetUpLanes { .. }
+            EditRequest::SetUpKit { .. }
+            | EditRequest::SetUpLanes { .. }
             | EditRequest::RenewIds { .. }
             | EditRequest::MarkKinds { .. }
             | EditRequest::FindZones { span: None, .. }
@@ -827,7 +878,9 @@ impl EditQuery {
             | EditQuery::DetectSettings { group }
             | EditQuery::Zones { group }
             | EditQuery::ChangeList { group }
-            | EditQuery::WrittenNotes { group, .. } => *group,
+            | EditQuery::WrittenNotes { group, .. }
+            | EditQuery::Judge { group, .. } => *group,
+            EditQuery::Preview { request, .. } => return request.check(editing),
         };
         let group = editing.group(group).ok_or(EditingError::NoSuchGroup { id: group })?;
         match self {
@@ -843,7 +896,7 @@ impl EditQuery {
                 Some((low, high)) if !(low > 0.0 && high > low) => Err(RequestError::BadBand { low, high }),
                 Some(_) => Ok(()),
             },
-            EditQuery::Review { place, .. } | EditQuery::Groove { place, .. } => check_where(place),
+            EditQuery::Review { place, .. } | EditQuery::Groove { place, .. } | EditQuery::Judge { place, .. } => check_where(place),
             EditQuery::WrittenNotes { written, span, .. } => {
                 match written {
                     Written::Class(class) if group.note_of(class).is_none() => return Err(RequestError::NotMapped { class: class.clone() }),
@@ -864,6 +917,7 @@ impl EditQuery {
             | EditQuery::DetectSettings { .. }
             | EditQuery::Zones { .. }
             | EditQuery::ChangeList { .. }
+            | EditQuery::Preview { .. }
             | EditQuery::Scope { .. } => Ok(()),
         }
     }

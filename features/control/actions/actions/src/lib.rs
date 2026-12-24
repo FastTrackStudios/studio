@@ -1422,6 +1422,7 @@ actions! {
         Gang "gang" Changes,
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
+        SetUpKit "set_up_kit" Changes,
         SetUpLanes "set_up_lanes" Changes,
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
@@ -1462,6 +1463,8 @@ actions! {
         ChangeList "change_list" Reads,
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
+        Judge "judge" Reads,
+        Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,

@@ -1073,6 +1073,16 @@ impl Screen {
         if let Action::Dock(dock) = &action {
             return self.run_dock(dock).map(|()| None);
         }
+        // An edit the engine works out (from a key, a menu): off this
+        // thread, then this window's own step. A refusal is said when it's
+        // known.
+        if let Action::Edit(_) = &action
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.platform.studio.borrow().may(action.needs())?;
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, None);
+            return Ok(None);
+        }
         // An edge's thickness or how much of it shows: the workspace's,
         // and the dock on show follows it.
         let edge = match &action {
@@ -1972,13 +1982,13 @@ impl Screen {
     /// Each of `asks` run by the engine in order, on a thread of its own;
     /// answered in [`take_engine_answers`](Self::take_engine_answers).
     fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) {
-        let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to do it".into()));
             return;
         };
         let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
+        let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
         for (action, asked) in asks {
             asking.ask(action, asked);
         }
@@ -2000,8 +2010,11 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        for (answer, asked) in answers {
-            match (answer, asked) {
+        for (ran, asked) in answers {
+            if let Some(before) = ran.stepped_from {
+                self.platform.studio.borrow_mut().stepped_apart(before);
+            }
+            match (ran.answer, asked) {
                 (Ok(Some(value)), AskedFor::BestComp(folder)) => {
                     if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
                         let project = self.platform.studio.borrow().project();
@@ -2018,7 +2031,7 @@ impl Screen {
                 (Ok(_), _) => {}
                 (Err(why), _) => {
                     let mut refused = self.refused;
-                    refused.set(Some(why));
+                    refused.set(Some(why.to_string()));
                 }
             }
             self.redraw();
@@ -3910,7 +3923,7 @@ enum AskedFor {
 }
 
 /// What an engine ask comes back with, and what it was asked for.
-type EngineAnswer = (Result<Option<serde_json::Value>, String>, AskedFor);
+type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
@@ -3921,14 +3934,13 @@ struct EngineAsks {
 }
 
 impl EngineAsks {
-    fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
+    fn start(apart: crate::studio::Apart) -> EngineAsks {
         let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
             for (action, wanted) in asked {
-                let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((answered, wanted));
+                let _ = answer.send((apart.run(action), wanted));
             }
         });
         if let Err(why) = started {
