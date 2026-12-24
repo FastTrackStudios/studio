@@ -1092,6 +1092,10 @@ fn BottomLine() -> Element {
     let (rule, ink) = (look.chrome.border.css(), look.chrome.text_dim.css());
     let rate = (bench.rate)().map_or_else(|| "measuring…".to_owned(), |rate| rate.line());
     let refused = (bench.refused)().map(|why| format!(" · refused: {why}")).unwrap_or_default();
+    // In a browser nothing measures the frames: the line is there for a refusal alone.
+    if cfg!(target_arch = "wasm32") && refused.is_empty() {
+        return rsx! {};
+    }
     rsx! {
         div {
             style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid {rule}; color:{ink}; font-size:11px; \

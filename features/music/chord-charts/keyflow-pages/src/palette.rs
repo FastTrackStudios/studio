@@ -344,7 +344,7 @@ pub fn Palette() -> Element {
     let numbers = page.in_numbers();
     // Every cell of every palette is this square, or a little over: the
     // columns share what's left of the panel's width evenly.
-    let (side, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32 + 4, 6) } else { (38, 4) };
+    let (side, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32, 6) } else { (38, 4) };
     let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let first_found = shown_sections.iter().flat_map(|section| &section.cells).map(|cell| cell.action).next();

@@ -31,9 +31,8 @@ pub const LANDSCAPE_UNDER: f64 = 1000.0;
 pub const SIDES_SHARE: f64 = 0.45;
 /// The most of the window one docked sidebar takes.
 pub const SIDE_SHARE: f64 = 0.40;
-/// The smallest a touch target is, px (Apple's and Google's guides agree
-/// near it).
-pub const TOUCH: f64 = 40.0;
+/// The smallest a touch target is, px (Apple's guide; Google's is near it).
+pub const TOUCH: f64 = 44.0;
 /// A sheet at its medium detent takes this much of the room between the
 /// top bar and the foot (the shell's: half)...
 pub const SHEET_SHARE: f64 = 0.5;

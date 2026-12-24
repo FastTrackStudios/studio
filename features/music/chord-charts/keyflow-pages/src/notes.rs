@@ -21,6 +21,11 @@ pub fn LibraryNotes() -> Element {
     let banner = banner.filter(|_| !said_by_import);
     let opening = keyflow.opening.read().clone();
     let mut opening_signal = keyflow.opening;
+    let size = if keyflow.phone() {
+        format!("height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;", crate::arrangement::TOUCH)
+    } else {
+        "padding:6px 14px; font:700 12px system-ui, sans-serif;".to_owned()
+    };
     rsx! {
         if let Some(banner) = banner {
             div {
@@ -30,7 +35,7 @@ pub fn LibraryNotes() -> Element {
                 if let Some(offer) = banner.offer {
                     button {
                         "data-action": "library.offer",
-                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:{ON_ACCENT}; font:700 12px system-ui, sans-serif; cursor:pointer;",
+                        style: "{size} border-radius:999px; border:0; background:{ACCENT}; color:{ON_ACCENT}; cursor:pointer;",
                         onclick: move |_| (offer.press)(),
                         "{offer.label}"
                     }

@@ -484,3 +484,53 @@ mod marks {
         assert_eq!(keep(&kept::<FakeDrive, Memory>(device, None), &Annotations::default()).marks().len(), 1);
     }
 }
+
+mod here {
+    use kept_drive_access::memory::Memory;
+    use keyflow_pages::chart::OpenChart;
+
+    use super::super::here::{Here, joined};
+    use super::super::made_up;
+
+    fn chart(from: &str, title: &str, text: &str) -> OpenChart {
+        OpenChart {
+            from: from.to_owned(),
+            ..OpenChart::new(title, text)
+        }
+    }
+
+    #[test]
+    fn a_chart_made_with_nobody_signed_in_is_there_when_the_page_is_opened_again() {
+        let device = Memory::default();
+        pollster::block_on(async {
+            let here = Here::new(device.clone());
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nG")).await);
+            assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nG | C")).await);
+            assert!(here.put(&chart("ebb.kf", "Ebb", "CH 4\nD")).await);
+            let charts = Here::new(device).charts().await;
+            let kept: Vec<_> = charts.iter().map(|chart| (chart.from.as_str(), chart.title.as_str(), chart.text.as_str())).collect();
+            assert_eq!(kept, [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")], "each once, as last changed");
+        });
+    }
+
+    #[test]
+    fn an_example_changed_here_is_listed_as_changed_and_new_charts_come_first() {
+        let examples = made_up();
+        let changed = OpenChart {
+            text: "VS 4\nG".to_owned(),
+            ..examples[1].opened()
+        };
+        let here = Here::new(Memory::default());
+        let listed = pollster::block_on(async {
+            here.put(&changed).await;
+            here.put(&chart("tide.kf", "Tide", "VS 4\nG")).await;
+            here.put(&chart("ebb.kf", "Ebb", "VS 4\nG")).await;
+            joined(examples.clone(), here.charts().await)
+        });
+        let froms: Vec<_> = listed.iter().map(|entry| entry.from.clone()).collect();
+        let expected: Vec<_> = ["ebb.kf".to_owned(), "tide.kf".to_owned()].into_iter().chain(examples.iter().map(|entry| entry.from.clone())).collect();
+        assert_eq!(froms, expected);
+        assert_eq!(listed[3].text, "VS 4\nG");
+        assert_eq!(listed[2].text, examples[0].text);
+    }
+}
