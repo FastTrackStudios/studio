@@ -632,13 +632,10 @@ impl Plan {
         }
     }
 
-    /// What `owner` plays: the target's choice, and its audition over it. A
-    /// target read from text says only what plays, so an audition playing
-    /// that already stays one.
+    /// What `owner` plays: the target's choice, and its audition over it.
     fn choice(&mut self, owner: Owner, want: &Comping) {
         let now = self.state.comping(owner);
-        let same = now.choice() == want.choice() && now.auditioned() == want.auditioned();
-        if same || want.auditioned().is_none() && now.active() == want.active() {
+        if now.choice() == want.choice() && now.auditioned() == want.auditioned() {
             return;
         }
         // Choosing ends an audition: the target's comes after.
@@ -1424,7 +1421,7 @@ fn without_takes(item: &Item) -> Item {
 }
 
 /// The comping action that makes `choice` what plays.
-fn choose(choice: Option<Choice>) -> CompingAction {
+pub(crate) fn choose(choice: Option<Choice>) -> CompingAction {
     match choice {
         Some(Choice::Lane(lane)) => CompingAction::PlayLane { lane },
         Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },

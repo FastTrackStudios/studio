@@ -192,6 +192,8 @@ pub struct Lighting {
 pub struct LightingSource {
     lighting: Arc<RwLock<Arc<Lighting>>>,
     shared: Arc<Mutex<Shared>>,
+    /// What the safety stage remembers, from one track's player to another's.
+    wire: show_cook::live_items::Wire,
     /// Players made from here evaluate inside their processor (an offline
     /// render) instead of on a thread.
     offline: bool,
@@ -673,7 +675,7 @@ impl LightingSource {
         );
         let overlay =
             prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
-        let lights = lights.with_overlay(overlay).with_safety(safety);
+        let lights = lights.with_overlay(overlay).with_safety(safety).with_wire(self.wire.clone());
         let played = lights.played();
         Cooked { made_from, lights, played }
     }
@@ -839,6 +841,7 @@ impl LightingSource {
                     // rules (`set_safety`; the default until the assembly sets
                     // them), a venue's ceiling among them.
                     .with_safety(&safety)
+                    .with_wire(self.wire.clone())
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
             };

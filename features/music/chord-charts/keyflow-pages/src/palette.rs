@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
 
-use chart::{Articulation, BarMark, Navigation, Push, Swell};
+use chart::{Articulation, BarMark, Navigation, NoteMark, Push, Swell};
 
 use crate::actions::{Action, InputMode, Mark, NOTE_VALUES, SectionKind};
 use crate::parts::{ACCENT, Glyph};
@@ -111,8 +111,16 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),
         text(Action::Tenuto, "–"),
+        text(Action::NoteMark(NoteMark::Staccatissimo), "▾"),
+        text(Action::NoteMark(NoteMark::Fall), "Fall"),
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
+        text(Action::NoteMark(NoteMark::Cross), "×"),
+        text(Action::NoteMark(NoteMark::Ghost), "( )"),
+        text(Action::NoteMark(NoteMark::Tremolo), "///"),
+        text(Action::NoteMark(NoteMark::Flam), "Flam"),
+        text(Action::NoteMark(NoteMark::Drag), "Drag"),
+        text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
@@ -234,6 +242,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Slur
         | Action::Beam
         | Action::Tenuto
+        | Action::NoteMark(_)
+        | Action::GraceNote
         | Action::Rest
         | Action::SilentSpace
         | Action::KeyChange
@@ -305,13 +315,23 @@ pub fn needs_first(action: Action, page: &PageState) -> Option<&'static str> {
     // A bar's rests aren't notes; one selected by itself is changed as they are.
     let notes = page.notes.is_some_and(|notes| !notes.rests || on_beat);
     match action {
-        Action::Slur | Action::Tenuto if input => Some("leave note input (Esc) and select the notes first"),
+        Action::Slur | Action::Tenuto | Action::NoteMark(_) | Action::GraceNote if input => {
+            Some("leave note input (Esc) and select the notes first")
+        }
         Action::Articulate(Articulation::Stop) if input => Some("leave note input (Esc) and select the chord's beat first"),
         Action::Articulate(Articulation::Stop) if notes && on_beat => Some("select the beat of a chord first"),
         Action::SilentSpace if !input => Some("press N for note input first"),
         // The dot on a chord's beat is a kick of that length.
         Action::Dot if on_beat => None,
-        Action::Tie | Action::Slur | Action::Dot | Action::Rest | Action::Tenuto | Action::Tuplet(_) | Action::Accidental(_)
+        Action::Tie
+        | Action::Slur
+        | Action::Dot
+        | Action::Rest
+        | Action::Tenuto
+        | Action::NoteMark(_)
+        | Action::GraceNote
+        | Action::Tuplet(_)
+        | Action::Accidental(_)
             if !input && !notes =>
         {
             Some("select a note first")
@@ -384,10 +404,32 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Slur => notes.slurred,
         Action::Beam => notes.beamed,
         Action::Tenuto => notes.marked("tenuto"),
+        Action::NoteMark(NoteMark::Cross) => notes.marked("cross"),
+        Action::NoteMark(NoteMark::Ghost) => notes.marked("ghost"),
+        Action::NoteMark(NoteMark::Staccatissimo) => notes.marked("staccatissimo"),
+        Action::NoteMark(NoteMark::Fall) => notes.marked("fall"),
+        Action::NoteMark(NoteMark::Flam) => notes.marked("flam"),
+        Action::NoteMark(NoteMark::Drag) => notes.marked("drag"),
+        Action::GraceNote => notes.marked("grace"),
+        Action::NoteMark(NoteMark::Tremolo) => ["tremolo1", "tremolo2", "tremolo3"].iter().any(|mark| notes.marked(mark)),
         Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
         Action::Accidental(by) => notes.accidental == Some(by),
         _ => false,
     })
+}
+
+/// `cell` as it is with what `page` has selected: with notes picked, the
+/// bar's Remove takes them out and closes up.
+#[must_use]
+pub fn named_for(cell: Cell, page: &PageState) -> Cell {
+    let noted = page.notes.is_some() && !page.input.mode.is_input() && matches!(page.selected, Selected::Beat { .. });
+    if cell.action == Action::RemoveBar && noted {
+        return Cell {
+            name: "Delete and close up".into(),
+            ..cell
+        };
+    }
+    cell
 }
 
 /// The tooltip: the cell's name and its key, when it has one.
@@ -545,7 +587,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), needs: needs_first(each.action, &state), cell: each }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
                                     }
                                 }
                             }

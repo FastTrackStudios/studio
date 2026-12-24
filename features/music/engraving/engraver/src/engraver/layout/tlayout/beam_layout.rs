@@ -14,6 +14,7 @@ use crate::engraver::scene::paint::PaintCommand;
 
 use super::chord::StemDirection;
 use super::note::{NoteDuration, NoteHeadType};
+use super::note_marks;
 
 /// Configuration for beam layout.
 #[derive(Debug, Clone)]
@@ -85,6 +86,8 @@ pub struct BeamNote {
     pub stem_direction: StemDirection,
     /// Notehead type (Normal, Slash, etc.) - affects stem attachment
     pub head_type: NoteHeadType,
+    /// A tremolo's strokes on its stem, 0 to 3
+    pub strokes: u8,
 }
 
 impl BeamNote {
@@ -389,6 +392,9 @@ pub fn layout_beam(notes: &[BeamNote], spatium: f64, config: &BeamLayoutConfig) 
             }
         }
         commands.push(stem_cmd);
+        let head_y = head_by_the_beam(note, stem_dir, spatium);
+        let strokes = note_marks::strokes_on_stem(note.strokes, stem_x, head_y, beam_edge_y, beams_hang(note, config), spatium);
+        commands.extend(strokes);
     }
 
     // Find the maximum beam level needed
@@ -527,9 +533,16 @@ fn calculate_beam_position(notes: &[BeamNote], stem_dir: StemDirection, spatium:
         let note_min_stem_qs = get_min_stem_length_qs(note_beam_count);
         let note_min_stem = (note_min_stem_qs as f64 / 4.0) * spatium;
 
+        // A tremolo's strokes ask for more, from the head nearest the beam.
+        let for_strokes = note_marks::stem_for(note.strokes, beams_hang(note, config)) * spatium;
+        let head_y = if note.strokes == 0 {
+            note_y
+        } else {
+            head_by_the_beam(note, stem_dir, spatium)
+        };
         let required_beam_y = match stem_dir {
-            StemDirection::Up | StemDirection::Auto => note_y - note_min_stem,
-            StemDirection::Down => note_y + note_min_stem,
+            StemDirection::Up | StemDirection::Auto => (note_y - note_min_stem).min(head_y - for_strokes),
+            StemDirection::Down => (note_y + note_min_stem).max(head_y + for_strokes),
         };
 
         // Adjust beam if this note would have too short a stem
@@ -554,6 +567,21 @@ fn calculate_beam_position(notes: &[BeamNote], stem_dir: StemDirection, spatium:
     }
 
     (start_y, end_y)
+}
+
+/// How far `note`'s beams after the first reach from its stem's end towards
+/// its head, in spaces.
+fn beams_hang(note: &BeamNote, config: &BeamLayoutConfig) -> f64 {
+    note.beam_count().saturating_sub(1) as f64 * (config.beam_thickness + config.beam_spacing)
+}
+
+/// The middle of `note`'s head nearest the beam.
+fn head_by_the_beam(note: &BeamNote, stem_dir: StemDirection, spatium: f64) -> f64 {
+    let line = match stem_dir {
+        StemDirection::Up | StemDirection::Auto => note.top_line,
+        StemDirection::Down => note.bottom_line,
+    };
+    -f64::from(line) * spatium / 2.0
 }
 
 /// Calculate stem tip Y position for each note along the beam.
@@ -758,6 +786,8 @@ fn stem_anchor_y(note: &BeamNote, stem_dir: StemDirection, spatium: f64) -> f64 
 fn stem_y_offset(stem_dir: StemDirection, head_type: NoteHeadType, spatium: f64) -> f64 {
     let (up_y, down_y) = if head_type == NoteHeadType::Slash {
         (SLASH_STEM_UP_SE_Y, SLASH_STEM_DOWN_NW_Y)
+    } else if head_type == NoteHeadType::X {
+        (super::chord::X_STEM_Y, -super::chord::X_STEM_Y)
     } else {
         (STEM_UP_SE_Y, STEM_DOWN_NW_Y)
     };
@@ -1016,6 +1046,7 @@ mod tests {
             duration,
             stem_direction,
             head_type: NoteHeadType::Normal,
+            strokes: 0,
         }
     }
     use super::*;
@@ -1044,6 +1075,7 @@ mod tests {
                 duration: NoteDuration::Eighth,
                 stem_direction: StemDirection::Up,
                 head_type: NoteHeadType::Normal,
+                strokes: 0,
             },
             beam_note(18.0, 6, NoteDuration::Eighth, StemDirection::Up),
         ];
@@ -1058,6 +1090,7 @@ mod tests {
                 duration: NoteDuration::Eighth,
                 stem_direction: StemDirection::Down,
                 head_type: NoteHeadType::Normal,
+                strokes: 0,
             },
             beam_note(18.0, -5, NoteDuration::Eighth, StemDirection::Down),
         ];
@@ -1129,6 +1162,7 @@ mod tests {
                 duration: NoteDuration::Eighth,
                 stem_direction: StemDirection::Up,
                 head_type: NoteHeadType::Normal,
+                strokes: 0,
             },
             beam_note(30.0, 2, NoteDuration::Eighth, StemDirection::Up),
         ];
@@ -1174,6 +1208,7 @@ mod tests {
                 duration: NoteDuration::Eighth,
                 stem_direction: StemDirection::Up,
                 head_type: NoteHeadType::Normal,
+                strokes: 0,
             },
         ];
 

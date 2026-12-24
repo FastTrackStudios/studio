@@ -86,7 +86,7 @@ pub fn group_of_folder(id: EditGroupId, preset: Preset, tracks: &Tracks, folder:
     let members = tracks
         .all()
         .iter()
-        .filter(|t| t.id == folder || is_under(tracks, t.id, folder) && !is_folder(t.id))
+        .filter(|t| !is_folder(t.id) && (t.id == folder || is_under(tracks, t.id, folder)))
         .filter(|t| holds(t.id))
         .map(|t| {
             let class = class_of_track(&preset, &t.name, &folders(tracks, t.id, folder)).filter(|_| !is_parked_name(&preset, &t.name));

@@ -147,7 +147,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "songs",
-        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change (teams, events and lineups are FastTrackStudio's)",
+        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change (teams, events and lineups are FastTrackStudio's)",
         ops: &[
             "read.get_library",
             "read.get_setlist_problems",
@@ -165,6 +165,7 @@ pub const SETS: &[Set] = &[
             "setlist.move_entry",
             "setlist.set_entry_key",
             "setlist.set_entry_arrangement",
+            "setlist.set_entry_tempo",
             "setlist.set_entry_notes",
             "setlist.set_entry_colour",
             "setlist.set_entry_transition",
