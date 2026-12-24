@@ -567,7 +567,10 @@ impl SampleEngine {
     /// `"SordVibsus"` + `active=false` → `"Vibsus"` (if it exists in the spec)
     /// Returns the original ID unchanged if no counterpart is found.
     pub(crate) fn remap_sordino(&self, artic_id: &str, active: bool) -> Name {
-        self.patch.spec.sordino_counterpart_name(artic_id, active).unwrap_or_else(|| name(artic_id))
+        self.patch
+            .spec
+            .sordino_counterpart_name(artic_id, active)
+            .unwrap_or_else(|| name(artic_id))
     }
 }
 

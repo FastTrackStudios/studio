@@ -76,7 +76,11 @@ pub extern "C" fn start(rate: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn describe(channels: u32, frames: f64, source_rate: u32) {
     let id = INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned());
-    with(|engine| engine.media.describe(media::MediaId(id), channels as u16, frames as u64, source_rate));
+    with(|engine| {
+        engine
+            .media
+            .describe(media::MediaId(id), channels as u16, frames as u64, source_rate)
+    });
 }
 
 #[unsafe(no_mangle)]
@@ -85,7 +89,11 @@ pub extern "C" fn land(chunk: u32) {
         let len = u32::from_le_bytes(inbox.get(..4)?.try_into().ok()?) as usize;
         let id = String::from_utf8_lossy(inbox.get(4..4 + len)?).into_owned();
         let from = (4 + len).div_ceil(4) * 4;
-        let samples: Box<[f32]> = inbox.get(from..)?.chunks_exact(4).map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])).collect();
+        let samples: Box<[f32]> = inbox
+            .get(from..)?
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            .collect();
         Some((id, samples))
     });
     if let Some((id, samples)) = parsed {
@@ -127,7 +135,12 @@ pub extern "C" fn left() -> *const f32 {
 /// past `INPUT_CHANNELS`. The worklet copies its input there before `render`.
 #[unsafe(no_mangle)]
 pub extern "C" fn input(channel: u32) -> *mut f32 {
-    with(|engine| engine.input_mut(channel as usize).map_or(core::ptr::null_mut(), <[f32]>::as_mut_ptr)).unwrap_or(core::ptr::null_mut())
+    with(|engine| {
+        engine
+            .input_mut(channel as usize)
+            .map_or(core::ptr::null_mut(), <[f32]>::as_mut_ptr)
+    })
+    .unwrap_or(core::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]

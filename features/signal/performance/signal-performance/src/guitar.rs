@@ -38,10 +38,26 @@ struct Amp {
     name: &'static str,
 }
 
-const CLEAN: Amp = Amp { folder: DELUXE, file: "CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam", name: "Deluxe (Clean)" };
-const EDGE: Amp = Amp { folder: DELUXE, file: "EDGY - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam", name: "Deluxe (Edge)" };
-const CRANKED: Amp = Amp { folder: DELUXE, file: "CRANCKED - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam", name: "Deluxe (Cranked)" };
-const LEAD: Amp = Amp { folder: DUMBLE, file: "Dumble ODS HiGain.nam", name: "Dumble ODS (Lead)" };
+const CLEAN: Amp = Amp {
+    folder: DELUXE,
+    file: "CLEAN - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+    name: "Deluxe (Clean)",
+};
+const EDGE: Amp = Amp {
+    folder: DELUXE,
+    file: "EDGY - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+    name: "Deluxe (Edge)",
+};
+const CRANKED: Amp = Amp {
+    folder: DELUXE,
+    file: "CRANCKED - Fender Deluxe Reverb 1965 _Hyper Accuracy_.nam",
+    name: "Deluxe (Cranked)",
+};
+const LEAD: Amp = Amp {
+    folder: DUMBLE,
+    file: "Dumble ODS HiGain.nam",
+    name: "Dumble ODS (Lead)",
+};
 
 /// A delay or reverb: its engine profile, mix, and feedback or decay.
 #[derive(Clone, Copy)]
@@ -56,7 +72,13 @@ struct Time {
 }
 
 const fn time(profile: f64, mix: f64, amount: f64) -> Time {
-    Time { on: true, profile, mix, amount, ms: (375.0, 375.0) }
+    Time {
+        on: true,
+        profile,
+        mix,
+        amount,
+        ms: (375.0, 375.0),
+    }
 }
 
 const fn off(time: Time) -> Time {
@@ -132,8 +154,20 @@ pub fn worship_guitar(captures: &str) -> Profile {
         level_db,
     };
     let scenes = [
-        clean("clean", "Clean", time(profile::DELAY_TAPE, 0.15, 0.25), time(profile::VERB_PLATE, 0.2, 0.4), 0.0),
-        clean("clean-verb", "Clean Verb", time(profile::DELAY_TAPE, 0.15, 0.25), time(profile::VERB_HALL, 0.3, 0.6), -0.6),
+        clean(
+            "clean",
+            "Clean",
+            time(profile::DELAY_TAPE, 0.15, 0.25),
+            time(profile::VERB_PLATE, 0.2, 0.4),
+            0.0,
+        ),
+        clean(
+            "clean-verb",
+            "Clean Verb",
+            time(profile::DELAY_TAPE, 0.15, 0.25),
+            time(profile::VERB_HALL, 0.3, 0.6),
+            -0.6,
+        ),
         clean("clean-dry", "Clean Dry", dry_delay, dry_verb, -0.1),
         Scene {
             amp: EDGE,
@@ -248,7 +282,8 @@ pub fn worship_guitar(captures: &str) -> Profile {
     let patch = |id: &str| {
         let scene = scenes.iter().find(|scene| scene.id == id).expect("a scene of the list");
         let blocks = blocks(captures, scene);
-        Patch { modules: Default::default(),
+        Patch {
+            modules: Default::default(),
             id: PatchId(id.into()),
             name: scene.name.into(),
             chain: chain(scene.name, blocks),
@@ -278,7 +313,13 @@ pub fn worship_guitar(captures: &str) -> Profile {
         stacks,
         switches: SwitchBank {
             main: [on("clean"), on("crunch"), on("drive"), on("lead"), on("ambient")],
-            hold: [toggle("Boost", "boost"), Switch::Tuner, toggle("Octave", "pitch"), toggle("Delay", "delay"), Switch::TapTempo],
+            hold: [
+                toggle("Boost", "boost"),
+                Switch::Tuner,
+                toggle("Octave", "pitch"),
+                toggle("Delay", "delay"),
+                Switch::TapTempo,
+            ],
         },
         playing: Playing {
             stack: StackId("clean".into()),
@@ -309,7 +350,12 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
         block("input", "eq", "Input", &[("output_gain", 0.0)]),
         block("gate", "gate", "Gate", &[("threshold", scene.gate)]),
         bypassed(
-            block("precomp", "comp", "Pre Comp", &[("threshold", scene.pre_comp.unwrap_or(-30.0)), ("ratio", 3.0), ("attack", 18.0)]),
+            block(
+                "precomp",
+                "comp",
+                "Pre Comp",
+                &[("threshold", scene.pre_comp.unwrap_or(-30.0)), ("ratio", 3.0), ("attack", 18.0)],
+            ),
             scene.pre_comp.is_none(),
         ),
     ];
@@ -317,17 +363,32 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
         blocks.push(block("swell", "transient", "Swell", &[("attack", -24.0), ("attack_time", 50.0)]));
     }
     blocks.push(bypassed(
-        block("spring", "reverb", "Pre Verb", &[("profile", profile::VERB_SPRING), ("mix", 0.2), ("decay", 0.4)]),
+        block(
+            "spring",
+            "reverb",
+            "Pre Verb",
+            &[("profile", profile::VERB_SPRING), ("mix", 0.2), ("decay", 0.4)],
+        ),
         !scene.spring,
     ));
     if let Some(on) = scene.pitch {
         blocks.push(bypassed(
-            block("pitch", "pitch", "Octave", &[("semitones", 12.0), ("algo", profile::PITCH_POLY_OCTAVE), ("mix", 0.4)]),
+            block(
+                "pitch",
+                "pitch",
+                "Octave",
+                &[("semitones", 12.0), ("algo", profile::PITCH_POLY_OCTAVE), ("mix", 0.4)],
+            ),
             !on,
         ));
     }
     blocks.push(bypassed(
-        block("drive", "saturation", "Drive", &[("profile", profile::SAT_TRANSISTOR), ("drive", scene.drive.unwrap_or(0.45))]),
+        block(
+            "drive",
+            "saturation",
+            "Drive",
+            &[("profile", profile::SAT_TRANSISTOR), ("drive", scene.drive.unwrap_or(0.45))],
+        ),
         scene.drive.is_none(),
     ));
     let amp = scene.amp;
@@ -340,13 +401,23 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
         block("ampeq", "eq", "Amp EQ", &[("gain_1", 0.0), ("gain_2", 0.0)]),
         block("comp", "comp", "Comp", &[("threshold", scene.comp), ("ratio", 3.0)]),
         bypassed(
-            block("chorus", "modulation", "Chorus", &[("profile", profile::MOD_CE2), ("mix", scene.chorus.1)]),
+            block(
+                "chorus",
+                "modulation",
+                "Chorus",
+                &[("profile", profile::MOD_CE2), ("mix", scene.chorus.1)],
+            ),
             !scene.chorus.0,
         ),
     ]);
     if let Some((on, depth)) = scene.trem {
         blocks.push(bypassed(
-            block("trem", "modulation", "Tremolo", &[("profile", profile::MOD_OPTO), ("depth", depth), ("rate", 0.4)]),
+            block(
+                "trem",
+                "modulation",
+                "Tremolo",
+                &[("profile", profile::MOD_OPTO), ("depth", depth), ("rate", 0.4)],
+            ),
             !on,
         ));
     }
@@ -373,7 +444,12 @@ fn blocks(captures: &str, scene: &Scene) -> Vec<Block> {
             !delay.on,
         ),
         bypassed(
-            block("verb", "reverb", "Reverb", &[("profile", verb.profile), ("mix", verb.mix), ("decay", verb.amount), ("width", 1.0)]),
+            block(
+                "verb",
+                "reverb",
+                "Reverb",
+                &[("profile", verb.profile), ("mix", verb.mix), ("decay", verb.amount), ("width", 1.0)],
+            ),
             !verb.on,
         ),
         block("limit", "limiter", "Limit", &[("in_gain", scene.level_db)]),
@@ -400,4 +476,3 @@ fn chain(name: &str, blocks: Vec<Block>) -> Chain {
         bypass: false,
     }
 }
-

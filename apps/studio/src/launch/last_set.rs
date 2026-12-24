@@ -46,7 +46,11 @@ impl Setup {
     #[must_use]
     pub fn of(args: &[String], own_clock: bool) -> Setup {
         let last = |flag: &str| args.iter().rposition(|arg| arg == flag).and_then(|at| args.get(at + 1)).cloned();
-        Setup { dmx_usb: last("--dmx-usb"), follow_ableton: if own_clock { None } else { last("--follow-ableton") }, own_clock }
+        Setup {
+            dmx_usb: last("--dmx-usb"),
+            follow_ableton: if own_clock { None } else { last("--follow-ableton") },
+            own_clock,
+        }
     }
 
     /// For a plain start (`given` names no set or session): the flags of
@@ -66,7 +70,11 @@ impl Setup {
         }
         // A Live on this machine was every launch's default until Ignition
         // opened on its own clock: never brought back (another machine's is).
-        if let Some(host) = self.follow_ableton.as_ref().filter(|host| !follows && !own_clock && !on_this_machine(host)) {
+        if let Some(host) = self
+            .follow_ableton
+            .as_ref()
+            .filter(|host| !follows && !own_clock && !on_this_machine(host))
+        {
             flags.extend(["--follow-ableton".to_owned(), host.clone()]);
         }
         (flags, own_clock)
@@ -107,14 +115,18 @@ pub fn file() -> Option<PathBuf> {
 /// The set remembered in `text`, if it reads and names one.
 #[must_use]
 pub fn parse(text: &str) -> Option<LastSet> {
-    serde_json::from_str::<LastSet>(text).ok().filter(|last| !last.setlist.trim().is_empty())
+    serde_json::from_str::<LastSet>(text)
+        .ok()
+        .filter(|last| !last.setlist.trim().is_empty())
 }
 
 /// Whether `given` (the launch's own arguments) is a plain start: no set
 /// and no session or project named.
 #[must_use]
 pub fn bare(given: &[String]) -> bool {
-    !given.iter().any(|arg| arg == "--setlist" || super::is_project_file(Path::new(arg)) || Path::new(arg).is_dir())
+    !given
+        .iter()
+        .any(|arg| arg == "--setlist" || super::is_project_file(Path::new(arg)) || Path::new(arg).is_dir())
 }
 
 /// The launch arguments with the remembered set opened, when `given` is a
@@ -153,13 +165,23 @@ pub fn keep_folders(songs: PathBuf, setlists: PathBuf) {
 /// them ([`keep_folders`]); unchanged text isn't written again. A write
 /// that fails is said in the log and changes nothing else.
 pub fn remember(setlist: &str) {
-    let (Some((songs, setlists)), Some(path)) = (FOLDERS.get(), file()) else { return };
-    let last = LastSet { setlist: setlist.to_owned(), songs: Some(songs.clone()), setlists: Some(setlists.clone()), setup: SETUP.get().cloned().unwrap_or_default() };
+    let (Some((songs, setlists)), Some(path)) = (FOLDERS.get(), file()) else {
+        return;
+    };
+    let last = LastSet {
+        setlist: setlist.to_owned(),
+        songs: Some(songs.clone()),
+        setlists: Some(setlists.clone()),
+        setup: SETUP.get().cloned().unwrap_or_default(),
+    };
     let Ok(text) = serde_json::to_string_pretty(&last) else { return };
     if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
         return;
     }
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, text));
     if let Err(why) = written {
         tracing::warn!(%why, path = %path.display(), "the last open setlist wasn't remembered");
     }
@@ -174,27 +196,83 @@ mod tests {
     }
 
     fn recital() -> LastSet {
-        LastSet { setlist: "recital".into(), songs: Some("/data/Songs".into()), setlists: Some("/data/Setlists".into()), setup: Setup::default() }
+        LastSet {
+            setlist: "recital".into(),
+            songs: Some("/data/Songs".into()),
+            setlists: Some("/data/Setlists".into()),
+            setup: Setup::default(),
+        }
     }
 
     /// A show launch's setup, remembered and read back; a plain start gets
     /// what it didn't give, a flag given wins, a named set gets nothing.
     #[test]
     fn a_plain_start_is_show_ready_as_the_last_launch_was() {
-        let show = strings(&["--reference", "--follow-ableton", "127.0.0.1", "--follow-ableton", "192.168.8.174", "--dmx-usb", "/dev/cu.usbserial-B003M6ML", "--setlist", "recital"]);
+        let show = strings(&[
+            "--reference",
+            "--follow-ableton",
+            "127.0.0.1",
+            "--follow-ableton",
+            "192.168.8.174",
+            "--dmx-usb",
+            "/dev/cu.usbserial-B003M6ML",
+            "--setlist",
+            "recital",
+        ]);
         let setup = Setup::of(&show, false);
-        assert_eq!(setup, Setup { dmx_usb: Some("/dev/cu.usbserial-B003M6ML".into()), follow_ableton: Some("192.168.8.174".into()), own_clock: false });
-        let text = serde_json::to_string(&LastSet { setup: setup.clone(), ..recital() }).unwrap();
+        assert_eq!(
+            setup,
+            Setup {
+                dmx_usb: Some("/dev/cu.usbserial-B003M6ML".into()),
+                follow_ableton: Some("192.168.8.174".into()),
+                own_clock: false
+            }
+        );
+        let text = serde_json::to_string(&LastSet {
+            setup: setup.clone(),
+            ..recital()
+        })
+        .unwrap();
         assert_eq!(parse(&text).unwrap().setup, setup, "kept in the same file");
-        assert_eq!(parse(r#"{"setlist":"recital"}"#).unwrap().setup, Setup::default(), "an older file reads");
-        assert_eq!(setup.restored(&[], false), (strings(&["--dmx-usb", "/dev/cu.usbserial-B003M6ML", "--follow-ableton", "192.168.8.174"]), false));
-        assert_eq!(setup.restored(&strings(&["--dmx-usb", "/dev/x"]), false).0, strings(&["--follow-ableton", "192.168.8.174"]), "a flag given wins");
-        assert_eq!(setup.restored(&strings(&["--setlist", "other"]), false), (Vec::new(), false), "a set named: as given");
+        assert_eq!(
+            parse(r#"{"setlist":"recital"}"#).unwrap().setup,
+            Setup::default(),
+            "an older file reads"
+        );
+        assert_eq!(
+            setup.restored(&[], false),
+            (
+                strings(&["--dmx-usb", "/dev/cu.usbserial-B003M6ML", "--follow-ableton", "192.168.8.174"]),
+                false
+            )
+        );
+        assert_eq!(
+            setup.restored(&strings(&["--dmx-usb", "/dev/x"]), false).0,
+            strings(&["--follow-ableton", "192.168.8.174"]),
+            "a flag given wins"
+        );
+        assert_eq!(
+            setup.restored(&strings(&["--setlist", "other"]), false),
+            (Vec::new(), false),
+            "a set named: as given"
+        );
         let own = Setup::of(&strings(&["--dmx-usb", "/dev/x"]), true);
-        assert_eq!(own.restored(&[], false), (strings(&["--dmx-usb", "/dev/x"]), true), "its own clock again, following nothing");
+        assert_eq!(
+            own.restored(&[], false),
+            (strings(&["--dmx-usb", "/dev/x"]), true),
+            "its own clock again, following nothing"
+        );
         // The old default (a Live on this machine) isn't brought back: Ignition opens on its own clock.
-        let here = Setup { dmx_usb: None, follow_ableton: Some("127.0.0.1".into()), own_clock: false };
-        assert_eq!(here.restored(&[], false), (Vec::new(), false), "this machine's Live: not remembered");
+        let here = Setup {
+            dmx_usb: None,
+            follow_ableton: Some("127.0.0.1".into()),
+            own_clock: false,
+        };
+        assert_eq!(
+            here.restored(&[], false),
+            (Vec::new(), false),
+            "this machine's Live: not remembered"
+        );
     }
 
     #[test]
@@ -214,7 +292,14 @@ mod tests {
 
     #[test]
     fn a_project_named_in_any_case_or_format_is_not_a_plain_start() {
-        for named in ["Song.rpp", "coco x ibm multi.RPP", "Live Set.als", "Mix.ptx", "Song.dawproject", "Take.SESSION"] {
+        for named in [
+            "Song.rpp",
+            "coco x ibm multi.RPP",
+            "Live Set.als",
+            "Mix.ptx",
+            "Song.dawproject",
+            "Take.SESSION",
+        ] {
             assert!(!bare(&strings(&[named])), "{named}");
         }
         assert!(bare(&strings(&["--offline"])));

@@ -149,13 +149,9 @@ impl GdtfNode {
             // `children` list — so the `get`/`break` below never actually
             // takes the empty branch; it is the `get`-over-`[]` idiom
             // (docs/ops/clippy.md) rather than a real fallback path.
-            index = index.saturating_add(1).saturating_add(
-                node.children
-                    .iter()
-                    .take(child)
-                    .map(Self::len)
-                    .sum::<usize>(),
-            );
+            index = index
+                .saturating_add(1)
+                .saturating_add(node.children.iter().take(child).map(Self::len).sum::<usize>());
             let Some(next) = node.children.get(child) else {
                 break;
             };
@@ -184,11 +180,7 @@ impl GdtfNode {
 
     /// Nodes in this subtree, itself included.
     fn len(&self) -> usize {
-        self.children
-            .iter()
-            .map(Self::len)
-            .sum::<usize>()
-            .saturating_add(1)
+        self.children.iter().map(Self::len).sum::<usize>().saturating_add(1)
     }
 
     /// Scales the whole tree about the root — every placement and every
@@ -209,13 +201,10 @@ impl GdtfNode {
                 *radius *= factor;
             }
             GdtfShape::Mesh(mesh) => {
-                if let Some(p) =
-                    mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
-                        .and_then(|a| match a {
-                            bevy::mesh::VertexAttributeValues::Float32x3(v) => Some(v),
-                            _ => None,
-                        })
-                {
+                if let Some(p) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION).and_then(|a| match a {
+                    bevy::mesh::VertexAttributeValues::Float32x3(v) => Some(v),
+                    _ => None,
+                }) {
                     for v in p.iter_mut() {
                         v[0] *= factor;
                         v[1] *= factor;
@@ -259,10 +248,9 @@ impl GdtfNode {
                 .attribute(Mesh::ATTRIBUTE_POSITION)
                 .and_then(|a| a.as_float3())
                 .map(|p| {
-                    p.iter().map(|v| Vec3::from(*v)).fold(
-                        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                        |(lo, hi), v| (lo.min(v), hi.max(v)),
-                    )
+                    p.iter()
+                        .map(|v| Vec3::from(*v))
+                        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(v), hi.max(v)))
                 })
                 .map(|(lo, hi)| box_corners(lo, hi)),
             GdtfShape::Gltf { lo, hi, scale, .. } => Some(box_corners(*lo * *scale, *hi * *scale)),
@@ -414,13 +402,13 @@ pub fn import_geometry(path: &Path, mode_name: Option<&str>) -> anyhow::Result<G
 /// # Errors
 ///
 /// As [`import_geometry`], less opening the file.
-pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(path: &Path, file: R, mode_name: Option<&str>) -> anyhow::Result<GdtfFixture> {
-    let mut gdtf =
-        GdtfFile::new(file).map_err(|e| anyhow::anyhow!("failed to parse GDTF file: {e}"))?;
-    let GdtfFile {
-        description,
-        resources,
-    } = &mut gdtf;
+pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(
+    path: &Path,
+    file: R,
+    mode_name: Option<&str>,
+) -> anyhow::Result<GdtfFixture> {
+    let mut gdtf = GdtfFile::new(file).map_err(|e| anyhow::anyhow!("failed to parse GDTF file: {e}"))?;
+    let GdtfFile { description, resources } = &mut gdtf;
 
     let fixture_type = description
         .fixture_types
@@ -431,13 +419,7 @@ pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(path: &P
         Some(name) => fixture_type
             .dmx_modes
             .iter()
-            .find(|m| {
-                m.name
-                    .as_deref()
-                    .map(std::string::ToString::to_string)
-                    .as_deref()
-                    == Some(name)
-            })
+            .find(|m| m.name.as_deref().map(std::string::ToString::to_string).as_deref() == Some(name))
             .ok_or_else(|| anyhow::anyhow!("GDTF file has no DMX mode named {name:?}"))?,
         None => fixture_type
             .dmx_modes
@@ -472,10 +454,7 @@ pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(path: &P
         Some(name) => fixture_type
             .geometries
             .iter()
-            .find(|g| {
-                g.name().map(std::string::ToString::to_string).as_deref()
-                    == Some(name.to_string().as_str())
-            })
+            .find(|g| g.name().map(std::string::ToString::to_string).as_deref() == Some(name.to_string().as_str()))
             .ok_or_else(|| anyhow::anyhow!("DMX mode's start geometry {name:?} not found"))?,
         None => fixture_type
             .geometries
@@ -488,18 +467,8 @@ pub fn import_geometry_from<R: std::io::Read + std::io::Seek + 'static>(path: &P
         gdtf_file: path,
         loaded: HashMap::new(),
     };
-    let root = build_node(
-        root_geometry,
-        fixture_type,
-        &pan_targets,
-        &tilt_targets,
-        &mut models,
-    );
-    let fixture_type_name = fixture_type
-        .name
-        .as_deref()
-        .unwrap_or(&fixture_type.short_name)
-        .to_string();
+    let root = build_node(root_geometry, fixture_type, &pan_targets, &tilt_targets, &mut models);
+    let fixture_type_name = fixture_type.name.as_deref().unwrap_or(&fixture_type.short_name).to_string();
     let dmx_mode_name = mode.name.as_deref().unwrap_or("").to_string();
     let (beam_angle_deg, field_angle_deg) = match first_beam_angles(root_geometry) {
         Some((beam, field)) => (Some(beam), field),
@@ -692,11 +661,7 @@ fn standard_primitive(pt: PrimitiveType) -> Option<&'static RawMesh> {
     meshes.get(&pt)
 }
 
-fn geometry_shape(
-    g: &Geometry,
-    fixture_type: &gdtf::fixture_type::FixtureType,
-    models: &mut ModelCache<'_>,
-) -> GdtfShape {
+fn geometry_shape(g: &Geometry, fixture_type: &gdtf::fixture_type::FixtureType, models: &mut ModelCache<'_>) -> GdtfShape {
     // A <Beam> node is the light-exit point, not a physical housing —
     // never draw a primitive for it, regardless of whether it links a
     // Model (real files often do, for a lens/glass mesh): the emitter
@@ -709,11 +674,7 @@ fn geometry_shape(
     };
     // Spec, "3D Models": Length is the X extent, Width the Y extent,
     // Height the Z extent — GDTF is Z-up, the same as this project.
-    let size = Vec3::new(
-        f32_of_f64(model.length),
-        f32_of_f64(model.width),
-        f32_of_f64(model.height),
-    );
+    let size = Vec3::new(f32_of_f64(model.length), f32_of_f64(model.width), f32_of_f64(model.height));
 
     // A referenced model file wins over the primitive type: the spec lets
     // a profile set both, with the primitive as the fallback for readers
@@ -747,10 +708,7 @@ fn geometry_shape(
             radius: size.x.min(size.y) * 0.5,
         },
         PrimitiveType::Sphere => GdtfShape::Mesh(scaled_procedural(
-            Sphere::new(0.5)
-                .mesh()
-                .ico(3)
-                .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(16, 8)),
+            Sphere::new(0.5).mesh().ico(3).unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(16, 8)),
             size,
         )),
         PrimitiveType::Cube => GdtfShape::Box { size },
@@ -758,9 +716,7 @@ fn geometry_shape(
         // Undefined-with-a-file that failed to decode, or a primitive
         // whose mesh didn't embed: a box of the declared size rather
         // than an invisible gap where the part should be.
-        pt => standard_primitive(pt).map_or(GdtfShape::Box { size }, |raw| {
-            GdtfShape::Mesh(raw_to_mesh(raw, size))
-        }),
+        pt => standard_primitive(pt).map_or(GdtfShape::Box { size }, |raw| GdtfShape::Mesh(raw_to_mesh(raw, size))),
     }
 }
 
@@ -787,9 +743,7 @@ fn fit_scale(raw: &RawMesh, size: Vec3) -> Vec3 {
 )]
 fn fit_scale_bounds(lo: Vec3, hi: Vec3, size: Vec3) -> Vec3 {
     let extent = hi - lo;
-    let ratio = |i: usize| -> Option<f32> {
-        (extent[i] > 1e-6 && size[i] > 1e-6).then(|| size[i] / extent[i])
-    };
+    let ratio = |i: usize| -> Option<f32> { (extent[i] > 1e-6 && size[i] > 1e-6).then(|| size[i] / extent[i]) };
     let fallback = (0..3).find_map(ratio).unwrap_or(1.0);
     Vec3::new(
         ratio(0).unwrap_or(fallback),
@@ -815,11 +769,7 @@ pub fn raw_to_mesh(raw: &RawMesh, size: Vec3) -> Mesh {
     use bevy::mesh::{Indices, PrimitiveTopology};
 
     let scale = fit_scale(raw, size);
-    let positions: Vec<[f32; 3]> = raw
-        .positions
-        .iter()
-        .map(|p| (Vec3::from(*p) * scale).to_array())
-        .collect();
+    let positions: Vec<[f32; 3]> = raw.positions.iter().map(|p| (Vec3::from(*p) * scale).to_array()).collect();
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
@@ -849,26 +799,10 @@ pub fn raw_to_mesh(raw: &RawMesh, size: Vec3) -> Mesh {
 /// pure Z-translation, translation value as the last element of row 2).
 fn decompose_matrix(m: Matrix) -> (Vec3, Quat) {
     let r = m.rows();
-    let translation = Vec3::new(
-        f32_of_f64(r[0][3]),
-        f32_of_f64(r[1][3]),
-        f32_of_f64(r[2][3]),
-    );
-    let col0 = Vec3::new(
-        f32_of_f64(r[0][0]),
-        f32_of_f64(r[1][0]),
-        f32_of_f64(r[2][0]),
-    );
-    let col1 = Vec3::new(
-        f32_of_f64(r[0][1]),
-        f32_of_f64(r[1][1]),
-        f32_of_f64(r[2][1]),
-    );
-    let col2 = Vec3::new(
-        f32_of_f64(r[0][2]),
-        f32_of_f64(r[1][2]),
-        f32_of_f64(r[2][2]),
-    );
+    let translation = Vec3::new(f32_of_f64(r[0][3]), f32_of_f64(r[1][3]), f32_of_f64(r[2][3]));
+    let col0 = Vec3::new(f32_of_f64(r[0][0]), f32_of_f64(r[1][0]), f32_of_f64(r[2][0]));
+    let col1 = Vec3::new(f32_of_f64(r[0][1]), f32_of_f64(r[1][1]), f32_of_f64(r[2][1]));
+    let col2 = Vec3::new(f32_of_f64(r[0][2]), f32_of_f64(r[1][2]), f32_of_f64(r[2][2]));
     let rotation = Quat::from_mat3(&Mat3::from_cols(col0, col1, col2));
     (translation, rotation)
 }
@@ -907,8 +841,7 @@ impl GdtfLibrary {
     /// If `dir` can't be read as a directory.
     pub fn load_dir(dir: &Path) -> anyhow::Result<Self> {
         let mut by_type = HashMap::new();
-        let entries = std::fs::read_dir(dir)
-            .map_err(|e| anyhow::anyhow!("reading {}: {e}", dir.display()))?;
+        let entries = std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("reading {}: {e}", dir.display()))?;
         let mut files = Vec::new();
         let mut subdirs = Vec::new();
         for entry in entries {
@@ -1034,11 +967,7 @@ impl GdtfLibrary {
         if let Some(fixture) = self.by_type.get(&model_key) {
             return Some(fixture);
         }
-        if let Some(fixture) = self
-            .aliases
-            .get(&model_key)
-            .and_then(|name| self.by_type.get(name))
-        {
+        if let Some(fixture) = self.aliases.get(&model_key).and_then(|name| self.by_type.get(name)) {
             return Some(fixture);
         }
         let needle = normalize(&format!("{manufacturer} {model}"));
@@ -1047,9 +976,8 @@ impl GdtfLibrary {
         let mut keys: Vec<&String> = self.by_type.keys().collect();
         keys.sort();
         keys.into_iter().find_map(|key| {
-            let hit = needle.contains(key.as_str())
-                || key.contains(&model_key)
-                || (!model_key.is_empty() && model_key.contains(key.as_str()));
+            let hit =
+                needle.contains(key.as_str()) || key.contains(&model_key) || (!model_key.is_empty() && model_key.contains(key.as_str()));
             hit.then(|| self.by_type.get(key)).flatten()
         })
     }
@@ -1110,10 +1038,7 @@ fn parse_aliases(text: &str) -> anyhow::Result<(HashMap<String, String>, HashMap
 /// Lowercased, with everything that is not alphanumeric removed — so
 /// "Mac Aura XB", "mac-aura-xb" and "`MAC_AuraXB`" all compare equal.
 fn normalize(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 /// Spawns `fixture`'s real Geometry tree as an entity hierarchy under
@@ -1231,9 +1156,7 @@ pub fn spawn_gdtf_tree(
         GdtfShape::Box { size } => {
             let key = (std::ptr::from_ref::<GdtfNode>(node).addr(), 0);
             commands.spawn((
-                Mesh3d(meshes.get_or_add(key, || {
-                    Cuboid::from_size(size.max(Vec3::splat(0.005))).into()
-                })),
+                Mesh3d(meshes.get_or_add(key, || Cuboid::from_size(size.max(Vec3::splat(0.005))).into())),
                 MeshMaterial3d(material.clone()),
                 Transform::default(),
                 ChildOf(id),
@@ -1244,9 +1167,7 @@ pub fn spawn_gdtf_tree(
             // GDTF's own geometry are Z-up, so it is laid over.
             let key = (std::ptr::from_ref::<GdtfNode>(node).addr(), 0);
             commands.spawn((
-                Mesh3d(meshes.get_or_add(key, || {
-                    Cylinder::new(radius.max(0.005), height.max(0.005)).into()
-                })),
+                Mesh3d(meshes.get_or_add(key, || Cylinder::new(radius.max(0.005), height.max(0.005)).into())),
                 MeshMaterial3d(material.clone()),
                 Transform::from_rotation(Quat::from_rotation_arc(Vec3::Y, Vec3::Z)),
                 ChildOf(id),
@@ -1265,16 +1186,10 @@ pub fn spawn_gdtf_tree(
         }
         // The file's own GLB: a box of the part's size now, the scene
         // — with the file's materials — when `bevy_gltf` has it.
-        GdtfShape::Gltf {
-            ref asset,
-            lo,
-            hi,
-            scale,
-        } => {
+        GdtfShape::Gltf { ref asset, lo, hi, scale } => {
             let key = (std::ptr::from_ref::<GdtfNode>(node).addr(), 0);
             let placeholder = meshes.get_or_add(key, || {
-                Cuboid::from_size(gltf_placeholder_size(lo, hi, scale).max(Vec3::splat(0.005)))
-                    .into()
+                Cuboid::from_size(gltf_placeholder_size(lo, hi, scale).max(Vec3::splat(0.005))).into()
             });
             crate::gdtf_assets::spawn_model(
                 commands,
@@ -1305,9 +1220,7 @@ pub fn spawn_gdtf_tree(
     }
 
     for child in &node.children {
-        spawn_gdtf_tree(
-            commands, id, child, meshes, material, assets, emitters, nodes,
-        );
+        spawn_gdtf_tree(commands, id, child, meshes, material, assets, emitters, nodes);
     }
 }
 
@@ -1325,4 +1238,3 @@ pub struct PanJoint {
 pub struct TiltJoint {
     pub rest: Quat,
 }
-

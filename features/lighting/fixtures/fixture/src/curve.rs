@@ -34,7 +34,12 @@ pub enum Curve {
 /// The one place a float becomes a DMX byte: NaN and anything at or below
 /// 0 is 0, anything at or above 255 is 255, the rest rounds half away from
 /// zero (as `f32::round`).
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255 first")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to 0..=255 first"
+)]
 fn byte(value: f32) -> u8 {
     if value.is_nan() || value <= 0.0 {
         return 0;
@@ -46,13 +51,22 @@ fn byte(value: f32) -> u8 {
     if value - f32::from(whole) >= 0.5 { whole + 1 } else { whole }
 }
 
-#[expect(clippy::as_conversions, clippy::cast_precision_loss, reason = "curve tables are far shorter than 2^24")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "curve tables are far shorter than 2^24"
+)]
 const fn float_of(n: usize) -> f32 {
     n as f32
 }
 
 /// A clamped, non-negative float's whole part as an index (`floor`).
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped first")]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped first"
+)]
 fn index_of(value: f32) -> usize {
     if value.is_nan() || value <= 0.0 {
         return 0;

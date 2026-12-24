@@ -29,11 +29,11 @@ pub use helpers::{LineOffsetMap, PushPullModifier, RepeatCount};
 // region:    --- Parser Entry Point
 
 use super::ChartParser;
-use chord_chart::syntax::comment_start;
 use crate::text::chart::types::Measure;
 use crate::text::chart::{Chart, ChartSection};
 use crate::text::sections::{MeasureExpression, SectionType};
 use crate::text::time::TimeSignatureExt;
+use chord_chart::syntax::comment_start;
 
 impl<'a> ChartParser<'a> {
     /// The text's lines, trimmed, without their comments.
@@ -291,7 +291,9 @@ impl<'a> ChartParser<'a> {
                 _ => trimmed,
             };
             let marker = marker.strip_prefix('^').unwrap_or(marker);
-            let read = (!marker.is_empty()).then(|| SectionType::parse_with_measure_count(marker)).flatten();
+            let read = (!marker.is_empty())
+                .then(|| SectionType::parse_with_measure_count(marker))
+                .flatten();
             if let Some(key) = read.map(|parsed| parsed.section_type.key()) {
                 // Span the whole trimmed header line (marker + any comment/key),
                 // so the badge lands at end of line rather than mid-header.
@@ -809,7 +811,9 @@ fn past(input: &str, lines: &[&str]) -> usize {
         .iter()
         .map(|line| line.trim())
         .filter(|line| !line.is_empty())
-        .fold(0, |at, line| find_line(input, at, input.len(), line).map_or(at, |found| found + line.len()))
+        .fold(0, |at, line| {
+            find_line(input, at, input.len(), line).map_or(at, |found| found + line.len())
+        })
 }
 
 /// Where `text` (a trimmed section line) starts in `input[from..to]`: the
@@ -2133,15 +2137,42 @@ G D Em
     /// and tempo are read; a chart that opens with chords still has none.
     #[test]
     fn a_title_that_opens_like_a_chord_is_the_title() {
-        for title in ["A Thousand Years", "Amazing Grace", "Am I The Only One", "Ebony and Ivory", "Embers", "5 Years Time", "1979 Again", "A Day In The Life", "Add It Up", "C'est La Vie", "E.T. Phone Home"] {
+        for title in [
+            "A Thousand Years",
+            "Amazing Grace",
+            "Am I The Only One",
+            "Ebony and Ivory",
+            "Embers",
+            "5 Years Time",
+            "1979 Again",
+            "A Day In The Life",
+            "Add It Up",
+            "C'est La Vie",
+            "E.T. Phone Home",
+        ] {
             let chart = parse_chart(&format!("{title} - Some Band\n92bpm 4/4 #G\n\nVS 2\nG | C\n")).expect("parse");
             assert_eq!(chart.metadata.title.as_deref(), Some(title));
             assert_eq!(chart.metadata.artist.as_deref(), Some("Some Band"), "{title}");
-            assert_eq!(chart.initial_key.as_ref().map(|key| key.root.name()).as_deref(), Some("G"), "{title}");
+            assert_eq!(
+                chart.initial_key.as_ref().map(|key| key.root.name()).as_deref(),
+                Some("G"),
+                "{title}"
+            );
             let alone = parse_chart(&format!("{title}\n92bpm 4/4 #G\n\nVS 2\nG | C\n")).expect("parse");
             assert_eq!(alone.metadata.title.as_deref(), Some(title), "with no artist");
         }
-        for chords in ["C Am G D", "1 4 5 1", "Cmaj7 Dm7", "Am", "Bbm Gsus Ebmaj Fadd9", "C \"big hit\" G", "G D/F# Em x2", "D \\fermata G", "I IV V vi", "am g c d"] {
+        for chords in [
+            "C Am G D",
+            "1 4 5 1",
+            "Cmaj7 Dm7",
+            "Am",
+            "Bbm Gsus Ebmaj Fadd9",
+            "C \"big hit\" G",
+            "G D/F# Em x2",
+            "D \\fermata G",
+            "I IV V vi",
+            "am g c d",
+        ] {
             let chart = parse_chart(chords).expect("parse");
             assert_eq!(chart.metadata.title.as_deref().filter(|_| chords != "am g c d"), None, "{chords}");
         }

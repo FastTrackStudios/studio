@@ -22,23 +22,63 @@ struct Try {
 
 impl Try {
     fn new(text: &str) -> Try {
-        let page = chart_editing::page_of(text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
-        let context: Shared = Rc::new(RefCell::new(Context { page, model: Some(Rc::new(Model::read(text).expect("reads"))), ..Context::default() }));
+        let page = chart_editing::page_of(
+            text,
+            &TempoMap::constant(
+                120.0,
+                TimeSignature {
+                    numerator: 4,
+                    denominator: 4,
+                },
+            ),
+            "x",
+        )
+        .expect("a page");
+        let context: Shared = Rc::new(RefCell::new(Context {
+            page,
+            model: Some(Rc::new(Model::read(text).expect("reads"))),
+            ..Context::default()
+        }));
         let geometry = engrave(text, 1, Room::FULL).expect("engraves").geometry.clone();
-        Try { text: text.into(), geometry, tool: ChartTool::new(context.clone()), context }
+        Try {
+            text: text.into(),
+            geometry,
+            tool: ChartTool::new(context.clone()),
+            context,
+        }
     }
 
     /// The middle of what draws the mark of `kind` in `bar` pressed.
     fn press(&mut self, kind: &str, bar: u32, clicks: u32) -> &mut Try {
-        let found = self.geometry.of_kind(kind).find(|a| a.num("bar") as u32 == bar).unwrap_or_else(|| panic!("no {kind} in bar {bar}"));
-        let at = Point { x: found.rect.x + found.rect.w / 2.0, y: found.rect.y + found.rect.h / 2.0 };
+        let found = self
+            .geometry
+            .of_kind(kind)
+            .find(|a| a.num("bar") as u32 == bar)
+            .unwrap_or_else(|| panic!("no {kind} in bar {bar}"));
+        let at = Point {
+            x: found.rect.x + found.rect.w / 2.0,
+            y: found.rect.y + found.rect.h / 2.0,
+        };
         let anchors = self.geometry.at(at).into_iter().map(|a| a.id.to_string()).collect();
-        self.tool.input(&self.geometry, &Input::Press { at, mark: None, anchors, held: tool::Held::default(), button: Button::Left, clicks: clicks as _ });
+        self.tool.input(
+            &self.geometry,
+            &Input::Press {
+                at,
+                mark: None,
+                anchors,
+                held: tool::Held::default(),
+                button: Button::Left,
+                clicks: clicks as _,
+            },
+        );
         self
     }
 
     fn key(&mut self, name: &str, shift: bool) -> Option<ChartAction> {
-        let held = tool::Held { shift, ..tool::Held::default() };
+        let held = tool::Held {
+            shift,
+            ..tool::Held::default()
+        };
         match self.tool.input(&self.geometry, &Input::Key { name: name.into(), held }) {
             Out::Commit(mut actions) => actions.pop(),
             _ => None,
@@ -68,7 +108,11 @@ fn a_mark_pressed_is_selected_alone_and_delete_takes_only_it_off() {
         let mut song = Try::new(SONG);
         song.press(kind, bar, 1);
         assert_eq!(song.said(), format!("Normal mode · {said}"), "{kind}");
-        assert_eq!(song.context.borrow().marked_at(&song.geometry).len(), 1, "{kind}: it alone is drawn selected");
+        assert_eq!(
+            song.context.borrow().marked_at(&song.geometry).len(),
+            1,
+            "{kind}: it alone is drawn selected"
+        );
         let action = song.key("Delete", false);
         assert_eq!(song.after(action), SONG.replacen(gone, "", 1), "{kind}");
         assert_eq!(song.context.borrow().marked(), None);
@@ -79,9 +123,27 @@ fn a_mark_pressed_is_selected_alone_and_delete_takes_only_it_off() {
 fn words_over_and_under_a_bar_go_one_at_a_time() {
     for (words, gone) in [("Tracks only", "\"Tracks only\" "), ("Lift", "^\"Lift\" ")] {
         let mut song = Try::new(SONG);
-        let at = song.geometry.of_kind("text").find(|a| a.text("mark_words") == words).expect("drawn").rect;
-        let at = Point { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 };
-        song.tool.input(&song.geometry, &Input::Press { at, mark: None, anchors: Vec::new(), held: tool::Held::default(), button: Button::Left, clicks: 1 });
+        let at = song
+            .geometry
+            .of_kind("text")
+            .find(|a| a.text("mark_words") == words)
+            .expect("drawn")
+            .rect;
+        let at = Point {
+            x: at.x + at.w / 2.0,
+            y: at.y + at.h / 2.0,
+        };
+        song.tool.input(
+            &song.geometry,
+            &Input::Press {
+                at,
+                mark: None,
+                anchors: Vec::new(),
+                held: tool::Held::default(),
+                button: Button::Left,
+                clicks: 1,
+            },
+        );
         let action = song.key("Delete", false);
         assert_eq!(song.after(action), SONG.replacen(gone, "", 1));
     }

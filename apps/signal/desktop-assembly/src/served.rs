@@ -22,7 +22,10 @@ impl Host for WindowHost {
         match request.action {
             Action::SignalLive(action) => self.0.ask(action).map(Some).map_err(Refusal::SignalLive),
             other => Err(Refusal::Action(ActionError::NotServed {
-                name: format!("{} in Signal's window (it runs signal_live.* alone; a song's session is `signal mcp --start`'s)", other.name()),
+                name: format!(
+                    "{} in Signal's window (it runs signal_live.* alone; a song's session is `signal mcp --start`'s)",
+                    other.name()
+                ),
             })),
         }
     }
@@ -32,7 +35,10 @@ impl Host for WindowHost {
     }
 
     fn look(&self, _window: Option<usize>, _look: Look) -> Result<Value, String> {
-        Err("Signal's window is drawn on its own thread alone, so it isn't pictured from here: signal_live.get_state reads what it shows".to_owned())
+        Err(
+            "Signal's window is drawn on its own thread alone, so it isn't pictured from here: signal_live.get_state reads what it shows"
+                .to_owned(),
+        )
     }
 }
 
@@ -44,5 +50,10 @@ impl Host for WindowHost {
 /// The runtime folder isn't this user's alone, or the socket couldn't be
 /// made.
 pub fn serve_agents(desktop: &Desktop) -> io::Result<Serving> {
-    agent_socket::serve(Arc::new(WindowHost(desktop.agents())), "Signal", &agent_socket::runtime_path(), None)
+    agent_socket::serve(
+        Arc::new(WindowHost(desktop.agents())),
+        "Signal",
+        &agent_socket::runtime_path(),
+        None,
+    )
 }

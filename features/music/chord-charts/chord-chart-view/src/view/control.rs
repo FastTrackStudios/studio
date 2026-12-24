@@ -150,20 +150,14 @@ pub fn set_cursor_at(id: &str, line: usize, col: usize) -> Result<(), String> {
 pub fn state(id: &str) -> Option<EditorState> {
     let map = registry();
     let entry = map.get(id)?;
-    let snapshot = entry
-        .snapshot
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let snapshot = entry.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
     Some(snapshot.clone())
 }
 
 fn send(id: &str, command: Command) -> Result<(), String> {
     let map = registry();
     let entry = map.get(id).ok_or_else(|| format!("no editor {id}"))?;
-    entry
-        .commands
-        .unbounded_send(command)
-        .map_err(|_| format!("editor {id} is gone"))
+    entry.commands.unbounded_send(command).map_err(|_| format!("editor {id} is gone"))
 }
 
 #[cfg(test)]

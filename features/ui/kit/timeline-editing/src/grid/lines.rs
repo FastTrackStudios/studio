@@ -83,10 +83,7 @@ mod tests {
     #[test]
     fn lines_follow_a_tempo_change() {
         let map = TempoMap::new([point(0.0, 120.0, 4), point(2.0, 60.0, 4)], 1.0);
-        assert_eq!(
-            lines(&map, 1.0, 5.0, 1.0, 100),
-            vec![1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
-        );
+        assert_eq!(lines(&map, 1.0, 5.0, 1.0, 100), vec![1.0, 1.5, 2.0, 3.0, 4.0, 5.0]);
         // Bar 2 starts at 2 s (four half-second beats), bar 3 four
         // one-second beats later.
         assert_eq!(bars(&map, 0.0, 7.0, 100), vec![0.0, 2.0, 6.0]);

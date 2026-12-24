@@ -43,39 +43,80 @@ fn the_plague() -> Song {
 }
 
 fn on(notes: &[GuideNote], role: Role) -> Vec<(f64, u8, u8)> {
-    notes.iter().filter(|n| n.role == role).map(|n| (n.at, n.pitch, n.velocity)).collect()
+    notes
+        .iter()
+        .filter(|n| n.role == role)
+        .map(|n| (n.at, n.pitch, n.velocity))
+        .collect()
 }
 
 #[test]
 fn the_guide_counts_into_each_section_on_its_downbeat() {
-    let notes = notes(&the_plague(), &TempoMap::constant(TEMPO, TimeSignature::COMMON), &Options::default());
+    let notes = notes(
+        &the_plague(),
+        &TempoMap::constant(TEMPO, TimeSignature::COMMON),
+        &Options::default(),
+    );
     let (counts, cues) = (on(&notes, Role::Count), on(&notes, Role::Guide));
     let beat = 60.0 / TEMPO;
     let bar = 4.0 * beat;
-    let at = |list: &[(f64, u8, u8)], time: f64, pitch: u8| list.iter().find(|(t, p, _)| *p == pitch && (t - time).abs() < 0.001).map(|(_, _, v)| *v);
+    let at = |list: &[(f64, u8, u8)], time: f64, pitch: u8| {
+        list.iter()
+            .find(|(t, p, _)| *p == pitch && (t - time).abs() < 0.001)
+            .map(|(_, _, v)| *v)
+    };
     for (name, start) in SECTIONS {
         for k in 0..4u8 {
             let time = f64::from(k).mul_add(beat, start - bar);
-            assert!(at(&counts, time, count::note(k + 1).unwrap()).is_some(), "{name}: count {} at {time:.3}", k + 1);
+            assert!(
+                at(&counts, time, count::note(k + 1).unwrap()).is_some(),
+                "{name}: count {} at {time:.3}",
+                k + 1
+            );
         }
-        assert!(cues.iter().any(|(t, p, _)| *p != Cue::Ending.note() && (t - (start - bar)).abs() < 0.001), "{name}: announced on the count's 1");
-        assert_eq!(at(&counts, start - bar, count::note(1).unwrap()), Some(count::UNDER_CUE_VELOCITY), "{name}: the cue says the 1");
+        assert!(
+            cues.iter()
+                .any(|(t, p, _)| *p != Cue::Ending.note() && (t - (start - bar)).abs() < 0.001),
+            "{name}: announced on the count's 1"
+        );
+        assert_eq!(
+            at(&counts, start - bar, count::note(1).unwrap()),
+            Some(count::UNDER_CUE_VELOCITY),
+            "{name}: the cue says the 1"
+        );
     }
-    assert!(counts.iter().all(|(t, _, _)| *t >= SECTIONS[0].1 - bar - 1e-6 && *t < SONG_END), "a count outside the song");
+    assert!(
+        counts.iter().all(|(t, _, _)| *t >= SECTIONS[0].1 - bar - 1e-6 && *t < SONG_END),
+        "a count outside the song"
+    );
 }
 
 #[test]
 fn a_section_repeated_under_one_name_is_neither_counted_nor_announced_again() {
     let song = Song {
-        sections: vec![Section::named(0.0, 8.0, "Chorus 3"), Section::named(8.0, 16.0, "Chorus 3"), Section::named(16.0, 24.0, "Verse")],
+        sections: vec![
+            Section::named(0.0, 8.0, "Chorus 3"),
+            Section::named(8.0, 16.0, "Chorus 3"),
+            Section::named(16.0, 24.0, "Verse"),
+        ],
         start: 0.0,
         end: 24.0,
         count_in: None,
     };
-    let notes = notes(&song, &TempoMap::default(), &Options { count_out: false, ..Options::default() });
+    let notes = notes(
+        &song,
+        &TempoMap::default(),
+        &Options {
+            count_out: false,
+            ..Options::default()
+        },
+    );
     let cues: Vec<f64> = on(&notes, Role::Guide).iter().map(|(t, _, _)| *t).collect();
     assert_eq!(cues, [0.0, 14.0], "the chorus once (from 0), the verse a bar before it");
-    assert!(on(&notes, Role::Count).iter().all(|(t, _, _)| *t >= 14.0), "counted into the verse only");
+    assert!(
+        on(&notes, Role::Count).iter().all(|(t, _, _)| *t >= 14.0),
+        "counted into the verse only"
+    );
 }
 
 #[test]
@@ -88,12 +129,24 @@ fn the_song_is_counted_out_over_its_last_two_bars_and_ended() {
         count_in: None,
     };
     let notes = notes(&song, &TempoMap::constant(100.0, TimeSignature::new(3, 4)), &Options::default());
-    let counts: Vec<(f64, u8)> = on(&notes, Role::Count).iter().map(|(t, p, _)| ((t * 1000.0).round() / 1000.0, count::number(*p).unwrap())).collect();
+    let counts: Vec<(f64, u8)> = on(&notes, Role::Count)
+        .iter()
+        .map(|(t, p, _)| ((t * 1000.0).round() / 1000.0, count::number(*p).unwrap()))
+        .collect();
     // Into the chorus: 1 2 3 from 1.8 s. Out: 1 _ 2 | 1 2 3 from 3.6 s
     // (beats 1 and 3 of the first bar, every beat of the second).
-    assert_eq!(counts, [(1.8, 1), (2.4, 2), (3.0, 3), (3.6, 1), (4.8, 2), (5.4, 1), (6.0, 2), (6.6, 3)]);
-    let cues: Vec<(f64, u8)> = on(&notes, Role::Guide).iter().map(|(t, p, _)| ((t * 1000.0).round() / 1000.0, *p)).collect();
-    assert_eq!(cues, [(0.0, Cue::Verse.note()), (1.8, Cue::Chorus.note()), (3.6, Cue::Ending.note())]);
+    assert_eq!(
+        counts,
+        [(1.8, 1), (2.4, 2), (3.0, 3), (3.6, 1), (4.8, 2), (5.4, 1), (6.0, 2), (6.6, 3)]
+    );
+    let cues: Vec<(f64, u8)> = on(&notes, Role::Guide)
+        .iter()
+        .map(|(t, p, _)| ((t * 1000.0).round() / 1000.0, *p))
+        .collect();
+    assert_eq!(
+        cues,
+        [(0.0, Cue::Verse.note()), (1.8, Cue::Chorus.note()), (3.6, Cue::Ending.note())]
+    );
 }
 
 #[test]
@@ -104,7 +157,14 @@ fn a_count_in_marker_counts_only_its_last_bar_and_announces_from_it() {
         end: 12.0,
         count_in: Some(0.0),
     };
-    let notes = notes(&song, &TempoMap::default(), &Options { count_out: false, ..Options::default() });
+    let notes = notes(
+        &song,
+        &TempoMap::default(),
+        &Options {
+            count_out: false,
+            ..Options::default()
+        },
+    );
     let counts: Vec<f64> = on(&notes, Role::Count).iter().map(|(t, _, _)| *t).collect();
     assert_eq!(counts, [2.0, 2.5, 3.0, 3.5], "two bars from the marker, the last counted");
     assert_eq!(on(&notes, Role::Guide)[0].0, 2.0, "announced a bar before, after the marker");
@@ -129,11 +189,26 @@ fn a_slow_song_clicks_eighths_and_a_tempo_change_starts_the_bar_again() {
     let before: Vec<u8> = clicks.iter().filter(|n| n.at < 4.0).map(|n| n.pitch).collect();
     assert_eq!(before, [60, 62, 61, 62, 61, 62, 61, 62], "60 bpm: beats and eighths");
     let after: Vec<(f64, u8)> = clicks.iter().filter(|n| n.at >= 4.0).map(|n| (n.at, n.pitch)).collect();
-    assert_eq!(after, [(4.0, 60), (4.5, 61), (5.0, 61), (5.5, 60), (6.0, 61), (6.5, 61)], "120 in 3/4 from 4 s, its bar from there");
+    assert_eq!(
+        after,
+        [(4.0, 60), (4.5, 61), (5.0, 61), (5.5, 60), (6.0, 61), (6.5, 61)],
+        "120 in 3/4 from 4 s, its bar from there"
+    );
 }
 
 fn kind() -> impl Strategy<Value = &'static str> {
-    prop::sample::select(vec!["Intro", "Verse", "Verse 2", "Chorus", "Chorus", "Bridge", "Pre-Chorus", "Outro", "Groove", "Tag"])
+    prop::sample::select(vec![
+        "Intro",
+        "Verse",
+        "Verse 2",
+        "Chorus",
+        "Chorus",
+        "Bridge",
+        "Pre-Chorus",
+        "Outro",
+        "Groove",
+        "Tag",
+    ])
 }
 
 prop_compose! {

@@ -138,9 +138,13 @@ pub struct PointerAt {
 /// Never before the start.
 pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackId>, f32, f32)]) -> PointerAt {
     let seconds = (x / pixels_per_second.max(f64::EPSILON)).max(0.0);
-    let row = rows.iter().find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y));
+    let row = rows
+        .iter()
+        .find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y));
     let track = row.and_then(|(track, _, _)| *track);
-    let across = row.map_or(0.5, |(_, top, height)| ((y - f64::from(*top)) / f64::from(height.max(1.0))).clamp(0.0, 1.0));
+    let across = row.map_or(0.5, |(_, top, height)| {
+        ((y - f64::from(*top)) / f64::from(height.max(1.0))).clamp(0.0, 1.0)
+    });
     PointerAt { seconds, track, across }
 }
 
@@ -151,7 +155,9 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
 pub fn add_track(project: &project::ProjectState) -> Edit {
     let id = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
     let name = format!("Track {}", project.tracks.all().len() + 1);
-    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name) }))
+    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack {
+        track: track::Track::new(TrackId(id), name),
+    }))
 }
 
 /// A track's name being typed in the track panel (view state, this
@@ -164,7 +170,10 @@ pub struct Renaming {
 }
 
 /// What a key does to a name being typed.
-#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Typed {
     /// Still typing: the name so far.
@@ -181,8 +190,12 @@ pub fn rename_key(renaming: &Renaming, key: &str, current: &str) -> Typed {
     match key {
         "Enter" => {
             let name = renaming.typed.trim();
-            let edit = (!name.is_empty() && name != current)
-                .then(|| Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack { id: renaming.track, name: name.to_owned() })));
+            let edit = (!name.is_empty() && name != current).then(|| {
+                Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack {
+                    id: renaming.track,
+                    name: name.to_owned(),
+                }))
+            });
             Typed::Done(edit)
         }
         "Escape" => Typed::Done(None),
@@ -268,7 +281,8 @@ pub fn ruler_range(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<
 pub fn loop_drag(from_x: f64, to_x: f64, pixels_per_second: f64, grid: Option<f64>) -> Vec<Edit> {
     ruler_range(from_x, to_x, pixels_per_second, grid).map_or_else(Vec::new, |range| {
         // Logic's cycle area: dragging a range there loops it.
-        vec![TimelineAction::SetTimeSelection { range: Some(range) }.into(),
+        vec![
+            TimelineAction::SetTimeSelection { range: Some(range) }.into(),
             TransportAction::SetLoopRange {
                 start: range.start,
                 end: range.end,
@@ -321,7 +335,10 @@ pub fn wheel(view: &View, by: WheelBy, page_px: f64, shift: bool) -> Edit {
         let at = (view.scroll + px / view.zoom.max(f64::EPSILON)).max(0.0);
         TimelineAction::ScrollTo { at }.into()
     } else {
-        TimelineAction::ScrollTracks { top: (view.top + px).max(0.0) }.into()
+        TimelineAction::ScrollTracks {
+            top: (view.top + px).max(0.0),
+        }
+        .into()
     }
 }
 
@@ -333,13 +350,21 @@ pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<T
     let tracks = project.tracks.all();
     let to = tracks.iter().position(|track| track.id == onto)?;
     let parent = tracks[to].parent.filter(|parent| *parent != dragged);
-    Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack { id: dragged, to: to as u32, parent })))
+    Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack {
+        id: dragged,
+        to: to as u32,
+        parent,
+    })))
 }
 
 /// A click on a track's panel: that track selected, and nothing else (or,
 /// `add`, as well as the others).
 pub fn select_track(track: TrackId, add: bool) -> Edit {
-    TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
+    TimelineAction::SelectTracks {
+        tracks: vec![track],
+        how: if add { Pick::Add } else { Pick::Only },
+    }
+    .into()
 }
 
 /// How a press on a track's panel picks.
@@ -364,9 +389,23 @@ pub fn press_track(track: TrackId, how: TrackPress, anchor: Option<TrackId>, sho
     match (how, anchor.and_then(|anchor| Some((anchor, at(anchor)?, at(track)?)))) {
         (TrackPress::Range, Some((anchor, from, to))) => {
             let range = shown[from.min(to)..=from.max(to)].to_vec();
-            (TimelineAction::SelectTracks { tracks: range, how: Pick::Add }.into(), anchor)
+            (
+                TimelineAction::SelectTracks {
+                    tracks: range,
+                    how: Pick::Add,
+                }
+                .into(),
+                anchor,
+            )
         }
-        (TrackPress::Toggle, _) => (TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Toggle }.into(), track),
+        (TrackPress::Toggle, _) => (
+            TimelineAction::SelectTracks {
+                tracks: vec![track],
+                how: Pick::Toggle,
+            }
+            .into(),
+            track,
+        ),
         (TrackPress::Only | TrackPress::Range, _) => (select_track(track, false), track),
     }
 }
@@ -376,16 +415,30 @@ pub fn press_track(track: TrackId, how: TrackPress, anchor: Option<TrackId>, sho
 /// what's in it). Nothing for no tracks.
 pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec<project::ProjectAction> {
     let all = project.tracks.all();
-    let going: Vec<TrackId> = all.iter().map(|track| track.id).filter(|id| tracks.iter().any(|picked| picked == id || project.tracks.is_within(*id, *picked))).collect();
-    let mut actions: Vec<project::ProjectAction> =
-        project.items.all().iter().filter(|item| going.contains(&item.track)).map(|item| item::ItemAction::RemoveItem { id: item.id }.into()).collect();
+    let going: Vec<TrackId> = all
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| tracks.iter().any(|picked| picked == id || project.tracks.is_within(*id, *picked)))
+        .collect();
+    let mut actions: Vec<project::ProjectAction> = project
+        .items
+        .all()
+        .iter()
+        .filter(|item| going.contains(&item.track))
+        .map(|item| item::ItemAction::RemoveItem { id: item.id }.into())
+        .collect();
     let mut left = going;
     while !left.is_empty() {
-        let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) =
-            left.iter().partition(|id| !all.iter().any(|track| track.parent == Some(**id) && left.contains(&track.id)));
+        let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) = left
+            .iter()
+            .partition(|id| !all.iter().any(|track| track.parent == Some(**id) && left.contains(&track.id)));
         // Folders are a tree (`Tracks` keeps them one), so each round has a leaf.
         assert!(!leaves.is_empty(), "folders form a tree");
-        actions.extend(leaves.into_iter().map(|id| project::ProjectAction::from(track::TrackAction::RemoveTrack { id })));
+        actions.extend(
+            leaves
+                .into_iter()
+                .map(|id| project::ProjectAction::from(track::TrackAction::RemoveTrack { id })),
+        );
         left = folders;
     }
     actions
@@ -438,7 +491,11 @@ fn within(tracks: &[track::Track], id: TrackId, folder: TrackId) -> bool {
 #[must_use]
 pub fn tracks_dragged(project: &project::ProjectState, grabbed: TrackId, selected: &[TrackId]) -> Vec<TrackId> {
     let tracks = project.tracks.all();
-    let taken: Vec<TrackId> = if selected.contains(&grabbed) { selected.to_vec() } else { vec![grabbed] };
+    let taken: Vec<TrackId> = if selected.contains(&grabbed) {
+        selected.to_vec()
+    } else {
+        vec![grabbed]
+    };
     tracks
         .iter()
         .map(|track| track.id)
@@ -454,9 +511,18 @@ pub fn tracks_dragged(project: &project::ProjectState, grabbed: TrackId, selecte
 /// made of it) at the right. `rows` are the rows shown, top first: each
 /// track, its top and height.
 #[must_use]
-pub fn track_drop(project: &project::ProjectState, moving: &[TrackId], rows: &[(TrackId, f64, f64)], y: f64, across: f64) -> Option<TrackDrop> {
+pub fn track_drop(
+    project: &project::ProjectState,
+    moving: &[TrackId],
+    rows: &[(TrackId, f64, f64)],
+    y: f64,
+    across: f64,
+) -> Option<TrackDrop> {
     let tracks = project.tracks.all();
-    let shown: Vec<&(TrackId, f64, f64)> = rows.iter().filter(|(track, _, _)| !moving.iter().any(|moved| within(tracks, *track, *moved))).collect();
+    let shown: Vec<&(TrackId, f64, f64)> = rows
+        .iter()
+        .filter(|(track, _, _)| !moving.iter().any(|moved| within(tracks, *track, *moved)))
+        .collect();
     let gap = shown.iter().filter(|(_, top, height)| top + height / 2.0 <= y).count();
     let above = gap.checked_sub(1).map(|at| shown[at].0);
     let below = shown.get(gap).map(|row| row.0);
@@ -468,10 +534,15 @@ pub fn track_drop(project: &project::ProjectState, moving: &[TrackId], rows: &[(
     let mut parent = above;
     if let Some(above) = above {
         for _ in depth..=depth_of(tracks, above) {
-            parent = parent.and_then(|at| tracks.iter().find(|track| track.id == at)).and_then(|track| track.parent);
+            parent = parent
+                .and_then(|at| tracks.iter().find(|track| track.id == at))
+                .and_then(|track| track.parent);
         }
     }
-    Some(TrackDrop { after: above, parent: if depth == 0 { None } else { parent } })
+    Some(TrackDrop {
+        after: above,
+        parent: if depth == 0 { None } else { parent },
+    })
 }
 
 /// The moves that put `moving` (and what's in them) where `drop` says, in
@@ -491,8 +562,17 @@ pub fn move_tracks(project: &project::ProjectState, moving: &[TrackId], drop: Tr
     };
     let mut order = rest;
     order.splice(at..at, taken.iter().copied());
-    let parent_of = |id: TrackId| if moving.contains(&id) { drop.parent } else { tracks.iter().find(|track| track.id == id).and_then(|track| track.parent) };
-    let unmoved = order.iter().zip(tracks).all(|(id, track)| *id == track.id && parent_of(*id) == track.parent);
+    let parent_of = |id: TrackId| {
+        if moving.contains(&id) {
+            drop.parent
+        } else {
+            tracks.iter().find(|track| track.id == id).and_then(|track| track.parent)
+        }
+    };
+    let unmoved = order
+        .iter()
+        .zip(tracks)
+        .all(|(id, track)| *id == track.id && parent_of(*id) == track.parent);
     if unmoved {
         return Vec::new();
     }
@@ -509,7 +589,11 @@ pub fn move_tracks(project: &project::ProjectState, moving: &[TrackId], drop: Tr
         let from = now.iter().position(|each| each == id).unwrap_or(to);
         now.remove(from);
         now.insert(to, *id);
-        moves.push(track::TrackAction::MoveTrack { id: *id, to: to as u32, parent: parent_of(*id) });
+        moves.push(track::TrackAction::MoveTrack {
+            id: *id,
+            to: to as u32,
+            parent: parent_of(*id),
+        });
     }
     moves
 }
@@ -527,9 +611,25 @@ mod track_drops {
 
     /// Drums (Kick, Snare), Bass, Keys; rows of 60 pixels.
     fn song() -> (project::ProjectState, Vec<(TrackId, f64, f64)>) {
-        let inside = |id, name, parent| Track { parent: Some(parent), ..Track::new(id, name) };
-        let project = project::ProjectState::from_parts([Track::new(DRUMS, "Drums"), inside(KICK, "Kick", DRUMS), inside(SNARE, "Snare", DRUMS), Track::new(BASS, "Bass"), Track::new(KEYS, "Keys")], []);
-        let rows = [DRUMS, KICK, SNARE, BASS, KEYS].iter().enumerate().map(|(n, id)| (*id, n as f64 * 60.0, 60.0)).collect();
+        let inside = |id, name, parent| Track {
+            parent: Some(parent),
+            ..Track::new(id, name)
+        };
+        let project = project::ProjectState::from_parts(
+            [
+                Track::new(DRUMS, "Drums"),
+                inside(KICK, "Kick", DRUMS),
+                inside(SNARE, "Snare", DRUMS),
+                Track::new(BASS, "Bass"),
+                Track::new(KEYS, "Keys"),
+            ],
+            [],
+        );
+        let rows = [DRUMS, KICK, SNARE, BASS, KEYS]
+            .iter()
+            .enumerate()
+            .map(|(n, id)| (*id, n as f64 * 60.0, 60.0))
+            .collect();
         (project, rows)
     }
 
@@ -546,12 +646,36 @@ mod track_drops {
         // Between Snare and Bass: at the left, the top; in the middle, in
         // Drums after Snare; at the right, inside Snare (a folder made of it).
         let at = |across| track_drop(&project, &[KEYS], &rows, 175.0, across).expect("a place");
-        assert_eq!(at(0.0), TrackDrop { after: Some(SNARE), parent: None });
-        assert_eq!(at(0.5), TrackDrop { after: Some(SNARE), parent: Some(DRUMS) });
-        assert_eq!(at(1.0), TrackDrop { after: Some(SNARE), parent: Some(SNARE) });
+        assert_eq!(
+            at(0.0),
+            TrackDrop {
+                after: Some(SNARE),
+                parent: None
+            }
+        );
+        assert_eq!(
+            at(0.5),
+            TrackDrop {
+                after: Some(SNARE),
+                parent: Some(DRUMS)
+            }
+        );
+        assert_eq!(
+            at(1.0),
+            TrackDrop {
+                after: Some(SNARE),
+                parent: Some(SNARE)
+            }
+        );
         assert_eq!(
             after(&project, move_tracks(&project, &[KEYS], at(0.5))),
-            [(DRUMS, None), (KICK, Some(DRUMS)), (SNARE, Some(DRUMS)), (KEYS, Some(DRUMS)), (BASS, None)],
+            [
+                (DRUMS, None),
+                (KICK, Some(DRUMS)),
+                (SNARE, Some(DRUMS)),
+                (KEYS, Some(DRUMS)),
+                (BASS, None)
+            ],
             "into Drums, after Snare"
         );
         assert_eq!(
@@ -566,8 +690,19 @@ mod track_drops {
         let (project, rows) = song();
         for across in [0.0, 1.0] {
             let drop = track_drop(&project, &[KEYS], &rows, 55.0, across).expect("a place");
-            assert_eq!(drop, TrackDrop { after: Some(DRUMS), parent: Some(DRUMS) }, "Kick below keeps it in Drums");
-            assert_eq!(after(&project, move_tracks(&project, &[KEYS], drop))[1], (KEYS, Some(DRUMS)), "Drums' first");
+            assert_eq!(
+                drop,
+                TrackDrop {
+                    after: Some(DRUMS),
+                    parent: Some(DRUMS)
+                },
+                "Kick below keeps it in Drums"
+            );
+            assert_eq!(
+                after(&project, move_tracks(&project, &[KEYS], drop))[1],
+                (KEYS, Some(DRUMS)),
+                "Drums' first"
+            );
         }
     }
 
@@ -577,13 +712,25 @@ mod track_drops {
         let moving = tracks_dragged(&project, DRUMS, &[DRUMS, KICK]);
         assert_eq!(moving, [DRUMS], "Kick is Drums'");
         let drop = track_drop(&project, &moving, &rows, 290.0, 0.0).expect("under Keys");
-        assert_eq!(drop, TrackDrop { after: Some(KEYS), parent: None });
-        assert_eq!(after(&project, move_tracks(&project, &moving, drop)), [(BASS, None), (KEYS, None), (DRUMS, None), (KICK, Some(DRUMS)), (SNARE, Some(DRUMS))]);
+        assert_eq!(
+            drop,
+            TrackDrop {
+                after: Some(KEYS),
+                parent: None
+            }
+        );
+        assert_eq!(
+            after(&project, move_tracks(&project, &moving, drop)),
+            [(BASS, None), (KEYS, None), (DRUMS, None), (KICK, Some(DRUMS)), (SNARE, Some(DRUMS))]
+        );
         // Bass and Keys selected and dragged up by Keys: both, in order, first.
         let both = tracks_dragged(&project, KEYS, &[KEYS, BASS]);
         assert_eq!(both, [BASS, KEYS]);
         let drop = track_drop(&project, &both, &rows, 10.0, 0.0).expect("at the top");
-        assert_eq!(after(&project, move_tracks(&project, &both, drop))[..2], [(BASS, None), (KEYS, None)]);
+        assert_eq!(
+            after(&project, move_tracks(&project, &both, drop))[..2],
+            [(BASS, None), (KEYS, None)]
+        );
         // Let go where it was: nothing.
         let still = track_drop(&project, &[BASS], &rows, 175.0, 0.0).expect("where it is");
         assert!(move_tracks(&project, &[BASS], still).is_empty());
@@ -598,18 +745,37 @@ mod ruler_loop {
     fn a_drag_pivots_on_the_line_it_was_pressed_at_and_snaps_out_the_way_it_goes() {
         // 100 px a second, a beat of half a second (120 bpm).
         let range = |from, to, grid| ruler_range(from, to, 100.0, grid).map(|range| (range.start, range.end));
-        assert_eq!(range(120.0, 260.0, Some(0.5)), Some((1.0, 3.0)), "pressed by 1 s, to 2.6 s: 1 s out to 3 s");
-        assert_eq!(range(260.0, 120.0, Some(0.5)), Some((1.0, 2.5)), "pressed by 2.5 s, back to 1.2 s: 1 s to 2.5 s");
+        assert_eq!(
+            range(120.0, 260.0, Some(0.5)),
+            Some((1.0, 3.0)),
+            "pressed by 1 s, to 2.6 s: 1 s out to 3 s"
+        );
+        assert_eq!(
+            range(260.0, 120.0, Some(0.5)),
+            Some((1.0, 2.5)),
+            "pressed by 2.5 s, back to 1.2 s: 1 s to 2.5 s"
+        );
         // Bars of 2 s (zoomed out): pressed at bar 4 (6 s), either way bar 4 is the pivot.
         assert_eq!(range(610.0, 950.0, Some(2.0)), Some((6.0, 10.0)), "right: bars 4 to 6");
-        assert_eq!(range(610.0, 380.0, Some(2.0)), Some((2.0, 6.0)), "left: bars 2 to 4, none of bar 4 after it");
-        assert_eq!(range(610.0, 590.0, Some(2.0)), Some((4.0, 6.0)), "a little left: the bar before the pivot");
-        assert_eq!(range(110.0, 120.0, Some(0.5)), Some((1.0, 1.5)), "within a beat: a step from the pivot");
+        assert_eq!(
+            range(610.0, 380.0, Some(2.0)),
+            Some((2.0, 6.0)),
+            "left: bars 2 to 4, none of bar 4 after it"
+        );
+        assert_eq!(
+            range(610.0, 590.0, Some(2.0)),
+            Some((4.0, 6.0)),
+            "a little left: the bar before the pivot"
+        );
+        assert_eq!(
+            range(110.0, 120.0, Some(0.5)),
+            Some((1.0, 1.5)),
+            "within a beat: a step from the pivot"
+        );
         assert_eq!(range(120.0, 260.0, None), Some((1.2, 2.6)), "snap off: where it was dragged");
         assert_eq!(range(100.0, 101.0, Some(0.5)), None, "a click");
         assert_eq!(range(-50.0, 30.0, None), Some((0.0, 0.3)), "never before the start");
     }
-
 
     #[test]
     fn a_ruler_drag_sets_the_loop_range_and_the_selection_loops_it_and_never_seeks() {

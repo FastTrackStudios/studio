@@ -54,10 +54,17 @@ impl Act {
 
 /// The blocks beside `id` in its lane: the one before it and the one after.
 fn beside<'a>(chain: &'a Chain, id: &str) -> (Option<&'a Block>, Option<&'a Block>) {
-    let Some((lane, at)) = chain.lanes.iter().find_map(|lane| Some((lane, lane.blocks.iter().position(|block| block.id == id)?))) else {
+    let Some((lane, at)) = chain
+        .lanes
+        .iter()
+        .find_map(|lane| Some((lane, lane.blocks.iter().position(|block| block.id == id)?)))
+    else {
         return (None, None);
     };
-    (at.checked_sub(1).and_then(|before| lane.blocks.get(before)), lane.blocks.get(at + 1))
+    (
+        at.checked_sub(1).and_then(|before| lane.blocks.get(before)),
+        lane.blocks.get(at + 1),
+    )
 }
 
 /// Block `id` dropped on block `onto` of `chain`: it takes its place, and
@@ -66,8 +73,15 @@ fn dropped(chain: &Chain, id: &str, onto: &str) -> Option<BlockEdit> {
     let lane = chain.lanes.iter().find(|lane| lane.blocks.iter().any(|block| block.id == onto))?;
     let place = |id: &str| lane.blocks.iter().position(|block| block.id == id);
     let to = place(onto)?;
-    let after = if place(id).is_some_and(|from| from < to) { Some(to) } else { to.checked_sub(1) };
-    Some(BlockEdit::Move { block: id.to_owned(), after: after.map(|at| lane.blocks[at].id.clone()) })
+    let after = if place(id).is_some_and(|from| from < to) {
+        Some(to)
+    } else {
+        to.checked_sub(1)
+    };
+    Some(BlockEdit::Move {
+        block: id.to_owned(),
+        after: after.map(|at| lane.blocks[at].id.clone()),
+    })
 }
 
 /// Drop block `id` of the playing patch on block `onto`.
@@ -87,7 +101,10 @@ fn moved(chain: &Chain, id: &str, later: bool) -> Option<BlockEdit> {
         // After the one before the one before (none: first).
         beside(chain, &before?.id).0.map(|block| block.id.clone())
     };
-    Some(BlockEdit::Move { block: id.to_owned(), after })
+    Some(BlockEdit::Move {
+        block: id.to_owned(),
+        after,
+    })
 }
 
 /// `act` done to block `id` of the playing patch.
@@ -106,7 +123,10 @@ pub(super) fn run(rig: &Rig, id: &str, act: Act) {
             copy();
             Some(BlockEdit::Delete { block })
         }
-        Act::Paste => COPIED.peek().clone().map(|copied| BlockEdit::Add { block: copied, after: Some(block) }),
+        Act::Paste => COPIED.peek().clone().map(|copied| BlockEdit::Add {
+            block: copied,
+            after: Some(block),
+        }),
         Act::Double => Some(BlockEdit::Stack { block }),
         Act::Earlier => moved(&chain, id, false),
         Act::Later => moved(&chain, id, true),
@@ -128,11 +148,17 @@ fn items(chain: &Chain, block: &Block, copied: Option<&Block>) -> Vec<Item> {
         Item::Sep,
         Item::run(COPY, "Copy"),
         Item::run(CUT, "Cut"),
-        Item::run(PASTE, "Paste after").detail(copied.map(rig::block_name).unwrap_or_default()).unless(none(copied.is_some(), "Nothing copied")),
+        Item::run(PASTE, "Paste after")
+            .detail(copied.map(rig::block_name).unwrap_or_default())
+            .unless(none(copied.is_some(), "Nothing copied")),
         Item::run(DOUBLE, "Duplicate"),
         Item::Sep,
-        Item::run(EARLIER, "Move earlier").detail(past(before)).unless(none(before.is_some(), "First in the chain")),
-        Item::run(LATER, "Move later").detail(past(after)).unless(none(after.is_some(), "Last in the chain")),
+        Item::run(EARLIER, "Move earlier")
+            .detail(past(before))
+            .unless(none(before.is_some(), "First in the chain")),
+        Item::run(LATER, "Move later")
+            .detail(past(after))
+            .unless(none(after.is_some(), "Last in the chain")),
         Item::Sep,
         Item::delete(DELETE, "Delete"),
     ]
@@ -141,7 +167,9 @@ fn items(chain: &Chain, block: &Block, copied: Option<&Block>) -> Vec<Item> {
 /// The menu of block `id` of the playing patch, at `(x, y)` of the window.
 pub(super) fn open(rig: &Rig, host: Option<PopupHost>, id: &str, x: f64, y: f64) {
     let chain = rig.profile.peek().playing_patch().chain.clone();
-    let Some(block) = chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id) else { return };
+    let Some(block) = chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id) else {
+        return;
+    };
     open_menu(host, x, y, items(&chain, block, COPIED.peek().as_ref()), on_pick(rig, id));
 }
 
@@ -190,7 +218,12 @@ mod tests {
     #[test]
     fn a_block_moves_one_place_and_not_past_an_end() {
         let chain = chain();
-        let to = |after: Option<&str>| Some(BlockEdit::Move { block: "amp".into(), after: after.map(Into::into) });
+        let to = |after: Option<&str>| {
+            Some(BlockEdit::Move {
+                block: "amp".into(),
+                after: after.map(Into::into),
+            })
+        };
         assert_eq!(moved(&chain, "amp", true), to(Some("verb")));
         assert_eq!(moved(&chain, "amp", false), to(None), "first");
         assert_eq!(moved(&chain, "drive", false), None);

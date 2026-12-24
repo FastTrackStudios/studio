@@ -45,7 +45,11 @@ pub fn live_set(tracks: &[Routed]) -> Vec<bool> {
 pub fn live_print(ids: &[u64], live: &[bool]) -> u64 {
     // FNV-1a over (place, id) of each live track: the same on every run.
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for (place, id) in ids.iter().enumerate().filter(|(place, _)| live.get(*place).copied().unwrap_or(false)) {
+    for (place, id) in ids
+        .iter()
+        .enumerate()
+        .filter(|(place, _)| live.get(*place).copied().unwrap_or(false))
+    {
         for byte in (place as u64).to_le_bytes().into_iter().chain(id.to_le_bytes()) {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
         }

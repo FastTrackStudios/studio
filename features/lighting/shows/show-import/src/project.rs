@@ -14,8 +14,8 @@ use tempo_map::TempoMap;
 use time::Seconds;
 use track::{Track, TrackId};
 
-use crate::scenes::{Layer, cut};
 use crate::clock::{AudioPlan, audio_start, bar_starts, song_clock};
+use crate::scenes::{Layer, cut};
 use crate::translate::{OldSong, Translation, translate};
 
 /// The Ignition folder: every lighting track of the show is in it.
@@ -189,10 +189,16 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
     // The band's notes as markers after the regions; the drums' onsets as
     // hit items in the Ignition folder, never markers (`drum_markers`: the
     // same steps a session that has them takes when it opens).
-    let markers: Vec<Marker> = translation.markers.iter().map(|(beat, name)| Marker::new(next(), seconds(beat.min(end_beat)), name.clone())).collect();
+    let markers: Vec<Marker> = translation
+        .markers
+        .iter()
+        .map(|(beat, name)| Marker::new(next(), seconds(beat.min(end_beat)), name.clone()))
+        .collect();
     project.marks = Marks::from_parts(markers, regions, []);
     let drums = crate::drum_markers::migration(&project);
-    project = project.apply_all(&drums.actions).map_err(|why| ImportError::Item(format!("the drums' hits: {why}")))?;
+    project = project
+        .apply_all(&drums.actions)
+        .map_err(|why| ImportError::Item(format!("the drums' hits: {why}")))?;
     let venue = show_cook::stage::venue_project(sources.venue, sources.profile, sources.fixtures)?;
     project.fixtures = venue.fixtures;
     project.patch = venue.patch;
@@ -204,7 +210,12 @@ pub fn import(sources: &Sources<'_>) -> Result<Imported, ImportError> {
         .collect();
     project.show.library.scenes = scenes
         .iter()
-        .map(|(name, palettes)| (name.clone(), show::Json(serde_json::to_string(palettes).expect("palettes serialize"))))
+        .map(|(name, palettes)| {
+            (
+                name.clone(),
+                show::Json(serde_json::to_string(palettes).expect("palettes serialize")),
+            )
+        })
         .collect();
     // Its colours, colour pool and beams as typed palettes (#868), the
     // rest of the library as it was: the desk picks from these.

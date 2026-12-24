@@ -15,7 +15,13 @@ use crate::picture::lamp_colour;
 use crate::shell::Output;
 
 /// What a group's row has a place for.
-const FAMILIES: [(Family, &str); 5] = [(Family::Level, "Level"), (Family::Colour, "Colour"), (Family::Position, "Pos"), (Family::Beam, "Beam"), (Family::Fx, "FX")];
+const FAMILIES: [(Family, &str); 5] = [
+    (Family::Level, "Level"),
+    (Family::Colour, "Colour"),
+    (Family::Position, "Pos"),
+    (Family::Beam, "Beam"),
+    (Family::Fx, "FX"),
+];
 /// How long taking a fixture off the wire is held, ms.
 const UNPATCH_MS: f64 = 800.0;
 
@@ -54,7 +60,13 @@ pub fn RigPage(
             div { class: "gn-scroll", FixtureTester { key: "{fixture.chan}", fixture, on_test, on_close: move |()| testing.set(None) } }
         };
     }
-    let part = if outputs() { Part::Outputs } else if addresses() && patch.is_some() { Part::Addresses } else { Part::Groups };
+    let part = if outputs() {
+        Part::Outputs
+    } else if addresses() && patch.is_some() {
+        Part::Addresses
+    } else {
+        Part::Groups
+    };
     let mut options = vec![(Part::Groups, "Groups".to_owned())];
     if patch.is_some() {
         options.push((Part::Addresses, "Addresses".to_owned()));
@@ -152,11 +164,22 @@ fn Groups(hands: Hands, on_light: Callback<LightAsk>) -> Element {
 
 /// A universe's fixtures, and how many of its channels they take.
 fn load_of(patch: &PhonePatch, universe: u16) -> (usize, usize) {
-    (patch.on(universe).len(), patch.slots(universe).iter().filter(|slot| !matches!(slot, Slot::Free)).count())
+    (
+        patch.on(universe).len(),
+        patch.slots(universe).iter().filter(|slot| !matches!(slot, Slot::Free)).count(),
+    )
 }
 
 fn wire_words(universe: &UniverseStatus) -> (bool, String) {
-    let by: Vec<&str> = universe.protocols.iter().map(|protocol| match protocol { Protocol::Sacn => "sACN", Protocol::Artnet => "Art-Net", Protocol::Usb => "USB" }).collect();
+    let by: Vec<&str> = universe
+        .protocols
+        .iter()
+        .map(|protocol| match protocol {
+            Protocol::Sacn => "sACN",
+            Protocol::Artnet => "Art-Net",
+            Protocol::Usb => "USB",
+        })
+        .collect();
     match &universe.usb {
         Some(usb) if !usb.connected => (false, "USB unplugged".to_owned()),
         _ if by.is_empty() => (false, "Not open".to_owned()),
@@ -167,7 +190,12 @@ fn wire_words(universe: &UniverseStatus) -> (bool, String) {
 /// What goes out: each universe and how, what's wrong, and the output held
 /// or live.
 #[component]
-fn Outputs(wire: Option<ReadSignal<Option<OutputStatus>>>, output: Output, on_output: Callback<()>, #[props(default)] patch: Option<PhonePatch>) -> Element {
+fn Outputs(
+    wire: Option<ReadSignal<Option<OutputStatus>>>,
+    output: Output,
+    on_output: Callback<()>,
+    #[props(default)] patch: Option<PhonePatch>,
+) -> Element {
     let status = wire.and_then(|wire| wire()).unwrap_or_default();
     let held = output == Output::Blind;
     let head = match &output {
@@ -226,10 +254,16 @@ fn Addresses(patch: PhonePatch, press: Callback<AddressPress>) -> Element {
     let first = universes.first().map(|(universe, _)| *universe);
     let mut showing = use_signal(|| first);
     let mut picked = use_signal(|| None::<u32>);
-    let now = showing().filter(|now| universes.iter().any(|(each, _)| each == now)).or_else(|| if off > 0 && showing().is_none() { None } else { first });
+    let now = showing()
+        .filter(|now| universes.iter().any(|(each, _)| each == now))
+        .or_else(|| if off > 0 && showing().is_none() { None } else { first });
     let conflicts = patch.conflicts().len();
     let rows: Vec<(Option<u16>, PatchedFixture)> = match now {
-        Some(universe) => patch.on(universe).into_iter().map(|(start, fixture)| (Some(start), fixture.clone())).collect(),
+        Some(universe) => patch
+            .on(universe)
+            .into_iter()
+            .map(|(start, fixture)| (Some(start), fixture.clone()))
+            .collect(),
         None => patch.unpatched().into_iter().map(|fixture| (None, fixture.clone())).collect(),
     };
     let count = rows.len();
@@ -310,7 +344,9 @@ fn Channels(patch: PhonePatch, universe: u16, picked: Signal<Option<u32>>) -> El
 #[component]
 fn Mover(patch: PhonePatch, chan: u32, press: Callback<AddressPress>) -> Element {
     let testing = try_use_context::<RigTest>();
-    let Some(fixture) = patch.fixture(chan).cloned() else { return rsx! {} };
+    let Some(fixture) = patch.fixture(chan).cloned() else {
+        return rsx! {};
+    };
     let was = fixture.addresses.first().copied();
     let footprint = fixture.footprint.max(1);
     let mut draft = use_signal(|| {
@@ -318,7 +354,12 @@ fn Mover(patch: PhonePatch, chan: u32, press: Callback<AddressPress>) -> Element
         Draft { universe, start }
     });
     let now = draft();
-    let over: Vec<String> = patch.clashes(chan, now.universe, now.start).iter().filter_map(|other| patch.fixture(*other)).map(|other| other.name.clone()).collect();
+    let over: Vec<String> = patch
+        .clashes(chan, now.universe, now.start)
+        .iter()
+        .filter_map(|other| patch.fixture(*other))
+        .map(|other| other.name.clone())
+        .collect();
     let free = patch.next_free(chan, now.universe);
     let moved = was != Some((now.universe, now.start));
     let settable = moved && over.is_empty();
@@ -368,7 +409,12 @@ mod tests {
 
     #[test]
     fn a_universe_says_how_it_goes_out_or_why_not() {
-        let mut universe = UniverseStatus { universe: 1, protocols: vec![Protocol::Sacn, Protocol::Artnet], sent: 9, usb: None };
+        let mut universe = UniverseStatus {
+            universe: 1,
+            protocols: vec![Protocol::Sacn, Protocol::Artnet],
+            sent: 9,
+            usb: None,
+        };
         assert_eq!(wire_words(&universe), (true, "sACN, Art-Net".to_owned()));
         universe.protocols.clear();
         assert_eq!(wire_words(&universe), (false, "Not open".to_owned()));

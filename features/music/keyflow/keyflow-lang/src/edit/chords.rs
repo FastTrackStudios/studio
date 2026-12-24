@@ -93,7 +93,10 @@ fn tied(rhythm: &ChordRhythm) -> bool {
 fn spelling(rhythm: &ChordRhythm) -> Spelling {
     match rhythm {
         ChordRhythm::Default => Spelling::Bare,
-        ChordRhythm::Slashes { count, dotted, .. } => Spelling::Slashes { count: *count, dotted: *dotted },
+        ChordRhythm::Slashes { count, dotted, .. } => Spelling::Slashes {
+            count: *count,
+            dotted: *dotted,
+        },
         ChordRhythm::Explicit(_) => Spelling::Value,
     }
 }
@@ -296,7 +299,15 @@ impl ChordBar {
         }
         let mut at = 0;
         for ((slot, ticks), (spelt, before, after, tie)) in slots.iter().zip(how) {
-            bar.written.push(Written { slot: slot.clone(), at, ticks: *ticks, spelling: spelt, before, after, tied: tie });
+            bar.written.push(Written {
+                slot: slot.clone(),
+                at,
+                ticks: *ticks,
+                spelling: spelt,
+                before,
+                after,
+                tied: tie,
+            });
             at += ticks;
         }
         for (slot, len) in slots.into_iter().filter(|s| s.1 > 0) {
@@ -311,13 +322,17 @@ impl ChordBar {
                 // (a 7/8 or 5/4 bar of one chord).
                 if matches!(slot, Slot::Chord(_)) && parts.iter().map(|d| d.ticks()).sum::<u32>() == len {
                     let held = std::iter::once(slot.clone()).chain(std::iter::repeat(Slot::Hold));
-                    bar.events.extend(held.zip(parts).map(|(slot, duration)| ChordEvent { slot, duration }));
+                    bar.events
+                        .extend(held.zip(parts).map(|(slot, duration)| ChordEvent { slot, duration }));
                     continue;
                 }
                 // A rest, or a chord held on, of no one value (a 5/4 bar's
                 // `r1`): one after another, as many as it takes.
                 if matches!(slot, Slot::Rest | Slot::Hold) {
-                    bar.events.extend(parts.into_iter().map(|duration| ChordEvent { slot: slot.clone(), duration }));
+                    bar.events.extend(parts.into_iter().map(|duration| ChordEvent {
+                        slot: slot.clone(),
+                        duration,
+                    }));
                     continue;
                 }
                 bar.locked = Some("a chord in it lasts no single note value".to_owned());
@@ -436,7 +451,10 @@ impl ChordBar {
         let alone = runs.len() == 1;
         // The bar's own style, for a chord written anew: note values where
         // its chords were written in them, else slashes.
-        let in_values = self.written.iter().any(|w| matches!(w.slot, Slot::Chord(_)) && w.spelling == Spelling::Value)
+        let in_values = self
+            .written
+            .iter()
+            .any(|w| matches!(w.slot, Slot::Chord(_)) && w.spelling == Spelling::Value)
             && !self.written.iter().any(|w| matches!(w.spelling, Spelling::Slashes { .. }));
         // A bar with hits (a length off the beat: `Dm_8`) writes its new
         // chords in note values, as the charts write such bars (`Dm_2 ~
@@ -459,7 +477,10 @@ impl ChordBar {
                 let at = start;
                 start += ticks;
                 match slot {
-                    Slot::Rest | Slot::Space => Duration::split_from(at, ticks, self.beat, self.length).into_iter().map(|d| (slot.clone(), d.ticks())).collect(),
+                    Slot::Rest | Slot::Space => Duration::split_from(at, ticks, self.beat, self.length)
+                        .into_iter()
+                        .map(|d| (slot.clone(), d.ticks()))
+                        .collect(),
                     slot => vec![(slot, ticks)],
                 }
             })
@@ -468,7 +489,10 @@ impl ChordBar {
         let mut at = 0;
         for (slot, ticks) in runs {
             let was = self.written.iter().find(|w| w.slot == slot && w.at == at && w.ticks == ticks);
-            let slashed_before = self.written.iter().any(|w| w.slot == slot && w.at == at && matches!(w.spelling, Spelling::Bare | Spelling::Slashes { .. }));
+            let slashed_before = self
+                .written
+                .iter()
+                .any(|w| w.slot == slot && w.at == at && matches!(w.spelling, Spelling::Bare | Spelling::Slashes { .. }));
             at += ticks;
             // As it was written, when it's where it was; else as Keyflow
             // writes a chart: the chord alone bare, whole beats in
@@ -479,16 +503,22 @@ impl ChordBar {
             let tied_on = was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks));
             let spelt = match (was, &slot) {
                 (was, Slot::Chord(_))
-                    if tied_on && (hits || was.is_some_and(|w| matches!(w.spelling, Spelling::Slashes { .. }))) && Duration::split(ticks).len() == 1 =>
+                    if tied_on
+                        && (hits || was.is_some_and(|w| matches!(w.spelling, Spelling::Slashes { .. })))
+                        && Duration::split(ticks).len() == 1 =>
                 {
                     Spelling::Value
                 }
                 (Some(was), _) => was.spelling,
                 (None, Slot::Chord(_)) if alone && ticks == self.length => Spelling::Bare,
-                (None, Slot::Chord(_)) if (slashed_before || !(in_values || hits)) && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 => Spelling::Slashes {
-                    count: u8::try_from(ticks / self.beat).unwrap_or(1),
-                    dotted: false,
-                },
+                (None, Slot::Chord(_))
+                    if (slashed_before || !(in_values || hits)) && self.beat > 0 && ticks % self.beat == 0 && ticks / self.beat <= 16 =>
+                {
+                    Spelling::Slashes {
+                        count: u8::try_from(ticks / self.beat).unwrap_or(1),
+                        dotted: false,
+                    }
+                }
                 (None, _) => Spelling::Value,
             };
             let length = match spelt {
@@ -496,7 +526,10 @@ impl ChordBar {
                 Spelling::Slashes { count, dotted } => format!(" {}{}", "/".repeat(usize::from(count)), if dotted { "." } else { "" }),
                 Spelling::Value => {
                     let parts = Duration::split(ticks);
-                    match (parts.as_slice(), Value::ALL.into_iter().find(|v| Duration::triplet(*v).ticks() == ticks)) {
+                    match (
+                        parts.as_slice(),
+                        Value::ALL.into_iter().find(|v| Duration::triplet(*v).ticks() == ticks),
+                    ) {
                         ([d], _) => format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))),
                         // A triplet's value: `_4t`.
                         (_, Some(v)) => format!("{}t", v.lilypond()),
@@ -514,12 +547,26 @@ impl ChordBar {
                 }
                 (Slot::Chord(t), _) => format!("{t}{length}"),
                 (_, Spelling::Bare) => silence.to_owned(),
-                (_, Spelling::Slashes { .. }) => format!("{silence}{}", Duration::split(ticks).first().map_or(String::new(), |d| format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))))),
+                (_, Spelling::Slashes { .. }) => format!(
+                    "{silence}{}",
+                    Duration::split(ticks).first().map_or(String::new(), |d| format!(
+                        "{}{}",
+                        d.value.lilypond(),
+                        ".".repeat(usize::from(d.dots))
+                    ))
+                ),
                 (_, Spelling::Value) => format!("{silence}{length}"),
             };
             let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
-            let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) { "~" } else { "" };
-            let words: Vec<&str> = [before, written.as_str(), tie, after].into_iter().filter(|w| !w.is_empty()).collect();
+            let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) {
+                "~"
+            } else {
+                ""
+            };
+            let words: Vec<&str> = [before, written.as_str(), tie, after]
+                .into_iter()
+                .filter(|w| !w.is_empty())
+                .collect();
             out.push(words.join(" "));
         }
         Ok(out.join(" "))
@@ -589,15 +636,25 @@ pub fn degree(tonic: super::music::Pitch, p: super::music::Pitch) -> String {
 fn token(original: &str) -> String {
     let bare = original.split('_').next().unwrap_or(original);
     // A pull is written after the length (`G_4'`), and is the chord's own.
-    let pull = if bare.len() < original.len() { "'".repeat(pull_of(original)) } else { String::new() };
+    let pull = if bare.len() < original.len() {
+        "'".repeat(pull_of(original))
+    } else {
+        String::new()
+    };
     // A degree and a seventh written together (`37`) are read split
     // (`3:7`): written back as they're written.
     let marks = bare.len() - bare.trim_start_matches(['>', '.', '\'', '!', '^']).len();
     let (front, rest) = bare.split_at(marks);
-    let degree = rest.len() - rest.trim_start_matches(['b', '#']).trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let degree = rest.len()
+        - rest
+            .trim_start_matches(['b', '#'])
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
     let accidentals = rest.len() - rest.trim_start_matches(['b', '#']).len();
     match rest[degree..].strip_prefix(':') {
-        Some(after) if degree > accidentals && after.starts_with(|c: char| c.is_ascii_digit()) => format!("{front}{}{after}{pull}", &rest[..degree]),
+        Some(after) if degree > accidentals && after.starts_with(|c: char| c.is_ascii_digit()) => {
+            format!("{front}{}{after}{pull}", &rest[..degree])
+        }
         _ => format!("{bare}{pull}"),
     }
 }
@@ -845,8 +902,17 @@ mod tests {
         };
         let chord = |t: &str, beats: u32| (Slot::Chord(t.to_owned()), beats * BEAT);
         let rest = |beats: u32| (Slot::Rest, beats * BEAT);
-        assert_eq!(read("1 / 1 / r4 '37 /"), (vec![chord("1", 1), chord("1", 1), rest(1), chord("'37", 1)], Ok("1 / 1 / r4 '37 /".to_owned())));
-        assert_eq!(read("1_2 r4 '37_4"), (vec![chord("1", 2), rest(1), chord("'37", 1)], Ok("1_2 r4 '37_4".to_owned())));
+        assert_eq!(
+            read("1 / 1 / r4 '37 /"),
+            (
+                vec![chord("1", 1), chord("1", 1), rest(1), chord("'37", 1)],
+                Ok("1 / 1 / r4 '37 /".to_owned())
+            )
+        );
+        assert_eq!(
+            read("1_2 r4 '37_4"),
+            (vec![chord("1", 2), rest(1), chord("'37", 1)], Ok("1_2 r4 '37_4".to_owned()))
+        );
     }
 
     #[test]
@@ -867,7 +933,11 @@ mod tests {
         for (meter, length, split) in [("7/8", BEAT * 7 / 2, "G // D /////"), ("5/4", BEAT * 5, "G // D ///")] {
             let chart = parse_chart(&format!("T - A\n#G {meter}\n\nVS 1\nG\n")).unwrap();
             let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
-            assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Chord("G".into()), length)]), "{meter}");
+            assert_eq!(
+                (bar.locked.clone(), bar.folded()),
+                (None, vec![(Slot::Chord("G".into()), length)]),
+                "{meter}"
+            );
             assert_eq!(bar.to_text().as_deref(), Ok("G"), "{meter}: as it was written");
             let from = bar.beat * 2;
             bar.overwrite(from, length - from, &Slot::Chord("D".into()));
@@ -905,7 +975,10 @@ mod tests {
         assert_eq!(with_push("''b7", 0), "b7");
         assert_eq!((with_quality("G'", "7"), retyped("G''", "Am")), (Some("G7'".into()), "Am''".into()));
         assert_eq!((pull_of("G"), pull_of("'G"), pull_of(">G/B''")), (0, 0, 2));
-        assert_eq!((with_pull(">'G", 1), with_pull("G'", 2), with_push("G''", 1), with_push("G'", 0)), (">G'".into(), "G''".into(), "'G".into(), "G".into()));
+        assert_eq!(
+            (with_pull(">'G", 1), with_pull("G'", 2), with_push("G''", 1), with_push("G'", 0)),
+            (">G'".into(), "G''".into(), "'G".into(), "G".into())
+        );
     }
 
     #[test]

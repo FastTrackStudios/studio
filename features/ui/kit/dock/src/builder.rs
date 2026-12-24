@@ -94,12 +94,8 @@ impl DockLayoutBuilder {
 
     /// Build as a DockNode (for nesting in other builders).
     pub fn build_node(self) -> DockNode {
-        let first = self
-            .first
-            .unwrap_or_else(|| DockNode::tile(PanelId::Performance));
-        let second = self
-            .second
-            .unwrap_or_else(|| DockNode::tile(PanelId::Settings));
+        let first = self.first.unwrap_or_else(|| DockNode::tile(PanelId::Performance));
+        let second = self.second.unwrap_or_else(|| DockNode::tile(PanelId::Settings));
         DockNode::Split {
             direction: self.direction,
             ratio: self.ratio.clamp(5.0, 95.0),

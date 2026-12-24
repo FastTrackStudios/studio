@@ -16,7 +16,10 @@ fn main() {
         std::process::exit(2);
     };
     let path = std::path::Path::new(chart);
-    let title = args.get(2).cloned().unwrap_or_else(|| path.file_stem().map_or_else(|| "Chart".into(), |stem| stem.to_string_lossy().into_owned()));
+    let title = args.get(2).cloned().unwrap_or_else(|| {
+        path.file_stem()
+            .map_or_else(|| "Chart".into(), |stem| stem.to_string_lossy().into_owned())
+    });
     let text = std::fs::read_to_string(path).unwrap_or_else(|why| {
         eprintln!("{chart}: {why}");
         std::process::exit(1);
@@ -32,7 +35,9 @@ fn main() {
     });
     // Its chart's track twice a row's height and its parts beside it, as
     // laying a chart makes them.
-    let song = ProjectState::default().apply_all(&applied.actions).expect("the song takes its chart");
+    let song = ProjectState::default()
+        .apply_all(&applied.actions)
+        .expect("the song takes its chart");
     let folder = std::path::Path::new(folder);
     std::fs::create_dir_all(folder).expect("the session's folder");
     let out = folder.join(format!("{title}.session"));

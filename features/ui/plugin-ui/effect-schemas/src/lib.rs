@@ -176,7 +176,15 @@ const LEVEL_FEEDS: &[&str] = &["input", "output"];
 /// reverb alone (`reverb-engine`'s `ReverbController::spectra`), how long
 /// the tail rings at each of the spectra's frequencies and altogether, in
 /// seconds (`ReverbController::tail`), and the chain's levels.
-const REVERB_FEEDS: &[&str] = &["spectrum", "spectrum_input", "spectrum_wet", "tail_curve", "tail_seconds", "input", "output"];
+const REVERB_FEEDS: &[&str] = &[
+    "spectrum",
+    "spectrum_input",
+    "spectrum_wet",
+    "tail_curve",
+    "tail_seconds",
+    "input",
+    "output",
+];
 
 /// The limiter's schema version.
 pub const LIMITER_VERSION: u32 = 1;

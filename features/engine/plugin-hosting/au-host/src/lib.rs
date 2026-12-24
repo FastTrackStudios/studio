@@ -86,7 +86,16 @@ pub fn codes_of(text: &str) -> Option<(u32, u32, u32)> {
 }
 
 fn four_chars(code: u32) -> String {
-    code.to_be_bytes().iter().map(|byte| if byte.is_ascii_graphic() || *byte == b' ' { *byte as char } else { '?' }).collect()
+    code.to_be_bytes()
+        .iter()
+        .map(|byte| {
+            if byte.is_ascii_graphic() || *byte == b' ' {
+                *byte as char
+            } else {
+                '?'
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

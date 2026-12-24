@@ -47,7 +47,11 @@ pub fn connect(addr: SocketAddr, me: PeerId, pass: &str) -> Result<(WebCarrier, 
     stream.set_nodelay(true).map_err(|why| why.to_string())?;
     stream.set_read_timeout(Some(ANSWER)).map_err(|why| why.to_string())?;
     let (mut socket, _) = tungstenite::client(format!("ws://{addr}/"), stream).map_err(|why| format!("{addr}: {why}"))?;
-    let hello = serde_json::to_string(&Hello { peer: me.0, pass: pass.to_owned() }).map_err(|why| why.to_string())?;
+    let hello = serde_json::to_string(&Hello {
+        peer: me.0,
+        pass: pass.to_owned(),
+    })
+    .map_err(|why| why.to_string())?;
     socket.send(Message::Text(hello.into())).map_err(|why| why.to_string())?;
     let carrier = match socket.read().map_err(|why| why.to_string())? {
         Message::Binary(frame) => match Down::decode(&frame) {
@@ -61,9 +65,18 @@ pub fn connect(addr: SocketAddr, me: PeerId, pass: &str) -> Result<(WebCarrier, 
     let stop = Arc::new(AtomicBool::new(false));
     let thread = {
         let (carrier, stop) = (carrier.clone(), stop.clone());
-        thread::Builder::new().name("web-carrier".into()).spawn(move || run(&mut socket, &carrier, &stop)).map_err(|why| why.to_string())?
+        thread::Builder::new()
+            .name("web-carrier".into())
+            .spawn(move || run(&mut socket, &carrier, &stop))
+            .map_err(|why| why.to_string())?
     };
-    Ok((carrier, NativeLink { stop, thread: Some(thread) }))
+    Ok((
+        carrier,
+        NativeLink {
+            stop,
+            thread: Some(thread),
+        },
+    ))
 }
 
 fn run(socket: &mut WebSocket<TcpStream>, carrier: &WebCarrier, stop: &AtomicBool) {

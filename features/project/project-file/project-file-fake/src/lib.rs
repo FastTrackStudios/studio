@@ -6,8 +6,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use project_file::{
-    BackupReport, FileDone, ImportReport, IntegrityCheck, ProjectFile, ProjectFileAction, ProjectFileAnswer, ProjectFileError, ProjectFileQuery, ProjectFiles,
-    SavedCheck, SongFile, When, backup_path, prune_plan,
+    BackupReport, FileDone, ImportReport, IntegrityCheck, ProjectFile, ProjectFileAction, ProjectFileAnswer, ProjectFileError,
+    ProjectFileQuery, ProjectFiles, SavedCheck, SongFile, When, backup_path, prune_plan,
 };
 
 pub struct MemoryFiles {
@@ -68,7 +68,9 @@ impl ProjectFiles for MemoryFiles {
                 *files = next.opened(opened, now);
                 return Ok(FileDone::Done);
             }
-            ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. } | ProjectFileAction::CheckpointSession { .. } => FileDone::Done,
+            ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. } | ProjectFileAction::CheckpointSession { .. } => {
+                FileDone::Done
+            }
         };
         *files = next;
         Ok(done)

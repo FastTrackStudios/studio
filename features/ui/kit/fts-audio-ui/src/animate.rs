@@ -53,10 +53,7 @@ pub fn use_frame_clock(active: bool, period: std::time::Duration) {
                 }
             }
         });
-        std::rc::Rc::new(Clock {
-            running,
-            active: ticking,
-        })
+        std::rc::Rc::new(Clock { running, active: ticking })
     });
     clock.active.store(active, Relaxed);
 }

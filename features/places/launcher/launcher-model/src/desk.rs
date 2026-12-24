@@ -120,7 +120,10 @@ impl DeskGroup {
     /// The colour it's showing: its colour column's live entry's.
     #[must_use]
     pub fn colour(&self) -> Vec<String> {
-        self.column(Family::Colour).and_then(|column| column.entries.iter().find(|entry| entry.live)).map(|entry| entry.swatch.clone()).unwrap_or_default()
+        self.column(Family::Colour)
+            .and_then(|column| column.entries.iter().find(|entry| entry.live))
+            .map(|entry| entry.swatch.clone())
+            .unwrap_or_default()
     }
 
     /// The level it's at: its level column's live entry's, times the
@@ -129,7 +132,11 @@ impl DeskGroup {
     pub fn level(&self) -> Option<f32> {
         let column = self.column(Family::Level)?;
         let entry = column.entries.iter().find(|entry| entry.live)?;
-        Some(if entry.off { 0.0 } else { entry.level.unwrap_or(1.0) * column.level })
+        Some(if entry.off {
+            0.0
+        } else {
+            entry.level.unwrap_or(1.0) * column.level
+        })
     }
 
     /// Someone has taken a column of it from the show.
@@ -206,19 +213,29 @@ impl PhoneDesk {
             let name = group.unwrap_or_else(|| "Looks".to_owned());
             match groups.iter_mut().find(|each| each.name == name) {
                 Some(each) => each.columns.push(column),
-                None => groups.push(DeskGroup { name, columns: vec![column] }),
+                None => groups.push(DeskGroup {
+                    name,
+                    columns: vec![column],
+                }),
             }
         }
         for group in &mut groups {
             group.columns.sort_by_key(|column| column.family);
         }
-        PhoneDesk { groups, ..PhoneDesk::default() }
+        PhoneDesk {
+            groups,
+            ..PhoneDesk::default()
+        }
     }
 
     /// Its energy levels, calmest first.
     #[must_use]
     pub fn levels(&self) -> Vec<String> {
-        if self.levels.is_empty() { crate::busk::default_levels() } else { self.levels.clone() }
+        if self.levels.is_empty() {
+            crate::busk::default_levels()
+        } else {
+            self.levels.clone()
+        }
     }
 
     /// The saved look of this name.
@@ -230,13 +247,20 @@ impl PhoneDesk {
     /// The groups with a column of the Looks tab (`looks`) or the FX tab.
     #[must_use]
     pub fn groups_for(&self, looks: bool) -> Vec<&DeskGroup> {
-        self.groups.iter().filter(|group| group.columns.iter().any(|column| column.family.on_looks() == looks)).collect()
+        self.groups
+            .iter()
+            .filter(|group| group.columns.iter().any(|column| column.family.on_looks() == looks))
+            .collect()
     }
 
     /// How many columns someone has taken from the show.
     #[must_use]
     pub fn taken(&self) -> usize {
-        self.groups.iter().flat_map(|group| &group.columns).filter(|column| column.whose != Whose::Show && column.active).count()
+        self.groups
+            .iter()
+            .flat_map(|group| &group.columns)
+            .filter(|column| column.whose != Whose::Show && column.active)
+            .count()
     }
 }
 
@@ -244,7 +268,14 @@ impl PhoneDesk {
     /// The families the chosen groups have among `of`, in order.
     #[must_use]
     pub fn families(&self, chosen: &[usize], of: &[Family]) -> Vec<Family> {
-        of.iter().copied().filter(|family| chosen.iter().any(|n| self.groups.get(*n).is_some_and(|group| group.column(*family).is_some()))).collect()
+        of.iter()
+            .copied()
+            .filter(|family| {
+                chosen
+                    .iter()
+                    .any(|n| self.groups.get(*n).is_some_and(|group| group.column(*family).is_some()))
+            })
+            .collect()
     }
 
     /// The chosen groups' columns of `family`.
@@ -263,8 +294,16 @@ impl PhoneDesk {
             .entries
             .iter()
             .map(|entry| {
-                let on_all = |held: fn(&DeskEntry) -> bool| columns.iter().all(|column| column.entries.iter().any(|each| each.name == entry.name && held(each)));
-                DeskEntry { live: on_all(|each| each.live), held: on_all(|each| each.held), ..entry.clone() }
+                let on_all = |held: fn(&DeskEntry) -> bool| {
+                    columns
+                        .iter()
+                        .all(|column| column.entries.iter().any(|each| each.name == entry.name && held(each)))
+                };
+                DeskEntry {
+                    live: on_all(|each| each.live),
+                    held: on_all(|each| each.held),
+                    ..entry.clone()
+                }
             })
             .collect()
     }
@@ -276,7 +315,13 @@ impl PhoneDesk {
     pub fn press_entry(&self, chosen: &[usize], family: Family, entry: &str, make: impl Fn(u32, u32) -> DeskPress) -> Vec<DeskPress> {
         self.columns(chosen, family)
             .into_iter()
-            .filter_map(|column| column.entries.iter().find(|each| each.name == entry).map(|each| make(column.id, each.id)))
+            .filter_map(|column| {
+                column
+                    .entries
+                    .iter()
+                    .find(|each| each.name == entry)
+                    .map(|each| make(column.id, each.id))
+            })
             .collect()
     }
 
@@ -311,7 +356,10 @@ impl PhoneDesk {
             }
         }
         let head = |members: &[usize]| members.iter().copied().find(|n| !self.groups[*n].name.contains(' '));
-        let mut main = Cluster { name: "Main".to_owned(), members: Vec::new() };
+        let mut main = Cluster {
+            name: "Main".to_owned(),
+            members: Vec::new(),
+        };
         let mut rest = Vec::new();
         for (key, members) in families {
             if members.len() == 1 {
@@ -325,7 +373,10 @@ impl PhoneDesk {
                 }
                 None => {
                     let mut letters = key.chars();
-                    letters.next().map(|first| format!("{}{}s", first.to_uppercase(), letters.as_str())).unwrap_or_default()
+                    letters
+                        .next()
+                        .map(|first| format!("{}{}s", first.to_uppercase(), letters.as_str()))
+                        .unwrap_or_default()
                 }
             };
             rest.push(Cluster { name, members });
@@ -352,9 +403,16 @@ impl Hold {
     /// Who has `columns`, together: a hand's if a hand has any.
     #[must_use]
     pub fn of(columns: &[&DeskColumn]) -> Hold {
-        let taken: Vec<&&DeskColumn> = columns.iter().filter(|column| column.active && column.whose != Whose::Show).collect();
+        let taken: Vec<&&DeskColumn> = columns
+            .iter()
+            .filter(|column| column.active && column.whose != Whose::Show)
+            .collect();
         if taken.iter().any(|column| matches!(column.whose, Whose::Hand(_))) {
-            if taken.iter().all(|column| column.locked) { Hold::Locked } else { Hold::Yours }
+            if taken.iter().all(|column| column.locked) {
+                Hold::Locked
+            } else {
+                Hold::Yours
+            }
         } else if taken.is_empty() {
             Hold::Show
         } else {
@@ -377,13 +435,29 @@ pub enum DeskParam {
 /// A press on the phone's desk.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DeskPress {
-    Select { column: u32, entry: u32 },
+    Select {
+        column: u32,
+        entry: u32,
+    },
     /// A hit held (`down`) or let go.
-    Flash { column: u32, entry: u32, down: bool },
+    Flash {
+        column: u32,
+        entry: u32,
+        down: bool,
+    },
     /// Give the column back to the show.
-    Release { column: u32 },
-    Lock { column: u32, on: bool },
-    Param { column: u32, param: DeskParam, value: f32 },
+    Release {
+        column: u32,
+    },
+    Lock {
+        column: u32,
+        on: bool,
+    },
+    Param {
+        column: u32,
+        param: DeskParam,
+        value: f32,
+    },
     /// Every column given back.
     ReleaseAll,
     /// The show has no desk: make one from the rig.
@@ -391,7 +465,6 @@ pub enum DeskPress {
     /// Add to the desk what the rig has that it doesn't.
     RefreshDesk,
 }
-
 
 /// Words a wash group's name has ("Front Wash", "Back Pars", "Wall"),
 /// and words of groups that aren't washes (movers, spots).
@@ -427,7 +500,13 @@ fn hue(css: &str) -> Option<(f32, f32)> {
     if chroma < 1e-3 {
         return Some((0.0, saturation));
     }
-    let h = if max == r { 60.0 * ((g - b) / chroma).rem_euclid(6.0) } else if max == g { 60.0 * ((b - r) / chroma + 2.0) } else { 60.0 * ((r - g) / chroma + 4.0) };
+    let h = if max == r {
+        60.0 * ((g - b) / chroma).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / chroma + 2.0)
+    } else {
+        60.0 * ((r - g) / chroma + 4.0)
+    };
     Some((h, saturation))
 }
 
@@ -459,13 +538,22 @@ fn blueness(entry: &DeskEntry) -> f32 {
 /// (the whites and the unsaturated). A preset with no colour isn't made.
 #[must_use]
 pub fn presets_from(colours: &[(String, String)]) -> Vec<ColourPreset> {
-    let with: Vec<(String, String, f32, f32)> = colours.iter().filter_map(|(name, css)| hue(css).map(|(h, s)| (name.clone(), css.clone(), h, s))).collect();
+    let with: Vec<(String, String, f32, f32)> = colours
+        .iter()
+        .filter_map(|(name, css)| hue(css).map(|(h, s)| (name.clone(), css.clone(), h, s)))
+        .collect();
     let make = |name: &str, keep: &dyn Fn(f32, f32) -> bool| {
         let mut picked: Vec<&(String, String, f32, f32)> = with.iter().filter(|(_, _, h, s)| keep(*h, *s)).collect();
         picked.sort_by(|a, b| a.2.total_cmp(&b.2));
-        ColourPreset { name: name.to_owned(), colours: picked.into_iter().map(|(n, c, _, _)| (n.clone(), c.clone())).collect() }
+        ColourPreset {
+            name: name.to_owned(),
+            colours: picked.into_iter().map(|(n, c, _, _)| (n.clone(), c.clone())).collect(),
+        }
     };
-    let song = ColourPreset { name: "Song".to_owned(), colours: colours.to_vec() };
+    let song = ColourPreset {
+        name: "Song".to_owned(),
+        colours: colours.to_vec(),
+    };
     [
         make("Warm", &|h, s| s > 0.3 && (h < 60.0 || h >= 330.0)),
         make("Cool", &|h, s| s > 0.3 && (90.0..300.0).contains(&h)),
@@ -513,13 +601,29 @@ impl PhoneDesk {
     #[must_use]
     pub fn wash_groups(&self) -> Vec<usize> {
         let all: Vec<usize> = (0..self.groups.len()).collect();
-        let main = self.clusters(&all).into_iter().next().map(|cluster| cluster.members).unwrap_or_default();
-        let lit: Vec<usize> = main.into_iter().filter(|n| self.groups[*n].column(Family::Level).is_some() && self.groups[*n].column(Family::Colour).is_some()).collect();
-        let washes: Vec<usize> = lit.iter().copied().filter(|n| has_word(&self.groups[*n].name, &WASH_WORDS)).collect();
+        let main = self
+            .clusters(&all)
+            .into_iter()
+            .next()
+            .map(|cluster| cluster.members)
+            .unwrap_or_default();
+        let lit: Vec<usize> = main
+            .into_iter()
+            .filter(|n| self.groups[*n].column(Family::Level).is_some() && self.groups[*n].column(Family::Colour).is_some())
+            .collect();
+        let washes: Vec<usize> = lit
+            .iter()
+            .copied()
+            .filter(|n| has_word(&self.groups[*n].name, &WASH_WORDS))
+            .collect();
         if !washes.is_empty() {
             return washes;
         }
-        let not_movers: Vec<usize> = lit.iter().copied().filter(|n| !has_word(&self.groups[*n].name, &NOT_WASH_WORDS)).collect();
+        let not_movers: Vec<usize> = lit
+            .iter()
+            .copied()
+            .filter(|n| !has_word(&self.groups[*n].name, &NOT_WASH_WORDS))
+            .collect();
         if not_movers.is_empty() { lit } else { not_movers }
     }
 
@@ -537,12 +641,28 @@ impl PhoneDesk {
     fn level_presses(&self, chosen: &[usize], level: f32) -> Vec<DeskPress> {
         let mut out = Vec::new();
         for n in chosen {
-            let Some(column) = self.groups[*n].column(Family::Level) else { continue };
+            let Some(column) = self.groups[*n].column(Family::Level) else {
+                continue;
+            };
             let near = |e: &&DeskEntry| (e.level.unwrap_or(1.0) - level).abs();
-            let Some(preset) = column.entries.iter().filter(|e| !e.off && !e.flash).min_by(|a, b| near(a).total_cmp(&near(b))) else { continue };
+            let Some(preset) = column
+                .entries
+                .iter()
+                .filter(|e| !e.off && !e.flash)
+                .min_by(|a, b| near(a).total_cmp(&near(b)))
+            else {
+                continue;
+            };
             let sets = preset.level.unwrap_or(1.0).max(f32::EPSILON);
-            out.push(DeskPress::Select { column: column.id, entry: preset.id });
-            out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: (level / sets).clamp(0.0, 1.0) });
+            out.push(DeskPress::Select {
+                column: column.id,
+                entry: preset.id,
+            });
+            out.push(DeskPress::Param {
+                column: column.id,
+                param: DeskParam::Level,
+                value: (level / sets).clamp(0.0, 1.0),
+            });
         }
         out
     }
@@ -576,7 +696,13 @@ impl PhoneDesk {
             Hold::WalkIn => {
                 colour(&mut out, warmth);
                 out.extend(self.level_presses(&washes, WALK_IN_LEVEL));
-                let breathes = |entry: &DeskEntry| if has_word(&entry.name, &BREATHE_WORDS) || entry.effect.as_deref().is_some_and(|e| has_word(e, &BREATHE_WORDS)) { 1.0 } else { 0.0 };
+                let breathes = |entry: &DeskEntry| {
+                    if has_word(&entry.name, &BREATHE_WORDS) || entry.effect.as_deref().is_some_and(|e| has_word(e, &BREATHE_WORDS)) {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                };
                 if let Some(name) = self.best(&washes, Family::Fx, breathes) {
                     out.extend(self.press_entry(&washes, Family::Fx, &name, |column, entry| DeskPress::Select { column, entry }));
                 }
@@ -592,13 +718,33 @@ impl PhoneDesk {
         for (_, group) in self.groups.iter().enumerate().filter(|(n, _)| !lit.contains(n)) {
             let Some(column) = group.column(Family::Level) else { continue };
             match column.entries.iter().find(|entry| entry.off) {
-                Some(off) => out.push(DeskPress::Select { column: column.id, entry: off.id }),
-                None => out.push(DeskPress::Param { column: column.id, param: DeskParam::Level, value: 0.0 }),
+                Some(off) => out.push(DeskPress::Select {
+                    column: column.id,
+                    entry: off.id,
+                }),
+                None => out.push(DeskPress::Param {
+                    column: column.id,
+                    param: DeskParam::Level,
+                    value: 0.0,
+                }),
             }
         }
         if fade > 0.0 {
-            let selected: Vec<u32> = out.iter().filter_map(|press| if let DeskPress::Select { column, .. } = press { Some(*column) } else { None }).collect();
-            let fades = selected.into_iter().map(|column| DeskPress::Param { column, param: DeskParam::Fade, value: fade });
+            let selected: Vec<u32> = out
+                .iter()
+                .filter_map(|press| {
+                    if let DeskPress::Select { column, .. } = press {
+                        Some(*column)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let fades = selected.into_iter().map(|column| DeskPress::Param {
+                column,
+                param: DeskParam::Fade,
+                value: fade,
+            });
             out = fades.chain(out).collect();
         }
         out
@@ -629,7 +775,14 @@ impl PhoneDesk {
             .filter_map(|group| {
                 let column = group.column(Family::Fx)?;
                 let live = column.entries.iter().find(|entry| entry.live && !entry.off)?;
-                Some(Running { group: group.name.clone(), column: column.id, name: live.name.clone(), rate: column.rate, size: column.size, phase: column.phase })
+                Some(Running {
+                    group: group.name.clone(),
+                    column: column.id,
+                    name: live.name.clone(),
+                    rate: column.rate,
+                    size: column.size,
+                    phase: column.phase,
+                })
             })
             .collect()
     }
@@ -640,10 +793,18 @@ impl PhoneDesk {
     pub fn library_run(&self, chosen: &[usize], effect: &str) -> Vec<FxRun> {
         self.columns(chosen, Family::Fx)
             .into_iter()
-            .map(|column| match column.entries.iter().find(|entry| entry.effect.as_deref() == Some(effect)) {
-                Some(entry) => FxRun::Press(DeskPress::Select { column: column.id, entry: entry.id }),
-                None => FxRun::Add { column: column.id, effect: effect.to_owned() },
-            })
+            .map(
+                |column| match column.entries.iter().find(|entry| entry.effect.as_deref() == Some(effect)) {
+                    Some(entry) => FxRun::Press(DeskPress::Select {
+                        column: column.id,
+                        entry: entry.id,
+                    }),
+                    None => FxRun::Add {
+                        column: column.id,
+                        effect: effect.to_owned(),
+                    },
+                },
+            )
             .collect()
     }
 
@@ -655,7 +816,12 @@ impl PhoneDesk {
     pub fn candidates(&self) -> Vec<crate::live_fx::Tagged> {
         use crate::live_fx::{FxItem, Tagged};
         let mut out: Vec<Tagged> = Vec::new();
-        for column in self.groups.iter().flat_map(|group| &group.columns).filter(|c| matches!(c.family, Family::Hit | Family::Fx)) {
+        for column in self
+            .groups
+            .iter()
+            .flat_map(|group| &group.columns)
+            .filter(|c| matches!(c.family, Family::Hit | Family::Fx))
+        {
             for entry in column.entries.iter().filter(|e| !e.off) {
                 let mut tags = entry.tags.clone();
                 if let Some(effect) = &entry.effect
@@ -670,8 +836,22 @@ impl PhoneDesk {
                 }
             }
         }
-        let named: Vec<String> = self.groups.iter().flat_map(|g| &g.columns).flat_map(|c| &c.entries).filter_map(|e| e.effect.clone()).collect();
-        out.extend(self.library.iter().filter(|(name, _)| !named.contains(name)).map(|(name, tags)| Tagged { item: FxItem::Effect(name.clone()), tags: tags.clone() }));
+        let named: Vec<String> = self
+            .groups
+            .iter()
+            .flat_map(|g| &g.columns)
+            .flat_map(|c| &c.entries)
+            .filter_map(|e| e.effect.clone())
+            .collect();
+        out.extend(
+            self.library
+                .iter()
+                .filter(|(name, _)| !named.contains(name))
+                .map(|(name, tags)| Tagged {
+                    item: FxItem::Effect(name.clone()),
+                    tags: tags.clone(),
+                }),
+        );
         for each in &mut out {
             each.tags.sort();
             each.tags.dedup();
@@ -682,7 +862,10 @@ impl PhoneDesk {
     /// The tags the desk's palette of `kind` selects.
     #[must_use]
     pub fn kind_tags(&self, kind: crate::live_fx::FxKind) -> Vec<String> {
-        self.live_fx.iter().find(|(each, _)| *each == kind).map_or_else(|| vec![kind.tag().to_owned()], |(_, tags)| tags.clone())
+        self.live_fx
+            .iter()
+            .find(|(each, _)| *each == kind)
+            .map_or_else(|| vec![kind.tag().to_owned()], |(_, tags)| tags.clone())
     }
 
     /// The palette of `kind` while look `look` plays: the desk's tags,
@@ -690,13 +873,18 @@ impl PhoneDesk {
     #[must_use]
     pub fn palette(&self, kind: crate::live_fx::FxKind, look: Option<&str>) -> crate::live_fx::Palette {
         let mut any = self.kind_tags(kind);
-        let over = look.and_then(|name| self.look_named(name)).and_then(|look| look.fx.iter().find(|(each, _, _)| *each == kind));
+        let over = look
+            .and_then(|name| self.look_named(name))
+            .and_then(|look| look.fx.iter().find(|(each, _, _)| *each == kind));
         for tag in over.map_or(&[][..], |(_, include, _)| include.as_slice()) {
             if !any.contains(tag) {
                 any.push(tag.clone());
             }
         }
-        crate::live_fx::Palette { any, not: over.map(|(_, _, exclude)| exclude.clone()).unwrap_or_default() }
+        crate::live_fx::Palette {
+            any,
+            not: over.map(|(_, _, exclude)| exclude.clone()).unwrap_or_default(),
+        }
     }
 
     /// What `kind` can play while `look` plays.
@@ -735,22 +923,48 @@ impl PhoneDesk {
             None => all.clone(),
         };
         if !own.is_empty() {
-            return ActionChoices { choices: own, source: Some(Source::Look), name: String::new() };
+            return ActionChoices {
+                choices: own,
+                source: Some(Source::Look),
+                name: String::new(),
+            };
         }
         let Some(Resolved::Generic { source, action: generic }) = actions::generic(&self.user_actions, &library.actions, action) else {
-            return ActionChoices { choices: all, source: None, name: String::new() };
+            return ActionChoices {
+                choices: all,
+                source: None,
+                name: String::new(),
+            };
         };
-        let tagged = if kind == FxKind::Final { Vec::new() } else { actions::band_at(&generic.palettes, energy).map(|b| of_band(b, kind, &all)).unwrap_or_default() };
+        let tagged = if kind == FxKind::Final {
+            Vec::new()
+        } else {
+            actions::band_at(&generic.palettes, energy)
+                .map(|b| of_band(b, kind, &all))
+                .unwrap_or_default()
+        };
         let choices = if tagged.is_empty() {
             let (names, weight) = match kind {
                 FxKind::Final => (generic.crash.clone(), "heavy".to_owned()),
-                _ => actions::named_at(generic, energy).map(|b| (b.names.clone(), b.weight.clone())).unwrap_or_default(),
+                _ => actions::named_at(generic, energy)
+                    .map(|b| (b.names.clone(), b.weight.clone()))
+                    .unwrap_or_default(),
             };
-            names.into_iter().map(|name| Tagged { item: FxItem::Effect(name), tags: vec![kind.tag().to_owned(), weight.clone()] }).collect()
+            names
+                .into_iter()
+                .map(|name| Tagged {
+                    item: FxItem::Effect(name),
+                    tags: vec![kind.tag().to_owned(), weight.clone()],
+                })
+                .collect()
         } else {
             tagged
         };
-        ActionChoices { choices, source: Some(source), name: generic.name.clone() }
+        ActionChoices {
+            choices,
+            source: Some(source),
+            name: generic.name.clone(),
+        }
     }
 
     /// The generic action `action` (`stop-groove`…) as the person's or the
@@ -775,7 +989,10 @@ impl PhoneDesk {
         self.item_presses(item, down)
             .into_iter()
             .filter(|run| match run {
-                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column }) | FxRun::Add { column, .. } | FxRun::AddFlashed { column, .. } | FxRun::FlashEffectOff { column, .. } => allowed.contains(column),
+                FxRun::Press(DeskPress::Flash { column, .. } | DeskPress::Select { column, .. } | DeskPress::Release { column })
+                | FxRun::Add { column, .. }
+                | FxRun::AddFlashed { column, .. }
+                | FxRun::FlashEffectOff { column, .. } => allowed.contains(column),
                 FxRun::Press(_) => true,
             })
             .collect()
@@ -785,12 +1002,19 @@ impl PhoneDesk {
     #[must_use]
     pub fn strength_presses_on(&self, item: &crate::live_fx::FxItem, strength: f32, groups: &[String]) -> Vec<DeskPress> {
         let allowed = self.columns_of(groups);
-        self.strength_presses(item, strength).into_iter().filter(|press| matches!(press, DeskPress::Param { column, .. } if allowed.contains(column))).collect()
+        self.strength_presses(item, strength)
+            .into_iter()
+            .filter(|press| matches!(press, DeskPress::Param { column, .. } if allowed.contains(column)))
+            .collect()
     }
 
     /// The columns of the groups named.
     fn columns_of(&self, groups: &[String]) -> Vec<u32> {
-        self.groups.iter().filter(|g| groups.contains(&g.name)).flat_map(|g| g.columns.iter().map(|c| c.id)).collect()
+        self.groups
+            .iter()
+            .filter(|g| groups.contains(&g.name))
+            .flat_map(|g| g.columns.iter().map(|c| c.id))
+            .collect()
     }
 
     /// The columns an item plays in: each group's hit or FX column with an
@@ -833,7 +1057,10 @@ impl PhoneDesk {
             // would, and a release would leave it the hand's).
             .filter_map(|(column, entry, _)| match (entry, down) {
                 (Some(entry), down) => Some(FxRun::Press(DeskPress::Flash { column, entry, down })),
-                (None, true) => Some(FxRun::AddFlashed { column, effect: effect.clone().unwrap_or_default() }),
+                (None, true) => Some(FxRun::AddFlashed {
+                    column,
+                    effect: effect.clone().unwrap_or_default(),
+                }),
                 (None, false) => effect.clone().map(|effect| FxRun::FlashEffectOff { column, effect }),
             })
             .collect()
@@ -845,7 +1072,20 @@ impl PhoneDesk {
         let value = strength.clamp(0.0, 1.0);
         self.item_entries(item)
             .into_iter()
-            .flat_map(|(column, _, _)| [DeskPress::Param { column, param: DeskParam::Level, value }, DeskPress::Param { column, param: DeskParam::Size, value }])
+            .flat_map(|(column, _, _)| {
+                [
+                    DeskPress::Param {
+                        column,
+                        param: DeskParam::Level,
+                        value,
+                    },
+                    DeskPress::Param {
+                        column,
+                        param: DeskParam::Size,
+                        value,
+                    },
+                ]
+            })
             .collect()
     }
 
@@ -853,7 +1093,14 @@ impl PhoneDesk {
     /// within the desk's range.
     #[must_use]
     pub fn speed_presses(&self, by: f32) -> Vec<DeskPress> {
-        self.running().into_iter().map(|running| DeskPress::Param { column: running.column, param: DeskParam::Rate, value: (running.rate * by).clamp(0.125, 8.0) }).collect()
+        self.running()
+            .into_iter()
+            .map(|running| DeskPress::Param {
+                column: running.column,
+                param: DeskParam::Rate,
+                value: (running.rate * by).clamp(0.125, 8.0),
+            })
+            .collect()
     }
 }
 
@@ -872,7 +1119,11 @@ impl PhoneDesk {
     #[must_use]
     pub fn front_and_back(&self) -> (Vec<usize>, Vec<usize>) {
         let with_level = |n: &usize| self.groups[*n].column(Family::Level).is_some();
-        let named = |words: &[&str]| (0..self.groups.len()).filter(|n| with_level(n) && has_word(&self.groups[*n].name, words)).collect::<Vec<_>>();
+        let named = |words: &[&str]| {
+            (0..self.groups.len())
+                .filter(|n| with_level(n) && has_word(&self.groups[*n].name, words))
+                .collect::<Vec<_>>()
+        };
         (named(&FRONT_WORDS), named(&BACK_WORDS))
     }
 
@@ -914,13 +1165,19 @@ impl PhoneDesk {
         let mut turn = 0;
         for group in &self.groups {
             let Some(column) = group.column(Family::Position) else { continue };
-            let aims: Vec<&DeskEntry> = leads.iter().filter_map(|lead| column.entries.iter().find(|entry| entry.name == *lead)).collect();
+            let aims: Vec<&DeskEntry> = leads
+                .iter()
+                .filter_map(|lead| column.entries.iter().find(|entry| entry.name == *lead))
+                .collect();
             if aims.is_empty() {
                 continue;
             }
             let entry = aims[turn % aims.len()];
             turn += 1;
-            out.push(DeskPress::Select { column: column.id, entry: entry.id });
+            out.push(DeskPress::Select {
+                column: column.id,
+                entry: entry.id,
+            });
         }
         out
     }

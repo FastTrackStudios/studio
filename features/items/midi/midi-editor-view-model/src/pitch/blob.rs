@@ -50,9 +50,7 @@ impl Decomposition {
                 .enumerate()
                 .map(|(i, &t)| Point {
                     t,
-                    value: center
-                        + self.drift[i] * drift_amount
-                        + self.modulation[i] * modulation_amount,
+                    value: center + self.drift[i] * drift_amount + self.modulation[i] * modulation_amount,
                     ..Point::default()
                 })
                 .collect(),
@@ -83,18 +81,9 @@ impl Decomposition {
 ///
 /// `units_per_second` converts document time to seconds so the drift
 /// cutoff means the same thing at any tempo or analysis hop.
-pub fn decompose(
-    curve: &Curve,
-    t0: f64,
-    t1: f64,
-    sample_count: usize,
-    units_per_second: f64,
-    default: f64,
-) -> Decomposition {
+pub fn decompose(curve: &Curve, t0: f64, t1: f64, sample_count: usize, units_per_second: f64, default: f64) -> Decomposition {
     let n = sample_count.max(2);
-    let times: Vec<f64> = (0..n)
-        .map(|i| t0 + (t1 - t0) * (i as f64 / (n - 1) as f64))
-        .collect();
+    let times: Vec<f64> = (0..n).map(|i| t0 + (t1 - t0) * (i as f64 / (n - 1) as f64)).collect();
     let contour: Vec<f64> = times.iter().map(|&t| curve.sample(t, default)).collect();
 
     let center = median(&contour);

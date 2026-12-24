@@ -18,7 +18,13 @@ fn tracks() -> Tracks {
         parent: Some(t(1)),
         ..Track::new(t(n), "t")
     };
-    Tracks::from_tracks([Track::new(t(1), "Drums"), in_drums(2), in_drums(3), Track::new(t(4), "Bass"), Track::new(t(5), "Bus")])
+    Tracks::from_tracks([
+        Track::new(t(1), "Drums"),
+        in_drums(2),
+        in_drums(3),
+        Track::new(t(4), "Bass"),
+        Track::new(t(5), "Bus"),
+    ])
 }
 
 fn routing() -> Routing {
@@ -56,7 +62,10 @@ fn the_pan_law_is_a_zero_db_balance() {
 
 #[test]
 fn set_volume_and_pan_on_a_track_or_the_master() {
-    let louder = after(SetVolume { id: t(2).into(), gain: 2.0 });
+    let louder = after(SetVolume {
+        id: t(2).into(),
+        gain: 2.0,
+    });
     assert_eq!(louder.strip(t(2)).gain, 2.0);
     assert_eq!(louder.mix(&tracks(), &routing(), t(2)), Mix { left: 2.0, right: 2.0 });
     let master = after(SetVolume {
@@ -76,15 +85,48 @@ fn set_volume_and_pan_on_a_track_or_the_master() {
 #[test]
 fn volume_and_pan_are_refused_out_of_range_or_for_a_missing_track() {
     let mixer = Mixer::default();
-    assert_eq!(apply(&mixer, SetVolume { id: t(2).into(), gain: 4.5 }), Err(MixerError::GainOutOfRange { gain: 4.5 }));
-    assert_eq!(apply(&mixer, SetVolume { id: t(9).into(), gain: 1.0 }), Err(MixerError::NoSuchTrack { id: t(9) }));
-    assert_eq!(apply(&mixer, SetPan { id: t(2).into(), pan: -1.5 }), Err(MixerError::PanOutOfRange { pan: -1.5 }));
-    assert_eq!(apply(&mixer, SetPan { id: t(9).into(), pan: 0.0 }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(
+            &mixer,
+            SetVolume {
+                id: t(2).into(),
+                gain: 4.5
+            }
+        ),
+        Err(MixerError::GainOutOfRange { gain: 4.5 })
+    );
+    assert_eq!(
+        apply(
+            &mixer,
+            SetVolume {
+                id: t(9).into(),
+                gain: 1.0
+            }
+        ),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
+    assert_eq!(
+        apply(
+            &mixer,
+            SetPan {
+                id: t(2).into(),
+                pan: -1.5
+            }
+        ),
+        Err(MixerError::PanOutOfRange { pan: -1.5 })
+    );
+    assert_eq!(
+        apply(&mixer, SetPan { id: t(9).into(), pan: 0.0 }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
 fn mute_silences_a_strip() {
-    let muted = after(SetMute { id: t(2).into(), muted: true });
+    let muted = after(SetMute {
+        id: t(2).into(),
+        muted: true,
+    });
     assert_eq!(muted.mix(&tracks(), &routing(), t(2)), Mix::SILENT);
     assert_eq!(muted.mix(&tracks(), &routing(), t(3)), Mix::UNITY);
     assert_eq!(
@@ -96,7 +138,13 @@ fn mute_silences_a_strip() {
         Mix::SILENT
     );
     assert_eq!(
-        apply(&Mixer::default(), SetMute { id: t(9).into(), muted: true }),
+        apply(
+            &Mixer::default(),
+            SetMute {
+                id: t(9).into(),
+                muted: true
+            }
+        ),
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
 }
@@ -111,24 +159,53 @@ fn a_muted_folder_silences_everything_inside() {
     let mut folder = Track::new(t(2), "Sub");
     folder.parent = Some(t(1));
     let tracks = Tracks::from_tracks([Track::new(t(1), "Folder"), folder, inside, Track::new(t(4), "Outside")]);
-    let muted = Mixer::default().apply(&tracks, &MixerAction::SetMute { id: StripId::Track(t(1)), muted: true }).unwrap();
+    let muted = Mixer::default()
+        .apply(
+            &tracks,
+            &MixerAction::SetMute {
+                id: StripId::Track(t(1)),
+                muted: true,
+            },
+        )
+        .unwrap();
     let passes = |mixer: &Mixer| [2, 3, 4].map(|n| mixer.pass(&tracks, &Routing::default(), t(n)));
     assert_eq!(passes(&muted), [Pass::Off, Pass::Off, Pass::On]);
-    assert_eq!(muted.passes(&tracks, &Routing::default()), Some(vec![Pass::On, Pass::Off, Pass::Off, Pass::On]), "the folder's own mute is its strip's");
+    assert_eq!(
+        muted.passes(&tracks, &Routing::default()),
+        Some(vec![Pass::On, Pass::Off, Pass::Off, Pass::On]),
+        "the folder's own mute is its strip's"
+    );
     assert!(!muted.strip(t(3)).muted, "the track's own switch stays as it was");
     let soloed = muted.apply(&tracks, &MixerAction::SetSolo { id: t(3), soloed: true }).unwrap();
     assert_eq!(soloed.pass(&tracks, &Routing::default(), t(3)), Pass::Off);
-    let open = muted.apply(&tracks, &MixerAction::SetMute { id: StripId::Track(t(1)), muted: false }).unwrap();
+    let open = muted
+        .apply(
+            &tracks,
+            &MixerAction::SetMute {
+                id: StripId::Track(t(1)),
+                muted: false,
+            },
+        )
+        .unwrap();
     assert_eq!(open.passes(&tracks, &Routing::default()), None);
 }
 
 #[test]
 fn polarity_turns_the_mix_over() {
-    let flipped = after(SetPolarity { id: t(2).into(), inverted: true });
+    let flipped = after(SetPolarity {
+        id: t(2).into(),
+        inverted: true,
+    });
     assert!(flipped.strip(t(2)).inverted);
     assert_eq!(flipped.mix(&tracks(), &routing(), t(2)), Mix { left: -1.0, right: -1.0 });
     assert_eq!(
-        apply(&Mixer::default(), SetPolarity { id: t(9).into(), inverted: true }),
+        apply(
+            &Mixer::default(),
+            SetPolarity {
+                id: t(9).into(),
+                inverted: true
+            }
+        ),
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
 }
@@ -138,10 +215,16 @@ fn solo_plays_whats_soloed_and_its_way_to_the_master() {
     let soloed = after(SetSolo { id: t(2), soloed: true });
     let (tracks, routing) = (tracks(), routing());
     let pass = |n| soloed.pass(&tracks, &routing, t(n));
-    assert_eq!([pass(1), pass(2), pass(3), pass(4), pass(5)], [Pass::On, Pass::On, Pass::Off, Pass::Off, Pass::Off]);
+    assert_eq!(
+        [pass(1), pass(2), pass(3), pass(4), pass(5)],
+        [Pass::On, Pass::On, Pass::Off, Pass::Off, Pass::Off]
+    );
     assert_eq!(soloed.mix(&tracks, &routing, t(3)), Mix::SILENT);
     assert_eq!(soloed.mix(&tracks, &routing, t(1)), Mix::UNITY, "the folder carries it");
-    assert_eq!(apply(&Mixer::default(), SetSolo { id: t(9), soloed: true }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(&Mixer::default(), SetSolo { id: t(9), soloed: true }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
@@ -150,7 +233,15 @@ fn a_soloed_bus_hears_what_sends_to_it() {
     let (tracks, routing) = (tracks(), routing());
     assert_eq!(soloed.pass(&tracks, &routing, t(4)), Pass::Feed);
     assert_eq!(soloed.mix(&tracks, &routing, t(4)), Mix::UNITY, "its fader feeds the send");
-    let muted_send = routing.apply(&tracks, &RoutingAction::SetSendMute { id: SendId(1), muted: true }).unwrap();
+    let muted_send = routing
+        .apply(
+            &tracks,
+            &RoutingAction::SetSendMute {
+                id: SendId(1),
+                muted: true,
+            },
+        )
+        .unwrap();
     assert_eq!(soloed.pass(&tracks, &muted_send, t(4)), Pass::Off, "a muted send is no route");
 }
 
@@ -194,7 +285,10 @@ fn record_arm_monitoring_and_input() {
     let input = Some(Input::Audio { channel: 3 });
     assert_eq!(after(SetInput { id: t(2), input }).strip(t(2)).input, input);
     let mixer = Mixer::default();
-    assert_eq!(apply(&mixer, SetRecordArm { id: t(9), armed: true }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(&mixer, SetRecordArm { id: t(9), armed: true }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
     assert_eq!(
         apply(
             &mixer,
@@ -205,12 +299,24 @@ fn record_arm_monitoring_and_input() {
         ),
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
-    assert_eq!(apply(&mixer, SetInput { id: t(9), input: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(&mixer, SetInput { id: t(9), input: None }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
     let bad = Input::Midi {
         device: None,
         channel: Some(0),
     };
-    assert_eq!(apply(&mixer, SetInput { id: t(2), input: Some(bad) }), Err(MixerError::BadInput { input: bad }));
+    assert_eq!(
+        apply(
+            &mixer,
+            SetInput {
+                id: t(2),
+                input: Some(bad)
+            }
+        ),
+        Err(MixerError::BadInput { input: bad })
+    );
     // A stereo pair: its left input, the right the next; the last pair
     // REAPER encodes is 1022 and 1023.
     let pair = Some(Input::Stereo { channel: 2 });
@@ -218,20 +324,60 @@ fn record_arm_monitoring_and_input() {
     let last = Some(Input::Stereo { channel: 1022 });
     assert_eq!(after(SetInput { id: t(2), input: last }).strip(t(2)).input, last);
     let past = Input::Stereo { channel: 1023 };
-    assert_eq!(apply(&mixer, SetInput { id: t(2), input: Some(past) }), Err(MixerError::BadInput { input: past }));
+    assert_eq!(
+        apply(
+            &mixer,
+            SetInput {
+                id: t(2),
+                input: Some(past)
+            }
+        ),
+        Err(MixerError::BadInput { input: past })
+    );
 }
 
 #[test]
 fn a_tracks_midi_output() {
-    let output = Some(MidiOutput { device: 2, channel: Some(10) });
+    let output = Some(MidiOutput {
+        device: 2,
+        channel: Some(10),
+    });
     assert_eq!(after(SetMidiOutput { id: t(2), output }).strip(t(2)).midi_output, output);
     let own = Some(MidiOutput { device: 31, channel: None });
     assert_eq!(after(SetMidiOutput { id: t(2), output: own }).strip(t(2)).midi_output, own);
     let mixer = after(SetMidiOutput { id: t(2), output });
-    assert_eq!(apply(&mixer, SetMidiOutput { id: t(2), output: None }).unwrap().strip(t(2)).midi_output, None);
-    assert_eq!(apply(&mixer, SetMidiOutput { id: t(9), output: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
-    for bad in [MidiOutput { device: 0, channel: Some(0) }, MidiOutput { device: 0, channel: Some(17) }, MidiOutput { device: 32, channel: None }] {
-        assert_eq!(apply(&mixer, SetMidiOutput { id: t(2), output: Some(bad) }), Err(MixerError::BadMidiOutput { output: bad }));
+    assert_eq!(
+        apply(&mixer, SetMidiOutput { id: t(2), output: None })
+            .unwrap()
+            .strip(t(2))
+            .midi_output,
+        None
+    );
+    assert_eq!(
+        apply(&mixer, SetMidiOutput { id: t(9), output: None }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
+    for bad in [
+        MidiOutput {
+            device: 0,
+            channel: Some(0),
+        },
+        MidiOutput {
+            device: 0,
+            channel: Some(17),
+        },
+        MidiOutput { device: 32, channel: None },
+    ] {
+        assert_eq!(
+            apply(
+                &mixer,
+                SetMidiOutput {
+                    id: t(2),
+                    output: Some(bad)
+                }
+            ),
+            Err(MixerError::BadMidiOutput { output: bad })
+        );
     }
 }
 
@@ -262,7 +408,13 @@ fn a_meter_holds_and_falls() {
 #[test]
 fn json_keeps_step_twos_words() {
     let action: MixerAction = serde_json::from_str(r#"{"action": "set_volume", "id": 3, "gain": 0.5}"#).unwrap();
-    assert_eq!(action, SetVolume { id: t(3).into(), gain: 0.5 });
+    assert_eq!(
+        action,
+        SetVolume {
+            id: t(3).into(),
+            gain: 0.5
+        }
+    );
     let master: MixerAction = serde_json::from_str(r#"{"action": "set_mute", "id": "master", "muted": true}"#).unwrap();
     assert_eq!(
         master,
@@ -271,15 +423,23 @@ fn json_keeps_step_twos_words() {
             muted: true
         }
     );
-    let mixer = after(SetPan { id: t(2).into(), pan: 0.25 });
-    assert_eq!(serde_json::from_str::<Mixer>(&serde_json::to_string(&mixer).unwrap()).unwrap(), mixer);
+    let mixer = after(SetPan {
+        id: t(2).into(),
+        pan: 0.25,
+    });
+    assert_eq!(
+        serde_json::from_str::<Mixer>(&serde_json::to_string(&mixer).unwrap()).unwrap(),
+        mixer
+    );
 }
 
 // ── The gaps filled: width, pan modes and laws, solo modes, looks, the
 // master's outputs, the parent send's channel. ─────────────────────────
 
 fn close(a: Matrix, b: Matrix) -> bool {
-    [(a.ll, b.ll), (a.lr, b.lr), (a.rl, b.rl), (a.rr, b.rr)].iter().all(|(x, y)| (x - y).abs() < 1e-12)
+    [(a.ll, b.ll), (a.lr, b.lr), (a.rl, b.rl), (a.rr, b.rr)]
+        .iter()
+        .all(|(x, y)| (x - y).abs() < 1e-12)
 }
 
 /// At the default settings the matrix is the old engine's balance, so no
@@ -290,7 +450,10 @@ fn the_default_matrix_is_the_old_balance() {
         let mixer = after(SetPan { id: t(4).into(), pan });
         let mix = mixer.mix(&tracks(), &routing(), t(4));
         let matrix = mixer.matrix(&tracks(), &routing(), t(4));
-        assert_eq!((matrix.ll as f32, matrix.rr as f32, matrix.lr, matrix.rl), (mix.left, mix.right, 0.0, 0.0));
+        assert_eq!(
+            (matrix.ll as f32, matrix.rr as f32, matrix.lr, matrix.rl),
+            (mix.left, mix.right, 0.0, 0.0)
+        );
     }
 }
 
@@ -306,14 +469,54 @@ fn every_mode_is_exact_at_the_ends_and_the_centre() {
         dual: DualPan::default(),
     };
     // Balance: the centre turned down by the law, a hard pan not.
-    assert!(close(panning(PanMode::Balance, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
-    assert!(close(panning(PanMode::Balance, -1.0).matrix(), Matrix { ll: 1.0, lr: 0.0, rl: 0.0, rr: 0.0 }));
+    assert!(close(
+        panning(PanMode::Balance, 0.0).matrix(),
+        Matrix {
+            ll: 0.5,
+            lr: 0.0,
+            rl: 0.0,
+            rr: 0.5
+        }
+    ));
+    assert!(close(
+        panning(PanMode::Balance, -1.0).matrix(),
+        Matrix {
+            ll: 1.0,
+            lr: 0.0,
+            rl: 0.0,
+            rr: 0.0
+        }
+    ));
     // Classic: each side follows the mono taper.
-    assert!(close(panning(PanMode::Classic, 1.0).matrix(), Matrix { ll: 0.0, lr: 0.0, rl: 0.0, rr: 1.0 }));
-    assert!(close(panning(PanMode::Classic, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
+    assert!(close(
+        panning(PanMode::Classic, 1.0).matrix(),
+        Matrix {
+            ll: 0.0,
+            lr: 0.0,
+            rl: 0.0,
+            rr: 1.0
+        }
+    ));
+    assert!(close(
+        panning(PanMode::Classic, 0.0).matrix(),
+        Matrix {
+            ll: 0.5,
+            lr: 0.0,
+            rl: 0.0,
+            rr: 0.5
+        }
+    ));
     // Stereo pan at full width and the centre leaves a stereo signal as it
     // is but for the law (REAPER 7 at -6 dB: 0.5 each side).
-    assert!(close(panning(PanMode::StereoPan, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
+    assert!(close(
+        panning(PanMode::StereoPan, 0.0).matrix(),
+        Matrix {
+            ll: 0.5,
+            lr: 0.0,
+            rl: 0.0,
+            rr: 0.5
+        }
+    ));
     // Dual pan at its default is the same.
     assert!(close(panning(PanMode::DualPan, 0.0).matrix(), Matrix::UNITY));
     assert_eq!(mono(-1.0, law), (1.0, 0.0));
@@ -337,11 +540,28 @@ fn width_narrows_a_stereo_pan_to_mono_and_swaps_it() {
     let (left, right) = stereo(0.0).apply(1.0, 0.0);
     assert_eq!(left, right);
     // Swapped.
-    assert!(close(stereo(-1.0), Matrix { ll: 0.0, lr: 1.0, rl: 1.0, rr: 0.0 }));
-    let mixer = after(SetWidth { id: t(2).into(), width: 0.0 });
+    assert!(close(
+        stereo(-1.0),
+        Matrix {
+            ll: 0.0,
+            lr: 1.0,
+            rl: 1.0,
+            rr: 0.0
+        }
+    ));
+    let mixer = after(SetWidth {
+        id: t(2).into(),
+        width: 0.0,
+    });
     assert_eq!(mixer.strip(t(2)).width, 0.0);
     assert_eq!(
-        apply(&Mixer::default(), SetWidth { id: t(2).into(), width: 1.5 }),
+        apply(
+            &Mixer::default(),
+            SetWidth {
+                id: t(2).into(),
+                width: 1.5
+            }
+        ),
         Err(MixerError::WidthOutOfRange { width: 1.5 })
     );
 }
@@ -354,18 +574,51 @@ fn a_strip_uses_its_own_pan_mode_and_law_else_the_projects() {
     });
     assert_eq!(mixer.panning(&mixer.strip(t(2))).mode, PanMode::Classic);
     assert_eq!(mixer.panning(&mixer.strip(t(2))).law, 0.5);
-    let own = apply(&mixer, SetPanMode { id: t(2).into(), mode: Some(PanMode::StereoPan) }).expect("allowed");
-    let own = apply(&own, SetPanLaw { id: t(2).into(), law: Some(1.0) }).expect("allowed");
+    let own = apply(
+        &mixer,
+        SetPanMode {
+            id: t(2).into(),
+            mode: Some(PanMode::StereoPan),
+        },
+    )
+    .expect("allowed");
+    let own = apply(
+        &own,
+        SetPanLaw {
+            id: t(2).into(),
+            law: Some(1.0),
+        },
+    )
+    .expect("allowed");
     assert_eq!(own.panning(&own.strip(t(2))).mode, PanMode::StereoPan);
     assert_eq!(own.panning(&own.strip(t(2))).law, 1.0);
-    let back = apply(&own, SetPanMode { id: t(2).into(), mode: None }).expect("allowed");
+    let back = apply(
+        &own,
+        SetPanMode {
+            id: t(2).into(),
+            mode: None,
+        },
+    )
+    .expect("allowed");
     assert_eq!(back.panning(&back.strip(t(2))).mode, PanMode::Classic);
     assert_eq!(
-        apply(&mixer, SetPanLaw { id: StripId::MASTER, law: Some(3.0) }),
+        apply(
+            &mixer,
+            SetPanLaw {
+                id: StripId::MASTER,
+                law: Some(3.0)
+            }
+        ),
         Err(MixerError::PanLawOutOfRange { law: 3.0 })
     );
     assert_eq!(
-        apply(&mixer, SetDefaultPanning { mode: PanMode::Balance, law: 0.1 }),
+        apply(
+            &mixer,
+            SetDefaultPanning {
+                mode: PanMode::Balance,
+                law: 0.1
+            }
+        ),
         Err(MixerError::PanLawOutOfRange { law: 0.1 })
     );
     assert_eq!(PanMode::from_reaper(PanMode::DualPan.to_reaper()), Some(PanMode::DualPan));
@@ -374,21 +627,53 @@ fn a_strip_uses_its_own_pan_mode_and_law_else_the_projects() {
 
 #[test]
 fn dual_pan_places_each_input_on_its_own() {
-    let mixer = after(SetPanMode { id: t(4).into(), mode: Some(PanMode::DualPan) });
-    let mixer = apply(&mixer, SetDualPan { id: t(4).into(), left: 1.0, right: -1.0 }).expect("allowed");
+    let mixer = after(SetPanMode {
+        id: t(4).into(),
+        mode: Some(PanMode::DualPan),
+    });
+    let mixer = apply(
+        &mixer,
+        SetDualPan {
+            id: t(4).into(),
+            left: 1.0,
+            right: -1.0,
+        },
+    )
+    .expect("allowed");
     let matrix = mixer.matrix(&tracks(), &routing(), t(4));
-    assert!(close(matrix, Matrix { ll: 0.0, lr: 1.0, rl: 1.0, rr: 0.0 }));
+    assert!(close(
+        matrix,
+        Matrix {
+            ll: 0.0,
+            lr: 1.0,
+            rl: 1.0,
+            rr: 0.0
+        }
+    ));
     assert_eq!(
-        apply(&mixer, SetDualPan { id: t(4).into(), left: -2.0, right: 0.0 }),
+        apply(
+            &mixer,
+            SetDualPan {
+                id: t(4).into(),
+                left: -2.0,
+                right: 0.0
+            }
+        ),
         Err(MixerError::PanOutOfRange { pan: -2.0 })
     );
 }
 
 #[test]
 fn the_matrix_is_silent_when_muted_and_turned_over_when_inverted() {
-    let muted = after(SetMute { id: t(2).into(), muted: true });
+    let muted = after(SetMute {
+        id: t(2).into(),
+        muted: true,
+    });
     assert_eq!(muted.matrix(&tracks(), &routing(), t(2)), Matrix::SILENT);
-    let inverted = after(SetPolarity { id: StripId::MASTER, inverted: true });
+    let inverted = after(SetPolarity {
+        id: StripId::MASTER,
+        inverted: true,
+    });
     assert!(close(inverted.master_matrix(), Matrix::UNITY.scaled(-1.0)));
 }
 
@@ -399,12 +684,17 @@ fn a_solo_safe_track_is_heard_through_anothers_solo() {
     let safe = apply(&soloed, SetSoloSafe { id: t(4), safe: true }).expect("allowed");
     assert_eq!(safe.pass(&tracks(), &routing(), t(4)), Pass::On);
     assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Off);
-    assert_eq!(apply(&soloed, SetSoloSafe { id: t(9), safe: true }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(&soloed, SetSoloSafe { id: t(9), safe: true }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
 fn soloing_ignoring_routing_listens_to_only_whats_soloed() {
-    let mixer = after(SetSoloMode { mode: SoloMode::IgnoreRouting });
+    let mixer = after(SetSoloMode {
+        mode: SoloMode::IgnoreRouting,
+    });
     assert_eq!(mixer.passes(&tracks(), &routing()), None, "nothing soloed");
     let soloed = apply(&mixer, SetSolo { id: t(2), soloed: true }).expect("allowed");
     let passes = soloed.passes(&tracks(), &routing()).expect("soloing");
@@ -425,8 +715,18 @@ fn exclusive_solo_unsolos_the_others() {
 
 #[test]
 fn a_track_has_a_colour_and_an_icon() {
-    let coloured = after(SetColor { id: t(2), color: Some(0xFF_00_00) });
-    let iconned = apply(&coloured, SetIcon { id: t(2), icon: Some("kick.png".into()) }).expect("allowed");
+    let coloured = after(SetColor {
+        id: t(2),
+        color: Some(0xFF_00_00),
+    });
+    let iconned = apply(
+        &coloured,
+        SetIcon {
+            id: t(2),
+            icon: Some("kick.png".into()),
+        },
+    )
+    .expect("allowed");
     assert_eq!(
         iconned.look(t(2)),
         Look {
@@ -441,19 +741,43 @@ fn a_track_has_a_colour_and_an_icon() {
     let cleared = apply(&cleared, SetIcon { id: t(2), icon: None }).expect("allowed");
     assert_eq!(cleared.looks().count(), 0, "a default look isn't kept");
     assert_eq!(iconned.without_track(t(2)).looks().count(), 0);
-    assert_eq!(apply(&coloured, SetColor { id: t(2), color: Some(0x1_00_00_00) }), Err(MixerError::BadColor { color: 0x1_00_00_00 }));
-    assert_eq!(apply(&coloured, SetIcon { id: t(2), icon: Some(" ".into()) }), Err(MixerError::EmptyIcon));
-    assert_eq!(apply(&coloured, SetColor { id: t(9), color: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(
+            &coloured,
+            SetColor {
+                id: t(2),
+                color: Some(0x1_00_00_00)
+            }
+        ),
+        Err(MixerError::BadColor { color: 0x1_00_00_00 })
+    );
+    assert_eq!(
+        apply(
+            &coloured,
+            SetIcon {
+                id: t(2),
+                icon: Some(" ".into())
+            }
+        ),
+        Err(MixerError::EmptyIcon)
+    );
+    assert_eq!(
+        apply(&coloured, SetColor { id: t(9), color: None }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
 fn the_master_goes_to_its_hardware_outputs() {
     assert_eq!(Mixer::default().master_outputs, [MasterOutput::default()]);
-    let outputs = [MasterOutput::default(), MasterOutput {
-        outputs: Channels { start: 2, count: 2 },
-        gain: 0.5,
-        muted: false,
-    }];
+    let outputs = [
+        MasterOutput::default(),
+        MasterOutput {
+            outputs: Channels { start: 2, count: 2 },
+            gain: 0.5,
+            muted: false,
+        },
+    ];
     let mixer = after(SetMasterOutputs { outputs: outputs.to_vec() });
     assert_eq!(mixer.master_outputs, outputs);
     assert_eq!(after(SetMasterOutputs { outputs: Vec::new() }).master_outputs, []);
@@ -461,7 +785,10 @@ fn the_master_goes_to_its_hardware_outputs() {
         outputs: Channels { start: 127, count: 2 },
         ..MasterOutput::default()
     };
-    assert_eq!(apply(&mixer, SetMasterOutputs { outputs: [bad].to_vec() }), Err(MixerError::BadOutput { output: bad }));
+    assert_eq!(
+        apply(&mixer, SetMasterOutputs { outputs: [bad].to_vec() }),
+        Err(MixerError::BadOutput { output: bad })
+    );
 }
 
 #[test]
@@ -482,13 +809,28 @@ fn json_without_the_new_fields_reads_as_the_defaults() {
     assert_eq!(mixer.pan_law, 1.0);
     assert_eq!(mixer.master_outputs, [MasterOutput::default()]);
     let action: MixerAction = serde_json::from_str(r#"{"action":"set_width","id":"master","width":0.5}"#).expect("reads");
-    assert_eq!(action, SetWidth { id: StripId::MASTER, width: 0.5 });
+    assert_eq!(
+        action,
+        SetWidth {
+            id: StripId::MASTER,
+            width: 0.5
+        }
+    );
 }
 
 #[test]
 fn settings_go_out_and_come_back() {
-    let mixer = after(SetDefaultPanning { mode: PanMode::StereoPan, law: 0.5 });
-    let mixer = apply(&mixer, SetSoloMode { mode: SoloMode::IgnoreRouting }).expect("allowed");
+    let mixer = after(SetDefaultPanning {
+        mode: PanMode::StereoPan,
+        law: 0.5,
+    });
+    let mixer = apply(
+        &mixer,
+        SetSoloMode {
+            mode: SoloMode::IgnoreRouting,
+        },
+    )
+    .expect("allowed");
     let settings = mixer.settings();
     assert_eq!(Mixer::default().with_settings(settings.clone()).settings(), settings);
     let rebuilt = Mixer::default()
@@ -496,7 +838,10 @@ fn settings_go_out_and_come_back() {
         .into_iter()
         .fold(Mixer::default(), |mixer, action| apply(&mixer, action).expect("allowed"));
     assert_eq!(rebuilt.settings(), settings);
-    let wild = Settings { pan_law: 9.0, ..Settings::default() };
+    let wild = Settings {
+        pan_law: 9.0,
+        ..Settings::default()
+    };
     assert_eq!(Mixer::default().with_settings(wild).pan_law, 1.0);
 }
 
@@ -506,10 +851,18 @@ fn settings_go_out_and_come_back() {
 #[test]
 fn a_track_hears_its_input_only_armed() {
     let input = Some(Input::Audio { channel: 0 });
-    let strip = |armed, monitoring| Strip { armed, monitoring, input, ..Strip::default() };
+    let strip = |armed, monitoring| Strip {
+        armed,
+        monitoring,
+        input,
+        ..Strip::default()
+    };
     for monitoring in [Monitoring::Off, Monitoring::On, Monitoring::Auto] {
         for (playing, recording) in [(false, false), (true, false), (true, true)] {
-            assert!(!strip(false, monitoring).hears_input(playing, recording), "unarmed, {monitoring:?}: never");
+            assert!(
+                !strip(false, monitoring).hears_input(playing, recording),
+                "unarmed, {monitoring:?}: never"
+            );
         }
     }
     assert!(strip(true, Monitoring::On).hears_input(true, false));
@@ -517,16 +870,33 @@ fn a_track_hears_its_input_only_armed() {
     assert!(strip(true, Monitoring::Auto).hears_input(false, false), "auto, stopped");
     assert!(!strip(true, Monitoring::Auto).hears_input(true, false), "auto, playing: tape style");
     assert!(strip(true, Monitoring::Auto).hears_input(true, true), "auto, recording");
-    assert!(!Strip { input: None, ..strip(true, Monitoring::On) }.hears_input(true, false), "no input: nothing");
+    assert!(
+        !Strip {
+            input: None,
+            ..strip(true, Monitoring::On)
+        }
+        .hears_input(true, false),
+        "no input: nothing"
+    );
 }
 
 /// Monitoring set on a track not armed is kept (a session saved so opens
 /// as it was), and takes effect when it is armed.
 #[test]
 fn monitoring_set_unarmed_is_kept_for_when_it_is_armed() {
-    let monitored = after(SetMonitoring { id: t(1), monitoring: Monitoring::On });
+    let monitored = after(SetMonitoring {
+        id: t(1),
+        monitoring: Monitoring::On,
+    });
     assert_eq!(monitored.strip(t(1)).monitoring, Monitoring::On);
-    let with_input = apply(&monitored, SetInput { id: t(1), input: Some(Input::Audio { channel: 0 }) }).unwrap();
+    let with_input = apply(
+        &monitored,
+        SetInput {
+            id: t(1),
+            input: Some(Input::Audio { channel: 0 }),
+        },
+    )
+    .unwrap();
     assert!(!with_input.strip(t(1)).hears_input(true, false), "not armed: not heard");
     let armed = apply(&with_input, SetRecordArm { id: t(1), armed: true }).unwrap();
     assert!(armed.strip(t(1)).hears_input(true, false), "armed: heard");
@@ -536,37 +906,85 @@ fn monitoring_set_unarmed_is_kept_for_when_it_is_armed() {
 /// project records, and is heard as its monitoring says.
 #[test]
 fn a_track_armed_monitor_only_is_heard_and_records_nothing() {
-    let mut mixer = after(SetInput { id: t(1), input: Some(Input::Midi { device: None, channel: None }) });
-    for action in [SetRecordArm { id: t(1), armed: true }, SetMonitoring { id: t(1), monitoring: Monitoring::On }] {
+    let mut mixer = after(SetInput {
+        id: t(1),
+        input: Some(Input::Midi {
+            device: None,
+            channel: None,
+        }),
+    });
+    for action in [
+        SetRecordArm { id: t(1), armed: true },
+        SetMonitoring {
+            id: t(1),
+            monitoring: Monitoring::On,
+        },
+    ] {
         mixer = apply(&mixer, action).unwrap();
     }
     assert!(mixer.strip(t(1)).records(), "armed, recording its input by default");
-    let only = apply(&mixer, SetRecord { id: t(1), record: Record::MonitorOnly }).unwrap();
+    let only = apply(
+        &mixer,
+        SetRecord {
+            id: t(1),
+            record: Record::MonitorOnly,
+        },
+    )
+    .unwrap();
     assert_eq!(only.strip(t(1)).record, Record::MonitorOnly);
     assert!(!only.strip(t(1)).records(), "monitor only: nothing written");
     assert!(only.strip(t(1)).hears_input(true, true), "and heard, recording or not");
-    assert!(!Strip { armed: false, ..only.strip(t(1)) }.records(), "unarmed: nothing either way");
+    assert!(
+        !Strip {
+            armed: false,
+            ..only.strip(t(1))
+        }
+        .records(),
+        "unarmed: nothing either way"
+    );
 }
 
 #[test]
 fn set_record_on_a_track_that_isnt_there_is_refused() {
-    assert!(apply(&Mixer::default(), SetRecord { id: t(99), record: Record::MonitorOnly }).is_err());
+    assert!(
+        apply(
+            &Mixer::default(),
+            SetRecord {
+                id: t(99),
+                record: Record::MonitorOnly
+            }
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn set_trim_sets_a_strips_gain_before_its_chain() {
     let mixer = after(SetTrim { id: t(2), db: -6.5 });
     assert_eq!(mixer.strip(t(2)).trim, -6.5);
-    assert_eq!(after(SetTrim { id: t(2), db: MAX_TRIM }).strip(t(2)).trim, MAX_TRIM, "the ends are in range");
+    assert_eq!(
+        after(SetTrim { id: t(2), db: MAX_TRIM }).strip(t(2)).trim,
+        MAX_TRIM,
+        "the ends are in range"
+    );
     assert_eq!(after(SetTrim { id: t(2), db: MIN_TRIM }).strip(t(2)).trim, MIN_TRIM);
 }
 
 #[test]
 fn set_trim_refuses_past_its_range_and_a_track_that_isnt_there() {
     for db in [MIN_TRIM - 0.1, MAX_TRIM + 0.1, f64::NAN] {
-        assert!(matches!(apply(&Mixer::default(), SetTrim { id: t(2), db }), Err(MixerError::TrimOutOfRange { .. })), "{db}");
+        assert!(
+            matches!(
+                apply(&Mixer::default(), SetTrim { id: t(2), db }),
+                Err(MixerError::TrimOutOfRange { .. })
+            ),
+            "{db}"
+        );
     }
-    assert_eq!(apply(&Mixer::default(), SetTrim { id: t(9), db: 0.0 }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        apply(&Mixer::default(), SetTrim { id: t(9), db: 0.0 }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
@@ -579,36 +997,93 @@ fn a_track_is_left_out_of_the_arrangement_or_the_mixer_and_shown_again() {
     let back = apply(&both, SetShownInArrangement { id: t(2), shown: true }).expect("allowed");
     let back = apply(&back, SetShownInMixer { id: t(2), shown: true }).expect("allowed");
     assert_eq!(back.looks().count(), 0, "shown everywhere is the default look, not kept");
-    assert_eq!(both.without_track(t(2)).looks().count(), 0, "a track removed takes its look with it");
-    assert_eq!(apply(&Mixer::default(), SetShownInArrangement { id: t(9), shown: false }), Err(MixerError::NoSuchTrack { id: t(9) }));
-    assert_eq!(apply(&Mixer::default(), SetShownInMixer { id: t(9), shown: false }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert_eq!(
+        both.without_track(t(2)).looks().count(),
+        0,
+        "a track removed takes its look with it"
+    );
+    assert_eq!(
+        apply(&Mixer::default(), SetShownInArrangement { id: t(9), shown: false }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
+    assert_eq!(
+        apply(&Mixer::default(), SetShownInMixer { id: t(9), shown: false }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
 fn set_notes_keeps_a_tracks_notes_and_empty_is_none() {
-    let noted = after(SetNotes { id: t(2), notes: Some("the 47, a foot off".into()) });
+    let noted = after(SetNotes {
+        id: t(2),
+        notes: Some("the 47, a foot off".into()),
+    });
     assert_eq!(noted.look(t(2)).notes.as_deref(), Some("the 47, a foot off"));
-    let cleared = apply(&noted, SetNotes { id: t(2), notes: Some("  ".into()) }).expect("allowed");
+    let cleared = apply(
+        &noted,
+        SetNotes {
+            id: t(2),
+            notes: Some("  ".into()),
+        },
+    )
+    .expect("allowed");
     assert_eq!(cleared.looks().count(), 0, "blank notes are none, and a default look isn't kept");
 }
 
 #[test]
 fn set_notes_refuses_too_long_and_a_track_that_isnt_there() {
     let long: String = core::iter::repeat_n('a', MAX_NOTES + 1).collect();
-    assert_eq!(apply(&Mixer::default(), SetNotes { id: t(2), notes: Some(long) }), Err(MixerError::NotesTooLong { length: MAX_NOTES + 1 }));
+    assert_eq!(
+        apply(
+            &Mixer::default(),
+            SetNotes {
+                id: t(2),
+                notes: Some(long)
+            }
+        ),
+        Err(MixerError::NotesTooLong { length: MAX_NOTES + 1 })
+    );
     let most: String = core::iter::repeat_n('a', MAX_NOTES).collect();
-    assert!(apply(&Mixer::default(), SetNotes { id: t(2), notes: Some(most) }).is_ok(), "the most is allowed");
-    assert_eq!(apply(&Mixer::default(), SetNotes { id: t(9), notes: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    assert!(
+        apply(
+            &Mixer::default(),
+            SetNotes {
+                id: t(2),
+                notes: Some(most)
+            }
+        )
+        .is_ok(),
+        "the most is allowed"
+    );
+    assert_eq!(
+        apply(&Mixer::default(), SetNotes { id: t(9), notes: None }),
+        Err(MixerError::NoSuchTrack { id: t(9) })
+    );
 }
 
 #[test]
 fn a_scroll_stays_within_the_strips_and_a_non_number_is_refused() {
     use crate::{MixerViewAction, MixerViewError};
     assert_eq!(MixerViewAction::ScrollMixer { by: 48.0 }.scrolled(100.0, 500.0), Ok(148.0));
-    assert_eq!(MixerViewAction::ScrollMixer { by: -480.0 }.scrolled(100.0, 500.0), Ok(0.0), "not before the first strip");
-    assert_eq!(MixerViewAction::ScrollMixerTo { x: 900.0 }.scrolled(0.0, 500.0), Ok(500.0), "not past the last");
-    assert_eq!(MixerViewAction::ScrollMixerTo { x: 40.0 }.scrolled(0.0, -20.0), Ok(0.0), "strips narrower than the view stay put");
-    assert_eq!(MixerViewAction::ScrollMixer { by: f64::NAN }.scrolled(0.0, 500.0), Err(MixerViewError::NotADistance));
+    assert_eq!(
+        MixerViewAction::ScrollMixer { by: -480.0 }.scrolled(100.0, 500.0),
+        Ok(0.0),
+        "not before the first strip"
+    );
+    assert_eq!(
+        MixerViewAction::ScrollMixerTo { x: 900.0 }.scrolled(0.0, 500.0),
+        Ok(500.0),
+        "not past the last"
+    );
+    assert_eq!(
+        MixerViewAction::ScrollMixerTo { x: 40.0 }.scrolled(0.0, -20.0),
+        Ok(0.0),
+        "strips narrower than the view stay put"
+    );
+    assert_eq!(
+        MixerViewAction::ScrollMixer { by: f64::NAN }.scrolled(0.0, 500.0),
+        Err(MixerViewError::NotADistance)
+    );
     let read: MixerViewAction = serde_json::from_str(r#"{"action":"scroll_mixer","by":48}"#).expect("reads");
     assert_eq!(read, MixerViewAction::ScrollMixer { by: 48.0 });
 }
@@ -623,7 +1098,10 @@ fn the_pan_matrix_is_reapers() {
             law,
             pan,
             width,
-            dual: DualPan { left: dual.0, right: dual.1 },
+            dual: DualPan {
+                left: dual.0,
+                right: dual.1,
+            },
         }
         .matrix()
     };
@@ -639,6 +1117,10 @@ fn the_pan_matrix_is_reapers() {
         (at(PanMode::DualPan, 0.5, 0.0, 1.0, (-0.5, 1.0)), [0.75, 0.0, 0.25, 1.0]),
     ];
     for (matrix, [ll, lr, rl, rr]) in measured {
-        assert!(close(matrix, Matrix { ll, lr, rl, rr }), "{matrix:?} against REAPER's {:?}", [ll, lr, rl, rr]);
+        assert!(
+            close(matrix, Matrix { ll, lr, rl, rr }),
+            "{matrix:?} against REAPER's {:?}",
+            [ll, lr, rl, rr]
+        );
     }
 }

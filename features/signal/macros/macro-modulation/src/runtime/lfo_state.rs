@@ -75,12 +75,7 @@ impl LfoState {
         }
 
         // For S&H waveforms, sample a new random value at each cycle boundary
-        if crossed_boundary
-            && matches!(
-                config.waveform,
-                LfoWaveform::SampleAndHold | LfoWaveform::StepSequence
-            )
-        {
+        if crossed_boundary && matches!(config.waveform, LfoWaveform::SampleAndHold | LfoWaveform::StepSequence) {
             self.held_value = self.next_random_bipolar();
         }
 
@@ -94,12 +89,7 @@ impl LfoState {
             }
         }
 
-        evaluate_waveform(
-            config.waveform,
-            self.phase,
-            f64::from(config.pulse_width),
-            self.held_value,
-        )
+        evaluate_waveform(config.waveform, self.phase, f64::from(config.pulse_width), self.held_value)
     }
 
     /// Reset phase to the configured offset. Called on note-on when retrigger is `NoteOn`.

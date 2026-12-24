@@ -134,12 +134,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     // The LCD's unlit segments: the zero line and a scale.
     b.add(
         v,
-        ui::strokes(
-            "zero",
-            &[vec![(0.0, mid), (w, mid)]],
-            1.0,
-            draw::solid(&ui::alpha(l.faint, 0.18)),
-        ),
+        ui::strokes("zero", &[vec![(0.0, mid), (w, mid)]], 1.0, draw::solid(&ui::alpha(l.faint, 0.18))),
     );
     let ticks: Vec<Vec<(f64, f64)>> = (0..=10)
         .map(|i| {
@@ -147,23 +142,14 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
             vec![(x, h - 6.0), (x, h - 3.0)]
         })
         .collect();
-    b.add(
-        v,
-        ui::strokes("scale", &ticks, 1.0, draw::solid(&ui::alpha(l.faint, 0.3))),
-    );
+    b.add(v, ui::strokes("scale", &ticks, 1.0, draw::solid(&ui::alpha(l.faint, 0.3))));
     let bw = if w < 300.0 { 30.0 } else { 44.0 };
     // The note: the clean burst.
     let note = b.add(v, draw::frame("note", lead, mid - amp, bw, 2.0 * amp));
     b.add(
         note,
         ui::glowing(
-            shell::trace(
-                "burst",
-                (0.0, 0.0, bw, 2.0 * amp),
-                burst(bw, amp, 32, None),
-                "#e4eeff",
-                1.6,
-            ),
+            shell::trace("burst", (0.0, 0.0, bw, 2.0 * amp), burst(bw, amp, 32, None), "#e4eeff", 1.6),
             kit::BLUE_LIGHT,
             1.2,
             kit::GLOW,
@@ -173,32 +159,20 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     // round, and fewer still the darker the Tone.
     for i in 1..=8_u32 {
         let fi = f64::from(i);
-        let g = b.add(
-            v,
-            draw::frame(&format!("repeat {i}"), lead, mid - amp, bw, 2.0 * amp),
-        );
+        let g = b.add(v, draw::frame(&format!("repeat {i}"), lead, mid - amp, bw, 2.0 * amp));
         let steps = (16 - 2 * i).max(6);
         let clean = burst(bw, amp, steps, None);
         let crushed = burst(bw, amp, steps, Some(0.6f64.mul_add(-fi, 4.5).max(1.5)));
         let t = b.add(
             g,
             ui::glowing(
-                shell::trace(
-                    "burst",
-                    (0.0, 0.0, bw, 2.0 * amp),
-                    clean.clone(),
-                    PIXEL,
-                    1.6,
-                ),
+                shell::trace("burst", (0.0, 0.0, bw, 2.0 * amp), clean.clone(), PIXEL, 1.6),
                 kit::BLUE,
                 1.2,
                 kit::GLOW,
             ),
         );
-        let crush = format!(
-            "clamp((1 - norm({DLY}/high_cut)) * 1.4 + {:.2}, 0, 1)",
-            0.1 * fi
-        );
+        let crush = format!("clamp((1 - norm({DLY}/high_cut)) * 1.4 + {:.2}, 0, 1)", 0.1 * fi);
         motion::add(
             b,
             t,
@@ -212,9 +186,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
         shell::slide(b, g, i, window, span);
         shell::fall(b, g, i, 0.5);
         // The warble: a cheap clock's wow.
-        let wob = format!(
-            "0.5 + 0.5 * sin(time * 6.2832 * param({DLY}/mod_rate) + {fi}) * norm({DLY}/mod_depth)"
-        );
+        let wob = format!("0.5 + 0.5 * sin(time * 6.2832 * param({DLY}/mod_rate) + {fi}) * norm({DLY}/mod_depth)");
         motion::add(b, g, Motion::new(Target::Y).input(wob).range(-3.0, 3.0));
     }
     // The pixel grid over it all: the LCD's dots.
@@ -254,11 +226,7 @@ const DEVICE: Device = Device {
         ("mod_depth", "Warble"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("high_cut", "Tone"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("high_cut", "Tone"), ("level", "Level")],
     look,
     dress,
     picture,

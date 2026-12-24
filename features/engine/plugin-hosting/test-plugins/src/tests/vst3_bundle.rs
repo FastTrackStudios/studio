@@ -13,7 +13,9 @@ fn the_vst3_gain_delay_is_a_bundle_with_its_library_where_the_platform_looks() {
     } else if cfg!(target_os = "windows") {
         contents.join("x86_64-win").join("FTS Test VST3 Gain Delay.vst3")
     } else {
-        contents.join(format!("{}-linux", std::env::consts::ARCH)).join("FTS Test VST3 Gain Delay.so")
+        contents
+            .join(format!("{}-linux", std::env::consts::ARCH))
+            .join("FTS Test VST3 Gain Delay.so")
     };
     assert!(library.is_file(), "{} isn't there", library.display());
     assert_eq!(crate::vst3().gain_delay, *bundle, "built once");

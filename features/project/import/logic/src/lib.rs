@@ -74,8 +74,8 @@ pub mod rec;
 pub mod regions;
 pub mod takes;
 pub mod timeline;
-pub mod tracks;
 pub mod timemap;
+pub mod tracks;
 pub mod types;
 
 // ── Public API ────────────────────────────────────────────────────────────────

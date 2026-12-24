@@ -259,23 +259,41 @@ mod live {
         assert!(ann.joined.is_none() && ann.saves, "the first hosts and saves");
         assert!(bob.joined.is_some() && !bob.saves, "the second joins: {:?}", bob.joined);
 
-        assert_eq!(text_once(&bob, |text| text == "VS 2\nG\nC\n"), "VS 2\nG\nC\n", "the chart reaches Bob");
+        assert_eq!(
+            text_once(&bob, |text| text == "VS 2\nG\nC\n"),
+            "VS 2\nG\nC\n",
+            "the chart reaches Bob"
+        );
         bob.project.execute(set("VS 2\nG\nC Em\n")).expect("Bob types");
         ann.project.execute(set("VS 2\nG D\nC\n")).expect("Ann types");
         let both = "VS 2\nG D\nC Em\n";
         assert_eq!(text_once(&ann, |text| text == both), both, "Bob's edit reaches Ann, hers kept");
         assert_eq!(text_once(&bob, |text| text == both), both, "Ann's edit reaches Bob, his kept");
 
-        assert!(ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok(), "Ann's own step");
-        ann.project.execute(ProjectAction::History(HistoryAction::Redo)).expect("Ann's step back");
         assert!(
-            ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok() && ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_err(),
+            ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok(),
+            "Ann's own step"
+        );
+        ann.project
+            .execute(ProjectAction::History(HistoryAction::Redo))
+            .expect("Ann's step back");
+        assert!(
+            ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_ok()
+                && ann.project.execute(ProjectAction::History(HistoryAction::Undo)).is_err(),
             "the chart as it opened is no one's to undo"
         );
-        ann.project.execute(ProjectAction::History(HistoryAction::Redo)).expect("Ann's step back");
-        bob.project.execute(ProjectAction::History(HistoryAction::Undo)).expect("Bob's own step");
+        ann.project
+            .execute(ProjectAction::History(HistoryAction::Redo))
+            .expect("Ann's step back");
+        bob.project
+            .execute(ProjectAction::History(HistoryAction::Undo))
+            .expect("Bob's own step");
         let undone = "VS 2\nG D\nC\n";
-        assert_eq!(text_once(&ann, |text| text == undone), undone, "Bob's undo takes back his edit only");
+        assert_eq!(
+            text_once(&ann, |text| text == undone),
+            undone,
+            "Bob's undo takes back his edit only"
+        );
     }
 
     /// What Session does as it plays: its playhead, on a clock of its own.
@@ -298,8 +316,24 @@ mod live {
             }
         };
         let plays = |playing: bool, seconds: f64| {
-            let playhead = Some(Playhead { playing, seconds, at_ms: 1_234.0, rate: 1.0 });
-            ann.host.act(ann.me, SessionAction::SetPresence { presence: Presence { playhead, ..Presence::default() }, at_ms: (ann.clock)() }).expect("Ann is here");
+            let playhead = Some(Playhead {
+                playing,
+                seconds,
+                at_ms: 1_234.0,
+                rate: 1.0,
+            });
+            ann.host
+                .act(
+                    ann.me,
+                    SessionAction::SetPresence {
+                        presence: Presence {
+                            playhead,
+                            ..Presence::default()
+                        },
+                        at_ms: (ann.clock)(),
+                    },
+                )
+                .expect("Ann is here");
         };
         plays(true, 8.0);
         let at = once(&bob, &|at| at.is_some()).expect("Ann's playing reaches Bob");
@@ -321,7 +355,11 @@ mod live {
         assert!(first.saves && !first.open_already);
         first.project.execute(set("VS 2\nG D\n")).expect("typed");
         let again = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("the same");
-        assert!(again.saves && again.joined.is_none() && again.open_already, "not its own guest: {:?}", again.joined);
+        assert!(
+            again.saves && again.joined.is_none() && again.open_already,
+            "not its own guest: {:?}",
+            again.joined
+        );
         assert_eq!(text_once(&again, |text| text == "VS 2\nG D\n"), "VS 2\nG D\n", "as it was edited");
         drop(first);
         again.project.execute(set("VS 2\nG D Em\n")).expect("typed");

@@ -12,10 +12,11 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use setlist::{
-    Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore, Setlists,
-};
 use people::{Org, Person, PersonKey, Team, TeamId, sharing_an_account};
+use setlist::{
+    Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore,
+    Setlists,
+};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
 
 use crate::{
@@ -277,11 +278,19 @@ impl<F: Files> FolderStore<F> {
         if !self.files.is_dir(&root) {
             return revisions;
         }
-        for folder in listing(&self.files, &root, &mut loaded.problems).into_iter().filter(|path| self.files.is_dir(path)) {
-            for path in listing(&self.files, &folder, &mut loaded.problems).into_iter().filter(|path| self.files.is_file(path) && has_extension(path, SETLIST)) {
-                let read = self.files.read(&path).map_err(|why| problem(&path, why)).and_then(|text| {
-                    text::setlist_from_text(&text).map_err(|why| text_problem(&path, &why))
-                });
+        for folder in listing(&self.files, &root, &mut loaded.problems)
+            .into_iter()
+            .filter(|path| self.files.is_dir(path))
+        {
+            for path in listing(&self.files, &folder, &mut loaded.problems)
+                .into_iter()
+                .filter(|path| self.files.is_file(path) && has_extension(path, SETLIST))
+            {
+                let read = self
+                    .files
+                    .read(&path)
+                    .map_err(|why| problem(&path, why))
+                    .and_then(|text| text::setlist_from_text(&text).map_err(|why| text_problem(&path, &why)));
                 let one = match read {
                     Ok(one) => one,
                     Err(why) => {
@@ -289,7 +298,10 @@ impl<F: Files> FolderStore<F> {
                         continue;
                     }
                 };
-                let named = path.file_stem().and_then(|stem| stem.to_str()).and_then(|stem| stem.parse::<u32>().ok());
+                let named = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .and_then(|stem| stem.parse::<u32>().ok());
                 let revision = one.details.published.as_ref().map(|published| published.revision);
                 match (named, revision) {
                     (Some(named), Some(revision)) if named == revision && folder.file_name() == Some(one.id.0.as_ref()) => {
@@ -319,7 +331,9 @@ impl<F: Files> FolderStore<F> {
         let place = relative(&self.folders.songs, folder);
         if let (Some(file), Some(place)) = (song_files.first(), place.clone()) {
             for extra in &song_files[1..] {
-                loaded.problems.push(problem(extra, "a folder holds one song: this file isn't read"));
+                loaded
+                    .problems
+                    .push(problem(extra, "a folder holds one song: this file isn't read"));
             }
             match self.files.read(file) {
                 Ok(text) => match text::song_from_text(&text) {
@@ -330,7 +344,8 @@ impl<F: Files> FolderStore<F> {
             }
             return;
         }
-        let is_session = entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
+        let is_session =
+            entries.iter().any(|p| self.files.is_file(p) && has_extension(p, SESSION)) || self.files.is_file(&folder.join(HISTORY));
         if is_session && let Some(place) = place.filter(|place| !place.is_here()) {
             let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let title = old::title_of(&name);
@@ -361,7 +376,10 @@ impl<F: Files> FolderStore<F> {
                 self.setlists_in(&path, depth + 1, found, loaded);
                 continue;
             }
-            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM, ORG].into_iter().find(|kind| has_extension(&path, kind)) else {
+            let Some(kind) = [SETLIST, SERIES, EVENT, PERSON, TEAM, ORG]
+                .into_iter()
+                .find(|kind| has_extension(&path, kind))
+            else {
                 continue;
             };
             let text = match self.files.read(&path) {
@@ -374,7 +392,11 @@ impl<F: Files> FolderStore<F> {
             let taken = |what: &str, id: &dyn std::fmt::Display| problem(&path, format!("another {what} already has the id `{id}`"));
             match kind {
                 SERIES | EVENT => {
-                    let read = if kind == SERIES { text::series_from_text(&text) } else { text::event_from_text(&text) };
+                    let read = if kind == SERIES {
+                        text::series_from_text(&text)
+                    } else {
+                        text::event_from_text(&text)
+                    };
                     match read {
                         Ok(one) if loaded.event_files.contains_key(&one.id) => loaded.problems.push(taken("event", &one.id)),
                         Ok(one) => {
@@ -453,12 +475,19 @@ impl<F: Files> FolderStore<F> {
             .get(id)
             .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })?
             .clone();
-        let availability = setlist.entries.iter().map(|entry| self.availability(&loaded.library, &entry.piece)).collect();
+        let availability = setlist
+            .entries
+            .iter()
+            .map(|entry| self.availability(&loaded.library, &entry.piece))
+            .collect();
         Ok(Resolved { setlist, availability })
     }
 
     fn availability(&self, library: &Library, piece: &Piece) -> Availability {
-        let Piece::Song { song, arrangement, title, .. } = piece else {
+        let Piece::Song {
+            song, arrangement, title, ..
+        } = piece
+        else {
             return Availability::NotASong;
         };
         // By id, else by title: old Studio's setlists name songs by ids
@@ -480,7 +509,9 @@ impl<F: Files> FolderStore<F> {
         // Present and readable, with a session in it: the file system's
         // answer, nothing more (whether a sync has finished is the sync's).
         let readable = self.files.entries(&folder).is_ok_and(|entries| {
-            entries.iter().any(|entry| has_extension(entry, SESSION) || entry.file_name().is_some_and(|name| name == HISTORY))
+            entries
+                .iter()
+                .any(|entry| has_extension(entry, SESSION) || entry.file_name().is_some_and(|name| name == HISTORY))
         });
         if !readable {
             return Availability::NotHere(NotHere::Missing { folder: shown(&folder) });
@@ -567,7 +598,11 @@ impl<F: Files> FolderStore<F> {
     /// Revisions: a new one is written once; a deleted setlist's go with it.
     fn write_revisions(&self, loaded: &Loaded, after: &Setlists) -> Result<(), SetlistError> {
         let root = self.folders.setlists.join(PUBLISHED_FOLDER);
-        for ((setlist, _), path) in loaded.revision_files.iter().filter(|((setlist, _), _)| after.get(setlist).is_none()) {
+        for ((setlist, _), path) in loaded
+            .revision_files
+            .iter()
+            .filter(|((setlist, _), _)| after.get(setlist).is_none())
+        {
             remove_file(&self.files, path)?;
             // Empty now, unless something else was put there.
             self.files.remove_empty_folder(&root.join(&setlist.0));
@@ -617,15 +652,18 @@ impl<F: Files> FolderStore<F> {
                 None => {
                     return Err(SetlistError::Files {
                         path: shown(&on_disk(&self.folders.songs, &gone.folder)),
-                        why: "this song is its session folder (it has no song file): move the folder out of the songs' folder to take it out"
-                            .into(),
+                        why:
+                            "this song is its session folder (it has no song file): move the folder out of the songs' folder to take it out"
+                                .into(),
                     });
                 }
             }
         }
         for placed in after.songs().filter(|p| before.get(&p.song.id) != Some(*p)) {
             let folder = on_disk(&self.folders.songs, &placed.folder);
-            let name = folder.file_name().map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
+            let name = folder
+                .file_name()
+                .map_or_else(|| "song".into(), |n| n.to_string_lossy().into_owned());
             let file = match loaded.song_files.get(&placed.song.id) {
                 Some(file) if file.parent() == Some(folder.as_path()) => file.clone(),
                 Some(moved_from) => {

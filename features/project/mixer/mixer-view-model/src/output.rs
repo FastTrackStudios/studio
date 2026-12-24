@@ -14,7 +14,12 @@ use crate::list::{MOST, Row, folded};
 use crate::sends;
 
 /// The sound card's pairs a list offers.
-const PAIRS: [Channels; 4] = [Channels { start: 0, count: 2 }, Channels { start: 2, count: 2 }, Channels { start: 4, count: 2 }, Channels { start: 6, count: 2 }];
+const PAIRS: [Channels; 4] = [
+    Channels { start: 0, count: 2 },
+    Channels { start: 2, count: 2 },
+    Channels { start: 4, count: 2 },
+    Channels { start: 6, count: 2 },
+];
 
 /// Where a track's sound goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +63,11 @@ pub fn output(project: &ProjectState, track: TrackId) -> Output {
 pub fn label(project: &ProjectState, track: TrackId) -> String {
     let name = |id: TrackId| project.tracks.get(id).map(|track| track.name.clone()).unwrap_or_default();
     match output(project, track) {
-        Output::Parent => project.tracks.get(track).and_then(|track| track.parent).map_or_else(|| "Master".to_owned(), name),
+        Output::Parent => project
+            .tracks
+            .get(track)
+            .and_then(|track| track.parent)
+            .map_or_else(|| "Master".to_owned(), name),
         Output::Bus { track, .. } => name(track),
         Output::Card { outputs, .. } => format!("Out {}", sends::channels(outputs)),
         Output::Nowhere => "None".to_owned(),
@@ -96,12 +105,20 @@ fn put(project: &ProjectState, tracks: &[TrackId], to: To) -> Vec<ProjectAction>
             actions.push(RoutingAction::SetParentSend { track: from, on }.into());
         }
         let destination = match to {
-            To::Bus(track) => Destination::Track { track, channels: Channels { start: 0, count: 2 } },
+            To::Bus(track) => Destination::Track {
+                track,
+                channels: Channels { start: 0, count: 2 },
+            },
             To::Card(outputs) => Destination::Hardware { outputs },
             To::Parent | To::Nowhere => continue,
         };
         if there.is_none() {
-            actions.push(RoutingAction::AddSend { send: Send::new(fresh, from, destination) }.into());
+            actions.push(
+                RoutingAction::AddSend {
+                    send: Send::new(fresh, from, destination),
+                }
+                .into(),
+            );
             fresh = SendId(fresh.0 + 1);
         }
     }
@@ -132,15 +149,29 @@ pub fn chosen(track: TrackId, picked: &[TrackId]) -> Vec<TrackId> {
 pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
     let tracks = chosen(track, picked);
     let now = output(project, track);
-    let choice = |label: String, checked: bool, to: To| Row::Pick { label, checked, edit: Edit::Together(put(project, &tracks, to)) };
-    let parent = project.tracks.get(track).and_then(|track| track.parent).and_then(|id| project.tracks.get(id));
+    let choice = |label: String, checked: bool, to: To| Row::Pick {
+        label,
+        checked,
+        edit: Edit::Together(put(project, &tracks, to)),
+    };
+    let parent = project
+        .tracks
+        .get(track)
+        .and_then(|track| track.parent)
+        .and_then(|id| project.tracks.get(id));
     let mut rows = vec![
         Row::Heading("Goes to".into()),
-        choice(parent.map_or_else(|| "Master".into(), |parent| parent.name.clone()), now == Output::Parent, To::Parent),
+        choice(
+            parent.map_or_else(|| "Master".into(), |parent| parent.name.clone()),
+            now == Output::Parent,
+            To::Parent,
+        ),
     ];
     let is_bus = |id: TrackId| project.routing.receives(id).any(is_way_out);
     let on = |id: TrackId| matches!(now, Output::Bus { track, .. } if track == id);
-    let buses = sends::targets(project, track).into_iter().filter(|target| is_bus(target.track) && !tracks.contains(&target.track));
+    let buses = sends::targets(project, track)
+        .into_iter()
+        .filter(|target| is_bus(target.track) && !tracks.contains(&target.track));
     let buses: Vec<Row> = buses
         .map(|target| match target.refused {
             Some(_) if !on(target.track) => Row::Dim(format!("{}  would feed back", target.name)),
@@ -152,9 +183,20 @@ pub fn menu(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<R
         rows.extend(folded(buses, MOST - 4));
     }
     rows.push(Row::Separator);
-    rows.push(Row::Pick { label: "New bus".into(), checked: false, edit: new_bus(project, &tracks) });
+    rows.push(Row::Pick {
+        label: "New bus".into(),
+        checked: false,
+        edit: new_bus(project, &tracks),
+    });
     let any = sends::target_rows(project, track, |to| Edit::Together(put(project, &tracks, To::Bus(to))));
-    rows.push(Row::Sub("Another track".into(), if any.is_empty() { vec![Row::Dim("No other track".into())] } else { any }));
+    rows.push(Row::Sub(
+        "Another track".into(),
+        if any.is_empty() {
+            vec![Row::Dim("No other track".into())]
+        } else {
+            any
+        },
+    ));
     let card = PAIRS.map(|pair| {
         let here = matches!(now, Output::Card { outputs, .. } if outputs == pair);
         choice(format!("Outputs {}", sends::channels(pair)), here, To::Card(pair))
@@ -173,18 +215,33 @@ mod tests {
     }
 
     fn song() -> ProjectState {
-        let snare = Track { parent: Some(id(1)), ..Track::new(id(2), "Snare") };
-        ProjectState::from_parts([Track::new(id(1), "Drums"), snare, Track::new(id(3), "Kick"), Track::new(id(4), "Crush")], [])
+        let snare = Track {
+            parent: Some(id(1)),
+            ..Track::new(id(2), "Snare")
+        };
+        ProjectState::from_parts(
+            [
+                Track::new(id(1), "Drums"),
+                snare,
+                Track::new(id(3), "Kick"),
+                Track::new(id(4), "Crush"),
+            ],
+            [],
+        )
     }
 
     fn done(project: &ProjectState, edit: &Edit) -> ProjectState {
-        let Edit::Together(actions) = edit else { panic!("one step: {edit:?}") };
+        let Edit::Together(actions) = edit else {
+            panic!("one step: {edit:?}")
+        };
         project.apply_all(actions).expect("every choice offered is allowed")
     }
 
     fn picked(rows: &[Row], named: &str) -> Edit {
         fn all(rows: &[Row]) -> Vec<&Row> {
-            rows.iter().flat_map(|row| if let Row::Sub(_, inside) = row { all(inside) } else { vec![row] }).collect()
+            rows.iter()
+                .flat_map(|row| if let Row::Sub(_, inside) = row { all(inside) } else { vec![row] })
+                .collect()
         }
         let row = all(rows).into_iter().find_map(|row| match row {
             Row::Pick { label, edit, .. } if label == named => Some(edit.clone()),
@@ -203,7 +260,11 @@ mod tests {
         let nowhere = done(&crushed, &picked(&menu(&crushed, id(3), &[]), "Nowhere"));
         assert_eq!((output(&nowhere, id(3)), nowhere.routing.sends().len()), (Output::Nowhere, 0));
         let card = done(&crushed, &picked(&menu(&crushed, id(3), &[]), "Outputs 3/4"));
-        assert_eq!((label(&card, id(3)), card.routing.sends().len()), ("Out 3/4".into(), 1), "moved, not added to");
+        assert_eq!(
+            (label(&card, id(3)), card.routing.sends().len()),
+            ("Out 3/4".into(), 1),
+            "moved, not added to"
+        );
         let back = done(&card, &picked(&menu(&card, id(3), &[]), "Master"));
         assert_eq!((output(&back, id(3)), back.routing.sends().len()), (Output::Parent, 0));
     }
@@ -223,10 +284,15 @@ mod tests {
     #[test]
     fn an_effects_send_isnt_the_output() {
         let mut song = song();
-        let Edit::Project(add) = sends::add(&song, id(3), id(4)) else { panic!("one") };
+        let Edit::Project(add) = sends::add(&song, id(3), id(4)) else {
+            panic!("one")
+        };
         song = song.apply(&add).expect("sends");
         assert_eq!(output(&song, id(3)), Output::Parent);
-        let pre = RoutingAction::SetSendTap { id: song.routing.sends()[0].id, tap: Tap::PreFader };
+        let pre = RoutingAction::SetSendTap {
+            id: song.routing.sends()[0].id,
+            tap: Tap::PreFader,
+        };
         song = song.apply(&pre.into()).expect("taps");
         let bussed = done(&song, &new_bus(&song, &[id(3)]));
         assert_eq!((label(&bussed, id(3)), bussed.routing.sends().len()), ("Bus".into(), 2));

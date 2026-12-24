@@ -9,7 +9,13 @@
 //! transport. Until it's open, and for the song and the guide it keeps,
 //! a [`ClockPlayer`] does the bookkeeping.
 
-#![cfg_attr(not(all(feature = "session-pages", feature = "signal-pages")), allow(dead_code, reason = "the engine's controls are the Session views' (edits, closing) and Signal's (its input's track): a page without either opens less of it"))]
+#![cfg_attr(
+    not(all(feature = "session-pages", feature = "signal-pages")),
+    allow(
+        dead_code,
+        reason = "the engine's controls are the Session views' (edits, closing) and Signal's (its input's track): a page without either opens less of it"
+    )
+)]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -110,7 +116,13 @@ pub struct EnginePlayer {
 
 impl EnginePlayer {
     pub fn new(library: Library, media: Media, follow: Option<String>) -> EnginePlayer {
-        EnginePlayer { clock: Rc::default(), engine: Rc::default(), library, media, follow }
+        EnginePlayer {
+            clock: Rc::default(),
+            engine: Rc::default(),
+            library,
+            media,
+            follow,
+        }
     }
 
     /// Where project edits go on the engine's copy (the views' edits).
@@ -134,7 +146,9 @@ impl EnginePlayer {
         let order = crate::library::running_order(store, &setlist::SetlistId(song.setlist.clone()))?;
         let read = crate::library::read_song(store, &order, song.song)?;
         let folder = match &order.songs().get(song.song)?.what {
-            launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder)).map(|path| path.0).unwrap_or_default(),
+            launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder))
+                .map(|path| path.0)
+                .unwrap_or_default(),
             _ => String::new(),
         };
         let plain = matches!(self.media, Media::Plain(_));
@@ -211,7 +225,10 @@ impl ShowPlayer for EnginePlayer {
             let open = engine.js.is_some();
             #[cfg(not(target_arch = "wasm32"))]
             let open = false;
-            let start = !open && !engine.opening && !engine.closed && matches!(action, ShowAction::PlayFrom { .. } | ShowAction::Play | ShowAction::Cue { .. });
+            let start = !open
+                && !engine.opening
+                && !engine.closed
+                && matches!(action, ShowAction::PlayFrom { .. } | ShowAction::Play | ShowAction::Cue { .. });
             if start {
                 engine.opening = true;
             }
@@ -236,7 +253,12 @@ impl ShowPlayer for EnginePlayer {
             if let (Some(js), true) = (&engine.js, engine.loaded.is_some() && engine.loaded == kept.song)
                 && let Some((seconds, playing)) = web::playhead(js)
             {
-                return ShowPosition { seconds, playing, stamp: now_ms(), ..kept };
+                return ShowPosition {
+                    seconds,
+                    playing,
+                    stamp: now_ms(),
+                    ..kept
+                };
             }
         }
         let _ = now_ms;
@@ -257,11 +279,16 @@ mod web {
     use super::{EnginePlayer, Media, engine_base};
 
     fn words(why: JsValue) -> String {
-        why.as_string().or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message()))).unwrap_or_else(|| format!("{why:?}"))
+        why.as_string()
+            .or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message())))
+            .unwrap_or_else(|| format!("{why:?}"))
     }
 
     fn call(object: &JsValue, name: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let method: Function = Reflect::get(object, &name.into()).map_err(words)?.dyn_into().map_err(|_| format!("no {name}"))?;
+        let method: Function = Reflect::get(object, &name.into())
+            .map_err(words)?
+            .dyn_into()
+            .map_err(|_| format!("no {name}"))?;
         method.apply(object, &args.iter().collect::<js_sys::Array>()).map_err(words)
     }
 
@@ -279,13 +306,20 @@ mod web {
 
     async fn import(url: &str) -> Result<JsValue, String> {
         let importer = Function::new_with_args("url", "return import(url)");
-        let promise: Promise = importer.call1(&JsValue::NULL, &url.into()).map_err(words)?.dyn_into().map_err(|_| "import gave no promise".to_owned())?;
+        let promise: Promise = importer
+            .call1(&JsValue::NULL, &url.into())
+            .map_err(words)?
+            .dyn_into()
+            .map_err(|_| "import gave no promise".to_owned())?;
         JsFuture::from(promise).await.map_err(words)
     }
 
     /// `new Class(args…)`.
     fn construct(module: &JsValue, class: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let class: Function = Reflect::get(module, &class.into()).map_err(words)?.dyn_into().map_err(|_| format!("no {class}"))?;
+        let class: Function = Reflect::get(module, &class.into())
+            .map_err(words)?
+            .dyn_into()
+            .map_err(|_| format!("no {class}"))?;
         Reflect::construct(&class, &args.iter().collect::<js_sys::Array>()).map_err(words)
     }
 
@@ -319,15 +353,23 @@ mod web {
 
     /// The engine's state on the page's root (`data-engine`), for whoever looks.
     fn said(state: &str) {
-        if let Some(root) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.document_element()) {
+        if let Some(root) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+        {
             let _ = root.set_attribute("data-engine", state);
         }
     }
 
     async fn opened(player: &EnginePlayer) -> Result<JsValue, String> {
-        let module = import(&format!("{}studio-engine.js", engine_base())).await.map_err(|why| format!("the engine isn't served here ({why})"))?;
+        let module = import(&format!("{}studio-engine.js", engine_base()))
+            .await
+            .map_err(|why| format!("the engine isn't served here ({why})"))?;
         let window = web_sys::window().ok_or("no window")?;
-        let audio_context: Function = Reflect::get(&window, &"AudioContext".into()).map_err(words)?.dyn_into().map_err(|_| "no AudioContext".to_owned())?;
+        let audio_context: Function = Reflect::get(&window, &"AudioContext".into())
+            .map_err(words)?
+            .dyn_into()
+            .map_err(|_| "no AudioContext".to_owned())?;
         let options = Object::new();
         set(&options, "latencyHint", &"interactive".into());
         let context = Reflect::construct(&audio_context, &js_sys::Array::of1(&options)).map_err(words)?;
@@ -458,16 +500,33 @@ mod tests {
     fn modes_are_named_as_the_session_page_names_them_and_only_control_is_silent() {
         assert_eq!(mode_named("synced"), Some(Mode::Synced));
         assert_eq!(mode_named("nope"), None);
-        let opens = |mode| launcher_model::device_mode::DeviceMode { mode, ..Default::default() }.opens_audio();
+        let opens = |mode| {
+            launcher_model::device_mode::DeviceMode {
+                mode,
+                ..Default::default()
+            }
+            .opens_audio()
+        };
         assert!(!opens(Mode::Control) && opens(Mode::Full));
     }
 
     #[test]
     fn an_items_media_is_named_from_its_songs_folder() {
-        assert_eq!(media_id("Studio/Songs/Paper Boats", "Media/drums.wav", false), "Studio/Songs/Paper Boats/Media/drums.wav");
-        assert_eq!(media_id("Studio/Songs/Paper Boats", "../Shared/click.wav", false), "Studio/Songs/Shared/click.wav");
-        assert_eq!(media_id("Studio/Songs/Paper Boats", "Media/drums.wav", true), "drums.wav", "plain ranges: the file under the media URL");
-        let mut project = serde_json::json!({"items": [{"kind": "audio", "data": {"source": "Media/a.wav"}}, {"kind": "midi", "data": {"source": "x"}}]});
+        assert_eq!(
+            media_id("Studio/Songs/Paper Boats", "Media/drums.wav", false),
+            "Studio/Songs/Paper Boats/Media/drums.wav"
+        );
+        assert_eq!(
+            media_id("Studio/Songs/Paper Boats", "../Shared/click.wav", false),
+            "Studio/Songs/Shared/click.wav"
+        );
+        assert_eq!(
+            media_id("Studio/Songs/Paper Boats", "Media/drums.wav", true),
+            "drums.wav",
+            "plain ranges: the file under the media URL"
+        );
+        let mut project =
+            serde_json::json!({"items": [{"kind": "audio", "data": {"source": "Media/a.wav"}}, {"kind": "midi", "data": {"source": "x"}}]});
         rename_media(&mut project, &|source| format!("S/{source}"));
         assert_eq!(project["items"][0]["data"]["source"], "S/Media/a.wav");
         assert_eq!(project["items"][1]["data"]["source"], "x", "only audio items' media");

@@ -22,9 +22,7 @@
 use frame::document::proto::{NodeId, TextAlign};
 use frame::surface::kit::materials::{self, Material, light};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{
-    Axis, Binding, ButtonMode, Control, ControlKind, HandleAxis, Orientation, SlotRole, ValueFormat,
-};
+use frame::surface::proto::{Axis, Binding, ButtonMode, Control, ControlKind, HandleAxis, Orientation, SlotRole, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use super::type_::{fine, legend, mark, name};
@@ -34,13 +32,7 @@ use crate::face::{Face, canvas};
 use crate::rigkit::{self as rk, Enclosure, KnobStyle, Letter, lcd};
 
 pub fn faces() -> Vec<Face> {
-    vec![
-        modulator(),
-        stereo_echo(),
-        shimmer_verb(),
-        beam(),
-        fracture(),
-    ]
+    vec![modulator(), stereo_echo(), shimmer_verb(), beam(), fracture()]
 }
 
 const KNOB: KnobStyle<'static> = pedal_knob(40.0);
@@ -52,20 +44,9 @@ const WHITE: &str = "#f2f2ef";
 /// and the curved side grooves of a tyre.
 fn tread(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)) {
     // The pad: moulded rubber standing a little off the plate.
-    let under = draw::rounded(
-        draw::rect("tread shadow", x, y, w, h, draw::solid("#141416")),
-        3.0,
-    );
+    let under = draw::rounded(draw::rect("tread shadow", x, y, w, h, draw::solid("#141416")), 3.0);
     b.add(parent, draw::with_effects(under, light::stand(2.5, 1.0)));
-    let pad = materials::fill(
-        b,
-        parent,
-        (x, y, w, h),
-        3.0,
-        &Material::Rubber {
-            color: "#2b2c2f".into(),
-        },
-    );
+    let pad = materials::fill(b, parent, (x, y, w, h), 3.0, &Material::Rubber { color: "#2b2c2f".into() });
     let cx = w / 2.0;
     let mut grooves: Vec<Vec<(f64, f64)>> = Vec::new();
     // Straight channels down the middle.
@@ -79,19 +60,13 @@ fn tread(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             (0..=12)
                 .map(|k| {
                     let v = f64::from(k) / 12.0;
-                    (
-                        cx + side * w * (0.39 + 0.012 * (v * 12.0).sin()),
-                        -2.0 + (h + 4.0) * v,
-                    )
+                    (cx + side * w * (0.39 + 0.012 * (v * 12.0).sin()), -2.0 + (h + 4.0) * v)
                 })
                 .collect(),
         );
         let mut sy = -pitch * 0.2;
         while sy < h + 2.0 {
-            grooves.push(vec![
-                (cx + side * w * 0.395, sy),
-                (cx + side * w * 0.52, sy + 1.2),
-            ]);
+            grooves.push(vec![(cx + side * w * 0.395, sy), (cx + side * w * 0.52, sy + 1.2)]);
             sy += pitch * 0.5;
         }
         // The long blades: steep off the channels, flattening as they
@@ -103,10 +78,7 @@ fn tread(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)
                 (0..=14)
                     .map(|k| {
                         let u = f64::from(k) / 14.0;
-                        (
-                            cx + side * w * (0.14 + 0.25 * u),
-                            ys + len * (1.0 - (1.0 - u) * (1.0 - u)),
-                        )
+                        (cx + side * w * (0.14 + 0.25 * u), ys + len * (1.0 - (1.0 - u) * (1.0 - u)))
                     })
                     .collect(),
             );
@@ -119,14 +91,7 @@ fn tread(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)
         .collect();
     b.add(
         pad,
-        parts::stroke_path(
-            "groove light",
-            (0.0, 0.0, w, h),
-            &lit,
-            0.9,
-            "#ffffff1f",
-            false,
-        ),
+        parts::stroke_path("groove light", (0.0, 0.0, w, h), &lit, 0.9, "#ffffff1f", false),
     );
     b.add(
         pad,
@@ -171,10 +136,7 @@ fn rocker(
     let thumb = b.add(
         lane,
         parts::emit(
-            draw::rounded(
-                draw::rect("position", 0.0, 0.0, 3.0, 10.0, draw::solid(marker)),
-                1.5,
-            ),
+            draw::rounded(draw::rect("position", 0.0, 0.0, 3.0, 10.0, draw::solid(marker)), 1.5),
             marker,
             0.6,
             6.0,
@@ -213,15 +175,7 @@ fn screen(b: &mut Builder<'_>, parent: NodeId, name: &str, r: (f64, f64, f64, f6
 }
 
 /// A mini toggle with a tight box `touch` wide, centred on (`cx`, `cy`).
-fn toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    size: f64,
-    touch: f64,
-) -> NodeId {
+fn toggle(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64), size: f64, touch: f64) -> NodeId {
     let p = Place::new(name)
         .size(size)
         .variant("black")
@@ -235,13 +189,7 @@ fn toggle(
 
 /// A lever lying in a dark oval slot, thrown left or right (the treadles'
 /// mode switch): the chrome lever sits right while on.
-fn slide_toggle(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-) -> NodeId {
+fn slide_toggle(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64)) -> NodeId {
     let (w, h) = (24.0, 12.0);
     let root = b.add(parent, draw::frame(name, cx - w / 2.0, cy - h / 2.0, w, h));
     let slot = draw::rounded(
@@ -270,75 +218,40 @@ fn slide_toggle(
                 3.2,
                 9.0,
                 h - 6.4,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#f0f0ee"), (0.5, "#8d8e90"), (1.0, "#d0d0ce")],
-                ),
+                draw::linear(180.0, &[(0.0, "#f0f0ee"), (0.5, "#8d8e90"), (1.0, "#d0d0ce")]),
             ),
             2.5,
         )
     };
     b.add(root, draw::with_opacity(lever(3.0), 0.35));
     let on = b.add(root, lever(w - 12.0));
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, on.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, on.0);
     c.binding = Some(rk::bind(addr));
     b.controls.insert(root, c);
     root
 }
 
 /// A screen's pill switch lying on its side: the thumb to the right when on.
-fn screen_switch(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    addr: &str,
-    (cx, cy): (f64, f64),
-    (w, h): (f64, f64),
-) -> NodeId {
+fn screen_switch(b: &mut Builder<'_>, parent: NodeId, name: &str, addr: &str, (cx, cy): (f64, f64), (w, h): (f64, f64)) -> NodeId {
     let root = b.add(parent, draw::frame(name, cx - w / 2.0, cy - h / 2.0, w, h));
     let (tw, th) = (w * 0.8, h * 0.5);
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "track",
-                (w - tw) / 2.0,
-                (h - th) / 2.0,
-                tw,
-                th,
-                draw::solid("#d7d8dc"),
-            ),
+            draw::rect("track", (w - tw) / 2.0, (h - th) / 2.0, tw, th, draw::solid("#d7d8dc")),
             th / 2.0,
         ),
     );
     let off = b.add(
         root,
-        draw::circle(
-            "thumb off",
-            (w - tw) / 2.0 + th / 2.0,
-            h / 2.0,
-            th * 0.36,
-            draw::solid("#4a4b50"),
-        ),
+        draw::circle("thumb off", (w - tw) / 2.0 + th / 2.0, h / 2.0, th * 0.36, draw::solid("#4a4b50")),
     );
     let _ = off;
     let on = b.add(
         root,
-        draw::circle(
-            "thumb",
-            (w + tw) / 2.0 - th / 2.0,
-            h / 2.0,
-            th * 0.36,
-            draw::solid("#2a2b2e"),
-        ),
+        draw::circle("thumb", (w + tw) / 2.0 - th / 2.0, h / 2.0, th * 0.36, draw::solid("#2a2b2e")),
     );
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Led, on.0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, on.0);
     c.binding = Some(rk::bind(addr));
     b.controls.insert(root, c);
     root
@@ -359,10 +272,7 @@ fn range_row(
     (heel_text, toe_text): (&str, &str),
 ) {
     let box_ = draw::stroked(
-        draw::rounded(
-            draw::rect("row", x - 3.0, y0, w + 6.0, 19.0, draw::solid("#0d0e10")),
-            2.0,
-        ),
+        draw::rounded(draw::rect("row", x - 3.0, y0, w + 6.0, 19.0, draw::solid("#0d0e10")), 2.0),
         "#2e3035",
         0.6,
     );
@@ -379,15 +289,9 @@ fn range_row(
     // (A unit prints after a space; the screen sets % tight, so the %
     // is printed after the toe as it reads at rest.)
     let (fmt_h, fmt_t) = if hz {
-        (
-            ValueFormat::decimals(1).unit(""),
-            ValueFormat::decimals(1).unit("Hz"),
-        )
+        (ValueFormat::decimals(1).unit(""), ValueFormat::decimals(1).unit("Hz"))
     } else {
-        (
-            ValueFormat::decimals(0).unit(""),
-            ValueFormat::decimals(0).unit(""),
-        )
+        (ValueFormat::decimals(0).unit(""), ValueFormat::decimals(0).unit(""))
     };
     let hw = rk::lettering::set_width(heel_text, &value);
     lcd::readout(
@@ -419,36 +323,18 @@ fn range_row(
         let px = tx + rk::lettering::set_width(toe_text, &value) + 0.4;
         rk::letter_aligned(b, parent, "%", (px, ty), value, TextAlign::Left);
     }
-    let area = b.add(
-        parent,
-        draw::frame(&format!("{name} range"), x, y0 + 11.5, w, 6.0),
-    );
+    let area = b.add(parent, draw::frame(&format!("{name} range"), x, y0 + 11.5, w, 6.0));
     b.add(
         area,
-        draw::rounded(
-            draw::rect("lane", 0.0, 2.5, w, 1.0, draw::solid("#5a5c62")),
-            0.5,
-        ),
+        draw::rounded(draw::rect("lane", 0.0, 2.5, w, 1.0, draw::solid("#5a5c62")), 0.5),
     );
     // The swept span between the handles as they rest.
     let at = |t: &str| ((t.parse::<f64>().unwrap_or(lo) - lo) / (hi - lo)).clamp(0.0, 1.0);
     let (u0, u1) = (at(heel_text), at(toe_text));
-    b.add(
-        area,
-        draw::rect("span", w * u0, 2.3, w * (u1 - u0), 1.4, draw::solid(accent)),
-    );
+    b.add(area, draw::rect("span", w * u0, 2.3, w * (u1 - u0), 1.4, draw::solid(accent)));
     for (addr, letter) in [(heel, "H"), (toe, "T")] {
         let hbox = 16.0;
-        let h = b.add(
-            area,
-            draw::frame(
-                &format!("{name} {letter}"),
-                0.0,
-                3.0 - hbox / 2.0,
-                hbox,
-                hbox,
-            ),
-        );
+        let h = b.add(area, draw::frame(&format!("{name} {letter}"), 0.0, 3.0 - hbox / 2.0, hbox, hbox));
         b.add(
             h,
             draw::stroked(
@@ -457,13 +343,7 @@ fn range_row(
                 0.7,
             ),
         );
-        rk::letter(
-            b,
-            h,
-            letter,
-            (hbox / 2.0, hbox / 2.0),
-            Letter::new(4.4, 800.0, "#111214"),
-        );
+        rk::letter(b, h, letter, (hbox / 2.0, hbox / 2.0), Letter::new(4.4, 800.0, "#111214"));
         let kind = ControlKind::Handle {
             x: Some(Binding::param(addr)),
             y: None,
@@ -493,10 +373,7 @@ fn segments(
     b.add(
         parent,
         draw::stroked(
-            draw::rounded(
-                draw::rect(&format!("{name} frame"), x, y, w, h, draw::solid("#0b0c0d")),
-                2.5,
-            ),
+            draw::rounded(draw::rect(&format!("{name} frame"), x, y, w, h, draw::solid("#0b0c0d")), 2.5),
             "#3a3c40",
             0.8,
         ),
@@ -512,10 +389,7 @@ fn segments(
         let root = b.add(parent, draw::frame(&format!("{name} {o}"), sx, sy, sw, sh));
         let lit = b.add(
             root,
-            draw::rounded(
-                draw::rect("selected", 1.5, 1.5, sw - 3.0, sh - 3.0, draw::solid(fill)),
-                1.5,
-            ),
+            draw::rounded(draw::rect("selected", 1.5, 1.5, sw - 3.0, sh - 3.0, draw::solid(fill)), 1.5),
         );
         rk::print(b, root, o, (sw / 2.0, sh / 2.0), ink);
         let mut c = Control::new(ControlKind::Button {
@@ -531,14 +405,7 @@ fn segments(
 }
 
 /// An outlined section with its title set into the top rule.
-fn section(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    title: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    ink: &str,
-    size: f64,
-) {
+fn section(b: &mut Builder<'_>, parent: NodeId, title: &str, (x, y, w, h): (f64, f64, f64, f64), ink: &str, size: f64) {
     let tw = if title.is_empty() {
         0.0
     } else {
@@ -593,19 +460,9 @@ fn modulator() -> Face {
     let ns = "dfmod";
     let a = |s: &str| format!("{ns}/{s}");
     let scene = canvas("Treadle Modulator", |b, root| {
-        let e = Enclosure::new("wide", "#a88577", "brushed")
-            .base("#6e544b")
-            .jacks("none");
+        let e = Enclosure::new("wide", "#a88577", "brushed").base("#6e544b").jacks("none");
         let p = rk::pedal_body(b, root, &e);
-        let r = rocker(
-            b,
-            p,
-            "Rocker",
-            &a("pedal"),
-            (10.0, 9.0, 108.0, 232.0),
-            "#b39487",
-            LED_BLUE,
-        );
+        let r = rocker(b, p, "Rocker", &a("pedal"), (10.0, 9.0, 108.0, 232.0), "#b39487", LED_BLUE);
         rk::letter_fit(b, r, "MODULATOR", (54.0, 110.0), 76.0, name(9.0, "#f3eee9"));
         let wave: Vec<(f64, f64)> = (0..=40)
             .map(|i| {
@@ -623,21 +480,8 @@ fn modulator() -> Face {
         let s = screen(b, p, "Screen", (126.0, 10.0, 85.0, 133.0));
         let head = Letter::new(5.8, 500.0, "#b9bbc0");
         rk::letter(b, s, "CHORUS", (17.5, 9.0), head);
-        rk::letter(
-            b,
-            s,
-            "FLANGER",
-            (68.0, 9.0),
-            head.color("#ffffff").weight(600.0),
-        );
-        screen_switch(
-            b,
-            s,
-            "Chorus / Flanger",
-            &a("flanger"),
-            (41.0, 9.0),
-            (17.0, 11.0),
-        );
+        rk::letter(b, s, "FLANGER", (68.0, 9.0), head.color("#ffffff").weight(600.0));
+        screen_switch(b, s, "Chorus / Flanger", &a("flanger"), (41.0, 9.0), (17.0, 11.0));
         range_row(
             b,
             s,
@@ -668,49 +512,16 @@ fn modulator() -> Face {
             "#f2b36b",
             ("1.5", "5.0"),
         );
-        rk::letter(
-            b,
-            s,
-            "AUTO SPEED",
-            (42.5, 106.0),
-            Letter::new(5.6, 500.0, "#c3c5ca"),
-        );
-        parts::note_picker(
-            b,
-            s,
-            "Auto speed",
-            &a("auto_div"),
-            (21.0, 117.0, 43.0),
-            6.2,
-            "#f0f1f3",
-            "#26282c",
-        );
+        rk::letter(b, s, "AUTO SPEED", (42.5, 106.0), Letter::new(5.6, 500.0, "#c3c5ca"));
+        parts::note_picker(b, s, "Auto speed", &a("auto_div"), (21.0, 117.0, 43.0), 6.2, "#f0f1f3", "#26282c");
         // Mode, the auto knobs, the stomp.
         let lg = legend(6.2, WHITE);
         slide_toggle(b, p, "Pedal / Auto", &a("auto"), (169.5, 155.5));
         rk::letter(b, p, "PEDAL", (145.5, 155.5), lg);
         rk::letter(b, p, "AUTO", (193.0, 155.5), lg);
         let small = KNOB.size(28.0).touch(34.0);
-        rk::knob_l(
-            b,
-            p,
-            &small,
-            &a("auto_random"),
-            "Auto",
-            (146.0, 178.5),
-            200.5,
-            lg,
-        );
-        rk::knob_l(
-            b,
-            p,
-            &small,
-            &a("auto_speed"),
-            "Auto",
-            (192.0, 178.5),
-            200.5,
-            lg,
-        );
+        rk::knob_l(b, p, &small, &a("auto_random"), "Auto", (146.0, 178.5), 200.5, lg);
+        rk::knob_l(b, p, &small, &a("auto_speed"), "Auto", (192.0, 178.5), 200.5, lg);
         rk::letter(b, p, "RANDOM", (146.0, 206.5), lg);
         rk::letter(b, p, "SPEED", (192.0, 206.5), lg);
         rk::stomp(
@@ -727,14 +538,7 @@ fn modulator() -> Face {
             false,
         );
         rk::letter(b, p, "ENGAGE", (187.0, 258.5), lg);
-        rk::letter_fit(
-            b,
-            p,
-            "DESIGNED IN THE FORGE",
-            (64.0, 254.0),
-            80.0,
-            fine(4.0, "#eaded7"),
-        );
+        rk::letter_fit(b, p, "DESIGNED IN THE FORGE", (64.0, 254.0), 80.0, fine(4.0, "#eaded7"));
     });
     let params = vec![
         parts::param(
@@ -742,11 +546,7 @@ fn modulator() -> Face {
             "Pedal",
             frame::surface::proto::Range {
                 steps: None,
-                ..frame::surface::proto::Range::linear(
-                    0.0,
-                    100.0,
-                    frame::surface::proto::Unit::Percent,
-                )
+                ..frame::surface::proto::Range::linear(0.0, 100.0, frame::surface::proto::Unit::Percent)
             },
             0.0,
         )
@@ -857,9 +657,7 @@ fn stereo_echo() -> Face {
     let ns = "dfecho";
     let a = |s: &str| format!("{ns}/{s}");
     let scene = canvas("Stereo Echo", |b, root| {
-        let e = Enclosure::new("bigbox", "#2a2b2e", "powder")
-            .base("#18191b")
-            .jacks("none");
+        let e = Enclosure::new("bigbox", "#2a2b2e", "powder").base("#18191b").jacks("none");
         let p = rk::pedal_body(b, root, &e);
         let line = "#8d9096";
         section(b, p, "", (17.0, 12.5, 368.0, 105.0), line, 6.0);
@@ -867,16 +665,7 @@ fn stereo_echo() -> Face {
         let lg = legend(7.4, WHITE);
         let big = KNOB.size(42.0);
         rk::knob_l(b, p, &big, &a("mix"), "Mix", (56.0, 31.0), 64.5, lg);
-        rk::knob_l(
-            b,
-            p,
-            &big,
-            &a("feedback"),
-            "Feedback",
-            (345.0, 31.0),
-            64.5,
-            lg,
-        );
+        rk::knob_l(b, p, &big, &a("feedback"), "Feedback", (345.0, 31.0), 64.5, lg);
         // SYNC and MODE: black keys that step their modes.
         for (i, (addr, label)) in [("sync", "Sync"), ("mode", "Mode")].iter().enumerate() {
             let x = 164.0 + 38.0 * i as f64;
@@ -903,9 +692,7 @@ fn stereo_echo() -> Face {
                 (19.0, 13.0 + 2.0 * i as f64),
                 Letter::new(5.8, 500.0, "#d8d9dc"),
             );
-            let mut c = Control::new(ControlKind::Button {
-                mode: ButtonMode::Cycle,
-            });
+            let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Cycle });
             c.binding = Some(rk::bind(&a(addr)));
             b.controls.insert(key, c);
             rk::line(b, p, &[(x + 19.0, 56.0), (x + 19.0, 71.0)], 0.8, line);
@@ -932,22 +719,10 @@ fn stereo_echo() -> Face {
             5,
             ValueFormat::labels(rk::DIVISIONS),
         );
-        seg_readout(
-            b,
-            d,
-            "Time",
-            &a("time"),
-            (233.0, 18.0, 102.0),
-            5,
-            ValueFormat::decimals(1).unit(""),
-        );
-        for (i, (l, r)) in [
-            ("FREE MS", "STEREO"),
-            ("DAW BPM", "PHASE INV"),
-            ("TAP BPM", "PING PONG"),
-        ]
-        .iter()
-        .enumerate()
+        seg_readout(b, d, "Time", &a("time"), (233.0, 18.0, 102.0), 5, ValueFormat::decimals(1).unit(""));
+        for (i, (l, r)) in [("FREE MS", "STEREO"), ("DAW BPM", "PHASE INV"), ("TAP BPM", "PING PONG")]
+            .iter()
+            .enumerate()
         {
             let y = 10.0 + 8.8 * i as f64;
             annunciator(b, d, l, &a("sync"), (i as u32, 3), (165.0, y), false);
@@ -966,26 +741,9 @@ fn stereo_echo() -> Face {
             rk::knob_l(b, p, &big, &a(addr), label, (x, 146.0), 177.5, lg);
         }
         // The low- and high-cut glyphs and the rule the legends sit in.
-        rk::line(
-            b,
-            p,
-            &[(46.0, 182.0), (51.0, 177.5), (66.0, 177.5)],
-            0.9,
-            WHITE,
-        );
-        rk::line(
-            b,
-            p,
-            &[(337.0, 177.5), (352.0, 177.5), (357.0, 182.0)],
-            0.9,
-            WHITE,
-        );
-        for (x0, x1) in [
-            (76.0, 113.0),
-            (145.0, 187.0),
-            (214.0, 255.0),
-            (290.0, 328.0),
-        ] {
+        rk::line(b, p, &[(46.0, 182.0), (51.0, 177.5), (66.0, 177.5)], 0.9, WHITE);
+        rk::line(b, p, &[(337.0, 177.5), (352.0, 177.5), (357.0, 182.0)], 0.9, WHITE);
+        for (x0, x1) in [(76.0, 113.0), (145.0, 187.0), (214.0, 255.0), (290.0, 328.0)] {
             rk::line(b, p, &[(x0, 177.5), (x1, 177.5)], 0.6, "#9da0a6");
         }
         // Foot: engage and tap, their LEDs, the name.
@@ -1017,37 +775,16 @@ fn stereo_echo() -> Face {
         );
         rk::letter(b, p, "ENGAGE", (48.0, 252.0), lg);
         rk::letter(b, p, "TAP TEMPO", (356.0, 252.0), lg);
-        rk::letter_fit(
-            b,
-            p,
-            "STEREO ECHO",
-            (202.0, 217.5),
-            108.0,
-            name(12.0, "#dcdddf").track(0.08),
-        );
+        rk::letter_fit(b, p, "STEREO ECHO", (202.0, 217.5), 108.0, name(12.0, "#dcdddf").track(0.08));
         let y = 232.0;
         rk::line(
             b,
             p,
-            &[
-                (146.0, y),
-                (196.0, y),
-                (199.0, y + 3.0),
-                (205.0, y - 3.0),
-                (208.0, y),
-                (258.0, y),
-            ],
+            &[(146.0, y), (196.0, y), (199.0, y + 3.0), (205.0, y - 3.0), (208.0, y), (258.0, y)],
             0.8,
             "#c9cbcf",
         );
-        rk::letter_fit(
-            b,
-            p,
-            "DESIGNED IN THE FORGE",
-            (202.0, 250.0),
-            114.0,
-            fine(6.0, "#dcdddf"),
-        );
+        rk::letter_fit(b, p, "DESIGNED IN THE FORGE", (202.0, 250.0), 114.0, fine(6.0, "#dcdddf"));
     });
     let params = vec![
         rk::percent(&a("mix"), "Mix", 50.0).featured(),
@@ -1085,53 +822,17 @@ fn shimmer_verb() -> Face {
         let lg = legend(7.0, WHITE);
         let k = KNOB.size(38.0).touch(40.0);
         rk::knob_l(b, p, &k, &a("mix"), "Mix", (31.0, 31.0), 57.5, lg);
-        rk::knob_l(
-            b,
-            p,
-            &k,
-            &a("pre_delay"),
-            "Pre Delay",
-            (78.0, 31.0),
-            57.5,
-            lg,
-        );
+        rk::knob_l(b, p, &k, &a("pre_delay"), "Pre Delay", (78.0, 31.0), 57.5, lg);
         rk::knob_l(b, p, &k, &a("decay"), "Decay", (125.0, 31.0), 57.5, lg);
         rk::knob_l(b, p, &k, &a("low_cut"), "", (31.0, 84.0), 0.0, lg);
         rk::knob_l(b, p, &k, &a("high_cut"), "", (125.0, 84.0), 0.0, lg);
-        rk::line(
-            b,
-            p,
-            &[(22.0, 119.0), (28.0, 113.0), (42.0, 113.0)],
-            0.8,
-            WHITE,
-        );
-        rk::line(
-            b,
-            p,
-            &[(114.0, 113.0), (128.0, 113.0), (134.0, 119.0)],
-            0.8,
-            WHITE,
-        );
-        toggle(
-            b,
-            p,
-            "Shimmer / Normal",
-            &a("shimmer"),
-            (78.0, 90.0),
-            8.0,
-            26.0,
-        );
+        rk::line(b, p, &[(22.0, 119.0), (28.0, 113.0), (42.0, 113.0)], 0.8, WHITE);
+        rk::line(b, p, &[(114.0, 113.0), (128.0, 113.0), (134.0, 119.0)], 0.8, WHITE);
+        toggle(b, p, "Shimmer / Normal", &a("shimmer"), (78.0, 90.0), 8.0, 26.0);
         let sm = legend(5.6, WHITE);
         rk::letter(b, p, "SHIMMER", (78.0, 75.0), sm);
         rk::letter(b, p, "NORMAL", (78.0, 111.0), sm);
-        rk::letter_fit(
-            b,
-            p,
-            "REVERB",
-            (w / 2.0, 134.5),
-            78.0,
-            name(11.0, WHITE).track(0.18),
-        );
+        rk::letter_fit(b, p, "REVERB", (w / 2.0, 134.5), 78.0, name(11.0, WHITE).track(0.18));
         rk::stomp(
             b,
             p,
@@ -1152,11 +853,7 @@ fn shimmer_verb() -> Face {
         for r in [1.6, 3.2, 4.8] {
             b.add(
                 p,
-                draw::stroked(
-                    draw::circle("ring", w / 2.0, y, r, draw::solid("#00000000")),
-                    "#dfe4ee",
-                    0.7,
-                ),
+                draw::stroked(draw::circle("ring", w / 2.0, y, r, draw::solid("#00000000")), "#dfe4ee", 0.7),
             );
         }
         for (i, r) in [7.0, 9.5, 12.0].iter().enumerate() {
@@ -1170,14 +867,7 @@ fn shimmer_verb() -> Face {
             rk::line(b, p, &arc_l, 0.7, "#dfe4ee");
             rk::line(b, p, &arc_r, 0.7, "#dfe4ee");
         }
-        rk::letter_fit(
-            b,
-            p,
-            "DESIGNED IN THE FORGE",
-            (w / 2.0, 250.0),
-            w * 0.74,
-            fine(4.6, "#dfe4ee"),
-        );
+        rk::letter_fit(b, p, "DESIGNED IN THE FORGE", (w / 2.0, 250.0), w * 0.74, fine(4.6, "#dfe4ee"));
     });
     let params = vec![
         rk::percent(&a("mix"), "Mix", 50.0).featured(),
@@ -1222,35 +912,12 @@ fn beam() -> Face {
     let ns = "dfbeam";
     let a = |s: &str| format!("{ns}/{s}");
     let scene = canvas("Beam Treadle", |b, root| {
-        let e = Enclosure::new("wide", "#5d5487", "brushed")
-            .base("#3d3760")
-            .jacks("none");
+        let e = Enclosure::new("wide", "#5d5487", "brushed").base("#3d3760").jacks("none");
         let p = rk::pedal_body(b, root, &e);
-        let r = rocker(
-            b,
-            p,
-            "Rocker",
-            &a("pedal"),
-            (10.0, 10.0, 105.0, 231.0),
-            "#6d64a0",
-            "#a6c8ff",
-        );
-        rk::letter_fit(
-            b,
-            r,
-            "BEAM",
-            (52.5, 110.0),
-            46.0,
-            name(11.0, "#ece9f6").track(0.22),
-        );
+        let r = rocker(b, p, "Rocker", &a("pedal"), (10.0, 10.0, 105.0, 231.0), "#6d64a0", "#a6c8ff");
+        rk::letter_fit(b, r, "BEAM", (52.5, 110.0), 46.0, name(11.0, "#ece9f6").track(0.22));
         for dy in [0.0, 2.2, 4.4] {
-            rk::line(
-                b,
-                r,
-                &[(42.0, 121.0 + dy), (63.0, 121.0 + dy)],
-                0.6,
-                "#ece9f6",
-            );
+            rk::line(b, r, &[(42.0, 121.0 + dy), (63.0, 121.0 + dy)], 0.6, "#ece9f6");
         }
         rk::line(b, r, &[(20.0, 123.2), (38.0, 123.2)], 0.6, "#ece9f6");
         rk::line(b, r, &[(67.0, 123.2), (85.0, 123.2)], 0.6, "#ece9f6");
@@ -1261,25 +928,12 @@ fn beam() -> Face {
         let row_ink = Letter::new(6.0, 500.0, "#ececf0");
         for (i, patch) in PATCHES.iter().enumerate() {
             let y = 1.5 + 12.1 * i as f64;
-            let row = b.add(
-                s,
-                draw::frame(&format!("Patch {patch}"), 1.5, y, 79.0, 11.6),
-            );
+            let row = b.add(s, draw::frame(&format!("Patch {patch}"), 1.5, y, 79.0, 11.6));
             let lit = b.add(
                 row,
-                draw::rounded(
-                    draw::rect("selected", 0.0, 0.4, 79.0, 10.8, draw::solid("#30344f")),
-                    1.5,
-                ),
+                draw::rounded(draw::rect("selected", 0.0, 0.4, 79.0, 10.8, draw::solid("#30344f")), 1.5),
             );
-            rk::letter_aligned(
-                b,
-                row,
-                &format!("PITCH - {patch}"),
-                (2.5, 5.8),
-                row_ink,
-                TextAlign::Left,
-            );
+            rk::letter_aligned(b, row, &format!("PITCH - {patch}"), (2.5, 5.8), row_ink, TextAlign::Left);
             let mut c = Control::new(ControlKind::Button {
                 mode: ButtonMode::Select {
                     index: i as u32,
@@ -1292,15 +946,9 @@ fn beam() -> Face {
         }
         b.add(
             s,
-            draw::rounded(
-                draw::rect("scroll", 81.8, 2.0, 1.4, 26.0, draw::solid("#9a9da6")),
-                0.7,
-            ),
+            draw::rounded(draw::rect("scroll", 81.8, 2.0, 1.4, 26.0, draw::solid("#9a9da6")), 0.7),
         );
-        b.add(
-            s,
-            draw::rect("footer rule", 0.0, 87.0, 85.0, 0.6, draw::solid("#3a3c42")),
-        );
+        b.add(s, draw::rect("footer rule", 0.0, 87.0, 85.0, 0.6, draw::solid("#3a3c42")));
         let foot = Letter::new(6.4, 500.0, "#a9acb4");
         rk::letter_aligned(b, s, "MIX", (40.0, 94.5), foot, TextAlign::Right);
         lcd::readout(
@@ -1319,38 +967,9 @@ fn beam() -> Face {
         rk::letter(b, p, "PEDAL", (144.5, 126.5), lg);
         rk::letter(b, p, "ENVELOPE", (198.0, 126.5), lg);
         let small = KNOB.size(28.0).touch(34.0);
-        rk::knob_l(
-            b,
-            p,
-            &small,
-            &a("speed"),
-            "Speed",
-            (144.5, 153.0),
-            173.0,
-            lg,
-        );
-        rk::knob_l(
-            b,
-            p,
-            &small,
-            &a("sensitivity"),
-            "Sensitivity",
-            (190.5, 153.0),
-            173.0,
-            lg,
-        );
-        rk::line(
-            b,
-            p,
-            &[
-                (208.0, 141.0),
-                (212.0, 141.0),
-                (212.0, 172.0),
-                (208.0, 172.0),
-            ],
-            0.7,
-            WHITE,
-        );
+        rk::knob_l(b, p, &small, &a("speed"), "Speed", (144.5, 153.0), 173.0, lg);
+        rk::knob_l(b, p, &small, &a("sensitivity"), "Sensitivity", (190.5, 153.0), 173.0, lg);
+        rk::line(b, p, &[(208.0, 141.0), (212.0, 141.0), (212.0, 172.0), (208.0, 172.0)], 0.7, WHITE);
         rk::line(b, p, &[(157.0, 173.0), (171.0, 173.0)], 0.7, WHITE);
         // TRIGGER: a lit round key.
         let trig = b.add(p, draw::frame("Trigger", 155.5, 180.0, 24.0, 24.0));
@@ -1384,10 +1003,7 @@ fn beam() -> Face {
             draw::radial(&[(0.0, "#ffffff"), (0.5, "#c4d8ff"), (1.0, "#6f8fe0")]),
         );
         let lit = b.add(trig, parts::emit(lens, "#9ab8ff", 0.8, 12.0));
-        let mut c = Control::new(ControlKind::Button {
-            mode: ButtonMode::Toggle,
-        })
-        .slot(SlotRole::Led, lit.0);
+        let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle }).slot(SlotRole::Led, lit.0);
         c.binding = Some(rk::bind(&a("trigger")));
         b.controls.insert(trig, c);
         rk::letter(b, p, "TRIGGER", (167.5, 208.0), lg);
@@ -1405,14 +1021,7 @@ fn beam() -> Face {
             false,
         );
         rk::letter(b, p, "ENGAGE", (186.0, 258.5), lg);
-        rk::letter_fit(
-            b,
-            p,
-            "DESIGNED IN THE FORGE",
-            (64.0, 254.0),
-            80.0,
-            fine(4.0, "#dcd8ec"),
-        );
+        rk::letter_fit(b, p, "DESIGNED IN THE FORGE", (64.0, 254.0), 80.0, fine(4.0, "#dcd8ec"));
     });
     let params = vec![
         parts::param(
@@ -1466,27 +1075,12 @@ fn waveform(b: &mut Builder<'_>, parent: NodeId, (x0, x1, cy): (f64, f64, f64), 
         d.push_str(&format!("L {x:.1} {:.1} ", 2.0 * cy - y));
     }
     d.push('Z');
-    let full = draw::path(
-        "waveform",
-        0.0,
-        0.0,
-        x1 + 10.0,
-        cy + 20.0,
-        d.clone(),
-        draw::solid("#89c893"),
-    );
+    let full = draw::path("waveform", 0.0, 0.0, x1 + 10.0, cy + 20.0, d.clone(), draw::solid("#89c893"));
     b.add(parent, parts::emit(full, "#89c893", 0.3, 6.0));
     // The unplayed part, dimmed: a veil over the waveform past the head.
     b.add(
         parent,
-        draw::rect(
-            "unplayed",
-            head + 1.0,
-            cy - 8.0,
-            x1 - head + 4.0,
-            16.0,
-            draw::solid("#0a0b0cb0"),
-        ),
+        draw::rect("unplayed", head + 1.0, cy - 8.0, x1 - head + 4.0, 16.0, draw::solid("#0a0b0cb0")),
     );
     for (gx, gy) in [
         (0.07, -14.0),
@@ -1505,30 +1099,14 @@ fn waveform(b: &mut Builder<'_>, parent: NodeId, (x0, x1, cy): (f64, f64, f64), 
         b.add(
             parent,
             parts::emit(
-                draw::circle(
-                    "grain",
-                    x,
-                    cy + gy,
-                    1.7,
-                    draw::solid(if dim { "#8a7a4a" } else { "#ffd98a" }),
-                ),
+                draw::circle("grain", x, cy + gy, 1.7, draw::solid(if dim { "#8a7a4a" } else { "#ffd98a" })),
                 "#ffd98a",
                 0.5,
                 4.0,
             ),
         );
     }
-    b.add(
-        parent,
-        draw::rect(
-            "read head",
-            head,
-            cy - 38.0,
-            1.0,
-            78.0,
-            draw::solid("#f4f4f4"),
-        ),
-    );
+    b.add(parent, draw::rect("read head", head, cy - 38.0, 1.0, 78.0, draw::solid("#f4f4f4")));
 }
 
 /// Fracture — Tabletop, 800 × 479. See the module docs.
@@ -1546,10 +1124,7 @@ fn fracture() -> Face {
                 2.0,
                 w - 4.0,
                 h - 6.0,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#3a3b3e"), (0.8, "#27282b"), (1.0, "#1c1d1f")],
-                ),
+                draw::linear(180.0, &[(0.0, "#3a3b3e"), (0.8, "#27282b"), (1.0, "#1c1d1f")]),
             ),
             10.0,
         );
@@ -1582,10 +1157,7 @@ fn fracture() -> Face {
         let sc = b.add(
             root,
             draw::stroked(
-                draw::rounded(
-                    draw::rect("screen", 23.0, 19.0, 758.0, 324.0, draw::solid("#0c0d0e")),
-                    3.0,
-                ),
+                draw::rounded(draw::rect("screen", 23.0, 19.0, 758.0, 324.0, draw::solid("#0c0d0e")), 3.0),
                 "#b9bcc2",
                 1.4,
             ),
@@ -1618,10 +1190,7 @@ fn fracture() -> Face {
                 0.8,
             ),
         );
-        let fill = b.add(
-            rp,
-            draw::rect("fill", 1.5, 1.5, 90.0, 17.0, draw::solid(green)),
-        );
+        let fill = b.add(rp, draw::rect("fill", 1.5, 1.5, 90.0, 17.0, draw::solid(green)));
         let mut t = parts::text_node("", 6.0, 10.0, 70.0, &key, TextAlign::Left);
         t.name = "value".into();
         let v = b.add(rp, t);
@@ -1664,48 +1233,12 @@ fn fracture() -> Face {
             };
             parts::put(b, scr, "knob.plugin_ring", &pl, x, 245.0)
         };
-        dial(
-            b,
-            &a("length"),
-            "Length",
-            74.0,
-            ValueFormat::labels(rk::DIVISIONS),
-        );
-        dial(
-            b,
-            &a("occurrence"),
-            "Occurrence",
-            160.0,
-            ValueFormat::labels(rk::DIVISIONS),
-        );
-        dial(
-            b,
-            &a("pitch"),
-            "Pitch Amount",
-            262.0,
-            ValueFormat::decimals(0).unit("%"),
-        );
-        dial(
-            b,
-            &a("chaos"),
-            "Chaos",
-            396.0,
-            ValueFormat::decimals(0).unit("%"),
-        );
-        dial(
-            b,
-            &a("filter"),
-            "Filter",
-            529.0,
-            ValueFormat::decimals(0).unit("%"),
-        );
-        dial(
-            b,
-            &a("mix"),
-            "Mix",
-            602.0,
-            ValueFormat::decimals(0).unit("%"),
-        );
+        dial(b, &a("length"), "Length", 74.0, ValueFormat::labels(rk::DIVISIONS));
+        dial(b, &a("occurrence"), "Occurrence", 160.0, ValueFormat::labels(rk::DIVISIONS));
+        dial(b, &a("pitch"), "Pitch Amount", 262.0, ValueFormat::decimals(0).unit("%"));
+        dial(b, &a("chaos"), "Chaos", 396.0, ValueFormat::decimals(0).unit("%"));
+        dial(b, &a("filter"), "Filter", 529.0, ValueFormat::decimals(0).unit("%"));
+        dial(b, &a("mix"), "Mix", 602.0, ValueFormat::decimals(0).unit("%"));
         segments(
             b,
             scr,
@@ -1771,13 +1304,7 @@ fn fracture() -> Face {
         rk::letter(b, root, "ENGAGE", (63.0, 433.0), lg);
         rk::letter(b, root, "TEMPO", (735.0, 433.0), lg);
         // FRACTURE, its strokes broken as the unit's lettering is.
-        let t = rk::letter(
-            b,
-            root,
-            "FRACTURE",
-            (400.0, 397.0),
-            mark(27.0, "#dfe0e2").weight(500.0).track(0.14),
-        );
+        let t = rk::letter(b, root, "FRACTURE", (400.0, 397.0), mark(27.0, "#dfe0e2").weight(500.0).track(0.14));
         let _ = t;
         for (x, y, cw) in [
             (292.0, 393.0, 6.0),
@@ -1786,43 +1313,18 @@ fn fracture() -> Face {
             (470.0, 404.0, 5.0),
             (505.0, 392.0, 4.0),
         ] {
-            b.add(
-                root,
-                draw::rect("break", x, y, cw, 2.0, draw::solid("#2b2c2f")),
-            );
+            b.add(root, draw::rect("break", x, y, cw, 2.0, draw::solid("#2b2c2f")));
         }
-        rk::letter(
-            b,
-            root,
-            "DESIGNED IN THE FORGE",
-            (400.0, 432.0),
-            fine(6.4, "#b9bcc2"),
-        );
+        rk::letter(b, root, "DESIGNED IN THE FORGE", (400.0, 432.0), fine(6.4, "#b9bcc2"));
     });
     let params = vec![
-        rk::choice(
-            &a("loop"),
-            "Loop Length",
-            &["1/2 Bar", "1 Bar", "2 Bars", "4 Bars"],
-            0,
-        ),
+        rk::choice(&a("loop"), "Loop Length", &["1/2 Bar", "1 Bar", "2 Bars", "4 Bars"], 0),
         rk::choice(&a("read"), "Read Point", rk::DIVISIONS, 19),
-        rk::choice(
-            &a("mode"),
-            "Mode",
-            &["Sequence", "Pitch Delay", "Interfere", "Texturizer"],
-            0,
-        )
-        .featured(),
+        rk::choice(&a("mode"), "Mode", &["Sequence", "Pitch Delay", "Interfere", "Texturizer"], 0).featured(),
         rk::choice(&a("length"), "Grain Length", rk::DIVISIONS, 19),
         rk::choice(&a("occurrence"), "Occurrence", rk::DIVISIONS, 19),
         rk::percent(&a("pitch"), "Pitch Amount", 50.0),
-        rk::choice(
-            &a("direction"),
-            "Pitch Direction",
-            &["Up", "Both", "Down"],
-            0,
-        ),
+        rk::choice(&a("direction"), "Pitch Direction", &["Up", "Both", "Down"], 0),
         rk::percent(&a("chaos"), "Chaos", 50.0).featured(),
         rk::percent(&a("filter"), "Filter", 50.0),
         rk::percent(&a("mix"), "Mix", 50.0).featured(),

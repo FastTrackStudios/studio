@@ -290,8 +290,17 @@ fn plan_route(r: &FxRouteSpec, stage: u8, s: Option<&PlanStage>, sample_rate: f3
 /// A compressor stage's saved settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum CompressorSettings {
-    Enhanced { threshold_db: f32, ratio: f32, attack_ms: f32, release_ms: f32, link: bool },
-    BusComp { knobs: super::kontakt_compressor::BusKnobs, link: bool },
+    Enhanced {
+        threshold_db: f32,
+        ratio: f32,
+        attack_ms: f32,
+        release_ms: f32,
+        link: bool,
+    },
+    BusComp {
+        knobs: super::kontakt_compressor::BusKnobs,
+        link: bool,
+    },
 }
 
 impl CompressorSettings {
@@ -299,9 +308,13 @@ impl CompressorSettings {
     fn build(self, rate: f32) -> super::kontakt_compressor::KontaktCompressor {
         use super::kontakt_compressor::{BusComp, Enhanced, KontaktCompressor};
         match self {
-            Self::Enhanced { threshold_db, ratio, attack_ms, release_ms, link } => {
-                KontaktCompressor::Enhanced(Enhanced::new(threshold_db, ratio, attack_ms, release_ms, link, rate))
-            }
+            Self::Enhanced {
+                threshold_db,
+                ratio,
+                attack_ms,
+                release_ms,
+                link,
+            } => KontaktCompressor::Enhanced(Enhanced::new(threshold_db, ratio, attack_ms, release_ms, link, rate)),
             Self::BusComp { knobs, link } => KontaktCompressor::BusComp(BusComp::new(knobs, link, rate)),
         }
     }

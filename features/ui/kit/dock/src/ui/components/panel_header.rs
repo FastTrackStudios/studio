@@ -135,11 +135,7 @@ pub fn PanelHeader(node_id: NodeId, panel_id: PanelId) -> Element {
 
 /// Dropdown menu for selecting which panel to add when splitting.
 #[component]
-fn PanelPickerMenu(
-    node_id: NodeId,
-    direction: SplitDirection,
-    on_close: EventHandler<()>,
-) -> Element {
+fn PanelPickerMenu(node_id: NodeId, direction: SplitDirection, on_close: EventHandler<()>) -> Element {
     let actions = use_dock_actions();
 
     rsx! {

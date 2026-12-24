@@ -7,8 +7,8 @@
 //! has learned to return "no change" scores beautifully on real material
 //! and fails every test here.
 
-use alignment::Material;
 use crate::{AlignConfig, Features, align, align_audio, extract, features};
+use alignment::Material;
 
 const SR: f64 = 44_100.0;
 const HOP: usize = 256;

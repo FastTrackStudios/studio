@@ -43,13 +43,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
         Cursor::MarqueeToggle => {
             cross(scene, at, color, w, c, c, 8.0);
             // A dot rather than a plus: toggling is not adding.
-            scene.fill(
-                Fill::NonZero,
-                at,
-                color,
-                None,
-                &Circle::new(Point::new(SIZE - 4.0, 4.0), w * 0.9),
-            );
+            scene.fill(Fill::NonZero, at, color, None, &Circle::new(Point::new(SIZE - 4.0, 4.0), w * 0.9));
         }
 
         // `[` and `]`, drawn as REAPER draws them: a full-height bracket
@@ -79,13 +73,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             // scaling does is spread about a line, not translate.
             arrow_line(scene, at, color, w, (c, c), (c, c - 9.0), 3.5);
             arrow_line(scene, at, color, w, (c, c), (c, c + 9.0), 3.5);
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Line::new(Point::new(c - 7.0, c), Point::new(c + 7.0, c)),
-            );
+            scene.stroke(&s, at, color, None, &Line::new(Point::new(c - 7.0, c), Point::new(c + 7.0, c)));
         }
         Cursor::Copy => {
             arrow(scene, at, color, w);
@@ -112,11 +100,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             // An S from the tip: the shaped-ramp gesture.
             let mut p = BezPath::new();
             p.move_to(Point::new(2.0, SIZE - 2.0));
-            p.curve_to(
-                Point::new(8.0, SIZE - 4.0),
-                Point::new(10.0, 6.0),
-                Point::new(SIZE - 3.0, 3.0),
-            );
+            p.curve_to(Point::new(8.0, SIZE - 4.0), Point::new(10.0, 6.0), Point::new(SIZE - 3.0, 3.0));
             scene.stroke(&s, at, color, None, &p);
         }
         Cursor::Eraser | Cursor::NoteEraser => {
@@ -134,9 +118,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             }
         }
 
-        Cursor::Hand | Cursor::HandClosed => {
-            hand(scene, at, color, w, cursor == Cursor::HandClosed)
-        }
+        Cursor::Hand | Cursor::HandClosed => hand(scene, at, color, w, cursor == Cursor::HandClosed),
         Cursor::Zoom => {
             scene.stroke(&s, at, color, None, &Circle::new(Point::new(9.0, 9.0), 6.0));
             scene.stroke(
@@ -149,13 +131,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             plus(scene, at, color, w, 9.0, 9.0, 3.0);
         }
         Cursor::Playhead | Cursor::Split => {
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Line::new(Point::new(c, 2.0), Point::new(c, SIZE - 2.0)),
-            );
+            scene.stroke(&s, at, color, None, &Line::new(Point::new(c, 2.0), Point::new(c, SIZE - 2.0)));
             // The playhead carries its flag; a split carries opposed
             // arrows, because it pushes material both ways.
             if cursor == Cursor::Playhead {
@@ -183,11 +159,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             scene.stroke(&s, at, color, None, &p);
             let mut wave = BezPath::new();
             wave.move_to(Point::new(15.0, c - 5.0));
-            wave.curve_to(
-                Point::new(19.0, c - 2.0),
-                Point::new(19.0, c + 2.0),
-                Point::new(15.0, c + 5.0),
-            );
+            wave.curve_to(Point::new(19.0, c - 2.0), Point::new(19.0, c + 2.0), Point::new(15.0, c + 5.0));
             scene.stroke(&s, at, color, None, &wave);
         }
         Cursor::Mute => {
@@ -196,21 +168,9 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
         }
         Cursor::Text => {
             // An I-beam, at the pointer rather than the corner.
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Line::new(Point::new(c, 3.0), Point::new(c, SIZE - 3.0)),
-            );
+            scene.stroke(&s, at, color, None, &Line::new(Point::new(c, 3.0), Point::new(c, SIZE - 3.0)));
             for y in [3.0, SIZE - 3.0] {
-                scene.stroke(
-                    &s,
-                    at,
-                    color,
-                    None,
-                    &Line::new(Point::new(c - 3.0, y), Point::new(c + 3.0, y)),
-                );
+                scene.stroke(&s, at, color, None, &Line::new(Point::new(c - 3.0, y), Point::new(c + 3.0, y)));
             }
         }
         Cursor::Razor => {
@@ -237,13 +197,7 @@ fn shape(scene: &mut Scene, cursor: Cursor, at: Affine, color: Color, w: f64) {
             blade.line_to((l, mid - 1.5));
             blade.close_path();
             scene.stroke(&s, at, color, None, &blade);
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Line::new((l + 3.5, mid), (r - 3.5, mid)),
-            );
+            scene.stroke(&s, at, color, None, &Line::new((l + 3.5, mid), (r - 3.5, mid)));
         }
 
         Cursor::Handle(handle) => handle_glyph(scene, at, color, w, handle),
@@ -272,13 +226,7 @@ fn handle_glyph(scene: &mut Scene, at: Affine, color: Color, w: f64, handle: Han
     match handle {
         // Coarse pitch: the note, moving between rows.
         Handle::Pitch => {
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Rect::new(5.0, c - 2.5, SIZE - 5.0, c + 2.5),
-            );
+            scene.stroke(&s, at, color, None, &Rect::new(5.0, c - 2.5, SIZE - 5.0, c + 2.5));
             arrow_line(scene, at, color, w, (c, c - 4.0), (c, 2.0), 3.0);
             arrow_line(scene, at, color, w, (c, c + 4.0), (c, SIZE - 2.0), 3.0);
         }
@@ -286,35 +234,17 @@ fn handle_glyph(scene: &mut Scene, at: Affine, color: Color, w: f64, handle: Han
         Handle::FinePitch => {
             for i in 0..4 {
                 let x = 5.0 + i as f64 * 3.6;
-                scene.stroke(
-                    &s,
-                    at,
-                    color,
-                    None,
-                    &Line::new(Point::new(x, c), Point::new(x + 2.0, c)),
-                );
+                scene.stroke(&s, at, color, None, &Line::new(Point::new(x, c), Point::new(x + 2.0, c)));
             }
             arrow_line(scene, at, color, w, (c + 5.0, c - 3.0), (c + 5.0, 3.0), 2.5);
-            arrow_line(
-                scene,
-                at,
-                color,
-                w,
-                (c + 5.0, c + 3.0),
-                (c + 5.0, SIZE - 3.0),
-                2.5,
-            );
+            arrow_line(scene, at, color, w, (c + 5.0, c + 3.0), (c + 5.0, SIZE - 3.0), 2.5);
         }
         // The slopes: the transition tilting in or out.
         Handle::LeftSlope | Handle::RightSlope => {
             let mut p = BezPath::new();
             if handle == Handle::LeftSlope {
                 p.move_to(Point::new(3.0, SIZE - 4.0));
-                p.curve_to(
-                    Point::new(8.0, SIZE - 6.0),
-                    Point::new(9.0, 6.0),
-                    Point::new(14.0, 5.0),
-                );
+                p.curve_to(Point::new(8.0, SIZE - 6.0), Point::new(9.0, 6.0), Point::new(14.0, 5.0));
                 p.line_to(Point::new(SIZE - 3.0, 5.0));
             } else {
                 p.move_to(Point::new(3.0, 5.0));
@@ -329,13 +259,7 @@ fn handle_glyph(scene: &mut Scene, at: Affine, color: Color, w: f64, handle: Han
         }
         // Formant: the note with a shifted overtone above it.
         Handle::Formant => {
-            scene.stroke(
-                &s,
-                at,
-                color,
-                None,
-                &Rect::new(5.0, c + 2.0, SIZE - 5.0, c + 6.0),
-            );
+            scene.stroke(&s, at, color, None, &Rect::new(5.0, c + 2.0, SIZE - 5.0, c + 6.0));
             scene.stroke(
                 &s,
                 at,
@@ -352,18 +276,9 @@ fn handle_glyph(scene: &mut Scene, at: Affine, color: Color, w: f64, handle: Han
                 at,
                 color,
                 None,
-                &Line::new(
-                    Point::new(6.0, SIZE - 4.0),
-                    Point::new(SIZE - 6.0, SIZE - 4.0),
-                ),
+                &Line::new(Point::new(6.0, SIZE - 4.0), Point::new(SIZE - 6.0, SIZE - 4.0)),
             );
-            scene.fill(
-                Fill::NonZero,
-                at,
-                color,
-                None,
-                &Rect::new(c - 3.0, c - 2.0, c + 3.0, SIZE - 4.0),
-            );
+            scene.fill(Fill::NonZero, at, color, None, &Rect::new(c - 3.0, c - 2.0, c + 3.0, SIZE - 4.0));
             arrow_line(scene, at, color, w, (c, c - 4.0), (c, 3.0), 3.0);
         }
         // Vibrato: the wave, deepening.
@@ -372,11 +287,7 @@ fn handle_glyph(scene: &mut Scene, at: Affine, color: Color, w: f64, handle: Han
             p.move_to(Point::new(3.0, c));
             for i in 0..3 {
                 let x = 3.0 + i as f64 * 6.0;
-                p.curve_to(
-                    Point::new(x + 1.5, c - 6.0),
-                    Point::new(x + 4.5, c + 6.0),
-                    Point::new(x + 6.0, c),
-                );
+                p.curve_to(Point::new(x + 1.5, c - 6.0), Point::new(x + 4.5, c + 6.0), Point::new(x + 6.0, c));
             }
             scene.stroke(&s, at, color, None, &p);
         }
@@ -409,38 +320,14 @@ fn bracket(scene: &mut Scene, at: Affine, color: Color, w: f64, left: bool, arro
 
 fn cross(scene: &mut Scene, at: Affine, color: Color, w: f64, x: f64, y: f64, r: f64) {
     let s = stroke(w);
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(x - r, y), Point::new(x + r, y)),
-    );
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(x, y - r), Point::new(x, y + r)),
-    );
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(x - r, y), Point::new(x + r, y)));
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(x, y - r), Point::new(x, y + r)));
 }
 
 fn cross_diag(scene: &mut Scene, at: Affine, color: Color, w: f64, x: f64, y: f64, r: f64) {
     let s = stroke(w);
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(x - r, y - r), Point::new(x + r, y + r)),
-    );
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(x - r, y + r), Point::new(x + r, y - r)),
-    );
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(x - r, y - r), Point::new(x + r, y + r)));
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(x - r, y + r), Point::new(x + r, y - r)));
 }
 
 fn plus(scene: &mut Scene, at: Affine, color: Color, w: f64, x: f64, y: f64, r: f64) {
@@ -462,25 +349,11 @@ fn arrow(scene: &mut Scene, at: Affine, color: Color, w: f64) {
 }
 
 /// A line from `from` to `to` with a head at `to`.
-fn arrow_line(
-    scene: &mut Scene,
-    at: Affine,
-    color: Color,
-    w: f64,
-    from: (f64, f64),
-    to: (f64, f64),
-    head: f64,
-) {
+fn arrow_line(scene: &mut Scene, at: Affine, color: Color, w: f64, from: (f64, f64), to: (f64, f64), head: f64) {
     let s = stroke(w);
     let (fx, fy) = from;
     let (tx, ty) = to;
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(fx, fy), Point::new(tx, ty)),
-    );
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(fx, fy), Point::new(tx, ty)));
     let (dx, dy) = (tx - fx, ty - fy);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
     let (ux, uy) = (dx / len, dy / len);
@@ -488,14 +361,8 @@ fn arrow_line(
     let (px, py) = (-uy, ux);
     let mut p = BezPath::new();
     p.move_to(Point::new(tx, ty));
-    p.line_to(Point::new(
-        tx - ux * head + px * head * 0.7,
-        ty - uy * head + py * head * 0.7,
-    ));
-    p.line_to(Point::new(
-        tx - ux * head - px * head * 0.7,
-        ty - uy * head - py * head * 0.7,
-    ));
+    p.line_to(Point::new(tx - ux * head + px * head * 0.7, ty - uy * head + py * head * 0.7));
+    p.line_to(Point::new(tx - ux * head - px * head * 0.7, ty - uy * head - py * head * 0.7));
     p.close_path();
     scene.fill(Fill::NonZero, at, color, None, &p);
 }
@@ -528,20 +395,8 @@ fn hand(scene: &mut Scene, at: Affine, color: Color, w: f64, closed: bool) {
     let top = if closed { 8.0 } else { 3.0 };
     for i in 0..3 {
         let x = 8.0 + i as f64 * 4.0;
-        scene.stroke(
-            &s,
-            at,
-            color,
-            None,
-            &Line::new(Point::new(x, 11.0), Point::new(x, top)),
-        );
+        scene.stroke(&s, at, color, None, &Line::new(Point::new(x, 11.0), Point::new(x, top)));
     }
     // Thumb.
-    scene.stroke(
-        &s,
-        at,
-        color,
-        None,
-        &Line::new(Point::new(6.0, 13.0), Point::new(2.5, 16.0)),
-    );
+    scene.stroke(&s, at, color, None, &Line::new(Point::new(6.0, 13.0), Point::new(2.5, 16.0)));
 }

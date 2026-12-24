@@ -40,7 +40,11 @@ impl WindowTarget {
             }
             // A window not seen yet may be named: it takes them once it comes.
             WindowsAction::TargetWindow { window } => {
-                next.target = window.as_deref().map(str::trim).filter(|window| !window.is_empty()).map(String::from);
+                next.target = window
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|window| !window.is_empty())
+                    .map(String::from);
             }
         }
         Ok(next)

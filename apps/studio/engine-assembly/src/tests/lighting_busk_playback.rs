@@ -7,11 +7,11 @@
 //! 3. return to the EXACT DMX frame the show alone outputs at that playhead
 //!    once the one-shot ends or the toggle is released.
 
-use super::support;
 use super::studio_parts;
+use super::support;
 
-use project::Project as _;
 use crate::{Config, Engine, EngineAction, Output};
+use project::Project as _;
 use support::{
     BuskItems, BuskOp, apply_drives, apply_shaped, desk_live, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show,
     phone_desk, release, synced_busk,
@@ -58,7 +58,9 @@ fn verify_all_busk_ops_during_playback(convert_show: bool) {
     let seek = EngineAction::Transport(TransportAction::SeekNow { seconds: 30.0 });
     reference.execute(seek.clone()).expect("seek reference");
     busked.execute(seek).expect("seek busked");
-    reference.execute(EngineAction::Transport(TransportAction::Play)).expect("play reference");
+    reference
+        .execute(EngineAction::Transport(TransportAction::Play))
+        .expect("play reference");
     busked.execute(EngineAction::Transport(TransportAction::Play)).expect("play busked");
 
     // Warm up several DMX frames so the show is actively outputting DMX.
@@ -270,7 +272,11 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
     let imported = import_out_of_the_black();
     let effects_ref = tempfile::tempdir().expect("effects tempdir");
     let effects_busk = tempfile::tempdir().expect("effects tempdir");
-    let cfg = Config { output: Output::Offline, block_frames: 480, ..Config::default() };
+    let cfg = Config {
+        output: Output::Offline,
+        block_frames: 480,
+        ..Config::default()
+    };
     let reference = studio_parts::start(cfg).expect("start reference");
     let busked = studio_parts::start(cfg).expect("start busked");
     load_show(&reference, &imported, effects_ref.path(), true);
@@ -284,13 +290,26 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
     reference.execute(EngineAction::Transport(TransportAction::Play)).expect("play ref");
     busked.execute(EngineAction::Transport(TransportAction::Play)).expect("play busk");
     step_both(&reference, &busked, 8);
-    let owners = |engine: &Engine| desk_live(engine).columns.iter().map(|(c, s)| (*c, s.owner.clone())).collect::<Vec<_>>();
+    let owners = |engine: &Engine| {
+        desk_live(engine)
+            .columns
+            .iter()
+            .map(|(c, s)| (*c, s.owner.clone()))
+            .collect::<Vec<_>>()
+    };
     let effect = launcher_model::live_fx::FxItem::Effect("flash".into());
-    for (name, item) in [("hit", items.hit.item.clone()), ("fill", items.fill.clone()), ("flash effect", effect)] {
+    for (name, item) in [
+        ("hit", items.hit.item.clone()),
+        ("fill", items.fill.clone()),
+        ("flash effect", effect),
+    ] {
         let before = owners(&busked);
         let show_before = busked.project.state().show.clone();
         apply_shaped(&busked, &item, true, &groups, 0.6);
-        assert!(busked.project.state().show == show_before, "{name}: the press edited the song's desk or palettes (a save, and a whole show rebuilt)");
+        assert!(
+            busked.project.state().show == show_before,
+            "{name}: the press edited the song's desk or palettes (a save, and a whole show rebuilt)"
+        );
         let mut changed = false;
         for _ in 0..6 {
             step_both(&reference, &busked, 1);
@@ -315,7 +334,11 @@ fn a_shaped_hit_or_fill_layers_on_the_show_and_takes_no_column() {
         let after = owners(&busked);
         let hand = |o: &[(playback::ColumnId, playback::Owner)]| o.iter().filter(|(_, w)| *w != playback::Owner::Timeline).count();
         assert_eq!(hand(&after), hand(&before), "{name}: it took columns from the show: {after:?}");
-        let stuck: Vec<_> = desk_live(&busked).columns.into_iter().filter(|(_, s)| !s.live.is_empty() || !s.held.is_empty()).collect();
+        let stuck: Vec<_> = desk_live(&busked)
+            .columns
+            .into_iter()
+            .filter(|(_, s)| !s.live.is_empty() || !s.held.is_empty())
+            .collect();
         assert!(stuck.is_empty(), "{name}: left on the desk: {stuck:?}");
     }
 }
