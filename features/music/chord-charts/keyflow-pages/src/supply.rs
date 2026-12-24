@@ -23,6 +23,9 @@ pub struct Supply {
     pub banner: Option<Banner>,
     /// Keeps a chart brought in from a file ([`crate::import`]) in the library.
     pub take: Option<Taker>,
+    /// Picks the files Import brings in, where the page's own file input
+    /// can't (a phone's app): they come back to [`crate::state::Keyflow::import_read`].
+    pub pick: Option<Picker>,
     /// Why Import can't keep a chart here, when it can't: said instead of
     /// opening the file picker (nobody is signed in, so there's no account to keep it in).
     pub import_blocked: Option<String>,
@@ -99,6 +102,16 @@ pub struct Reader(pub Rc<Reads>);
 
 impl PartialEq for Reader {
     fn eq(&self, other: &Reader) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Shows the system's file picker (the app's).
+#[derive(Clone)]
+pub struct Picker(pub Rc<dyn Fn()>);
+
+impl PartialEq for Picker {
+    fn eq(&self, other: &Picker) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }

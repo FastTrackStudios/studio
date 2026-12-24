@@ -413,7 +413,7 @@ fn library() -> Vec<Entry> {
         unread: false,
     };
     library.push(bare("Empty", ""));
-    library.push(bare("New", &keyflow_pages::state::new_chart_text("New")));
+    library.push(bare("New", &format!("New\n{}", keyflow_pages::state::new_chart_text())));
     library.push(bare("Odd", ODD));
     library
 }
@@ -430,7 +430,7 @@ fn Root(chart: usize) -> Element {
         place: Some(Placer(Rc::new(|library: &[Entry], name: &str| {
             let title = format!("{name} {}", library.len());
             Ok(Entry {
-                text: keyflow_pages::state::new_chart_text(&title),
+                text: format!("{title}\n{}", keyflow_pages::state::new_chart_text()),
                 from: format!("{title}.kf"),
                 title,
                 song: None,

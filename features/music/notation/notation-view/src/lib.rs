@@ -434,6 +434,15 @@ pub fn EngravedPage(
     /// near as note input needs.
     #[props(default)]
     aim: Option<touch::Aim>,
+    /// Told what the chart opens with (its title, tempo, key, meter) as it's
+    /// pressed on the page, reading or selecting; none: a press there is any
+    /// other.
+    #[props(default)]
+    onopening: Option<EventHandler<engraving::Opening>>,
+    /// What stands where the title goes, given for a chart that has none: on
+    /// the screen only, never in what is printed or saved.
+    #[props(default)]
+    untitled: Option<String>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // The selections' overlays, by what they were made for.
@@ -855,6 +864,16 @@ pub fn EngravedPage(
     let asked_over = (tools.clone(), geometry.clone());
     let marked_up = ink::placed(&annotations, &page, &geometry);
     let marking = (page.clone(), geometry.clone());
+    // What the chart opens with, pressed; not while notes are entered or the pen is out.
+    let openings = shown.as_ref().map(|shown| shown.engraved.openings.clone()).unwrap_or_default();
+    let title_at = openings
+        .iter()
+        .find(|(what, _)| *what == engraving::Opening::Title)
+        .map(|(_, rect)| *rect);
+    let untitled = untitled.zip(title_at);
+    let openings = onopening
+        .filter(|_| !input.is_input() && pen.is_none())
+        .map(|told| (told, openings));
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
@@ -1594,6 +1613,14 @@ pub fn EngravedPage(
                             apply(effects.commit);
                         },
                     }
+                    if let Some((words, rect)) = untitled {
+                        Untitled { words, rect }
+                    }
+                    if let Some((told, openings)) = openings {
+                        for (what, rect) in openings.iter().copied() {
+                            OpeningPress { key: "{what.name()}", what, rect, told }
+                        }
+                    }
                     ink::InkLayer {
                         marks: marked_up,
                         size: (geometry.size.0, geometry.size.1),
@@ -2230,6 +2257,42 @@ fn Ring(rect: Rect, colour: String) -> Element {
             "data-overlay": "notation-ring",
             style: "position:absolute; left:{rect.x - 3.0}px; top:{rect.y - 3.0}px; width:{rect.w + 6.0}px; height:{rect.h + 6.0}px; \
                     border:2px solid {colour}; border-radius:7px; pointer-events:none;",
+        }
+    }
+}
+
+/// What stands in for the title of a chart with none, where it goes.
+#[component]
+fn Untitled(words: String, rect: Rect) -> Element {
+    rsx! {
+        div {
+            "data-untitled": "",
+            style: "position:absolute; left:{rect.x}px; top:{rect.y}px; width:{rect.w}px; height:{rect.h}px; display:flex; align-items:center; justify-content:center; \
+                    font-size:{rect.h * 0.8}px; font-weight:700; line-height:1; color:rgba(0, 0, 0, 0.32); white-space:nowrap; pointer-events:none;",
+            "{words}"
+        }
+    }
+}
+
+/// Something the chart opens with, pressed to be changed.
+#[component]
+fn OpeningPress(what: engraving::Opening, rect: Rect, told: EventHandler<engraving::Opening>) -> Element {
+    // A little over its ink, for a finger.
+    const ROUND: f64 = 4.0;
+    rsx! {
+        div {
+            "data-opening": "{what.name()}",
+            role: "button",
+            aria_label: "Change the {what.name()}",
+            style: "position:absolute; left:{rect.x - ROUND}px; top:{rect.y - ROUND}px; width:{rect.w + 2.0 * ROUND}px; height:{rect.h + 2.0 * ROUND}px; \
+                    border-radius:4px; cursor:pointer; touch-action:pan-x pan-y;",
+            // Its press is its own, and leaves what's selected alone.
+            onmousedown: move |event: MouseEvent| event.stop_propagation(),
+            onmouseup: move |event: MouseEvent| event.stop_propagation(),
+            onclick: move |event: MouseEvent| {
+                event.stop_propagation();
+                told.call(what);
+            },
         }
     }
 }
