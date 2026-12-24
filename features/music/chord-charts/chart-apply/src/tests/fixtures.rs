@@ -220,6 +220,7 @@ const MATRIX: &[Row] = &[
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Yes, Yes, Yes),
     row("tempo changes", Some(Feature::TempoChange), Yes, Yes, Yes, Yes, Yes),
+    row("rit., rall., accel., a tempo", Some(Feature::Pace), Yes, Yes, Yes, Yes, Yes),
     row(
         "lyric lanes: stamps, hyphens, melisma",
         Some(Feature::Lyrics),
@@ -258,6 +259,7 @@ const MATRIX: &[Row] = &[
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
     row("courtesy key and meter signs", None, SELF, Yes, SELF, SELF, SELF),
+    row("double, final and dashed barlines", Some(Feature::Barline), Yes, Yes, Yes, Yes, Yes),
 ];
 
 /// The matrix as Markdown: the table above, with which fixtures use each

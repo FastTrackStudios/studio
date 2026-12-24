@@ -30,7 +30,7 @@ use chord_chart::chart::types::{ChordInstance, RhythmElement};
 use chord_chart::chart::{LayoutBreak, RepeatMark};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
-use keyflow_lang::text::breaks;
+use keyflow_lang::text::{barlines, breaks};
 use midi_conventions::chart as convention;
 use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 use spelling::Spelling;
@@ -67,6 +67,9 @@ pub mod names {
     pub const SPACE: &str = "keyflow.space";
     /// A hairpin: `<` or `>`, start beat, bars on, end beat, placement.
     pub const HAIRPIN: &str = "keyflow.hairpin";
+    /// A tempo that moves (`rit 1..+2 ->70bpm`) or comes back (`a tempo`), as
+    /// a chart writes it.
+    pub const PACE: &str = "keyflow.pace";
     /// A lyric lane in a section: its name.
     pub const LYRICS: &str = "keyflow.lyrics";
     /// A syllable of a later lane (a second verse): which lane, from 2, and
@@ -449,6 +452,9 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         if let Some(starts) = measure.starts {
             values.push(breaks::written(starts).into());
         }
+        if let Some(line) = barlines::written(measure.end_barline) {
+            values.push(line.into());
+        }
         if let Some(volta) = &measure.volta_start {
             let numbers: Vec<String> = volta.numbers.iter().map(u8::to_string).collect();
             let length = if volta.length_measures > 1 {
@@ -824,6 +830,13 @@ fn write_marks(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure
             custom(names::HAIRPIN, values),
         );
     }
+    for pace in &measure.pace {
+        add(
+            item,
+            beat_at(f64::from(pace.beat().max(1) - 1)),
+            custom(names::PACE, [pace.written()]),
+        );
+    }
 }
 
 /// A section's lyric lanes as lyric events: each syllable at its bar and
@@ -889,6 +902,8 @@ struct Bar {
     ending: Option<String>,
     /// It starts a line or a page (`\break`, `\pageBreak`).
     starts: Option<LayoutBreak>,
+    /// The line it's closed with, as written (`\doubleBar`).
+    line: Option<&'static str>,
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
@@ -967,6 +982,7 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                     closes: notation.values.iter().find_map(|v| v.strip_prefix(":|")?.parse().ok()),
                     ending: notation.values.iter().find(|v| v.starts_with('[')).cloned(),
                     starts: notation.values.iter().find_map(|v| breaks::parse_break(v)),
+                    line: notation.values.iter().find_map(|v| barlines::written(barlines::parse_barline(v)?)),
                     repeat,
                     ..Bar::default()
                 });
@@ -1027,6 +1043,9 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                                 .entry(v.first().copied().unwrap_or("0").to_string())
                                 .or_default()
                                 .push((*at, v.get(1).copied().unwrap_or("").to_string()));
+                        }
+                        (NotationKind::Custom, names::PACE) => {
+                            before.entry(n).or_default().extend(v.first().map(|words| (*words).to_owned()));
                         }
                         (NotationKind::Custom, names::HAIRPIN) => {
                             let (on, beat) = (v.get(2).copied().unwrap_or("0"), v.get(3).copied().unwrap_or("4"));
@@ -1336,6 +1355,10 @@ fn text(
         let mut line = if bar.opens { "|: ".to_owned() } else { String::new() };
         if let Some(starts) = bar.starts {
             let _ = write!(line, "{} ", breaks::written(starts));
+        }
+        // The line it's closed with; a long rest's, after the last of its bars.
+        if let Some(closing) = bars.get(n + bar.rests.map_or(0, |rests| rests - 1)).and_then(|last| last.line) {
+            let _ = write!(line, "{closing} ");
         }
         if let Some(ending) = &bar.ending {
             let _ = write!(line, "{ending} ");

@@ -218,6 +218,29 @@ fn a_push_spills_into_plain_beats() {
     );
 }
 
+/// `rit.` is its word and dashes to where it ends, over barlines and a line's
+/// end, where it is named again; `a tempo` stands on its beat.
+#[test]
+fn a_gradual_tempo_is_its_word_and_dashes() {
+    picture(
+        "gradual-tempo",
+        0.4,
+        "Gradual - Test\n#C 96bpm 4/4\n\nVS 12\nC\nrit 1..+1:2 ->70bpm\nF // G //\nAm\na tempo\nF\nC\nG\nF\n\
+         accel 3..+2\nAm // G //\nC\nF\n->120bpm C\nG\n",
+    );
+}
+
+/// A double, a dashed and a final barline close the bars they are written
+/// before, and the chart's last bar is closed as ever.
+#[test]
+fn a_bar_is_closed_with_the_line_written() {
+    picture(
+        "barlines",
+        0.4,
+        "Barlines - Test\n#C 96bpm 4/4\n\nVS 8\nC\n\\doubleBar F\n\\dashedBar G\nC\n\\finalBar F\n\\doubleBar R1*2\nC\n",
+    );
+}
+
 /// Two pages of a chart that swings, set as `setting` says.
 fn two_pages(setting: &str) -> chord_chart::Chart {
     let bars = ["C // F /", "G", "Am", "F"].repeat(20).join("\n");

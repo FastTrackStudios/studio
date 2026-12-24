@@ -35,6 +35,8 @@ pub mod api;
 
 /// When each bar is played, in seconds of the chart's recording.
 pub mod bar_times;
+/// Barlines a person puts on a bar: `\doubleBar`, `\finalBar`, `\dashedBar`.
+pub mod barlines;
 /// Layout breaks: `\break`, `\pageBreak`.
 pub mod breaks;
 /// Multi-measure rests: `R1*4`.

@@ -222,6 +222,7 @@ fn a_long_rest_comes_back_as_one() {
             "C\nG\n\\break R1*2\n\\pageBreak G",
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
+            "\\doubleBar C\n\\dashedBar R1*3\n\\finalBar G",
             "->90 R1*2\nT2/4 R1*3\nC",
         ] {
             let text = format!(
@@ -441,6 +442,16 @@ fn a_repeat_is_played_as_it_is_written() {
     assert!(first[0].3 > first[1].3, "the accent: {first:?}");
     assert_eq!(first, tune(7680), "the second time the same");
     assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());
+}
+
+#[test]
+fn a_gradual_tempo_comes_back_from_the_midi() {
+    let (chart, back, text) = round_trip(
+        "Song - Band\n#C 90bpm 4/4\n\nVS 6\nrit 3..+1:2 ->70bpm\nC // F //\nG\na tempo\nC\naccel 1..+0\nF\nG | a tempo@3 C // F //\n",
+    );
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+    assert!(shape::shape(&chart).features().contains(&Feature::Pace));
+    assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
 }
 
 /// One chord asked for by its place is what the piano plays of it there: led
