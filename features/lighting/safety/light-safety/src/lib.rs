@@ -129,9 +129,11 @@ pub enum SafetyAction {
     SetStrobe { max_hz: f32, enabled: bool },
     /// The protected fixtures, all of them, in order.
     SetProtected { protected: Vec<Protected> },
+    /// What the lights do when the transport stops.
     SetOnStop { on_stop: OnStop },
     /// Blackout, until `clear_panic`.
     Panic,
+    /// End the blackout `panic` began.
     ClearPanic,
     /// The venue's cap on the show's strobe ceiling. Lowering it below the
     /// show's ceiling lowers the show's to it.

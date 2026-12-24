@@ -770,16 +770,20 @@ pub enum AutomationItemError {
     ItemExists { id: AutomationItemId },
     #[error("{length} s isn't a length")]
     NoLength { length: f64 },
-    #[error("{0}")]
-    Point(AutomationError),
-    #[error("{0}")]
-    Generator(crate::generate::GeneratorError),
     #[error("a rate of {rate} is outside 1/100 to 100")]
     RateOutOfRange { rate: f64 },
     #[error("a baseline of {baseline} (0 to 1) or an amplitude of {amplitude} (-1 to 1) is out of range")]
     LevelOutOfRange { baseline: f64, amplitude: f64 },
     #[error("{at} s isn't inside the item")]
     NotInside { at: f64 },
+    /// An envelope's, and a generator's below, each written as it writes
+    /// itself (its own `error` word), so it reads back as itself.
+    #[error("{0}")]
+    #[serde(untagged)]
+    Point(AutomationError),
+    #[error("{0}")]
+    #[serde(untagged)]
+    Generator(crate::generate::GeneratorError),
 }
 
 /// The JSON Schema of [`AutomationItemAction`].

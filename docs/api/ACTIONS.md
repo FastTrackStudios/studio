@@ -1,0 +1,1611 @@
+# Every action, version 1.0
+
+Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
+
+## command
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `toggle_stage_3d` | The 3D stage shown in the window it was pressed in, or hidden: the arrangement takes its room (Alt+V). | changes |  | 1.0 |
+| `play_stop` | Play, or stop when playing (REAPER 40044). | changes |  | 1.0 |
+| `play` | Play from the playhead. | changes |  | 1.0 |
+| `stop` | Stop playing. | changes |  | 1.0 |
+| `play_pause` | Play, or when playing stop where it's heard: a pause (40073, 1008). | changes |  | 1.0 |
+| `go_to_start` | The playhead to the start (40042). | changes |  | 1.0 |
+| `go_to_end` | The playhead to the song's end: its last item, region or marker (40043). | changes |  | 1.0 |
+| `go_to_loop_start` | The playhead to the loop's start, or its end (40632, 40633). | changes |  | 1.0 |
+| `go_to_loop_end` | The playhead to the loop's end (40633). | changes |  | 1.0 |
+| `toggle_follow` | The arrangement following the playhead, or not (40036). | changes |  | 1.0 |
+| `toggle_recording` | Start recording, or stop with the takes in (1013). | changes |  | 1.0 |
+| `toggle_repeat` | Repeat (loop) on or off, over the time selection when there is one (1068). | changes |  | 1.0 |
+| `toggle_metronome` | The metronome on or off. | changes |  | 1.0 |
+| `move_cursor_bars` | The edit cursor `by` bars on (back when below zero; 40837, 40838). | changes | `by` | 1.0 |
+| `move_cursor_beats` | The edit cursor `by` beats on: the arrangement's grid step (40646, 40647). | changes | `by` | 1.0 |
+| `step_marker` | The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172). | changes | `by` | 1.0 |
+| `go_to_marker` | The edit cursor to marker `number` (the number on it, else the `number`th from the start; 40161 to 40170). | changes | `number` | 1.0 |
+| `insert_marker` | A marker at the edit cursor (40157). | changes |  | 1.0 |
+| `undo` | Take back your last step. | changes |  | 1.0 |
+| `redo` | Do again what undo took back. | changes |  | 1.0 |
+| `step_track` | The track `by` below the one selected first (above below zero), selected; with `extend`, added to the selection (40285, 40286, 40421, 40420). | changes | `by`, `extend`? | 1.0 |
+| `select_all_items` | Every item (40035, 40182). | changes |  | 1.0 |
+| `select_items_on_selected_tracks` | Every item on the selected tracks (40528). | changes |  | 1.0 |
+| `select_items_in_time_selection` | Every item that overlaps the time selection (40717). | changes |  | 1.0 |
+| `time_selection_to_items` | The time selection over the selected items (40290). | changes |  | 1.0 |
+| `clear_selection` | Nothing selected: no time selection, items, tracks or marks (40020, 40289). | changes |  | 1.0 |
+| `delete_selected_items` | The selected items gone, as one step (40006, 40697). | destroys |  | 1.0 |
+| `split_at_cursor` | The selected items under the edit cursor split there (40757). | changes |  | 1.0 |
+| `swap_comp_area` | Quick-swap: on each selected track, the area of its comp under the edit cursor taken from the next lane down (or, `back`, up). | changes | `back`? | 1.0 |
+| `flatten_comp` | On each selected track, the comp that plays made into plain items on a lane of its own, which plays then; the comp and its takes stay. | changes |  | 1.0 |
+| `mute_selected_items` | The selected items muted, or unmuted when all are (40719). | changes |  | 1.0 |
+| `solo_selected_tracks` | The selected tracks soloed, or unsoloed when all are (40280). | changes |  | 1.0 |
+| `mute_selected_tracks` | The selected tracks muted, or unmuted when all are (40281). | changes |  | 1.0 |
+| `zoom_in` | Zoom in or out (1012, 1011). | changes |  | 1.0 |
+| `zoom_out` | Zoom the arrangement out. | changes |  | 1.0 |
+| `zoom_rows_in` | The tracks drawn taller or shorter: a step of the rows' zoom (40111, 40112). | changes |  | 1.0 |
+| `zoom_rows_out` | The tracks drawn shorter: a step of the rows' zoom (40112). | changes |  | 1.0 |
+| `zoom_all` | `z z`: the whole thing, the song start to end across and every track down. | changes |  | 1.0 |
+| `zoom_toggle_horizontal` | `z h`: the time selection or the selected items across only, else the whole song. | changes |  | 1.0 |
+| `zoom_song` | `z x`: the whole song, start to end (40295). | changes |  | 1.0 |
+| `zoom_fit_tracks` | `z v`: every track, top to bottom (`_SWS_VZOOMFITMIN`). | changes |  | 1.0 |
+| `zoom_toggle_tracks` | `z t`: the selected tracks fill the lanes, and the time selection when there is one. | changes |  | 1.0 |
+| `zoom_selection` | `z s`: the time selection, else the selected items, across (`_SWS_ZOOMSITMIN`). | changes |  | 1.0 |
+| `zoom_items` | `z f`: the selected items, across and down (`_SWS_ITEMZOOMMIN`). | changes |  | 1.0 |
+| `zoom_back` | `z u` / `z r`: back and forward through the views zoomed to (40848, 40762). | changes |  | 1.0 |
+| `zoom_forward` | `z r`: forward to the view zoomed back from (40762). | changes |  | 1.0 |
+| `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
+| `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
+| `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
+| `toggle_browser` | The browser shown in the window it was pressed in, or hidden (B). | changes |  | 1.0 |
+| `toggle_inspector` | The inspector shown in the window it was pressed in, or hidden (I). | changes |  | 1.0 |
+| `create_new_tracks` | A kind of instrument's tracks added at the selection, its folder and what's in it, as one step: the track templates of the Organize and Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`, the REAPER configuration's empty-TCP-area toolbar). | changes | `tracks` | 1.0 |
+| `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
+| `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
+| `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
+| `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
+| `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
+| `new_project` | A new empty project, in a window with Home (⌘N; 40023). | changes |  | 1.0 |
+| `open_project` | The list of projects to open (⌘O; 40025). | changes |  | 1.0 |
+| `toggle_lights_manual` | Ignition: the lights to manual, or back in sync with the show (⌘⇧L). | changes |  | 1.0 |
+| `toggle_action_list` | The Action List: every action and its keys, and the mouse map (`?`; REAPER's Actions window, 40605). | changes |  | 1.0 |
+| `midi_select_all` | The MIDI editor's: every note of the item open in it selected (REAPER's MIDI editor 40003). | changes |  | 1.0 |
+| `midi_invert_selection` | Every note that wasn't selected, and none that was (40501). | changes |  | 1.0 |
+| `midi_select_none` | No note selected (40214). | changes |  | 1.0 |
+| `midi_delete_notes` | The selected notes gone (40667). | destroys |  | 1.0 |
+| `midi_transpose_notes` | The selected notes `semitones` up (down below zero; 40177, 40178, an octave 40179, 40180). | changes | `semitones` | 1.0 |
+| `midi_nudge_notes` | The selected notes `cells` grid cells later (earlier below zero), never before the item's start (40183, 40184). | changes | `cells` | 1.0 |
+| `midi_duplicate_notes` | The selected notes copied to right after themselves, a grid cell on at least (40883). | changes |  | 1.0 |
+| `midi_quantize_notes` | The selected notes' starts on the grid (40469). | changes |  | 1.0 |
+| `midi_mute_notes` | The selected notes muted, or unmuted when every one is (40055). | changes |  | 1.0 |
+| `midi_spell_sharps` | The selected notes written with sharps, with flats, or as the key's rule writes them. | changes |  | 1.0 |
+| `midi_spell_flats` | The selected notes written with flats. | changes |  | 1.0 |
+| `midi_spell_by_rule` | The selected notes written as the key's rule writes them. | changes |  | 1.0 |
+
+## transport
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `play` | Start playback from where the playhead is. | changes |  | 1.0 |
+| `stop` | Stop playback and stay where the playhead is. | changes |  | 1.0 |
+| `seek` | Move the playhead, in seconds from the start of the timeline. | changes | `seconds` | 1.0 |
+| `seek_now` | Move the playhead there at once, with no fade: a set handing over to its next song, which starts on its exact sample. | changes | `seconds` | 1.0 |
+| `locate_on_block` | Move the playhead to `seconds` on the first frame of the first block starting at or after frame `from` of the engine's clock, with no fade (stopped, at once): a setlist's song coming in, its graph changing on the same block. | changes | `from`, `seconds` | 1.0 |
+| `cancel_seek` | Take back a seek that hasn't landed: playback goes on from where it is (sent before the seek is applied, it never happens; during its fade, the old place plays on). | changes |  | 1.0 |
+| `set_tempo` | Set the tempo, in beats per minute (20 to 400). | changes | `bpm` | 1.0 |
+| `set_loop_range` | Set the stretch to loop, in seconds from the start (at least 10 ms long). | changes | `end`, `start` | 1.0 |
+| `set_looping` | Turn looping on or off. | changes | `on` | 1.0 |
+| `set_metronome` | Turn the metronome's click on or off. | changes | `on` | 1.0 |
+| `set_meter` | Set the time signature: `numerator` beats (1 to 64) of `1 / denominator` notes (1, 2, 4… 64) to a bar. | changes | `denominator`, `numerator` | 1.0 |
+| `set_play_rate` | Play faster or slower (varispeed), 0.25 to 4 times: 1 is as recorded. | changes | `rate` | 1.0 |
+
+## track
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_track` | Add a track at the bottom (in its folder, if it names one). | changes | `track` | 1.0 |
+| `remove_track` | Remove a track. | destroys | `id` | 1.0 |
+| `rename_track` | Rename a track. | changes | `id`, `name` | 1.0 |
+| `move_track` | Move a track to position `to` from the top (0 is first), in a folder or none. | changes | `id`, `parent`?, `to` | 1.0 |
+| `set_height` | Draw a track `height` pixels tall (at a rows' zoom of 1), or the look's height (none). | changes | `height`?, `id` | 1.0 |
+
+## item
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_item` | Add an item, of any kind, to a track. | changes | `item` | 1.0 |
+| `remove_item` | Remove an item. | destroys | `id` | 1.0 |
+| `move_item` | Move an item to a track and a position, in seconds. | changes | `id`, `position`, `track` | 1.0 |
+| `place_item` | Put an item on a track at a position, in seconds, crossfaded with each item it then overlaps there: what dragging it does. | changes | `copy`?, `id`, `position`, `track` | 1.0 |
+| `trim_item` | Move an item's edges to `start` and `end`, in seconds; its content stays where it was on the timeline. | changes | `end`, `id`, `start` | 1.0 |
+| `split_item` | Cut an item in two at `at` seconds, outside its fades. | changes | `at`, `id`, `new_id` | 1.0 |
+| `set_rate` | Set how fast an item plays (1 as recorded); its length changes to keep its content. | changes | `id`, `rate` | 1.0 |
+| `set_fades` | Set an item's fade in and fade out, in seconds. | changes | `fade_in`, `fade_out`, `id` | 1.0 |
+| `set_item_mute` | Mute or unmute an item. | changes | `id`, `muted` | 1.0 |
+| `set_item_data` | Replace an item's kind-specific fields. | changes | `data`, `id` | 1.0 |
+| `set_fade_shape` | Set the shape of an item's fade in or out, and how it bends (−1 to 1). | changes | `curve`, `end`, `id`, `shape` | 1.0 |
+| `slip_item` | Slide an item's content under its edges by `by` seconds of the timeline: later content shows when `by` is positive. | changes | `by`, `id` | 1.0 |
+| `set_item_offset` | Set where an item's content starts: `offset` seconds into it; the item stays where it is (what `slip_item` does by an amount, to a place). | changes | `id`, `offset` | 1.0 |
+| `set_item_timebase` | Set an item's own timebase, or `null` to use its track's. | changes | `id`, `timebase`? | 1.0 |
+| `set_item_ruler` | Set what an item's content is measured in: seconds, the project's beats, or its own tempo and meter. | changes | `id`, `ruler` | 1.0 |
+| `set_snap_offset` | Set where an item snaps, in seconds from its start. | changes | `id`, `seconds` | 1.0 |
+| `set_item_lock` | Lock or unlock an item: a locked item can't be moved, trimmed, split, slipped or retimed. | changes | `id`, `locked` | 1.0 |
+| `set_item_group` | Put an item in a group (edited together), or `null` for none. | changes | `group`?, `id` | 1.0 |
+| `set_loop_source` | Loop an item's content when it runs out, or not. | changes | `id`, `looped` | 1.0 |
+| `set_reverse` | Play an item's content backwards, or forwards. | changes | `id`, `reversed` | 1.0 |
+| `set_pitch` | Shift an item's pitch, in semitones (−48 to 48). | changes | `id`, `semitones` | 1.0 |
+| `set_preserve_pitch` | Whether a rate other than 1 keeps an item's pitch. | changes | `id`, `preserve` | 1.0 |
+| `add_stretch_marker` | Add a stretch marker to an item; markers stay in order of position and of source. | changes | `id`, `marker` | 1.0 |
+| `set_stretch_marker` | Move an item's stretch marker `index` (in order of position) or change its slope. | changes | `id`, `index`, `marker` | 1.0 |
+| `remove_stretch_marker` | Remove an item's stretch marker `index`. | changes | `id`, `index` | 1.0 |
+| `set_item_color` | Colour an item (`0xRRGGBB`), or `null` for its track's colour. | changes | `color`?, `id` | 1.0 |
+| `set_item_notes` | Write notes on an item. | changes | `id`, `notes` | 1.0 |
+| `set_item_lane` | Put an item on one of its track's lanes, or on none. | changes | `id`, `lane`? | 1.0 |
+| `set_take` | Set a take's own content and marks (by its lane), replacing any it had. | changes | `id`, `take` | 1.0 |
+| `clear_take` | Forget a take's own content: its lane plays the item's own again. | destroys | `id`, `lane` | 1.0 |
+| `rate_take` | Rate a take, or clear its rating. | changes | `id`, `lane`, `rating`? | 1.0 |
+| `add_take_marker` | Put a marker on a take's content. | changes | `id`, `lane`, `marker` | 1.0 |
+| `move_take_marker` | Move a take marker to `at` seconds into the content. | changes | `at`, `id`, `lane`, `marker` | 1.0 |
+| `remove_take_marker` | Take a marker out of a take. | changes | `id`, `lane`, `marker` | 1.0 |
+
+## tempo
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_tempo_at` | Set the tempo at `at` seconds: the point there changes, or at the start the song's own tempo does, or a step is added there. | changes | `at`, `bpm` | 1.0 |
+| `add_tempo_point` | Add a tempo change. | changes | `point` | 1.0 |
+| `remove_tempo_point` | Take away the `index`th change (from 0, in time order). | changes | `index` | 1.0 |
+| `move_tempo_point` | Move the `index`th change to `at` seconds. | changes | `at`, `index` | 1.0 |
+| `set_point_tempo` | Set the `index`th change's tempo. | changes | `bpm`, `index` | 1.0 |
+| `set_point_signature` | Set or clear the meter the `index`th change starts. | changes | `index`, `signature`? | 1.0 |
+| `set_point_shape` | Set how the tempo goes from the `index`th change to the next. | changes | `index`, `shape`, `tension`? | 1.0 |
+| `set_song_tempo` | Set the song's own tempo: what holds before the first change. | changes | `bpm` | 1.0 |
+| `set_song_signature` | Set the song's own meter. | changes | `signature` | 1.0 |
+| `replace_tempo_map` | Replace the whole map: the song's tempo and meter, and every change. | changes | `bpm`, `points`?, `signature` | 1.0 |
+
+## marker
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_marker` | Add a marker. | changes | `marker` | 1.0 |
+| `remove_marker` | Remove a marker. | changes | `id` | 1.0 |
+| `move_marker` | Move a marker to `at` seconds. | changes | `at`, `id` | 1.0 |
+| `rename_marker` | Rename a marker. | changes | `id`, `name` | 1.0 |
+| `set_marker_color` | Colour a marker `0xRRGGBB`, or give it the ruler's colour. | changes | `color`?, `id` | 1.0 |
+| `set_marker_lane` | Put a marker on a ruler lane, or the first. | changes | `id`, `lane`? | 1.0 |
+| `set_marker_number` | Give a marker the number it shows (REAPER's marker index), or none. | changes | `id`, `number`? | 1.0 |
+| `add_region` | Add a region. | changes | `region` | 1.0 |
+| `remove_region` | Remove a region. | changes | `id` | 1.0 |
+| `set_region_bounds` | Set where a region starts and ends, in seconds. | changes | `end`, `id`, `start` | 1.0 |
+| `rename_region` | Rename a region. | changes | `id`, `name` | 1.0 |
+| `set_region_color` | Colour a region `0xRRGGBB`, or give it the ruler's colour. | changes | `color`?, `id` | 1.0 |
+| `set_region_lane` | Put a region on a ruler lane, or the first. | changes | `id`, `lane`? | 1.0 |
+| `set_region_number` | Give a region the number it shows, or none. | changes | `id`, `number`? | 1.0 |
+| `name_ruler_lane` | Name a ruler lane (from 0); an empty name unnames it. | changes | `lane`, `name` | 1.0 |
+
+## routing
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_send` | Add a send: to a track (refused if it would feed back) or to hardware. | changes | `send` | 1.0 |
+| `remove_send` | Take a send off. | changes | `id` | 1.0 |
+| `set_send_route` | Send from another track, or to another place, its level, pan and the rest kept. | changes | `from`, `id`, `to` | 1.0 |
+| `set_send_level` | Set a send's level as a gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
+| `set_send_pan` | Set a send's pan: −1 hard left, 0 middle, 1 hard right. | changes | `id`, `pan` | 1.0 |
+| `set_send_mute` | Mute a send, or let it through. | changes | `id`, `muted` | 1.0 |
+| `set_send_mono` | Sum a send to mono, or not. | changes | `id`, `mono` | 1.0 |
+| `set_send_polarity` | Invert a send's polarity, or not. | changes | `id`, `inverted` | 1.0 |
+| `set_send_tap` | Where a send takes its sound: post-fader, pre-fader (post-FX) or pre-FX. | changes | `id`, `tap` | 1.0 |
+| `set_send_channels` | The channels a send takes (none: MIDI only), and those it lands on (left as they are when not given). | changes | `audio`?, `id`, `to`? | 1.0 |
+| `set_send_midi` | The MIDI a send carries, or none. | changes | `id`, `midi`? | 1.0 |
+| `set_parent_send` | Whether a track goes to its folder (or the master) as well as its sends. | changes | `on`, `track` | 1.0 |
+
+## mixer
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_volume` | Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
+| `set_pan` | Set a strip's pan: −1 hard left, 0 middle, 1 hard right. | changes | `id`, `pan` | 1.0 |
+| `set_mute` | Mute or unmute a strip. | changes | `id`, `muted` | 1.0 |
+| `set_polarity` | Invert a strip's polarity, or not. | changes | `id`, `inverted` | 1.0 |
+| `set_solo` | Solo or unsolo a track. | changes | `id`, `soloed` | 1.0 |
+| `solo_only` | Solo one track and unsolo every other. | changes | `id` | 1.0 |
+| `clear_solo` | Unsolo every track. | changes |  | 1.0 |
+| `mute_all` | Mute, or unmute, every track (not the master). | changes | `muted` | 1.0 |
+| `set_record_arm` | Arm a track to record, or disarm it. | changes | `armed`, `id` | 1.0 |
+| `set_monitoring` | How an armed track hears its input: off, on, or auto (not while playing). | changes | `id`, `monitoring` | 1.0 |
+| `set_record` | Whether an armed track writes its input when the project records, or only plays through it. | changes | `id`, `record` | 1.0 |
+| `set_input` | What a track records from, or nothing. | changes | `id`, `input`? | 1.0 |
+| `set_midi_output` | Where a track's MIDI goes out, or nowhere. | changes | `id`, `output`? | 1.0 |
+| `set_width` | Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is. | changes | `id`, `width` | 1.0 |
+| `set_trim` | Set a track's input trim, dB, −24 to 24: a gain on what the track plays and records, before its chain. | changes | `db`, `id` | 1.0 |
+| `set_pan_mode` | Give a strip its own pan mode, or (none) the project's. | changes | `id`, `mode`? | 1.0 |
+| `set_pan_law` | Give a strip its own pan law (the gain at the centre, 0.25 to 2), or (none) the project's. | changes | `id`, `law`? | 1.0 |
+| `set_dual_pan` | Set a strip's two pans for dual pan, each −1 to 1. | changes | `id`, `left`, `right` | 1.0 |
+| `set_solo_safe` | Make a track solo-safe (never silenced by another's solo), or not. | changes | `id`, `safe` | 1.0 |
+| `set_parent_offset` | Which channel of its parent a track's parent send lands on. | changes | `id`, `offset` | 1.0 |
+| `set_default_panning` | The pan mode and law of every strip without its own. | changes | `law`, `mode` | 1.0 |
+| `set_solo_mode` | Solo in place, or ignoring routing. | changes | `mode` | 1.0 |
+| `set_exclusive_solo` | Whether soloing a track unsolos every other. | changes | `on` | 1.0 |
+| `set_color` | A track's colour (`0xRRGGBB`), or none. | changes | `color`?, `id` | 1.0 |
+| `set_icon` | A track's icon, or none. | changes | `icon`?, `id` | 1.0 |
+| `set_shown_in_arrangement` | A track shown in the arrangement (its panel and lanes), or left out of it: REAPER's "show in TCP". | changes | `id`, `shown` | 1.0 |
+| `set_shown_in_mixer` | A track shown in the mixer, or left out of it: REAPER's "show in mixer". | changes | `id`, `shown` | 1.0 |
+| `set_notes` | A track's notes, or none (empty text is none). | changes | `id`, `notes`? | 1.0 |
+| `set_master_outputs` | Where the master goes: its hardware outputs, each with its gain and mute. | changes | `outputs` | 1.0 |
+
+## automation
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_envelope` | Add an envelope on a target that has none. | changes | `envelope` | 1.0 |
+| `remove_envelope` | Remove an envelope and its points. | changes | `id` | 1.0 |
+| `set_envelope_mode` | The old per-envelope mode, kept for one release: `off` bypasses the envelope; any other mode un-bypasses it and sets its track's mode (refused for an envelope no track's mode reads by itself: use `set_track_mode`). | changes | `id`, `mode` | 1.0 |
+| `set_track_mode` | Set how every envelope a track (or the master) owns plays and writes. | changes | `mode`, `owner` | 1.0 |
+| `set_envelope_bypassed` | Keep an envelope but don't play it, or play it again. | changes | `bypassed`, `id` | 1.0 |
+| `set_envelope_placement` | Draw an envelope in its own lane or over the media. | changes | `id`, `placement` | 1.0 |
+| `set_default_shape` | The shape new points on an envelope take. | changes | `id`, `shape` | 1.0 |
+| `set_envelope_scaling` | How a volume envelope's points are joined: in amplitude or along the fader. | changes | `id`, `scaling` | 1.0 |
+| `set_envelope_colour` | Give an envelope's lane a colour (`0xRRGGBB`), or the parameter's. | changes | `colour`?, `id` | 1.0 |
+| `set_envelope_order` | Set where an envelope's lane sits among its track's (lower first; ties by id). | changes | `id`, `order` | 1.0 |
+| `set_envelope_time` | Count an envelope's points in seconds or beats from now on; their times are converted through `tempo` (the project's map), so the curve is where it was. | changes | `id`, `tempo`, `time` | 1.0 |
+| `remap_envelope` | Point an envelope at another parameter, its points kept (they must be in the new one's range). | changes | `id`, `to` | 1.0 |
+| `show_envelope` | Show an envelope in a lane of its own, or hide it. | changes | `id`, `visible` | 1.0 |
+| `set_envelope_armed` | Arm an envelope to be written, or disarm it. | changes | `armed`, `id` | 1.0 |
+| `set_lane_height` | Set an envelope lane's height in pixels, or let it take the default. | changes | `height`?, `id` | 1.0 |
+| `add_point` | Add a point, after any already at its time. | changes | `id`, `point` | 1.0 |
+| `place_point` | Put a point in under an id of the caller's (what a `.session` import or a merge does, so ids survive), after any already at its time. | changes | `id`, `point`, `point_id` | 1.0 |
+| `move_point` | Move the point `point` (its time, value, shape, tension); it keeps its id and may pass its neighbours. | changes | `id`, `point`, `to` | 1.0 |
+| `delete_point` | Delete the point `point`. | destroys | `id`, `point` | 1.0 |
+| `remove_point` | Remove the `index`th point (from 0, in time order). | changes | `id`, `index` | 1.0 |
+| `set_point` | Replace the `index`th point; it keeps its id and may move in the order. | changes | `id`, `index`, `point` | 1.0 |
+| `write_points` | Write points in time order, replacing what was between the first and the last. | changes | `id`, `points` | 1.0 |
+| `move_points` | Move selected points by a time and a value (in the parameter's space: dB on a strip's gain); each passes its neighbours. | changes | `by_time`, `by_value`, `set` | 1.0 |
+| `stretch_points` | Map selected points' times from `span` onto `to`. | changes | `set`, `span`, `to` | 1.0 |
+| `scale_points` | Scale selected values by `factor` about `pivot` (in the parameter's space). | changes | `factor`, `pivot`, `set` | 1.0 |
+| `offset_points` | Offset selected values by `by` (dB on a strip's gain). | changes | `by`, `set` | 1.0 |
+| `compress_points` | Compress selected values towards `pivot` by `ratio`. | changes | `pivot`, `ratio`, `set` | 1.0 |
+| `tilt_points` | Tilt selected values: `left_by` at the first, `right_by` at the last. | changes | `left_by`, `right_by`, `set` | 1.0 |
+| `set_shapes` | Give selected points' segments a shape (and a tension). | changes | `set`, `shape`, `tension`? | 1.0 |
+| `ramp_between` | One segment from `from` to `to` in `shape`; what lay between goes. | destroys | `from`, `id`, `shape`, `to` | 1.0 |
+| `thin_points` | Drop the points (these, or those in `span`, or all) the curve can lose and stay within `tolerance` (in the parameter's space). | destroys | `id`, `ids`?, `span`?, `tolerance` | 1.0 |
+| `shift_span` | Move every point after `from` by `by` (a ripple; the curve up to `from` unchanged). | changes | `by`, `from`, `id` | 1.0 |
+| `cut_span` | Delete what lies in `span` (the curve outside unchanged); with `close`, pull what follows back by its length. | destroys | `close`, `id`, `span` | 1.0 |
+| `copy_span` | Copy `span` of one envelope onto the parameter at `to`, starting at `at`, replacing what was there; the envelope is made (as `new_id`) when `to` has none. | changes | `at`, `convert`, `from`, `new_id`, `span`, `to` | 1.0 |
+| `paste_span` | Lay `points` (times from 0, in order) into an envelope at `at`; with `replace`, what was under them goes. | changes | `at`, `id`, `points`, `replace` | 1.0 |
+| `clear_envelope` | Delete every point of an envelope (the envelope stays). | destroys | `id` | 1.0 |
+| `write_authored` | Points written by `author` (a leveler, a plug-in, an agent) over the span they cover, replacing what's there; with `keep_user_edits`, the user's own points there stay and shape their stretches. | changes | `author`, `id`, `keep_user_edits`?, `points` | 1.0 |
+| `show_envelopes` | Show or hide every envelope `filter` takes. | changes | `filter`, `visible` | 1.0 |
+| `arm_envelopes` | Arm or disarm every envelope `filter` takes. | changes | `armed`, `filter` | 1.0 |
+| `bypass_envelopes` | Bypass or play every envelope `filter` takes. | changes | `bypassed`, `filter` | 1.0 |
+| `remove_empty_envelopes` | Remove every envelope with no points (on `holder`, or anywhere). | destroys | `holder`? | 1.0 |
+| `automate` | Automate a parameter: its envelope made (as `new_id`) when it has none, shown and armed (what a parameter's menu and "show last touched" do). | changes | `address`, `new_id` | 1.0 |
+| `unautomate` | Stop automating a parameter: its envelope removed; refused while it has points unless `force`. | destroys | `address`, `force`? | 1.0 |
+| `clear_authored` | Delete the points `author` wrote (the leveler's, a plug-in's). | destroys | `author`, `id` | 1.0 |
+| `clear_points` | Delete the points from `from` to `to` (all of them when not given). | changes | `from`?, `id`, `to`? | 1.0 |
+
+## comping
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_lane` | Add a lane at place `at` (0 is the top; the bottom when not given). | changes | `at`?, `lane`, `owner` | 1.0 |
+| `remove_lane` | Remove a lane. | destroys | `id`, `owner` | 1.0 |
+| `rename_lane` | Rename a lane. | changes | `id`, `name`, `owner` | 1.0 |
+| `move_lane` | Move a lane to place `to` (0 is the top). | changes | `id`, `owner`, `to` | 1.0 |
+| `move_comp` | Move a comp to place `to` in the list (0 is first). | changes | `id`, `owner`, `to` | 1.0 |
+| `set_record_lane` | The lane new recordings land on, or none. | changes | `lane`?, `owner` | 1.0 |
+| `play_lane` | Let one lane sound throughout: choose a take. | changes | `lane`, `owner` | 1.0 |
+| `play_next_lane` | Choose the next lane down (or, `back`, up), round the end. | changes | `back`?, `owner` | 1.0 |
+| `create_comp` | Make an empty comp and choose it. | changes | `id`, `name`, `owner` | 1.0 |
+| `duplicate_comp` | Copy a comp under a new id and name, and choose the copy. | changes | `id`, `name`, `new_id`, `owner` | 1.0 |
+| `rename_comp` | Rename a comp. | changes | `id`, `name`, `owner` | 1.0 |
+| `delete_comp` | Delete a comp; if it was chosen, nothing is. | destroys | `id`, `owner` | 1.0 |
+| `set_active_comp` | Choose a comp, or (none) nothing. | changes | `id`?, `owner` | 1.0 |
+| `add_comp_area` | Swipe a range on a lane: it replaces whatever the comp had there. | changes | `area`, `comp`, `owner` | 1.0 |
+| `move_comp_area_edge` | Move an area's start or end; a neighbour sharing that edge moves with it. | changes | `comp`, `edge`, `index`, `owner`, `to` | 1.0 |
+| `set_comp_area_lane` | Take an area from another lane. | changes | `comp`, `index`, `lane`, `owner` | 1.0 |
+| `swap_comp_area` | Quick-swap: take an area from the next lane down (or, `back`, up), round the end, its edges and fades kept. | changes | `back`?, `comp`, `index`, `owner` | 1.0 |
+| `split_comp_area` | Cut an area in two at `at`. | changes | `at`, `comp`, `index`, `owner` | 1.0 |
+| `join_comp_areas` | Join area `index` with the next: they must touch and share a lane. | changes | `comp`, `index`, `owner` | 1.0 |
+| `remove_comp_area` | Take area `index` (from 0, in time order) out of a comp: nothing plays there. | changes | `comp`, `index`, `owner` | 1.0 |
+| `set_comp_area_fades` | Set an area's crossfade lengths. | changes | `comp`, `fade_in`, `fade_out`, `index`, `owner` | 1.0 |
+| `clear_comp` | Take every area out of a comp. | changes | `id`, `owner` | 1.0 |
+| `comp_whole_lane` | Make a comp one lane from `start` to `end` (the owner's extent). | changes | `comp`, `end`, `lane`, `owner`, `start` | 1.0 |
+
+## takes
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `explode_takes` | Put each of an item's takes on a lane of its own on the track: the item keeps the first take, `new_ids` name the others in lane order. | changes | `item`, `new_ids` | 1.0 |
+| `implode_takes` | Make items lying exactly over each other on different lanes of one track the takes of the first: their lanes leave the track and become the item's, the others go. | changes | `items` | 1.0 |
+
+## recording
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_record_mode` | How recording starts and stops: freely, or by a punch or loop range. | changes | `mode` | 1.0 |
+| `set_take_lane_policy` | Which lane a new take lands on. | changes | `policy` | 1.0 |
+| `set_pre_roll` | The pre-roll, in measures (0 is none, and turns it off). | changes | `measures` | 1.0 |
+| `double_pre_roll` | The pre-roll twice as long. | changes |  | 1.0 |
+| `halve_pre_roll` | The pre-roll half as long. | changes |  | 1.0 |
+| `set_pre_roll_on` | The pre-roll played before recording, or not. | changes | `on` | 1.0 |
+| `set_count_in` | Count in before recording, or don't. | changes | `on` | 1.0 |
+| `set_post_roll` | The post-roll, in measures (0 is none, and turns it off). | changes | `measures` | 1.0 |
+| `set_post_roll_on` | Playback run on past a punch's end by the post-roll and then stopped, or not. | changes | `on` | 1.0 |
+| `set_record_offset` | The correction set by hand, in frames. | changes | `frames` | 1.0 |
+
+## group
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `create_group` | Make a group in an empty slot (1 to 128), linking `linked` (none given: every family but the VCA). | changes | `id`, `linked`?, `name`? | 1.0 |
+| `delete_group` | Take a group away; its tracks stay. | destroys | `id` | 1.0 |
+| `rename_group` | Rename a group. | changes | `id`, `name` | 1.0 |
+| `set_group_enabled` | Let a group gang, or not. | changes | `enabled`, `id` | 1.0 |
+| `set_linked` | The parameters a group links. | changes | `id`, `linked` | 1.0 |
+| `add_member` | Add a track to a group with one role in every linked family. | changes | `id`, `role`, `track` | 1.0 |
+| `remove_member` | Take a track out of a group. | changes | `id`, `track` | 1.0 |
+| `set_member_role` | A member's role: in every linked family (`family` none), or in one (`role` none takes it out of that family). | changes | `family`?, `id`, `role`?, `track` | 1.0 |
+| `set_modifier` | Switch one of a member's modifiers. | changes | `id`, `modifier`, `on`, `track` | 1.0 |
+| `assign_vca` | Make a track a VCA lead (`lead`) or follower in a group, linking the VCA there. | changes | `id`, `lead`, `track` | 1.0 |
+| `unassign_vca` | Take a track out of a group's VCA. | changes | `id`, `track` | 1.0 |
+| `set_ganging` | Whether moving a grouped control moves its group. | changes | `on` | 1.0 |
+| `put_group` | Put a whole group in a slot, replacing what's there: what a project is built or imported with. | changes | `group`, `id` | 1.0 |
+
+## mix_snapshot
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `take_snapshot` | Keep the mix as it stands: `scope`'s tracks (each with what's inside it) or everything, `only` these categories (none: all). | changes | `id`, `name`, `only`?, `parent`?, `scope`? | 1.0 |
+| `recall_snapshot` | Put a snapshot back: its scope, its categories narrowed by `only`. | changes | `id`, `only`? | 1.0 |
+| `update_snapshot` | Keep the mix as it stands in a snapshot, same scope and categories. | changes | `id` | 1.0 |
+| `rename_snapshot` | Rename a snapshot. | changes | `id`, `name` | 1.0 |
+| `delete_snapshot` | Take a snapshot away; the mix stays as it is. | destroys | `id` | 1.0 |
+| `move_snapshot` | Move a snapshot to place `to` in the list (0 is first). | changes | `id`, `to` | 1.0 |
+| `compare_snapshot` | Hear a snapshot against the mix as it was; again, back. | changes | `id` | 1.0 |
+| `keep_snapshot` | Keep a snapshot as it is, at the end of the list: what a project is built or imported with. | changes | `head`?, `id`, `snapshot` | 1.0 |
+
+## editing
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_edit_group` | Make an edit group. | changes | `group` | 1.0 |
+| `remove_edit_group` | Forget an edit group, its events and zones (its tracks and items stay). | destroys | `id` | 1.0 |
+| `rename_edit_group` | Rename an edit group. | changes | `id`, `name` | 1.0 |
+| `set_group_tracks` | Set which tracks the group cuts as one, and each one's part. | changes | `id`, `tracks` | 1.0 |
+| `set_track_lanes` | Record a track's lanes around an edit, or forget them. | changes | `id`, `lanes`?, `track` | 1.0 |
+| `set_track_kind` | What a track of the group is in the kit, or nothing. | changes | `id`, `kind`?, `track` | 1.0 |
+| `link_group` | Follow a track group's media-edit family, or none. | changes | `id`, `slot`? | 1.0 |
+| `set_preset` | Edit the group as another material. | changes | `id`, `preset` | 1.0 |
+| `set_settings` | Change edit settings (`reset` first goes back to the preset's). | changes | `id`, `patch`?, `reset`? | 1.0 |
+| `set_detect_settings` | Change some of how an edit group's events are found; what `patch` leaves out stays. | changes | `id`, `patch` | 1.0 |
+| `set_note_map` | Set classes to written note numbers by hand (0 takes one out); `clear` lets go of the hand's map first. | changes | `clear`?, `id`, `set`? | 1.0 |
+| `set_plan` | Keep a region plan with the song. | changes | `id`, `steps` | 1.0 |
+| `add_event` | Add one event (placed by hand: [`Origin::Manual`] unless said). | changes | `event`, `id` | 1.0 |
+| `remove_edit_events` | Forget events: their markers go, their sound stays. | destroys | `id`, `ids` | 1.0 |
+| `move_event` | Move an event's recorded time; it becomes hand-placed. | changes | `event`, `id`, `to` | 1.0 |
+| `mark_events` | Set what is known about some events. | changes | `id`, `ids`, `mark` | 1.0 |
+| `rename_events` | Give events new ids, keeping everything else (old `HITS_RENEW_IDS`). | changes | `id`, `renames` | 1.0 |
+| `replace_found` | A detection's result: the found ([`Origin::Auto`]) events of `classes` (all when empty) inside `span` (everywhere when none) replaced by `events`; hand-placed and approved ones kept, and any found event landing on one of those (same class, within 1 ms) dropped. | changes | `classes`?, `events`, `id`, `span`? | 1.0 |
+| `set_placed` | Remember (or forget, `None`) where a hand placed events to play. | changes | `id`, `placed` | 1.0 |
+| `add_zone` | Add a zone to an edit group. | changes | `id`, `zone` | 1.0 |
+| `edit_zone` | Change one thing of a zone. | changes | `change`, `id`, `zone` | 1.0 |
+| `remove_zone` | Take a zone out of an edit group. | destroys | `id`, `zone` | 1.0 |
+| `replace_found_zones` | What finding found: the [`ZoneOrigin::Auto`] zones of `kind` inside `span` replaced by `zones`, none laid over a decided zone. | changes | `id`, `kind`, `span`?, `zones` | 1.0 |
+
+## fixture
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_type` | Add a type (from a fixture file, GDTF or a hand-written chart). | changes | `fixture_type` | 1.0 |
+| `replace_type` | Replace a type with a corrected one, keeping fixtures patched to it. | changes | `fixture_type`, `name` | 1.0 |
+| `remove_type` | Remove a type. | destroys | `name` | 1.0 |
+| `add_alias` | Let a venue's model string name a type. | changes | `alias`, `name` | 1.0 |
+
+## patch
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_fixture` | Add a fixture to the show, at an address or unpatched. | changes | `address`?, `fixture`, `force`? | 1.0 |
+| `add_fixtures` | The console's `10@2.20`: `count` fixtures numbered from `fixture.chan`, addressed back to back from `start`. | changes | `count`, `fixture`, `force`?, `start` | 1.0 |
+| `remove_fixture` | Take a fixture out of the show (and out of its groups). | destroys | `chan` | 1.0 |
+| `set_addresses` | Put a fixture on the wire at these addresses; none unpatches it and keeps it in the show. | changes | `addresses`, `chan`, `force`? | 1.0 |
+| `set_type` | Change a fixture's type or mode, keeping its addresses. | changes | `chan`, `fixture_type`, `force`?, `mode` | 1.0 |
+| `renumber_fixture` | Give a fixture another channel number (its groups follow). | changes | `chan`, `to` | 1.0 |
+| `set_name` | Name a fixture. | changes | `chan`, `name` | 1.0 |
+| `set_label` | Write a fixture's label. | changes | `chan`, `label` | 1.0 |
+| `set_gel` | Write the gel in a fixture. | changes | `chan`, `gel` | 1.0 |
+| `set_cell` | Make a record one lamp of a fixture patched lamp by lamp (`None`: the whole fixture). | changes | `cell`?, `chan` | 1.0 |
+| `set_tags` | Give a fixture these tags, and no others. | changes | `chan`, `tags` | 1.0 |
+| `set_placement` | Hang a fixture somewhere in the room, or take it down. | changes | `chan`, `placement`? | 1.0 |
+| `add_fixture_group` | Add a group of fixtures. | changes | `group` | 1.0 |
+| `set_fixture_group` | Set a group's members, in order. | changes | `chans`, `name` | 1.0 |
+| `rename_fixture_group` | Rename a group of fixtures. | changes | `name`, `to` | 1.0 |
+| `remove_fixture_group` | Take a group away; its fixtures stay patched. | destroys | `name` | 1.0 |
+| `move_fixture_group` | Move a group to `to` in the pool. | changes | `name`, `to` | 1.0 |
+| `set_focus_point` | Add a focus point, or move the one with its name. | changes | `point` | 1.0 |
+| `remove_focus_point` | Take a focus point away. | destroys | `name` | 1.0 |
+| `set_venue` | Name the venue the patch is for. | changes | `venue` | 1.0 |
+| `set_bindings` | Bind the profile's roles to this venue's fixtures (its whole binding, as its `profile.json` has it). | changes | `bindings` | 1.0 |
+
+## show
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `rename_show` | Name the show. | changes | `name` | 1.0 |
+| `set_profile` | The `.ig-profile` it uses. | changes | `profile` | 1.0 |
+| `set_show_venue` | The venue it's patched for. | changes | `venue` | 1.0 |
+| `add_list` | Add an empty cue list. | changes | `list`, `name` | 1.0 |
+| `remove_list` | Take a cue list away, with its cues. | destroys | `list` | 1.0 |
+| `rename_list` | Rename a cue list. | changes | `list`, `name` | 1.0 |
+| `set_list_playback` | Whether GO after the last cue goes to the first, and where a re-enabled list restarts. | changes | `list`, `restart`, `wrap` | 1.0 |
+| `set_triggers` | Replace a list's triggers (positions or sound that fire it), as the file holds them. | changes | `list`, `triggers` | 1.0 |
+| `add_cue` | Put a cue at `index` (the end if past it). | changes | `cue`, `index`, `list` | 1.0 |
+| `move_cue` | Move a cue to `index`, keeping its number. | changes | `cue`, `index`, `list` | 1.0 |
+| `delete_cue` | Take a cue out of its list. | destroys | `cue`, `list` | 1.0 |
+| `copy_cue` | Copy a cue to `index` under a new id, numbered for its new place. | changes | `cue`, `index`, `list`, `new_id` | 1.0 |
+| `renumber_cues` | Number every cue by its place: 1, 2, 3. | changes | `list` | 1.0 |
+| `set_cue_name` | Name a cue. | changes | `cue`, `list`, `name` | 1.0 |
+| `set_cue_number` | Number a cue, or leave it without one. | changes | `cue`, `list`, `number`? | 1.0 |
+| `set_cue_note` | Write a cue's note. | changes | `cue`, `list`, `note` | 1.0 |
+| `set_cue_appearance` | How a cue is drawn in its list, or as any other. | changes | `appearance`?, `cue`, `list` | 1.0 |
+| `set_timing` | The fade into the cue, in seconds, and its per-class timing. | changes | `cue`, `fade_secs`, `list`, `timing` | 1.0 |
+| `set_trigger` | What takes the cue: GO, a bar, a follow after the previous one, or a sound band. | changes | `cue`, `list`, `trig` | 1.0 |
+| `set_position` | Where the cue sits in the song, or nowhere. | changes | `at`?, `cue`, `list` | 1.0 |
+| `set_move_in_black` | Whether a cue's lights move to their places while they're dark, before it's taken. | changes | `cue`, `list`, `mib` | 1.0 |
+| `set_tracking` | The tracking switches: block, assert, cue-only. | changes | `assert`, `block`, `cue`, `cue_only`, `list` | 1.0 |
+| `set_release` | Attributes the cue lets go of. | changes | `cue`, `list`, `release` | 1.0 |
+| `set_commands` | The commands a cue runs when it's taken, in place of what they were. | changes | `commands`, `cue`, `list` | 1.0 |
+| `set_values` | Replace the cue's direct values. | changes | `cue`, `list`, `values` | 1.0 |
+| `record` | Store what the programmer holds into a cue (`None`: a new cue at the end, with `new_id`), carried forward by `mode`. | changes | `cue`?, `list`, `mode`, `new_id`?, `values` | 1.0 |
+| `add_part` | Add a part (an effect, a bundle, a look) at the end of a cue's. | changes | `cue`, `list`, `part` | 1.0 |
+| `replace_part` | Put another part in place of a cue's part `index` (from 0). | changes | `cue`, `index`, `list`, `part` | 1.0 |
+| `remove_part` | Take part `index` (from 0) out of a cue. | destroys | `cue`, `index`, `list` | 1.0 |
+| `set_effect_param` | Set one of an effect part's parameters (`depth`, `bars`, `duty`). | changes | `cue`, `index`, `list`, `name`, `value` | 1.0 |
+| `replace_cues` | Replace a list's cues with generated ones (from the song map, `light-show-authoring`'s `generate`), keeping the list. | destroys | `cues`, `list` | 1.0 |
+| `set_library` | Carry the profile's playable part (and the venue's palettes) in the show: what it names, from now on, wherever it's opened. | changes | `library` | 1.0 |
+
+## lighting_item
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `edit_lighting` | Change one lighting item's timeline. | changes | `edit`, `id` | 1.0 |
+| `group_clips` | Move `clips` into a new lighting item `new_item`, played by one clip `new_clip` on `lane` in their place (Daslight: a Super Scene made of blocks). | changes | `clips`, `id`, `lane`, `new_clip`, `new_item` | 1.0 |
+
+## recorder
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `start_recording` | Record the armed tracks from where the transport is. | changes |  | 1.0 |
+| `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
+| `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
+
+## grouped
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `gang` | Do a mixer action to a track and to every track its groups have follow it, as moving its control does. | changes | `grouped` | 1.0 |
+
+## edit
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_up_lanes` | Give every track a source lane (the comp that plays) and an edit lane holding a copy of it, playing; `reset` copies the source onto the edit lane again. | changes | `group`, `reset`? | 1.0 |
+| `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
+| `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
+| `add_snapped_event` | Place an event by hand where `at` is recorded (or, `now`, where it plays), snapped to the attack on its first source unless not. | changes | `at`, `class`, `group`, `note`?, `now`?, `snap`? | 1.0 |
+| `apply` | Write a whole edit in one step, solved at once. | changes | `decisions`?, `group`, `list`? | 1.0 |
+| `fix` | Corrections by bar and beat, as one apply. | changes | `fixes`, `group` | 1.0 |
+| `plan` | Plan where every event goes (and, `apply`, apply it). | changes | `apply`?, `group`, `settings`?, `where`? | 1.0 |
+| `quantize_events` | Cut every track a lead before each event and move them together so each event lands on its target, seams crossfaded. | changes | `group`, `lock`?, `plan`?, `settings`?, `where`? | 1.0 |
+| `requantize` | Clear every edit and quantize again (`plan` kept with the song; none: the last). | changes | `group`, `keep_manual`?, `plan`? | 1.0 |
+| `revert` | Put a stretch back as recorded, every track. | changes | `group`, `hold`?, `keep_manual`?, `where` | 1.0 |
+| `place` | Move events so they play at `to`: the group cut a lead before and moved together, neighbours left, seams crossfaded. | changes | `group`, `ids`, `snap`?, `to` | 1.0 |
+| `stretch` | Move an event by stretching the slices either side. | changes | `group`, `id`, `to` | 1.0 |
+| `delete` | Take events' sound out: their slice cut out, the slice before drawn on. | destroys | `group`, `ids` | 1.0 |
+| `remove_span` | Take a stretch out of some (or every) track's edit lane: cut at both ends, 2 ms fades. | destroys | `group`, `span`, `tracks`? | 1.0 |
+| `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
+| `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
+| `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
+| `events_to_notes` | Write the events as MIDI, each class on its note, on `track`, and keep it so. | changes | `classes`?, `group`, `track` | 1.0 |
+| `key_from_events` | Where a class's key track heard nothing, make it from its signal tracks' sure events, as MIDI notes (the trigger is MIDI). | changes | `classes`?, `group` | 1.0 |
+| `renew_ids` | Give every event its take's own id. | changes | `group` | 1.0 |
+| `bench` | Time the pipeline from a stage, `repeat` times; back to the mark after unless `keep`. | changes | `from`, `group`, `keep`?, `list`?, `repeat`? | 1.0 |
+
+## edit_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `events` | The events (old `HITS_LIST`, `hits_list`). | reads | `filter`?, `group` | 1.0 |
+| `explain` | What the detector saw around an event (old `HITS_EXPLAIN`). | reads | `at`?, `class`?, `group`, `id`?, `points`?, `window_ms`? | 1.0 |
+| `audit` | How the edit plays each event of the source take: once, nowhere, twice (old `HITS_AUDIT`). | reads | `group`, `span`? | 1.0 |
+| `bars` | Bar by bar: sections, takes, zones, events, written notes (old `DRUMS_BARS`; at most 64 bars). | reads | `from_bar`, `group`, `to_bar`? | 1.0 |
+| `slices` | The edit lane's slices, flagged slow or fast (old `SLICES_LIST`). | reads | `flagged`?, `group`, `span`?, `track`? | 1.0 |
+| `review` | Every event against the written part (old `DRUMS_REVIEW`). | reads | `fills`?, `group`, `limit`?, `where`? | 1.0 |
+| `compare` | One class's events against its written notes (old `DRUMS_COMPARE`). | reads | `class`, `group`, `limit`?, `span`?, `window_ms`? | 1.0 |
+| `groove` | Each section's groove (old `DRUMS_GROOVE`). | reads | `group`, `triplets`?, `where`? | 1.0 |
+| `notes_in_step` | Whether the MIDI on `track` (where `events_to_notes` wrote the events) plays them where they play (old `DRUMS_HITS_CHECK`, which found its `Drum Hits` track by name; here the call names it, since nothing records where an `events_to_notes` wrote). | reads | `group`, `span`?, `track` | 1.0 |
+| `note_map` | The written part's note numbers mapped to classes, learned and by hand (old `DRUMS_REFERENCE_MAP` without `set`). | reads | `group` | 1.0 |
+| `fundamental` | A class's fundamental, Hz, read off `sources` after each of `key`'s events, inside `band_hz` (or the class's preset band). | reads | `band_hz`?, `class`, `group`, `key`, `sources` | 1.0 |
+| `settings` | The edit settings (old `DRUMS_EDIT_SETTINGS`). | reads | `group` | 1.0 |
+| `detect_settings` | The detector settings (old `HITS_SETTINGS` with none given). | reads | `group` | 1.0 |
+| `zones` | The zones, protect zones first (old `ZONES_LIST`). | reads | `group` | 1.0 |
+| `change_list` | Every event as a change list (old `DRUMS_EDIT_EXPORT`; writing the file is the caller's). | reads | `group` | 1.0 |
+| `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
+| `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
+
+## history
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `undo` | Take back your own last step, leaving everyone else's alone. | changes |  | 1.0 |
+| `redo` | Do again the last step you took back. | changes |  | 1.0 |
+
+## timeline
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_edit_cursor` | Put the edit cursor at `at` seconds. | changes | `at` | 1.0 |
+| `set_time_selection` | Select a stretch of time, the edit cursor at its start; none clears it. | changes | `range`? | 1.0 |
+| `mark_loop_range` | Mark a stretch to loop, or none. | changes | `range`? | 1.0 |
+| `select_tracks` | Select tracks, or add or remove them (`how`). | changes | `how`?, `tracks` | 1.0 |
+| `select_items` | Select items, or add or remove them (`how`). | changes | `how`?, `items` | 1.0 |
+| `set_razor` | Razor areas: these only (`Only`, the default), added to the others (`Add`: overlapping areas on a track become one), toggled or removed. | changes | `areas`, `how`? | 1.0 |
+| `clear_razor` | No razor areas. | changes |  | 1.0 |
+| `select_marks` | Select markers and regions. | changes | `how`?, `marks` | 1.0 |
+| `clear_selection` | Select nothing: no tracks, items or marks. | changes |  | 1.0 |
+| `set_zoom` | Set the zoom, in pixels a second. | changes | `zoom` | 1.0 |
+| `zoom_around` | Zoom by `factor`, keeping `at` seconds under the same pixel. | changes | `at`, `factor` | 1.0 |
+| `scroll_to` | Put `at` seconds at the window's left edge. | changes | `at` | 1.0 |
+| `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
+| `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
+| `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
+| `set_track_height` | Draw a track at a height of its own, or the default. | changes | `height`?, `track` | 1.0 |
+| `show_lanes` | Show a track's lanes, or only what sounds. | changes | `shown`, `track` | 1.0 |
+| `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
+| `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
+| `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
+| `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
+| `set_concert_pitch` | Show transposing parts at concert pitch, or as their players read them. | changes | `on` | 1.0 |
+| `show_all_automation` | Show every track's automation (its envelope lanes and its button for them), or hide it all. | changes | `on` | 1.0 |
+
+## chart
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_chord` | `chord` from `beat` to where the next chord or rest is written (a chord on beat 1 of a bar of one chord is the bar's). | changes | `bar`, `beat`, `chord` | 1.0 |
+| `set_rest` | A rest from `beat` to the next chord: the band stops there. | changes | `bar`, `beat` | 1.0 |
+| `carry_over` | The chord written on `beat` taken out: the chord before it in the bar carries on over its beats. | changes | `bar`, `beat` | 1.0 |
+| `set_push` | The chord written on `beat` sounds an eighth early (`pushed`), or on its beat. | changes | `bar`, `beat`, `pushed` | 1.0 |
+| `add_bar` | A new bar after bar `after` in its section, empty (a rest) until a chord is typed on it; `after` 0 is before the first bar. | changes | `after` | 1.0 |
+| `remove_bar` | Bar `bar` gone, the bars after it closing up. | destroys | `bar` | 1.0 |
+| `name_section` | Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a chart has is written as that kind of section, any other as itself). | changes | `name`, `section` | 1.0 |
+| `move_section` | Section `section` moved to be section `to`, the others moving up or down. | changes | `section`, `to` | 1.0 |
+| `set_key` | The key from bar `bar` on (`A`, `Bb`, `F#m`). | changes | `bar`, `key` | 1.0 |
+| `set_lyric` | `words` sung from bar `bar` (blank: none). | changes | `bar`, `words` | 1.0 |
+| `set_bar_mark` | A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat sign, an ending, a D.S.), or taken off it (`on` false). | changes | `bar`, `mark`, `on` | 1.0 |
+| `write_bars` | `bars` (Keyflow's syntax, bars between `\|`: `C \| Am \| F G`) written over the chart's bars from bar `bar` on, as a paste does; bars past the chart's end are added after it. | changes | `bar`, `bars` | 1.0 |
+| `set_chart_text` | The whole chart as `text`, in Keyflow (`.kf`): what the text mode sends when what was typed reads. | changes | `text` | 1.0 |
+| `set_cue` | A cue over bar `bar` (blank: none): words for the band (`Tracks only`), or an instrument's (`@drums Fill`: the instrument, then its words). | changes | `bar`, `cue` | 1.0 |
+| `set_articulation` | The chord written on `beat` of `bar` accented, short or held, or not (`on` false). | changes | `articulation`, `bar`, `beat`, `on` | 1.0 |
+| `add_section` | A new section called `name` (`Chorus`, `Break`, `Chorus (down)`: a note in brackets after it), of `bars` empty bars, after section `after` (0: before the first). | changes | `after`, `bars`, `name` | 1.0 |
+| `set_header` | One of the chart's header lines written (blank: taken off). | changes | `field`, `value` | 1.0 |
+
+## mixer_view
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
+| `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+
+## stage_camera
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `recall_camera` | The view on slot `slot`'s preset, a cut (a number key). | changes | `slot` | 1.0 |
+| `camera_back` | Back exactly to the preset the view was on, undoing what the hand did (Escape). | changes |  | 1.0 |
+| `save_camera` | The view saved as a preset of the venue's on `slot`'s key (Alt or Ctrl with a number), else on the first free one (Ctrl+S). | changes | `slot`? | 1.0 |
+| `toggle_follow_cuts` | "Follow cuts" turned over: on, a show's cut moves a view moved by hand; off (the default), it stays until a preset is picked (F). | changes |  | 1.0 |
+
+## chart_view
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `note_input_by_name` | Note input by note name (N; MuseScore's): a duration, then a letter. | changes |  | 1.0 |
+| `note_input_by_duration` | Note input by duration (Shift+N): the pitch, then the duration. | changes |  | 1.0 |
+| `note_input_via_syntax` | Keyflow's syntax typed at the cursor (Ctrl+T). | changes |  | 1.0 |
+| `leave_chart_input` | Out of note input; in Normal mode, nothing selected (Escape). | changes |  | 1.0 |
+| `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
+| `step_chart_bar` | By bar (Ctrl+→, Ctrl+←). | changes | `by` | 1.0 |
+| `extend_chart_selection` | The selection reaching `by` bars further (Shift+→, Shift+←); in note input, as [`ChartViewAction::StepChart`]. | changes | `by` | 1.0 |
+| `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
+| `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
+| `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
+| `step_octave` | The note an octave up or down (Ctrl+↑, Ctrl+↓). | changes | `up` | 1.0 |
+| `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
+| `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
+| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
+| `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4). | changes | `voice` | 1.0 |
+| `add_interval` | A note `interval` above the last added to its chord (Alt+1 to 9). | changes | `interval` | 1.0 |
+| `toggle_triplet` | Triplets on or off (Ctrl+3). | changes |  | 1.0 |
+| `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
+| `double_duration` | The note twice as long, or half (W, Q). | changes |  | 1.0 |
+| `halve_duration` | The note half as long (Q). | changes |  | 1.0 |
+| `lengthen_note` | The note a dot longer or shorter (Shift+W, Shift+Q). | changes |  | 1.0 |
+| `shorten_note` | The note a dot shorter (Shift+Q). | changes |  | 1.0 |
+| `set_accidental` | The next note flat (-1), sharp (1) or natural (0) (-, +, =). | changes | `by` | 1.0 |
+| `enter_rest` | A rest (0). | changes |  | 1.0 |
+| `enter_space` | A space on chord symbols (`s4`): silent and not drawn, left to a melody written over the bar. | changes |  | 1.0 |
+| `toggle_tie` | The note tied to the next (T). | changes |  | 1.0 |
+| `chart_delete` | In note input the note before the cursor out; in Normal mode a rest on the beat, or the bar out (Delete). | destroys |  | 1.0 |
+| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"). | destroys |  | 1.0 |
+| `chart_letter` | A note `letter` (A to G) in note input; on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
+| `add_to_chord` | A note `letter` added to the chord (Shift+A to G); on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
+| `switch_note_target` | Note input onto notes instead of chord symbols, or back (Y). | changes |  | 1.0 |
+| `type_chord` | A chord symbol typed on the selected beat (Ctrl+K). | changes |  | 1.0 |
+| `type_key_change` | A key change typed from the selected bar (K). | changes |  | 1.0 |
+| `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
+| `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
+| `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
+| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/). | changes |  | 1.0 |
+| `toggle_push` | The chord on the selected beat pushed an eighth early, or back ('). | changes |  | 1.0 |
+| `insert_bar` | A bar added after the selected one (Insert). | changes |  | 1.0 |
+| `rename_section` | The selected section's name typed (Enter). | changes |  | 1.0 |
+
+## midi_item
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_notes` | Add notes to a MIDI item. | changes | `id`, `notes` | 1.0 |
+| `remove_notes` | Remove notes, and the expression on them. | destroys | `id`, `notes` | 1.0 |
+| `set_note` | Replace one note's fields: place, pitch, velocity, channel, mute, release. | changes | `id`, `note`, `value` | 1.0 |
+| `move_notes` | Move notes by `ticks` and `semitones` together; a spelt note is respelt by the interval `semitones` is read as (the `spelling` crate's `Interval::for_semitones`). | changes | `id`, `notes`, `semitones`, `ticks` | 1.0 |
+| `copy_notes` | Copy notes `ticks` later and `semitones` higher, as new notes with ids counting up from `first` in the order `notes` names them: the copies keep everything (velocity, channel, spelling moved by the interval, notation). | changes | `first`, `id`, `notes`, `semitones`, `ticks` | 1.0 |
+| `resize_note` | Move one note's edges: it starts at `start` and lasts `length` ticks. | changes | `id`, `length`, `note`, `start` | 1.0 |
+| `transpose_notes` | Transpose notes by `semitones`; refused if one would leave 0 to 127. | changes | `id`, `notes`, `semitones` | 1.0 |
+| `transpose_notes_by_interval` | Transpose notes by an interval named exactly (`steps` letters and `semitones`: a diminished fourth is 3 and 4), spelt notes respelt by it. | changes | `id`, `interval`, `notes` | 1.0 |
+| `set_velocity` | Set notes' velocity, 1 to 127. | changes | `id`, `notes`, `velocity` | 1.0 |
+| `nudge_velocity` | Add `by` to notes' velocity, kept inside 1 to 127. | changes | `by`, `id`, `notes` | 1.0 |
+| `ramp_velocity` | Ramp notes' velocity, in time order, from `from` to `to` (velocity ramp up or down). | changes | `from`, `id`, `notes`, `to` | 1.0 |
+| `scale_velocity` | Scale notes' velocity about `pivot` by `factor` (compress below 1, expand above), kept inside 1 to 127. | changes | `factor`, `id`, `notes`, `pivot` | 1.0 |
+| `set_notes_muted` | Mute or unmute notes. | changes | `id`, `muted`, `notes` | 1.0 |
+| `set_notes_channel` | Put notes on a channel, 0 to 15. | changes | `channel`, `id`, `notes` | 1.0 |
+| `remap_channel` | Move every note and channel message on channel `from` to channel `to`. | changes | `from`, `id`, `to` | 1.0 |
+| `quantize` | Pull notes' starts (and ends, with `ends`) towards a grid of `grid` ticks from `offset`, by `strength` (0 to 1). | changes | `ends`?, `grid`, `id`, `notes`, `offset`?, `strength` | 1.0 |
+| `humanize` | Move notes' starts by up to ±`timing` ticks and their velocity by up to ±`velocity`; one `seed` always gives one result. | changes | `id`, `notes`, `seed`, `timing`, `velocity` | 1.0 |
+| `legato` | Lengthen each note to the next note on its pitch and channel, less `gap` ticks. | changes | `gap`, `id`, `notes` | 1.0 |
+| `split_note` | Cut a note in two at tick `at`; the second part gets `new_id`. | changes | `at`, `id`, `new_id`, `note` | 1.0 |
+| `join_notes` | Join a note with a later one on its pitch and channel: the first lasts to the second's end, the second goes. | changes | `first`, `id`, `second` | 1.0 |
+| `add_events` | Add events: channel messages, note expression, sysex, text, key. | changes | `events`, `id` | 1.0 |
+| `remove_events` | Remove events. | destroys | `events`, `id` | 1.0 |
+| `set_event` | Replace one event. | changes | `event`, `id`, `value` | 1.0 |
+| `move_events` | Move events by `ticks`. | changes | `events`, `id`, `ticks` | 1.0 |
+| `draw_lane` | Draw a lane freehand: its events on `channel` from `start` to `end` are replaced by `points`. | changes | `channel`, `end`, `id`, `lane`, `points`, `shape`?, `start` | 1.0 |
+| `ramp_lane` | Draw a straight line in a lane: its events on `channel` from `start` to `end` are replaced by one every `step` ticks going from `from` to `to`, with ids counting up from `first`. | changes | `channel`, `end`, `first`, `from`, `id`, `lane`, `start`, `step`, `to` | 1.0 |
+| `scale_lane` | Scale a lane's values on `channel` from `start` to `end` about `pivot` by `factor`, kept inside its range. | changes | `channel`, `end`, `factor`, `id`, `lane`, `pivot`, `start` | 1.0 |
+| `erase_lane` | Erase a lane's events on `channel` from `start` to `end`. | destroys | `channel`, `end`, `id`, `lane`, `start` | 1.0 |
+| `set_note_spelling` | Say how a note is written (C# or Db): the spelling must name its pitch. | changes | `id`, `note`, `spelling` | 1.0 |
+| `respell_notes` | Write these notes with sharps (`sharps`) or with flats: a black key as C# or Db, a white key as its natural. | changes | `id`, `notes`, `sharps` | 1.0 |
+| `clear_note_spelling` | Let the `spelling` rule write these notes again. | changes | `id`, `notes` | 1.0 |
+| `set_note_notation` | Replace a note's notation events (articulations, ornaments, dynamics, text, fingering, custom); an empty list clears them. | changes | `id`, `notation`, `note` | 1.0 |
+| `add_note_notation` | Add one notation event to a note, after its others. | changes | `id`, `notation`, `note` | 1.0 |
+| `clear_note_notation` | Clear these notes' notation events. | destroys | `id`, `notes` | 1.0 |
+| `set_content_length` | Set how long the content is, in ticks (0: as long as its last event). | changes | `id`, `length` | 1.0 |
+| `join_items` | Join two MIDI items on one track into the first: it lasts to the second's end and takes its notes and events; the second goes. | changes | `first`, `second` | 1.0 |
+| `quantize_to` | Quantise to a grid with swing: starts (and ends, or lengths to whole divisions) pulled toward it by `strength` (0 to 1; half twice is three quarters once: iterative quantise is a strength), only those within `within` ticks of a point (0: any) and not those within `leave` (0: none). | changes | `grid`, `id`, `leave`?, `notes`, `strength`, `what`?, `within`? | 1.0 |
+| `quantize_to_groove` | Quantise to a groove: starts toward its nearest step by `timing`, velocity and length scaled as the step says by `velocity` and `length` (each 0 to 1). | changes | `groove`, `id`, `length`, `notes`, `timing`, `velocity` | 1.0 |
+| `stretch_notes` | Time-stretch notes about tick `anchor` by `factor` (above 0): starts and ends both. | changes | `anchor`, `factor`, `id`, `notes` | 1.0 |
+| `set_note_length` | Give notes one length, ticks. | changes | `id`, `length`, `notes` | 1.0 |
+| `scale_note_length` | Scale notes' lengths by `factor` (above 0), starts kept. | changes | `factor`, `id`, `notes` | 1.0 |
+| `trim_overlaps` | End each note where the next note on its pitch and channel starts, if it overlaps it. | changes | `id`, `notes` | 1.0 |
+| `fix_lengths_to_grid` | Round notes' lengths to whole `grid`s (at least one). | changes | `grid`, `id`, `notes` | 1.0 |
+| `strum_chords` | Strum the chords among the notes (notes starting on one tick): each chord's starts spread by the shape, ends kept; `seed` for its jitter. | changes | `id`, `notes`, `seed`, `shape` | 1.0 |
+| `invert_notes` | Mirror the notes' pitches about an axis (a pitch, or a scale's degrees). | changes | `axis`, `id`, `notes` | 1.0 |
+| `reverse_pitches` | Play the pitches back to front, rhythm kept. | changes | `id`, `notes` | 1.0 |
+| `retrograde_notes` | Play the notes back to front in time, within the span they fill, pitches kept. | changes | `id`, `notes` | 1.0 |
+| `transpose_in_key` | Transpose by `steps` of a scale: a note off it keeps its distance above the degree below it. | changes | `id`, `notes`, `scale`, `steps` | 1.0 |
+| `snap_to_scale` | Move each note off the scale onto it, `toward` up, down or the nearer. | changes | `id`, `notes`, `scale`, `toward` | 1.0 |
+| `add_chord_tones` | Stack a chord on each note, in the scale: a note `degrees` above it for each (2 and 4 a triad), with ids counting up from `first`. | changes | `degrees`, `first`, `id`, `notes`, `scale` | 1.0 |
+| `invert_chords` | Invert each chord among the notes: its lowest note an octave up (`up`), or its highest an octave down. | changes | `id`, `notes`, `up` | 1.0 |
+| `spread_voicing` | Drop a voicing: in each chord of `drop` notes or more, the `drop`th highest goes an octave down (drop 2, drop 3). | changes | `drop`, `id`, `notes` | 1.0 |
+| `limit_velocity` | Keep notes' velocity inside `low` to `high`. | changes | `high`, `id`, `low`, `notes` | 1.0 |
+| `curve_velocity` | Ramp notes' velocity in time order from `from` to `to` along a curve. | changes | `from`, `id`, `notes`, `shape`, `to` | 1.0 |
+| `accent_grid` | Add `amount` to the velocity of notes starting on every `every`th point of the grid (the first, the fifth, …), kept inside 1 to 127. | changes | `amount`, `every`, `grid`, `id`, `notes` | 1.0 |
+| `split_notes_at` | Cut notes at each tick of `at` inside them; new parts get ids counting up from `first`, and no notation (the attack keeps it). | changes | `at`, `first`, `id`, `notes` | 1.0 |
+| `split_notes_at_grid` | Cut notes at every grid point inside them. | changes | `first`, `grid`, `id`, `notes` | 1.0 |
+| `glue_notes` | Join notes on one pitch and channel that follow each other with at most `max_gap` ticks between (overlapping ones too) into the first. | changes | `id`, `max_gap`, `notes` | 1.0 |
+| `remove_duplicate_notes` | Remove notes on the pitch and channel of an earlier one starting within `tolerance` ticks of it (de-flam, doubled notes). | destroys | `id`, `notes`, `tolerance` | 1.0 |
+| `transform` | The logical editor's "do" (#836): `steps` run in order on the notes `target` names (resolved once, before the first; a note a step removed is left out of the steps after), as one edit and one undo step. | changes | `id`, `steps`, `target` | 1.0 |
+
+## video_item
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_video_source` | Play other media in a video item; `info` is what it is, if known. | changes | `id`, `info`?, `source` | 1.0 |
+| `move_video` | Move a video item, and its sound by the same amount, in seconds. | changes | `id`, `position`, `track` | 1.0 |
+| `trim_video` | Move a video item's edges to `start` and `end` seconds; its sound's edges move as far. | changes | `end`, `id`, `start` | 1.0 |
+| `slip_video` | Slide a video item's picture (and sound) under its edges by `by` seconds; positive shows later picture. | changes | `by`, `id` | 1.0 |
+| `split_video` | Cut a video item in two at `at` seconds, where one of its frames starts; its sound is cut there too, the second part of it getting `new_audio_id`. | changes | `at`, `id`, `new_audio_id`?, `new_id` | 1.0 |
+| `set_video_rate` | Set how fast a video item (and its sound) plays: 1 as recorded. | changes | `id`, `rate` | 1.0 |
+| `set_video_fades` | Set a video item's fades, in seconds, and whether they fade to black or to transparent. | changes | `fade_in`, `fade_out`, `id`, `to` | 1.0 |
+| `set_opacity` | Set how opaque a video item is: 1 opaque, 0 not seen. | changes | `id`, `opacity` | 1.0 |
+| `set_crop` | Cut shares of the picture off each side: 0 none, each pair less than 1 together. | changes | `crop`, `id` | 1.0 |
+| `set_fit` | Fit the picture in the frame, fill the frame with it, or stretch it to the frame. | changes | `fit`, `id` | 1.0 |
+| `set_orientation` | Flip the picture, and turn it by 0 to 3 quarter turns clockwise. | changes | `id`, `orientation` | 1.0 |
+| `link_audio` | Make an audio item a video item's sound: they move together from now on. | changes | `audio`, `id` | 1.0 |
+| `unlink_audio` | Let a video item and its sound move apart. | changes | `id` | 1.0 |
+
+## video_capture
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `arm_video_capture` | Get ready to record from a source in one of its formats. | changes | `format`, `source` | 1.0 |
+| `disarm_video_capture` | Stop being ready. | changes |  | 1.0 |
+| `start_video_capture` | Start writing `file`, for an item on `track` from `started` seconds on the ruler, which is `started_audio` on the audio clock. | changes | `alignment`, `file`, `started`, `started_audio`, `track` | 1.0 |
+| `realign_video_capture` | A newer measurement of the clocks. | changes | `alignment` | 1.0 |
+| `stop_video_capture` | Stop writing; ready again. | changes |  | 1.0 |
+
+## timebase
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_project_timebase` | Set the project's default timebase for items. | changes | `timebase` | 1.0 |
+| `set_track_timebase` | Set a track's timebase for its items, or `null` to use the project's. | changes | `timebase`?, `track` | 1.0 |
+
+## audio_item
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_source` | Play other media in an audio item. | changes | `id`, `source` | 1.0 |
+| `set_item_gain` | Set an audio item's own gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
+| `set_channel_mode` | Choose which channels an audio item plays: normal, mono, left or right. | changes | `channels`, `id` | 1.0 |
+| `relink` | Find media again: every audio item playing `from` (missing, moved, renamed) plays `to` instead. | changes | `from`, `to` | 1.0 |
+
+## midi_selection
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `select_notes` | These notes. | changes | `how`?, `item`, `notes` | 1.0 |
+| `select_where` | Every note a filter holds for (REAPER's event filter, the logical editor's "find"). | changes | `filter`, `how`?, `item` | 1.0 |
+| `select_similar` | Every note like `to` in every way `by` names; `bar` is the bar's length in ticks, for a beat position. | changes | `bar`?, `by`, `how`?, `item`, `to` | 1.0 |
+| `invert_selection` | Every note that wasn't selected, and none that was. | changes | `item` | 1.0 |
+| `select_events` | Controller points. | changes | `events`, `how`?, `item` | 1.0 |
+| `select_events_where` | Controller points a filter holds for. | changes | `filter`, `how`?, `item` | 1.0 |
+| `select_none` | Nothing. | changes |  | 1.0 |
+
+## session
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `join` | Arrive on a device, with a name and a role (the role the carrier's door admitted them as: the room's pass for a member, the guests' pass for a guest). | changes | `at_ms`, `device`, `kind`?, `name`, `role` | 1.0 |
+| `leave` | Leave from this device. | changes |  | 1.0 |
+| `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
+| `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
+| `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
+| `rename` | Change your name. | changes | `name` | 1.0 |
+| `set_together` | Play one transport together, or each on your own. | changes | `together` | 1.0 |
+
+## sync
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `lock` | Stop syncing: others' edits wait, this device's stay here. | changes |  | 1.0 |
+| `unlock` | Sync again: this device's edits go out, the others' come in. | changes |  | 1.0 |
+
+## connection
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `share` | Share this session: anyone with its invite may join (old `SESSION_TOGETHER_SHARE`). | changes |  | 1.0 |
+| `connect` | Connect to someone's session by its invite (old `SESSION_TOGETHER_JOIN`, `ROOM_JOIN`'s link). | changes | `invite` | 1.0 |
+| `disconnect` | Leave the shared session, or stop sharing it. | changes |  | 1.0 |
+
+## transport_link
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `follow_clock` | Follow an outside clock. | changes | `source` | 1.0 |
+| `lead_clock` | Lead others through these. | changes | `outputs` | 1.0 |
+| `free_clock` | Keep Studio's own time, following and leading nothing. | changes |  | 1.0 |
+| `set_clock_offset` | The song's time minus the outside clock's, in seconds. | changes | `seconds` | 1.0 |
+| `set_follow_offset` | How late the outside player's sound is after the place it sends, ms (its output latency): what's heard from Studio is lined up with what's heard from it. | changes | `ms` | 1.0 |
+| `set_frame_rate` | The rate timecode is read and written at. | changes | `rate` | 1.0 |
+| `set_arrangement` | The outside player's arrangement (read from its file), or none. | changes | `arrangement`? | 1.0 |
+| `control_remote` | Control the outside player followed over OSC as well (Studio its remote: play, stop and seek go there), or no longer (`None`). | changes | `password`?, `remote`? | 1.0 |
+| `set_link_role` | Who moves the transport (the mode selector): Studio's own engine (what's followed let go of, kept), following, or following and controlling the remote kept. | changes | `password`?, `role` | 1.0 |
+| `set_link_mode` | One move between following, remote and detached (the mode selector). | changes | `host`?, `mode`, `password`?, `port`?, `remote_port`? | 1.0 |
+| `detach` | Let go of the outside player for now: Studio's own transport again, the link kept. | changes |  | 1.0 |
+| `attach` | Follow (and control) it again: Studio goes where it is. | changes |  | 1.0 |
+| `connect_ableton` | Studio Ableton Live's remote, by Live's address: Live's Studio Link is told where Studio is (`/studio/hello`, to `port`), Studio follows it over OSC on `listen` and controls it, and the answer comes once Live's transport is heard (role remote, locked), within `seconds` ([`Connected`]). | changes | `host`, `listen`?, `password`?, `port`?, `seconds`? | 1.0 |
+| `find_ableton` | The Lives on this network with Studio Link: asked by a broadcast to `port` (none, each of [`COMMAND_PORTS`]), those that answer within `seconds` ([`FoundLive`]). | reads | `port`?, `seconds`? | 1.0 |
+
+## key_bindings
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_profile` | A new, empty profile. | changes | `name` | 1.0 |
+| `remove_profile` | Take a profile of bindings away. | changes | `name` | 1.0 |
+| `use_profile` | Use a profile's bindings, or none. | changes | `name`? | 1.0 |
+| `bind_keys` | Bind keys in a profile. | changes | `binding`, `profile` | 1.0 |
+| `unbind_keys` | Take a binding out of a profile. | changes | `context`?, `keys`, `profile` | 1.0 |
+| `bind` | Keys bound to an action as your own change, over the keymap's files: the same keys there are replaced. | changes | `binding` | 1.0 |
+| `unbind` | Keys taken away, as your own change over the keymap's files. | changes | `context`?, `keys` | 1.0 |
+| `reset` | Your change to keys undone: the keymap's files' binding again. | changes | `context`?, `keys` | 1.0 |
+| `reset_all` | Every change of yours undone. | changes |  | 1.0 |
+| `list` | The keymap as it stands: every binding, or those in a context or running an action (a read, answered by the window). | reads | `context`? | 1.0 |
+| `for_action` | The keys that run an action (a read, answered by the window). | reads | `name` | 1.0 |
+| `conflicts` | What `keys` in `context` would replace or clash with: the binding on them, or one they start or that starts them (a read, answered by the window). | reads | `context`?, `keys` | 1.0 |
+| `bind_mouse` | A mouse binding as your change, over the factory's mouse map. | changes | `binding` | 1.0 |
+| `unbind_mouse` | A mouse binding taken away, as your change. | changes | `held`?, `place` | 1.0 |
+| `reset_mouse` | Your change to a mouse binding undone: the factory's again. | changes | `held`?, `place` | 1.0 |
+| `list_mouse` | The mouse map as it stands: every place, keys and behaviour, and the behaviours each place offers (a read, answered by the window). | reads |  | 1.0 |
+
+## control_surface
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_surface` | A surface, with its controls and any mappings. | changes | `surface` | 1.0 |
+| `remove_surface` | Take a surface away, with its mappings. | changes | `id` | 1.0 |
+| `map_control` | Map a control. | changes | `mapping`, `surface` | 1.0 |
+| `unmap_control` | Take a control's mapping out of a zone. | changes | `control`, `modifiers`?, `surface`, `zone`? | 1.0 |
+| `bank_surface` | Move the bank by this many strips (mackie's bank and channel buttons). | changes | `by`, `surface` | 1.0 |
+| `go_to_zone` | Show another zone's mappings. | changes | `surface`, `zone` | 1.0 |
+
+## midi_device
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `enable_input` | Use an input, or not. | changes | `enabled`, `port` | 1.0 |
+| `set_input_channels` | The channels an input lets through. | changes | `channels`, `port` | 1.0 |
+| `map_input_channel` | Move everything an input lets through to one channel (1 to 16), or not. | changes | `port`, `to`? | 1.0 |
+| `set_input_sync` | Follow an input's clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
+| `enable_output` | Use an output, or not. | changes | `enabled`, `port` | 1.0 |
+| `set_output_sync` | Send an output clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
+| `virtual_note` | Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on with its velocity (1 to 127), or off; `channel` 1 to 16. | changes | `channel`?, `note`, `on`, `velocity`? | 1.0 |
+
+## plugin_host
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `activate` | Make it ready to process at `rate`, in blocks of at most `max_frames`. | changes | `instance`, `max_frames`, `rate` | 1.0 |
+| `deactivate` | Let go of what processing needs: it isn't ready until it's activated again. | changes | `instance` | 1.0 |
+| `start_processing` | Start an active instance's sound. | changes | `instance` | 1.0 |
+| `stop_processing` | Stop an instance's sound; it stays active. | changes | `instance` | 1.0 |
+
+## set_playback
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `play_song` | Play `song` from `from` seconds, now. | changes | `from`?, `song` | 1.0 |
+| `stop_song` | Stop. | changes |  | 1.0 |
+| `queue_song` | Play `song` from its start when the playing song reaches `at` seconds (its end), on that very frame. | changes | `at`, `song` | 1.0 |
+| `unqueue` | Call off what's queued. | changes |  | 1.0 |
+
+## setlist_lighting
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `copy_to_set` | The open song's fixture types and patch, safety rules, palettes and desk into every other song of `setlist` whose session folder is here: written into each song's session text as the difference from what it holds, so the song takes it as one undo step when it next opens. | changes | `setlist` | 1.0 |
+
+## setlist
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `create_setlist` | A new, empty setlist (old `STUDIO_SET_CREATE`). | changes | `details`?, `id`, `name` | 1.0 |
+| `rename_setlist` | Rename a setlist. | changes | `name`, `setlist` | 1.0 |
+| `set_details` | Every one of its details (old `STUDIO_SET_UPDATE`). | changes | `details`, `setlist` | 1.0 |
+| `delete_setlist` | Old `STUDIO_SET_DELETE`: its file goes, and its place in its event. | destroys | `setlist` | 1.0 |
+| `duplicate_setlist` | A copy, under a new id and name, started from it (in no event's show order: place it). | changes | `id`, `name`, `setlist` | 1.0 |
+| `add_entry` | Add `piece` at `at` (from 0; the end when not given). | changes | `at`?, `piece`, `setlist` | 1.0 |
+| `remove_entry` | Old `STUDIO_SET_SONG_REMOVE`. | destroys | `entry`, `setlist` | 1.0 |
+| `move_entry` | Move an entry to place `to` (from 0) (old `STUDIO_SET_SONG_MOVE`, `SESSION_SONG_SET`'s `to`). | changes | `entry`, `setlist`, `to` | 1.0 |
+| `set_entry_key` | Play a song entry in `key`; none goes back to the song's own (old `STUDIO_SET_SONG_KEY`). | changes | `entry`, `key`?, `setlist` | 1.0 |
+| `set_entry_arrangement` | Play an arrangement of a song entry's song; none: as recorded. | changes | `arrangement`?, `entry`, `setlist` | 1.0 |
+| `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
+| `set_entry_colour` | Old `SESSION_SONG_SET`'s `color`. | changes | `colour`?, `entry`, `setlist` | 1.0 |
+| `set_entry_transition` | How the set goes on from an entry to the next. | changes | `entry`, `setlist`, `transition` | 1.0 |
+| `set_lineup` | Who's on a setlist: its whole lineup (seats, holders and hand-overs, song-only parts, monitors). | changes | `lineup`, `setlist` | 1.0 |
+| `put_event` | Make event `event.id`, or change every field of it (old `STUDIO_SERIES_PUT` for a recurring one). | changes | `event` | 1.0 |
+| `create_occurrence` | Recurring event `event`'s occurrence on `date`: an event with id `<event>_<date>`, its name, times, venue, notes, monitors and crew from the recurring one, and an empty show order. | changes | `date`, `event` | 1.0 |
+| `remove_event` | The event goes; its setlists stay, in no event. | destroys | `event` | 1.0 |
+| `add_slot` | Add `slot` to the show order at `at` (the end when not given). | changes | `at`?, `event`, `slot` | 1.0 |
+| `remove_slot` | Slot number `slot` (from 0) goes; its setlists stay, in no event. | destroys | `event`, `slot` | 1.0 |
+| `place_setlist` | Put `setlist` in slot `slot` at `at` (the end of it when not given), out of wherever it was. | changes | `at`?, `event`, `setlist`, `slot` | 1.0 |
+| `unplace_setlist` | Take `setlist` out of its event. | changes | `setlist` | 1.0 |
+| `set_crew` | The event's crew: a lineup with no songs. | changes | `crew`, `event` | 1.0 |
+| `put_person` | Make person `person.key`, or change every field of them. | changes | `person` | 1.0 |
+| `remove_person` | Refused while they're in a lineup or a team. | destroys | `person` | 1.0 |
+| `put_team` | Make team `team.id`, or change every field of it. | changes | `team` | 1.0 |
+| `remove_team` | Take a team away; its people stay. | destroys | `team` | 1.0 |
+| `publish_setlist` | Send the setlist as it is now: its next revision, kept as sent. | changes | `by`?, `date`?, `note`?, `setlist` | 1.0 |
+
+## library
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `put_song` | Put `song` in the library, or change every field of the one with its id (old `STUDIO_LIBRARY_SONG_PUT`). | changes | `folder`?, `song` | 1.0 |
+| `remove_song` | Take song `id` out of the library. | destroys | `id` | 1.0 |
+| `set_artist` | Who song `id` is by, as its rows say it ("Nights Out · 2:03"); none, or only spaces, for nobody named. | changes | `artist`?, `id` | 1.0 |
+| `set_song_tags` | Song `id`'s tags, all of them (each kept lowercase, once). | changes | `id`, `tags`? | 1.0 |
+| `set_song_stage` | How far along song `id` is as studio work; none for not studio work. | changes | `id`, `stage`? | 1.0 |
+
+## perform
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `open_setlist` | Open `setlist` in the engine, at entry `from` (its first playable song when not given): that song loaded as the project, the next queued (old `STUDIO_SESSION_OPEN`, `STUDIO_SET_PLAY`, `session_open`). | changes | `from`?, `setlist` | 1.0 |
+| `close_setlist` | Stop and close it (old `SESSION_CLOSE`). | changes |  | 1.0 |
+| `play_setlist` | Play the current song from its start, as the set: with roll-on, or an entry's segue, each song hands over to the next on the sample it ends (old `STUDIO_SET_PLAY`, `STUDIO_PLAYBACK`). | changes |  | 1.0 |
+| `stop_setlist` | Stop the set: what was queued is called off. | changes |  | 1.0 |
+| `next_song` | Old `SESSION_SONG_NEXT`, `STUDIO_NEXT`. | changes |  | 1.0 |
+| `previous_song` | Old `SESSION_SONG_PREV`, `STUDIO_PREVIOUS`. | changes |  | 1.0 |
+| `go_to_song` | Old `SESSION_SONG`'s `to`. | changes | `entry` | 1.0 |
+| `set_live` | Roll-on on or off (old `SESSION_LIVE`). | changes | `on` | 1.0 |
+| `hear` | Old `SESSION_HEAR`'s `by`. | changes | `by` | 1.0 |
+
+## account
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `sign_in` | Sign in at the account server (old `STUDIO_SIGN_IN`). | changes |  | 1.0 |
+| `sign_out` | Sign out: Studio is the local person again. | changes |  | 1.0 |
+| `switch_organisation` | Put Studio in organisation `org`, one of mine (old `STUDIO_ORG_SWITCH`). | changes | `org` | 1.0 |
+| `refresh` | Ask the account server again who I am and which organisations I'm in (old `STUDIO_ACCOUNT`, `STUDIO_ORGS`). | reads |  | 1.0 |
+
+## track_marks
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_track_marker` | Put a named marker on a track (old `TRACK_MARKER_ADD`). | changes | `marker`, `track` | 1.0 |
+| `set_track_markers` | Put many markers on a track at once; `replace` first removes the track's markers whose names start with it, so a set written again replaces itself (old `TRACK_MARKERS_SET`). | changes | `markers`, `replace`?, `track` | 1.0 |
+| `add_track_region` | Put a region on a track (old `TRACK_REGION_ADD`). | changes | `region`, `track` | 1.0 |
+| `set_track_region_bounds` | Set where a track region starts and ends. | changes | `end`, `id`, `start`, `track` | 1.0 |
+| `set_track_region_kind` | Change how a track region's stretch is edited. | changes | `id`, `kind`, `track` | 1.0 |
+| `set_track_region_note` | Change a track region's note. | changes | `id`, `note`, `track` | 1.0 |
+| `set_track_region_origin` | Approve or reject a proposed track region (or say who put it there). | changes | `id`, `origin`, `track` | 1.0 |
+| `remove_track_marks` | Remove markers and regions from a track (old `TRACK_MARKS_REMOVE`). | destroys | `ids`, `track` | 1.0 |
+
+## points_of_interest
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_point_of_interest` | Mark a place to check (old `POI_ADD`). | changes | `point` | 1.0 |
+| `move_point_of_interest` | Move a point to `at` seconds. | changes | `at`, `id` | 1.0 |
+| `set_point_of_interest_note` | Change what a point says to check. | changes | `id`, `note` | 1.0 |
+| `set_point_of_interest_done` | Tick a point off, or open it again (old `POI_TOGGLE`, `POI_EDIT`'s `done`). | changes | `done`, `id` | 1.0 |
+| `remove_points_of_interest` | Take points off the list (old `POI_REMOVE` with `ids`). | destroys | `ids` | 1.0 |
+| `remove_done_points_of_interest` | Take every done point off the list (old `POI_REMOVE` with `done`). | destroys |  | 1.0 |
+
+## mix_variants
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `create_mix_variant_group` | Start a group: `scope` (each with what's inside it; none: the whole mix and the master) and `only` (none: every category) hold for every variant. | changes | `again`?, `id`, `name`, `note`?, `only`?, `scope`? | 1.0 |
+| `add_mix_variant` | Add a variant: `from` (the mix as it stands, a snapshot, another variant) cut to the group's scope and categories, with `set` made to the copy alone. | changes | `from`?, `group`?, `id`, `measurements`?, `name`, `note`?, `set`? | 1.0 |
+| `switch_mix_variant` | Put a variant on the live mix while it plays, as no undo step; the first switch begins the audition. | changes | `group`?, `to` | 1.0 |
+| `rate_mix_variant` | Vote on a variant (none named: the one playing): stars 0 to 5, the group's one pick (`false` takes it back), a comment added. | changes | `comment`?, `group`?, `pick`?, `stars`?, `variant`? | 1.0 |
+| `set_mix_variants_blind` | Blind on (shuffled by `seed`, the same shuffle everywhere) or off. | changes | `group`?, `on`, `seed`? | 1.0 |
+| `reveal_mix_variants` | Show a blind group's mapping, keeping its labels. | changes | `group`? | 1.0 |
+| `set_mix_variant_loudness` | Each variant's measured loudness (none: silent): each gets the trim down to the quietest, applied while auditioning. | changes | `group`?, `lufs` | 1.0 |
+| `unmatch_mix_variants` | Stop applying the loudness trims. | changes | `group`? | 1.0 |
+| `keep_mix_variant` | Keep a variant (none named: the pick, else the one playing): the mix before the audition put back silently, then the variant put on as one undo step, without its trim. | changes | `group`?, `variant`? | 1.0 |
+| `end_mix_variants` | End the audition: the mix before it put back silently. | destroys | `drop`?, `group`? | 1.0 |
+| `set_active_mix_variant_group` | Make a group the one next, previous and pick act on. | changes | `group` | 1.0 |
+| `restore_mix_variant_group` | Keep a group as it is, at the end: what a project is built or imported with. | changes | `active`?, `group`, `id` | 1.0 |
+
+## comp_holds
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `keep_comp_stretch` | Keep `start..end` comped from `take`; kept stretches it overlaps are let go. | changes | `end`, `group`, `start`, `take` | 1.0 |
+| `release_comp_stretch` | Let go every kept stretch `start..end` overlaps. | changes | `end`, `group`, `start` | 1.0 |
+| `set_main_take` | Make `take` the group's main take, or none. | changes | `group`, `take`? | 1.0 |
+
+## song_key
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_key_change` | A key from `change.at` on; one already at that time is replaced. | changes | `change` | 1.0 |
+| `remove_key_change` | Remove the key change at `at` seconds. | changes | `at` | 1.0 |
+| `change_song_key` | Change the whole song to `root`, every change moved by the nearer interval from the song's key, each keeping its mode; spelled with sharps when `sharps`. | changes | `root`, `sharps`? | 1.0 |
+
+## song_chart
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_chart` | The chart is `text` (what the chart editor commits as typing pauses; old `CHART_APPLY`, with the tempo and sections in the same step). | changes | `text` | 1.0 |
+| `set_chart_document` | The chart as typed data is `document` (a chart typed from its text, a chart opened in Keyflow). | changes | `document` | 1.0 |
+| `edit_chart_document` | `edit` done to the typed chart: one field of one thing. | changes | `edit` | 1.0 |
+| `clear_chart` | The song has no chart of its own: it shows one generated from its markers. | destroys |  | 1.0 |
+
+## light_safety
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_strobe` | The show's strobe ceiling and its "no strobes" switch. | changes | `enabled`, `max_hz` | 1.0 |
+| `set_protected` | The protected fixtures, all of them, in order. | changes | `protected` | 1.0 |
+| `set_on_stop` | What the lights do when the transport stops. | changes | `on_stop` | 1.0 |
+| `panic` | Blackout, until `clear_panic`. | changes |  | 1.0 |
+| `clear_panic` | End the blackout `panic` began. | changes |  | 1.0 |
+| `set_venue_ceiling` | The venue's cap on the show's strobe ceiling. | changes | `hz` | 1.0 |
+
+## effect_library
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_effect_files` | Every effect, summed up ([`EffectSummary`]). | reads |  | 1.0 |
+| `read_effect_file` | One effect's Luau source ([`EffectFile`]). | reads | `name` | 1.0 |
+| `create_effect_file` | A new effect from Luau source; refused if the name is taken or it doesn't load. | changes | `name`, `source` | 1.0 |
+| `update_effect_file` | A new version of an effect; refused if there is none of that name or it doesn't load (the version playing stays). | changes | `name`, `source` | 1.0 |
+| `list_matricks_presets` | Every MAtricks preset, summed up. | reads |  | 1.0 |
+| `read_matricks_preset` | One preset's Luau source. | reads | `name` | 1.0 |
+| `create_matricks_preset` | A new MAtricks preset (`return { matricks = { … } }`). | changes | `name`, `source` | 1.0 |
+| `update_matricks_preset` | A new version of a preset. | changes | `name`, `source` | 1.0 |
+
+## lighting_declared
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `declare` | Keep `declared`, in place of one of its id. | changes | `declared` | 1.0 |
+| `undeclare` | Let go of the declaration `id`. | destroys | `id` | 1.0 |
+
+## seek_preroll
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_for_playback` | Pre-roll a seek while only playback is heard, or not. | changes | `on` | 1.0 |
+| `set_for_live_input` | Pre-roll a seek while live input is heard too, or not. | changes | `on` | 1.0 |
+| `set_length` | How long, in milliseconds (0 to [`MAX_SEEK_PREROLL_MS`]). | changes | `ms` | 1.0 |
+
+## palette
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_palette` | A new palette, last among them. | changes | `palette` | 1.0 |
+| `replace_palette` | The palette `name` of `kind` becomes `palette` (in its place; a new name renames it, references following). | changes | `kind`, `name`, `palette` | 1.0 |
+| `rename_palette` | Renamed; splits and scheme slots that name it follow. | changes | `kind`, `name`, `to` | 1.0 |
+| `remove_palette` | Gone; refused while a split or a scheme's slot names it. | destroys | `kind`, `name` | 1.0 |
+| `set_palette_meta` | Its about, tags and folder. | changes | `kind`, `meta`, `name` | 1.0 |
+| `add_scheme` | A new scheme. | changes | `scheme` | 1.0 |
+| `set_scheme_slot` | Slot `slot` of scheme `scheme` names colour palette `colour`; none: the slot goes. | changes | `colour`?, `scheme`, `slot` | 1.0 |
+| `remove_scheme` | Gone (no longer in use, if it was). | destroys | `name` | 1.0 |
+| `set_scheme` | The scheme whose slots are among the colours; none: no scheme. | changes | `scheme`? | 1.0 |
+
+## desk
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_column` | A column, at `index` among them (last when past the end). | changes | `column`, `index` | 1.0 |
+| `set_column` | Its name, target, family, exclusivity, tier and protection. | changes | `fields`, `id` | 1.0 |
+| `remove_column` | Gone, with its entries. | destroys | `id` | 1.0 |
+| `move_column` | To `index` among the columns. | changes | `id`, `index` | 1.0 |
+| `add_desk_entry` | An entry of `column`, at `index` among its entries. | changes | `column`, `entry`, `index` | 1.0 |
+| `set_desk_entry` | Entry `entry.id` of `column` becomes `entry`. | changes | `column`, `entry` | 1.0 |
+| `remove_desk_entry` | Take an entry out of a column. | destroys | `column`, `entry` | 1.0 |
+| `move_desk_entry` | To `index` among its column's entries. | changes | `column`, `entry`, `index` | 1.0 |
+| `add_look` | A saved look, at `index` among them (its cells as they are). | changes | `index`, `look` | 1.0 |
+| `rename_look` | Rename a look. | changes | `look`, `name` | 1.0 |
+| `remove_look` | Gone, with its cells. | destroys | `look` | 1.0 |
+| `record_look_cell` | `cell` stored in `look` at its energy and focus, over what was there. | changes | `cell`, `look` | 1.0 |
+| `clear_look_cell` | Nothing recorded at `energy` and `focus` (it plays the nearest). | destroys | `energy`, `focus`, `look` | 1.0 |
+| `set_energies` | The energy levels, calmest first; none: [`ENERGIES`]. | changes | `names` | 1.0 |
+| `set_live_fx` | The tags the desk's `kind` palette selects. | changes | `kind`, `tags` | 1.0 |
+| `set_look_fx` | The tags `look` adds to the `kind` palette, and those whose carriers it leaves out. | changes | `exclude`?, `include`?, `kind`, `look` | 1.0 |
+| `set_effect_tags` | A library effect's tags (none: untagged). | changes | `effect`, `tags` | 1.0 |
+| `set_colour_presets` | The colour presets, in order (none: made from the palettes). | changes | `presets` | 1.0 |
+| `set_look_steps` | `look`'s energy steps (none: the desk's levels, evenly); cells of a step gone go with it. | changes | `look`, `steps` | 1.0 |
+| `set_ignition_plan` | The song's Ignition plan, its JSON (empty: none). | changes | `plan` | 1.0 |
+| `set_ignition_cues` | The song's intent cues, their JSON (empty: none). | changes | `cues` | 1.0 |
+
+## vocal_leveling
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_leveled_item` | An item's four curves, as leveling made them (old `VOCAL_LEVEL`) or a hand on its lanes left them (old `VOCAL_RELEVEL`); the track is leveled from then on, its dials as they were or as made. | changes | `leveled`, `track` | 1.0 |
+| `remove_leveled_item` | An item no longer leveled. | destroys | `item`, `track` | 1.0 |
+| `set_leveler_stage` | A stage (every one when none) switched on or off and/or set to `amount_percent` (0–200). | changes | `amount_percent`?, `on`?, `stage`?, `track` | 1.0 |
+| `set_leveler_expanded` | Show (or hide) the four stages as lanes under the track. | changes | `expanded`, `track` | 1.0 |
+| `remove_leveler` | The track no longer leveled, its items' curves gone. | destroys | `track` | 1.0 |
+
+## automation_items
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_pool` | A pool, with its curve. | changes | `pool` | 1.0 |
+| `set_pool_points` | A pool's curve: every item of it plays the new one (old `item_curve`). | changes | `points`, `pool` | 1.0 |
+| `set_pool_length` | How long a pool's curve is before it loops. | changes | `length`, `pool` | 1.0 |
+| `remove_pool` | Remove a pool no item plays. | destroys | `pool` | 1.0 |
+| `add_automation_item` | An item of a pool on an envelope (old `item_add`, and `AUTOMATION_ITEM`, a fresh pool or another instance of one). | changes | `item` | 1.0 |
+| `move_automation_item` | An item to start at `at` (old `item_move`). | changes | `at`, `id` | 1.0 |
+| `set_automation_item_bounds` | Where an item starts, how long it is and how far into its pool's curve it starts (old `item_bounds`). | changes | `at`, `id`, `length`, `offset` | 1.0 |
+| `set_automation_item_loops` | Whether an item loops its curve. | changes | `id`, `loops` | 1.0 |
+| `remove_automation_item` | Remove an item; its pool stays (old `item_delete`, `AUTOMATION_ITEM`'s `delete`). | destroys | `id` | 1.0 |
+| `generate_pool` | A pool's curve made from a shape (an LFO, a ramp, random steps): the pool is made, or its curve replaced (every item of it follows). | changes | `generator`, `length`, `pool` | 1.0 |
+| `set_automation_item_rate` | How fast an item plays its curve (a stretch). | changes | `id`, `rate` | 1.0 |
+| `set_automation_item_level` | Where along the range an item's curve sits and how much it spans. | changes | `amplitude`, `baseline`, `id` | 1.0 |
+| `set_automation_item_combine` | Whether an item replaces its envelope or rides on it. | changes | `combine`, `id` | 1.0 |
+| `set_automation_item_muted` | Mute an item (the envelope shows through), or unmute it. | changes | `id`, `muted` | 1.0 |
+| `split_automation_item` | Cut an item in two at `at`: the second part, `new_id`, goes on where the first stops in the curve. | changes | `at`, `id`, `new_id` | 1.0 |
+| `duplicate_automation_item` | Another of an item at `at`: of the same pool (edited together), or, with `new_pool`, of its own copy of the curve. | changes | `at`, `id`, `new_id`, `new_pool`? | 1.0 |
+| `unpool` | Give an item its own copy of its pool's curve, as `new_pool`. | changes | `id`, `new_pool` | 1.0 |
+| `move_automation_item_to_envelope` | Move an item onto another envelope (its curve must fit that range). | changes | `envelope`, `id` | 1.0 |
+
+## live_tracks
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_track_render_live` | Keep `track` rendered live always, or let it render ahead when nothing plays it. | changes | `live`, `track` | 1.0 |
+
+## effects
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_block` | Put a block in a layer at place `at` (0 is first; the end when not given). | changes | `at`?, `block`, `layer`, `owner` | 1.0 |
+| `remove_block` | Take a block out; the macro targets on it go too. | destroys | `block`, `layer`, `owner` | 1.0 |
+| `move_block` | Move a block to place `to`, in its layer or into `to_layer` (where it leaves its module). | changes | `block`, `layer`, `owner`, `to`, `to_layer`? | 1.0 |
+| `replace_block` | Put another processor in a block's place, named `name` (empty: its kind's): its id, place, phase, module, bypass and wet stay; its settings, state, analysis and the macro targets on it go. | changes | `block`, `kind`, `layer`, `name`?, `owner`, `state`? | 1.0 |
+| `rename_block` | The name shown on a block (empty: its kind's). | changes | `block`, `layer`, `name`, `owner` | 1.0 |
+| `bypass_block` | Switch a block off, or on. | changes | `block`, `bypass`, `layer`, `owner` | 1.0 |
+| `set_block_unloaded` | Unload a block, or load it again (a track effect's "offline"). | changes | `block`, `layer`, `owner`, `unloaded` | 1.0 |
+| `set_block_wet` | How much of a block is heard: 0 dry to 1 all of it. | changes | `block`, `layer`, `owner`, `wet` | 1.0 |
+| `set_block_algorithm` | Run another of the block's family's algorithms (`None`: the default). | changes | `algorithm`?, `block`, `layer`, `owner` | 1.0 |
+| `set_block_face` | Show the block through another of its views: a face package's id (`fts.comp.la2a-gray`), or `None` for its Pro, the complete one. | changes | `block`, `face`?, `layer`, `owner` | 1.0 |
+| `set_block_parameter` | Set one parameter, a plain value in its own units. | changes | `block`, `layer`, `owner`, `parameter`, `value` | 1.0 |
+| `reset_block_parameter` | Let go of the value set on a parameter: its default applies again. | changes | `block`, `layer`, `owner`, `parameter` | 1.0 |
+| `set_block_state` | Load a state into a block (a hosted plug-in's own): the values set over the old one go. | changes | `block`, `layer`, `owner`, `state`? | 1.0 |
+| `edit_block` | One undoable panel gesture, optionally saving editor state with its values. | changes | `block`, `changes`, `editor`?, `layer`, `owner` | 1.0 |
+| `set_block_key` | The layer a block listens to (a gate's key, a sample's hits). | changes | `block`, `key`?, `layer`, `owner` | 1.0 |
+| `set_block_asset` | The file a block needs (a NAM capture, a cab IR). | changes | `asset`?, `block`, `layer`, `owner` | 1.0 |
+| `set_block_phase` | The mix phase a block belongs to (`None`: outside the mix method). | changes | `block`, `layer`, `owner`, `phase`? | 1.0 |
+| `set_block_analysis` | An offline block's analysis, as it landed (`None`: forgotten). | changes | `analysis`?, `block`, `layer`, `owner` | 1.0 |
+| `mark_analysis_stale` | The audio arriving changed over `range`: every analysed offline block of `layer` (or only `block`) is stale there. | changes | `block`?, `layer`, `owner`, `range` | 1.0 |
+| `create_module` | Group blocks of a layer into a new module. | changes | `blocks`, `layer`, `module`, `name`, `owner` | 1.0 |
+| `set_block_module` | Put a block in a module, or take it out of its own (`None`). | changes | `block`, `layer`, `module`?, `owner` | 1.0 |
+| `ungroup_module` | Undo a module: its blocks stay where they are, in no module. | changes | `layer`, `module`, `owner` | 1.0 |
+| `remove_module` | Take a module out with its blocks. | destroys | `layer`, `module`, `owner` | 1.0 |
+| `rename_module` | Rename a module. | changes | `layer`, `module`, `name`, `owner` | 1.0 |
+| `bypass_module` | Switch every block of a module off, or on. | changes | `bypass`, `layer`, `module`, `owner` | 1.0 |
+| `move_module` | Move a module's blocks, together and in their order, to place `to` among the layer's other blocks. | changes | `layer`, `module`, `owner`, `to` | 1.0 |
+| `add_layer` | Put a layer in the chain at place `at` (the end when not given). | changes | `at`?, `layer`, `owner` | 1.0 |
+| `remove_layer` | Take a layer out, with its blocks and the macro targets on them. | destroys | `layer`, `owner` | 1.0 |
+| `rename_layer` | Rename a layer, and every reference to it (routing, sends, keys, pieces, macro targets). | changes | `layer`, `name`, `owner` | 1.0 |
+| `move_layer` | Move a layer to place `to` (0 is first). | changes | `layer`, `owner`, `to` | 1.0 |
+| `set_layer_gain` | Set a layer's gain, in dB (0 leaves it as it is). | changes | `gain_db`, `layer`, `owner` | 1.0 |
+| `mute_layer` | Mute a layer, or let it sound. | changes | `layer`, `mute`, `owner` | 1.0 |
+| `set_layer_form` | Show a layer's blocks in another form (a pedalboard, a rack, a strip: a form factor's id), or the view's own choice (`None`). | changes | `form`?, `layer`, `owner` | 1.0 |
+| `set_layer_output` | Where a layer goes: into layer `to`, or (`None`) to output channel pair `output`. | changes | `layer`, `output`?, `owner`, `to`? | 1.0 |
+| `add_layer_send` | Copy a layer into another, beside where it goes. | changes | `layer`, `owner`, `send` | 1.0 |
+| `remove_layer_send` | Stop a layer's send to `to`. | destroys | `layer`, `owner`, `to` | 1.0 |
+| `set_layer_trigger` | Detect hits on a layer's input, or stop (`None`). | changes | `layer`, `owner`, `trigger`? | 1.0 |
+| `bypass_phase` | Switch a phase of a layer off, all its blocks and its make-up. | changes | `bypass`, `layer`, `owner`, `phase` | 1.0 |
+| `set_phase_makeup` | A phase's gain-neutral make-up. | changes | `gain_db`, `layer`, `owner`, `phase` | 1.0 |
+| `bypass_chain` | Switch the whole chain off, or on. | changes | `bypass`, `owner` | 1.0 |
+| `rename_chain` | Rename the chain. | changes | `name`, `owner` | 1.0 |
+| `replace_chain` | Put another chain in its place, whole. | changes | `chain`, `owner` | 1.0 |
+| `add_macro` | A new macro knob, at 0, moving nothing yet. | changes | `name`, `owner` | 1.0 |
+| `remove_macro` | Take a macro away; what it moved stays where it is. | destroys | `name`, `owner` | 1.0 |
+| `rename_macro` | Rename a macro. | changes | `name`, `owner`, `to` | 1.0 |
+| `assign_macro` | Let a macro move a block's parameter. | changes | `name`, `owner`, `target` | 1.0 |
+| `unassign_macro` | Stop a macro moving a parameter. | changes | `block`, `lane`, `name`, `owner`, `param` | 1.0 |
+| `set_macro` | Turn a macro: each target it sets follows. | changes | `name`, `owner`, `value` | 1.0 |
+
+## effects_move
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `move_block_to_chain` | Move a block out of its chain into another owner's, its settings kept. | changes | `at`?, `block`, `layer`?, `owner` | 1.0 |
+
+## effects_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `get_chain` | An owner's chain (old `SIGNAL_CHAIN`). | reads | `owner` | 1.0 |
+| `get_block` | One block (old `signal_block`). | reads | `block`, `layer`, `owner` | 1.0 |
+| `get_block_analysis` | An offline block's analysis, if it has one (old `SIGNAL_ANALYSIS`). | reads | `block`, `layer`, `owner` | 1.0 |
+| `list_chains` | Every owner's chain: what an editor showing the whole kit reads (old `SIGNAL_SESSION`). | reads |  | 1.0 |
+
+## analysis
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `analyze_block` | Analyse an offline block over the audio arriving at it, and keep the result in its chain. | changes | `block`, `layer`, `owner`, `range`?, `settings`? | 1.0 |
+
+## project_export
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `export_project` | What to export. | reads | `format`?, `name`? | 1.0 |
+
+## signal_live
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `get_state` | The window now: the set's songs (number, title, sections), where the set is (song, section and its patch), the rig (loaded or not, its profile and device) and the patch playing. | reads |  | 1.0 |
+| `get_profile` | A profile's stacks and their patches (each one's name and id) and switches (none: the one the rig plays, or will on Load, and the patch playing). | reads | `profile`? | 1.0 |
+| `get_cues` | A song's cues: its sections in order and the patch each plays (none: the song the set is on). | reads | `song`? | 1.0 |
+| `choose_song` | Go to a song of the set (its number or title) and play its first section's patch. | changes | `song` | 1.0 |
+| `step_section` | One section on (or `back`), as the pedal's step switch: past a song's last section is the next song's first. | changes | `back`? | 1.0 |
+| `go_to_section` | Go to a section of a song (none: the song the set is on), by its number or name (`nth`: which of that name, from 1), and play its patch. | changes | `nth`?, `section`, `song`? | 1.0 |
+| `play_patch` | Play a patch of the loaded rig now, by its name or id (`stack/patch` or the patch's own id), as a press on the screen would. | changes | `patch` | 1.0 |
+| `load_rig` | Load the rig (the sound card opens and the profile plays), as Load. | changes |  | 1.0 |
+| `unload_rig` | Unload the rig (the sound stops), as Unload. | changes |  | 1.0 |
+| `edit_cues` | Change one section of a song's cues (its patch, its name, one added, taken out or moved), saved to the cue sheet (`cues.json` in Signal's home, the file before it kept). | changes | `edit`, `song` | 1.0 |
+| `set_song_cues` | Rewrite one song's cues whole (a song with none yet, or all of it at once): every section in order and the patch it plays, saved as an edit is. | changes | `cues`, `song` | 1.0 |
+| `auto_patches` | Automated patch changes on or off (none: read them), as the top bar's switch. | changes | `now`?, `on`? | 1.0 |
+| `get_changes` | A song's patch changes as the followed show plays them (none: the song the set is on): each change point in time order, its section (and which of that name), its bar and second in the song, and the patch, from the song document's sections and the cue sheet. | reads | `song`? | 1.0 |
+| `get_tempo` | The tempo the rig's synced delays play at and where it came from (the followed show's, else the song document's tempo map at the section the set is on), and the playing patch's synced delays: each one's note value and time. | reads |  | 1.0 |
+| `profile_put_patch` | Profile `profile` (made when there's none) gets patch `patch` on stack `stack` (made when there's none, coloured `colour`): profile `from.profile`'s patch `from.patch` (name or id), copied whole with its blocks and macros, then each module preset of `modules` (`"<module>/<preset>"`, Signal's library: `"Time/Rhythmic · Eighth"`) laid on it. | changes | `bypass`?, `colour`?, `from`, `modules`?, `patch`, `profile`, `simple`?, `stack` | 1.0 |
+| `profile_set_switches` | Profile `profile`'s footswitches: up to five on the main row (tapped) and five on the hold row, each a stack's name, `tap`, `tuner`, `song`, `toggle <name>=<block>` or `` (none). | changes | `hold`?, `main`, `profile` | 1.0 |
+| `profile_remove` | Profile `profile`'s stack `stack` taken away, or only its patch `patch`. | destroys | `patch`?, `profile`, `stack` | 1.0 |
+| `profile_edit` | Profile `profile` built as the screen's Build view builds it: one edit of its stacks and patches ([`StackEdit`]), with that edit's rule. | changes | `edit`, `profile` | 1.0 |
+| `profile_new` | A new profile `profile`, from `from` (the factory rig, empty, or a copy of a profile), kept beside the others (refused when the name is taken). | changes | `from`, `profile` | 1.0 |
+| `module_preset_rename` | Module `module`'s preset `preset` named `to` (refused when `to` is taken). | changes | `module`, `preset`, `to` | 1.0 |
+| `module_preset_delete` | Module `module`'s preset `preset` deleted (its file kept aside). | destroys | `module`, `preset` | 1.0 |
+| `choose_rig` | The rig plays profile `profile` (loaded in place of the one playing, and remembered for the next start), as the rig chooser does. | changes | `profile` | 1.0 |
+| `get_macros` | The playing patch's macros (the macro bar's knobs, in its order): each one's name, where it is (0 to 1) and the block parameters it moves, each between the values it takes at 0 and at 1. | reads |  | 1.0 |
+| `set_live_macro` | Turn macro `name` (any case) of the playing patch to `value` (0 to 1), as the macro bar does: every parameter it moves, on the rig and saved in the profile. | changes | `name`, `value` | 1.0 |
+| `profile_simplify` | Every patch of profile `profile` made simple: gate → captures → reverb → delay → chorus, every compressor and limiter bypassed. | changes | `profile` | 1.0 |
+| `profile_set_level` | Profile `profile`'s patch `patch` played `gain_db` louder or quieter at its output (its last lane's gain): matching patches' levels. | changes | `gain_db`, `patch`, `profile` | 1.0 |
+| `profile_check` | Profile `profile` checked for a show, every patch: a delay, reverb or chorus all wet, feedback near runaway, a compressor or limiter on, a delay in ms that isn't a slap, two amps at once; each patch's links and captures. | reads | `profile` | 1.0 |
+| `module_preset_save` | A module preset saved to Signal's library (`presets/modules/<module>/ <preset>.json`, over one of that name): blocks `blocks` (ids) of profile `from.profile`'s patch `from.patch`, each with `set`'s values (`{block: {param: value}}`) and `on` (`{block: true\|false}`) laid on. | changes | `blocks`, `from`, `module`, `on`?, `preset`, `set`? | 1.0 |
+| `module_preset_set` | A module preset of the library changed: block `block`'s values `params` laid on, and on or off (`on`); saved over itself. | changes | `block`, `module`, `on`?, `params`?, `preset` | 1.0 |
+| `song_override` | A song's overrides of its profile's sounds (none: the song the set is on), kept with it in the cue sheet: read, set or reverted, song- wide or for one scene; heard now when the song is on. | changes | `change`, `song`? | 1.0 |
+
+## presets
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `save_block_preset` | Keep a block, with its settings, as a preset. | changes | `block`, `id`, `layer`, `name`, `owner` | 1.0 |
+| `save_module_preset` | Keep a module and its blocks as a preset. | changes | `id`, `layer`, `module`, `name`, `owner` | 1.0 |
+| `save_layer_preset` | Keep a layer, with its blocks and modules, as a preset. | changes | `id`, `layer`, `name`, `owner` | 1.0 |
+| `save_chain_preset` | Keep an owner's whole chain as a preset. | changes | `id`, `name`, `owner` | 1.0 |
+| `load_block_preset` | A block preset into an existing block. | changes | `block`, `id`, `layer`, `owner` | 1.0 |
+| `load_module_preset` | A module preset as a new module `module` of `layer`, at place `at` among its blocks (the end when not given). | changes | `at`?, `id`, `layer`, `module`, `owner` | 1.0 |
+| `load_layer_preset` | A layer preset into an existing layer. | changes | `id`, `layer`, `owner` | 1.0 |
+| `load_chain_preset` | A chain preset in place of the chain. | changes | `id`, `owner` | 1.0 |
+| `rename_preset` | Rename a preset. | changes | `id`, `name` | 1.0 |
+| `delete_preset` | Take a preset out of the library. | destroys | `id` | 1.0 |
+
+## transport_preferences
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_stop_behaviour` | Choose what Stop does with the cursor (old `SESSION_STOP_BEHAVIOUR`). | changes | `behaviour` | 1.0 |
+
+## room
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `create_room` | Make a room for an organization (old `ROOM_CREATE`). | changes | `id`, `name`, `org` | 1.0 |
+| `lead_room` | Lead a room from the device at `live.endpoint` (old `ROOM_LEAD`). | changes | `live`, `room`, `take`? | 1.0 |
+| `stop_leading_room` | The leader leaves: nobody leads it, and its link opens its setlist to practise. | changes | `endpoint`, `room` | 1.0 |
+| `load_into_room` | Load a setlist or a lone session into a room its leader leads (old `ROOM_LOAD`): everyone in it opens it too, and it becomes the room's setlist. | changes | `endpoint`, `loaded`, `room` | 1.0 |
+| `guest_came` | A guest's device came, by the endpoint it proved: one more visit, or a new guest. | changes | `at_ms`, `guest`, `room` | 1.0 |
+
+## listen
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `listen` | LISTEN (and LISTEN_BLOCK: a block's two points). | reads |  | 1.0 |
+| `listen_hits` | LISTEN_HITS. | reads |  | 1.0 |
+| `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
+| `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
+| `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
+| `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
+| `render_mix` | MIX_RENDER. | reads |  | 1.0 |
+| `open_live_tap` | LISTEN_LIVE `on: true`. | reads | `keep_s`?, `point` | 1.0 |
+| `close_live_tap` | LISTEN_LIVE `on: false`. | reads | `point` | 1.0 |
+| `read_live_taps` | LISTEN_LIVE_READ. | reads |  | 1.0 |
+| `read_listen_cache` | LISTEN_CACHE with nothing set. | reads |  | 1.0 |
+| `set_listen_cache_limit` | LISTEN_CACHE `limit_mb`: none or 0 is the default again. | reads | `limit_mb`? | 1.0 |
+| `forget_listen_cache` | LISTEN_CACHE `forget: true`. | reads |  | 1.0 |
+| `read_track_samples` | TRACK_SAMPLES. | reads |  | 1.0 |
+| `read_track_peaks` | AUDIO_PEAKS. | reads |  | 1.0 |
+| `analyze_song` | A song's analysis for agents, from its items' files: [`crate::AnalyzeSong`]. | reads |  | 1.0 |
+| `analyze_setlist` | Every song of a setlist analysed as [`ListenAction::AnalyzeSong`] does, in the background, and kept beside each song: a job, its progress in songs. | reads | `setlist`? | 1.0 |
+| `start_render` | A render started in the background (what the Render window starts): its report straight away, then [`ListenAction::ReadRender`] as it goes. | reads |  | 1.0 |
+| `read_render` | A render's report: the latest (`id` none) or that one. | reads | `file`?, `id`?, `series`? | 1.0 |
+| `cancel_render` | Stop a render between blocks: the file being written is left unwritten. | reads | `id` | 1.0 |
+| `list_renders` | The renders this engine has made, newest first, then those kept beside the song's files from before (each with where it's kept, `saved`, to open it by), all without series. | reads |  | 1.0 |
+| `open_render` | A render's report as it was kept beside its files (`saved`, from the song's folder): a render from before, opened again. | reads | `path` | 1.0 |
+| `export_render_page` | A render's statistics as a page, written beside its files (from the song's folder): the latest render's, that one's, or a kept one's. | reads | `id`?, `path`? | 1.0 |
+
+## streaming
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `read_streams` | SESSION_STREAMS: every streamed song (or `song` alone), each with its `top` least arrived recordings (all when none). | reads | `song`?, `top`? | 1.0 |
+| `read_stream_quality` | SESSION_STREAM_QUALITY with nothing given. | reads |  | 1.0 |
+| `set_stream_quality` | SESSION_STREAM_QUALITY. | changes | `quality` | 1.0 |
+| `load_multitracks` | SESSION_MULTITRACKS: hear every streamed song by its stems. | changes |  | 1.0 |
+| `prepare_for_sharing` | SESSION_PREPARE. | changes |  | 1.0 |
+
+## plugin_query
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_effects` | FX_LIST: the effects on a track, in chain order. | reads | `track` | 1.0 |
+| `list_effect_parameters` | FX_PARAMS: every parameter of the effect in `slot`, those whose names contain `filter`, a choice's names when `choices`. | reads | `choices`?, `filter`?, `slot` | 1.0 |
+| `reload_plugin` | FX_RELOAD: swap every instance of a rebuilt bundle, in place, for one of the new build, each keeping its state, place, switches and values, while the transport runs. | changes | `path` | 1.0 |
+| `open_editor` | Open the editor window of the plug-in in `slot` (a sandboxed one's in its own process). | changes | `slot` | 1.0 |
+| `close_editor` | Close the editor window of the plug-in in `slot`. | changes | `slot` | 1.0 |
+
+## workspace
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_mode` | Put the window in a mode. | changes | `mode` | 1.0 |
+| `set_phase` | Put a mode (Edit when left out) in one of its phases. | changes | `mode`?, `phase` | 1.0 |
+| `set_arranging` | Arrange panels, or stop. | changes | `on` | 1.0 |
+| `set_docks_hidden` | Hide every edge dock (the centre stays), or bring back the ones hidden as they were. | changes | `hidden` | 1.0 |
+| `set_edge_size` | An edge dock's thickness, logical px. | changes | `side`, `size` | 1.0 |
+| `set_edge_shown` | An edge dock open, collapsed to a rail, or hidden. | changes | `shown`, `side` | 1.0 |
+| `set_form_class` | The window is now this shape (a device turned round, a window resized). | changes | `form` | 1.0 |
+| `set_theme` | Draw the window in a theme, or (none) the default. | changes | `theme`? | 1.0 |
+| `recall_screenset` | Show a screenset. | changes | `screenset` | 1.0 |
+| `save_screenset` | Keep the window's layout in the screenset on show, for this form class. | changes |  | 1.0 |
+| `save_screenset_as` | Keep the window's layout as a new screenset, named (else numbered), and show it. | changes | `id`, `name`? | 1.0 |
+| `restart_stage3d` | Start the 3D stage's viewer again (the pane's Restart button). | changes |  | 1.0 |
+| `toggle_settings` | Settings shown or hidden (⌘,); with a `section` (`audio`, `midi`), shown on it (⌘⇧, is Audio's). | changes | `section`? | 1.0 |
+
+## dock
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `move_panel` | Move a panel to a place. | changes | `panel`, `place` | 1.0 |
+| `attach_panel` | Attach a panel beside another, on `side`, `px` thick. | changes | `beside`, `panel`, `px`, `side` | 1.0 |
+| `open_panel` | A new panel of `kind`, where the kind lives. | changes | `kind` | 1.0 |
+| `duplicate_panel` | A copy of a panel, named `copy`, split off to its right. | changes | `copy`, `panel` | 1.0 |
+| `close_panel` | Close a panel. | changes | `panel` | 1.0 |
+| `show_panel` | Make a panel the one its stack shows. | changes | `panel` | 1.0 |
+| `maximize_panel` | A panel filling the window, or back. | changes | `panel` | 1.0 |
+| `toggle_panel_kind` | Open a panel of `kind` where it lives when the window shows none, else close every one it shows. | changes | `kind` | 1.0 |
+| `set_stack_chrome` | Show or hide a stack's tab strip. | changes | `chrome`, `stack` | 1.0 |
+| `set_split_share` | Where a divider sits. | changes | `share`, `split` | 1.0 |
+| `set_float_bounds` | Where a floating window is and how big. | changes | `bounds`, `float` | 1.0 |
+
+## windows
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `note_window` | A window (by its name, `main` by default) took a window action. | changes | `window` | 1.0 |
+| `target_window` | Send window actions to this window; empty or left out: whichever takes them first. | changes | `window`? | 1.0 |
+
+## arrangement
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_item_style` | Draw the arrangement's items in this style. | changes | `style` | 1.0 |
+| `set_page` | Frame a page, or stop paging. | changes | `page`? | 1.0 |
+| `arm_tool` | The arrangement's pointer is tool `tool` (`fts.zoom`, `fts.arrange`, a tool of yours, by id) until another is armed: what a held key arms (`z`, the zoom tool), and lets go of. | changes | `tool` | 1.0 |
+
+## midi_editor
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_midi_grid` | The grid, in ticks (the tool bar's divisions: 3840 a bar of 4/4, 240 a sixteenth, 320 an eighth-note triplet). | changes | `ticks` | 1.0 |
+| `set_midi_snap` | Snapping on or off. | changes | `on` | 1.0 |
+| `toggle_midi_snap` | Snapping on when off, off when on (the tool bar's Snap button). | changes |  | 1.0 |
+| `show_midi_lane` | The controller lane `index` shown (from 0, in the editor's order). | changes | `index` | 1.0 |
+| `next_midi_lane` | The next controller lane shown, the first after the last (a click on the lane's name). | changes |  | 1.0 |
+| `set_midi_camera` | The roll looking where `camera` says; none: fitted to the notes. | changes | `camera`? | 1.0 |
+
+## comp_analysis
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `rank_takes` | Every take of the group ranked for each stretch (`COMP_CANDIDATES`). | reads | `group`, `stretches` | 1.0 |
+| `survey_seams` | Every seam of the comp within `start..end` (none: all), with where each is heard least (`COMP_SEAMS`'s survey; a dry run). | reads | `end`?, `group`, `start`? | 1.0 |
+| `propose_best_comp` | The best take for every phrase of `phrase_bars` bars over the stretches (none: the whole song), kept stretches left out, the main take held to: only the phrases whose best take isn't playing (`COMP_BEST`'s plan; a dry run). | reads | `auto`?, `group`, `phrase_bars`?, `stretches`? | 1.0 |
+| `trim_seam` | The comp's seam nearest `at` trimmed: the take before ends, and the take after starts, `before_ms` ahead of the first attack there (of either take), with crossfades that long, so the downbeat sounds once (`COMP_SEAM_TRIM`; the double kick at a take switch). | reads | `at`, `before_ms`?, `group` | 1.0 |
+
+## project_history
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `begin_history_step` | From now, every step joins one named step until it ends: one undo. | changes | `name`, `timeout_s`? | 1.0 |
+| `end_history_step` | End the named step open now. | changes | `name` | 1.0 |
+| `mark_history` | Name the point the document is at now, to go back to by name. | changes | `name` | 1.0 |
+| `remove_history_mark` | Take a mark's name away; the steps stay. | changes | `name` | 1.0 |
+| `restore_history` | Bring the document back to how it was after a step or at a mark, as one new step: nothing of the history is rewritten, and undo takes it back (old `SESSION_HISTORY_RESTORE`). | changes | `to` | 1.0 |
+
+## project_history_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_history` | Every step and mark, newest first, a page at a time (old `SESSION_HISTORY`). | reads | `limit`?, `offset`? | 1.0 |
+| `list_changes` | The steps after revision `since`, oldest first, a page at a time (50, 500 at most: old `SESSION_CHANGES`). | reads | `limit`?, `offset`?, `since`? | 1.0 |
+
+## project_file
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `new_session` | Make a new song and open it in the background: empty with a form, from a folder (a track a file), or from a REAPER project (refused when its `.session` is there). | changes |  | 1.0 |
+| `open_session` | Leave the song open and open another: `name` a version of this song, or `path` any song. | changes | `name`?, `path`? | 1.0 |
+| `save_session` | Save the song to its own file, or to `to` and leave its own alone (an untitled song's first save with `to` names it). | changes | `to`? | 1.0 |
+| `checkpoint_session` | Save the song and fork a named version from it as it is now (old `SESSION_CHECKPOINT`). | changes | `name` | 1.0 |
+| `backup_session` | A consistent copy of the song's file, read back whole: to `to`, else `Backups/` beside it ([`backup_path`]). | changes | `to`? | 1.0 |
+| `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
+| `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
+| `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `from`, `to` | 1.0 |
+| `choose_light_show` | Play the light show `name` (its file `Ignition/<name>.ignition` in the song's folder) in place of the one the song plays, as one undo step, and save the song naming it. | changes | `name`? | 1.0 |
+
+## project_file_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_versions` | The song's versions, the newest first, and whether it has changes not saved (old `SESSION_VERSIONS`, `SESSION_ALTERNATIVES`). | reads |  | 1.0 |
+| `list_recent` | The songs opened lately (old `SESSION_RECENT`). | reads |  | 1.0 |
+| `get_opening` | How an open is going (old `SESSION_OPENING`). | reads |  | 1.0 |
+| `get_song_file` | The song's title, file and the version open (old `SONG_INFO`'s part that isn't the project's). | reads |  | 1.0 |
+
+## jobs
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_jobs` | The jobs going on (old `SESSION_JOBS`). | reads |  | 1.0 |
+| `cancel_job` | Ask a job to stop (old `SESSION_JOB_CANCEL`). | changes | `id` | 1.0 |
+
+## render_ahead
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_render_ahead` | Render ahead or not, how far, and in what blocks; any left out stays. | changes | `block_frames`?, `depth_ms`?, `on`? | 1.0 |
+
+## audio_output
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `choose_output` | The device (part of its name, or `system default`: the computer's own output), rate and block size; any left out stays. | changes | `buffer_size`?, `output_device`?, `sample_rate`? | 1.0 |
+| `choose_input` | The input device tracks record from (part of its name, or `system default`: the computer's own input). | changes | `input_device` | 1.0 |
+| `set_reference_monitor` | The reference monitor: on or off, the output pair by its first output (from 1; 3: outputs 3-4), or back on the master's own (`master`); any left out stays. | changes | `master`?, `on`?, `outputs`? | 1.0 |
+
+## dmx_output
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_output` | A universe starts going out. | changes | `output` | 1.0 |
+| `replace_output` | Change how a universe goes out. | changes | `output` | 1.0 |
+| `remove_output` | A universe stops going out (sACN receivers are told it's gone). | changes | `universe` | 1.0 |
+| `set_universe_enabled` | Send a universe, or stop sending it while its output is kept. | changes | `enabled`, `universe` | 1.0 |
+| `set_enabled` | The desk toggle: nothing goes out while off, and every universe is sent again at once when it comes back on. | changes | `enabled` | 1.0 |
+| `set_blind` | Blind (`on`): the room's lights hold the frame going out now and don't change, while the show, the desk, the visualizer and every read of the lights go on with what would go out. | changes | `on` | 1.0 |
+
+## automation_writing
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `begin_touch` | A hand takes hold of a parameter: answers the touch. | changes | `address`, `at`? | 1.0 |
+| `touch_value` | The hand's value. | changes | `at`?, `touch`, `value` | 1.0 |
+| `untouched_value` | A value from a controller with no touch sense: a touch begins on its first and ends a moment after its last. | changes | `address`, `at`?, `value` | 1.0 |
+| `end_touch` | The hand lets go. | changes | `at`?, `touch` | 1.0 |
+| `punch_preview` | Latch-preview: write what's previewed on a parameter, from `at`. | changes | `address`, `at`? | 1.0 |
+| `set_mode_override` | This person's override of every track's mode (REAPER's global override), or none: not saved with the song. | changes | `mode`? | 1.0 |
+
+## hand
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `go` | The next cue (the first, with none taken), in its list's order; at the end, the first again when the list wraps. | changes |  | 1.0 |
+| `back` | The cue before the one taken. | changes |  | 1.0 |
+| `go_to` | This cue now. | changes | `cue`, `list` | 1.0 |
+| `release` | Let go: the timeline's lights show again. | changes |  | 1.0 |
+
+## dmx_output_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_outputs` | Every universe that goes out, how, and whether output is on ([`DmxOut::outputs`]). | reads |  | 1.0 |
+| `output_status` | What each universe last did on the wire ([`DmxOut::status`]). | reads |  | 1.0 |
+| `sent_frame` | The bytes `universe` last sent ([`DmxOut::last_sent`]): what's on the wire after parks, encoding and the rate rule, so what a fixture receives. | reads | `count`?, `from`?, `universe` | 1.0 |
+
+## lights_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `frame` | Every patched fixture as the rig got it ([`LightsFrame`]): the fixtures in `universe` only, when one is named (a universe nothing is patched in answers an empty list, not a refusal); with `bytes`, the universes' 512 levels too. | reads | `bytes`?, `universe`? | 1.0 |
+| `picture` | The stage from above, `width` by `height` pixels, as a PNG ([`StagePng`]): each fixture a dot where it hangs, in the colour and level it shows; a mover's beam a line the way it points. | reads | `height`, `width` | 1.0 |
+
+## playback
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `select_entry` | `entry` of `column` live (in an exclusive column, alone): the same press twice is the same state. | changes | `column`, `entry` | 1.0 |
+| `release_column` | Nothing of `column` live, and its hold let go. | changes | `column` | 1.0 |
+| `flash_entry` | A flash entry held (`down`) or let go. | changes | `column`, `down`, `entry` | 1.0 |
+| `flash_effect` | Library effect `effect` flashed over `column` (`down`) or let go: a busk one-shot the column has no entry for, played from when it went down, the desk unchanged (no entry added, nothing to save) and the column's owner untouched. | changes | `column`, `down`, `effect` | 1.0 |
+| `set_column_param` | One parameter of `column`'s live entries. | changes | `column`, `param`, `value` | 1.0 |
+| `lock_column` | Whether a hand's hold of `column` outlasts the next clip. | changes | `column`, `on` | 1.0 |
+| `release_all` | Every column but the protected released. | changes |  | 1.0 |
+| `hold_over_show` | The desk alone over the programmed show (`on`), or the show seen again under it: what a hold (Walk-in, Blue Out, Black Out) takes. | changes | `on` | 1.0 |
+| `set_manual` | The lights by hand alone, off the show (`on`: desync), or synced to it again (`off`: the show crossfaded back in where the playhead is, over [`RESYNC_SECONDS`]). | changes | `on` | 1.0 |
+| `recall_look` | Saved look `look` played at `energy` on its fader (0 to 1) and `focus`: every column but the protected released, the recorded cells either side tweened ([`tween`]) and played. | changes | `energy`, `fade`?, `focus`?, `keep`?, `look` | 1.0 |
+| `set_masters` | The busk's masters, each that's given ([`Masters`]). | changes | `fx_size`?, `fx_speed`?, `intensity`? | 1.0 |
+| `freeze` | The whole stage held as it is now, every fixture's bytes as last sent (strobes closed), its intensity scaled by `level` (0: dark, 1: as it was); pressed again, the same snapshot at the new level. | changes | `level`? | 1.0 |
+| `test_fixture` | Fixture `chan` held at `values` (an attribute at its value, as a cue writes it: 0 to 1, pan and tilt in degrees) and `raw` (a channel's offset from its address at a byte, over its attribute's) above the show, until released. | changes | `chan`, `raw`?, `values`? | 1.0 |
+| `release_test` | Fixture `chan` given back to the show; none: every fixture under test. | changes | `chan`? | 1.0 |
+
+## show_import
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `pair_venue` | The session's copy of a venue (an older import's) dropped for the venue it was copied from, as the open does: answers what was dropped and how the copy differed; nothing when it holds no copy. | changes |  | 1.0 |
+| `drum_hits_from_markers` | The song's drum markers (`kick`, `snare 53%`, an older import's) moved to hit items on each drum's track in the Ignition folder, as the open does: answers how many moved, by drum, the tracks and the markers kept; nothing when it has none. | changes |  | 1.0 |
+
+## desk_convert
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `convert_show` | Every lighting item's scene, look and effect clips made presses of a desk made for them (a look column per lane's target, an FX column per effect's target), with the FX palettes its entries name, as one undo step; the show plays as it did. | changes |  | 1.0 |
+| `desk_from_rig` | A starting desk from the rig: for each group, its level, colour, position, beam, FX and hit columns as its fixtures can use them, filled from the show's palettes and its library's effects (Full, Half and an FX palette per effect made when the show has none), as one undo step. | changes |  | 1.0 |
+| `refresh_desk` | The desk given what a starting desk made now has and it doesn't (a scheme's slots added since, their hits; a new group's columns), as one undo step; nothing of its own changed or removed, an entry made by hand kept. | changes |  | 1.0 |
+
+## patch_import
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `import_venue` | Pair the session with a venue: its fixtures (with their types), addresses, places, groups, focus points and the role bindings it gives `profile`'s roles are played from the venue, copied into the session never (`show.venue` is set). | changes | `profile`?, `venue` | 1.0 |
+| `pairing` | The session's pairing: the venue it's paired with and whether it reads, what a copy it held differed from the venue when it was dropped (opening a session that copied a venue in pairs it), and each name the show uses that the venue lacks (`unmapped`: played as a role or focus role of the name, or nothing). | reads |  | 1.0 |
+| `set_venue_focus_point` | Set a focus point in the paired venue (its `palettes.json`), or move the one of that name: metres, x across (stage left +), y downstage (house −), z up. | changes | `name`, `x`, `y`, `z` | 1.0 |
+| `remove_venue_focus_point` | Take a focus point out of the paired venue. | changes | `name` | 1.0 |
+| `set_venue_beam` | Set a beam preset in the paired venue (its `beams.json`), or change the one of that name: raw attribute values (`[[attribute, level], …]`, each level 0 to 1), these fixtures' own. | changes | `name`, `values` | 1.0 |
+| `remove_venue_beam` | Take a beam preset out of the paired venue. | changes | `name` | 1.0 |
+| `rig` | The rig as it plays (the paired venue's, else the session's own), compact ([`RigRead`]): each fixture's name, type and mode, DMX addresses, channel layout, place and orientation, and groups; the groups and focus points. | reads |  | 1.0 |
+
+## playback_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `desk_state` | Every column's state ([`Live`]). | reads |  | 1.0 |
+| `fixture_tests` | Every fixture under test ([`Tests`]). | reads |  | 1.0 |
+
+## lighting_item_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `unreachable` | The clips of lighting item `item` that no press of the show's desk could play (#1149 step 4): every clip that isn't a press ([`ClipContent::Press`]), every press on a lane that plays no column of the desk or of an entry its column doesn't have. | reads | `item` | 1.0 |
+| `drum_hits` | Where the song's drums hit, from the markers the session holds (a marker named for a drum, `kick` or `snare 53%`, is an onset): per section, each onset's kind, strength, seconds, bar and beat in the bar and quarter-note beat; the counts; the onsets in no section and the band's other markers apart. | reads |  | 1.0 |
+
+## mix_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `compare_mixes` | What differs from `a` to `b` (the mix as it stands unless given), in the categories both keep, narrowed by `only`. | reads | `a`, `b`?, `only`? | 1.0 |
+
+## watch
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `changes_since` | What was done since revision `since` (an answer's `next`), and by whom. | reads | `since`? | 1.0 |
+
+## preview
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `preview` | What these actions would do, run in order as one batch, without doing any of it: whether they'd be applied or which would be refused and why, what each would add, change and remove, and everything that would be destroyed. | reads | `actions`, `if_revision`? | 1.0 |
+
+## read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
+| `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
+| `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
+| `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |
+| `get_rooms` | The organization's rooms (`room::Rooms`), from the rooms store. | reads |  | 1.0 |
+| `get_chart` | The song's chart, summed up (`song_chart::ChartSummary`). | reads |  | 1.0 |
+| `get_chart_at` | The chart's bar at `at` seconds, or where the transport is (`song_chart::ChartPlace`). | reads | `at`? | 1.0 |
+| `get_performance` | The engine's latest load, by track (`performance_meter::PerformanceMeter`). | reads | `limit`?, `sort`? | 1.0 |
+| `get_audio_health` | The audio device's health (`performance_meter::AudioHealth`), if it has a reading. | reads |  | 1.0 |
+| `get_load` | The session or song opening now, or the last one opened: its stages, the thing in hand, counts, bytes, problems and how far along (`loading::Progress`), or null before anything opened. | reads |  | 1.0 |
+| `get_rigs` | The rigs the engine runs (a track's Signal fx holding patches): each one's track, its patches by id and which plays now, as the audio side has it (a patch change that has fired is the playing one). | reads |  | 1.0 |
+| `resolve_span` | The span a view is asked to frame, and the tracks named (`timeline::arrangement::resolve_span`). | reads | `ask`, `tracks`? | 1.0 |
+| `get_setlists` | Every setlist, event, person and team (`setlist::Setlists`), from the setlist store. | reads |  | 1.0 |
+| `get_event_report` | A view of an event: its show order, tech sheet, teams, or one person's schedule, as data and as printable text (`{"report": event_report::Report, "text": "…"}`). | reads | `event`, `report` | 1.0 |
+| `get_setlist_changes` | What changed in a setlist from revision `from` (the last published when none) to revision `to` (as it is now when none), as data and as printable text (`{"changes": event_report::Changes, "text": "…"}`). | reads | `from`?, `setlist`, `to`? | 1.0 |
+| `get_setlist` | One setlist with each entry's song here or not (`setlist::Resolved`). | reads | `setlist` | 1.0 |
+| `get_library` | The song library (`song::Library`), or the songs whose title or artist has `query` in it. | reads | `query`? | 1.0 |
+| `get_setlist_problems` | The song and setlist files that couldn't be read, and why (`setlist::FileProblem`s). | reads |  | 1.0 |
+| `get_set_performance` | The setlist being played: the current song and the order (`Option<setlist::Performance>`). | reads |  | 1.0 |
+| `get_followed_song` | The song the set follows now (`Option<setlist::Followed>`). | reads |  | 1.0 |
+| `get_following` | Following an outside clock now (`transport_link::Following`): locked, riding a dropout or lost; where it says; the song note held; the song and place that is. | reads |  | 1.0 |
+| `get_account` | Who one is: signed in or out, the organisations (`account::AccountState`), from the app's accounts. | reads |  | 1.0 |

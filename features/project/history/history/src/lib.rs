@@ -160,10 +160,17 @@ impl Mark {
 pub struct OpenStep {
     pub name: String,
     pub began: When,
-    /// Left open longer than this, it is dropped and its steps stay steps of
-    /// their own.
+    /// When a step last joined it (none yet: when it began).
+    #[serde(default)]
+    pub joined: Option<When>,
+    /// Left this long with nothing joining it, whoever opened it has gone:
+    /// it is closed, kept as the one step it is, its name saying
+    /// [`UNFINISHED`].
     pub timeout_s: f64,
 }
+
+/// What a named step nobody ended says after its name.
+pub const UNFINISHED: &str = " (unfinished)";
 
 /// What to go back to: a step by its revision, or a mark by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -284,10 +291,14 @@ impl History {
 
     /// The history once the store has kept `step`: it moves the document on
     /// by one revision and joins the named step open now (one left open
-    /// past its time is dropped first).
+    /// past its time is closed first), which stays open from then for its
+    /// time again.
     pub fn record(&self, step: NewStep) -> History {
         let mut next = self.expire(step.when);
         let revision = Revision(next.revision().0 + 1);
+        if let Some(open) = &mut next.open {
+            open.joined = Some(step.when);
+        }
         next.steps.push(Step {
             revision,
             by: step.by,
@@ -305,20 +316,31 @@ impl History {
         next
     }
 
-    /// The history with the named step dropped if it has been open past its
-    /// time at `now`. Its steps stay, each a step of its own to undo.
+    /// Whether the named step has been left open past its time at `now`:
+    /// nothing joined it since.
+    pub fn is_abandoned(&self, now: When) -> bool {
+        self.open.as_ref().is_some_and(|open| (now.0 - open.joined.unwrap_or(open.began).0) as f64 > open.timeout_s)
+    }
+
+    /// The history with the named step closed if it was left open past its
+    /// time at `now` ([`is_abandoned`](Self::is_abandoned)): still one
+    /// step to undo, called what it was and [`UNFINISHED`].
     pub fn expire(&self, now: When) -> History {
         let mut next = self.clone();
-        if let Some(open) = &next.open
-            && (now.0 - open.began.0) as f64 > open.timeout_s
-        {
-            let name = open.name.clone();
-            next.open = None;
-            for step in next.steps.iter_mut().filter(|step| step.named.as_deref() == Some(&name)) {
-                step.named = None;
-            }
+        if self.is_abandoned(now) {
+            next.close_unfinished();
         }
         next
+    }
+
+    /// Close the named step open now as one nobody ended.
+    fn close_unfinished(&mut self) {
+        let Some(open) = self.open.take() else { return };
+        let called = format!("{}{UNFINISHED}", open.name);
+        // Its own: a step ended earlier may have had the name.
+        for step in self.steps.iter_mut().rev().take_while(|step| step.named.as_deref() == Some(&open.name)) {
+            step.named = Some(called.clone());
+        }
     }
 
     /// The history with every step up to `revision` forgotten (a store
@@ -397,12 +419,14 @@ impl History {
                         next.open = Some(OpenStep {
                             name: name.clone(),
                             began: when,
+                            joined: None,
                             timeout_s: timeout_s.clamp(least, most),
                         });
                     }
                 }
             }
-            HistoryAction::EndHistoryStep { name } => match &next.open {
+            HistoryAction::EndHistoryStep { name, unfinished } => match &next.open {
+                Some(open) if open.name == *name && *unfinished => next.close_unfinished(),
                 Some(open) if open.name == *name => next.open = None,
                 _ => return Err(HistoryError::NoOpenStep { name: name.clone() }),
             },
@@ -559,17 +583,23 @@ pub struct RunGuard {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum HistoryAction {
-    /// From now, every step joins one named step until it ends, undone and
-    /// redone as one (old `AGENT_STEP_BEGIN`). Beginning the one open again
-    /// changes nothing; another is refused while one is open. `timeout_s`
-    /// (3700 when left out) is put between 1 s and a day.
+    /// From now, every step joins one named step until it ends: one undo.
+    /// Another is refused while one is open. With nothing joining it for
+    /// `timeout_s` (3700), it is closed as it is, called unfinished.
     BeginHistoryStep {
         name: String,
         #[serde(default)]
         timeout_s: Option<f64>,
     },
-    /// End the named step open now (old `AGENT_STEP_END`).
-    EndHistoryStep { name: String },
+    /// End the named step open now.
+    EndHistoryStep {
+        name: String,
+        // Left by whoever opened it, and named so: said by what serves them
+        // when they go, so no caller is told of it.
+        #[serde(default)]
+        #[schemars(skip)]
+        unfinished: bool,
+    },
     /// Name the point the document is at now, to go back to by name.
     MarkHistory { name: String },
     /// Take a mark's name away; the steps stay.
@@ -701,6 +731,12 @@ pub trait HistoryStore {
     /// Do `action` by `by` at `when`: a restore brings the document back
     /// as one new step. The revision the history is at after it.
     fn apply(&self, action: HistoryAction, by: By, when: When) -> Result<Revision, HistoryError>;
+
+    /// Close the named step if nothing has joined it for its time
+    /// ([`History::is_abandoned`]), before anything new could: what comes
+    /// next is a step of its own. Whether it did. Asked with the time by
+    /// whoever moves the document, before each step.
+    fn close_abandoned(&self, now: When) -> bool;
 
     /// What a reader asked for.
     fn answer(&self, query: HistoryQuery) -> HistoryAnswer;

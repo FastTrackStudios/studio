@@ -107,9 +107,35 @@ fn a_named_step_undoes_as_one() {
         .unwrap();
     add(&session, 2, "Keys");
     add(&session, 3, "Drums");
-    session.apply(HistoryAction::EndHistoryStep { name: "Agent: build".into() }, By::default(), history::When(11)).unwrap();
+    session.apply(HistoryAction::EndHistoryStep { name: "Agent: build".into(), unfinished: false }, By::default(), history::When(11)).unwrap();
     session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
     assert_eq!(session.state(), before, "both tracks went with one undo");
+}
+
+/// Whoever opened a step is gone: closed on the clock given, what they did
+/// is one undo and what others do after it another.
+#[test]
+fn what_is_done_after_an_abandoned_step_is_not_undone_with_it() {
+    let session = SessionHistory::new(fresh_peer());
+    add(&session, 1, "Bass");
+    let before = session.state();
+    let begin = HistoryAction::BeginHistoryStep {
+        name: "Agent: build".into(),
+        timeout_s: Some(300.0),
+    };
+    session.apply(begin, By::default(), history::When(1_001)).unwrap();
+    // Each kept at 1,000 s and its number.
+    add(&session, 2, "Keys");
+    add(&session, 3, "Drums");
+    let built = session.state();
+    assert!(!session.close_abandoned(history::When(1_303)));
+    assert!(session.close_abandoned(history::When(1_304)));
+    add(&session, 4, "A person's");
+    let undo = || session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
+    undo();
+    assert_eq!(session.state(), built, "theirs alone");
+    undo();
+    assert_eq!(session.state(), before, "the agent's, as one");
 }
 
 #[test]

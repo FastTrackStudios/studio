@@ -174,3 +174,58 @@ fn a_backup_opened_as_a_session_renders_what_the_song_rendered() {
     let (copied, _) = copy.render_song_wav().unwrap();
     assert!(copied == original, "the backup renders the same samples");
 }
+
+fn add(id: u64) -> Value {
+    json!({ "action": "track.add_track", "track": { "id": id, "name": format!("Track {id}") } })
+}
+
+/// A run longer than one batch holds: batches inside a step the caller has
+/// open are one undo, and the read between them is no part of it.
+#[test]
+fn two_hundred_edits_in_four_batches_are_one_step() {
+    let engine = offline();
+    engine.run_batch(batch(1..=1)).expect("a track before");
+    let before = engine.project.state();
+    run(&engine, "project_history.begin_history_step", json!({ "name": "Agent: two hundred" }), 1).expect("begun");
+    for n in 0..4 {
+        engine.run_batch(batch(2 + n * 50..=1 + (n + 1) * 50)).expect("fifty");
+        run(&engine, "read.get_project", json!({}), 1).expect("read between");
+    }
+    run(&engine, "project_history.end_history_step", json!({ "name": "Agent: two hundred" }), 1).expect("ended");
+    assert_eq!(engine.project.state().tracks.all().len(), 201);
+    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).expect("one undo");
+    assert_eq!(engine.project.state(), before);
+}
+
+fn batch(ids: std::ops::RangeInclusive<u64>) -> actions::Batch {
+    let body = json!({ "actions": ids.map(add).collect::<Vec<_>>() });
+    actions::Batch::from_value(serde_json::from_value(body).expect("an object")).expect("a batch")
+}
+
+/// The same over an agent's tools (`action-surface`), where each batch is a
+/// group: they join the step it opened, and one that's refused part way
+/// takes back its own part alone.
+#[test]
+fn an_agents_batches_join_the_step_it_opened_and_a_failed_one_takes_back_its_own() {
+    use architect_surface::Surface as _;
+    struct Engined(Engine);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
+            self.0.run(request)
+        }
+    }
+    let surface = action_surface::ActionSurface::new(Engined(offline()), Author::LOCAL);
+    let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }));
+    let tracks = || surface.runner().0.project.state().tracks.all().iter().map(|track| track.id.0).collect::<Vec<_>>();
+    add(1).expect("a track before");
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a kit" })).expect("begun");
+    for ids in [[2, 3], [4, 5]] {
+        architect_surface::grouped(&surface, "Batch", || ids.iter().try_for_each(|id| add(*id).map(drop))).expect("a batch");
+    }
+    let refused = architect_surface::grouped(&surface, "Batch", || [6, 2].iter().try_for_each(|id| add(*id).map(drop)));
+    assert!(refused.is_err(), "track 2 is there already");
+    assert_eq!(tracks(), [1, 2, 3, 4, 5], "6 went with its batch, the ones before stay");
+    surface.call("project_history.end_history_step", json!({ "name": "Agent: a kit" })).expect("ended");
+    surface.call("history.undo", json!({})).expect("one undo");
+    assert_eq!(tracks(), [1]);
+}

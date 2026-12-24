@@ -152,7 +152,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn driver_error(why: impl std::fmt::Display) -> MidiDeviceError {
-    MidiDeviceError::Driver(why.to_string())
+    MidiDeviceError::Driver { why: why.to_string() }
 }
 
 /// The ports present now, each with its id and what opens it.
@@ -440,7 +440,7 @@ impl MidiPorts {
                 _ => {}
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(MidiDeviceError::Driver(problems.join("; "))) }
+        if problems.is_empty() { Ok(()) } else { Err(MidiDeviceError::Driver { why: problems.join("; ") }) }
     }
 
     /// Open `port` into a new queue for `slot`, handed to the audio thread.

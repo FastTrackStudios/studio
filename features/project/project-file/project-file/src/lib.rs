@@ -596,13 +596,12 @@ impl SavedCheck {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ProjectFileAction {
-    /// Make a new song and open it in the background (old `SESSION_NEW`):
-    /// empty with a form, from a folder (a track a file), or from a REAPER
-    /// project (refused by the implementation when its `.session` is
-    /// already there). The song open now is left as it is, not saved.
+    /// Make a new song and open it in the background: empty with a form,
+    /// from a folder (a track a file), or from a REAPER project (refused
+    /// when its `.session` is there). The song open now is left, not saved.
     NewSession(NewSong),
-    /// Leave the song open and open another (old `SESSION_OPEN`): `name` a
-    /// version of this song, or `path` any song. Not saved first.
+    /// Leave the song open and open another: `name` a version of this song,
+    /// or `path` any song. Not saved first.
     OpenSession {
         #[serde(default)]
         name: Option<String>,
@@ -610,7 +609,7 @@ pub enum ProjectFileAction {
         path: Option<String>,
     },
     /// Save the song to its own file, or to `to` and leave its own alone (an
-    /// untitled song's first save with `to` names it). Old `SESSION_SAVE`.
+    /// untitled song's first save with `to` names it).
     SaveSession {
         #[serde(default)]
         to: Option<String>,

@@ -986,6 +986,10 @@ impl Engine {
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
+        // A step someone opened and left: closed before this could join it.
+        if steps {
+            history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
+        }
         // A paired session's rig edit, or the undo of one: the venue's.
         if let Some(ran) = self.run_venue_rig(&action) {
             if ran.is_ok() {
@@ -1044,7 +1048,8 @@ impl Engine {
             | Action::CompAnalysis(_)
             | Action::Edit(_)
             | Action::EditRead(_)
-            | Action::Watch(_) => self.run_project(&action, asked),
+            | Action::Watch(_)
+            | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
@@ -1120,6 +1125,8 @@ pub fn catalog() -> serde_json::Value {
                 "contract": entry.name.contract,
                 "effect": entry.effect,
                 "needs": entry.needs,
+                "since": entry.since().to_string(),
+                "deprecated": entry.deprecated().map(|going| serde_json::json!({ "use": going.replaced_by, "removed_in": going.removed_in })),
             })
         })
         .collect();
