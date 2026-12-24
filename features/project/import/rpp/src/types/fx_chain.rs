@@ -48,6 +48,7 @@ pub struct FxChain {
 
 /// A node in the FX chain — either a plugin or a container of child nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[expect(clippy::large_enum_variant, reason = "a chain is read once and holds a few nodes; boxing a plug-in would change every caller")]
 pub enum FxChainNode {
     Plugin(FxPlugin),
     Container(FxContainer),
