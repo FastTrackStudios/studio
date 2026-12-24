@@ -19,6 +19,8 @@
 
 use std::collections::BTreeMap;
 
+use chord_chart::syntax::comment_start;
+
 /// True if the input uses the block-lane format (a top-level `sections {`/
 /// `rhythm {`/`lyrics {` declaration), rather than classic section syntax.
 pub fn is_block_format(input: &str) -> bool {
@@ -40,10 +42,7 @@ pub fn transpile(input: &str) -> Result<String, String> {
     // Strip `;` line comments for block extraction (keep line structure).
     let stripped: String = input
         .lines()
-        .map(|l| match l.find(';') {
-            Some(i) => &l[..i],
-            None => l,
-        })
+        .map(|l| comment_start(l).map_or(l, |at| &l[..at]))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -185,10 +184,7 @@ struct Voice {
 fn parse_voices(src: &str) -> Vec<Voice> {
     let stripped: String = src
         .lines()
-        .map(|l| match l.find(';') {
-            Some(i) => &l[..i],
-            None => l,
-        })
+        .map(|l| comment_start(l).map_or(l, |at| &l[..at]))
         .collect::<Vec<_>>()
         .join("\n");
 

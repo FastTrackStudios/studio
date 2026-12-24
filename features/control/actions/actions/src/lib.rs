@@ -1866,7 +1866,9 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2238,6 +2240,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,

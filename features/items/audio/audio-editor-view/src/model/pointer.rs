@@ -6,12 +6,22 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use audio_editor::{Camera, Extent};
-use audio_editor_canvas::Aim;
+use audio_editor_canvas::{Aim, HIT_ROW, Marquee, RULER};
+use editing::{ClassLabel, EventId};
 use item::ItemId;
-use tool::{Anchor, Button, Geometry, Input, Mark, Out, Pick, Profile, Rect, Tool, Trigger};
+use tool::{Anchor, Button, Geometry, Input, Out, Pick, Profile, Rect, Tool, Trigger};
 use track::TrackId;
 
+use super::hits::{Mark, Picked, within};
 use crate::Edit;
+
+/// How near a hit's line a press takes hold of it, pixels: on its own
+/// drum's mics and its row, and on any other's.
+const NEAR: (f64, f64) = (7.0, 4.0);
+/// How much further a finger may be.
+pub const FINGER: f64 = 9.0;
+/// How far the pointer goes before a press is a drag, pixels.
+const DRAG: f64 = 3.0;
 
 /// An item on a lane, where it plays.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +36,8 @@ pub struct Slice {
 pub struct Row {
     pub track: TrackId,
     pub alone: bool,
+    /// The drum it's on.
+    pub class: Option<ClassLabel>,
     /// In time order.
     pub slices: Vec<Slice>,
 }
@@ -40,6 +52,11 @@ pub struct Scene {
     pub head: f64,
     pub rows: Vec<Row>,
     pub selected: Vec<ItemId>,
+    /// The hit rows, top to bottom.
+    pub classes: Vec<ClassLabel>,
+    /// The hits, in time order, and those picked.
+    pub marks: Rc<[Mark]>,
+    pub picked: Picked,
 }
 
 pub type SceneRef = Rc<RefCell<Scene>>;
@@ -50,6 +67,19 @@ pub enum Act {
     Look(Camera),
     /// The line under the pointer: where, on which lane (none: every one).
     Line(f64, Option<usize>),
+    /// The rubber band, as it's drawn.
+    Band(Marquee),
+    /// The hits picked now: the window's own, at once.
+    Pick(Picked),
+    /// The picked hits drawn this many seconds later.
+    Carry(f64),
+    /// The picked hits moved this many seconds later.
+    Carried(f64),
+    /// A hit of this drum, here.
+    Add(ClassLabel, f64),
+    Remove(Picked),
+    /// The menu asked for here, over a hit or not.
+    Menu(tool::Point),
     Edit(Edit),
 }
 
@@ -126,6 +156,59 @@ impl Scene {
         self.rows.iter().enumerate().filter(|(_, row)| !row.alone).map(|(n, _)| n).collect()
     }
 
+    /// The drum under `y`: its hit row's, or its mic's.
+    #[must_use]
+    pub fn class_at(&self, y: f64) -> Option<&ClassLabel> {
+        if y < self.head {
+            return (y >= RULER).then(|| self.classes.get(((y - RULER) / HIT_ROW) as usize)).flatten();
+        }
+        let camera = self.aim.with(|camera| *camera)?;
+        self.rows.get(camera.lane_at(y - self.head)?)?.class.as_ref()
+    }
+
+    /// The hit whose line is under the pointer: the nearest of the drum it's
+    /// over, else of any other's; `slack` pixels further than a mouse reaches.
+    #[must_use]
+    pub fn hit_at(&self, at: tool::Point, slack: f64) -> Option<&Mark> {
+        let camera = self.aim.with(|camera| *camera)?;
+        let class = self.class_at(at.y);
+        // In a hit row only that row's are there to press.
+        let any = at.y >= self.head;
+        let first = self.marks.partition_point(|mark| camera.x_of(mark.at) < at.x - NEAR.0 - slack);
+        self.marks[first..]
+            .iter()
+            .take_while(|mark| camera.x_of(mark.at) <= at.x + NEAR.0 + slack)
+            .filter_map(|mark| {
+                let far = (camera.x_of(mark.at) - at.x).abs();
+                let own = class == Some(&mark.class);
+                (far <= slack + if own { NEAR.0 } else { NEAR.1 } && (own || any)).then_some((!own, far, mark))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(_, _, mark)| mark)
+    }
+
+    /// The hits in a band from `a` to `b`: those of the drums it goes over,
+    /// or of every one, over mics that hear them all.
+    #[must_use]
+    pub fn banded(&self, a: tool::Point, b: tool::Point) -> Picked {
+        let Some(camera) = self.aim.with(|camera| *camera) else { return Picked::new() };
+        let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
+        let rows = self.classes.iter().enumerate().filter(|(n, _)| {
+            let y = RULER + *n as f64 * HIT_ROW;
+            y < bottom.min(self.head) && y + HIT_ROW > top
+        });
+        let mut wanted: Vec<&ClassLabel> = rows.map(|(_, class)| class).collect();
+        let mut all = false;
+        for (n, row) in self.rows.iter().enumerate() {
+            let y = self.head + camera.y_of(n);
+            if y < bottom && y + camera.lane > top.max(self.head) {
+                wanted.extend(&row.class);
+                all |= row.class.is_none();
+            }
+        }
+        within(&self.marks, (camera.time_at(a.x), camera.time_at(b.x)), |class| all || wanted.contains(&class))
+    }
+
     /// What a click at `at` on `row` picks: what plays there on every row
     /// edited with it.
     #[must_use]
@@ -145,6 +228,12 @@ enum Holding {
     Pan { from: tool::Point, camera: Camera },
     /// The ruler: the playhead goes where it's let go.
     Seek,
+    /// Picked hits, taken hold of here; `one` alone is picked if it's let go
+    /// where it was pressed.
+    Carry { from: tool::Point, one: EventId, moved: bool },
+    /// A rubber band from here, adding to `kept`; let go where it was
+    /// pressed, a click.
+    Band { from: tool::Point, kept: Picked, moved: bool },
 }
 
 /// The one pointer tool.
@@ -163,6 +252,84 @@ impl Hand {
     pub fn new(scene: SceneRef) -> Hand {
         Hand { scene, holding: None }
     }
+
+    #[cfg(test)]
+    pub fn scene(&self) -> SceneRef {
+        self.scene.clone()
+    }
+
+    /// The left button down on the lanes or the hit rows.
+    fn pressed(&mut self, at: tool::Point, held: tool::Held, clicks: u8) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let Some((camera, _)) = scene.camera() else { return Out::Nothing };
+        let adds = held.shift || held.ctrl || held.meta;
+        if let Some(mark) = scene.hit_at(at, 0.0) {
+            let one = mark.id.clone();
+            // The second press of two: the first did what there is to do.
+            if clicks > 1 {
+                return Out::Nothing;
+            }
+            if held.alt {
+                return Out::Commit(vec![Act::Remove([one].into())]);
+            }
+            let mut picked = scene.picked.clone();
+            if adds {
+                if !picked.remove(&one) {
+                    picked.insert(one);
+                }
+                return Out::Commit(vec![Act::Pick(picked)]);
+            }
+            if !picked.contains(&one) {
+                picked = [one.clone()].into();
+            }
+            self.holding = Some(Holding::Carry { from: at, one, moved: false });
+            return Out::Preview { actions: vec![Act::Pick(picked)], readout: None };
+        }
+        if clicks > 1 {
+            // Alt took a hit away with the first of them.
+            return match scene.class_at(at.y).filter(|_| !held.alt) {
+                Some(class) => Out::Commit(vec![Act::Add(class.clone(), camera.time_at(at.x).max(0.0))]),
+                None => Out::Nothing,
+            };
+        }
+        let kept = if adds { scene.picked.clone() } else { Picked::new() };
+        self.holding = Some(Holding::Band { from: at, kept, moved: false });
+        Out::Nothing
+    }
+
+    /// The pointer moved with the left button down on hits or lanes.
+    fn dragged(&mut self, at: tool::Point) -> Out<Act> {
+        let scene = self.scene.borrow();
+        let Some((camera, _)) = scene.camera() else { return Out::Nothing };
+        match &mut self.holding {
+            Some(Holding::Carry { from, moved, .. }) => {
+                *moved |= (at.x - from.x).abs() >= DRAG;
+                let by = (at.x - from.x) / camera.zoom;
+                if *moved { Out::Preview { actions: vec![Act::Carry(by)], readout: None } } else { Out::Nothing }
+            }
+            Some(Holding::Band { from, kept, moved }) => {
+                *moved |= (at.x - from.x).hypot(at.y - from.y) >= DRAG;
+                if !*moved {
+                    return Out::Nothing;
+                }
+                let band = Marquee { from: camera.time_at(from.x), to: camera.time_at(at.x), top: from.y, bottom: at.y };
+                let picked = kept.union(&scene.banded(*from, at)).cloned().collect();
+                Out::Preview { actions: vec![Act::Band(band), Act::Pick(picked)], readout: None }
+            }
+            _ => Out::Nothing,
+        }
+    }
+}
+
+/// What a click at `at`, on no hit, comes to: the playhead there, and what
+/// plays there picked.
+fn clicked(scene: &Scene, camera: &Camera, at: tool::Point, kept: Picked) -> Vec<Act> {
+    let time = camera.time_at(at.x);
+    let mut acts = vec![Act::Pick(kept), Act::Edit(Edit::Seek(time.max(0.0)))];
+    if let Some(row) = camera.lane_at(at.y - scene.head).filter(|_| at.y >= scene.head) {
+        acts.push(Act::Edit(Edit::Select(scene.picked(row, time))));
+    }
+    acts
 }
 
 #[must_use]
@@ -177,7 +344,7 @@ pub fn profile() -> Profile {
         name: "audio editor".into(),
         picks: [HEAD, LANES]
             .into_iter()
-            .flat_map(|over| [pick(over, Trigger::default()), pick(over, Trigger::Wheel)])
+            .flat_map(|over| [pick(over, Trigger::default()), pick(over, Trigger::Wheel), pick(over, Trigger::press(Button::Right, 1)), pick(over, Trigger::press(Button::Middle, 1))])
             .collect(),
     }
 }
@@ -210,70 +377,56 @@ impl Tool for Hand {
         HAND
     }
 
-    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+    fn marks(&self, _: &Geometry) -> Vec<tool::Mark> {
         Vec::new()
     }
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
-        let scene = self.scene.borrow();
-        let Some((camera, extent)) = scene.camera() else {
+        let Some((camera, extent)) = self.scene.borrow().camera() else {
             return Out::Nothing;
         };
         let time = |x: f64| camera.time_at(x).max(0.0);
+        let line = |x: f64| Out::Preview { actions: vec![Act::Line(time(x), None)], readout: None };
         match input {
-            Input::Press {
-                at,
-                button: Button::Middle,
-                ..
-            } => {
+            Input::Press { at, button: Button::Middle, .. } => {
                 self.holding = Some(Holding::Pan { from: *at, camera });
                 Out::Cursor("grabbing".into())
             }
-            Input::Press {
-                at, button: Button::Left, ..
-            } if at.y < scene.head => {
+            Input::Press { at, button: Button::Left, .. } if at.y < RULER => {
                 self.holding = Some(Holding::Seek);
-                Out::Preview {
-                    actions: vec![Act::Line(time(at.x), None)],
-                    readout: None,
-                }
+                line(at.x)
             }
-            Input::Press {
-                at, button: Button::Left, ..
-            } => {
-                let Some(row) = camera.lane_at(at.y - scene.head) else {
-                    return Out::Nothing;
-                };
-                let items = scene.picked(row, camera.time_at(at.x));
-                Out::Commit(vec![Act::Edit(Edit::Seek(time(at.x))), Act::Edit(Edit::Select(items))])
+            Input::Press { at, button: Button::Left, held, clicks, .. } => self.pressed(*at, *held, *clicks),
+            Input::Press { at, button: Button::Right, .. } if at.y >= RULER => {
+                let scene = self.scene.borrow();
+                // On a hit that isn't picked, it alone is.
+                let picks = scene.hit_at(*at, 0.0).filter(|mark| !scene.picked.contains(&mark.id)).map(|mark| Act::Pick([mark.id.clone()].into()));
+                Out::Commit(picks.into_iter().chain([Act::Menu(*at)]).collect())
             }
             Input::Press { .. } => Out::Nothing,
             Input::Move { at, .. } => match &self.holding {
-                Some(Holding::Pan { from, camera }) => {
-                    let next = camera.scrolled(from.x - at.x, from.y - at.y, &extent);
-                    Out::Preview {
-                        actions: vec![Act::Look(next)],
-                        readout: None,
-                    }
-                }
-                Some(Holding::Seek) => Out::Preview {
-                    actions: vec![Act::Line(time(at.x), None)],
-                    readout: None,
-                },
+                Some(Holding::Pan { from, camera }) => Out::Preview { actions: vec![Act::Look(camera.scrolled(from.x - at.x, from.y - at.y, &extent))], readout: None },
+                Some(Holding::Seek) => line(at.x),
+                Some(Holding::Carry { .. } | Holding::Band { .. }) => self.dragged(*at),
                 None => Out::Nothing,
             },
-            Input::Release { at, .. } => match self.holding.take() {
-                Some(Holding::Seek) => Out::Commit(vec![Act::Edit(Edit::Seek(time(at.x)))]),
-                Some(Holding::Pan { .. }) => Out::Commit(Vec::new()),
-                None => Out::Nothing,
-            },
-            Input::Wheel { at, lines, across, held } => Out::Commit(vec![Act::Look(wheeled(
-                camera,
-                &extent,
-                (at.x, at.y - scene.head),
-                (*lines, *across),
-                *held,
-            ))]),
+            Input::Release { at, .. } => {
+                // Whether it was dragged at all, said for where it's let go.
+                let _ = self.dragged(*at);
+                let scene = self.scene.borrow();
+                Out::Commit(match self.holding.take() {
+                    Some(Holding::Seek) => vec![Act::Edit(Edit::Seek(time(at.x)))],
+                    Some(Holding::Carry { from, moved: true, .. }) => vec![Act::Carried((at.x - from.x) / camera.zoom)],
+                    Some(Holding::Carry { one, .. }) => vec![Act::Pick([one].into())],
+                    Some(Holding::Band { from, kept, moved: true }) => vec![Act::Pick(kept.union(&scene.banded(from, *at)).cloned().collect())],
+                    Some(Holding::Band { kept, .. }) => clicked(&scene, &camera, *at, kept),
+                    Some(Holding::Pan { .. }) => Vec::new(),
+                    None => return Out::Nothing,
+                })
+            }
+            Input::Wheel { at, lines, across, held } => {
+                Out::Commit(vec![Act::Look(wheeled(camera, &extent, (at.x, at.y - self.scene.borrow().head), (*lines, *across), *held))])
+            }
             Input::Cancel => {
                 self.holding = None;
                 Out::Cancel

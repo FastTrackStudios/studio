@@ -97,7 +97,7 @@ pub struct Sheet {
     pub tempo: Rc<TempoMap>,
     /// The grid under the lanes, quarter notes a line; none, beats alone.
     pub grid: Option<f64>,
-    pub lanes: Vec<Lane>,
+    pub lanes: std::rc::Rc<Vec<Lane>>,
     pub classes: Vec<Class>,
     /// In time order.
     pub hits: Rc<[Hit]>,
@@ -105,7 +105,7 @@ pub struct Sheet {
     pub moves: Rc<[Move]>,
 }
 
-/// A rubber band: a stretch of time, and pixels down the lanes.
+/// A rubber band: a stretch of time, and pixels down the box, ruler and all.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Marquee {
     pub from: f64,
@@ -122,6 +122,8 @@ pub struct Live {
     /// (none: every one).
     pub line: Option<(f64, Option<usize>)>,
     pub marquee: Option<Marquee>,
+    /// Where the hits being dragged would go, and each one's class.
+    pub carried: Vec<(f64, usize)>,
     /// The stretch being auditioned or looped.
     pub looped: Option<(f64, f64)>,
     pub inks: Option<Inks>,
