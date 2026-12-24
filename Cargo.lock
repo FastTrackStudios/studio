@@ -12257,6 +12257,7 @@ dependencies = [
  "annotations",
  "app-frame",
  "app-shell",
+ "arboard",
  "audio-item",
  "chart",
  "chart-apply",

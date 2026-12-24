@@ -418,6 +418,46 @@ mod window {
     }
 
     #[test]
+    fn words_are_typed_along_the_beats_and_one_pressed_on_the_page_goes_alone() {
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("l", true, false, false)));
+        quiet(&mut window, &mut at);
+        for key in ["H", "o", "-", "l", "y", "Enter"] {
+            window.in_runtime(|| assert!(keyflow.press(key, false, false, false)));
+            at += 20.0;
+            window.settle(at);
+        }
+        assert!(
+            text(&mut window).contains("[lyrics lrc]\n@2 Ho- @2:2 ly\n"),
+            "{}",
+            text(&mut window)
+        );
+        quiet(&mut window, &mut at);
+        // The row's box is its words': the second ends it.
+        let row = window.find("[data-kind=lyrics]").expect("the words are drawn");
+        let second = (row.0 + row.2 - 4.0, row.1 + row.3 / 2.0);
+        window.down(second, at + 10.0);
+        window.up(second, at + 40.0);
+        quiet(&mut window, &mut at);
+        assert!(
+            window.find("[data-mark=selected-word]").is_some(),
+            "the word is selected: {row:?} {second:?}"
+        );
+        window.in_runtime(|| assert!(keyflow.press("Delete", false, false, false)));
+        quiet(&mut window, &mut at);
+        assert!(text(&mut window).contains("[lyrics lrc]\n@2 Ho-\n"), "{}", text(&mut window));
+    }
+
+    #[test]
     fn note_input_shows_the_note_under_the_pointer_and_a_click_enters_it() {
         const SHADOW: &str = "[data-overlay=notation-shadow]";
         let quiet = |window: &mut Headless, at: &mut f64| {

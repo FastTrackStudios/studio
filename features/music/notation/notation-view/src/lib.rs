@@ -43,6 +43,7 @@ mod regroup;
 mod rhythm;
 pub mod shadow;
 pub mod similar;
+pub mod syllables;
 pub mod symbols;
 pub mod tools;
 pub mod touch;
@@ -545,6 +546,7 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
+    tools.context.borrow_mut().words = shown.as_ref().map(|shown| shown.engraved.words.clone()).unwrap_or_default();
     // A drawing asked for and not back yet: what's shown is of the text
     // before (a harness waits on it, never on a clock).
     let drawing = {
@@ -617,7 +619,7 @@ pub fn EngravedPage(
         }
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
-    let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let editing = input.is_input() || selected != gesture::Selected::Nothing || tools.context.borrow().word.is_some();
     let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => {
@@ -796,7 +798,10 @@ pub fn EngravedPage(
     // Ours is drawn as itself: the tool's box for it isn't.
     // Pages being read show no selection.
     let marks = if whole_pages || marked.iter().any(Option::is_some) {
-        marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect()
+        marks
+            .into_iter()
+            .filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK)
+            .collect()
     } else {
         marks
     };
