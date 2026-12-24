@@ -32,7 +32,7 @@ pub struct Tab {
 }
 
 /// The tabs `set` makes: its songs, the current one open; none in it, the
-/// window's own project titled `title`.
+/// window's own song, called `title`.
 #[must_use]
 pub fn tabs(set: &setlist_bar::model::Set, title: &str) -> Vec<Tab> {
     if set.songs.is_empty() {
@@ -70,7 +70,7 @@ pub fn TabStrip(screen: ScreenHandle, title: String) -> Element {
 #[component]
 fn TabStripBody(screen: ScreenHandle, title: String) -> Element {
     let screen = screen.0;
-    let shown = tabs(&(screen.set)(), &title);
+    let shown = tabs(&(screen.set)(), &(screen.song_name)().unwrap_or(title));
     let mut listing = screen.sessions_menu;
     let mut menu_at = screen.title_menu_at;
     let looking = screen.clone();
