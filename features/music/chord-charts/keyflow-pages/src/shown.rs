@@ -9,7 +9,7 @@ use chart::ChartPage;
 use dioxus::prelude::*;
 
 use crate::chart::OpenChart;
-use crate::parts::ACCENT;
+use crate::parts::{ACCENT, ON_ACCENT};
 use crate::state::Keyflow;
 
 /// Whose part the chart is drawn as.
@@ -93,7 +93,7 @@ pub fn ShownForChoice() -> Element {
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
     let choice = move |to: ShownFor| {
         let lit = shown() == to;
-        let (ground, ink) = if lit { (ACCENT, "#0B0B0F") } else { ("#171016", INK) };
+        let (ground, ink) = if lit { (ACCENT, ON_ACCENT) } else { ("#1D1E22", INK) };
         let words = match to {
             ShownFor::Written => "As written".to_owned(),
             ShownFor::Capo(fret) => fret.to_string(),

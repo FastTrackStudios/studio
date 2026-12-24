@@ -104,7 +104,7 @@ pub fn Search(query: Signal<String>, all: usize, first: Option<Entry>) -> Elemen
             placeholder: "Find a chart",
             autocomplete: "off",
             value: "{query}",
-            style: "width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; margin:0 0 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.14); background:#171016; color:inherit; font-size:{font}px;",
+            style: "width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; margin:0 0 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.14); background:#1D1E22; color:inherit; font-size:{font}px;",
             oninput: move |event| query.set(event.value()),
             // Its keys are its own, never the window's.
             onkeydown: move |event| {

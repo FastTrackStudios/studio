@@ -447,7 +447,8 @@ reasons! {
         => inside: Document;
     }
     light_safety::SafetyError {
-        Refused: AboveVenueCeiling AboveDmx NotFinite Negative LevelOutOfRange MinAboveMax;
+        Refused: AboveVenueCeiling AboveDmx NotFinite Negative LevelOutOfRange MinAboveMax TurnBackwards PastReach NoSpeed
+            KeepOutNeedsSpeed MarginTooWide;
     }
     effect_library::EffectLibraryError {
         NotFound: NotFound;

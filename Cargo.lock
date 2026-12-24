@@ -4715,8 +4715,10 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
+ "blitz-dom",
  "chord-chart",
  "dioxus",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -12003,6 +12005,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "tempfile",
  "tracing",
  "web-sys",
 ]
@@ -12119,6 +12122,7 @@ dependencies = [
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "item",
@@ -12135,6 +12139,7 @@ dependencies = [
  "song-base",
  "song-chart",
  "tempo-map",
+ "theme",
  "tracing",
  "track",
  "web-time",
