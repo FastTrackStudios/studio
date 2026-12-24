@@ -58,7 +58,12 @@ impl Score {
 
     fn line(&mut self, name: &str) -> String {
         self.cents.sort_by(f64::total_cmp);
-        let at = |part: f64| self.cents.get((self.cents.len() as f64 * part) as usize).copied().unwrap_or(f64::NAN);
+        let at = |part: f64| {
+            self.cents
+                .get((self.cents.len() as f64 * part) as usize)
+                .copied()
+                .unwrap_or(f64::NAN)
+        };
         let of = |x: f64, y: f64| 100.0 * x / y.max(1.0);
         format!(
             "| {name} | {:.1} | {:.1} | {:.2} | {:.2} | {:.1} | {:.1} | {:.1} |",
@@ -98,12 +103,19 @@ fn compare(found: &[(f64, f64)], there: &[(f64, f64)]) -> Notes {
             })
             .count() as f64
     };
-    Notes { found: found.len() as f64, there: there.len() as f64, onset: match_up(f64::MAX), pitch: match_up(50.0) }
+    Notes {
+        found: found.len() as f64,
+        there: there.len() as f64,
+        onset: match_up(f64::MAX),
+        pitch: match_up(50.0),
+    }
 }
 
 fn numbers(path: &Path) -> Vec<Vec<f64>> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    text.lines().map(|line| line.split(',').filter_map(|x| x.trim().parse().ok()).collect()).collect()
+    text.lines()
+        .map(|line| line.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+        .collect()
 }
 
 fn mono(path: &Path) -> (Vec<f32>, f64) {
@@ -111,10 +123,19 @@ fn mono(path: &Path) -> (Vec<f32>, f64) {
     let spec = reader.spec();
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().map(Result::unwrap).collect(),
-        hound::SampleFormat::Int => reader.samples::<i32>().map(|x| x.unwrap() as f32 / (1i64 << (spec.bits_per_sample - 1)) as f32).collect(),
+        hound::SampleFormat::Int => reader
+            .samples::<i32>()
+            .map(|x| x.unwrap() as f32 / (1i64 << (spec.bits_per_sample - 1)) as f32)
+            .collect(),
     };
     let channels = usize::from(spec.channels);
-    (samples.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect(), f64::from(spec.sample_rate))
+    (
+        samples
+            .chunks(channels)
+            .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+            .collect(),
+        f64::from(spec.sample_rate),
+    )
 }
 
 struct Answer {
@@ -128,7 +149,11 @@ fn hear(wav: &Path) -> Answer {
     let (samples, rate) = mono(wav);
     let stem = wav.with_extension("");
     let beside = |end: &str| PathBuf::from(format!("{}{end}", stem.display()));
-    let truth = numbers(&if beside("_f0.csv").exists() { beside("_f0.csv") } else { beside(".csv") });
+    let truth = numbers(&if beside("_f0.csv").exists() {
+        beside("_f0.csv")
+    } else {
+        beside(".csv")
+    });
     let clock = std::time::Instant::now();
     let heard = Heard::listen(&samples, rate);
     let ours = heard.notes();
@@ -142,31 +167,80 @@ fn hear(wav: &Path) -> Answer {
     let mut scores = [Score::default(), Score::default(), Score::default()];
     for moment in truth.iter().filter(|line| line.len() >= 2) {
         let (at, hz) = (moment[0], moment[1]);
-        let by_yin = yin.frames.get(((at - late) / hop).round().max(0.0) as usize).and_then(|frame| frame.f0_hz).map(to_midi);
-        let raw = frames.get((at / 0.016).round() as usize).and_then(|frame| frame.voiced()).map(|hz| to_midi(f64::from(hz)));
-        let point = heard.curve.get((at / CURVE_HOP).round() as usize).copied().filter(|pitch| !pitch.is_nan());
+        let by_yin = yin
+            .frames
+            .get(((at - late) / hop).round().max(0.0) as usize)
+            .and_then(|frame| frame.f0_hz)
+            .map(to_midi);
+        let raw = frames
+            .get((at / 0.016).round() as usize)
+            .and_then(|frame| frame.voiced())
+            .map(|hz| to_midi(f64::from(hz)));
+        let point = heard
+            .curve
+            .get((at / CURVE_HOP).round() as usize)
+            .copied()
+            .filter(|pitch| !pitch.is_nan());
         for (score, answer) in scores.iter_mut().zip([by_yin, raw, point.map(f64::from)]) {
             score.add(hz, answer);
         }
     }
-    let there: Vec<(f64, f64)> = numbers(&beside("_notesA1.csv")).iter().filter(|line| line.len() >= 3).map(|line| (line[0], to_midi(line[1]))).collect();
-    let by_yin: Vec<(f64, f64)> = yin.notes.iter().map(|note| (note.start_frame as f64 * hop + late, note.median_midi)).collect();
+    let there: Vec<(f64, f64)> = numbers(&beside("_notesA1.csv"))
+        .iter()
+        .filter(|line| line.len() >= 3)
+        .map(|line| (line[0], to_midi(line[1])))
+        .collect();
+    let by_yin: Vec<(f64, f64)> = yin
+        .notes
+        .iter()
+        .map(|note| (note.start_frame as f64 * hop + late, note.median_midi))
+        .collect();
     let ours: Vec<(f64, f64)> = ours.iter().map(|note| (note.start, note.sung)).collect();
-    let notes = if there.is_empty() { [Notes::default(); 2] } else { [compare(&by_yin, &there), compare(&ours, &there)] };
-    Answer { scores, notes, seconds: samples.len() as f64 / rate, took }
+    let notes = if there.is_empty() {
+        [Notes::default(); 2]
+    } else {
+        [compare(&by_yin, &there), compare(&ours, &there)]
+    };
+    Answer {
+        scores,
+        notes,
+        seconds: samples.len() as f64 / rate,
+        took,
+    }
 }
 
 fn main() {
     let folder = std::env::args().nth(1).expect("the folder of takes");
-    let mut takes: Vec<PathBuf> = std::fs::read_dir(folder).expect("a folder").map(|entry| entry.unwrap().path()).filter(|path| path.extension().is_some_and(|end| end == "wav")).collect();
+    let mut takes: Vec<PathBuf> = std::fs::read_dir(folder)
+        .expect("a folder")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|end| end == "wav"))
+        .collect();
     takes.sort();
     let workers = 12;
     let answers: Vec<Answer> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (0..workers).map(|worker| { let takes = &takes; scope.spawn(move || takes.iter().skip(worker).step_by(workers).map(|take| hear(take)).collect::<Vec<_>>()) }).collect();
+        let threads: Vec<_> = (0..workers)
+            .map(|worker| {
+                let takes = &takes;
+                scope.spawn(move || {
+                    takes
+                        .iter()
+                        .skip(worker)
+                        .step_by(workers)
+                        .map(|take| hear(take))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
         threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
     });
-    println!("| detector | voiced heard % | within 50c % | octave off % | other off % | false alarm % | median c | 95th c |\n|---|---|---|---|---|---|---|---|");
-    for (n, name) in ["YIN (the crate's old way)", "SwiftF0 frames", "SwiftF0 + marks"].iter().enumerate() {
+    println!(
+        "| detector | voiced heard % | within 50c % | octave off % | other off % | false alarm % | median c | 95th c |\n|---|---|---|---|---|---|---|---|"
+    );
+    for (n, name) in ["YIN (the crate's old way)", "SwiftF0 frames", "SwiftF0 + marks"]
+        .iter()
+        .enumerate()
+    {
         let mut all = Score::default();
         answers.iter().for_each(|answer| all.join(&answer.scores[n]));
         println!("{}", all.line(name));
@@ -175,9 +249,17 @@ fn main() {
         let sum = |of: fn(&Notes) -> f64| answers.iter().map(|answer| of(&answer.notes[n])).sum::<f64>();
         let (found, there) = (sum(|n| n.found), sum(|n| n.there));
         if there > 0.0 {
-            println!("notes, {name}: {found} found, {there} there; F1 by onset {:.3}, by onset and pitch {:.3}", 2.0 * sum(|n| n.onset) / (found + there), 2.0 * sum(|n| n.pitch) / (found + there));
+            println!(
+                "notes, {name}: {found} found, {there} there; F1 by onset {:.3}, by onset and pitch {:.3}",
+                2.0 * sum(|n| n.onset) / (found + there),
+                2.0 * sum(|n| n.pitch) / (found + there)
+            );
         }
     }
     let (seconds, took) = answers.iter().fold((0.0, 0.0), |(s, t), a| (s + a.seconds, t + a.took));
-    println!("{} takes, {seconds:.0} s; listening took {took:.1} s of one core ({:.0} times real time)", answers.len(), seconds / took);
+    println!(
+        "{} takes, {seconds:.0} s; listening took {took:.1} s of one core ({:.0} times real time)",
+        answers.len(),
+        seconds / took
+    );
 }

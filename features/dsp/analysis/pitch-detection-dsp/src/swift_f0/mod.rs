@@ -17,7 +17,6 @@
 
 mod network;
 
-
 use self::network::Network;
 use crate::resample::resample;
 
@@ -91,8 +90,17 @@ impl SwiftF0 {
         let window = |start: usize| -> Vec<F0Frame> {
             let end = (start + WINDOW).min(count);
             let left = start.saturating_sub(BEFORE);
-            let until = if end < count { ((end + AFTER) * HOP).min(audio.len()) } else { audio.len() };
-            self.network.run(&audio[left * HOP..until]).into_iter().skip(start - left).take(end - start).collect()
+            let until = if end < count {
+                ((end + AFTER) * HOP).min(audio.len())
+            } else {
+                audio.len()
+            };
+            self.network
+                .run(&audio[left * HOP..until])
+                .into_iter()
+                .skip(start - left)
+                .take(end - start)
+                .collect()
         };
         let starts: Vec<usize> = (0..count).step_by(WINDOW).collect();
         let mut frames = in_order(&starts, window);
@@ -115,8 +123,14 @@ fn in_order(starts: &[usize], work: impl Fn(usize) -> Vec<F0Frame> + Sync) -> Ve
     let share = starts.len().div_ceil(threads).max(1);
     let work = &work;
     std::thread::scope(|scope| {
-        let parts: Vec<_> = starts.chunks(share).map(|part| scope.spawn(move || part.iter().flat_map(|start| work(*start)).collect::<Vec<_>>())).collect();
-        parts.into_iter().flat_map(|part| part.join().expect("the network doesn't panic")).collect()
+        let parts: Vec<_> = starts
+            .chunks(share)
+            .map(|part| scope.spawn(move || part.iter().flat_map(|start| work(*start)).collect::<Vec<_>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().expect("the network doesn't panic"))
+            .collect()
     })
 }
 
