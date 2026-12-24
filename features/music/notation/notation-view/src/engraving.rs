@@ -689,9 +689,12 @@ fn anchors(
         if !made.insert(id.clone()) {
             continue;
         }
+        let named = format!("bar:{bar}");
+        let unit = bars.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit"));
         let mut fields = vec![
             ("bar".into(), Value::Num(bar as f64)),
             ("tick".into(), Value::Num(f64::from(tick))),
+            ("beat".into(), Value::Num(beat_of(tick, unit as u8))),
             ("voice".into(), Value::Num(f64::from(voice))),
         ];
         if let Some(line) = line {

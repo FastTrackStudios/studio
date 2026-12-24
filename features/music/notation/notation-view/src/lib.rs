@@ -66,6 +66,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
     ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
+    ("the note on beat {beat} of bar {bar}", "[data-kind=note][data-bar={bar}][data-beat={beat}]"),
+    ("the rest on beat {beat} of bar {bar}", "[data-kind=rest][data-bar={bar}][data-beat={beat}]"),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
