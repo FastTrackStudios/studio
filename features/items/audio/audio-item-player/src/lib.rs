@@ -200,6 +200,9 @@ pub struct Clip {
     pub pan: f64,
     pub channels: ChannelMode,
     pub media: Source,
+    /// What its voice keeps in phase with, and how many frames later in it
+    /// what is heard with a frame of [`Clip::media`] is.
+    pub guide: Option<(Source, i64)>,
     pub how: How,
     /// Its media starts again where it runs out.
     pub looped: bool,
@@ -261,31 +264,55 @@ enum Feed<'a> {
 }
 
 /// A clip's frames as its voice reads them: by content frame, looped or
-/// silent outside its media; before the clip's first frame (below it
-/// forward, above it reversed), silent too unless it loops (the vocoder
-/// reads half a frame or more around where it plays, and what's before
-/// the item isn't the item's, nor in its window).
+/// silent outside its media; a reversed clip's silent above its first
+/// frame too unless it loops (the vocoder reads half a frame or more
+/// around where it plays, and that isn't in its window).
 struct ClipFrames<'a> {
     clip: &'a Clip,
     feed: Feed<'a>,
+    /// The guide's, if the clip has one.
+    guide: Option<(Feed<'a>, i64)>,
 }
 
 impl<'a> ClipFrames<'a> {
-    /// The content frames the clip's own are within: from its first
-    /// frame on, the way it plays.
+    fn of(clip: &'a Clip, feed: Feed<'a>) -> ClipFrames<'a> {
+        let guide = clip.guide.as_ref().map(|(source, later)| {
+            let feed = match source {
+                Source::Resident(media) => Feed::Resident(media),
+                Source::Streamed(window) => Feed::Streamed { window, reading: None },
+            };
+            (feed, *later)
+        });
+        ClipFrames { clip, feed, guide }
+    }
+
+    /// The content frames a voice may read: all of the recording, what
+    /// leads up to the clip's first frame too (none of it plays, but a
+    /// vocoder started on silence hears an edge there and rings with it: a
+    /// click a few milliseconds in). A reversed clip's from its first frame
+    /// down, for its window holds nothing above it.
     fn bounds(&self) -> (i64, i64) {
         let reversed = matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some());
         match (self.clip.looped, reversed) {
             (true, _) => (i64::MIN, i64::MAX),
             (false, true) => (i64::MIN, self.clip.from),
-            (false, false) => (self.clip.from, i64::MAX),
+            (false, false) => (0, i64::MAX),
         }
     }
 
     /// The window's last reading checked: counted as missed if it was
     /// rewritten under it.
     fn finish(&mut self) {
-        if let Feed::Streamed { window, reading } = &mut self.feed
+        self.feed.finish();
+        if let Some((feed, _)) = &mut self.guide {
+            feed.finish();
+        }
+    }
+}
+
+impl Feed<'_> {
+    fn finish(&mut self) {
+        if let Feed::Streamed { window, reading } = self
             && let Some(reading) = reading.take()
             && !reading.kept()
         {
@@ -295,8 +322,41 @@ impl<'a> ClipFrames<'a> {
 }
 
 impl voice::Frames for ClipFrames<'_> {
+    fn guided(&self) -> bool {
+        self.guide.is_some()
+    }
+
+    fn prepare_guide(&mut self, from: i64, until: i64) {
+        let (floor, _) = self.bounds();
+        let Some((feed, later)) = &mut self.guide else { return };
+        feed.finish();
+        if let Feed::Streamed { window, reading } = feed {
+            let (from, until) = (from.max(floor).saturating_add(*later).max(0), until.saturating_add(*later));
+            if from < until {
+                *reading = window.read_waiting(from as u64, until as u64);
+                if reading.is_none() {
+                    window.missed();
+                }
+            }
+        }
+    }
+
+    fn guide_frame(&mut self, at: i64) -> f32 {
+        let (floor, ceiling) = self.bounds();
+        let Some((feed, later)) = &self.guide else { return 0.0 };
+        if at < floor || at > ceiling {
+            return 0.0;
+        }
+        let Ok(at) = usize::try_from(at.saturating_add(*later)) else { return 0.0 };
+        match feed {
+            Feed::Resident(media) => (0..media.channel_count()).filter_map(|n| media.channel(n).get(at)).sum(),
+            Feed::Streamed { window, reading: Some(reading) } if at < window.frames() => (0..window.channel_count()).map(|n| reading.sample(at as u64, n)).sum(),
+            Feed::Streamed { .. } => 0.0,
+        }
+    }
+
     fn prepare(&mut self, from: i64, until: i64) {
-        self.finish();
+        self.feed.finish();
         let (floor, ceiling) = self.bounds();
         let (from, until) = (from.max(floor), until.min(ceiling.saturating_add(1)));
         match &mut self.feed {
@@ -382,7 +442,7 @@ impl Clip {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
         if let Ok(at) = u64::try_from(first_read(self.tuned.as_ref(), at)) {
             window.offer(pass, distance, at);
@@ -429,7 +489,7 @@ impl Clip {
         match (&self.media, &self.how) {
             (Source::Resident(media), _) => self.read(run, out, k, Media::Resident(media)),
             (Source::Streamed(window), How::Vocoder(voice)) => {
-                let mut frames = ClipFrames { clip: self, feed: Feed::Streamed { window, reading: None } };
+                let mut frames = ClipFrames::of(self, Feed::Streamed { window, reading: None });
                 self.vocode(run, out, k, voice, &mut frames);
                 frames.finish();
             }
@@ -497,7 +557,7 @@ impl Clip {
             }),
             How::Vocoder(voice) => {
                 if let Media::Resident(media) = media {
-                    self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed: Feed::Resident(media) });
+                    self.vocode(run, out, (from, until), voice, &mut ClipFrames::of(self, Feed::Resident(media)));
                 }
             }
         }
@@ -700,6 +760,10 @@ pub fn clip_with<M: Into<Source>>(
         pan: audio.pan,
         channels: audio.channels,
         media: media(&audio)?.into(),
+        guide: audio.guide.as_ref().filter(|_| matches!(how, How::Vocoder(_)) && !item.loop_source && !item.reversed).and_then(|guide| {
+            let guiding = AudioItem::new(guide.source.0.clone());
+            Some((media(&guiding)?.into(), frames(guide.later)))
+        }),
         how,
         looped: item.loop_source,
         curves: curves.and_then(|curves| Curves::of(item, curves, per_second)),
@@ -831,7 +895,7 @@ impl Landing {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
         u64::try_from(first_read(self.tuned.as_ref(), at)).ok()
     }
@@ -995,6 +1059,18 @@ impl ItemPlayer for Follower {
                         source,
                         window: window.clone(),
                         tuned: clip.tuned.clone(),
+                    });
+                }
+                if let Some((Source::Streamed(window), later)) = &clip.guide
+                    && let Some(guide) = AudioItem::from_data(&item.data).and_then(|audio| audio.guide)
+                {
+                    landings.borrow_mut().push(Landing {
+                        start: clip.start,
+                        length: clip.length,
+                        from: clip.from + later,
+                        how: clip.how.clone(),
+                        source: guide.source,
+                        window: window.clone(),
                     });
                 }
                 if let How::Vocoder(voice) = &clip.how {

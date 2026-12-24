@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Extent, Side};
+use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Quantise, Side};
 use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, HIT_ROW, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
@@ -16,17 +16,25 @@ use project::ProjectState;
 use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
-use crate::Edit;
+use crate::bar::{self, Comes, QuantiseBar};
+use crate::{Ask, Edit, Reads};
 use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::model::asking::Asking;
+use crate::model::cuts;
+use crate::model::quantise;
+use crate::judge::{Judging, Listed};
 use crate::model::hits::{self, Heard, Offer, Picked};
+use crate::model::judging::{self, Place};
 use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
 use crate::model::touch::{Fingers, Touched};
-use crate::model::{Shown, look as looking, playing, shown};
+use crate::model::{Shown, look as looking, playing, shown, shown::turned_to, sounding};
 use crate::remote::{AudioRemote, Served};
 use crate::samples::Samples;
 
+/// How long before a hit it's cut in a kit that says nothing of it, s.
+const LEAD: f64 = 0.005;
 /// How tall the bar is.
 const BAR: f64 = 38.0;
 /// A mouse event this soon after a finger is that finger's, said again.
@@ -79,6 +87,8 @@ pub fn AudioEditor(
     /// The engine is at something it was asked.
     #[props(default)]
     busy: bool,
+    /// What it said to the last [`Edit::Read`]s.
+    reads: ReadSignal<Reads>,
     #[props(default)] stores: Option<Stores>,
     execute: Callback<Edit>,
     #[props(default)] meter: Option<Meter>,
@@ -90,7 +100,7 @@ pub fn AudioEditor(
 ) -> Element {
     let look = theme::current::use_look();
     let opened = use_memo(move || shown(&project.read(), &selected.read(), &view.read()));
-    let side = use_memo(move || view.read().side);
+    let side = use_memo(move || sounding(&project.read(), opened.read().as_ref().and_then(|shown| shown.group)));
     let plays = use_memo(move || {
         let (project, side) = (project.read(), side());
         opened
@@ -194,6 +204,82 @@ pub fn AudioEditor(
         }))
     };
 
+    // ── what a quantise would do ────────────────────────────────────────
+    // The engine works it out on a copy, one at a time, the newest next.
+    let mut trying = use_signal(Asking::default);
+    let mut edits = use_signal(|| 0u64);
+    use_effect(move || {
+        drop(heard.read());
+        edits += 1;
+    });
+    let tried = use_hook(|| Rc::new(Cell::new(0u64)));
+    use_effect(move || {
+        let query = {
+            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked.read());
+            let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
+            group.filter(|_| view.quantising).and_then(|group| quantise::preview(group, &picked, &view.quantise))
+        };
+        let changed = tried.replace(edits()) != *edits.peek();
+        if trying.peek().wants(query.as_ref(), changed) {
+            let ask = trying.write().want(query, changed);
+            if let Some((number, query)) = ask {
+                send.call(Edit::Read { number, query: Box::new(query) });
+            }
+        }
+    });
+    use_effect(move || {
+        let answered = reads.read().preview.as_ref().map(|(number, _)| *number);
+        if let Some(number) = answered {
+            let next = trying.write().answered(number);
+            if let Some((number, query)) = next {
+                send.call(Edit::Read { number, query: Box::new(query) });
+            }
+        }
+    });
+    // And how the edit stands, the same way.
+    let mut judging_now = use_signal(Asking::default);
+    let judged_at = use_hook(|| Rc::new(Cell::new(0u64)));
+    use_effect(move || {
+        let query = {
+            let (view, opened, heard) = (view.read(), opened.read(), heard.read());
+            let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
+            group.filter(|_| view.judging).and_then(|group| judging::query(group, &view.quantise))
+        };
+        let changed = judged_at.replace(edits()) != *edits.peek();
+        if judging_now.peek().wants(query.as_ref(), changed) {
+            let ask = judging_now.write().want(query, changed);
+            if let Some((number, query)) = ask {
+                send.call(Edit::Read { number, query: Box::new(query) });
+            }
+        }
+    });
+    use_effect(move || {
+        let answered = reads.read().judged.as_ref().map(|(number, _)| *number);
+        if let Some(number) = answered {
+            let next = judging_now.write().answered(number);
+            if let Some((number, query)) = next {
+                send.call(Edit::Read { number, query: Box::new(query) });
+            }
+        }
+    });
+    // Those kept as they are with no hit to lock; the one being heard, and
+    // its row; and whether the first is to be heard once they're known.
+    let mut accepted = use_signal(BTreeSet::<Place>::new);
+    let mut hearing = use_signal(|| None::<(Place, usize)>);
+    let mut waiting = use_signal(|| false);
+    let places = use_memo(move || {
+        // The last list stays up while the next is worked out: what's been
+        // dealt with is out of it at once.
+        let (reads, opened, heard) = (reads.read(), opened.read(), heard.read());
+        let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
+        let judged = reads.judged.as_ref().and_then(|(_, said)| said.as_ref()).filter(|_| view.read().judging);
+        Rc::new(group.zip(judged).map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &accepted.read())))
+    });
+    let previewed = {
+        let (reads, trying) = (reads.read(), trying.read());
+        reads.preview.as_ref().filter(|(number, _)| trying.shows(*number)).and_then(|(_, said)| said.clone())
+    };
+
     // ── what's drawn ────────────────────────────────────────────────────
     let (classes, hits): (Vec<_>, Rc<[Hit]>) = {
         let (marks, picked) = (marks.read(), picked.read());
@@ -220,7 +306,7 @@ pub fn AudioEditor(
     let marks_drawn = Marks {
         classes: classes.clone(),
         hits: hits.clone(),
-        ..Marks::default()
+        moves: previewed.as_ref().map_or_else(|| Rc::new([]) as Rc<[_]>, |said| quantise::moves(said, &classes).into()),
     };
     let head = head_height(classes.len());
     rows.change(|rows| *rows = classes.len());
@@ -230,6 +316,9 @@ pub fn AudioEditor(
         sheet.set(Some(Rc::new(drawn::sheet(&project, &look, shown, made.read().0.clone(), marks_drawn))));
         let mut scene = scene.borrow_mut();
         scene.head = head;
+        (scene.tool, scene.lead) = (view.read().tool, shown.group.and_then(|id| project.editing.group(id)).map_or(LEAD, |group| group.settings.lead_ms / 1000.0));
+        let recorded = side() == Side::Recorded && edited(&project, shown);
+        scene.audio = (!recorded).then(|| (plays.clone(), project.items.clone()));
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
         // One an edit took away isn't picked any more.
@@ -323,7 +412,7 @@ pub fn AudioEditor(
         }
     };
     let offered = {
-        let chosen = chosen.clone();
+        let (chosen, scene) = (chosen.clone(), scene.clone());
         use_callback(move |offer: Offer| {
             // Worked out first, sent with nothing held: the edit writes what
             // this reads.
@@ -331,6 +420,7 @@ pub fn AudioEditor(
                 let (opened, project) = (opened.peek(), project.peek());
                 let Some(shown) = opened.as_ref() else { return };
                 match offer {
+                    Offer::Slice(at) => Some(Edit::Items(scene.borrow().sliced(kit_row(&scene.borrow()), &[at]))),
                     Offer::Lock => chosen()
                         .and_then(|(id, picked)| Some(hits::locked(project.editing.group(id)?, &picked)))
                         .map(Edit::Editing),
@@ -364,7 +454,8 @@ pub fn AudioEditor(
                 pick.call([on.clone()].into());
             }
             let all_locked = chosen().is_some_and(|(id, picked)| project.peek().editing.group(id).is_some_and(|group| hits::all_locked(group, &picked)));
-            let rows = hits::offers(on.is_some(), all_locked, class.as_ref(), time);
+            let cut = on.is_some().then(|| scene.borrow().cut_at(at.x, false).unwrap_or(time));
+            let rows = hits::offers(cut, all_locked, class.as_ref(), time);
             if !rows.is_empty() {
                 menu.set(Some(Opened { at: (at.x, at.y), rows }));
             }
@@ -372,12 +463,24 @@ pub fn AudioEditor(
     };
     let does: Rc<dyn Fn(Effects<Act>)> = {
         let (live, scene, open_menu, chosen) = (live.clone(), scene.clone(), open_menu.clone(), chosen.clone());
+        let (sheet, sounds) = (sheet.clone(), sounds.clone());
+        // Whether the lanes are drawn as a drag would leave them.
+        let redrawn = Cell::new(false);
+        let lay = move |lanes: Rc<Vec<Lane>>| {
+            if let Some(was) = sheet.with(Clone::clone) {
+                sheet.set(Some(Rc::new(Sheet { lanes, ..Sheet::clone(&was) })));
+            }
+        };
         Rc::new(move |effects: Effects<Act>| {
-            let (mut line, mut band, mut carried) = (None, None, Vec::new());
+            let (mut line, mut band, mut carried, mut cut) = (None, None, Vec::new(), None);
+            // A drag let go of leaves its picture until the project says
+            // the same.
+            let commits = !effects.commit.is_empty();
             let mut run = |act: Act| match act {
                 Act::Look(camera) => turn.call(camera),
                 Act::Line(at, lane) => line = Some((at, lane)),
                 Act::Edit(edit) => send.call(edit),
+                Act::Cut(actions) => cut = Some(actions),
                 Act::Band(marquee) => band = Some(marquee),
                 Act::Pick(now) => pick.call(now),
                 Act::Carry(by) => {
@@ -411,6 +514,14 @@ pub fn AudioEditor(
             effects.commit.into_iter().for_each(&mut run);
             if !keep {
                 live.change(|live| (live.line, live.marquee, live.carried) = (line, band, carried));
+                if let Some(actions) = cut {
+                    let tracks: Vec<_> = scene.borrow().rows.iter().map(|row| row.track).collect();
+                    let changed = cuts::previewed(&plays.peek(), &tracks, &actions);
+                    lay(Rc::new(drawn::redrawn(&made.peek().0, &changed, &selected.peek(), sounds.as_ref())));
+                    redrawn.set(true);
+                } else if redrawn.take() && !commits {
+                    lay(made.peek().0.clone());
+                }
             }
         })
     };
@@ -428,6 +539,136 @@ pub fn AudioEditor(
             send.call(Edit::Engine(asks));
         }
     });
+    // Which side is heard, and so seen.
+    let switch = use_callback(move |to: Side| {
+        let lanes = {
+            let (project, opened) = (project.peek(), opened.peek());
+            let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
+            group.map(|group| turned_to(group, to)).unwrap_or_default()
+        };
+        if !lanes.is_empty() {
+            send.call(Edit::Lanes(lanes));
+        }
+    });
+    // The quantise the bar stands for, asked for; until it's done, the bar
+    // says so.
+    let mut quantising = use_signal(|| false);
+    let apply = {
+        let scene = scene.clone();
+        use_callback(move |()| {
+            let request = {
+                let (project, opened) = (project.peek(), opened.peek());
+                let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| project.editing.group(id)).filter(|_| !busy);
+                group.map(|group| quantise::request(group, &scene.borrow().picked, &view.peek().quantise))
+            };
+            if let Some(request) = request {
+                quantising.set(true);
+                // What it makes is what's to be heard.
+                if side() == Side::Recorded {
+                    switch.call(Side::Playing);
+                }
+                send.call(Edit::Engine(vec![Ask::Edit(request)]));
+            }
+        })
+    };
+    use_effect(use_reactive!(|(busy,)| {
+        if !busy && *quantising.peek() {
+            quantising.set(false);
+        }
+    }));
+    let mut grooving = use_signal(|| None::<f64>);
+    // A place heard: its hit picked, the lanes at it, played from a little
+    // before.
+    let hear = {
+        let (scene, live) = (scene.clone(), live.clone());
+        use_callback(move |row: usize| {
+            let Some(spot) = places.peek().get(row).cloned() else { return };
+            hearing.set(Some((judging::place_of(&spot), row)));
+            pick.call(spot.event.iter().cloned().collect());
+            let (camera, extent) = {
+                let scene = scene.borrow();
+                (scene.aim.with(|camera| *camera), scene.extent.get())
+            };
+            if let Some((camera, extent)) = camera.zip(extent) {
+                turn.call(judging::looked_at(camera, spot.at, &extent));
+            }
+            let (from, to) = judging::round(spot.at);
+            let looped = view.peek().looping;
+            live.change(|live| live.looped = Some((from, to)));
+            send.call(Edit::Audition { from, to, looped });
+        })
+    };
+    let step = use_callback(move |forward: bool| {
+        if !view.peek().judging {
+            waiting.set(true);
+            return send.call(Edit::View(AudioEditorAction::ShowJudge { on: true }));
+        }
+        let next = {
+            let hearing = hearing.peek();
+            judging::step(&places.peek(), hearing.as_ref().map(|(place, row)| (place, *row)), forward)
+        };
+        if let Some(next) = next {
+            hear.call(next);
+        }
+    });
+    use_effect(move || {
+        if !places.read().is_empty() && *waiting.peek() {
+            waiting.set(false);
+            hear.call(0);
+        }
+    });
+    let judging_shown = use_memo(move || view.read().judging);
+    {
+        let live = live.clone();
+        use_effect(move || {
+            if !judging_shown() && hearing.peek().is_some() {
+                hearing.set(None);
+                live.change(|live| live.looped = None);
+                if view.peek().looping {
+                    send.call(Edit::Unloop);
+                }
+            }
+        });
+    }
+    // The place being heard, while it's listed still.
+    let heard_place = move || {
+        let hearing = hearing.peek();
+        let (place, _) = hearing.as_ref()?;
+        let spot = places.peek().iter().find(|spot| judging::place_of(spot) == *place).cloned()?;
+        let group = opened.peek().as_ref().and_then(|shown| shown.group)?;
+        Some((spot, group))
+    };
+    let accept = use_callback(move |()| {
+        let Some((spot, id)) = heard_place() else { return };
+        let actions = project.peek().editing.group(id).map(|group| judging::accepted(group, &spot)).unwrap_or_default();
+        accepted.write().insert(judging::place_of(&spot));
+        if !actions.is_empty() {
+            send.call(Edit::Editing(actions));
+        }
+        step.call(true);
+    });
+    let put_back = {
+        let scene = scene.clone();
+        use_callback(move |()| {
+            let Some((spot, id)) = heard_place() else { return };
+            let request = {
+                let (project, scene) = (project.peek(), scene.borrow());
+                let plays: std::collections::BTreeMap<_, _> = scene.marks.iter().map(|mark| (&mark.id, mark.at)).collect();
+                project.editing.group(id).map(|group| judging::put_back(group, &spot, scene.lead, |event| plays.get(&event.id).copied()))
+            };
+            if let Some(request) = request {
+                accepted.write().insert(judging::place_of(&spot));
+                send.call(Edit::Engine(vec![Ask::Edit(request)]));
+            }
+        })
+    };
+    let other_line = use_callback(move |()| {
+        let Some((spot, id)) = heard_place() else { return };
+        let request = project.peek().editing.group(id).and_then(|group| judging::other_line(group, &spot));
+        if let Some(request) = request {
+            send.call(Edit::Engine(vec![Ask::Edit(request)]));
+        }
+    });
     let press_key = {
         let (scene, live, feed) = (scene.clone(), live.clone(), feed.clone());
         use_callback(move |key: AudioKey| {
@@ -443,8 +684,22 @@ pub fn AudioEditor(
                 return;
             }
             match key {
-                AudioKey::SwitchSides => return send.call(Edit::View(other_side(side()))),
+                AudioKey::SwitchSides => return switch.call(other_side(side())),
                 AudioKey::FindHits => return find.call(()),
+                AudioKey::QuantiseBar => {
+                    let on = !view.peek().quantising;
+                    return send.call(Edit::View(AudioEditorAction::ShowQuantise { on }));
+                }
+                AudioKey::Quantise => return apply.call(()),
+                AudioKey::Judge => {
+                    let on = !view.peek().judging;
+                    return send.call(Edit::View(AudioEditorAction::ShowJudge { on }));
+                }
+                AudioKey::NextPlace => return step.call(true),
+                AudioKey::PreviousPlace => return step.call(false),
+                AudioKey::AcceptPlace => return accept.call(()),
+                AudioKey::PutBackPlace => return put_back.call(()),
+                AudioKey::OtherLine => return other_line.call(()),
                 AudioKey::NextHit | AudioKey::PreviousHit => {
                     let next = {
                         let scene = scene.borrow();
@@ -470,8 +725,47 @@ pub fn AudioEditor(
                 }
                 AudioKey::PickNone if chosen().is_none() => return send.call(Edit::Select(Vec::new())),
                 AudioKey::PickNone => return pick.call(Picked::new()),
+                AudioKey::DeleteHits if chosen().is_none() && !selected.peek().is_empty() && scene.borrow().audio.is_some() => {
+                    let gone = cuts::removed(&selected.peek());
+                    return send.call(Edit::Items(gone));
+                }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
+                AudioKey::Tool(tool) => {
+                    // In hand at once: the next press can come before the page is drawn.
+                    scene.borrow_mut().tool = tool;
+                    return send.call(Edit::View(AudioEditorAction::SetEditTool { tool }));
+                }
+                AudioKey::SliceHere => {
+                    let actions = {
+                        let scene = scene.borrow();
+                        let mut at: Vec<f64> = scene.marks.iter().filter(|mark| scene.picked.contains(&mark.id)).map(|mark| mark.at - scene.lead).collect();
+                        if at.is_empty() {
+                            at.push(f64::from(*playhead.peek()));
+                        }
+                        scene.sliced(kit_row(&scene), &at)
+                    };
+                    if !actions.is_empty() {
+                        send.call(Edit::Items(actions));
+                    }
+                    return;
+                }
+                AudioKey::FillGaps => {
+                    let span = {
+                        let (plays, selected) = (plays.peek(), selected.peek());
+                        looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
+                    };
+                    let actions = {
+                        let scene = scene.borrow();
+                        // One slice picked: the gaps it touches.
+                        let (from, to) = span.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+                        scene.filled(kit_row(&scene), (from - 0.001, to + 0.001))
+                    };
+                    if !actions.is_empty() {
+                        send.call(Edit::Items(actions));
+                    }
+                    return;
+                }
                 _ => {}
             }
             let picked = {
@@ -649,6 +943,32 @@ pub fn AudioEditor(
         }
     };
 
+    let listed = {
+        let look = look.clone();
+        use_memo(use_reactive!(|(look,)| {
+            places
+                .read()
+                .iter()
+                .map(|spot| {
+                    let (kind, amount) = judging::words(spot);
+                    Listed {
+                        count: spot.count.clone(),
+                        kind,
+                        amount,
+                        ink: spot.class.as_ref().map(|class| drawn::class_color(&look, class).css()),
+                        why: spot.why.clone(),
+                        other: spot.other.is_some(),
+                    }
+                })
+                .collect::<Vec<_>>()
+        }))
+    };
+    let row = use_memo(move || {
+        let hearing = hearing.read();
+        let (place, _) = hearing.as_ref()?;
+        places.read().iter().position(|spot| judging::place_of(spot) == *place)
+    });
+
     // ── the page ────────────────────────────────────────────────────────
     let chrome = &look.chrome;
     let Some(name) = opened.read().as_ref().map(|shown| shown.name.clone()) else {
@@ -656,20 +976,8 @@ pub fn AudioEditor(
             div { "data-audio-editor": "none", style: "flex:1 1 0; align-self:stretch; background:{chrome.surface_sunken.css()};" }
         };
     };
-    let edited = {
-        let project = project.read();
-        opened
-            .read()
-            .as_ref()
-            .and_then(|shown| shown.group)
-            .and_then(|group| {
-                project
-                    .editing
-                    .group(group)
-                    .map(|group| group.tracks.iter().any(|track| track.lanes.is_some()))
-            })
-            .unwrap_or(false)
-    };
+    let looped = view.read().looping;
+    let edited = opened.read().as_ref().is_some_and(|shown| edited(&project.read(), shown));
     let (mics, drums, kit) = {
         let (project, opened, marks) = (project.read(), opened.read(), marks.read());
         let shown = opened.as_ref();
@@ -682,6 +990,7 @@ pub fn AudioEditor(
                 ink: drawn::mic_color(&project, &look, shown, mic).css(),
                 class: mic.class.clone(),
                 trigger: mic.trigger,
+                alone: mic.alone,
             })
             .collect();
         let group = shown.and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
@@ -697,6 +1006,30 @@ pub fn AudioEditor(
         (mics, drums, shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.len() > 1))
     };
     let following = view.read().following;
+    let held = view.read().tool;
+    let cuts = scene.borrow().audio.is_some();
+    let unlined = live.clone();
+    let cursor = match held {
+        _ if !cuts => "default",
+        EditTool::Pointer => "default",
+        EditTool::Slice => "crosshair",
+        EditTool::Slip => "grab",
+        EditTool::Trim => "col-resize",
+        EditTool::Fade => "ew-resize",
+    };
+    let (barred, quantises, grooved) = {
+        let (view, project) = (view.read(), project.read());
+        let groove = view.quantise.groove.and_then(|track| project.tracks.get(track)).map(|track| track.name.clone());
+        (view.quantising, view.quantise, groove)
+    };
+    let ready = !classes.is_empty() && !hits.is_empty();
+    let under = BAR + if barred { bar::TALL } else { 0.0 };
+    let comes = previewed.as_ref().map(|said| Comes {
+        before: said.before.average_ms,
+        after: said.after.average_ms,
+        moves: said.report.moved as usize,
+    });
+    let rooted = own.clone();
     let has_selection = !selected.read().is_empty();
     rsx! {
         div {
@@ -713,11 +1046,32 @@ pub fn AudioEditor(
                     Press { name: "Notes", word: "Notes", onpress: move |()| onnotes.call(()) }
                     Gap {}
                 }
-                if edited {
-                    Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Playing })) }
-                    Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })) }
+                for (tool, icon) in [
+                    (EditTool::Pointer, icon::POINTER),
+                    (EditTool::Slice, icon::SLICE),
+                    (EditTool::Slip, icon::SLIP),
+                    (EditTool::Trim, icon::TRIM),
+                    (EditTool::Fade, icon::FADE),
+                ] {
+                    Press {
+                        key: "{tool.name()}",
+                        name: tool.name(),
+                        icon,
+                        on: held == tool,
+                        off: !cuts && tool != EditTool::Pointer,
+                        onpress: move |()| send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
+                    }
                 }
-                Press { name: "Find hits", word: if busy { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
+                Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
+                Gap {}
+                Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
+                Press { name: "Quantise bar", word: "Quantise", on: barred, off: !ready, onpress: move |()| press_key.call(AudioKey::QuantiseBar) }
+                Press { name: "Places worth a listen", word: "Judge", on: judging_shown(), off: !ready, onpress: move |()| press_key.call(AudioKey::Judge) }
+                if edited {
+                    Gap {}
+                    Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| switch.call(Side::Playing) }
+                    Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| switch.call(Side::Recorded) }
+                }
                 div { style: "flex:1 1 0; min-width:0;" }
                 Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetFollow { on: !following })) }
                 Gap {}
@@ -731,79 +1085,125 @@ pub fn AudioEditor(
                 Press { name: "Show the selection", icon: icon::SELECTION, off: !has_selection, onpress: move |()| press_key.call(AudioKey::FitSelection) }
                 Press { name: "Show everything", icon: icon::ALL, onpress: move |()| press_key.call(AudioKey::FitAll) }
             }
-            div { style: "position:relative; flex:1 1 0; min-height:0;",
-                div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
-                    Mics {
-                        mics,
-                        stand,
-                        head,
-                        kit,
-                        onclass: move |(track, down): (track::TrackId, f64)| {
-                            let (project, opened) = (project.peek(), opened.peek());
-                            if let Some(shown) = opened.as_ref() {
-                                let class = shown.mics.iter().find(|mic| mic.track == track).and_then(|mic| mic.class.as_ref());
-                                menu.set(Some(Opened { at: (-HEADS / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
-                            }
-                        },
-                        ontrigger: move |(track, on): (track::TrackId, bool)| {
-                            let edit = opened.peek().as_ref().map(|shown| hits::mic_changed(&project.peek(), shown, track, |held| held.key = on));
-                            if let Some(edit) = edit {
-                                send.call(Edit::Editing(edit));
-                            }
-                        },
-                    }
-                    // The rulers' heads: over the mics scrolled under them.
-                    div { style: "position:absolute; left:0; top:0; right:0; height:{head}px; background:{chrome.surface_sunken.css()};",
-                        Drums {
-                            drums,
-                            busy: busy,
-                            onsense: move |(class, db): (editing::ClassLabel, f64)| {
-                                let group = opened.peek().as_ref().and_then(|shown| shown.group);
-                                if let Some(group) = group {
-                                    send.call(Edit::Engine(hits::sensed(group, &class, db)));
+            if barred {
+                QuantiseBar {
+                    quantise: quantises,
+                    groove: grooved,
+                    comes,
+                    working: trying.read().waits(),
+                    part: picked.read().len() > 1,
+                    busy,
+                    onset: move |quantise| send.call(Edit::View(AudioEditorAction::SetQuantise { quantise })),
+                    ongroove: move |x: f64| {
+                        let Some(own) = rooted.borrow().clone() else { return };
+                        spawn(async move {
+                            let left = own.get_client_rect().await.map_or(0.0, |rect| rect.origin.x);
+                            grooving.set(Some((x - left).max(0.0)));
+                        });
+                    },
+                    onapply: move |()| apply.call(()),
+                }
+            }
+            div { style: "flex:1 1 0; min-height:0; display:flex;",
+                div { style: "position:relative; flex:1 1 0; min-width:0; align-self:stretch;",
+                    div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
+                        Mics {
+                            mics,
+                            stand,
+                            head,
+                            kit,
+                            onclass: move |(track, down): (track::TrackId, f64)| {
+                                let (project, opened) = (project.peek(), opened.peek());
+                                if let Some(shown) = opened.as_ref() {
+                                    let class = shown.mics.iter().find(|mic| mic.track == track).and_then(|mic| mic.class.as_ref());
+                                    menu.set(Some(Opened { at: (-HEADS / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
+                                }
+                            },
+                            onalone: move |(track, alone): (track::TrackId, bool)| send.call(Edit::View(AudioEditorAction::SetTrackAlone { track, alone })),
+                            ontrigger: move |(track, on): (track::TrackId, bool)| {
+                                let edit = opened.peek().as_ref().map(|shown| hits::mic_changed(&project.peek(), shown, track, |held| held.key = on));
+                                if let Some(edit) = edit {
+                                    send.call(Edit::Editing(edit));
                                 }
                             },
                         }
+                        // The rulers' heads: over the mics scrolled under them.
+                        div { style: "position:absolute; left:0; top:0; right:0; height:{head}px; background:{chrome.surface_sunken.css()};",
+                            Drums {
+                                drums,
+                                busy: busy,
+                                onsense: move |(class, db): (editing::ClassLabel, f64)| {
+                                    let group = opened.peek().as_ref().and_then(|shown| shown.group);
+                                    if let Some(group) = group {
+                                        send.call(Edit::Engine(hits::sensed(group, &class, db)));
+                                    }
+                                },
+                            }
+                        }
+                    }
+                    div {
+                        "data-geometry": "audio-editor",
+                        style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
+                        onmouseleave: move |_| unlined.change(|live| live.line = None),
+                        "data-pointer-capture": "",
+                        onmousedown: pressed,
+                        ondoubleclick: twice,
+                        oncontextmenu: |event| event.prevent_default(),
+                        onmousemove: move |event| moved(&event, true, &|at, held| Some(Raw::Move { at, held })),
+                        onmouseup: move |event| let_go(&event, false, &|at, held| Some(Raw::Up { at, held })),
+                        onwheel: wheeled,
+                        onpointerdown: finger(Box::new(move |fingers, id, at| fingers.press(id, at, now(), on_hit(at)))),
+                        onpointermove: finger(Box::new(Fingers::slide)),
+                        onpointerup: finger(Box::new(move |fingers, id, at| fingers.lift(id, at, now()))),
+                        onpointercancel: finger(Box::new(|fingers, _, _| {
+                            fingers.gone();
+                            Touched::Dropped
+                        })),
+                        Lanes {
+                            sheet,
+                            aim: aim.clone(),
+                            media: arrived,
+                            meter,
+                            onsize: move |now: (f64, f64)| {
+                                if *size.peek() != now {
+                                    size.set(now);
+                                }
+                            },
+                        }
+                        Over { live, aim, classes: rows }
                     }
                 }
-                div {
-                    "data-geometry": "audio-editor",
-                    style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none;",
-                    "data-pointer-capture": "",
-                    onmousedown: pressed,
-                    ondoubleclick: twice,
-                    oncontextmenu: |event| event.prevent_default(),
-                    onmousemove: move |event| moved(&event, true, &|at, held| Some(Raw::Move { at, held })),
-                    onmouseup: move |event| let_go(&event, false, &|at, held| Some(Raw::Up { at, held })),
-                    onwheel: wheeled,
-                    onpointerdown: finger(Box::new(move |fingers, id, at| fingers.press(id, at, now(), on_hit(at)))),
-                    onpointermove: finger(Box::new(Fingers::slide)),
-                    onpointerup: finger(Box::new(move |fingers, id, at| fingers.lift(id, at, now()))),
-                    onpointercancel: finger(Box::new(|fingers, _, _| {
-                        fingers.gone();
-                        Touched::Dropped
-                    })),
-                    Lanes {
-                        sheet,
-                        aim: aim.clone(),
-                        media: arrived,
-                        meter,
-                        onsize: move |now: (f64, f64)| {
-                            if *size.peek() != now {
-                                size.set(now);
+                if judging_shown() {
+                    Judging {
+                        places: listed,
+                        now: row,
+                        tall: size().1,
+                        looping: looped,
+                        working: judging_now.read().waits(),
+                        more: reads.read().judged.as_ref().and_then(|(_, said)| said.as_ref()).is_some_and(|said| said.spots.len() >= judging::MOST as usize),
+                        onpick: move |row| hear.call(row),
+                        onloop: move |on: bool| {
+                            send.call(Edit::View(AudioEditorAction::SetAuditionLoop { on }));
+                            let again = hearing.peek().as_ref().map(|(_, row)| *row);
+                            match again {
+                                Some(row) if on => hear.call(row),
+                                _ if !on => send.call(Edit::Unloop),
+                                _ => {}
                             }
                         },
+                        onaccept: move |()| accept.call(()),
+                        onback: move |()| put_back.call(()),
+                        onother: move |()| other_line.call(()),
                     }
-                    Over { live, aim, classes: rows }
                 }
             }
             if let Some(Opened { at: (x, y), rows }) = menu() {
                 Menu {
                     rows: rows.iter().map(|(word, on, _)| MenuRow::item(word.clone(), *on)).collect::<Vec<_>>(),
                     left: HEADS + x,
-                    top: BAR + y,
+                    top: under + y,
                     width: 190.0,
-                    room: Some((HEADS + size().0, BAR + size().1)),
+                    room: Some((HEADS + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some((_, _, offer)) = rows.get(n) {
                             offered.call(offer.clone());
@@ -811,6 +1211,24 @@ pub fn AudioEditor(
                     },
                     on_close: move |()| {
                         menu.set(None);
+                        refocus.call(());
+                    },
+                }
+            }
+            if let Some((left, (rows, picks))) = grooving().zip(opened.read().as_ref().map(|shown| quantise::groove_rows(&project.read(), shown, quantises.groove))) {
+                Menu {
+                    rows,
+                    left,
+                    top: under,
+                    width: 220.0,
+                    room: Some((HEADS + size().0, under + size().1)),
+                    on_pick: move |n: usize| {
+                        if let Some(groove) = picks.get(n) {
+                            send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove: *groove, ..quantises } }));
+                        }
+                    },
+                    on_close: move |()| {
+                        grooving.set(None);
                         refocus.call(());
                     },
                 }
@@ -829,12 +1247,23 @@ fn down(at: Point) -> Raw {
     }
 }
 
-fn other_side(side: Side) -> AudioEditorAction {
-    AudioEditorAction::ShowSide {
-        side: match side {
-            Side::Playing => Side::Recorded,
-            Side::Recorded => Side::Playing,
-        },
+/// The first mic edited with the kit: what a key or a menu edits through.
+fn kit_row(scene: &Scene) -> usize {
+    scene.rows.iter().position(|row| !row.alone).unwrap_or(0)
+}
+
+/// Whether what's shown has an edit to tell from its recording.
+fn edited(project: &ProjectState, shown: &Shown) -> bool {
+    shown
+        .group
+        .and_then(|group| project.editing.group(group))
+        .is_some_and(|group| group.tracks.iter().any(|track| track.lanes.is_some()))
+}
+
+const fn other_side(side: Side) -> Side {
+    match side {
+        Side::Playing => Side::Recorded,
+        Side::Recorded => Side::Playing,
     }
 }
 

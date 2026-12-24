@@ -37,6 +37,7 @@ mod lighting_no_allocation;
 mod live_taps;
 mod loading;
 mod media_pin;
+mod missing_media;
 mod midi;
 mod midi_in;
 mod midi_out;

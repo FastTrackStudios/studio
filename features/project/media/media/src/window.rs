@@ -254,20 +254,42 @@ impl Window {
     /// frames aren't here yet, the reader is asked for them (from `from`)
     /// and the read tried again after each rest, at most [`MOST_RESTS`]
     /// times. Playing (no rest), the same as `read`: real-time safe.
+    ///
+    /// What a waiting window gives is a copy, checked once it's made: the
+    /// reader moves the ring on for another clip of the same file while
+    /// this one is still read (two clips crossfading), and a render has
+    /// nobody to miss a block for, it must come out the same every time.
     pub fn read_waiting(&self, from: u64, until: u64) -> Option<Reading<'_>> {
-        if let Some(reading) = self.read(from, until) {
+        let Some(rest) = self.rest else { return self.read(from, until) };
+        if let Some(reading) = self.read_copied(from, until) {
             return Some(reading);
         }
-        let rest = self.rest?;
         let at = if self.way.reversed { until.saturating_sub(1) } else { from };
         for _ in 0..MOST_RESTS {
             self.want(at);
             rest();
-            if let Some(reading) = self.read(from, until) {
+            if let Some(reading) = self.read_copied(from, until) {
                 return Some(reading);
             }
         }
         None
+    }
+
+    /// [`read`](Window::read), its frames copied out of the window: none if
+    /// they weren't all here, or were overwritten while they were copied.
+    /// It allocates: only for a [waiting](Window::waiting) window.
+    fn read_copied(&self, from: u64, until: u64) -> Option<Reading<'_>> {
+        let reading = self.read(from, until)?;
+        let until = if self.way.looped { until } else { until.min(self.info.frames) };
+        let samples = (from..until).flat_map(|frame| (0..self.channels).map(move |channel| (frame, channel))).map(|(frame, channel)| reading.sample(frame, channel)).collect();
+        reading.kept().then_some(Reading {
+            window: self,
+            from,
+            until,
+            generation: None,
+            landing: None,
+            copied: Some(samples),
+        })
     }
 
     pub fn info(&self) -> MediaInfo {
@@ -321,7 +343,7 @@ impl Window {
             && self.landing_from.load(Ordering::Relaxed) <= from
             && until <= self.landing_end.load(Ordering::Relaxed)
         {
-            return Some(Reading { window: self, from, until, generation: None, landing: Some(landing) });
+            return Some(Reading { window: self, from, until, generation: None, landing: Some(landing), copied: None });
         }
         let generation = self.generation.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
@@ -332,7 +354,7 @@ impl Window {
         let until = if until > 0 && head.contains(&(until - 1)) && from < self.head_from { self.head_from } else { until };
         if from >= until || (head.start <= from && until <= head.end) {
             // All of it in the head, or past the end.
-            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None, landing: None });
+            return Some(Reading { window: self, from: u64::MAX, until: 0, generation: None, landing: None, copied: None });
         }
         (start <= from && until <= end).then_some(Reading {
             window: self,
@@ -340,6 +362,7 @@ impl Window {
             until,
             generation: Some(generation),
             landing: None,
+            copied: None,
         })
     }
 
@@ -519,11 +542,20 @@ pub struct Reading<'a> {
     generation: Option<u64>,
     /// Read from the landing, at this generation of it.
     landing: Option<u64>,
+    /// Frames `from..until` themselves, interleaved, for a render that
+    /// waits ([`Window::read_waiting`]): nothing overwrites these.
+    copied: Option<Box<[f32]>>,
 }
 
 impl Reading<'_> {
-    /// Frame `frame`'s sample on `channel` (the last channel past it).
+    /// Frame `frame`'s sample on `channel` (the last channel past it), one of
+    /// the frames asked for.
     pub fn sample(&self, frame: u64, channel: usize) -> f32 {
+        if let Some(copied) = &self.copied {
+            let channel = channel.min(self.window.channels - 1);
+            let at = frame.checked_sub(self.from).map(|ahead| ahead as usize * self.window.channels + channel);
+            return at.and_then(|at| copied.get(at)).copied().unwrap_or(0.0);
+        }
         if self.landing.is_some() {
             let window = self.window;
             let channel = channel.min(window.channels - 1);
@@ -706,6 +738,30 @@ mod tests {
         assert!(all_there(&window, 3, 10));
         window.fill(&mut source, &mut scratch, 1_000);
         assert!(all_there(&window, 3, 50));
+    }
+
+    /// Two crossfading clips of one file share its window, so the reader
+    /// moved the ring on for one while a render still read the other: a few
+    /// milliseconds of a kit's mics came out different one render in three.
+    #[test]
+    fn what_a_render_waited_for_stays_as_read_wherever_the_ring_goes() {
+        let mut source = Ramp(1_000);
+        let window = Window::open(info(1_000), &mut source, 0, SHAPE).waiting(|| {});
+        let mut scratch = Vec::new();
+        window.fill(&mut source, &mut scratch, 1_000);
+        // From the head into the ring.
+        let reading = window.read_waiting(5, 30).expect("there");
+        window.want(505);
+        while window.fill(&mut source, &mut scratch, 1_000) > 0 {}
+        for frame in 5..30 {
+            assert_eq!((reading.sample(frame, 0), reading.sample(frame, 1)), (frame as f32, -(frame as f32)));
+        }
+        assert!(reading.kept());
+        // Up to the media's end and past it: silence there.
+        window.want(980);
+        while window.fill(&mut source, &mut scratch, 1_000) > 0 {}
+        let last = window.read_waiting(990, 1_010).expect("there");
+        assert_eq!((last.sample(999, 0), last.sample(1_000, 0)), (999.0, 0.0));
     }
 
     #[test]

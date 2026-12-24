@@ -103,7 +103,7 @@ pub fn restore(edit: &[Item], source: &[Item], edit_lane: LaneId, (from, to): (f
             fade_out,
             markers: None,
         };
-        out.actions.extend(items::copies(item, edit_lane, &placed, new_id));
+        out.actions.extend(items::copies(item, edit_lane, &placed, &[], new_id));
     }
     out.crossfades = usize::from(met_before && xfade > 0.0) + usize::from(met_after && xfade > 0.0);
     out

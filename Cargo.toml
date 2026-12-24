@@ -334,6 +334,7 @@ marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
+media-finding = { path = "features/project/media/media-finding" }
 media-streaming = { path = "features/project/media/media-streaming" }
 media-streaming-conformance = { path = "features/project/media/media-streaming-conformance" }
 media-streaming-fake = { path = "features/project/media/media-streaming-fake" }

@@ -6,9 +6,13 @@
 //!
 //! - played at least [`APART_IN_STEPS`] of a sixteenth apart, they were two
 //!   strokes: the one it costs least goes to the line beside, when that is
-//!   free;
+//!   free (never one on its written note for one that isn't);
 //! - else they were one gesture, played loosely: the lesser rides the
 //!   leader as far from it as it was played.
+//!
+//! A flam between two drums (under [`FLAM_IN_STEPS`] of a sixteenth) sent a
+//! whole sixteenth apart is one gesture too, when neither is on a written
+//! note: the one nearer its line leads.
 //!
 //! Either way it is a doubt: a person's to hear.
 
@@ -24,8 +28,11 @@ use crate::preset::PlanPreset;
 const ROOM: f64 = 0.014;
 /// Played this much of a sixteenth apart, two strokes are two lines'.
 const APART_IN_STEPS: f64 = 0.55;
+/// Played nearer than this much of a sixteenth, two drums' strokes are a
+/// flam: not two lines', unless the part writes one.
+const FLAM_IN_STEPS: f64 = 0.45;
 /// Two strokes this close are one moment and move as one, s.
-const MOMENT: f64 = 0.015;
+pub(super) const MOMENT: f64 = 0.015;
 /// How often the strokes are gone through: a settled pair can meet its next.
 const ROUNDS: usize = 6;
 
@@ -93,11 +100,19 @@ impl Settling<'_> {
         let played = self.hits[b].time - self.hits[a].time;
         let lands = self.lands(b, fate, target) - self.lands(a, fate, target);
         let one_moment = played <= MOMENT;
-        if one_moment && (lands - played).abs() < 0.001 || !one_moment && lands >= ROOM.min(played) {
+        let both_lead = lead_a == a && lead_b == b && target[a].is_some() && target[b].is_some();
+        let sixteenth = self.sixteenth(self.hits[b].time);
+        let written = |i: usize| target[i].as_ref().is_some_and(|fit| fit.reason == Reason::Midi);
+        let spread = both_lead
+            && self.hits[a].class != self.hits[b].class
+            && played < FLAM_IN_STEPS * sixteenth
+            && lands > 0.9 * sixteenth
+            && !written(a)
+            && !written(b);
+        if !spread && (one_moment && (lands - played).abs() < 0.001 || !one_moment && lands >= ROOM.min(played)) {
             return false;
         }
-        let both_lead = lead_a == a && lead_b == b && target[a].is_some() && target[b].is_some();
-        if both_lead && played >= APART_IN_STEPS * self.sixteenth(self.hits[b].time) {
+        if both_lead && played >= APART_IN_STEPS * sixteenth {
             let before = if k >= 2 { self.lands(order[k - 2], fate, target) } else { f64::NEG_INFINITY };
             let after = order.get(k + 1).map_or(f64::INFINITY, |n| self.lands(*n, fate, target));
             if let Some((moved, line)) = self.line_beside((a, b), (before, after), target) {
@@ -112,7 +127,15 @@ impl Settling<'_> {
                 return true;
             }
         }
-        let (lead, rider) = self.leads(lead_a, lead_b, fate, target);
+        let (lead, rider) = if spread {
+            let off = |i: usize| {
+                let from = self.hits[i].time - (self.lean_at)(self.hits[i].time);
+                target[i].as_ref().map_or(f64::INFINITY, |fit| (fit.line - from).abs())
+            };
+            if off(a) <= off(b) { (a, b) } else { (b, a) }
+        } else {
+            self.leads(lead_a, lead_b, fate, target)
+        };
         fate[rider] = Fate::Rides(lead, Reason::Rides(self.hits[lead].id.clone()));
         target[rider] = None;
         true
@@ -126,9 +149,11 @@ impl Settling<'_> {
         let cost = |i: usize, line: f64| (line - (self.hits[i].time - (self.lean_at)(self.hits[i].time))).abs();
         let earlier = self.beside(line_b.min(line_a), -1.0);
         let later = self.beside(line_a.max(line_b), 1.0);
+        let written = |i: usize| target[i].as_ref().is_some_and(|fit| fit.reason == Reason::Midi);
+        let (holds_a, holds_b) = (written(a) && !written(b), written(b) && !written(a));
         let options = [
-            (earlier - before >= ROOM && line_b - earlier >= ROOM).then(|| (a, earlier, cost(a, earlier) + cost(b, line_b))),
-            (after - later >= ROOM && later - line_a >= ROOM).then(|| (b, later, cost(a, line_a) + cost(b, later))),
+            (!holds_a && earlier - before >= ROOM && line_b - earlier >= ROOM).then(|| (a, earlier, cost(a, earlier) + cost(b, line_b))),
+            (!holds_b && after - later >= ROOM && later - line_a >= ROOM).then(|| (b, later, cost(a, line_a) + cost(b, later))),
         ];
         options.into_iter().flatten().min_by(|x, y| x.2.total_cmp(&y.2)).map(|(i, line, _)| (i, line))
     }

@@ -184,9 +184,11 @@ pub fn Palettes(hands: Hands, family: Family) -> Element {
         Family::Hit => "hit",
         _ => "word",
     };
-    let rows = if entries.len() > 5 { "two" } else { "one" };
+    // Six levels still fit across: one row, so the fader under it keeps its height.
+    let across = if family == Family::Level && entries.len() == 6 { 6 } else { 5 };
+    let rows = if entries.len() > across { "two" } else { "one" };
     rsx! {
-        div { class: "gn-palettes k-{kind} {rows}", "data-desk-family": "{family.name()}",
+        div { class: if across == 6 { "gn-palettes k-{kind} {rows} six" } else { "gn-palettes k-{kind} {rows}" }, "data-desk-family": "{family.name()}",
             for entry in entries {
                 if family == Family::Hit {
                     HitPad { key: "{entry.id}", hands, entry }

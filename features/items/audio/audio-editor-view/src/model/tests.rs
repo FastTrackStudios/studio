@@ -1,13 +1,14 @@
-use audio_editor::{AudioKey, AudioView, Camera, Extent, Side};
+use audio_editor::{AudioKey, AudioView, Camera, EditTool, Extent, Side};
 use audio_editor_canvas::{Aim, HIT_ROW, Held, RULER, Standing};
 use editing::{ClassLabel, EventId};
 use comping::{CompingAction, Lane, LaneId};
-use item::{Item, ItemId};
+use item::{Item, ItemAction, ItemId};
 use project::{
     ProjectState,
     lanes::{LaneAction, Owner},
 };
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use tool::{Button, Input, Out, Point, Tool as _};
 use track::{Track, TrackId};
@@ -227,6 +228,9 @@ fn hand() -> (Hand, Aim) {
         classes: ["Kick", "Snare"].map(ClassLabel::new).into(),
         marks: [mark("k1", "Kick", 1.0), mark("s1", "Snare", 2.0), mark("k2", "Kick", 3.0), mark("s2", "Snare", 3.03)].into(),
         picked: Picked::new(),
+        tool: EditTool::Pointer,
+        audio: None,
+        lead: 0.005,
     };
     (Hand::new(Rc::new(RefCell::new(scene))), aim)
 }
@@ -490,3 +494,77 @@ fn seek_rig() -> SeekRig {
 }
 
 tool_conformance::suite!(seek_rig);
+
+// ── the tools ───────────────────────────────────────────────────────────
+
+/// [`hand`] with `tool` in hand and the slices' audio under it.
+fn cutter(tool: EditTool) -> Hand {
+    let (hand, _) = hand();
+    {
+        let scene = hand.scene();
+        let mut scene = scene.borrow_mut();
+        let on = |row: &Row| -> Vec<Item> {
+            row.slices
+                .iter()
+                .map(|slice| Item {
+                    offset: slice.from + 1.0,
+                    ..Item::new(slice.item, row.track, audio_item::KIND, slice.from, slice.to - slice.from)
+                })
+                .collect()
+        };
+        let plays: Vec<Rc<Vec<Item>>> = scene.rows.iter().map(|row| Rc::new(on(row))).collect();
+        let items = item::Items::from_items(plays.iter().flat_map(|items| items.iter().cloned()));
+        (scene.tool, scene.audio) = (tool, Some((plays, items)));
+    }
+    hand
+}
+
+/// The item actions `out` commits, by item.
+fn cuts(out: Out<Act>) -> Vec<ItemAction> {
+    match out {
+        Out::Commit(acts) => match &acts[..] {
+            [Act::Edit(Edit::Items(actions))] => actions.clone(),
+            other => panic!("no edit of the audio: {other:?}"),
+        },
+        other => panic!("nothing done: {other:?}"),
+    }
+}
+
+#[test]
+fn the_slice_tool_cuts_every_mic_a_little_before_the_hit_its_near() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let split = |id: u64, at: f64, new: u64| ItemAction::SplitItem { id: ItemId(id), at, new_id: ItemId(new) };
+    let mut hand = cutter(EditTool::Slice);
+    assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left))), [split(1, 7.0, 32), split(11, 7.0, 33), split(21, 7.0, 34)]);
+    // On a hit, or beside it, the cut goes before its attack; its row still
+    // takes hold of the hit.
+    assert_eq!(cuts(hand.input(&place, &press(200.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
+    assert!(matches!(hand.input(&place, &press(200.0, RULER + HIT_ROW + 4.0, Button::Left)), Out::Preview { actions, .. } if matches!(actions[..], [Act::Pick(_)])));
+    hand.input(&place, &let_go(200.0, RULER + HIT_ROW + 4.0));
+    assert_eq!(cuts(hand.input(&place, &press(206.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
+    assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 350.0, Button::Left))), [split(31, 7.0, 32)], "the one edited alone");
+}
+
+#[test]
+fn a_tool_dragged_is_drawn_as_it_goes_and_done_once() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    for (tool, x) in [(EditTool::Slip, 700.0), (EditTool::Trim, 520.0), (EditTool::Fade, 520.0), (EditTool::Pointer, 502.0)] {
+        let mut hand = cutter(tool);
+        assert_eq!(hand.input(&place, &press(x, HEAD + 50.0, Button::Left)), Out::Nothing, "{tool:?} held");
+        let Out::Preview { actions, .. } = hand.input(&place, &moved(x + 40.0, HEAD + 50.0)) else { panic!("{tool:?} draws nothing") };
+        let [Act::Cut(drawn)] = &actions[..] else { panic!("{tool:?}: {actions:?}") };
+        let done = cuts(hand.input(&place, &let_go(x + 40.0, HEAD + 50.0)));
+        assert_eq!(&done, drawn, "{tool:?}: what's drawn is what's done");
+        let of: BTreeSet<u64> = done.iter().filter_map(ItemAction::moves_or_reshapes).map(|id| id.0 / 10).collect();
+        assert_eq!(of, BTreeSet::from([0, 1, 2]), "{tool:?}: every mic of the kit, and not the one edited alone");
+    }
+}
+
+#[test]
+fn the_recording_on_show_is_never_cut() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = cutter(EditTool::Slice);
+    hand.scene().borrow_mut().audio = None;
+    assert_eq!(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left)), Out::Nothing);
+    assert!(matches!(hand.input(&place, &let_go(700.0, HEAD + 50.0)), Out::Commit(acts) if acts.contains(&Act::Edit(Edit::Seek(7.0)))), "a click, as with the pointer");
+}

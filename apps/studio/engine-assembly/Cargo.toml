@@ -170,6 +170,8 @@ media-store.workspace = true
 peak-store.workspace = true
 # Streaming on this device: its five actions.
 streaming-store.workspace = true
+# A song's missing files looked for (`media_finding.find_missing`).
+media-finding.workspace = true
 media-streaming.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true

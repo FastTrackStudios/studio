@@ -27,7 +27,7 @@ const dx = process.env.DX ?? "target/dx";
 const nodeUrl = process.env.NODE_URL && new URL(process.env.NODE_URL);
 const space = process.env.DEMO_SPACE ?? "demo";
 const APPS = [
-  { name: "session", package: "session-app" },
+  { name: "session", package: "session" },
   { name: "ignition", package: "ignition" },
   { name: "signal", package: "signal" },
 ];

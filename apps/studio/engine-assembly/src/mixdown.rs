@@ -326,6 +326,28 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
     Ok(actions)
 }
 
+/// How far either side of what is rendered an item is still loaded,
+/// seconds: past any latency the copy plays on for.
+const NEAR: f64 = 2.0;
+
+/// The project with only the items that sound between `from` and `upto`:
+/// a copy is built an item at a time, and a kit cut at every hit has twenty
+/// thousand of them (25 s before the first sample of a listen).
+pub(crate) fn sounding(state: ProjectState, from: f64, upto: f64) -> ProjectState {
+    let elsewhere: Vec<ProjectAction> = state
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.end() < from - NEAR || item.position > upto + NEAR)
+        .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
+        .collect();
+    if elsewhere.is_empty() {
+        return state;
+    }
+    // One the rules keep (locked, say) keeps them all: slower, the same sound.
+    state.apply_all(&elsewhere).unwrap_or(state)
+}
+
 /// The items and effects on tracks `heard` silences by the mixer's own
 /// solo rule ([`mixer::Mixer::passes`]), taken out of the copy: what can't
 /// be heard is never loaded or hosted. A copy's players load every item's media whole (it
@@ -417,10 +439,10 @@ impl Mixing for Copy {
 }
 
 impl EngineMixdown {
-    /// A copy of the song playing from `from`, hearing `hears`, with taps
-    /// on `tapped`.
-    fn copy(&self, hears: &Hears, from: f64, tapped: &[TrackId]) -> Result<Copy, String> {
-        let state = self.project.state();
+    /// A copy of the song playing from `from` to `upto`, hearing `hears`,
+    /// with taps on `tapped`.
+    fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId]) -> Result<Copy, String> {
+        let state = sounding(self.project.state(), from, upto);
         // The live engine's plug-in host, and what its instances hold now:
         // the copy makes instances of its own (the live ones play on,
         // untouched) and loads that state into them (old Studio's render
@@ -510,12 +532,12 @@ impl Mixdown for EngineMixdown {
         crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
     }
 
-    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
-        Ok(Box::new(self.copy(hears, from, &[])?))
+    fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
+        Ok(Box::new(self.copy(hears, (from, upto), &[])?))
     }
 
-    fn start_tapped(&self, points: &[render::Point], from: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
-        let copy = self.copy(&Hears::Master, from, &points.iter().map(|point| point.track).collect::<Vec<_>>())?;
+    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
+        let copy = self.copy(&Hears::Master, (from, upto), &points.iter().map(|point| point.track).collect::<Vec<_>>())?;
         let taps = crate::taps::EngineTaps {
             mix: Arc::clone(&copy.engine.mix),
             project: copy.engine.project.clone(),

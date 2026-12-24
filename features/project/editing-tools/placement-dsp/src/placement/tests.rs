@@ -181,6 +181,23 @@ fn the_replay_goes_nearer_the_attack_before_a_stretch_is_forced() {
 }
 
 #[test]
+fn two_pieces_that_only_just_meet_still_crossfade() {
+    // A double 39 ms apart (and near it) pulled up to 40 ms further apart:
+    // somewhere the replayed decay just reaches the piece before.
+    for apart in [0.030, 0.039, 0.050, 0.080] {
+        for wider in 1..=80 {
+            let by = f64::from(wider) * 0.000_5;
+            let hits = [hit(1.0, -by / 2.0), hit(1.0 + apart, by / 2.0), hit(1.5, 0.0)];
+            let out = placed(&hits, (0.0, 2.0), &[]);
+            for piece in &out.pieces {
+                let fade = piece.crossfade.unwrap_or(1.0);
+                assert!(fade >= 0.002 - 1e-9, "{apart} s apart, {by} s wider: {:.2} ms", fade * 1000.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn strokes_a_few_ms_apart_and_take_edges_leave_no_silence() {
     // Two strokes 6–15 ms apart (a flam, a double kick; nearer than the
     // lead the engine keeps them one moment), the second sent 10 to 80 ms

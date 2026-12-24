@@ -38,6 +38,9 @@
 //! - **Stereo stays stereo.** Phases are driven from the mid (L + R); each
 //!   channel keeps its input phase offset from the mid, so the image does
 //!   not smear.
+//! - **Mics stay in phase.** Several sources stretched alike each drive
+//!   their phases from one guide ([`Source::guide`]) instead of their own
+//!   mid, keeping their offset from it as a stereo channel does.
 //! - **Transients stay sharp.** A jump in spectral energy (an onset) resets
 //!   the phases to the input's for that frame.
 //!
@@ -54,6 +57,14 @@ use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 pub trait Source {
     /// Fill `left` and `right` with frames `start .. start + left.len()`.
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]);
+
+    /// The frames `start ..` of what this source is to stay in phase with,
+    /// mono: a kit's mics are each a source of their own, and all take
+    /// their phases from one guide, so what one stroke put on two of them
+    /// stays as far apart as it was. `false` (nothing written): its own.
+    fn guide(&mut self, _start: i64, _guide: &mut [f32]) -> bool {
+        false
+    }
 }
 
 /// Frame size and overlap.
@@ -75,6 +86,14 @@ impl Config {
             frame: target.next_power_of_two().max(256),
             overlap: 4,
         }
+    }
+
+    /// How far before the input frame it plays a stretcher reads, at most
+    /// (on a [`seek`](Stretcher::seek)): half a frame, and the hop before
+    /// it that the first phases' advance is measured over.
+    #[must_use]
+    pub const fn reach_back(&self) -> usize {
+        self.frame / 2 + self.frame / self.overlap
     }
 }
 
@@ -124,6 +143,9 @@ pub struct Stretcher {
     /// Frames read from the source, per channel: now, and one hop before.
     read: [Vec<f32>; 2],
     read_before: [Vec<f32>; 2],
+    /// The guide's frame, and its spectra: now, and one hop before.
+    guide: Vec<f32>,
+    guided: [Vec<Complex32>; 2],
     /// Input spectra: now, and one hop before, per channel.
     now: [Vec<Complex32>; 2],
     before: [Vec<Complex32>; 2],
@@ -182,6 +204,8 @@ impl Stretcher {
             time: zeros(n),
             read: [zeros(n), zeros(n)],
             read_before: [zeros(n), zeros(n)],
+            guide: zeros(n),
+            guided: [czeros(bins), czeros(bins)],
             now: [czeros(bins), czeros(bins)],
             before: [czeros(bins), czeros(bins)],
             bins_in: vec![In::default(); bins],
@@ -311,6 +335,8 @@ impl Stretcher {
             time,
             read,
             read_before,
+            guide,
+            guided,
             now,
             before,
             bins_in,
@@ -342,19 +368,31 @@ impl Stretcher {
             analyse(&**fft, fft_scratch, window, time, src_before, spec_before);
         }
 
-        // The mid: phases, advances, each channel's offset from it; and
+        let mut is_guided = true;
+        for (spec, at) in guided.iter_mut().zip([start, start.saturating_sub(hop_i)]) {
+            is_guided = is_guided && source.guide(at, guide);
+            if is_guided {
+                analyse(&**fft, fft_scratch, window, time, guide, spec);
+            }
+        }
+
+        // The mid (or the guide in its place): phases, advances, each channel's offset from it; and
         // how much of the frame's energy is new (an onset).
         let expected = core::f32::consts::TAU * count_to_f32(hop) / count_to_f32(n);
         let (mut flux, mut energy) = (0.0f32, 0.0f32);
         let [now_l, now_r] = &*now;
         let [before_l, before_r] = &*before;
+        let [guide_now, guide_before] = &*guided;
         for (k, (bin, ((&l, &r), (&bl, &br)))) in bins_in
             .iter_mut()
             .zip(now_l.iter().zip(now_r).zip(before_l.iter().zip(before_r)))
             .enumerate()
         {
-            let mid = l + r;
-            let mid_before = bl + br;
+            let own = (l + r, bl + br);
+            let (mid, mid_before) = match (guide_now.get(k), guide_before.get(k)) {
+                (Some(&g), Some(&gb)) if is_guided => (g, gb),
+                _ => own,
+            };
             let phase = mid.arg();
             let centre_turn = expected * count_to_f32(k);
             bin.phase = phase;

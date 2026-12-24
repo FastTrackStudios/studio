@@ -50,6 +50,7 @@ show.workspace = true
 lighting-item.workspace = true
 room.workspace = true
 render.workspace = true
+media-finding.workspace = true
 media-streaming.workspace = true
 workspace.workspace = true
 history.workspace = true
