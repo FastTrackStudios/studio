@@ -155,10 +155,16 @@ pub fn symbol_extent(chord: &ChordInstance, style: &HarmonyStyle) -> SymbolExten
 /// vertical fraction. Symbols without a bass ignore `stack`.
 #[must_use]
 pub fn stacked_symbol_extent(chord: &ChordInstance, style: &HarmonyStyle, stack: f64) -> SymbolExtent {
-    let (left, right) = style.reach(&chord.full_symbol, chord.display_override.as_deref(), chord.parsed.bass_vertical, stack, || {
-        let extent = params_extent(&chord_layout::chord_to_harmony_params(chord, style).with_bass_stack(stack));
-        (extent.left, extent.right)
-    });
+    let (left, right) = style.reach(
+        &chord.full_symbol,
+        chord.display_override.as_deref(),
+        chord.parsed.bass_vertical,
+        stack,
+        || {
+            let extent = params_extent(&chord_layout::chord_to_harmony_params(chord, style).with_bass_stack(stack));
+            (extent.left, extent.right)
+        },
+    );
     SymbolExtent { left, right }
 }
 

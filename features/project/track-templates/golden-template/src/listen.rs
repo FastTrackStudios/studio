@@ -58,9 +58,15 @@ pub fn take_peaks(source: &[Vec<f32>], rate: u32, offset: f64, length: f64, bloc
                 let (min, max) = if hi - lo >= per {
                     // Folded from the cache: every peak the span touches.
                     let (first, last) = (lo / per, hi.div_ceil(per).min(fine[c].len()).max(lo / per));
-                    let (mx, mn) = fine[c][first..last].iter().fold((i16::MIN, i16::MAX), |(mx, mn), (pmax, pmin)| (mx.max(*pmax), mn.min(*pmin)));
+                    let (mx, mn) = fine[c][first..last]
+                        .iter()
+                        .fold((i16::MIN, i16::MAX), |(mx, mn), (pmax, pmin)| (mx.max(*pmax), mn.min(*pmin)));
                     // In f32, as the cache's reader divides (`PeakLevel::pair`).
-                    if mx < mn { (0.0, 0.0) } else { (f64::from(f32::from(mn) / 32767.0), f64::from(f32::from(mx) / 32767.0)) }
+                    if mx < mn {
+                        (0.0, 0.0)
+                    } else {
+                        (f64::from(f32::from(mn) / 32767.0), f64::from(f32::from(mx) / 32767.0))
+                    }
                 } else {
                     let span = &channel[lo..hi];
                     let (mx, mn) = span.iter().fold((f32::MIN, f32::MAX), |(mx, mn), v| (mx.max(*v), mn.min(*v)));
@@ -117,7 +123,11 @@ pub fn gate_threshold(levels: &[(f64, f64)], gates: &Gates) -> Option<f64> {
         .copied()
         .filter(|(h, _)| *h >= loudest - gates.under_hits_db && *h >= gates.dead_trigger_db)
         .reduce(|(h, f), (h2, f2)| (h.min(h2), f.max(f2)))?;
-    Some((hits - gates.under_hits_db).max(floor + gates.over_floor_db).min(hits - gates.over_floor_db))
+    Some(
+        (hits - gates.under_hits_db)
+            .max(floor + gates.over_floor_db)
+            .min(hits - gates.over_floor_db),
+    )
 }
 
 /// BS.1770's K-weighting, one channel (old Studio's `KWeightingFilter`,
@@ -140,7 +150,11 @@ impl KWeighting {
         let vb = vh.powf(0.499_666_774_154_541_6);
         let k = (PI * f0 / rate).tan();
         let (k2, denom) = (k * k, 1.0 + k / q + k * k);
-        let b1 = [(vh + vb * k / q + k2) / denom, 2.0 * (k2 - vh) / denom, (vh - vb * k / q + k2) / denom];
+        let b1 = [
+            (vh + vb * k / q + k2) / denom,
+            2.0 * (k2 - vh) / denom,
+            (vh - vb * k / q + k2) / denom,
+        ];
         let a1 = [2.0 * (k2 - 1.0) / denom, (1.0 - k / q + k2) / denom];
         let (f0, q) = (38.135_470_876_024_44, 0.500_327_037_323_877_3);
         let k = (PI * f0 / rate).tan();
@@ -189,7 +203,10 @@ pub fn block_energies(left: &[f32], right: &[f32], rate: f64, block: usize) -> V
 /// The loudest short-term loudness, LUFS: blocks summed in pairs to steps,
 /// `window-steps` steps to a window.
 pub fn short_term_max(sums: &[(f64, usize)], loudness: &KitLoudness) -> Option<f64> {
-    let steps: Vec<(f64, usize)> = sums.chunks(2).map(|c| c.iter().fold((0.0, 0_usize), |(s, n), (a, b)| (s + a, n + b))).collect();
+    let steps: Vec<(f64, usize)> = sums
+        .chunks(2)
+        .map(|c| c.iter().fold((0.0, 0_usize), |(s, n), (a, b)| (s + a, n + b)))
+        .collect();
     let window = (loudness.window_steps as usize).min(steps.len()).max(1);
     steps
         .windows(window)
@@ -212,7 +229,11 @@ pub fn resampled(samples: &[f64], from: f64, to: f64) -> Vec<f64> {
     (0..count)
         .map(|n| {
             let (a, b) = ((n as f64 * ratio) as usize, (((n + 1) as f64 * ratio) as usize).min(samples.len()));
-            if b > a { samples[a..b].iter().sum::<f64>() / (b - a) as f64 } else { samples.get(a).copied().unwrap_or(0.0) }
+            if b > a {
+                samples[a..b].iter().sum::<f64>() / (b - a) as f64
+            } else {
+                samples.get(a).copied().unwrap_or(0.0)
+            }
         })
         .collect()
 }
@@ -223,7 +244,15 @@ pub fn resampled(samples: &[f64], from: f64, to: f64) -> Vec<f64> {
 pub fn hits(items: &[(f64, Vec<f64>, f64)], rate: f64, found: &Fundamental) -> Vec<f64> {
     let envelopes: Vec<(f64, Vec<f64>)> = items
         .iter()
-        .map(|(start, samples, gain)| (*start, resampled(samples, rate, found.onset_rate).iter().map(|s| (s * gain).abs()).collect()))
+        .map(|(start, samples, gain)| {
+            (
+                *start,
+                resampled(samples, rate, found.onset_rate)
+                    .iter()
+                    .map(|s| (s * gain).abs())
+                    .collect(),
+            )
+        })
         .collect();
     let loudest = envelopes.iter().flat_map(|(_, e)| e.iter().copied()).fold(0.0_f64, f64::max);
     if loudest <= 0.0 {
@@ -261,7 +290,9 @@ pub fn fundamental(hits: &[f64], sources: &[Vec<f64>], low: f64, high: f64, foun
     let fft = planner.plan_fft_forward(window);
     let mut spectrum = fft.make_output_vec();
     let mut total = vec![0.0; spectrum.len()];
-    let hann: Vec<f64> = (0..window).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / window as f64).cos()).collect();
+    let hann: Vec<f64> = (0..window)
+        .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / window as f64).cos())
+        .collect();
     let mut counted = 0;
     for hit in hits.iter().step_by(step) {
         let from = ((hit + found.after_attack_ms / 1000.0) * found.rate).round() as usize;
@@ -302,6 +333,10 @@ pub fn fundamental(hits: &[f64], sources: &[Vec<f64>], low: f64, high: f64, foun
     let log = |i: usize| total.get(i).map_or(0.0, |m| m.max(1e-12).ln());
     let (left, centre, right) = (log(at - 1), log(at), log(at + 1));
     let curve = left - 2.0 * centre + right;
-    let offset = if curve.abs() > 1e-12 { (0.5 * (left - right) / curve).clamp(-0.5, 0.5) } else { 0.0 };
+    let offset = if curve.abs() > 1e-12 {
+        (0.5 * (left - right) / curve).clamp(-0.5, 0.5)
+    } else {
+        0.0
+    };
     Some((at as f64 + offset) * bin)
 }

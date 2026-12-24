@@ -47,7 +47,9 @@ pub(crate) fn unwritten(project: &ProjectState, track: TrackId) -> bool {
 /// Track `track`'s fixed-lane lines, after its strip; empty when it has
 /// none written.
 pub(crate) fn header(project: &ProjectState, track: TrackId) -> String {
-    let Some(comping) = writable(project, track) else { return String::new() };
+    let Some(comping) = writable(project, track) else {
+        return String::new();
+    };
     let mut text = String::from("    FREEMODE 2\n    FIXEDLANES 9 0 0 0 0\n");
     if let Some(Choice::Lane(lane)) = comping.active()
         && let Some(index) = comping.lane_index(lane)
@@ -55,7 +57,10 @@ pub(crate) fn header(project: &ProjectState, track: TrackId) -> String {
         let mask = 1u64 << index;
         let _ = writeln!(text, "    LANESOLO {} {} 0 0 0 0 0 0", mask & 0xffff_ffff, mask >> 32);
     }
-    let record = comping.record_lane().and_then(|lane| comping.lane_index(lane)).map_or(-1, |index| index as i64);
+    let record = comping
+        .record_lane()
+        .and_then(|lane| comping.lane_index(lane))
+        .map_or(-1, |index| index as i64);
     let _ = writeln!(text, "    LANEREC {record} -1 -1 0");
     let names: Vec<String> = comping.lanes().iter().map(|lane| super::quoted(&lane.name)).collect();
     let _ = writeln!(text, "    LANENAME {}", names.join(" "));
@@ -65,14 +70,20 @@ pub(crate) fn header(project: &ProjectState, track: TrackId) -> String {
 /// Track `track`'s `ITEMLANES` and comp areas (`LINKEDLANE`), before its
 /// items; empty when it has none written.
 pub(crate) fn areas(project: &ProjectState, track: TrackId) -> String {
-    let Some(comping) = writable(project, track) else { return String::new() };
+    let Some(comping) = writable(project, track) else {
+        return String::new();
+    };
     let mut text = String::new();
     let _ = writeln!(text, "    ITEMLANES {}", comping.lanes().len());
     for comp in comping.comps() {
         let Some(onto) = comp_lane(comping, &comp.name) else { continue };
         for area in &comp.areas {
             let Some(from) = comping.lane_index(area.lane) else { continue };
-            let _ = writeln!(text, "    LINKEDLANE {} {} {from} {onto} -1 {} {}", area.start, area.end, area.fade_in, area.fade_out);
+            let _ = writeln!(
+                text,
+                "    LINKEDLANE {} {} {from} {onto} -1 {} {}",
+                area.start, area.end, area.fade_in, area.fade_out
+            );
         }
     }
     text

@@ -62,13 +62,7 @@ pub struct SatDesign {
     pub knobs: &'static [KnobSpec],
 }
 
-const fn knob(
-    param: &'static str,
-    legend: &'static str,
-    x: f64,
-    d: f64,
-    style: KnobStyle,
-) -> KnobSpec {
+const fn knob(param: &'static str, legend: &'static str, x: f64, d: f64, style: KnobStyle) -> KnobSpec {
     KnobSpec {
         param,
         legend,
@@ -150,13 +144,7 @@ const DELUXE_KNOBS: &[KnobSpec] = &[
 const BLUEBOX_KNOBS: &[KnobSpec] = &[
     knob("drive", "Pentode", 120.0, 58.0, KnobStyle::Bakelite),
     knob("character_a", "Triode", 232.0, 58.0, KnobStyle::Bakelite),
-    knob(
-        "character_b",
-        "Saturation",
-        344.0,
-        50.0,
-        KnobStyle::Bakelite,
-    ),
+    knob("character_b", "Saturation", 344.0, 50.0, KnobStyle::Bakelite),
     knob("bias", "Density", 452.0, 42.0, KnobStyle::Bakelite),
     knob("tilt", "Air", 556.0, 42.0, KnobStyle::Bakelite),
     knob("sag", "Cal", 660.0, 42.0, KnobStyle::Bakelite),
@@ -302,8 +290,7 @@ pub fn character_legends(profile_id: &str) -> (&'static str, &'static str) {
         "clip" => ("Ceiling", "Knee"),
         "crush" => ("Bits", "Rate"),
         "deluxe" => ("Crunch", "Darkness"),
-        "bluebox" | "bluebox_low" | "bluebox_high" | "bluebox_alt" | "bluebox_alt_low"
-        | "bluebox_alt_high" => ("Triode", "Saturation"),
+        "bluebox" | "bluebox_low" | "bluebox_high" | "bluebox_alt" | "bluebox_alt_low" | "bluebox_alt_high" => ("Triode", "Saturation"),
         _ => ("Character", "Colour"),
     }
 }
@@ -319,9 +306,7 @@ pub fn SatFace(
     let _ = frame;
     let design = design_for(&profile_id);
     // An unknown id draws the first profile; an empty table draws nothing.
-    let Some(profile) = saturation::profiles::profile_by_id(&profile_id)
-        .or_else(|| saturation::profiles::PROFILES.first())
-    else {
+    let Some(profile) = saturation::profiles::profile_by_id(&profile_id).or_else(|| saturation::profiles::PROFILES.first()) else {
         return rsx! {};
     };
     // The rail's own width, from fts-audio-ui rather than from
@@ -330,11 +315,7 @@ pub fn SatFace(
     // for anything but the plugin build.
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
-    let value = |name: &str, fallback: f32| {
-        handles
-            .get(name)
-            .map_or(fallback, fts_audio_ui::ParamHandle::normalized)
-    };
+    let value = |name: &str, fallback: f32| handles.get(name).map_or(fallback, fts_audio_ui::ParamHandle::normalized);
     // The curve is drawn from what actually shapes it — the same struct the
     // plugin hands to `saturation_dsp::profiles::apply` on the audio thread.
     let defaults = saturation::profiles::Controls::default();
@@ -486,9 +467,7 @@ fn CurveView(
     let body = accent;
 
     // An unknown id draws the first profile; an empty table draws nothing.
-    let Some(profile) = saturation::profiles::profile_by_id(&profile_id)
-        .or_else(|| saturation::profiles::PROFILES.first())
-    else {
+    let Some(profile) = saturation::profiles::profile_by_id(&profile_id).or_else(|| saturation::profiles::PROFILES.first()) else {
         return rsx! {};
     };
     let mut pre = saturation_dsp::preamp::ClassAPreamp::new(48_000.0);
@@ -512,17 +491,12 @@ fn CurveView(
         let x = -1.0 + 2.0 * f64::from(i) / f64::from(samples);
         let y = match profile.engine {
             // the measured models draw their own stages
-            saturation::profiles::Engine::Deluxe => saturation_dsp::deluxe::static_curve(
-                &saturation_dsp::profiles::deluxe_params(&controls),
-                x,
-            )
-            .clamp(-1.0, 1.0),
+            saturation::profiles::Engine::Deluxe => {
+                saturation_dsp::deluxe::static_curve(&saturation_dsp::profiles::deluxe_params(&controls), x).clamp(-1.0, 1.0)
+            }
             saturation::profiles::Engine::Bluebox { sat_freq, alt_tube } => {
-                saturation_dsp::bluebox::static_curve(
-                    &saturation_dsp::profiles::bluebox_params(&controls, sat_freq, alt_tube),
-                    x,
-                )
-                .clamp(-1.0, 1.0)
+                saturation_dsp::bluebox::static_curve(&saturation_dsp::profiles::bluebox_params(&controls, sat_freq, alt_tube), x)
+                    .clamp(-1.0, 1.0)
             }
             saturation::profiles::Engine::Preamp => {
                 let shaped = pre.transfer(dsp_core::num::f64_to_f32(x)) * makeup;
@@ -530,13 +504,7 @@ fn CurveView(
             }
         };
         let (px, py) = ((x * half).mul_add(2.0, cx), cy - y * half);
-        let _ = write!(
-            path,
-            "{}{:.1} {:.1}",
-            if i == 0 { "M " } else { " L " },
-            px,
-            py
-        );
+        let _ = write!(path, "{}{:.1} {:.1}", if i == 0 { "M " } else { " L " }, px, py);
     }
     // The corner markers on the solid-state panel sit where the curve gives
     // up, which is the drive it takes to reach the rail.

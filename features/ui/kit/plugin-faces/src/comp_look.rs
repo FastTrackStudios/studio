@@ -155,8 +155,7 @@ fn look(file: &str) -> Look {
 }
 
 fn fx(shader: &str, params: &[(&str, f64)]) -> ShaderFx {
-    let params: BTreeMap<String, f64> =
-        params.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
+    let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
     ShaderFx {
         shader: shader.into(),
         params,
@@ -212,10 +211,7 @@ pub fn apply_saturator(scene: &mut Scene, file: &str) {
         return;
     };
     light(scene, &l);
-    let glass_id = format!(
-        "asset:{}",
-        scene.add_asset("text/wgsl", GLASS.as_bytes().to_vec()).0
-    );
+    let glass_id = format!("asset:{}", scene.add_asset("text/wgsl", GLASS.as_bytes().to_vec()).0);
     let windows: Vec<NodeId> = scene
         .walk(scene.root)
         .into_iter()
@@ -227,10 +223,7 @@ pub fn apply_saturator(scene: &mut Scene, file: &str) {
         .collect();
     for id in windows {
         if let Some(n) = scene.node_mut(id) {
-            n.shader = Some(fx(
-                &glass_id,
-                &[("strength", 0.42), ("p0", 0.0), ("p1", 0.4)],
-            ));
+            n.shader = Some(fx(&glass_id, &[("strength", 0.42), ("p0", 0.0), ("p1", 0.4)]));
         }
     }
     // Tape reels: the knob light on their spun flanges, from a frame that
@@ -244,10 +237,7 @@ pub fn apply_saturator(scene: &mut Scene, file: &str) {
     if reels.is_empty() {
         return;
     }
-    let knob_id = format!(
-        "asset:{}",
-        scene.add_asset("text/wgsl", KNOB.as_bytes().to_vec()).0
-    );
+    let knob_id = format!("asset:{}", scene.add_asset("text/wgsl", KNOB.as_bytes().to_vec()).0);
     for id in reels {
         if let Some(n) = scene.node_mut(id) {
             let side = n.size.width.max(1.0);
@@ -269,18 +259,9 @@ pub fn apply_saturator(scene: &mut Scene, file: &str) {
 
 fn light(scene: &mut Scene, l: &Look) {
     let l = *l;
-    let plate_id = format!(
-        "asset:{}",
-        scene.add_asset("text/wgsl", PLATE.as_bytes().to_vec()).0
-    );
-    let knob_id = format!(
-        "asset:{}",
-        scene.add_asset("text/wgsl", KNOB.as_bytes().to_vec()).0
-    );
-    let glass_id = format!(
-        "asset:{}",
-        scene.add_asset("text/wgsl", GLASS.as_bytes().to_vec()).0
-    );
+    let plate_id = format!("asset:{}", scene.add_asset("text/wgsl", PLATE.as_bytes().to_vec()).0);
+    let knob_id = format!("asset:{}", scene.add_asset("text/wgsl", KNOB.as_bytes().to_vec()).0);
+    let glass_id = format!("asset:{}", scene.add_asset("text/wgsl", GLASS.as_bytes().to_vec()).0);
 
     let page = scene.pages()[0];
     let Some(top) = scene.node(page).and_then(|p| p.children.first().copied()) else {
@@ -300,11 +281,7 @@ fn light(scene: &mut Scene, l: &Look) {
             }
             continue;
         }
-        if !n
-            .control
-            .as_ref()
-            .is_some_and(|c| matches!(c.kind, ControlKind::Knob { .. }))
-        {
+        if !n.control.as_ref().is_some_and(|c| matches!(c.kind, ControlKind::Knob { .. })) {
             continue;
         }
         knob_light(scene, id, &knob_id, &l);
@@ -327,15 +304,7 @@ fn plate_light(scene: &mut Scene, plate: NodeId, shader: &str, l: &Look) {
                 matches!(c.kind, NodeKind::Rectangle | NodeKind::Vector)
                     && matches!(
                         c.name.as_str(),
-                        "grain"
-                            | "smear"
-                            | "sheen"
-                            | "plate"
-                            | "gloss"
-                            | "left field"
-                            | "right field"
-                            | "top field"
-                            | "bottom field"
+                        "grain" | "smear" | "sheen" | "plate" | "gloss" | "left field" | "right field" | "top field" | "bottom field"
                     )
             })
         })
@@ -343,10 +312,7 @@ fn plate_light(scene: &mut Scene, plate: NodeId, shader: &str, l: &Look) {
         .max()
         .unwrap_or(0);
     let mut n = Node::new(NodeKind::Frame, "plate light");
-    n.size = frame::document::proto::Size {
-        width: w,
-        height: h,
-    };
+    n.size = frame::document::proto::Size { width: w, height: h };
     n.layout_child.absolute = true;
     n.parent = Some(plate);
     n.shader = Some(fx(

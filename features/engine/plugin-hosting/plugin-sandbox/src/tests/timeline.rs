@@ -10,12 +10,12 @@ use std::{
     time::Duration,
 };
 
-use plugin_host::{AudioPort, Ports};
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
+use plugin_host::{AudioPort, Ports};
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Follow, Timeline, TimelineEvent};
@@ -57,7 +57,8 @@ impl Processor for Listener {
         }
         let timeline = inputs.get::<Timeline>(1).expect("the timeline");
         let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        self.follow.block(timeline, block.frames, |run| heard.push((block.start, run.offset, run.position.0)));
+        self.follow
+            .block(timeline, block.frames, |run| heard.push((block.start, run.offset, run.position.0)));
     }
 }
 
@@ -78,9 +79,20 @@ fn event(offset: u32, position: i64) -> TimelineEvent {
 #[test]
 fn every_run_crosses_and_a_missed_block_is_a_jump_to_where_the_song_is() {
     let path = std::env::temp_dir().join(format!("plugin-sandbox-timeline-{}", std::process::id()));
-    let region = Region::create(&path, Shape { channels: 2, max_frames: FRAMES }).unwrap();
+    let region = Region::create(
+        &path,
+        Shape {
+            channels: 2,
+            max_frames: FRAMES,
+        },
+    )
+    .unwrap();
     let opened = Region::open(&path).unwrap();
-    let (heard, hold, stop) = (Arc::<Mutex<Vec<_>>>::default(), Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
+    let (heard, hold, stop) = (
+        Arc::<Mutex<Vec<_>>>::default(),
+        Arc::<AtomicBool>::default(),
+        Arc::<AtomicBool>::default(),
+    );
     let child = {
         let listener = Listener {
             heard: Arc::clone(&heard),
@@ -93,7 +105,13 @@ fn every_run_crosses_and_a_missed_block_is_a_jump_to_where_the_song_is() {
             serve(&opened, &mut served, &stop);
         })
     };
-    let mut sandboxed = SandboxedProcessor::new(region, ports(), Latencies { now: 0, most: 0 }, Duration::from_millis(500), Arc::new(Watch::default()));
+    let mut sandboxed = SandboxedProcessor::new(
+        region,
+        ports(),
+        Latencies { now: 0, most: 0 },
+        Duration::from_millis(500),
+        Arc::new(Watch::default()),
+    );
     let mut rig = Rig::new(
         &sandboxed,
         &Format {
@@ -107,7 +125,10 @@ fn every_run_crosses_and_a_missed_block_is_a_jump_to_where_the_song_is() {
         for event in events {
             rig.input::<Timeline>(1).unwrap().push(*event);
         }
-        rig.run(&mut sandboxed, &Block::new(n * u64::from(FRAMES), FRAMES, SampleRate::constant(48_000)));
+        rig.run(
+            &mut sandboxed,
+            &Block::new(n * u64::from(FRAMES), FRAMES, SampleRate::constant(48_000)),
+        );
     };
     // Block 0 plays from 9,000 and wraps to 1,000 on frame 32.
     run(&mut rig, 0, &[event(0, 9_000), event(32, 1_000)]);

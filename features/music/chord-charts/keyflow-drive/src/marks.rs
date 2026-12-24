@@ -28,7 +28,9 @@ impl<D: DriveAccess> Account<D> {
     /// Drive refused or couldn't be reached; a file there that doesn't read
     /// is never written over.
     pub async fn keep_marks(&self, song: &DocPath, who: &str, mine: &Annotations) -> Result<Annotations, DriveError> {
-        let path = marks_path(song, who).ok_or_else(|| DriveError::NotFound { path: song.as_str().to_owned() })?;
+        let path = marks_path(song, who).ok_or_else(|| DriveError::NotFound {
+            path: song.as_str().to_owned(),
+        })?;
         let mut lost = None;
         for _ in 0..TRIES {
             let hash = self.hash_of(&path).await?;
@@ -48,14 +50,20 @@ impl<D: DriveAccess> Account<D> {
                 Err(why) => return Err(why),
             }
         }
-        Err(lost.unwrap_or(DriveError::NotFound { path: path.as_str().to_owned() }))
+        Err(lost.unwrap_or(DriveError::NotFound {
+            path: path.as_str().to_owned(),
+        }))
     }
 
     /// The version of the file at `path` as its folder lists it; none: it isn't there.
     async fn hash_of(&self, path: &DocPath) -> Result<Option<String>, DriveError> {
         let folder = path.as_str().rsplit_once('/').and_then(|(folder, _)| DocPath::new(folder));
         match self.drive.list(&self.org, folder.as_ref()).await {
-            Ok(listing) => Ok(listing.entries.into_iter().find(|entry| &entry.path == path).and_then(|entry| entry.hash)),
+            Ok(listing) => Ok(listing
+                .entries
+                .into_iter()
+                .find(|entry| &entry.path == path)
+                .and_then(|entry| entry.hash)),
             Err(DriveError::NotFound { .. }) => Ok(None),
             Err(why) => Err(why),
         }
@@ -63,5 +71,7 @@ impl<D: DriveAccess> Account<D> {
 }
 
 fn read_marks(bytes: &[u8]) -> Result<Annotations, DriveError> {
-    serde_json::from_slice(bytes).map_err(|why| DriveError::Unexpected { why: format!("the marks there don't read: {why}") })
+    serde_json::from_slice(bytes).map_err(|why| DriveError::Unexpected {
+        why: format!("the marks there don't read: {why}"),
+    })
 }

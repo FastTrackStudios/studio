@@ -20,7 +20,11 @@ fn counts(window: &Window) -> Vec<(&'static str, u32)> {
 
 /// What rendered between `before` and `after`, by part.
 fn rendered(before: &[(&'static str, u32)], after: &[(&'static str, u32)]) -> Vec<(&'static str, u32)> {
-    before.iter().zip(after).map(|((name, then), (_, now))| (*name, now - then)).collect()
+    before
+        .iter()
+        .zip(after)
+        .map(|((name, then), (_, now))| (*name, now - then))
+        .collect()
 }
 
 #[test]
@@ -45,7 +49,11 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
 
     for n in 0..MOVES {
         // What the arrangement reports as the pointer moves: time and track.
-        let at = timeline_view_model::gesture::PointerAt { seconds: 3.0 + f64::from(n) * 0.1, track: Some(TrackId(1 + u64::from(n) % 8)), across: 0.5 };
+        let at = timeline_view_model::gesture::PointerAt {
+            seconds: 3.0 + f64::from(n) * 0.1,
+            track: Some(TrackId(1 + u64::from(n) % 8)),
+            across: 0.5,
+        };
         mine.does(|screen| screen.pointer_at(Some(at)));
         mine.tick();
         theirs.tick();
@@ -64,7 +72,10 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
     for (part, renders) in &theirs_rendered {
         match *part {
             // Presence goes out every other frame: at most one draw each.
-            "others" => assert!((1..=MOVES / 2 + 1).contains(renders), "the other window draws Cody's pointer at the presence rate: {renders}"),
+            "others" => assert!(
+                (1..=MOVES / 2 + 1).contains(renders),
+                "the other window draws Cody's pointer at the presence rate: {renders}"
+            ),
             other => assert_eq!(*renders, 0, "{other} re-rendered {renders} times in the other window"),
         }
     }
@@ -95,7 +106,11 @@ fn an_edit_re_renders_the_panels_that_show_the_project_and_not_the_root() {
     // The track's lane drawn (a canvas paints its name: it's in what the
     // arrangement says it draws, not in the markup).
     window.tick();
-    assert!(window.named("lane").iter().any(|name| name == "Keys"), "the new track's lane is drawn: {:?}", window.named("lane"));
+    assert!(
+        window.named("lane").iter().any(|name| name == "Keys"),
+        "the new track's lane is drawn: {:?}",
+        window.named("lane")
+    );
 }
 
 /// The project's reads (`project.latest`) that start on this thread, once
@@ -168,19 +183,30 @@ fn an_idle_window_never_reads_the_project_and_an_edit_reads_it_again() {
         window.tick();
     }
     assert_eq!(reads::take(), 0, "a second of idle frames reads nothing");
-    window.does(|screen| screen.run_action(track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Keys") }.into()));
+    window.does(|screen| {
+        screen.run_action(
+            track::TrackAction::AddTrack {
+                track: Track::new(TrackId(9), "Keys"),
+            }
+            .into(),
+        )
+    });
     window.tick();
     assert!(reads::take() >= 1, "an edit is read");
     window.tick();
-    assert!(window.named("lane").iter().any(|name| name == "Keys"), "and drawn: {:?}", window.named("lane"));
+    assert!(
+        window.named("lane").iter().any(|name| name == "Keys"),
+        "and drawn: {:?}",
+        window.named("lane")
+    );
 }
 
 /// Ignition's Macros page, under the launcher's Ignition state, AUTO on
 /// (as the page before it in the gallery leaves it): its clock ticking.
 mod ignition_page {
+    use crate::screen::{Platform, Screen};
     use dioxus::prelude::*;
     use launcher_model::navigation::Tab;
-    use crate::screen::{Platform, Screen};
 
     #[component]
     pub fn Macros() -> Element {
@@ -206,8 +232,20 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
     let mut room = Room::new(engine(), 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let mut wash = Column::new(ColumnId(1), "Wash colour", Some(palette::Target::Group("Wash".into())), Family::Colour);
-    wash.entries = vec![Entry { id: EntryId(1), name: "Off".into(), content: Content::Off, mode: Mode::default(), releases_all: false, tags: Vec::new() }];
+    let mut wash = Column::new(
+        ColumnId(1),
+        "Wash colour",
+        Some(palette::Target::Group("Wash".into())),
+        Family::Colour,
+    );
+    wash.entries = vec![Entry {
+        id: EntryId(1),
+        name: "Off".into(),
+        content: Content::Off,
+        mode: Mode::default(),
+        releases_all: false,
+        tags: Vec::new(),
+    }];
     common::run(&cody, actions::Action::Desk(DeskAction::AddColumn { column: wash, index: 0 })).expect("the desk takes a column");
     let platform = crate::screen::Platform {
         kind: "headless",
@@ -229,7 +267,13 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
     // Drawn, and drawn again: what the first frame starts (AUTO's first
     // pick, the desk read) settles.
     page.settle_until_quiet(0.0, std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
-    assert!(page.tree().elements.iter().any(|element| element.attrs.iter().any(|(name, _)| name == "data-desk-group")), "the Groups page is drawn");
+    assert!(
+        page.tree()
+            .elements
+            .iter()
+            .any(|element| element.attrs.iter().any(|(name, _)| name == "data-desk-group")),
+        "the Groups page is drawn"
+    );
     // Still: nothing re-renders, however long the clock runs.
     let watching = std::time::Instant::now();
     let mut updates = 0;
@@ -239,6 +283,8 @@ fn ignitions_macros_page_with_auto_on_renders_nothing_more_while_nothing_changes
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(updates, 0, "the page re-rendered {updates} times in {STILL_FOR:?} with nothing changing");
+    assert_eq!(
+        updates, 0,
+        "the page re-rendered {updates} times in {STILL_FOR:?} with nothing changing"
+    );
 }
-

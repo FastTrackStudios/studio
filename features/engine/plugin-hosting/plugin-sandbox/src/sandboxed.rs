@@ -92,9 +92,16 @@ pub(crate) struct Wiring {
 /// is side `c % 2` of the pair `c / 2`, and is channel `c` of its lane in
 /// the region.
 pub(crate) fn main_pairs(ports: &[Port], direction: Direction, first: &str) -> Vec<usize> {
-    let at = |name: &str| ports.iter().filter(|port| port.direction == direction).position(|port| port.name == name);
+    let at = |name: &str| {
+        ports
+            .iter()
+            .filter(|port| port.direction == direction)
+            .position(|port| port.name == name)
+    };
     let Some(head) = at(first) else { return Vec::new() };
-    std::iter::once(head).chain(plugin_audio::MAIN_PAIRS.iter().map_while(|name| at(name))).collect()
+    std::iter::once(head)
+        .chain(plugin_audio::MAIN_PAIRS.iter().map_while(|name| at(name)))
+        .collect()
 }
 
 /// Channel `c` of the main whose pairs are on `pairs` (a mono pair's one
@@ -200,7 +207,13 @@ impl SandboxedProcessor {
     /// plug-in has (`plugin_audio::ports_for`), its `latency` (and the most
     /// it may grow to, for the dry line), and how long the audio thread
     /// waits for a block.
-    pub fn new(region: Region, ports: impl Into<Vec<Port>>, latency: Latencies, deadline: Duration, watch: Arc<Watch>) -> SandboxedProcessor {
+    pub fn new(
+        region: Region,
+        ports: impl Into<Vec<Port>>,
+        latency: Latencies,
+        deadline: Duration,
+        watch: Arc<Watch>,
+    ) -> SandboxedProcessor {
         let shape = region.shape();
         let ports = ports.into();
         SandboxedProcessor {
@@ -242,7 +255,11 @@ impl SandboxedProcessor {
         // carrying whether it's live.
         let notes = self.wiring.notes.and_then(|port| inputs.get::<Midi>(port));
         let live = self.wiring.live.and_then(|port| inputs.get::<Midi>(port));
-        let mut track = notes.into_iter().flat_map(|notes| notes.iter()).map(|note| (note, false)).peekable();
+        let mut track = notes
+            .into_iter()
+            .flat_map(|notes| notes.iter())
+            .map(|note| (note, false))
+            .peekable();
         let mut played = live.into_iter().flat_map(|notes| notes.iter()).map(|note| (note, true)).peekable();
         let merged = std::iter::from_fn(move || match (track.peek(), played.peek()) {
             (Some((a, _)), Some((b, _))) if b.offset < a.offset => played.next(),

@@ -56,7 +56,9 @@ impl Processor for GainSound {
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let factor = self.0.factor();
         let frames = (block.frames as usize).min(out.frames());
         for channel in 0..out.channels().min(input.channels()) {
@@ -108,7 +110,9 @@ impl Processor for ToneSound {
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let step = self.live.pitch() / self.rate;
         let mut events = midi.iter().peekable();
         for k in 0..(block.frames as usize).min(out.frames()) {
@@ -119,7 +123,11 @@ impl Processor for ToneSound {
                     None => {}
                 }
             }
-            let now = if self.level > 0.0 { self.level * (self.phase * std::f32::consts::TAU).sin() } else { 0.0 };
+            let now = if self.level > 0.0 {
+                self.level * (self.phase * std::f32::consts::TAU).sin()
+            } else {
+                0.0
+            };
             self.phase = (self.phase + step).fract();
             let late = std::mem::replace(&mut self.line[self.at], now);
             self.at = (self.at + 1) % self.line.len();

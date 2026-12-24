@@ -30,7 +30,11 @@ fn the_config_file_moves_them_anywhere() {
     let file = "version 1\nsongs \"~/Drive/Studio/Songs\"\nsetlists Setlists\nperson \"Cody Wright\"\n";
     let config = run(&[], &[("/home/me/.config/studio/studio.styx", file)], &platform()).unwrap();
     assert_eq!(config.songs, PathBuf::from("/home/me/Drive/Studio/Songs"));
-    assert_eq!(config.setlists, PathBuf::from("/home/me/.config/studio/Setlists"), "relative to the file");
+    assert_eq!(
+        config.setlists,
+        PathBuf::from("/home/me/.config/studio/Setlists"),
+        "relative to the file"
+    );
     assert_eq!(config.person.as_deref(), Some("Cody Wright"));
     assert_eq!(config.file, Some(PathBuf::from("/home/me/.config/studio/studio.styx")));
 }
@@ -39,7 +43,11 @@ fn the_config_file_moves_them_anywhere() {
 fn the_environment_wins_and_can_name_another_file() {
     let file = "version 1\nsongs /media/usb/Songs\n";
     let config = run(
-        &[(ENV_CONFIG, "/media/usb/studio.styx"), (ENV_SETLISTS, "/srv/Setlists"), (ENV_PERSON, "Carter")],
+        &[
+            (ENV_CONFIG, "/media/usb/studio.styx"),
+            (ENV_SETLISTS, "/srv/Setlists"),
+            (ENV_PERSON, "Carter"),
+        ],
         &[("/media/usb/studio.styx", file)],
         &platform(),
     )
@@ -51,7 +59,10 @@ fn the_environment_wins_and_can_name_another_file() {
 
 #[test]
 fn a_named_file_that_isnt_there_is_refused() {
-    assert!(matches!(run(&[(ENV_CONFIG, "/nope.styx")], &[], &platform()), Err(ConfigError::Read { .. })));
+    assert!(matches!(
+        run(&[(ENV_CONFIG, "/nope.styx")], &[], &platform()),
+        Err(ConfigError::Read { .. })
+    ));
 }
 
 #[test]
@@ -76,10 +87,18 @@ fn with_no_data_folder_the_folders_must_be_set() {
 fn presets_and_the_device_s_settings_have_folders_of_their_own() {
     let config = run(&[], &[], &platform()).unwrap();
     assert_eq!(config.presets, PathBuf::from("/home/me/.local/share/studio/Presets"));
-    assert_eq!(config.factory_presets, Some(PathBuf::from("/home/me/.local/share/studio/Factory Presets")));
+    assert_eq!(
+        config.factory_presets,
+        Some(PathBuf::from("/home/me/.local/share/studio/Factory Presets"))
+    );
     assert_eq!(config.device_settings, Some(PathBuf::from("/home/me/.config/studio/device.styx")));
     let file = "version 1\npresets \"~/Drive/Presets\"\nfactory_presets /opt/studio/Presets\ndevice_settings here.styx\n";
-    let config = run(&[(ENV_PRESETS, "/srv/Presets")], &[("/home/me/.config/studio/studio.styx", file)], &platform()).unwrap();
+    let config = run(
+        &[(ENV_PRESETS, "/srv/Presets")],
+        &[("/home/me/.config/studio/studio.styx", file)],
+        &platform(),
+    )
+    .unwrap();
     assert_eq!(config.presets, PathBuf::from("/srv/Presets"), "the environment wins");
     assert_eq!(config.factory_presets, Some(PathBuf::from("/opt/studio/Presets")));
     assert_eq!(config.device_settings, Some(PathBuf::from("/home/me/.config/studio/here.styx")));
@@ -89,7 +108,10 @@ fn presets_and_the_device_s_settings_have_folders_of_their_own() {
 fn plugins_are_looked_for_where_configured_then_clap_path_then_the_platforms_folders() {
     let file = "version 1\nplugin_folders \"Plugins:~/More\"\n";
     let config = run(
-        &[(ENV_PLUGIN_FOLDERS, "/opt/studio/clap"), ("CLAP_PATH", "/opt/clap:/opt/studio/clap")],
+        &[
+            (ENV_PLUGIN_FOLDERS, "/opt/studio/clap"),
+            ("CLAP_PATH", "/opt/clap:/opt/studio/clap"),
+        ],
         &[("/home/me/.config/studio/studio.styx", file)],
         &platform(),
     )
@@ -106,9 +128,19 @@ fn plugins_are_looked_for_where_configured_then_clap_path_then_the_platforms_fol
         "configured (relative to the file), the variable, CLAP_PATH; each once"
     );
     let standard = &config.plugin_folders[4..];
-    assert!(!standard.is_empty() && standard.iter().all(|folder| folder.to_string_lossy().to_lowercase().contains("clap")), "{standard:?}");
+    assert!(
+        !standard.is_empty()
+            && standard
+                .iter()
+                .all(|folder| folder.to_string_lossy().to_lowercase().contains("clap")),
+        "{standard:?}"
+    );
     if cfg!(target_os = "macos") {
-        assert_eq!(standard[0], PathBuf::from("/home/me/Library/Audio/Plug-Ins/CLAP"), "~ is the home folder");
+        assert_eq!(
+            standard[0],
+            PathBuf::from("/home/me/Library/Audio/Plug-Ins/CLAP"),
+            "~ is the home folder"
+        );
     }
 }
 
@@ -123,9 +155,15 @@ fn the_rooms_are_kept_under_the_data_folder_or_where_the_file_or_environment_say
     let config = load(&|_| None, &platform, &none).expect("the defaults");
     assert_eq!(config.rooms, std::path::PathBuf::from("/home/sam/.local/share/studio/Rooms"));
     let file = |_: &std::path::Path| Ok(Some("version 1\nrooms \"~/Band/Rooms\"\n".to_owned()));
-    assert_eq!(load(&|_| None, &platform, &file).expect("the file").rooms, std::path::PathBuf::from("/home/sam/Band/Rooms"));
+    assert_eq!(
+        load(&|_| None, &platform, &file).expect("the file").rooms,
+        std::path::PathBuf::from("/home/sam/Band/Rooms")
+    );
     let env = |name: &str| (name == ENV_ROOMS).then(|| "/mnt/usb/Rooms".to_owned());
-    assert_eq!(load(&env, &platform, &file).expect("the environment").rooms, std::path::PathBuf::from("/mnt/usb/Rooms"));
+    assert_eq!(
+        load(&env, &platform, &file).expect("the environment").rooms,
+        std::path::PathBuf::from("/mnt/usb/Rooms")
+    );
 }
 
 #[test]
@@ -139,7 +177,13 @@ fn theme_packs_a_person_adds_are_kept_under_the_data_folder_or_where_the_file_or
     let config = load(&|_| None, &platform, &none).expect("the defaults");
     assert_eq!(config.themes, std::path::PathBuf::from("/home/sam/.local/share/studio/Themes"));
     let file = |_: &std::path::Path| Ok(Some("version 1\nthemes \"~/Looks\"\n".to_owned()));
-    assert_eq!(load(&|_| None, &platform, &file).expect("the file").themes, std::path::PathBuf::from("/home/sam/Looks"));
+    assert_eq!(
+        load(&|_| None, &platform, &file).expect("the file").themes,
+        std::path::PathBuf::from("/home/sam/Looks")
+    );
     let env = |name: &str| (name == ENV_THEMES).then(|| "/mnt/usb/Themes".to_owned());
-    assert_eq!(load(&env, &platform, &file).expect("the environment").themes, std::path::PathBuf::from("/mnt/usb/Themes"));
+    assert_eq!(
+        load(&env, &platform, &file).expect("the environment").themes,
+        std::path::PathBuf::from("/mnt/usb/Themes")
+    );
 }

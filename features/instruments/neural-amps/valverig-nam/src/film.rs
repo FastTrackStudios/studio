@@ -49,13 +49,7 @@ impl Film {
     /// The generating convolution has `2 * input_dim` outputs when `shift` is
     /// set (scale on top, shift below) and `input_dim` otherwise, and always
     /// carries a bias. Fails as [`Conv1x1::new`] does.
-    pub(crate) fn new(
-        condition_dim: usize,
-        input_dim: usize,
-        shift: bool,
-        groups: usize,
-        r: &mut WeightReader<'_>,
-    ) -> Result<Self> {
+    pub(crate) fn new(condition_dim: usize, input_dim: usize, shift: bool, groups: usize, r: &mut WeightReader<'_>) -> Result<Self> {
         let out = if shift { 2 * input_dim } else { input_dim };
         Ok(Self {
             cond_to_scale_shift: Conv1x1::new(condition_dim, out, true, groups, r)?,
@@ -136,9 +130,7 @@ mod tests {
 
     /// A site with weights drawn from `g`, in the oracle's order.
     fn load(cond: usize, dim: usize, shift: bool, groups: usize, g: &mut Lcg) -> Film {
-        let w: Vec<f32> = (0..weight_count(cond, dim, shift, groups))
-            .map(|_| g.next())
-            .collect();
+        let w: Vec<f32> = (0..weight_count(cond, dim, shift, groups)).map(|_| g.next()).collect();
         let mut r = WeightReader::new(&w);
         let f = Film::new(cond, dim, shift, groups, &mut r).unwrap();
         r.finish().unwrap();
@@ -307,11 +299,7 @@ mod tests {
                 0x4002_f1aa,
             ],
         );
-        assert_eq!(
-            &target.data()[dim * n..],
-            &tail[..],
-            "columns past n were touched"
-        );
+        assert_eq!(&target.data()[dim * n..], &tail[..], "columns past n were touched");
     }
 
     #[test]
@@ -383,9 +371,7 @@ mod tests {
     #[test]
     fn scale_and_shift_split_across_the_generator_output() {
         let (cond, dim) = (2usize, 3usize);
-        let w: Vec<f32> = (0..weight_count(cond, dim, true, 1))
-            .map(|i| (i as f32) * 0.1 - 0.5)
-            .collect();
+        let w: Vec<f32> = (0..weight_count(cond, dim, true, 1)).map(|i| (i as f32) * 0.1 - 0.5).collect();
         let mut f = Film::new(cond, dim, true, 1, &mut WeightReader::new(&w)).unwrap();
         f.set_max_buffer_size(4);
 
@@ -402,14 +388,12 @@ mod tests {
         f.process(View::full(&input), &condition, 4);
 
         // Independently: run the generator, then apply scale/shift by hand.
-        let mut generator =
-            Conv1x1::new(cond, 2 * dim, true, 1, &mut WeightReader::new(&w)).unwrap();
+        let mut generator = Conv1x1::new(cond, 2 * dim, true, 1, &mut WeightReader::new(&w)).unwrap();
         generator.set_max_buffer_size(4);
         generator.process(&condition, 4);
         for t in 0..4 {
             for c in 0..dim {
-                let want =
-                    input.at(c, t) * generator.output.at(c, t) + generator.output.at(c + dim, t);
+                let want = input.at(c, t) * generator.output.at(c, t) + generator.output.at(c + dim, t);
                 assert_eq!(f.output.at(c, t).to_bits(), want.to_bits(), "c={c} t={t}");
             }
         }

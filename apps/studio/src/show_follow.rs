@@ -25,10 +25,10 @@ use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
 use ::show_follow::{Ask, Cue, Here};
 use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, SyncStatus};
+use project::Project as _;
 use show_link::ShowHost;
 use show_position::{ShowPosition, SongOf};
 use studio_engine::Engine;
-use project::Project as _;
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
@@ -72,16 +72,33 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
     let (seconds, playing) = playhead(engine);
     let song = performance.as_ref().map(|performance| SongOf {
         setlist: performance.setlist.0.clone(),
-        song: performance.playable.iter().position(|entry| *entry == performance.current).unwrap_or(0),
+        song: performance
+            .playable
+            .iter()
+            .position(|entry| *entry == performance.current)
+            .unwrap_or(0),
     });
     let entry = performance.map(|performance| performance.current.0);
     let spans = sections.of(entry, now, || {
         let project = engine.project.state();
-        song_base::sections(&project.marks).into_iter().map(|region| Span { start: region.start, end: region.end, name: region.name.clone() }).collect()
+        song_base::sections(&project.marks)
+            .into_iter()
+            .map(|region| Span {
+                start: region.start,
+                end: region.end,
+                name: region.name.clone(),
+            })
+            .collect()
     });
     Cue {
         entry,
-        position: ShowPosition { song, seconds, stamp: now, playing, ..ShowPosition::default() },
+        position: ShowPosition {
+            song,
+            seconds,
+            stamp: now,
+            playing,
+            ..ShowPosition::default()
+        },
         section: follower::section_at(spans, seconds).map(str::to_owned),
     }
 }
@@ -96,8 +113,14 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
 /// # Errors
 /// The pass can't be kept or the port can't be had.
 pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Result<(), String> {
-    let link = studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
-    eprintln!("{}: followers reach the show on port {} (the pass is in {})", crate::launch::product().name().to_lowercase(), link.port, pass_file.display());
+    let link =
+        studio_assembly::lights_link(pass_file, port, show_link::HOST).map_err(|why| format!("the show link on port {port}: {why}"))?;
+    eprintln!(
+        "{}: followers reach the show on port {} (the pass is in {})",
+        crate::launch::product().name().to_lowercase(),
+        link.port,
+        pass_file.display()
+    );
     std::thread::Builder::new()
         .name("show host".into())
         .spawn(move || {
@@ -133,12 +156,20 @@ pub fn host(engine: Arc<Engine>, pass_file: &Path, port: u16, obey: bool) -> Res
 /// # Errors
 /// The pass isn't one, or the address can't be dialled.
 pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), String> {
-    let address = if address.contains(':') { address.to_owned() } else { format!("{address}:{PORT}") };
-    let dial = studio_assembly::dial_lights(&address, follower_peer().0, pass).map_err(|why| format!("following the session at {address}: {why}"))?;
+    let address = if address.contains(':') {
+        address.to_owned()
+    } else {
+        format!("{address}:{PORT}")
+    };
+    let dial = studio_assembly::dial_lights(&address, follower_peer().0, pass)
+        .map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
     let (asks, asked) = mpsc::channel();
     let joined = Arc::new(AtomicBool::new(false));
-    engine.set_leader(Some(Arc::new(SessionLeader { asks: Mutex::new(asks), joined: joined.clone() })));
+    engine.set_leader(Some(Arc::new(SessionLeader {
+        asks: Mutex::new(asks),
+        joined: joined.clone(),
+    })));
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
@@ -146,7 +177,11 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
             // Heard by its reference (Ignition), the reference chases the
             // leader as an ear wants it (bent, kept from pitch); else the
             // lights' rule (a seek past 40 ms).
-            let rules = if engine.hearing().is_reference() { ChaseRules::AUDIO } else { ChaseRules::LIGHTS };
+            let rules = if engine.hearing().is_reference() {
+                ChaseRules::AUDIO
+            } else {
+                ChaseRules::LIGHTS
+            };
             engine.chase(true);
             let mut chaser = Chaser::new(rules);
             let mut was = "waiting";
@@ -202,11 +237,16 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
 
 /// `engine` moved to where `followed` is, by `chaser`'s moves.
 fn steer(engine: &Engine, chaser: &mut Chaser, followed: &Followed, now: f64) {
-    let entry = engine.performer().and_then(|performer| performer.performance()).map(|performance| performance.current.0);
+    let entry = engine
+        .performer()
+        .and_then(|performer| performer.performance())
+        .map(|performance| performance.current.0);
     let (seconds, playing) = playhead(engine);
     for step in chaser.moves(followed, Here { entry, seconds, playing }, now) {
         let action = match step {
-            Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
+            Move::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
+                entry: setlist::EntryId(entry),
+            }),
             Move::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
             Move::Play => Action::Transport(TransportAction::Play),
             Move::Stop => Action::Transport(TransportAction::Stop),
@@ -279,7 +319,9 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
         PerformAction::StopSetlist => Some(Ask::Stop),
         // The set opened or shut, live or not, how it's heard: this
         // device's own.
-        PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => None,
+        PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => {
+            None
+        }
     }
 }
 
@@ -289,7 +331,9 @@ fn do_asked(engine: &Engine, ask: Ask) {
         Ask::Play => Action::Transport(TransportAction::Play),
         Ask::Stop => Action::Transport(TransportAction::Stop),
         Ask::Seek { seconds } => Action::Transport(TransportAction::Seek { seconds }),
-        Ask::GoToSong { entry } => Action::Perform(PerformAction::GoToSong { entry: setlist::EntryId(entry) }),
+        Ask::GoToSong { entry } => Action::Perform(PerformAction::GoToSong {
+            entry: setlist::EntryId(entry),
+        }),
         Ask::NextSong => Action::Perform(PerformAction::NextSong),
         Ask::PreviousSong => Action::Perform(PerformAction::PreviousSong),
     };

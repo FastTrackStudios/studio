@@ -21,13 +21,7 @@ const MAX_RATIO: f64 = 90.0;
 
 /// Resizable split pane component.
 #[component]
-pub fn SplitPane(
-    node_id: NodeId,
-    direction: SplitDirection,
-    ratio: f64,
-    first: Element,
-    second: Element,
-) -> Element {
+pub fn SplitPane(node_id: NodeId, direction: SplitDirection, ratio: f64, first: Element, second: Element) -> Element {
     let mut local_ratio = use_signal(move || ratio);
     let mut dragging = use_signal(|| false);
     let actions = use_dock_actions();
@@ -49,15 +43,9 @@ pub fn SplitPane(
     };
 
     let second_style = if is_horizontal {
-        format!(
-            "width: calc({}% - 4px); height: 100%;",
-            100.0 - local_ratio()
-        )
+        format!("width: calc({}% - 4px); height: 100%;", 100.0 - local_ratio())
     } else {
-        format!(
-            "height: calc({}% - 4px); width: 100%;",
-            100.0 - local_ratio()
-        )
+        format!("height: calc({}% - 4px); width: 100%;", 100.0 - local_ratio())
     };
 
     let container_class = if is_horizontal {
@@ -66,17 +54,9 @@ pub fn SplitPane(
         "flex flex-col h-full w-full"
     };
 
-    let handle_cursor = if is_horizontal {
-        "cursor-col-resize"
-    } else {
-        "cursor-row-resize"
-    };
+    let handle_cursor = if is_horizontal { "cursor-col-resize" } else { "cursor-row-resize" };
 
-    let handle_size = if is_horizontal {
-        "w-2 h-full"
-    } else {
-        "h-2 w-full"
-    };
+    let handle_size = if is_horizontal { "w-2 h-full" } else { "h-2 w-full" };
 
     rsx! {
         div {

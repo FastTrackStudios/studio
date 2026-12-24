@@ -31,15 +31,36 @@ fn a_plug_in_runs_with_the_layout_its_chain_asks_for() {
     let ports = host.set_main_channels(instance, 4).unwrap();
     let main = ports.audio_in.iter().find(|port| port.main).unwrap();
     assert_eq!(main.channels, 4, "{ports:?}");
-    host.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 256 }).unwrap();
+    host.execute(InstanceAction::Activate {
+        instance,
+        rate: 48_000,
+        max_frames: 256,
+    })
+    .unwrap();
     host.execute(InstanceAction::StartProcessing { instance }).unwrap();
     let mut sound = host.sound(instance).unwrap();
-    let named = |direction: Direction, name: &str| sound.ports().iter().filter(|p| p.direction == direction).position(|p| p.name == name);
-    let (main_in, pair_in) = (named(Direction::Input, "in").unwrap(), named(Direction::Input, "main2").expect("channels 3 and 4 in"));
+    let named = |direction: Direction, name: &str| {
+        sound
+            .ports()
+            .iter()
+            .filter(|p| p.direction == direction)
+            .position(|p| p.name == name)
+    };
+    let (main_in, pair_in) = (
+        named(Direction::Input, "in").unwrap(),
+        named(Direction::Input, "main2").expect("channels 3 and 4 in"),
+    );
     let pair_out = named(Direction::Output, "main2").expect("channels 3 and 4 out");
     let main_out = named(Direction::Output, "out").expect("channels 1 and 2 out");
     let mut main_heard = 0.0f32;
-    let mut rig = Rig::new(&sound, &Buffers { max_frames: 256, channels: 2, events: 64 });
+    let mut rig = Rig::new(
+        &sound,
+        &Buffers {
+            max_frames: 256,
+            channels: 2,
+            events: 64,
+        },
+    );
     let mut heard = 0.0f32;
     for n in 0..40u64 {
         rig.clear_inputs(256);

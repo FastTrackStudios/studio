@@ -29,11 +29,24 @@ pub type Area = (f64, f64, f64, f64);
 /// What part of the editor a point is over, and the point inside that part.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Spot {
-    Keys { y: f64 },
-    Ruler { x: f64 },
-    Roll { x: f64, y: f64 },
-    Velocity { x: f64, y: f64 },
-    Lane { x: f64, y: f64 },
+    Keys {
+        y: f64,
+    },
+    Ruler {
+        x: f64,
+    },
+    Roll {
+        x: f64,
+        y: f64,
+    },
+    Velocity {
+        x: f64,
+        y: f64,
+    },
+    Lane {
+        x: f64,
+        y: f64,
+    },
     /// The corners left of the ruler and the lanes.
     Gutter,
 }
@@ -44,7 +57,12 @@ impl Layout {
     }
 
     pub fn roll(&self) -> Area {
-        (KEYS_W, RULER_H, (self.width - KEYS_W).max(0.0), (self.height - RULER_H - self.lanes_h()).max(0.0))
+        (
+            KEYS_W,
+            RULER_H,
+            (self.width - KEYS_W).max(0.0),
+            (self.height - RULER_H - self.lanes_h()).max(0.0),
+        )
     }
 
     pub fn keys(&self) -> Area {

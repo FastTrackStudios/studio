@@ -57,7 +57,10 @@ pub struct Assets {
 impl Assets {
     /// Keep `bytes` as the file at `path`.
     pub fn insert(&self, path: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
-        self.files.lock().unwrap_or_else(PoisonError::into_inner).insert(path.into(), bytes.into());
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.into(), bytes.into());
     }
 
     /// The file at `path`, if the page handed it over.
@@ -76,7 +79,11 @@ impl Assets {
     #[must_use]
     pub fn wanted(patches: &signal::Patches) -> Vec<String> {
         let mut paths = Vec::new();
-        for block in patches.patches.iter().flat_map(|(_, chain)| chain.lanes.iter().flat_map(|lane| &lane.blocks)) {
+        for block in patches
+            .patches
+            .iter()
+            .flat_map(|(_, chain)| chain.lanes.iter().flat_map(|lane| &lane.blocks))
+        {
             paths.extend(files_of(block));
         }
         paths.sort();
@@ -91,7 +98,11 @@ fn files_of(block: &Block) -> Vec<String> {
     match &block.kind {
         signal::BlockKind::Signal(kind) if kind == "nam" => paths.extend(block.state.clone()),
         signal::BlockKind::Signal(kind) if kind == "amp-sim" => {
-            if let Some(rig) = block.state.as_deref().and_then(|text| serde_json::from_str::<amp_sim::Rig>(text).ok()) {
+            if let Some(rig) = block
+                .state
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<amp_sim::Rig>(text).ok())
+            {
                 paths.push(rig.amp);
                 paths.extend(rig.cab);
             }

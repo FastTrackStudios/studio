@@ -66,7 +66,12 @@ impl PictureDetail {
     /// drawn there while they aren't made.
     #[must_use]
     pub fn new(slot: &'static str, tiles: Arc<dyn Tiles>, length: f64, stand_in: Option<Fill>) -> PictureDetail {
-        PictureDetail { slot, tiles, length, stand_in }
+        PictureDetail {
+            slot,
+            tiles,
+            length,
+            stand_in,
+        }
     }
 }
 
@@ -89,11 +94,19 @@ impl Detail for PictureDetail {
             return true;
         }
         let frame = (seconds.max(0.0) * fps).floor() as u64;
-        let Some((image, current)) = self.tiles.frame(frame) else { return false };
+        let Some((image, current)) = self.tiles.frame(frame) else {
+            return false;
+        };
         let (w, h) = (f64::from(image.width.max(1)), f64::from(image.height.max(1)));
         let brush = Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / w, rect.height() / h);
         let image = peniko::ImageBrush::new(image).with_quality(peniko::ImageQuality::Medium);
-        canvas.fill(at, peniko::Fill::NonZero, &peniko::Brush::Image(image), Some(brush), &rect.to_path(0.1));
+        canvas.fill(
+            at,
+            peniko::Fill::NonZero,
+            &peniko::Brush::Image(image),
+            Some(brush),
+            &rect.to_path(0.1),
+        );
         current
     }
 
@@ -137,7 +150,13 @@ impl Detail for PictureDetail {
             let (w, h) = (f64::from(image.width.max(1)), f64::from(image.height.max(1)));
             let brush = Affine::translate((left, rect.y0)) * Affine::scale_non_uniform(across / w, rect.height() / h);
             let image = peniko::ImageBrush::new(image).with_quality(peniko::ImageQuality::Low);
-            canvas.fill(slot.at, peniko::Fill::NonZero, &peniko::Brush::Image(image), Some(brush), &drawn.to_path(0.1));
+            canvas.fill(
+                slot.at,
+                peniko::Fill::NonZero,
+                &peniko::Brush::Image(image),
+                Some(brush),
+                &drawn.to_path(0.1),
+            );
         }
         canvas.pop();
         ready
@@ -152,9 +171,19 @@ impl Detail for PictureDetail {
 pub(crate) struct Painting<'a, S: anyrender::PaintScene>(pub frame::theme::runtime::AnyRender<'a, S>);
 
 impl<S: anyrender::PaintScene> PageCanvas for Painting<'_, S> {
-    fn fill(&mut self, transform: Affine, rule: peniko::Fill, brush: &peniko::Brush, brush_transform: Option<Affine>, shape: &kurbo::BezPath) {
+    fn fill(
+        &mut self,
+        transform: Affine,
+        rule: peniko::Fill,
+        brush: &peniko::Brush,
+        brush_transform: Option<Affine>,
+        shape: &kurbo::BezPath,
+    ) {
         match brush {
-            peniko::Brush::Image(image) => self.0.0.fill(rule, transform, anyrender::Paint::Image(image.as_ref()), brush_transform, shape),
+            peniko::Brush::Image(image) => self
+                .0
+                .0
+                .fill(rule, transform, anyrender::Paint::Image(image.as_ref()), brush_transform, shape),
             _ => self.0.fill(transform, rule, brush, brush_transform, shape),
         }
     }
@@ -170,7 +199,14 @@ impl<S: anyrender::PaintScene> PageCanvas for Painting<'_, S> {
     fn pop(&mut self) {
         self.0.pop();
     }
-    fn glyphs(&mut self, transform: Affine, font: &peniko::FontData, size: f32, glyphs: &[frame::render::canvas::Glyph], brush: &peniko::Brush) {
+    fn glyphs(
+        &mut self,
+        transform: Affine,
+        font: &peniko::FontData,
+        size: f32,
+        glyphs: &[frame::render::canvas::Glyph],
+        brush: &peniko::Brush,
+    ) {
         self.0.glyphs(transform, font, size, glyphs, brush);
     }
     fn fill_rounded(&mut self, transform: Affine, brush: &peniko::Brush, brush_transform: Option<Affine>, rect: &kurbo::RoundedRect) {
@@ -203,7 +239,13 @@ mod tests {
     }
 
     fn image(id_fill: u8) -> peniko::ImageData {
-        peniko::ImageData { data: peniko::Blob::new(Arc::new(vec![id_fill; 8 * 2 * 4])), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: 8, height: 2 }
+        peniko::ImageData {
+            data: peniko::Blob::new(Arc::new(vec![id_fill; 8 * 2 * 4])),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 8,
+            height: 2,
+        }
     }
 
     impl Tiles for Two {
@@ -230,7 +272,10 @@ mod tests {
     impl PageCanvas for Fills {
         fn fill(&mut self, transform: Affine, _rule: peniko::Fill, brush: &Brush, brush_transform: Option<Affine>, shape: &BezPath) {
             match brush {
-                Brush::Image(_) => self.images.push((transform.transform_rect_bbox(shape.bounding_box()), transform * brush_transform.unwrap_or_default())),
+                Brush::Image(_) => self.images.push((
+                    transform.transform_rect_bbox(shape.bounding_box()),
+                    transform * brush_transform.unwrap_or_default(),
+                )),
                 _ => self.other += 1,
             }
         }
@@ -241,17 +286,33 @@ mod tests {
     }
 
     fn stand_in() -> Fill {
-        Arc::new(|canvas: &mut dyn PageCanvas, slot: &SlotAt<'_>| canvas.fill(slot.at, peniko::Fill::NonZero, &Brush::Solid(peniko::Color::WHITE), None, &slot.rect.to_path(0.1)))
+        Arc::new(|canvas: &mut dyn PageCanvas, slot: &SlotAt<'_>| {
+            canvas.fill(
+                slot.at,
+                peniko::Fill::NonZero,
+                &Brush::Solid(peniko::Color::WHITE),
+                None,
+                &slot.rect.to_path(0.1),
+            )
+        })
     }
 
     /// 2 s at 8 px a second (16 px) on a target at twice the size: a column
     /// every eighth of a second (one slot pixel, two target pixels), 8
     /// columns a tile, so two tiles, each a second across.
     fn drawn(made: bool, rect: Rect) -> (bool, Fills, Vec<(i32, usize)>) {
-        let tiles = Arc::new(Two { made, asked: Mutex::new(Vec::new()) });
+        let tiles = Arc::new(Two {
+            made,
+            asked: Mutex::new(Vec::new()),
+        });
         let detail = PictureDetail::new("swatches", tiles.clone(), 2.0, Some(stand_in()));
         let mut fills = Fills::default();
-        let slot = SlotAt { name: "swatches", rect, at: Affine::translate((100.0, 10.0)) * Affine::scale(2.0), ink: peniko::Color::WHITE };
+        let slot = SlotAt {
+            name: "swatches",
+            rect,
+            at: Affine::translate((100.0, 10.0)) * Affine::scale(2.0),
+            ink: peniko::Color::WHITE,
+        };
         let ready = detail.paint(&mut fills, &slot, Rect::new(0.0, rect.y0, 16.0, rect.y1), 8.0);
         let asked = tiles.asked.lock().unwrap().clone();
         (ready, fills, asked)

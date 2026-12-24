@@ -13,8 +13,8 @@ use std::sync::Arc;
 use media::MediaPeaks;
 use rpp::reapeaks::{PeaksBuilder, ReaPeaks};
 use rpp::sessionpeaks;
-use signal_cues::{Cue, CueSheet};
 use signal_arrangement_view::SongOnDisk;
+use signal_cues::{Cue, CueSheet};
 use timeline_lanes::bands::Marker;
 
 /// Where peaks made here are kept, in Signal's home.
@@ -30,7 +30,16 @@ pub fn song_on_disk(session: &Path, home: &Path) -> Result<SongOnDisk, String> {
     let text = std::fs::read_to_string(session).map_err(|why| format!("{}: {why}", session.display()))?;
     let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", session.display()))?;
     let base = song_base_project::base_of(&project);
-    let markers = project.marks.markers().iter().map(|marker| Marker { name: marker.name.clone(), at: marker.at, colour: marker.color }).collect();
+    let markers = project
+        .marks
+        .markers()
+        .iter()
+        .map(|marker| Marker {
+            name: marker.name.clone(),
+            at: marker.at,
+            colour: marker.color,
+        })
+        .collect();
     let folder = session.parent().unwrap_or(Path::new("."));
     let mut peaks = HashMap::new();
     for reference in &base.reference {
@@ -53,7 +62,10 @@ fn peaks_of(folder: &Path, source: &str, home: &Path) -> Option<MediaPeaks> {
     let kept = peak_store::carried_path(&home.join(PEAKS), source);
     let caches = sessionpeaks::candidates(&media).into_iter().chain([carried, kept.clone()]);
     let found = if media.is_file() {
-        caches.filter_map(|path| ReaPeaks::read(&path).ok()).find(|peaks| sessionpeaks::is_current(peaks, &media)).or_else(|| made(&media, &kept))
+        caches
+            .filter_map(|path| ReaPeaks::read(&path).ok())
+            .find(|peaks| sessionpeaks::is_current(peaks, &media))
+            .or_else(|| made(&media, &kept))
     } else {
         caches.filter_map(|path| ReaPeaks::read(&path).ok()).next()
     };
@@ -117,7 +129,12 @@ pub fn table_start(setlists: &Path, set: &str, entry: u64) -> Option<f64> {
 #[must_use]
 pub fn with_cues(sheet: &CueSheet, title: &str, cues: Vec<Cue>) -> CueSheet {
     let mut next = sheet.clone();
-    let key = next.songs.keys().find(|name| name.as_str() == title).or_else(|| next.songs.keys().find(|name| name.eq_ignore_ascii_case(title))).cloned();
+    let key = next
+        .songs
+        .keys()
+        .find(|name| name.as_str() == title)
+        .or_else(|| next.songs.keys().find(|name| name.eq_ignore_ascii_case(title)))
+        .cloned();
     next.songs.insert(key.unwrap_or_else(|| title.to_owned()), cues);
     next
 }
@@ -131,7 +148,9 @@ pub fn with_cues(sheet: &CueSheet, title: &str, cues: Vec<Cue>) -> CueSheet {
 /// The backup or the sheet couldn't be written.
 pub fn write_sheet(path: &Path, sheet: &CueSheet, backup: bool) -> Result<Option<PathBuf>, String> {
     let backed = if backup && path.is_file() {
-        let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
         let mut name = path.as_os_str().to_owned();
         name.push(format!(".bak-{seconds}"));
         let to = PathBuf::from(name);

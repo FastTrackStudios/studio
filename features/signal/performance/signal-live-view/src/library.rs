@@ -73,7 +73,10 @@ pub fn apply_module(chain: &mut Chain, preset: &ModulePreset) -> Vec<String> {
         // The block of that id in whichever lane holds it (an imported
         // patch keeps its delays and reverbs in a lane of their own), else
         // a new one in the first.
-        let here = chain.lanes.iter_mut().find_map(|lane| lane.blocks.iter_mut().find(|b| b.id == from.id));
+        let here = chain
+            .lanes
+            .iter_mut()
+            .find_map(|lane| lane.blocks.iter_mut().find(|b| b.id == from.id));
         match here {
             Some(here) => {
                 let id = here.id.clone();
@@ -105,7 +108,9 @@ fn kind_of(kind: &str) -> BlockKind {
 pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: Option<&str>) -> Result<String, String> {
     let blocks = lane(chain).ok_or("the patch has no blocks")?;
     let is = |b: &Block| b.kind == kind_of(kind);
-    let at = target.and_then(|t| blocks.iter().position(|b| b.id == t && is(b))).or_else(|| blocks.iter().position(is));
+    let at = target
+        .and_then(|t| blocks.iter().position(|b| b.id == t && is(b)))
+        .or_else(|| blocks.iter().position(is));
     let id = match at {
         Some(at) => blocks[at].id.clone(),
         None if kind == "nam" => return Err("no capture block in this patch: pick a capture first".to_owned()),
@@ -151,7 +156,12 @@ fn free_id(blocks: &[Block], kind: &str) -> String {
 #[must_use]
 pub fn module_order(mut modules: Vec<String>) -> Vec<String> {
     const FIRST: [&str; 6] = ["Core", "Amp", "Drive", "Time", "Delay", "Reverb"];
-    modules.sort_by_key(|m| (FIRST.iter().position(|f| f.eq_ignore_ascii_case(m)).unwrap_or(FIRST.len()), m.to_lowercase()));
+    modules.sort_by_key(|m| {
+        (
+            FIRST.iter().position(|f| f.eq_ignore_ascii_case(m)).unwrap_or(FIRST.len()),
+            m.to_lowercase(),
+        )
+    });
     modules
 }
 
@@ -189,9 +199,20 @@ fn module_of_block(id: &str) -> &'static str {
 #[must_use]
 pub fn folder_modules(profile: &Profile, presets: &[(String, ModulePreset)]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let folder = |path: &str| std::path::Path::new(path).parent().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned());
+    let folder = |path: &str| {
+        std::path::Path::new(path)
+            .parent()
+            .and_then(|p| p.file_name())
+            .map(|f| f.to_string_lossy().into_owned())
+    };
     let captures = |b: &Block| b.kind == kind_of("nam") && b.state.is_some();
-    for block in profile.stacks.iter().flat_map(|s| &s.patches).flat_map(|p| p.chain.lanes.iter().flat_map(|l| &l.blocks)).filter(|b| captures(b)) {
+    for block in profile
+        .stacks
+        .iter()
+        .flat_map(|s| &s.patches)
+        .flat_map(|p| p.chain.lanes.iter().flat_map(|l| &l.blocks))
+        .filter(|b| captures(b))
+    {
         if let Some(f) = block.state.as_deref().and_then(folder) {
             out.entry(f).or_insert_with(|| module_of_block(&block.id).to_owned());
         }
@@ -199,7 +220,13 @@ pub fn folder_modules(profile: &Profile, presets: &[(String, ModulePreset)]) -> 
     for (module, preset) in presets {
         for block in preset.blocks.iter().filter(|b| captures(b)) {
             if let Some(f) = block.state.as_deref().and_then(folder) {
-                out.entry(f).or_insert_with(|| if module == "Amp" || module == "Drive" { module.clone() } else { module_of_block(&block.id).to_owned() });
+                out.entry(f).or_insert_with(|| {
+                    if module == "Amp" || module == "Drive" {
+                        module.clone()
+                    } else {
+                        module_of_block(&block.id).to_owned()
+                    }
+                });
             }
         }
     }
@@ -215,7 +242,12 @@ mod tests {
             name: "p".into(),
             inputs: 2,
             outputs: 2,
-            lanes: vec![signal::Layer { name: "Main".into(), input: vec![0, 1], blocks: ids.iter().map(|(id, kind)| Block::signal(*id, *kind)).collect(), ..signal::Layer::default() }],
+            lanes: vec![signal::Layer {
+                name: "Main".into(),
+                input: vec![0, 1],
+                blocks: ids.iter().map(|(id, kind)| Block::signal(*id, *kind)).collect(),
+                ..signal::Layer::default()
+            }],
             macros: Vec::new(),
             bypass: false,
         }
@@ -243,16 +275,25 @@ mod tests {
     #[test]
     fn a_delay_preset_added_as_a_new_block_keeps_the_times_it_leaves_out() {
         let mut patch = chain(&[("amp", "nam")]);
-        let preset = BlockPreset { params: BTreeMap::from([("feedback".into(), 0.5)]), bypass: false };
+        let preset = BlockPreset {
+            params: BTreeMap::from([("feedback".into(), 0.5)]),
+            bypass: false,
+        };
         assert_eq!(apply_block(&mut patch, "delay", &preset, None), Ok("delay".to_owned()));
         let delay = patch.lanes[0].blocks.iter().find(|b| b.id == "delay").expect("added");
-        assert_eq!((delay.params["feedback"], delay.params["time_sync"], delay.params["div_l"]), (0.5, 0.0, 10.0));
+        assert_eq!(
+            (delay.params["feedback"], delay.params["time_sync"], delay.params["div_l"]),
+            (0.5, 0.0, 10.0)
+        );
     }
 
     #[test]
     fn a_block_preset_goes_on_the_picked_block_else_the_first_of_its_kind_else_a_new_one() {
         let mut patch = chain(&[("amp", "nam"), ("delay", "delay"), ("delay2", "delay"), ("limit", "limiter")]);
-        let preset = BlockPreset { params: BTreeMap::from([("feedback".into(), 0.5)]), bypass: false };
+        let preset = BlockPreset {
+            params: BTreeMap::from([("feedback".into(), 0.5)]),
+            bypass: false,
+        };
         assert_eq!(apply_block(&mut patch, "delay", &preset, Some("delay2")), Ok("delay2".to_owned()));
         assert_eq!(apply_block(&mut patch, "delay", &preset, Some("amp")), Ok("delay".to_owned()));
         assert_eq!(apply_block(&mut patch, "reverb", &preset, None), Ok("verb".to_owned()));
@@ -261,12 +302,19 @@ mod tests {
         assert_eq!(apply_block(&mut patch, "comp", &preset, None), Ok("comp".to_owned()));
         assert_eq!(ids(&patch), ["amp", "comp", "delay", "delay2", "verb", "limit"]);
         let mut bare = chain(&[("delay", "delay")]);
-        assert!(apply_block(&mut bare, "nam", &preset, None).is_err(), "a capture block needs its capture");
+        assert!(
+            apply_block(&mut bare, "nam", &preset, None).is_err(),
+            "a capture block needs its capture"
+        );
     }
 
     #[test]
     fn modules_names_and_folders() {
-        let order = module_order(["Time", "Tone", "Amp", "Core", "Delay", "Drive", "Reverb"].map(String::from).to_vec());
+        let order = module_order(
+            ["Time", "Tone", "Amp", "Core", "Delay", "Drive", "Reverb"]
+                .map(String::from)
+                .to_vec(),
+        );
         assert_eq!(order, ["Core", "Amp", "Drive", "Time", "Delay", "Reverb", "Tone"]);
         assert_eq!(split_name("Ambience · Hall"), ("Ambience", "Hall"));
         assert_eq!(split_name("Clean"), ("Clean", "Clean"));

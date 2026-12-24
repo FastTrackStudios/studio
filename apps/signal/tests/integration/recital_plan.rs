@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use signal_assembly::{Desktop, Plan};
 use signal_assembly::Made;
+use signal_assembly::{Desktop, Plan};
 use signal_live::{LiveAction, LiveError};
 use signal_pages::{Mode, SignalHost};
 use signal_performance::Profile;
@@ -33,13 +33,23 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
     for entry in std::fs::read_dir(from).expect("the folder reads").flatten() {
         let path = entry.path();
         let into = to.join(entry.file_name());
-        if path.is_dir() { copy(&path, &into) } else { std::fs::copy(&path, &into).expect("a copy"); }
+        if path.is_dir() {
+            copy(&path, &into)
+        } else {
+            std::fs::copy(&path, &into).expect("a copy");
+        }
     }
 }
 
 #[test]
 fn the_recital_plan_sets_up_the_rig_and_every_songs_changes() {
-    let (Some(plan), Some(home), Some(library)) = (std::env::var_os("RECITAL_PLAN"), std::env::var_os("RECITAL_SIGNAL_HOME"), std::env::var_os("RECITAL_LIBRARY")) else { return };
+    let (Some(plan), Some(home), Some(library)) = (
+        std::env::var_os("RECITAL_PLAN"),
+        std::env::var_os("RECITAL_SIGNAL_HOME"),
+        std::env::var_os("RECITAL_LIBRARY"),
+    ) else {
+        return;
+    };
     let root = tempfile::tempdir().expect("a folder");
     let signal_home = root.path().join("signal-home");
     copy(std::path::Path::new(&home), &signal_home);
@@ -51,7 +61,13 @@ fn the_recital_plan_sets_up_the_rig_and_every_songs_changes() {
         home: signal_home.clone(),
         profile: "Worship".to_owned(),
         setlist: Some("recital".to_owned()),
-        make_rig: Arc::new(|profile: &Profile| Ok(Made { rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())), device: "Test rig".to_owned(), block: 128 })),
+        make_rig: Arc::new(|profile: &Profile| {
+            Ok(Made {
+                rig: Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches())),
+                device: "Test rig".to_owned(),
+                block: 128,
+            })
+        }),
         session_pass: None,
         rig_pass_file: root.path().join("rig-link.pass"),
         rig_pass: None,
@@ -82,7 +98,13 @@ fn the_recital_plan_sets_up_the_rig_and_every_songs_changes() {
     let mut report = json!({ "profile": ask(&desktop, LiveAction::GetProfile { profile: None }).expect("the profile"), "songs": [] });
     for song in state["songs"].as_array().expect("songs") {
         let title = song["title"].as_str().expect("a title");
-        let changes = ask(&desktop, LiveAction::GetChanges { song: Some(signal_live::Pick::Name(title.to_owned())) }).expect("changes");
+        let changes = ask(
+            &desktop,
+            LiveAction::GetChanges {
+                song: Some(signal_live::Pick::Name(title.to_owned())),
+            },
+        )
+        .expect("changes");
         report["songs"].as_array_mut().expect("a list").push(changes);
     }
     assert_eq!(report["profile"]["profile"], "Gig");

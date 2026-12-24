@@ -204,7 +204,9 @@ mod tests {
     use super::*;
 
     fn loud(n: usize) -> Vec<f64> {
-        (0..n).map(|i| 1.8 * (i as f64 * 0.031).sin() + if i % 997 == 0 { 2.5 } else { 0.0 }).collect()
+        (0..n)
+            .map(|i| 1.8 * (i as f64 * 0.031).sin() + if i % 997 == 0 { 2.5 } else { 0.0 })
+            .collect()
     }
 
     #[test]

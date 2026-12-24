@@ -67,22 +67,31 @@ const MAX_XML_DEPTH: usize = 64;
 ///
 /// The bytes are no MusicXML, are over the limits, or are damaged.
 pub fn xml_of(bytes: &[u8]) -> Result<String, ImportError> {
-    let xml = if bytes.starts_with(b"PK\x03\x04") { unzipped(bytes)? } else { bytes.to_vec() };
+    let xml = if bytes.starts_with(b"PK\x03\x04") {
+        unzipped(bytes)?
+    } else {
+        bytes.to_vec()
+    };
     if xml.len() > MAX_XML_BYTES {
-        return Err(ImportError::Parse(format!("the score is over {} MB of XML", MAX_XML_BYTES / 1024 / 1024)));
+        return Err(ImportError::Parse(format!(
+            "the score is over {} MB of XML",
+            MAX_XML_BYTES / 1024 / 1024
+        )));
     }
     let text = String::from_utf8(xml).map_err(|_| ImportError::Parse("the score is not UTF-8 text".into()))?;
     let text = text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text);
     // Before the parser below, which recurses once for each level and would overflow a browser's stack.
     if nests_deeper_than(&text, MAX_XML_DEPTH) {
-        return Err(ImportError::Parse(format!("the score nests its elements more than {MAX_XML_DEPTH} deep")));
+        return Err(ImportError::Parse(format!(
+            "the score nests its elements more than {MAX_XML_DEPTH} deep"
+        )));
     }
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
         nodes_limit: MAX_XML_NODES,
     };
-    let document =
-        roxmltree::Document::parse_with_options(&text, options).map_err(|why| ImportError::Parse(format!("the score is not well-formed XML: {why}")))?;
+    let document = roxmltree::Document::parse_with_options(&text, options)
+        .map_err(|why| ImportError::Parse(format!("the score is not well-formed XML: {why}")))?;
     match document.root_element().tag_name().name() {
         "score-partwise" => Ok(text),
         "score-timewise" => Err(ImportError::Parse("this is a timewise score; only partwise scores are read".into())),
@@ -94,7 +103,12 @@ pub fn xml_of(bytes: &[u8]) -> Result<String, ImportError> {
 /// with comments, CDATA, processing instructions and the DOCTYPE skipped.
 fn nests_deeper_than(xml: &str, limit: usize) -> bool {
     let bytes = xml.as_bytes();
-    let skip_to = |from: usize, end: &[u8]| bytes[from..].windows(end.len()).position(|window| window == end).map_or(bytes.len(), |at| from + at + end.len());
+    let skip_to = |from: usize, end: &[u8]| {
+        bytes[from..]
+            .windows(end.len())
+            .position(|window| window == end)
+            .map_or(bytes.len(), |at| from + at + end.len())
+    };
     let (mut at, mut depth) = (0, 0usize);
     while at < bytes.len() {
         if bytes[at] != b'<' {
@@ -187,7 +201,10 @@ fn read_entry(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str,
     let mut data = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut data).map_err(|why| broken(&why))?;
     if data.len() > limit {
-        return Err(ImportError::Parse(format!("a file in the .mxl archive is over {} MB", limit / 1024 / 1024)));
+        return Err(ImportError::Parse(format!(
+            "a file in the .mxl archive is over {} MB",
+            limit / 1024 / 1024
+        )));
     }
     Ok(Some(data))
 }

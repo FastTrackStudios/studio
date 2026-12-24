@@ -24,7 +24,7 @@
 
 use std::collections::BTreeSet;
 
-use carrier::{CarrierError, CarrierRef, Carrier as _, Event, PeerId, To};
+use carrier::{Carrier as _, CarrierError, CarrierRef, Event, PeerId, To};
 use launcher_model::busk::{Busk, BuskPress};
 use launcher_model::desk::PhoneDesk;
 use launcher_model::live_fx::LightAsk;
@@ -107,7 +107,15 @@ impl DeskHost {
     #[must_use]
     pub fn new(carrier: CarrierRef) -> DeskHost {
         let controllers: BTreeSet<PeerId> = carrier.peers().into_iter().collect();
-        DeskHost { new_busk: controllers.clone(), new_desk: controllers.clone(), controllers, carrier, busk: None, busk_at: f64::NEG_INFINITY, desk: None }
+        DeskHost {
+            new_busk: controllers.clone(),
+            new_desk: controllers.clone(),
+            controllers,
+            carrier,
+            busk: None,
+            busk_at: f64::NEG_INFINITY,
+            desk: None,
+        }
     }
 
     /// The controllers joined now.
@@ -289,7 +297,14 @@ impl DeskLink {
     /// The controller on `carrier`.
     #[must_use]
     pub fn new(carrier: CarrierRef) -> DeskLink {
-        DeskLink { carrier, busk: None, desk: None, samples: Vec::new(), heard_at: None, pinged_at: f64::NEG_INFINITY }
+        DeskLink {
+            carrier,
+            busk: None,
+            desk: None,
+            samples: Vec::new(),
+            heard_at: None,
+            pinged_at: f64::NEG_INFINITY,
+        }
     }
 
     fn there(&self) -> bool {
@@ -387,7 +402,10 @@ impl DeskLink {
     /// round trip. Zero until one is heard.
     #[must_use]
     pub fn offset(&self) -> f64 {
-        self.samples.iter().min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |(_, offset)| *offset)
+        self.samples
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(0.0, |(_, offset)| *offset)
     }
 
     /// How the link stands at `now`.

@@ -13,12 +13,12 @@ use signal_performance::{PatchId, PerformAction, Profile, StackId};
 
 mod auto;
 mod overrides;
-mod tempo;
 mod simple;
+mod tempo;
+pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
 pub use overrides::{BlockOverride, Blocks, OverrideEdit, Scope, SongOverrides, Source};
 pub use simple::{RUNAWAY_FEEDBACK, SLAP_MS, Simplified, check, simplify};
 pub use tempo::{SyncedTimeOf, note_label, note_ms, synced_times};
-pub use auto::{AutoPatches, Change, ChangePoint, Hold, Planned, SectionSpan, Spot, change_point, planned, section_key};
 
 /// How many switches step and pick stacks (the main row).
 pub const SWITCHES: usize = 5;
@@ -95,7 +95,12 @@ impl CueSheet {
     pub fn cues(&self, title: &str) -> &[Cue] {
         self.songs
             .get(title)
-            .or_else(|| self.songs.iter().find(|(name, _)| name.eq_ignore_ascii_case(title)).map(|(_, cues)| cues))
+            .or_else(|| {
+                self.songs
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(title))
+                    .map(|(_, cues)| cues)
+            })
             .map_or(&[], Vec::as_slice)
     }
 }
@@ -166,7 +171,11 @@ fn cues_mut<'a>(sheet: &'a mut CueSheet, title: &str) -> &'a mut Vec<Cue> {
 pub fn apply(sheet: &mut CueSheet, song: &str, edit: &CueEdit) -> Result<(), CueError> {
     let named = |name: &str| {
         let name = name.trim();
-        if name.is_empty() { Err(CueError::NoName) } else { Ok(name.to_owned()) }
+        if name.is_empty() {
+            Err(CueError::NoName)
+        } else {
+            Ok(name.to_owned())
+        }
     };
     let count = sheet.cues(song).len();
     let missing = |section: usize| CueError::NoSection {
@@ -207,7 +216,12 @@ pub fn apply(sheet: &mut CueSheet, song: &str, edit: &CueEdit) -> Result<(), Cue
             let at = within(*section)?;
             let alternate = match alternate {
                 Some(rule) => {
-                    let with: Vec<String> = rule.with.iter().map(|each| each.trim().to_owned()).filter(|each| !each.is_empty()).collect();
+                    let with: Vec<String> = rule
+                        .with
+                        .iter()
+                        .map(|each| each.trim().to_owned())
+                        .filter(|each| !each.is_empty())
+                        .collect();
                     if rule.every == 0 || with.is_empty() {
                         return Err(CueError::BadAlternate);
                     }
@@ -284,9 +298,13 @@ pub fn step(sections: &[usize], at: Place, forward: bool) -> Place {
 /// stays.
 #[must_use]
 pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Option<Place> {
-    let Some(section) = section else { return Some(Place { song, cue: 0 }) };
+    let Some(section) = section else {
+        return Some(Place { song, cue: 0 });
+    };
     let section = section.trim();
-    cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)).map(|cue| Place { song, cue })
+    cues.iter()
+        .position(|cue| cue.section.trim().eq_ignore_ascii_case(section))
+        .map(|cue| Place { song, cue })
 }
 
 /// Program mode's edit: the show in section `section` of a song whose
@@ -298,7 +316,10 @@ pub fn followed_place(cues: &[Cue], song: usize, section: Option<&str>) -> Optio
 pub fn programmed(cues: &[Cue], section: &str, patch: &str, after: Option<usize>) -> CueEdit {
     let section = section.trim();
     match cues.iter().position(|cue| cue.section.trim().eq_ignore_ascii_case(section)) {
-        Some(at) => CueEdit::SetPatch { section: at, patch: patch.to_owned() },
+        Some(at) => CueEdit::SetPatch {
+            section: at,
+            patch: patch.to_owned(),
+        },
         None => CueEdit::Add {
             at: after.map_or(0, |after| (after + 1).min(cues.len())),
             section: section.to_owned(),
@@ -350,7 +371,10 @@ pub enum Edge {
     /// `down`: pressed (true), released (false), or a note-on at velocity
     /// 0 (`None`), which pedals send both as a press and as a release:
     /// read against the switch, a press when it's up.
-    Switch { switch: usize, down: Option<bool> },
+    Switch {
+        switch: usize,
+        down: Option<bool>,
+    },
     Direct(usize),
 }
 
@@ -438,11 +462,16 @@ mod tests {
     use super::*;
 
     fn sheet() -> CueSheet {
-        CueSheet::parse(r#"{"songs":{"Washed":[{"section":"Verse","patch":"Clean"},{"section":"Chorus","patch":"Drive"}]}}"#).expect("a sheet")
+        CueSheet::parse(r#"{"songs":{"Washed":[{"section":"Verse","patch":"Clean"},{"section":"Chorus","patch":"Drive"}]}}"#)
+            .expect("a sheet")
     }
 
     fn names(sheet: &CueSheet, title: &str) -> Vec<String> {
-        sheet.cues(title).iter().map(|cue| format!("{}={}", cue.section, cue.patch)).collect()
+        sheet
+            .cues(title)
+            .iter()
+            .map(|cue| format!("{}={}", cue.section, cue.patch))
+            .collect()
     }
 
     fn edited(edit: CueEdit) -> Vec<String> {
@@ -461,20 +490,55 @@ mod tests {
 
     #[test]
     fn set_patch_gives_a_section_its_patch() {
-        assert_eq!(edited(CueEdit::SetPatch { section: 1, patch: "Lead".into() }), ["Verse=Clean", "Chorus=Lead"]);
+        assert_eq!(
+            edited(CueEdit::SetPatch {
+                section: 1,
+                patch: "Lead".into()
+            }),
+            ["Verse=Clean", "Chorus=Lead"]
+        );
     }
 
     #[test]
     fn rename_names_a_section() {
-        assert_eq!(edited(CueEdit::Rename { section: 0, name: " Verse 1 ".into() }), ["Verse 1=Clean", "Chorus=Drive"]);
+        assert_eq!(
+            edited(CueEdit::Rename {
+                section: 0,
+                name: " Verse 1 ".into()
+            }),
+            ["Verse 1=Clean", "Chorus=Drive"]
+        );
     }
 
     #[test]
     fn add_puts_a_section_at_its_place() {
-        assert_eq!(edited(CueEdit::Add { at: 2, section: "Bridge".into(), patch: String::new() }), ["Verse=Clean", "Chorus=Drive", "Bridge="]);
-        assert_eq!(edited(CueEdit::Add { at: 0, section: "Intro".into(), patch: "Swell".into() }), ["Intro=Swell", "Verse=Clean", "Chorus=Drive"]);
+        assert_eq!(
+            edited(CueEdit::Add {
+                at: 2,
+                section: "Bridge".into(),
+                patch: String::new()
+            }),
+            ["Verse=Clean", "Chorus=Drive", "Bridge="]
+        );
+        assert_eq!(
+            edited(CueEdit::Add {
+                at: 0,
+                section: "Intro".into(),
+                patch: "Swell".into()
+            }),
+            ["Intro=Swell", "Verse=Clean", "Chorus=Drive"]
+        );
         let mut s = sheet();
-        apply(&mut s, "New Song", &CueEdit::Add { at: 0, section: "Intro".into(), patch: String::new() }).expect("a song with none gets its first");
+        apply(
+            &mut s,
+            "New Song",
+            &CueEdit::Add {
+                at: 0,
+                section: "Intro".into(),
+                patch: String::new(),
+            },
+        )
+        .expect("a song with none gets its first");
         assert_eq!(names(&s, "New Song"), ["Intro="]);
     }
 
@@ -490,10 +554,33 @@ mod tests {
 
     #[test]
     fn an_edit_of_a_section_not_there_is_refused() {
-        let none = |section| CueError::NoSection { song: "Washed".into(), section, count: 2 };
-        assert_eq!(refused(CueEdit::SetPatch { section: 2, patch: "Lead".into() }), none(2));
-        assert_eq!(refused(CueEdit::Rename { section: 5, name: "Tag".into() }), none(5));
-        assert_eq!(refused(CueEdit::Add { at: 3, section: "Tag".into(), patch: String::new() }), none(3));
+        let none = |section| CueError::NoSection {
+            song: "Washed".into(),
+            section,
+            count: 2,
+        };
+        assert_eq!(
+            refused(CueEdit::SetPatch {
+                section: 2,
+                patch: "Lead".into()
+            }),
+            none(2)
+        );
+        assert_eq!(
+            refused(CueEdit::Rename {
+                section: 5,
+                name: "Tag".into()
+            }),
+            none(5)
+        );
+        assert_eq!(
+            refused(CueEdit::Add {
+                at: 3,
+                section: "Tag".into(),
+                patch: String::new()
+            }),
+            none(3)
+        );
         assert_eq!(refused(CueEdit::Delete { section: 2 }), none(2));
         assert_eq!(refused(CueEdit::Move { from: 0, to: 2 }), none(2));
         assert_eq!(refused(CueEdit::Move { from: 4, to: 0 }), none(4));
@@ -501,8 +588,21 @@ mod tests {
 
     #[test]
     fn a_section_with_no_name_is_refused() {
-        assert_eq!(refused(CueEdit::Rename { section: 0, name: "  ".into() }), CueError::NoName);
-        assert_eq!(refused(CueEdit::Add { at: 0, section: String::new(), patch: String::new() }), CueError::NoName);
+        assert_eq!(
+            refused(CueEdit::Rename {
+                section: 0,
+                name: "  ".into()
+            }),
+            CueError::NoName
+        );
+        assert_eq!(
+            refused(CueEdit::Add {
+                at: 0,
+                section: String::new(),
+                patch: String::new()
+            }),
+            CueError::NoName
+        );
     }
 
     #[test]
@@ -523,18 +623,41 @@ mod tests {
         program("Intro", "Clean", None);
         program("Chorus", "Drive", Some(0));
         program("Verse", "Crunch", Some(0));
-        assert_eq!(program(" chorus ", "Lead", Some(1)), CueEdit::SetPatch { section: 2, patch: "Lead".into() }, "changed, not added");
-        let order: Vec<(&str, &str)> = sheet.cues("Fire").iter().map(|cue| (cue.section.as_str(), cue.patch.as_str())).collect();
+        assert_eq!(
+            program(" chorus ", "Lead", Some(1)),
+            CueEdit::SetPatch {
+                section: 2,
+                patch: "Lead".into()
+            },
+            "changed, not added"
+        );
+        let order: Vec<(&str, &str)> = sheet
+            .cues("Fire")
+            .iter()
+            .map(|cue| (cue.section.as_str(), cue.patch.as_str()))
+            .collect();
         assert_eq!(order, [("Intro", "Clean"), ("Verse", "Crunch"), ("Chorus", "Lead")]);
     }
 
     #[test]
     fn a_followed_section_finds_its_cue_and_an_unknown_one_keeps_the_patch() {
         let cues = [
-            Cue { section: "Intro".into(), patch: "Clean".into(), alternate: None },
-            Cue { section: "Chorus 1".into(), patch: "Drive".into(), alternate: None },
+            Cue {
+                section: "Intro".into(),
+                patch: "Clean".into(),
+                alternate: None,
+            },
+            Cue {
+                section: "Chorus 1".into(),
+                patch: "Drive".into(),
+                alternate: None,
+            },
         ];
-        assert_eq!(followed_place(&cues, 3, None), Some(Place { song: 3, cue: 0 }), "a song come: its first");
+        assert_eq!(
+            followed_place(&cues, 3, None),
+            Some(Place { song: 3, cue: 0 }),
+            "a song come: its first"
+        );
         assert_eq!(followed_place(&cues, 3, Some(" chorus 1 ")), Some(Place { song: 3, cue: 1 }));
         assert_eq!(followed_place(&cues, 3, Some("Bridge")), None, "not on the sheet");
         assert_eq!(followed_place(&[], 0, Some("Intro")), None);
@@ -547,12 +670,20 @@ mod tests {
         let back = |at| step(&set, at, false);
         assert_eq!(on(Place { song: 0, cue: 0 }), Place { song: 0, cue: 1 });
         assert_eq!(on(Place { song: 0, cue: 2 }), Place { song: 1, cue: 0 });
-        assert_eq!(on(Place { song: 1, cue: 0 }), Place { song: 2, cue: 0 }, "a song with no sections is one");
+        assert_eq!(
+            on(Place { song: 1, cue: 0 }),
+            Place { song: 2, cue: 0 },
+            "a song with no sections is one"
+        );
         assert_eq!(on(Place { song: 2, cue: 1 }), Place { song: 2, cue: 1 }, "the set's end stays");
         assert_eq!(back(Place { song: 2, cue: 0 }), Place { song: 1, cue: 0 });
         assert_eq!(back(Place { song: 1, cue: 0 }), Place { song: 0, cue: 2 }, "back undoes on");
         assert_eq!(back(Place { song: 0, cue: 0 }), Place { song: 0, cue: 0 });
-        assert_eq!(on(Place { song: 9, cue: 9 }), Place { song: 2, cue: 1 }, "a place past the set is its end");
+        assert_eq!(
+            on(Place { song: 9, cue: 9 }),
+            Place { song: 2, cue: 1 },
+            "a place past the set is its end"
+        );
         assert_eq!(step(&[], Place::default(), true), Place::default());
     }
 
@@ -584,11 +715,35 @@ mod tests {
     #[test]
     fn the_airstep_messages_are_its_switches() {
         let map = PedalMap::default();
-        assert_eq!(map.edge(&[0x90, 5, 100]), Some(Edge::Switch { switch: 4, down: Some(true) }));
+        assert_eq!(
+            map.edge(&[0x90, 5, 100]),
+            Some(Edge::Switch {
+                switch: 4,
+                down: Some(true)
+            })
+        );
         assert_eq!(map.edge(&[0x90, 5, 0]), Some(Edge::Switch { switch: 4, down: None }));
-        assert_eq!(map.edge(&[0x80, 1, 0]), Some(Edge::Switch { switch: 0, down: Some(false) }));
-        assert_eq!(map.edge(&[0xB0, 103, 127]), Some(Edge::Switch { switch: 2, down: Some(true) }));
-        assert_eq!(map.edge(&[0xB0, 103, 0]), Some(Edge::Switch { switch: 2, down: Some(false) }));
+        assert_eq!(
+            map.edge(&[0x80, 1, 0]),
+            Some(Edge::Switch {
+                switch: 0,
+                down: Some(false)
+            })
+        );
+        assert_eq!(
+            map.edge(&[0xB0, 103, 127]),
+            Some(Edge::Switch {
+                switch: 2,
+                down: Some(true)
+            })
+        );
+        assert_eq!(
+            map.edge(&[0xB0, 103, 0]),
+            Some(Edge::Switch {
+                switch: 2,
+                down: Some(false)
+            })
+        );
         assert_eq!(map.edge(&[0xB0, 107, 127]), Some(Edge::Direct(1)));
         assert_eq!(map.edge(&[0xB0, 107, 0]), None);
         assert_eq!(map.edge(&[0xB0, 7, 127]), None);
@@ -597,8 +752,9 @@ mod tests {
 
     #[test]
     fn a_sheet_reads_and_finds_songs_and_patches() {
-        let sheet = CueSheet::parse(r#"{"songs": {"Fire": [{"section": "Intro", "patch": "Crunch"}, {"section": "Solo", "patch": "lead"}]}}"#)
-            .expect("a sheet");
+        let sheet =
+            CueSheet::parse(r#"{"songs": {"Fire": [{"section": "Intro", "patch": "Crunch"}, {"section": "Solo", "patch": "lead"}]}}"#)
+                .expect("a sheet");
         assert_eq!(sheet.pedal, "AIRSTEP");
         assert_eq!(sheet.cues("fire").len(), 2);
         assert!(sheet.cues("Nothing").is_empty());

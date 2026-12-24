@@ -21,13 +21,23 @@ pub struct Warp {
 impl Warp {
     #[must_use]
     pub fn of(item: &Item) -> Warp {
-        Warp { offset: item.offset, rate: item.rate, markers: item.stretch_markers.clone(), reversed: item.reversed.then_some(item.length) }
+        Warp {
+            offset: item.offset,
+            rate: item.rate,
+            markers: item.stretch_markers.clone(),
+            reversed: item.reversed.then_some(item.length),
+        }
     }
 
     /// Straight through from `offset` at `rate`.
     #[must_use]
     pub const fn straight(offset: f64, rate: f64) -> Warp {
-        Warp { offset, rate, markers: Vec::new(), reversed: None }
+        Warp {
+            offset,
+            rate,
+            markers: Vec::new(),
+            reversed: None,
+        }
     }
 
     /// Whether it's `offset + into × rate` and nothing more.
@@ -80,15 +90,30 @@ mod tests {
 
     #[test]
     fn markers_pin_the_media_and_slopes_bend_between_them() {
-        let warp = Warp { markers: vec![StretchMarker::new(1.0, 1.0), StretchMarker::new(2.0, 3.0)], ..Warp::straight(0.0, 1.0) };
+        let warp = Warp {
+            markers: vec![StretchMarker::new(1.0, 1.0), StretchMarker::new(2.0, 3.0)],
+            ..Warp::straight(0.0, 1.0)
+        };
         assert_eq!([0.5, 1.0, 1.5, 2.0, 3.0].map(|at| warp.at(at)), [0.5, 1.0, 2.0, 3.0, 4.0]);
-        let bent = Warp { markers: vec![StretchMarker { slope: 0.5, ..StretchMarker::new(0.0, 0.0) }, StretchMarker::new(10.0, 20.0)], ..Warp::straight(0.0, 1.0) };
+        let bent = Warp {
+            markers: vec![
+                StretchMarker {
+                    slope: 0.5,
+                    ..StretchMarker::new(0.0, 0.0)
+                },
+                StretchMarker::new(10.0, 20.0),
+            ],
+            ..Warp::straight(0.0, 1.0)
+        };
         assert!((bent.at(5.0) - 7.5).abs() < 1e-12);
     }
 
     #[test]
     fn reversed_plays_the_end_first_and_its_columns_are_still_in_order() {
-        let warp = Warp { reversed: Some(4.0), ..Warp::straight(10.0, 1.0) };
+        let warp = Warp {
+            reversed: Some(4.0),
+            ..Warp::straight(10.0, 1.0)
+        };
         assert_eq!((warp.at(0.0), warp.at(4.0)), (14.0, 10.0));
         assert_eq!(warp.span(0.0, 1.0), (13.0, 14.0));
     }

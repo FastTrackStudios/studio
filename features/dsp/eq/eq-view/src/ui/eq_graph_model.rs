@@ -123,10 +123,7 @@ impl EqBandShape {
     /// Whether this filter type uses gain.
     #[must_use]
     pub const fn uses_gain(&self) -> bool {
-        !matches!(
-            self,
-            Self::LowCut | Self::HighCut | Self::Notch | Self::AllPass
-        )
+        !matches!(self, Self::LowCut | Self::HighCut | Self::Notch | Self::AllPass)
     }
 
     /// All available filter shapes.
@@ -350,10 +347,7 @@ pub const DEFAULT_MAX_FREQ: f64 = 24_000.0;
 /// The dB range a `db_range` param index selects.
 #[must_use]
 pub fn db_range_for_index(index: i32) -> f64 {
-    DB_RANGE_STEPS
-        .get(index.max(0) as usize)
-        .copied()
-        .unwrap_or(30.0)
+    DB_RANGE_STEPS.get(index.max(0) as usize).copied().unwrap_or(30.0)
 }
 
 /// The smallest index whose range shows `db` without clipping, when that is

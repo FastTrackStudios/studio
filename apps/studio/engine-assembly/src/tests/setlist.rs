@@ -6,10 +6,10 @@
 use super::studio_parts;
 use std::path::{Path, PathBuf};
 
+use crate::{Config, Engine, EngineAction, Output};
 use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
 use setlist_files::Folders;
 use song::SongId;
-use crate::{Config, Engine, EngineAction, Output};
 use time::SampleRate;
 use transport::TransportAction;
 
@@ -45,7 +45,9 @@ fn engine() -> Engine {
         ..Config::default()
     })
     .unwrap();
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
     engine
 }
 
@@ -96,7 +98,11 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("gig".into());
     store
-        .execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() })
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
         .unwrap();
     for n in 1..=3 {
         store
@@ -110,7 +116,12 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     assert!(store.problems().is_empty(), "{:?}", store.problems());
 
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id.clone(),
+            from: None,
+        })
+        .unwrap();
     assert_eq!(performer.performance().unwrap().current, EntryId(1));
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
     // Roll-on is on from the start: nothing in the setlist says stop.
@@ -129,7 +140,11 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     let before = left(&samples, handover - 1);
     let after = left(&samples, handover);
     assert!(before != 0.0 && after != 0.0, "both sound: {before}, {after}");
-    assert_eq!(after / before, level(2) / level(1), "frame {handover} is song 2's first; the one before is song 1's last");
+    assert_eq!(
+        after / before,
+        level(2) / level(1),
+        "frame {handover} is song 2's first; the one before is song 1's last"
+    );
     // Play fades in over the declick (the master's), so song 1 is level past it.
     let settled = transport::DECLICK_FRAMES as usize + 100;
     assert_eq!(left(&samples, settled), before, "song 1 throughout, once play has faded in");
@@ -159,11 +174,16 @@ fn by_name(engine: &Engine, json: serde_json::Value) -> Result<Option<serde_json
 #[test]
 fn setlists_the_library_and_the_account_are_run_by_name_once_the_app_hands_them_over() {
     let engine = engine();
-    let not_served = |answer: Result<_, actions::Refusal>| {
-        matches!(answer, Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })))
-    };
-    assert!(not_served(by_name(&engine, serde_json::json!({"action": "get_setlists"}))), "no folders yet");
-    assert!(not_served(by_name(&engine, serde_json::json!({"action": "get_account"}))), "no accounts yet");
+    let not_served =
+        |answer: Result<_, actions::Refusal>| matches!(answer, Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })));
+    assert!(
+        not_served(by_name(&engine, serde_json::json!({"action": "get_setlists"}))),
+        "no folders yet"
+    );
+    assert!(
+        not_served(by_name(&engine, serde_json::json!({"action": "get_account"}))),
+        "no accounts yet"
+    );
 
     let library = tempfile::tempdir().unwrap();
     engine.open_setlists(Folders {
@@ -171,22 +191,53 @@ fn setlists_the_library_and_the_account_are_run_by_name_once_the_app_hands_them_
         setlists: library.path().join("Setlists"),
     });
     engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(Some("Sam"))));
-    by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "sunday", "name": "Sunday"})).expect("made");
-    let setlists = by_name(&engine, serde_json::json!({"action": "get_setlists"})).expect("read").expect("an answer");
+    by_name(
+        &engine,
+        serde_json::json!({"action": "create_setlist", "id": "sunday", "name": "Sunday"}),
+    )
+    .expect("made");
+    let setlists = by_name(&engine, serde_json::json!({"action": "get_setlists"}))
+        .expect("read")
+        .expect("an answer");
     assert!(setlists.to_string().contains("\"Sunday\""), "{setlists}");
-    assert!(library.path().join("Setlists").read_dir().is_ok_and(|mut files| files.next().is_some()), "written as a file");
+    assert!(
+        library
+            .path()
+            .join("Setlists")
+            .read_dir()
+            .is_ok_and(|mut files| files.next().is_some()),
+        "written as a file"
+    );
     let library_now = by_name(&engine, serde_json::json!({"action": "get_library", "query": "x"})).expect("read");
     assert_eq!(library_now, Some(serde_json::json!([])), "no songs, none found");
     assert!(matches!(
         by_name(&engine, serde_json::json!({"action": "get_setlist", "setlist": "nope"})),
         Err(actions::Refusal::Setlist(_))
     ));
-    assert_eq!(by_name(&engine, serde_json::json!({"action": "get_set_performance"})).expect("read"), Some(serde_json::Value::Null), "nothing playing");
-    assert!(matches!(by_name(&engine, serde_json::json!({"action": "next_song"})), Err(actions::Refusal::Perform(_))));
+    assert_eq!(
+        by_name(&engine, serde_json::json!({"action": "get_set_performance"})).expect("read"),
+        Some(serde_json::Value::Null),
+        "nothing playing"
+    );
+    assert!(matches!(
+        by_name(&engine, serde_json::json!({"action": "next_song"})),
+        Err(actions::Refusal::Perform(_))
+    ));
 
-    let account = by_name(&engine, serde_json::json!({"action": "get_account"})).expect("read").expect("an answer");
-    assert_eq!((account["me"]["name"].as_str(), account["signed_in"].as_bool()), (Some("Sam"), Some(false)));
-    assert!(matches!(by_name(&engine, serde_json::json!({"action": "sign_in"})), Err(actions::Refusal::Account(_))), "no account server");
+    let account = by_name(&engine, serde_json::json!({"action": "get_account"}))
+        .expect("read")
+        .expect("an answer");
+    assert_eq!(
+        (account["me"]["name"].as_str(), account["signed_in"].as_bool()),
+        (Some("Sam"), Some(false))
+    );
+    assert!(
+        matches!(
+            by_name(&engine, serde_json::json!({"action": "sign_in"})),
+            Err(actions::Refusal::Account(_))
+        ),
+        "no account server"
+    );
 }
 
 #[test]
@@ -210,7 +261,11 @@ fn set_playback_by_name_plays_a_song_of_the_set_and_hands_over_on_the_sample() {
     engine.open_setlists(folders);
     by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).expect("made");
     for n in 1..=3 {
-        by_name(&engine, serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}})).expect("added");
+        by_name(
+            &engine,
+            serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}}),
+        )
+        .expect("added");
     }
     by_name(&engine, serde_json::json!({"action": "open_setlist", "setlist": "gig"})).expect("opened");
 
@@ -230,7 +285,11 @@ fn set_playback_by_name_plays_a_song_of_the_set_and_hands_over_on_the_sample() {
     assert!(engine.session_folder().unwrap().ends_with("Song 3"), "handed over");
     let handover = SONG as usize - start;
     let (before, after) = (left(&samples, handover - 1), left(&samples, handover));
-    assert_eq!(after / before, level(3) / level(2), "frame {handover} is song 3's first; the one before is song 2's last");
+    assert_eq!(
+        after / before,
+        level(3) / level(2),
+        "frame {handover} is song 3's first; the one before is song 2's last"
+    );
 
     by_name(&engine, serde_json::json!({"action": "stop_song"})).expect("stops");
     assert!(matches!(
@@ -251,7 +310,10 @@ fn set_playback_by_name_plays_a_song_of_the_set_and_hands_over_on_the_sample() {
 fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     use project::Project as _;
     let root = tempfile::tempdir().unwrap();
-    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
     let engine = engine();
     for n in 1..=2 {
         make_song(&engine, &folders.songs, n);
@@ -259,29 +321,76 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
     engine.open_setlists(folders.clone());
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("gig".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=2 {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(format!("song-{n}")), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
     }
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id.clone(),
+            from: None,
+        })
+        .unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
-    by_name(&engine, serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" })).expect("the rig");
+    by_name(
+        &engine,
+        serde_json::json!({ "action": "patch_import.import_venue", "venue": "room138-cbu" }),
+    )
+    .expect("the rig");
     // The venue brings its own palettes with the rig (a colour named Red among them), so the column below presses that one.
     let group = show_import::pairing::rig(&engine.project.state()).patch.groups()[0].name.clone();
     let column = serde_json::json!({ "id": 1, "name": "Front colour", "target": { "group": group }, "family": "colour", "tier": "look", "exclusive": "one", "entries": [{ "id": 1, "name": "Red", "mode": "latch", "content": { "content": "palette", "palette": { "kind": "colour", "name": "Red" } } }] });
-    by_name(&engine, serde_json::json!({ "action": "desk.add_column", "index": 0, "column": column })).expect("a column");
+    by_name(
+        &engine,
+        serde_json::json!({ "action": "desk.add_column", "index": 0, "column": column }),
+    )
+    .expect("a column");
     let lit = engine.project.state();
-    let copied = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).expect("copied").expect("an answer");
-    assert_eq!(copied["songs"].as_array().map(Vec::len), Some(1), "the other song, not the one open: {copied}");
+    let copied = by_name(
+        &engine,
+        serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" }),
+    )
+    .expect("copied")
+    .expect("an answer");
+    assert_eq!(
+        copied["songs"].as_array().map(Vec::len),
+        Some(1),
+        "the other song, not the one open: {copied}"
+    );
     assert_eq!(copied["songs"][0]["lighting"], "changed", "{copied}");
     engine.save().unwrap();
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 2"));
     let two = engine.project.state();
-    assert_eq!((&two.show.venue, &two.patch, &two.show.palettes, &two.show.desk), (&lit.show.venue, &lit.patch, &lit.show.palettes, &lit.show.desk), "song 2 opens lit as song 1, paired as it");
-    assert_eq!(two.tracks.all().first().map(|t| t.name.clone()), Some("Song 2".into()), "its own song kept");
-    let back = by_name(&engine, serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" })).unwrap().unwrap();
+    assert_eq!(
+        (&two.show.venue, &two.patch, &two.show.palettes, &two.show.desk),
+        (&lit.show.venue, &lit.patch, &lit.show.palettes, &lit.show.desk),
+        "song 2 opens lit as song 1, paired as it"
+    );
+    assert_eq!(
+        two.tracks.all().first().map(|t| t.name.clone()),
+        Some("Song 2".into()),
+        "its own song kept"
+    );
+    let back = by_name(
+        &engine,
+        serde_json::json!({ "action": "setlist_lighting.copy_to_set", "setlist": "gig" }),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(back["songs"][0]["lighting"], "same", "{back}");
 }
 
@@ -292,7 +401,10 @@ fn a_songs_rig_palettes_and_desk_are_copied_to_the_rest_of_its_set() {
 #[test]
 fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
     let engine = engine();
     for n in 1..=3 {
         make_song(&engine, &folders.songs, n);
@@ -300,16 +412,35 @@ fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
     engine.open_setlists(folders.clone());
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("gig".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     for n in 1..=3 {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(format!("song-{n}")), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
-    assert!(engine.session_folder().unwrap().ends_with("Song 1"), "the first song is loaded at once");
+    assert!(
+        engine.session_folder().unwrap().ends_with("Song 1"),
+        "the first song is loaded at once"
+    );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !engine.setlist_ready().unwrap().done {
-        assert!(std::time::Instant::now() < deadline, "made ready within ten seconds: {:?}", engine.setlist_ready());
+        assert!(
+            std::time::Instant::now() < deadline,
+            "made ready within ten seconds: {:?}",
+            engine.setlist_ready()
+        );
         std::thread::yield_now();
     }
     let ready = engine.setlist_ready().unwrap();
@@ -317,7 +448,9 @@ fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
     // Each song's project, for a window to build its views ahead: the open
     // song as it is, the others as made ready.
     for n in 1..=3 {
-        let song = engine.prepared_song(&folders.songs.join(format!("Song {n}"))).expect("open or made ready");
+        let song = engine
+            .prepared_song(&folders.songs.join(format!("Song {n}")))
+            .expect("open or made ready");
         assert_eq!(song.tracks.all()[0].name, format!("Song {n}"));
     }
     assert!(engine.prepared_song(&folders.songs.join("Song 9")).is_none(), "not in the setlist");
@@ -333,7 +466,15 @@ fn a_setlist_opened_makes_every_song_ready_so_going_to_one_reads_nothing() {
 /// `stop` the band's, the rest a kit's hits.
 fn drum_markers(engine: &Engine, from: u64, marks: &[(f64, &str)]) {
     use project::Project as _;
-    let actions = marks.iter().zip(from..).map(|((at, name), id)| project::ProjectAction::Marker(marker::MarkerAction::AddMarker { marker: marker::Marker::new(marker::MarkId(id), *at, *name) })).collect();
+    let actions = marks
+        .iter()
+        .zip(from..)
+        .map(|((at, name), id)| {
+            project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+                marker: marker::Marker::new(marker::MarkId(id), *at, *name),
+            })
+        })
+        .collect();
     engine.project.execute_all(actions).unwrap();
 }
 
@@ -343,7 +484,13 @@ fn markers_and_hit_tracks(engine: &Engine) -> (Vec<String>, Vec<String>) {
     use project::Project as _;
     let state = engine.project.state();
     let markers = state.marks.markers().iter().map(|m| m.name.clone()).collect();
-    let hits = state.tracks.all().iter().filter(|t| t.parent.and_then(|p| state.tracks.get(p)).is_some_and(|p| p.name == "Drum hits")).map(|t| t.name.clone()).collect();
+    let hits = state
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| t.parent.and_then(|p| state.tracks.get(p)).is_some_and(|p| p.name == "Drum hits"))
+        .map(|t| t.name.clone())
+        .collect();
     (markers, hits)
 }
 
@@ -356,7 +503,10 @@ fn markers_and_hit_tracks(engine: &Engine) -> (Vec<String>, Vec<String>) {
 #[test]
 fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same() {
     let root = tempfile::tempdir().unwrap();
-    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
     let engine = engine();
     // Songs 2 to 4 saved as the older import left them: drum markers.
     for n in 1..=4 {
@@ -370,7 +520,11 @@ fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same
     engine.open_setlists(folders);
     by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).expect("made");
     for n in 1..=4 {
-        by_name(&engine, serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}})).expect("added");
+        by_name(
+            &engine,
+            serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}}),
+        )
+        .expect("added");
     }
     by_name(&engine, serde_json::json!({"action": "open_setlist", "setlist": "gig"})).expect("opened");
     assert!(engine.session_folder().unwrap().ends_with("Song 1"));
@@ -378,33 +532,76 @@ fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same
     // The window's way (`Hub::perform_typed`): `Engine::perform`.
     engine.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 2"));
-    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]), "the window's switch moved them");
+    assert_eq!(
+        markers_and_hit_tracks(&engine),
+        (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]),
+        "the window's switch moved them"
+    );
 
     // An agent's way: `perform.go_to_song` by name.
     by_name(&engine, serde_json::json!({"action": "go_to_song", "entry": 3})).expect("switched");
     assert!(engine.session_folder().unwrap().ends_with("Song 3"));
-    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]), "the agent's switch moved them");
+    assert_eq!(
+        markers_and_hit_tracks(&engine),
+        (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string()]),
+        "the agent's switch moved them"
+    );
 
     // A performer handle used directly: the engine's next step catches it.
-    engine.performer().unwrap().perform(PerformAction::GoToSong { entry: EntryId(4) }).unwrap();
+    engine
+        .performer()
+        .unwrap()
+        .perform(PerformAction::GoToSong { entry: EntryId(4) })
+        .unwrap();
     assert!(engine.session_folder().unwrap().ends_with("Song 4"));
     by_name(&engine, serde_json::json!({"action": "lighting_item_read.drum_hits"})).expect("read");
-    assert_eq!(markers_and_hit_tracks(&engine).1, ["Kick", "Snare"], "caught on the engine's next step");
+    assert_eq!(
+        markers_and_hit_tracks(&engine).1,
+        ["Kick", "Snare"],
+        "caught on the engine's next step"
+    );
 
     // The live action, on markers put in the open song now.
     drum_markers(&engine, 21, &[(0.05, "crash"), (0.15, "kick 90%"), (0.25, "kick")]);
-    let said = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"})).expect("ran").expect("an answer");
-    assert_eq!((said["total"].clone(), said["moved"]["kick"].clone(), said["moved"]["crash"].clone(), said["kept"].clone()), (serde_json::json!(3), serde_json::json!(2), serde_json::json!(1), serde_json::json!(1)), "{said}");
-    assert_eq!(markers_and_hit_tracks(&engine), (vec!["stop".to_string()], vec!["Kick".to_string(), "Snare".to_string(), "Crash".to_string()]), "{said}");
+    let said = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"}))
+        .expect("ran")
+        .expect("an answer");
+    assert_eq!(
+        (
+            said["total"].clone(),
+            said["moved"]["kick"].clone(),
+            said["moved"]["crash"].clone(),
+            said["kept"].clone()
+        ),
+        (
+            serde_json::json!(3),
+            serde_json::json!(2),
+            serde_json::json!(1),
+            serde_json::json!(1)
+        ),
+        "{said}"
+    );
+    assert_eq!(
+        markers_and_hit_tracks(&engine),
+        (
+            vec!["stop".to_string()],
+            vec!["Kick".to_string(), "Snare".to_string(), "Crash".to_string()]
+        ),
+        "{said}"
+    );
     // One step: undone, the three markers are back.
     by_name(&engine, serde_json::json!({"action": "history.undo"})).expect("undone");
     assert_eq!(markers_and_hit_tracks(&engine).0.len(), 4, "undone");
     // Nothing to move: it says so.
     by_name(&engine, serde_json::json!({"action": "history.redo"})).expect("redone");
-    let again = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"})).expect("ran").expect("an answer");
+    let again = by_name(&engine, serde_json::json!({"action": "show_import.drum_hits_from_markers"}))
+        .expect("ran")
+        .expect("an answer");
     assert_eq!(again["total"], 0, "{again}");
     // The venue: a song holding no copy of one says there's nothing to pair.
-    let paired = by_name(&engine, serde_json::json!({"action": "show_import.pair_venue"})).expect("ran").expect("an answer");
+    let paired = by_name(&engine, serde_json::json!({"action": "show_import.pair_venue"}))
+        .expect("ran")
+        .expect("an answer");
     assert!(paired["venue"].is_null(), "{paired}");
 }
 
@@ -414,7 +611,10 @@ fn make_song_at(engine: &Engine, songs: &Path, name: &str, bpm: f64) -> PathBuf 
     use project::Project as _;
     let folder = songs.join(name);
     engine.new_session(&folder).unwrap();
-    engine.project.execute_all(vec![tempo_map::TempoAction::SetSongTempo { bpm }.into()]).unwrap();
+    engine
+        .project
+        .execute_all(vec![tempo_map::TempoAction::SetSongTempo { bpm }.into()])
+        .unwrap();
     engine.save().unwrap();
     folder
 }
@@ -439,22 +639,44 @@ fn onsets(left: &[f32]) -> Vec<usize> {
 fn a_setlist_songs_tempo_is_the_transports_and_the_clicks() {
     use transport::Transport as _;
     let root = tempfile::tempdir().unwrap();
-    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
     let engine = engine();
     make_song_at(&engine, &folders.songs, "Fast", 160.0);
     make_song_at(&engine, &folders.songs, "Slow", 96.0);
     engine.open_setlists(folders.clone());
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("gig".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Gig".into(),
+            details: Details::default(),
+        })
+        .unwrap();
     make_song_named(&engine, &folders.songs, 1, "Clicked", "Click");
     for song in ["fast", "slow", "clicked"] {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(SongId(song.into()), ""), at: None }).unwrap();
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(song.into()), ""),
+                at: None,
+            })
+            .unwrap();
     }
     assert!(store.problems().is_empty(), "{:?}", store.problems());
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: true })).unwrap();
+    performer
+        .perform(PerformAction::OpenSetlist {
+            setlist: id.clone(),
+            from: None,
+        })
+        .unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: true }))
+        .unwrap();
     performer.perform(PerformAction::PlaySetlist).unwrap();
     let mut samples = Vec::new();
     engine.render_into(u64::from(RATE) * 2, &mut samples).unwrap();
@@ -462,13 +684,19 @@ fn a_setlist_songs_tempo_is_the_transports_and_the_clicks() {
     let found = onsets(&left);
     let gaps: Vec<usize> = found.windows(2).map(|pair| pair[1] - pair[0]).collect();
     assert!(gaps.len() >= 3, "clicks heard: {found:?}");
-    assert!(gaps.iter().all(|gap| gap.abs_diff(18_000) <= 1), "a beat every 18,000 frames at 160: {gaps:?}");
+    assert!(
+        gaps.iter().all(|gap| gap.abs_diff(18_000) <= 1),
+        "a beat every 18,000 frames at 160: {gaps:?}"
+    );
     assert_eq!(engine.transport.state().bpm, 160.0, "the song's tempo is the transport's");
 
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
     engine.render_into(256, &mut Vec::new()).unwrap();
     assert_eq!(engine.transport.state().bpm, 96.0, "the next song's tempo is the transport's");
-    assert!(engine.transport.sent().metronome, "a song without its own click keeps the metronome");
+    assert!(
+        engine.transport.sent().metronome,
+        "a song without its own click keeps the metronome"
+    );
 
     // A song with a Click track of its own: one click, its own.
     performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();

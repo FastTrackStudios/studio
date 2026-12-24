@@ -85,13 +85,11 @@ pub fn EqRackFace(
         if id.is_empty() {
             return ParamHandle::inert("Not wired", 0.5);
         }
-        let ptr = control_ptr(&params, model, id)
-            .unwrap_or_else(|| panic!("model {model} has no parameter for control {id}"));
+        let ptr = control_ptr(&params, model, id).unwrap_or_else(|| panic!("model {model} has no parameter for control {id}"));
         param_handle(ptr, ctx.clone())
     };
 
-    let (win_w, win_h) = fts_audio_ui::hardware::panel::window_logical_size()
-        .unwrap_or((design.w + RAIL_W, design.h));
+    let (win_w, win_h) = fts_audio_ui::hardware::panel::window_logical_size().unwrap_or((design.w + RAIL_W, design.h));
     if !form.wants_panel(design.w, design.h, win_w - RAIL_W, win_h) {
         return rsx! {
             CompactEqRack { design, model, avail_h: win_h }
@@ -380,8 +378,7 @@ fn CompactEqRack(design: RackDesign, model: i32, avail_h: f64) -> Element {
         if id.is_empty() {
             return ParamHandle::inert("Not wired", 0.5);
         }
-        let ptr = control_ptr(&params, model, id)
-            .unwrap_or_else(|| panic!("model {model} has no parameter for control {id}"));
+        let ptr = control_ptr(&params, model, id).unwrap_or_else(|| panic!("model {model} has no parameter for control {id}"));
         param_handle(ptr, ctx.clone())
     };
 

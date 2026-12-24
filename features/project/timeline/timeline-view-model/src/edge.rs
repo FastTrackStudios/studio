@@ -90,7 +90,13 @@ pub enum Held {
 /// on each axis pushed that has somewhere to go.
 #[must_use]
 pub fn follow(view: &View, push: Push, zooming: DragZoom, lanes: Lanes) -> Vec<Follow> {
-    [time_step(view, push.across, zooming.time, lanes.width), rows_step(view, push.down, zooming.rows, lanes)].into_iter().flatten().collect()
+    [
+        time_step(view, push.across, zooming.time, lanes.width),
+        rows_step(view, push.down, zooming.rows, lanes),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The time axis's step: past the end, on (or wider, about the left edge);
@@ -102,7 +108,9 @@ fn time_step(view: &View, across: f64, zooms: bool, width: f64) -> Option<Follow
         return None;
     }
     if !zooms {
-        return Some(Follow::View(TimelineAction::ScrollTo { at: (view.scroll + across / zoom).max(0.0) }));
+        return Some(Follow::View(TimelineAction::ScrollTo {
+            at: (view.scroll + across / zoom).max(0.0),
+        }));
     }
     let factor = width / (width + across.abs());
     let held_edge = if across > 0.0 { view.scroll } else { view.scroll + width / zoom };
@@ -113,12 +121,18 @@ fn time_step(view: &View, across: f64, zooms: bool, width: f64) -> Option<Follow
 /// The rows' step: down past the bottom, up past the top, while there are
 /// rows that way; with `zooms`, the rows shrunk instead, the other edge held.
 fn rows_step(view: &View, down: f64, zooms: bool, lanes: Lanes) -> Option<Follow> {
-    let more_that_way = if down > 0.0 { view.top < lanes.furthest_top } else { view.top > 0.0 };
+    let more_that_way = if down > 0.0 {
+        view.top < lanes.furthest_top
+    } else {
+        view.top > 0.0
+    };
     if down == 0.0 || !more_that_way {
         return None;
     }
     if !zooms {
-        return Some(Follow::View(TimelineAction::ScrollTracks { top: (view.top + down).clamp(0.0, lanes.furthest_top) }));
+        return Some(Follow::View(TimelineAction::ScrollTracks {
+            top: (view.top + down).clamp(0.0, lanes.furthest_top),
+        }));
     }
     let factor = lanes.height / (lanes.height + down.abs());
     let held = if down > 0.0 { Held::Top } else { Held::Bottom };

@@ -70,7 +70,9 @@ impl PhonePage {
             Tab::Switches => PhonePage::Rig(RigPage::Switches),
             Tab::Macros => PhonePage::Rig(RigPage::Macros),
             Tab::Browser => PhonePage::Rig(RigPage::Browser),
-            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => PhonePage::Lights(tab),
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => {
+                PhonePage::Lights(tab)
+            }
             Tab::More => PhonePage::None,
         }
     }
@@ -85,7 +87,7 @@ impl PhonePage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{TabSet, Opened};
+    use crate::navigation::{Opened, TabSet};
     use setlist::SetlistId;
 
     #[test]

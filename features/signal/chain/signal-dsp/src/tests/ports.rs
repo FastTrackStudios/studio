@@ -5,7 +5,14 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 use std::sync::Arc;
 
@@ -13,9 +20,9 @@ use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
 use crate::kit::{KitPieces, drum_kit};
 use crate::session::{HitBus, Session};
-use signal::SessionId;
-use signal::Chain as Preset;
 use crate::{BlockFactory, BuiltinFactory, Processor};
+use signal::Chain as Preset;
+use signal::SessionId;
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 1_024;
@@ -548,11 +555,7 @@ impl BlockFactory for Counting {
     fn runs_on(&self, kind: &signal::BlockKind) -> Option<signal::platform::Platforms> {
         BuiltinFactory.runs_on(kind)
     }
-    fn build(
-        &self,
-        spec: &signal::Block,
-        cx: &crate::block::BuildContext<'_>,
-    ) -> Result<crate::block::Built, crate::block::Unavailable> {
+    fn build(&self, spec: &signal::Block, cx: &crate::block::BuildContext<'_>) -> Result<crate::block::Built, crate::block::Unavailable> {
         let mut built = BuiltinFactory.build(spec, cx)?;
         if let crate::Backend::Linked(inner) = built.backend {
             built.backend = crate::Backend::Linked(Box::new(CountHits {

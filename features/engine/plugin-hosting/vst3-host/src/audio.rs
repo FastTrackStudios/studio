@@ -64,7 +64,9 @@ impl IParamValueQueueTrait for Queue {
 
     unsafe fn getPoint(&self, index: int32, offset: *mut int32, value: *mut ParamValue) -> tresult {
         let points = self.points.borrow();
-        let Some((at, point)) = usize::try_from(index).ok().and_then(|index| points.get(index)) else { return kInvalidArgument };
+        let Some((at, point)) = usize::try_from(index).ok().and_then(|index| points.get(index)) else {
+            return kInvalidArgument;
+        };
         // SAFETY: the plug-in's out-parameters.
         unsafe {
             *offset = *at;
@@ -162,7 +164,9 @@ impl IEventListTrait for Notes {
 
     unsafe fn getEvent(&self, index: int32, event: *mut Event) -> tresult {
         let events = self.0.borrow();
-        let Some(found) = usize::try_from(index).ok().and_then(|index| events.get(index)) else { return kInvalidArgument };
+        let Some(found) = usize::try_from(index).ok().and_then(|index| events.get(index)) else {
+            return kInvalidArgument;
+        };
         // SAFETY: the plug-in's out-parameter; `Event` is plain data.
         unsafe { *event = *found };
         kResultOk
@@ -383,14 +387,23 @@ impl Vst3Processor {
     pub(crate) fn new(making: Making) -> Vst3Processor {
         let frames = making.max_frames as usize;
         let ports = plugin_audio::with_main_pairs(plugin_audio::ports_for(&making.ports), &making.ports);
-        let input = |name: &str| ports.iter().filter(|port| port.direction == Direction::Input).position(|port| port.name == name);
+        let input = |name: &str| {
+            ports
+                .iter()
+                .filter(|port| port.direction == Direction::Input)
+                .position(|port| port.name == name)
+        };
         let (mut ins, main_in) = buses_of(&making.ports.audio_in, frames);
         let (mut outs, main_out) = buses_of(&making.ports.audio_out, frames);
         Vst3Processor {
             processor: making.processor,
             mains_in: plugin_audio::main_pair_ports(&ports, Direction::Input),
             mains_out: plugin_audio::main_pair_ports(&ports, Direction::Output),
-            wiring: (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::TIMELINE)),
+            wiring: (
+                input(plugin_audio::SOUND_IN),
+                input(plugin_audio::NOTES),
+                input(plugin_audio::TIMELINE),
+            ),
             in_buses: bus_buffers(&mut ins),
             out_buses: bus_buffers(&mut outs),
             ins,
@@ -424,9 +437,9 @@ impl Vst3Processor {
         if self.waiting.len() < self.waiting.capacity() {
             // After everything earlier; on its own frame, a set value after
             // the set values there and before the automation.
-            let place = self
-                .waiting
-                .partition_point(|already| already.at < waiting.at || (already.at == waiting.at && (waiting.automated || !already.automated)));
+            let place = self.waiting.partition_point(|already| {
+                already.at < waiting.at || (already.at == waiting.at && (waiting.automated || !already.automated))
+            });
             self.waiting.insert(place, waiting);
         }
     }
@@ -508,11 +521,25 @@ impl Vst3Processor {
                 }
             }
         }
-        let changes = self.changes.as_com_ref::<IParameterChanges>().map_or(std::ptr::null_mut(), |changes| changes.as_ptr());
-        let events = self.notes.as_com_ref::<IEventList>().map_or(std::ptr::null_mut(), |events| events.as_ptr());
-        let context: *mut ProcessContext = if self.context.state == 0 { std::ptr::null_mut() } else { &mut self.context };
+        let changes = self
+            .changes
+            .as_com_ref::<IParameterChanges>()
+            .map_or(std::ptr::null_mut(), |changes| changes.as_ptr());
+        let events = self
+            .notes
+            .as_com_ref::<IEventList>()
+            .map_or(std::ptr::null_mut(), |events| events.as_ptr());
+        let context: *mut ProcessContext = if self.context.state == 0 {
+            std::ptr::null_mut()
+        } else {
+            &mut self.context
+        };
         let mut data = ProcessData {
-            processMode: if self.offline { ProcessModes_::kOffline } else { ProcessModes_::kRealtime } as int32,
+            processMode: if self.offline {
+                ProcessModes_::kOffline
+            } else {
+                ProcessModes_::kRealtime
+            } as int32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
             numSamples: frames as int32,
             numInputs: self.in_buses.len() as int32,
@@ -548,14 +575,24 @@ impl Processor for Vst3Processor {
 
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         if let Some(id) = self.parameters.get(index as usize).copied() {
-            self.wait(Waiting { at, id, value, automated: true });
+            self.wait(Waiting {
+                at,
+                id,
+                value,
+                automated: true,
+            });
         }
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = (block.frames as usize).min(self.max_frames);
         while let Ok((id, value)) = self.values.pop() {
-            self.wait(Waiting { at: 0, id, value, automated: false });
+            self.wait(Waiting {
+                at: 0,
+                id,
+                value,
+                automated: false,
+            });
         }
         // The graph's sound into the main input (its pairs past the first
         // from their own ports), its key into the sidechain; every other
@@ -564,7 +601,10 @@ impl Processor for Vst3Processor {
         for (index, bus) in self.ins.iter_mut().enumerate() {
             for (channel, buffer) in bus.buffers.iter_mut().enumerate() {
                 let (from, side) = if Some(index) == self.main_in {
-                    (self.mains_in.get(channel / 2).and_then(|port| inputs.get::<Audio>(*port)), channel % 2)
+                    (
+                        self.mains_in.get(channel / 2).and_then(|port| inputs.get::<Audio>(*port)),
+                        channel % 2,
+                    )
                 } else if Some(index) == self.key_in {
                     (key, channel)
                 } else {

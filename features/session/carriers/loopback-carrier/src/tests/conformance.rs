@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use carrier::PeerId;
 use crate::{LoopbackCarrier, Relay, Traffic, join_counted};
+use carrier::PeerId;
 
 struct Loopback {
     relay: Relay,
@@ -40,5 +40,8 @@ fn the_relay_listens_on_loopback_only() {
     let relay = Relay::start().expect("a relay");
     assert!(relay.addr().ip().is_loopback());
     assert_ne!(relay.addr().port(), 0, "a port the system chose");
-    assert!(crate::join("192.0.2.1:9".parse().expect("an address"), PeerId(1)).is_err(), "never beyond loopback");
+    assert!(
+        crate::join("192.0.2.1:9".parse().expect("an address"), PeerId(1)).is_err(),
+        "never beyond loopback"
+    );
 }

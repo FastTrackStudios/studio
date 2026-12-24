@@ -76,9 +76,7 @@ impl FreqAxis {
             return vec![self.min_hz];
         }
         let denom = (count - 1) as f64;
-        (0..count)
-            .map(|i| self.norm_to_freq(i as f64 / denom))
-            .collect()
+        (0..count).map(|i| self.norm_to_freq(i as f64 / denom)).collect()
     }
 }
 

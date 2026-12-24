@@ -17,11 +17,11 @@
 //! the last chorus — those are the parts a person adds, and the parts a
 //! chart will eventually carry. See `docs/domain/musical-time-cues.md`.
 
+use fixture::Attribute;
 use light_colour::preset::Ref;
 use light_patch::Selection;
 use light_patch::selection::{Axis, Cmp, Dir, Order, Where};
 use light_show::{Cue, CueList, Recipe, RecipeApply, Speed, Timing, Waveform};
-use fixture::Attribute;
 use song_map::{Section, SongMap};
 
 /// What part of a song a section is.

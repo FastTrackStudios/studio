@@ -176,8 +176,7 @@ impl Grid {
     /// setting — which is what the readout shows the user.
     #[must_use]
     pub fn is_coarsened(&self) -> bool {
-        self.fitted
-            .is_some_and(|f| (f / self.division - 1.0).abs() > 1e-9)
+        self.fitted.is_some_and(|f| (f / self.division - 1.0).abs() > 1e-9)
     }
 
     /// `1/16`, `1/16T`, `1/16.` — for the fixed-width toolbar readout.
@@ -225,17 +224,10 @@ impl Grid {
 }
 
 /// `1`, `1/4`, `1/16` for a division.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a grid denominator, 1 to 128"
-)]
+#[expect(clippy::cast_possible_truncation, reason = "a grid denominator, 1 to 128")]
 fn spell(division: f64) -> String {
     let denom = (1.0 / division).round() as i64;
-    if denom <= 1 {
-        "1".to_string()
-    } else {
-        format!("1/{denom}")
-    }
+    if denom <= 1 { "1".to_string() } else { format!("1/{denom}") }
 }
 
 #[cfg(test)]

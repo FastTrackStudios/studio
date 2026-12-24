@@ -41,7 +41,10 @@ fn sandbox() -> SandboxHost {
         offline: false,
     });
     SandboxHost::new(Setup {
-        launch: Arc::new(Program { program: program(), offline: false }),
+        launch: Arc::new(Program {
+            program: program(),
+            offline: false,
+        }),
         catalog: Arc::new(catalog),
         wait: plugin_sandbox::Wait::Live {
             deadline: Duration::from_millis(50),

@@ -44,13 +44,19 @@ pub fn read(raw: &str) -> Option<(Section, String)> {
     if !lines.next()?.starts_with("<SOURCE SECTION") {
         return None;
     }
-    let mut section = Section { start: 0.0, length: 0.0, mode: 0 };
+    let mut section = Section {
+        start: 0.0,
+        length: 0.0,
+        mode: 0,
+    };
     for line in lines {
         if let Some(inner) = line.strip_prefix("<SOURCE ") {
             return Some((section, inner.split_whitespace().next().unwrap_or_default().to_string()));
         }
         let mut words = line.split_whitespace();
-        let (Some(name), Some(value)) = (words.next(), words.next()) else { continue };
+        let (Some(name), Some(value)) = (words.next(), words.next()) else {
+            continue;
+        };
         match name {
             "STARTPOS" => section.start = value.parse().ok()?,
             "LENGTH" => section.length = value.parse().ok()?,
@@ -69,7 +75,17 @@ mod tests {
     fn a_reversed_section_reads_its_start_length_and_flag() {
         let raw = "<SOURCE SECTION\n  LENGTH 3\n  MODE 2\n  STARTPOS 0.5\n  OVERLAP 0.01\n  <SOURCE WAVE\n  FILE \"Media/a.wav\"\n>\n>";
         let (section, inner) = read(raw).expect("a section");
-        assert_eq!((section, inner.as_str()), (Section { start: 0.5, length: 3.0, mode: 2 }, "WAVE"));
+        assert_eq!(
+            (section, inner.as_str()),
+            (
+                Section {
+                    start: 0.5,
+                    length: 3.0,
+                    mode: 2
+                },
+                "WAVE"
+            )
+        );
         assert!(section.reversed());
         assert!(!read("<SOURCE SECTION\n  MODE 0\n  <SOURCE WAVE\n>\n>").unwrap().0.reversed());
         assert_eq!(read("<SOURCE WAVE\n  FILE \"a.wav\"\n>"), None);

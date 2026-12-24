@@ -120,7 +120,10 @@ pub struct OldPlacement {
 }
 
 impl OldPlacement {
-    pub const REFERENCES: OldPlacement = OldPlacement { rate: 48_000, block: 1_024 };
+    pub const REFERENCES: OldPlacement = OldPlacement {
+        rate: 48_000,
+        block: 1_024,
+    };
 }
 
 impl Default for Options {
@@ -181,7 +184,12 @@ pub fn segments(tempo: &TempoMap, start: f64, end: f64) -> Vec<Segment> {
             den: signature.denominator.max(1),
         }
     };
-    let mut out: Vec<Segment> = tempo.points().iter().filter(|p| p.at < end).map(|p| segment(p.at.max(start), p.bpm)).collect();
+    let mut out: Vec<Segment> = tempo
+        .points()
+        .iter()
+        .filter(|p| p.at < end)
+        .map(|p| segment(p.at.max(start), p.bpm))
+        .collect();
     if out.first().map(|s| s.start) != Some(start) {
         out.insert(0, segment(start, tempo.tempo_at(Seconds(start))));
     }
@@ -266,11 +274,21 @@ fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &
     for measure in first..total {
         let (pattern_measure, pattern_total) = if final_only { (0, 1) } else { (measure, total) };
         for beat in 1..=timing.num {
-            let Some(number) = count_in::should_count(pattern_measure, beat, pattern_total, timing.num, timing.den, options.offset_count_by_one, options.full_count_odd_time) else {
+            let Some(number) = count_in::should_count(
+                pattern_measure,
+                beat,
+                pattern_total,
+                timing.num,
+                timing.den,
+                options.offset_count_by_one,
+                options.full_count_odd_time,
+            ) else {
                 continue;
             };
             let Ok(number @ 1..=8) = u8::try_from(number) else { continue };
-            let at = f64::from(measure).mul_add(f64::from(timing.num), f64::from(beat - 1)).mul_add(timing.beat(), start);
+            let at = f64::from(measure)
+                .mul_add(f64::from(timing.num), f64::from(beat - 1))
+                .mul_add(timing.beat(), start);
             if at >= 0.0 {
                 out.push((at, Spoken::Count(number)));
             }
@@ -283,7 +301,10 @@ fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &
 fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken)> {
     let mut out = Vec::new();
     let measure = timing.measure();
-    let first_musical = song.sections.iter().position(|s| s.kind != chord_chart::sections::SectionType::CountIn);
+    let first_musical = song
+        .sections
+        .iter()
+        .position(|s| s.kind != chord_chart::sections::SectionType::CountIn);
     let mut previous: Option<String> = None;
     for (i, section) in song.sections.iter().enumerate() {
         let name = section.spoken_name();
@@ -359,7 +380,12 @@ pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote>
     // the count out over the same bar) is one: old Studio stamped both, and
     // its instrument started the one sound twice on the same frame.
     let rank = |role: Role| [Role::Click, Role::Count, Role::Guide].iter().position(|r| *r == role);
-    notes.sort_by(|a, b| rank(a.role).cmp(&rank(b.role)).then(a.pitch.cmp(&b.pitch)).then(a.at.total_cmp(&b.at)));
+    notes.sort_by(|a, b| {
+        rank(a.role)
+            .cmp(&rank(b.role))
+            .then(a.pitch.cmp(&b.pitch))
+            .then(a.at.total_cmp(&b.at))
+    });
     notes.dedup_by(|b, a| a.role == b.role && a.pitch == b.pitch && (a.at - b.at).abs() < 1e-6);
     notes.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
     notes
@@ -450,7 +476,10 @@ pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
             let mine: Vec<&GuideNote> = notes.iter().filter(|n| n.role == role).collect();
             let start = mine.first()?.at.min(song.start);
             let origin = beats(start);
-            let ticks: Vec<i64> = mine.iter().map(|n| ((beats(n.at) - origin) * TICKS_PER_QUARTER as f64).round() as i64).collect();
+            let ticks: Vec<i64> = mine
+                .iter()
+                .map(|n| ((beats(n.at) - origin) * TICKS_PER_QUARTER as f64).round() as i64)
+                .collect();
             let mut content = MidiItem::new();
             for (k, (note, tick)) in mine.iter().zip(&ticks).enumerate() {
                 let length = trigger_length(*tick, ticks.get(k + 1).copied());
@@ -462,7 +491,13 @@ pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
                     old_frame(note.at, start, tempo, placement) == own - 1
                 });
                 let channel = if early { midi_conventions::EARLY_CHANNEL } else { 0 };
-                content.notes.insert(NoteId(k as u64 + 1), Note { channel, ..Note::new(*tick, length, note.pitch, note.velocity) });
+                content.notes.insert(
+                    NoteId(k as u64 + 1),
+                    Note {
+                        channel,
+                        ..Note::new(*tick, length, note.pitch, note.velocity)
+                    },
+                );
             }
             Some(Written {
                 role,

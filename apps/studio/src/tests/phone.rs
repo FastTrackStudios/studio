@@ -38,7 +38,10 @@ fn record_panics() {
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let thread = std::thread::current().name().unwrap_or("?").to_owned();
-            PANICS.lock().unwrap_or_else(PoisonError::into_inner).push(format!("[{thread}] {info}"));
+            PANICS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(format!("[{thread}] {info}"));
             before(info);
         }));
     });
@@ -47,7 +50,13 @@ fn record_panics() {
 /// Every panic but the stage's own on a machine with no GPU (a test box's:
 /// a phone always has one).
 fn panics() -> Vec<String> {
-    PANICS.lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|panic| !panic.contains("Unable to find a GPU")).cloned().collect()
+    PANICS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|panic| !panic.contains("Unable to find a GPU"))
+        .cloned()
+        .collect()
 }
 
 /// `from`'s files copied into `to`, but dot files (a session's history).
@@ -110,7 +119,11 @@ impl Run {
             studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
             _ => None,
         };
-        let platform = studio_config::Platform { config_dir: None, data_dir: Some(root.to_path_buf()), home_dir: None };
+        let platform = studio_config::Platform {
+            config_dir: None,
+            data_dir: Some(root.to_path_buf()),
+            home_dir: None,
+        };
         let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
         let places = Rc::new(crate::launcher::Places::of(&config, Some(root), &|_| None));
         let first = std::fs::read_dir(&folders.songs)
@@ -132,7 +145,12 @@ impl Run {
         let mut harness = Harness::open(&first, options).expect("the engine opens a song");
         harness.engine.open_library(&config);
         harness.join("Phone").expect("the phone's window");
-        let mut run = Run { harness, places, follow, step: "opening" };
+        let mut run = Run {
+            harness,
+            places,
+            follow,
+            step: "opening",
+        };
         run.run_for(Duration::from_millis(400));
         run
     }
@@ -145,7 +163,12 @@ impl Run {
     fn frame(&mut self) {
         self.harness.frames(1);
         let panics = panics();
-        assert!(panics.is_empty(), "{}: the app panicked (a crash on the phone):\n{}", self.step, panics.join("\n"));
+        assert!(
+            panics.is_empty(),
+            "{}: the app panicked (a crash on the phone):\n{}",
+            self.step,
+            panics.join("\n")
+        );
     }
 
     fn run_for(&mut self, long: Duration) {
@@ -169,7 +192,10 @@ impl Run {
 
     /// A tap on what `selector` finds.
     fn tap(&mut self, selector: &str) {
-        let at = self.window().middle(selector).unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
+        let at = self
+            .window()
+            .middle(selector)
+            .unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
         self.harness.point_at("Phone", at).expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
@@ -198,10 +224,15 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     let at = |tab: &str, song: usize| format!("setlist={setlist},tab={tab},song={song}");
 
     run.step = "the first song's chart";
-    run.until("the first song's chart", Duration::from_secs(30), |run| run.has("[data-home-chart]") || run.has("[data-home-sheet-none]"));
+    run.until("the first song's chart", Duration::from_secs(30), |run| {
+        run.has("[data-home-chart]") || run.has("[data-home-sheet-none]")
+    });
     run.run_for(Duration::from_millis(300));
     let shown = run.window().tree().snapshot();
-    assert!(!shown.contains("no field or section"), "the song's session didn't read for Chart:\n{shown}");
+    assert!(
+        !shown.contains("no field or section"),
+        "the song's session didn't read for Chart:\n{shown}"
+    );
 
     run.step = "Play on Chart";
     run.tap("[data-home-press=play-song]");
@@ -268,7 +299,11 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     // TestFlight build 1796931749 by gigabytes and iOS stopped it.
     if !crate::PREPARE_SET {
         let ready = run.harness.engine.setlist_ready().expect("a set open");
-        assert_eq!((ready.songs, ready.loaded), (0, 0), "no song made ready ahead on the phone: {ready:?}");
+        assert_eq!(
+            (ready.songs, ready.loaded),
+            (0, 0),
+            "no song made ready ahead on the phone: {ready:?}"
+        );
     }
     run.step = "Chart and Lyrics while the set plays";
     run.go(&at("chart", 0));
@@ -291,13 +326,21 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
         run.harness.transport(transport::TransportAction::Stop).expect("stopped");
     }
     run.go("place=home");
-    run.until("the pill's New project", Duration::from_secs(10), |run| run.has("[data-home-press=new-project-round]"));
+    run.until("the pill's New project", Duration::from_secs(10), |run| {
+        run.has("[data-home-press=new-project-round]")
+    });
     run.tap("[data-home-press=new-project-round]");
     run.run_for(Duration::from_secs(2));
-    let made = std::fs::read_dir(&folders.songs).expect("the songs").flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("Untitled"));
+    let made = std::fs::read_dir(&folders.songs)
+        .expect("the songs")
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("Untitled"));
     assert!(made, "New project made a session of its own in the songs' folder");
     let recents = run.places.recents();
-    assert!(recents.list().iter().any(|recent| recent.title.starts_with("Untitled")), "and it's first in the recent projects: {recents:?}");
+    assert!(
+        recents.list().iter().any(|recent| recent.title.starts_with("Untitled")),
+        "and it's first in the recent projects: {recents:?}"
+    );
 }
 
 #[test]
@@ -314,7 +357,9 @@ fn the_phones_recital_never_panics_on_the_made_up_set() {
 
 /// This process's resident memory, MB (Linux; 0 elsewhere).
 fn resident_mb() -> f64 {
-    let pages = std::fs::read_to_string("/proc/self/statm").ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<f64>().ok());
+    let pages = std::fs::read_to_string("/proc/self/statm")
+        .ok()
+        .and_then(|text| text.split_whitespace().nth(1)?.parse::<f64>().ok());
     pages.map_or(0.0, |pages| pages * 4096.0 / 1_048_576.0)
 }
 
@@ -336,7 +381,9 @@ fn playing_the_recital_holds_its_memory() {
     let (folders, setlist) = library(root.path(), Some(Path::new(&recital)));
     let mut run = Run::open(root.path(), &folders, &setlist);
     run.step = "the recital playing";
-    run.until("the first song's chart", Duration::from_secs(30), |run| run.has("[data-home-chart]") || run.has("[data-home-sheet-none]"));
+    run.until("the first song's chart", Duration::from_secs(30), |run| {
+        run.has("[data-home-chart]") || run.has("[data-home-sheet-none]")
+    });
     run.tap("[data-home-press=play-song]");
     run.until("playing", Duration::from_secs(30), |run| run.harness.engine.played.state().playing);
     run.run_for(Duration::from_secs(2));
@@ -363,5 +410,10 @@ fn playing_the_recital_holds_its_memory() {
         after.push(most);
     }
     let (four, eight) = (after[3], after[7]);
-    assert!(eight - four < 100.0, "songs 5 to 8 grew the recital {:.0} MB more than songs 1 to 4 had ({:.0} MB)", eight - four, four - start);
+    assert!(
+        eight - four < 100.0,
+        "songs 5 to 8 grew the recital {:.0} MB more than songs 1 to 4 had ({:.0} MB)",
+        eight - four,
+        four - start
+    );
 }

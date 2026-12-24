@@ -124,7 +124,10 @@ fn a_silent_take_among_others_leaves_the_others_heard() {
         )
     };
     let heard = ask(&[quiet, ID]).unwrap();
-    assert!(matches!(&heard[..], [TuningAction::SetTunedNotes { id: ID, notes }] if notes.len() == 2), "{heard:?}");
+    assert!(
+        matches!(&heard[..], [TuningAction::SetTunedNotes { id: ID, notes }] if notes.len() == 2),
+        "{heard:?}"
+    );
     assert_eq!(ask(&[quiet]), Err(TunerError::NothingSung { id: quiet }));
 }
 
