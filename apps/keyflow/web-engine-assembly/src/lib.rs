@@ -211,7 +211,8 @@ impl KeyflowEngine {
     /// # Errors
     ///
     /// The bytes aren't a pack, or its samples don't decode.
-    pub fn install_piano(&mut self, pack: Vec<u8>) -> Result<(), Refused> {
+    pub fn install_piano(&mut self, mut pack: Vec<u8>) -> Result<(), Refused> {
+        chain::in_tune(&mut pack);
         let failed = |why: String| Refused::Piano { why };
         let installed = sampler_dsp::pack_registry::install(PACK_KEY, pack).map_err(|why| failed(why.to_string()));
         let loaded = installed.and_then(|()| {

@@ -35,6 +35,32 @@ pub const MAX_FRAMES: u32 = 4_096;
 /// What the piano is called in the sampler's bank.
 pub const PIANO: &str = "piano";
 
+/// `pack`, the piano's `.signalpack`, with its middle C in tune. The packs
+/// made until 2026-12-24 say the samples of C4 (on B3, C4 and C#4) are of B3,
+/// so those three keys sounded a semitone sharp; the samples are right, and
+/// the table that names their keys is mended here, in place.
+pub fn in_tune(pack: &mut [u8]) {
+    const SAID: &[u8] = b"root_key 59";
+    let number = |at: usize| {
+        pack.get(at..at + 8)
+            .and_then(|bytes| usize::try_from(u64::from_le_bytes(bytes.try_into().ok()?)).ok())
+    };
+    // The pack's header: where its table starts, and how long it is.
+    let (Some(from), Some(length)) = (number(24), number(32)) else {
+        return;
+    };
+    let Some(table) = pack.get_mut(from..from.saturating_add(length)) else {
+        return;
+    };
+    for zone in table.split_mut(|byte| *byte == b'\n') {
+        if zone.windows(4).any(|name| name == b"/C4v")
+            && let Some(at) = zone.windows(SAID.len()).position(|said| said == SAID)
+        {
+            zone[at..at + SAID.len()].copy_from_slice(b"root_key 60");
+        }
+    }
+}
+
 /// The two gains: the piano's and the reference's, as `f32` bits. Values,
 /// not commands: only the latest matters.
 pub struct Mix {
