@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Lighting safety: the strobe ceiling and \"no strobes\", protected fixtures, panic, what happens on stop, and the venue's cap; the rule for each and its refusals"
+description = "Lighting safety: the strobe ceiling and \"no strobes\", protected fixtures, where moving heads may point, panic, what happens on stop, and the venue's cap; the rule for each and its refusals"
 
 [package.metadata.style]
 kind = "contract"

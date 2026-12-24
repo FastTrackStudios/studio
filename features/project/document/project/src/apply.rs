@@ -291,6 +291,7 @@ impl ProjectState {
                 ("a beam palette (raw fixture channels)", "patch_import.set_venue_beam writes it into the venue's beams.json; the show presses it by name")
             }
             ProjectAction::Safety(light_safety::SafetyAction::SetProtected { protected }) if !protected.is_empty() => ("the protected fixtures", "the venue's safety.json holds them"),
+            ProjectAction::Safety(light_safety::SafetyAction::SetMovement { movement }) if !movement.is_empty() => ("where the moving heads may point", "the venue's safety.json holds it"),
             ProjectAction::Safety(light_safety::SafetyAction::SetVenueCeiling { .. }) => ("the strobe ceiling", "the venue's safety.json holds it"),
             _ => return None,
         };
