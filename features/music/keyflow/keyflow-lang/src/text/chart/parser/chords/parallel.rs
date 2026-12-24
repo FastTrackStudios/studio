@@ -417,21 +417,21 @@ impl<'a> ChartParser<'a> {
         Ok(merged)
     }
 
-    /// A one-bar meter (`<< !T3/4 C ; m{ … } >>`) opening a block of one bar
-    /// is every lane's: it is put in force, and the meter to go back to after
-    /// the block is returned.
+    /// A meter opening a block of one bar is every lane's: it is put in
+    /// force. Of a one-bar meter (`<< !T3/4 C ; m{ … } >>`), the meter to go
+    /// back to after the block is returned.
     fn one_bar_meter_over_block(&mut self, inner: &str) -> Option<Option<TimeSignature>> {
         if inner.contains('|') {
             return None;
         }
         let meter = crate::edit::commit::lead(inner)
             .split_whitespace()
-            .find_map(|word| word.strip_prefix("!T"))?;
-        let (numerator, denominator) = Self::parse_time_signature(meter)?;
-        Some(
-            self.time_signature
-                .replace(TimeSignature::new(numerator.into(), denominator.into())),
-        )
+            .find(|word| word.trim_start_matches('!').starts_with('T'))?;
+        let (numerator, denominator) = Self::parse_time_signature(meter.trim_start_matches(['!', 'T']))?;
+        let before = self
+            .time_signature
+            .replace(TimeSignature::new(numerator.into(), denominator.into()));
+        meter.starts_with('!').then_some(before)
     }
 
     fn merge_parallel_branch_measure(merged: &mut Measure, branch_measure: Measure) {
