@@ -5,7 +5,7 @@
 use dioxus::prelude::VirtualDom;
 use headless_window::Headless;
 
-use crate::made_up::{Asked, MadeUp, MadeUpProps, Standing, State};
+use super::made_up::{Asked, MadeUp, MadeUpProps, Standing, State};
 
 /// One thing a hand does.
 #[derive(Clone, Copy)]
