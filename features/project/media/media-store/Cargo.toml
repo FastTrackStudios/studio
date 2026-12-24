@@ -12,6 +12,8 @@ kind = "impl"
 [dependencies]
 tracing.workspace = true
 media.workspace = true
+# Which file of a missing one's name it is.
+media-finding.workspace = true
 # Where a media file's proxy is (`proxy_path`): played when the file isn't here.
 media-streaming.workspace = true
 time.workspace = true

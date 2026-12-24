@@ -35,7 +35,7 @@ impl Engine {
     /// while it has none, so its media paths still find the audio; what the
     /// file can't hold is said in the answer (`project-to-rpp`).
     pub(crate) fn export_project(&self, importing: &dyn project_import::Importing, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
-        let imported = self.imported.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let imported = self.imported_from().filter(|file| file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp")));
         let opened_from = self.session.text_file().or(imported);
         let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
         let title = match self.song_title() {
