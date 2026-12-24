@@ -21394,6 +21394,7 @@ dependencies = [
  "fontique 0.12.0",
  "frame",
  "futures-timer",
+ "futures-util",
  "key-bindings",
  "kurbo 0.13.1",
  "parameters",
