@@ -464,3 +464,19 @@ fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
     assert!(chord_heard(&chart, 1, 0, 1.0).is_empty(), "no chord is written there");
     assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
 }
+
+/// A flat or sharp degree sounds where its number says, and a five of five
+/// a fifth above the five: as the same chords in letters do.
+#[test]
+fn an_altered_degree_sounds_on_its_own_note() {
+    let sounded = |bars: &str| {
+        let chart = parse(&format!("Placed - Test\n#C 120bpm 4/4\n\nVS\n{bars}\n"));
+        let places = 0..chart.sections.last().unwrap().measures().len();
+        let section = chart.sections.len() - 1;
+        places.map(|bar| chord_heard(&chart, section, bar, 0.0)).collect::<Vec<_>>()
+    };
+    let numbers = sounded("1\nb7\nb3\n4");
+    assert!(numbers.iter().all(|chord| !chord.is_empty()), "{numbers:?}");
+    assert_eq!(numbers, sounded("C\nBb\nEb\nF"));
+    assert_eq!(sounded("I\nV/V\nbVII"), sounded("C\nD\nBb"));
+}

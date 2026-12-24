@@ -295,6 +295,10 @@ pub fn EngravedPage(
     /// for bar (a transposing instrument's part): notes copied are its.
     #[props(default)]
     written: Option<String>,
+    /// What is drawn for `text`, bar for bar it, where the reader leaves
+    /// some of it out: what is edited is `text`.
+    #[props(default)]
+    drawn: Option<String>,
     /// Several edits done as one, undone as one. None: one at a time.
     #[props(default)]
     execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
@@ -512,7 +516,9 @@ pub fn EngravedPage(
     let whole_pages = whole_pages && column && paged.is_some();
     let snaps = if whole_pages { "y mandatory" } else { "none" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
-        asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
+        asking
+            .borrow_mut()
+            .ask(&drawer, &song, drawn.as_ref().unwrap_or(&text), revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
     let as_written = use_memo(use_reactive((&written,), move |(written,)| {
