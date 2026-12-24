@@ -15,6 +15,7 @@ use web_time::Instant;
 
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
+use engraver::layout::chart::lyric_lane::SungWord;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
 use engraver::scene::metadata_keys;
 use keyflow_lang::edit::{ChordBar, Slot};
@@ -212,6 +213,20 @@ fn pieces(drawn: Vec<String>) -> Vec<Piece> {
         .collect()
 }
 
+/// A word of the chart's lyrics on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    /// The bar it is sung in, as the chart numbers it (from 1).
+    pub bar: u32,
+    /// Its beat in the bar, from 0.
+    pub beat: f64,
+    /// Which of its section's lines of lyrics it is on, from 0.
+    pub line: usize,
+    /// Whether it is held over the bar line until another word.
+    pub held: bool,
+    pub rect: Rect,
+}
+
 /// A chart engraved: its pages and their geometry.
 #[derive(Clone)]
 pub struct Engraved {
@@ -228,6 +243,8 @@ pub struct Engraved {
     /// recoloured ([`highlight`]).
     pub scene: std::sync::Arc<engraver::scene::SceneNode>,
     pub paths: std::sync::Arc<std::collections::HashMap<String, Vec<usize>>>,
+    /// The words of its lyrics, for lighting the one being sung.
+    pub words: std::sync::Arc<[Word]>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
 }
@@ -330,6 +347,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         anchors: anchors(&layout, room, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale, &mut paths),
         axes: Vec::new(),
     };
+    let words = words(&layout, &geometry, &paths, &Placing { sheets: self::sheets(&layout, room), pages: &pages, scale });
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
     #[cfg(not(target_arch = "wasm32"))]
@@ -342,6 +360,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         painted,
         scene: std::sync::Arc::new(layout.scene),
         paths: std::sync::Arc::new(paths),
+        words: words.into(),
         millis: started.elapsed().as_secs_f64() * 1_000.0,
     })
 }
@@ -703,6 +722,25 @@ fn anchors(
         }
         paths.insert(id.clone(), path);
         out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: Some(format!("bar:{bar}").into()), fields });
+    }
+    out
+}
+
+/// Every word of the lyrics `layout` drew, where it is and when it's sung.
+fn words(layout: &ChartLayoutResult, geometry: &Geometry, paths: &std::collections::HashMap<String, Vec<usize>>, placing: &Placing<'_>) -> Vec<Word> {
+    let bars: Vec<Anchor> = geometry.of_kind("bar").cloned().collect();
+    let mut out = Vec::new();
+    for lane in geometry.of_kind(Kind::Lyrics.name()) {
+        let Some((node, parent)) = paths.get(lane.id.as_ref()).and_then(|path| node_at(&layout.scene, path)) else { continue };
+        let Some(sung) = node.get_json_metadata::<Vec<SungWord>>(metadata_keys::SUNG) else { continue };
+        let at = parent * node.transform;
+        for word in sung {
+            let [x0, y0, x1, y1] = word.at;
+            let (from, to) = (at * kurbo::Point::new(x0, y0), at * kurbo::Point::new(x1, y1));
+            let beat = at * kurbo::Point::new(word.sung_x, y0);
+            let Some(bar) = bar_under(&bars, &placing.rect(beat.x + 0.1, from.y, beat.x + 0.1, to.y)) else { continue };
+            out.push(Word { bar: bar as u32, beat: word.beat, line: word.line, held: word.held, rect: placing.rect(from.x, from.y, to.x, to.y) });
+        }
     }
     out
 }

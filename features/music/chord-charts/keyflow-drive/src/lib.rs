@@ -16,11 +16,15 @@
 //! - [`Account::waiting`], [`Account::resume`]: a change that couldn't be written,
 //!   as something to put away, and taken up again by a later page.
 //!
+//! - [`Account::keep_marks`]: a person's own marks over a chart, in a file
+//!   beside the song, two devices' brought together.
+//!
 //! Generic over `DriveAccess`: no I/O of its own, so the fake runs every rule.
 
 mod account;
 mod debounce;
 mod kept;
+mod marks;
 mod merge;
 mod save;
 mod songs;
@@ -28,6 +32,7 @@ mod songs;
 pub use account::{Account, Waiting};
 pub use debounce::{Debounce, Ticket};
 pub use kept::{Changes, what_changed};
+pub use marks::marks_path;
 pub use merge::merge;
 pub use save::{Saved, keep_copy, save};
 pub use songs::{Created, Held, Listed, ReadError, SONGS, SongError, list, new_song, read, session_path, title_of};

@@ -33,14 +33,17 @@
 //! them, once per process, and lays each out as the platform's `.clap` (a
 //! bundle folder on macOS, the library renamed elsewhere).
 
+pub mod built;
 pub mod legato;
 pub mod sound;
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
-    process::Command,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock, PoisonError},
 };
+
+use built::Made;
 
 /// The gain-and-delay effect's CLAP id.
 pub const GAIN_DELAY: &str = "com.fasttrackstudio.test.gain-delay";
@@ -88,32 +91,26 @@ pub fn bundles() -> &'static Bundles {
 
 /// A binary of this workspace (`package`'s `binary`), built as the tests
 /// are: what a test runs when it needs a helper another package owns (the
-/// scanner, `clap-host`'s `clap-scan`). Panics with cargo's words if the
-/// build fails.
+/// scanner, `clap-host`'s `clap-scan`). Built once per process and only if
+/// it isn't current ([`built`]), the other tests waiting here for it. Panics
+/// with cargo's words if the build fails.
 pub fn binary(package: &str, binary: &str) -> PathBuf {
-    let built = cargo_build(&["-p", package, "--bin", binary]).unwrap_or_else(|why| panic!("building {package}'s {binary}: {why}"));
-    built
-        .into_iter()
-        .find(|artifact| artifact.kind == "bin" && artifact.name == binary)
-        .map(|artifact| artifact.path)
-        .unwrap_or_else(|| panic!("cargo built no binary {binary}"))
+    // layout:allow(static) a test process builds each helper once, whichever test asks first
+    static BUILT: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+    // Poisoned by a build that failed: asked again, the next test says why too.
+    let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = built.entry(binary.to_owned()).or_insert_with(|| {
+        let found = built::find(&[Made::Program(binary)], &["-p", package, "--bin", binary]);
+        found.unwrap_or_else(|why| panic!("building {package}'s {binary}: {why}")).remove(0)
+    });
+    found.clone()
 }
 
 fn build_bundles() -> Result<Bundles, String> {
-    let built = cargo_build(&["-p", env!("CARGO_PKG_NAME"), "--examples"])?;
-    let library = |name: &str| {
-        built
-            .iter()
-            .find(|artifact| artifact.name == name && artifact.kind == "cdylib")
-            .map(|artifact| artifact.path.clone())
-            .ok_or_else(|| format!("cargo built no library {name}"))
-    };
-    let gain_delay = library("fts_test_gain_delay")?;
-    let synth = library("fts_test_synth")?;
-    let crash = library("fts_test_crash")?;
-    let latency = library("fts_test_latency")?;
-    let timeline = library("fts_test_timeline")?;
-    let sidechain = library("fts_test_sidechain")?;
+    let made = ["gain_delay", "synth", "crash", "latency", "timeline", "sidechain"].map(|name| format!("fts_test_{name}"));
+    let made = made.each_ref().map(|name| Made::Example(name));
+    let found = built::find(&made, &["-p", env!("CARGO_PKG_NAME"), "--examples"])?;
+    let [gain_delay, synth, crash, latency, timeline, sidechain] = <[PathBuf; 6]>::try_from(found).map_err(|_| "not every plug-in was found")?;
     // Beside cargo's own output: `target/<profile>/test-plugins`.
     let root = gain_delay
         .parent()
@@ -144,63 +141,6 @@ fn build_bundles() -> Result<Bundles, String> {
         crashing,
         changing,
     })
-}
-
-/// One artifact cargo said it made.
-struct Artifact {
-    name: String,
-    kind: String,
-    path: PathBuf,
-}
-
-/// `cargo build <arguments>` in this workspace, with the profile and
-/// target folder the tests were built with, and what it made.
-fn cargo_build(arguments: &[&str]) -> Result<Vec<Artifact>, String> {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["build", "--message-format=json-render-diagnostics"])
-        .args(arguments)
-        .output()
-        .map_err(|why| format!("running cargo: {why}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
-    }
-    let mut made = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        if message["reason"] != "compiler-artifact" {
-            continue;
-        }
-        let target = &message["target"];
-        let name = target["name"].as_str().unwrap_or_default();
-        // An example's kind is `example`; what it builds is in `crate_types`.
-        let kinds: Vec<serde_json::Value> = ["kind", "crate_types"]
-            .iter()
-            .flat_map(|field| target[*field].as_array().cloned().unwrap_or_default())
-            .collect();
-        let files = message["filenames"].as_array().cloned().unwrap_or_default();
-        let executable = message["executable"].as_str().map(PathBuf::from);
-        for kind in kinds.iter().filter_map(|kind| kind.as_str()) {
-            let path = match kind {
-                "bin" => executable.clone(),
-                "cdylib" => files
-                    .iter()
-                    .filter_map(|file| file.as_str())
-                    .find(|file| [".dylib", ".so", ".dll"].iter().any(|end| file.ends_with(end)))
-                    .map(PathBuf::from),
-                _ => None,
-            };
-            if let Some(path) = path {
-                made.push(Artifact {
-                    name: name.to_string(),
-                    kind: kind.to_string(),
-                    path,
-                });
-            }
-        }
-    }
-    Ok(made)
 }
 
 /// `library` as `<folder>/<name>.clap`, replaced whole (a renamed copy, so a
@@ -277,12 +217,7 @@ pub fn signal() -> &'static Path {
 }
 
 fn build_signal() -> Result<PathBuf, String> {
-    let built = cargo_build(&["-p", "signal-clap", "--lib"])?;
-    let library = built
-        .iter()
-        .find(|artifact| artifact.name == "signal_clap" && artifact.kind == "cdylib")
-        .map(|artifact| artifact.path.clone())
-        .ok_or("cargo built no library signal_clap")?;
+    let library = built::find(&[Made::Library("signal_clap")], &["-p", "signal-clap", "--lib"])?.remove(0);
     let folder = library.parent().ok_or("the library has no folder")?.join("test-plugins").join("signal");
     std::fs::create_dir_all(&folder).map_err(|why| format!("making {}: {why}", folder.display()))?;
     let lock = std::fs::File::create(folder.join(".lock")).map_err(|why| format!("the bundle's lock: {why}"))?;
@@ -339,12 +274,8 @@ pub fn vst3() -> &'static Vst3Bundles {
 }
 
 fn build_vst3() -> Result<Vst3Bundles, String> {
-    let built = cargo_build(&["-p", env!("CARGO_PKG_NAME"), "--example", "fts_test_vst3_gain_delay"])?;
-    let library = built
-        .iter()
-        .find(|artifact| artifact.name == "fts_test_vst3_gain_delay" && artifact.kind == "cdylib")
-        .map(|artifact| artifact.path.clone())
-        .ok_or("cargo built no VST3 library")?;
+    let name = "fts_test_vst3_gain_delay";
+    let library = built::find(&[Made::Example(name)], &["-p", env!("CARGO_PKG_NAME"), "--example", name])?.remove(0);
     let folder = library
         .parent()
         .and_then(Path::parent)
