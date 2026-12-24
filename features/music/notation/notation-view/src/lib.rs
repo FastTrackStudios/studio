@@ -31,6 +31,7 @@
 mod before;
 pub mod engraving;
 pub mod gesture;
+pub mod heard;
 pub mod ink;
 pub mod keys;
 mod menu;
@@ -388,6 +389,10 @@ pub fn EngravedPage(
     /// by then, unless it was. None: a right press is any other press.
     #[props(default)]
     onmenu: Option<EventHandler<(f64, f64)>>,
+    /// Told what is to be heard by itself for a moment: the notehead or chord
+    /// symbol pressed, the note or chord an edit here made ([`heard`]).
+    #[props(default)]
+    onstrike: Option<EventHandler<heard::Struck>>,
     /// The reader's own marks over the chart, drawn on their bars.
     #[props(default)]
     annotations: annotations::Annotations,
@@ -510,6 +515,13 @@ pub fn EngravedPage(
         context.model = model.read().clone();
         before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
     }
+    // What the last edit made, heard now that the chart has it.
+    let mut ear = use_hook(|| CopyValue::new(heard::Ear::default()));
+    let struck = ear.write().hear(&tools.context.borrow());
+    if let (Some(struck), Some(onstrike)) = (struck, onstrike) {
+        // After this drawing: it isn't kept waiting for the sound.
+        spawn(async move { onstrike.call(struck) });
+    }
     // Another song's pages never stay up, nor what was drawn for it.
     if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {
         *last.borrow_mut() = None;
@@ -620,12 +632,13 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
-        let writes = !commit.is_empty();
+        let last = commit.last().cloned();
         let done = match execute_all {
             Some(all) if commit.len() > 1 => all.call(commit),
             _ => commit.into_iter().try_for_each(|action| execute.call(action)),
         };
-        if writes && done.is_ok() {
+        if let (Some(last), Ok(())) = (&last, &done) {
+            ear.write().wrote(last);
             *edits.write() += 1;
         }
         refused.set(done.err());
@@ -1389,6 +1402,10 @@ pub fn EngravedPage(
                             focus();
                             let c = event.element_coordinates();
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            let struck = heard::pressed(&pressing.0.context.borrow(), &pressing.1, at);
+                            if let (Some(struck), Some(onstrike), tool::Button::Left) = (struck, onstrike, button_of(&event)) {
+                                onstrike.call(struck);
+                            }
                             let effects = pressing.0.host.borrow_mut().input(&pressing.1, &Raw::Down { at, held, button: button_of(&event), clicks: 1 });
                             // A pressed bar: the song goes there (the Music Stand).
                             let selected = pressing.0.context.borrow().editing.selected.bar();

@@ -92,8 +92,23 @@ impl<'a> ChartParser<'a> {
         let segments: Vec<&str> = line.split('|').collect();
         let mut result = String::new();
 
+        // The meter in force: one written in the line is its bar's (`!T3/4`),
+        // or that bar's and the rest of the line's (`T3/4`).
+        let mut prevailing = (beats_per_measure, beat_unit);
+
         for (i, segment) in segments.iter().enumerate() {
             let segment = segment.trim();
+            let mut meter = prevailing;
+            for token in segment.split_whitespace() {
+                let (once, token) = token.strip_prefix('!').map_or((false, token), |token| (true, token));
+                if let Some((beats, unit)) = token.strip_prefix('T').and_then(Self::parse_time_signature) {
+                    meter = (f64::from(beats), u32::from(unit));
+                    if !once {
+                        prevailing = meter;
+                    }
+                }
+            }
+            let (beats_per_measure, beat_unit) = meter;
 
             // Handle empty segments (multiple | in a row or at start/end)
             if segment.is_empty() {
