@@ -447,9 +447,9 @@ impl EngineMixdown {
         // the copy makes instances of its own (the live ones play on,
         // untouched) and loads that state into them (old Studio's render
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
-        let (hosting, built_ins, states) = {
+        let (hosting, built_ins, states, tuner) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (mix.hosting.clone(), mix.built_ins.clone(), if self.live { mix.plugin_states() } else { Vec::new() })
+            (mix.hosting.clone(), mix.built_ins.clone(), if self.live { mix.plugin_states() } else { Vec::new() }, self.live.then(|| mix.tuner.clone()))
         };
         // Playing from `from` on its first block, the metronome off: a
         // render starts there, nothing faded in (a `Play` would fade in
@@ -473,6 +473,8 @@ impl EngineMixdown {
             },
             hosting,
             built_ins,
+            // Its takes have been heard; a song not open has its own.
+            tuner,
         )
         .map_err(|why| why.to_string())?;
         // Already the copy: refused below, it lets go of what it made.

@@ -57,7 +57,7 @@ impl<T> Held<T> {
         self.0.0.set(self.0.0.get() + 1);
     }
 
-    fn version(&self) -> u64 {
+    pub fn version(&self) -> u64 {
         self.0.0.get()
     }
 
@@ -228,6 +228,54 @@ pub fn Over(live: Held<Live>, aim: Aim, classes: Held<usize>) -> Element {
                         &mut AnyRender(scene),
                     )
                 });
+            }),
+        )
+    });
+    drawn(widget)
+}
+
+/// Another editor's painting: `paint` is run again when `stamp` says
+/// something else than before.
+#[derive(Clone)]
+pub struct Painter {
+    pub stamp: Rc<dyn Fn() -> u64>,
+    /// Its size in logical pixels, its place and scale, the canvas.
+    pub paint: Rc<Paints>,
+}
+
+/// What a [`Painter`] paints with.
+pub type Paints = dyn Fn((f64, f64), Affine, &mut dyn frame::theme::runtime::Canvas);
+
+impl PartialEq for Painter {
+    /// A widget keeps the one it was made with.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// A layer painted by `painter`: `apart`, in a texture of its own, so what
+/// changes over it repaints nothing of it.
+#[component]
+pub fn Layered(
+    painter: Painter,
+    #[props(default)] apart: bool,
+    #[props(default)] meter: Option<Meter>,
+    #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+) -> Element {
+    let (size, resized) = use_measured(onsize);
+    let widget = use_hook(move || {
+        let Painter { stamp, paint } = painter;
+        made(
+            apart,
+            size,
+            resized,
+            Box::new(move || stamp()),
+            Box::new(move |size, scale, scene| {
+                let started = web_time::Instant::now();
+                paint(size, Affine::scale(scale), &mut AnyRender(scene));
+                if let Some(meter) = &meter {
+                    meter.0.borrow_mut().push(started.elapsed().as_secs_f64() * 1e3);
+                }
             }),
         )
     });

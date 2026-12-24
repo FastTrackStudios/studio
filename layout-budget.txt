@@ -7,7 +7,7 @@
    3 account-conformance
    0 account-fake
    7 account-local
-  90 action-call
+  92 action-call
   30 action-list
   11 action-surface
   21 actions
@@ -21,7 +21,7 @@
    9 analysis
    0 analysis-dsp
   25 annotations
-  10 app-frame
+  15 app-frame
   26 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
@@ -30,11 +30,11 @@
   16 audio-controls
   32 audio-device
    3 audio-device-conformance
+   8 audio-editor
+   6 audio-editor-canvas
+   5 audio-editor-view
    8 audio-files
-   7 audio-editor
-   5 audio-editor-canvas
-   4 audio-editor-view
-  76 audio-item
+  81 audio-item
    7 audio-item-document
   10 audio-item-player
   10 audio-session
@@ -74,13 +74,13 @@
   68 color-palette
   68 comp
   11 comp-engine
- 195 comping
+ 199 comping
    8 comping-dsp
-  23 components
+  24 components
   23 control-surface
    0 cradle-mix
    4 crash-report
- 194 curve
+ 198 curve
    0 daslight
    1 daw-convert
    2 daw-convert-ableton
@@ -109,8 +109,8 @@
    7 device-settings-file
   31 dmx
    7 dmx-artnet
-  36 dmx-encode
-  27 dmx-out
+  37 dmx-encode
+  30 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    7 dmx-outlet
@@ -125,10 +125,10 @@
   15 drum-trigger-dsp
   10 drum-trigger-engine
    0 drum-trigger-view
- 103 dsp-core
+ 104 dsp-core
   35 dynamics-dsp
   15 dynamics-view
-  28 edit-classes-dsp
+  29 edit-classes-dsp
    8 edit-plan-dsp
  111 editing
    2 editing-conformance
@@ -162,11 +162,11 @@
   20 factory-settings
    0 fasttrackstudio
   25 finale-import
- 137 fixture
-  13 fixture-test
+ 139 fixture
+  14 fixture-test
    5 follower
-  45 fts-audio-ui
-  64 fts-theme
+  46 fts-audio-ui
+  65 fts-theme
    4 fx-bay
   39 gain-staging
   56 gate
@@ -182,7 +182,7 @@
  101 group
   28 guide
    8 guide-instrument
-  19 headless-window
+  20 headless-window
   25 history
    2 history-conformance
    0 history-fake
@@ -190,21 +190,21 @@
    0 ignition
    6 ignition-arrangement
    2 ignition-engine
-  22 ignition-library
+  23 ignition-library
    6 ignition-link
   17 input-select
    3 interchange
- 193 item
+ 197 item
    7 job-board
-  28 jobs
+  29 jobs
    2 jobs-conformance
    2 jobs-fake
    8 jsfx-host
-  84 key-bindings
+   2 kept-drive-access
+  86 key-bindings
   21 key-profiles
    4 key-sequence
-  33 keyboard-focus
-   2 kept-drive-access
+  34 keyboard-focus
   14 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
@@ -221,15 +221,15 @@
    9 lan-carrier
    0 launcher-dev
    6 launcher-home
-  21 launcher-model
-   9 launcher-view
+  22 launcher-model
+  10 launcher-view
   18 level-scale
    6 library-bundle
-  44 light-arena
+  45 light-arena
    9 light-beams
-  43 light-colour
+  44 light-colour
   28 light-effect-library
-  39 light-fixture
+  40 light-fixture
    3 light-frames
   33 light-patch
   27 light-playback
@@ -261,9 +261,9 @@
    6 lyrics-view
    8 mackie-control
   21 macro-modulation
- 134 marker
+ 133 marker
    3 mcp-client
-  81 media
+  86 media
    4 media-bay
    3 media-conformance
   23 media-finding
@@ -293,7 +293,7 @@
   10 midi-sync
  102 mix-snapshot
  101 mix-variants
- 114 mixer
+ 113 mixer
   16 mixer-canvas
   17 mixer-store
   15 mixer-view
@@ -318,18 +318,18 @@
    7 offline-device
    9 old-session
    1 old-signal-import
- 126 palette
+ 128 palette
  233 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
- 135 patch
+ 137 patch
   29 patch-change
    2 patch-change-conformance
    0 patch-change-fake
    7 patch-change-local
    8 peak-store
-  57 people
+  58 people
    0 people-account
    2 people-conformance
    0 people-fake
@@ -337,11 +337,11 @@
   18 people-text
   23 performance-meter
   64 pitch
-   1 pitch-detection-dsp
+  14 pitch-detection-dsp
   45 pitch-dsp
   10 pitch-engine
    8 placement-dsp
- 125 playback
+ 127 playback
   17 plugin-audio
   29 plugin-core
   21 plugin-editor
@@ -349,7 +349,7 @@
  153 plugin-host
    9 plugin-host-conformance
    5 plugin-host-fake
-  47 plugin-input
+  48 plugin-input
   24 plugin-instance
   13 plugin-processors
    8 plugin-router
@@ -360,7 +360,7 @@
    7 preset-library
    0 pro-faces
    3 pro-tools
- 262 processor
+ 266 processor
   47 processor-conformance
   22 progress-view
   24 progress-view-model
@@ -380,7 +380,7 @@
  102 recording
   22 reference-compare
   12 reference-lane
- 107 render
+ 106 render
  104 render-ahead
    7 render-ahead-player
    3 render-conformance
@@ -396,7 +396,7 @@
    2 room-conformance
    0 room-fake
    7 room-files
- 122 routing
+ 121 routing
   28 rpp
   13 rpp-to-project
   24 sample-stream
@@ -427,7 +427,7 @@
   26 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-  51 setlist
+  52 setlist
    6 setlist-bar
    3 setlist-conformance
    2 setlist-fake
@@ -476,12 +476,12 @@
    9 slicing-dsp
    8 slip-dsp
    9 socket-carrier
-  52 song
+  53 song
   10 song-arrangement
-  52 song-base
+  38 song-base
    2 song-base-project
  102 song-chart
- 117 song-key
+ 119 song-key
   33 song-map
    5 song-notes-lens
    7 song-place
@@ -490,7 +490,7 @@
   10 sound-card
    1 sound-space
   29 sound-tags
- 162 spelling
+ 164 spelling
    8 stage-3d
    4 stage-feed-inprocess
    4 stage-link
@@ -527,25 +527,25 @@
    8 system-video-writer
   30 telemetry
    0 tempo-detect
- 206 tempo-map
+ 210 tempo-map
    8 test-plugins
-  62 theme
+  63 theme
   17 theme-widget
- 283 time
+ 287 time
    3 time-conformance
- 194 timebase
+ 198 timebase
   11 timecode
   65 timeline
-  29 timeline-editing
+  30 timeline-editing
   23 timeline-lanes
    0 timeline-state
   15 timeline-view
   21 timeline-view-model
-  47 tool
-   8 tool-conformance
-  27 tool-host
+  51 tool
+   9 tool-conformance
+  28 tool-host
    4 tool-script
- 220 track
+ 223 track
    9 track-colours
    2 track-conformance
    7 track-fader
@@ -562,9 +562,11 @@
   27 transport-link
   11 transport-sync
   10 tuner-dsp
+   6 tuning-editor
+   4 tuning-editor-view
   41 unison
   10 unison-engine
-  37 value-drag
+  38 value-drag
    0 valverig-nam
   55 video
   30 video-decoder
@@ -588,8 +590,11 @@
    0 visualizer-3d
  101 vocal-leveling
   17 vocal-leveling-dsp
+  30 vocal-tuning
+  12 vocal-tuning-dsp
+   7 vocal-tuning-engine
   10 vst3-host
-  34 web-canvas
+  35 web-canvas
    8 web-carrier
    9 web-drive-access
    7 web-page

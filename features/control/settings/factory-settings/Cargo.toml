@@ -17,3 +17,4 @@ key-profiles.workspace = true
 actions.workspace = true
 # The audio editor's keys, by name.
 audio-editor.workspace = true
+tuning-editor.workspace = true

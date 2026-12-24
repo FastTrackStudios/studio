@@ -163,6 +163,8 @@ contracts! {
     Project: "read.get_project";
     Timeline: "read.get_project";
     AudioItem: "read.get_project";
+    Tuning: "tuning_read.list_tuned_notes";
+    Tuner: "read.get_project";
     MediaFinding: "read.get_project";
     MidiItem: "read.get_project";
     MidiSelection: "read.get_project";
@@ -346,6 +348,17 @@ reasons! {
     audio_item::AudioItemError {
         NotFound: NoSuchItem;
         Refused: NotAudio GainOutOfRange NoSource NothingPlays ManyItems;
+    }
+    vocal_tuning::TuningError {
+        NotFound: NoSuchItem NoSuchNote;
+        Conflict: NotesOverlap;
+        Refused: NotAudio NotAnalysed ShiftOutOfRange FormantOutOfRange AmountOutOfRange GainOutOfRange BadSnap MovedTooFar
+            SplitOutside NotNeighbours BadNotes;
+    }
+    vocal_tuning::TunerError {
+        Refused: NothingSung;
+        Failed: Unreadable Unwritten;
+        => inside: Refused;
     }
     media_finding::Refused {
         NotFound: NoFolder;

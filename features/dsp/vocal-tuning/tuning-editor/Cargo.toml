@@ -1,0 +1,26 @@
+[package]
+name = "tuning-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The note editor of a sung take, without its screen: where it looks, the notes as laid out in the song, and what each tool, drag and key does to them, as pure functions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The notes, and what can be done to them.
+vocal-tuning.workspace = true
+# The pitch curve as the notes ask for it.
+vocal-tuning-dsp.workspace = true
+# Where a take's seconds play in the song.
+audio-item.workspace = true
+item.workspace = true
+media.workspace = true
+# The pointer is a tool on the tool host.
+tool.workspace = true
+
+[dev-dependencies]
+track.workspace = true
+tool-conformance.workspace = true

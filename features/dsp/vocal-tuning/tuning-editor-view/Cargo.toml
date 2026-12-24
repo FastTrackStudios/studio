@@ -1,0 +1,40 @@
+[package]
+name = "tuning-editor-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The note editor of a sung take on screen: its notes as blobs with the pitch curve through them on a piano grid, the waveform over them, its tools and the picked note's values"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# Where it looks, what each gesture and key does.
+tuning-editor.workspace = true
+vocal-tuning.workspace = true
+# The pitch curve as the notes ask for it, drawn while a note is dragged.
+vocal-tuning-dsp.workspace = true
+# The ruler, the waveform, the playhead and the painted layers are the audio
+# editor's.
+audio-editor.workspace = true
+audio-editor-canvas.workspace = true
+audio-editor-view.workspace = true
+audio-item.workspace = true
+item.workspace = true
+media.workspace = true
+project.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+theme.workspace = true
+# The scale's menu.
+components.workspace = true
+# A value being typed has the keyboard.
+keyboard-focus.workspace = true
+tool.workspace = true
+tool-host.workspace = true
+dioxus.workspace = true
+frame = { workspace = true, features = ["theme", "host-scene"] }
+kurbo.workspace = true
+peniko.workspace = true
+web-time.workspace = true

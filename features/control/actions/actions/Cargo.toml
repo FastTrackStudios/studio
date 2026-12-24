@@ -75,6 +75,7 @@ chart-document.workspace = true
 light-safety.workspace = true
 effect-library.workspace = true
 vocal-leveling.workspace = true
+vocal-tuning.workspace = true
 performance-meter.workspace = true
 effect-chains.workspace = true
 project-export.workspace = true

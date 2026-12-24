@@ -1,0 +1,33 @@
+// The note editor's own keys; any other is the window's.
+bindings (
+    {keys "=", action "tuning_editor.zoom_in", context @Custom"tuning", desc "Zoom in across, about the playhead"}
+    {keys "+", action "tuning_editor.zoom_in", context @Custom"tuning", desc "Zoom in across, about the playhead"}
+    {keys "<minus>", action "tuning_editor.zoom_out", context @Custom"tuning", desc "Zoom out across"}
+    {keys "<A-up>", action "tuning_editor.rows_taller", context @Custom"tuning", desc "Taller rows"}
+    {keys "<A-down>", action "tuning_editor.rows_shorter", context @Custom"tuning", desc "Shorter rows"}
+    {keys "f", action "tuning_editor.fit_all", context @Custom"tuning", desc "Show every note"}
+    {keys "z", action "tuning_editor.fit_selection", context @Custom"tuning", desc "Show the notes picked"}
+    {keys "<up>", action "tuning_editor.up", context @Custom"tuning", desc "The notes picked, up to the scale's next note"}
+    {keys "<down>", action "tuning_editor.down", context @Custom"tuning", desc "The notes picked, down to the scale's next note"}
+    {keys "<S-up>", action "tuning_editor.up_fine", context @Custom"tuning", desc "The notes picked, 5 cents up"}
+    {keys "<S-down>", action "tuning_editor.down_fine", context @Custom"tuning", desc "The notes picked, 5 cents down"}
+    {keys "<right>", action "tuning_editor.next_note", context @Custom"tuning", desc "The next note"}
+    {keys "<left>", action "tuning_editor.previous_note", context @Custom"tuning", desc "The note before"}
+    {keys "<tab>", action "tuning_editor.next_doubtful", context @Custom"tuning", desc "The next note to check"}
+    {keys "<C-a>", action "tuning_editor.pick_all", context @Custom"tuning", desc "Pick every note"}
+    {keys "<D-a>", action "tuning_editor.pick_all", context @Custom"tuning", desc "Pick every note"}
+    {keys "<escape>", action "tuning_editor.pick_none", context @Custom"tuning", desc "Let go of the notes"}
+    {keys "s", action "tuning_editor.snap", context @Custom"tuning", desc "Snap the notes picked, or all but the doubtful, to the scale"}
+    {keys "<delete>", action "tuning_editor.put_back", context @Custom"tuning", desc "Play the notes picked as sung"}
+    {keys "<backspace>", action "tuning_editor.put_back", context @Custom"tuning", desc "Play the notes picked as sung"}
+    {keys "x", action "tuning_editor.split", context @Custom"tuning", desc "Cut the note at the playhead"}
+    {keys "j", action "tuning_editor.join", context @Custom"tuning", desc "Join the notes picked"}
+    {keys "p", action "tuning_editor.audition", context @Custom"tuning", desc "Play the notes picked"}
+    {keys "b", action "tuning_editor.compare", context @Custom"tuning", desc "As recorded, or as tuned"}
+    {keys "1", action "tuning_editor.tool_pitch", context @Custom"tuning", desc "Pitch and time"}
+    {keys "2", action "tuning_editor.tool_vibrato", context @Custom"tuning", desc "Vibrato"}
+    {keys "3", action "tuning_editor.tool_drift", context @Custom"tuning", desc "Drift"}
+    {keys "4", action "tuning_editor.tool_formant", context @Custom"tuning", desc "Formant"}
+    {keys "5", action "tuning_editor.tool_gain", context @Custom"tuning", desc "Gain"}
+    {keys "6", action "tuning_editor.tool_split", context @Custom"tuning", desc "Split"}
+)
