@@ -13,6 +13,8 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use track::TrackId;
+
 use crate::{ClassLabel, Span};
 
 /// What to move the events to.
@@ -45,6 +47,19 @@ pub enum Fills {
     Include,
     /// Edit only them.
     Only,
+}
+
+/// How the gaps moving the events leaves are closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    /// Cut before each event and moved: a gap filled with the recording's
+    /// own sound, crossfaded.
+    #[default]
+    Slice,
+    /// Each event's attack as recorded and the ring after it drawn out to
+    /// the next, on every track alike.
+    Stretch,
 }
 
 /// Every setting.
@@ -81,6 +96,14 @@ pub struct Settings {
     /// The class whose timing wins where events are moved as one gesture:
     /// its event put on its line, the rest moved with it. None: the loudest.
     pub lead: Option<ClassLabel>,
+    /// Where the second of each two lines falls between its neighbours,
+    /// percent: 50 straight, 66.7 a triplet's swing.
+    pub swing: f64,
+    /// Play with this track: a line it plays near (a note, or an attack
+    /// heard) is where it plays it. Lines it says nothing about stay the
+    /// grid's.
+    pub groove: Option<TrackId>,
+    pub method: Method,
 }
 
 impl Default for Settings {
@@ -99,9 +122,15 @@ impl Default for Settings {
             stretch_gaps_ms: None,
             fills: Fills::Skip,
             lead: None,
+            swing: STRAIGHT,
+            groove: None,
+            method: Method::Slice,
         }
     }
 }
+
+/// [`Settings::swing`] of a straight grid, percent.
+pub const STRAIGHT: f64 = 50.0;
 
 /// Some settings: each one given replaces the one there.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -122,6 +151,10 @@ pub struct Patch {
     pub fills: Option<Fills>,
     /// A class's label; empty: none, the loudest decides.
     pub lead: Option<String>,
+    pub swing: Option<f64>,
+    /// A track to play with; 0: none, the grid.
+    pub groove: Option<TrackId>,
+    pub method: Option<Method>,
 }
 
 impl Settings {
@@ -157,6 +190,13 @@ impl Settings {
                 Some(class) => Some(ClassLabel::new(class)),
                 None => self.lead.clone(),
             },
+            swing: pick(patch.swing, self.swing).clamp(STRAIGHT, 75.0),
+            groove: match patch.groove {
+                Some(TrackId(0)) => None,
+                Some(track) => Some(track),
+                None => self.groove,
+            },
+            method: patch.method.unwrap_or(self.method),
         }
     }
 
@@ -177,6 +217,9 @@ impl Settings {
             stretch_gaps_ms: Some(self.stretch_gaps_ms.unwrap_or(0.0)),
             fills: Some(self.fills),
             lead: Some(self.lead.as_ref().map_or_else(String::new, |c| c.0.clone())),
+            swing: Some(self.swing),
+            groove: Some(self.groove.unwrap_or(TrackId(0))),
+            method: Some(self.method),
         }
     }
 }
@@ -210,6 +253,9 @@ pub struct DetectSettings {
     /// How far under its loudest a key's spike still counts, dB (old `trigger_under_db`).
     #[serde(alias = "trigger_under_db")]
     pub key_under_db: f64,
+    /// How much quieter an event may be and still be found, dB: over 0
+    /// finds more (ghost notes), under 0 fewer (bleed).
+    pub sensitivity_db: f64,
 }
 
 impl Default for DetectSettings {
@@ -220,6 +266,7 @@ impl Default for DetectSettings {
             crest_db: 5.0,
             retrig_ms: 40.0,
             key_under_db: 24.0,
+            sensitivity_db: 0.0,
         }
     }
 }
@@ -235,6 +282,22 @@ pub struct DetectPatch {
     pub retrig_ms: Option<f64>,
     #[serde(alias = "trigger_under_db")]
     pub key_under_db: Option<f64>,
+    pub sensitivity_db: Option<f64>,
+}
+
+impl DetectPatch {
+    /// This, with what `patch` gives in place of its own.
+    #[must_use]
+    pub fn over(&self, patch: &DetectPatch) -> DetectPatch {
+        DetectPatch {
+            trust: patch.trust.or(self.trust),
+            threshold_db: patch.threshold_db.or(self.threshold_db),
+            crest_db: patch.crest_db.or(self.crest_db),
+            retrig_ms: patch.retrig_ms.or(self.retrig_ms),
+            key_under_db: patch.key_under_db.or(self.key_under_db),
+            sensitivity_db: patch.sensitivity_db.or(self.sensitivity_db),
+        }
+    }
 }
 
 impl DetectSettings {
@@ -251,6 +314,7 @@ impl DetectSettings {
             crest_db: patch.crest_db.unwrap_or(self.crest_db),
             retrig_ms: patch.retrig_ms.unwrap_or(self.retrig_ms).max(0.0),
             key_under_db: patch.key_under_db.unwrap_or(self.key_under_db),
+            sensitivity_db: patch.sensitivity_db.unwrap_or(self.sensitivity_db).clamp(-24.0, 24.0),
         }
     }
 }

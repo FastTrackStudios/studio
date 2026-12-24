@@ -7745,6 +7745,7 @@ name = "edit-classes-dsp"
 version = "26.12.3"
 dependencies = [
  "editing",
+ "track",
 ]
 
 [[package]]

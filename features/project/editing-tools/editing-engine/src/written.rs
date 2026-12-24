@@ -167,8 +167,9 @@ pub fn part(song: &Song, group: &EditGroup) -> Result<(TrackId, Vec<WrittenNote>
 #[must_use]
 pub fn playing<'g>(song: &Song, group: &'g EditGroup) -> BTreeMap<ClassLabel, Vec<(f64, &'g Event)>> {
     let mut out: BTreeMap<ClassLabel, Vec<(f64, &Event)>> = BTreeMap::new();
+    let playing = song.playing(group);
     for e in &group.events {
-        if let Some(t) = song.plays(group, e) {
+        if let Some(t) = playing.plays(e) {
             out.entry(e.class.clone()).or_default().push((t, e));
         }
     }
@@ -233,6 +234,18 @@ impl Map {
     }
 }
 
+/// When each class is written, by time.
+///
+/// # Errors
+///
+/// No track holds the written part.
+pub fn by_class(song: &Song, group: &EditGroup) -> Result<BTreeMap<ClassLabel, Vec<f64>>, RequestError> {
+    let (_, notes) = part(song, group)?;
+    let map = Map::of(group, &notes, &playing(song, group));
+    let classes: std::collections::BTreeSet<&ClassLabel> = map.0.values().collect();
+    Ok(classes.into_iter().map(|class| (class.clone(), map.times(&notes, Some(class)))).collect())
+}
+
 /// `t` as a bar and a beat from 1 (`2.5`: half way through beat 2).
 fn bar_beat(song: &Song, t: f64) -> (i32, f64) {
     let at = song.tempo.bar_at(Seconds(t));
@@ -240,7 +253,7 @@ fn bar_beat(song: &Song, t: f64) -> (i32, f64) {
 }
 
 /// `t` counted as the owner writes it: `118.4.25`.
-fn counted(song: &Song, t: f64) -> String {
+pub fn counted(song: &Song, t: f64) -> String {
     let at = song.tempo.bar_at(Seconds(t + 1e-6));
     edit_plan_dsp::request::bar_beat((at.bar, at.beat, at.fraction))
 }
@@ -292,7 +305,8 @@ fn named_spans(song: &Song, place: &Where) -> Result<Vec<(String, f64, f64)>, Re
 
 /// From the song's start to just past its last event as it plays.
 fn whole(song: &Song, group: &EditGroup) -> (f64, f64) {
-    let last = group.events.iter().filter_map(|e| song.plays(group, e)).fold(0.0, f64::max);
+    let playing = song.playing(group);
+    let last = group.events.iter().filter_map(|e| playing.plays(e)).fold(0.0, f64::max);
     (0.0, last + 0.001)
 }
 
@@ -625,15 +639,16 @@ pub fn groove(song: &Song, group: &EditGroup, place: &Where, triplets: bool) -> 
 #[must_use]
 pub fn notes_in_step(song: &Song, group: &EditGroup, track: TrackId, span: Option<Span>) -> EditAnswer {
     let inside = |t: f64| span.is_none_or(|s| s.contains(t));
+    let playing = song.playing(group);
     let plays = |at: f64| {
         group
             .events
             .iter()
             .find(|e| (e.at - at).abs() < 1e-9)
-            .and_then(|e| song.plays(group, e))
+            .and_then(|e| playing.plays(e))
             .unwrap_or(at)
     };
-    let sounding: Vec<Event> = group.events.iter().filter(|e| song.plays(group, e).is_some()).cloned().collect();
+    let sounding: Vec<Event> = group.events.iter().filter(|e| playing.plays(e).is_some()).cloned().collect();
     let shown: Vec<(f64, u8, u8)> = event_dsp::notes::events_to_notes(&sounding, track, |c| group.note_of(c), plays)
         .into_iter()
         .map(|n| (n.at, n.pitch, n.velocity))
@@ -762,10 +777,11 @@ pub fn plan(
             spans.iter().map(|s| s.to).fold(f64::NEG_INFINITY, f64::max),
         )
     };
+    let playing = song.playing(group);
     let played: Vec<edit_plan_dsp::request::Detected> = group
         .events
         .iter()
-        .filter_map(|e| Some(detected(e, song.plays(group, e)?)))
+        .filter_map(|e| Some(detected(e, playing.plays(e)?)))
         .collect();
     let hits: Vec<PlayedEvent> = edit_plan_dsp::request::played_in(&played, span);
     if hits.is_empty() {

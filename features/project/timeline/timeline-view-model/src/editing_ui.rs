@@ -5,7 +5,7 @@
 //! [`Edit::Engine`]; a proposal it answers with is applied as comp areas.
 
 use comping::{AUTO_COMP, Area, BestCompChoice, Choice, CompId, CompingAction};
-use editing::{EditGroup, EditGroupId, EditRequest, EditingAction, GroupTrack};
+use editing::{EditGroupId, EditRequest, EditingAction};
 use project::{
     ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -46,23 +46,15 @@ pub fn inside(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
 }
 
 /// The edit group of `folder`'s tracks: the one already made, or a new one
-/// (the drums preset, the kick and snare labelled by their names).
+/// (a kit's, each track's class read from its name and folders).
 fn group(project: &ProjectState, folder: TrackId) -> (EditGroupId, Option<EngineAsk>) {
     let tracks = inside(project, folder);
     if let Some(found) = project.editing.groups().iter().find(|group| group.tracks.iter().any(|track| tracks.contains(&track.track))) {
         return (found.id, None);
     }
     let id = EditGroupId(project.editing.groups().iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
-    let name = project.tracks.get(folder).map_or_else(|| "Group".to_owned(), |track| track.name.clone());
-    let mut made = EditGroup::new(id, name, edit_classes_dsp::presets::drums());
-    made.tracks = tracks
-        .iter()
-        .map(|track| {
-            let name = project.tracks.get(*track).map(|track| track.name.clone()).unwrap_or_default();
-            let class = ["Kick", "Snare"].into_iter().find(|label| name.eq_ignore_ascii_case(label));
-            GroupTrack::new(*track, class.map(editing::ClassLabel::new))
-        })
-        .collect();
+    let holds = |track| project.items.on(track).next().is_some();
+    let made = edit_classes_dsp::kit::group_of_folder(id, edit_classes_dsp::presets::drums(), &project.tracks, folder, &holds);
     (id, Some(EngineAsk::Editing(EditingAction::AddEditGroup { group: made })))
 }
 

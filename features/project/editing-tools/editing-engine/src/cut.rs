@@ -32,7 +32,7 @@ use item::{ItemAction, ItemId};
 use slip_dsp::solve::{self, Edit, Limits, Stroke};
 
 /// A shift smaller than this is no move, s.
-const NO_MOVE: f64 = 0.000_05;
+pub const NO_MOVE: f64 = 0.000_05;
 /// How much of a slice plays as recorded before a delete draws it on, s.
 const KEEP: f64 = 0.030;
 /// The slowest a slice may be drawn on (`RequestError::RateOutOfRange`).
@@ -69,12 +69,13 @@ impl Ids {
 /// Every event of the group that plays, as the solve reads them.
 #[must_use]
 pub fn strokes(song: &Song, group: &EditGroup, base: Base) -> Vec<Stroke> {
+    let playing = song.playing(group);
     group
         .events
         .iter()
         .filter_map(|e| {
             let now = match base {
-                Base::Now => song.plays(group, e)?,
+                Base::Now => playing.plays(e)?,
                 Base::Recorded => e.at,
             };
             Some(Stroke {
@@ -185,11 +186,12 @@ pub fn cut_with(
     let mut gone: Vec<f64> = solution.moments.iter().filter(|m| m.deleted).map(|m| m.recorded).collect();
     if base == Base::Now {
         let removed: BTreeSet<&str> = edit.remove.iter().map(String::as_str).collect();
+        let playing = song.playing(group);
         gone.extend(
             group
                 .events
                 .iter()
-                .filter(|e| !removed.contains(e.id.0.as_str()) && song.plays(group, e).is_none())
+                .filter(|e| !removed.contains(e.id.0.as_str()) && playing.plays(e).is_none())
                 .map(|e| e.at),
         );
     }
@@ -374,8 +376,18 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             }));
             id
         };
+        // A comp that plays is laid out on a lane of its own to cut from.
+        let mut comped = None;
         let source = match (existing.first(), comping.and_then(comping::Comping::active)) {
             (_, Some(Choice::Lane(playing))) => playing,
+            (Some(_), Some(Choice::Comp(_))) => {
+                let lane = fresh("Source", &mut out);
+                let audio = song.items.on(track.track).filter(|i| i.kind == audio_item::KIND);
+                let laid = comping.map_or_else(Vec::new, |c| audio_item::comp::flatten(audio, c, |_| None, lane, || ids.take()));
+                out.items.extend(laid.iter().cloned().map(|item| ItemAction::AddItem { item }));
+                comped = Some(laid);
+                lane
+            }
             (Some(first), _) => *first,
             (None, _) => {
                 let lane = fresh("Source", &mut out);
@@ -387,7 +399,9 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
                 lane
             }
         };
-        let held = if existing.is_empty() {
+        let held = if let Some(laid) = comped {
+            laid
+        } else if existing.is_empty() {
             song.on_lane(track.track, None)
                 .into_iter()
                 .map(|mut i| {

@@ -179,6 +179,8 @@ fn first_kick(engine: &Engine) -> String {
 /// as waiting in `editing_engine::WAITING`.
 fn sample(name: &str, kick: &str) -> Option<Value> {
     Some(match name {
+        // Its own group, of a kit's folder the song hasn't: the refusal has its own test.
+        "edit.set_up_kit" => json!({"group": 9, "folder": 1}),
         "edit.set_up_lanes" => json!({"reset": true}),
         "edit.mark_kinds" | "edit.detect" | "edit.requantize" | "edit.level" | "edit.key_from_events" | "edit.renew_ids" => json!({}),
         // Where nothing was struck (on a found attack it would be that event again, refused).
@@ -201,6 +203,8 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
         "edit_read.compare" => json!({"class": "Kick"}),
         "edit_read.fundamental" => json!({"class": "Kick", "key": 1, "sources": [1]}),
+        "edit_read.judge" => json!({"settings": {"grid": 16}}),
+        "edit_read.preview" => json!({"request": {"action": "quantize_events", "group": GROUP.0, "settings": {"grid": 16, "target": "Grid"}}}),
         "edit_read.scope" => json!({"scope": {"tracks": [1]}}),
         "edit_read.written_notes" => json!({"written": {"class": "Kick"}}),
         _ => return None,
