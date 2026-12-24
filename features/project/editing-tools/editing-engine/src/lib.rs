@@ -234,6 +234,11 @@ impl EditingEngine {
             EditRequest::SetUpKit { .. } => unreachable!("answered above: its group isn't there yet"),
             EditRequest::SetUpLanes { reset, .. } => cut::set_up_lanes(song, &group, *reset, &mut ids),
             EditRequest::MarkKinds { .. } => editing_only(editing::service::kinds_marked(song, &group)),
+            EditRequest::Detect { all_takes: true, .. } => {
+                return Err(RequestError::NotYet {
+                    why: "hits are found on the take that plays, not on every take at once: choose a take and detect on it".into(),
+                });
+            }
             EditRequest::Detect {
                 span, classes, settings, ..
             } => {
@@ -291,12 +296,35 @@ impl EditingEngine {
                 }
                 outcome
             }
-            EditRequest::Revert { place, hold, .. } => {
+            EditRequest::Revert { place, hold, keep_manual, .. } => {
                 let spans = song.spans(place)?;
                 let mut outcome = EditOutcome {
                     items: cut::revert(song, &group, &spans, group.settings.xfade_ms / 1000.0, &mut ids),
                     ..EditOutcome::default()
                 };
+                let by_hand: Vec<(&EventId, f64)> = group
+                    .events
+                    .iter()
+                    .filter(|e| spans.iter().any(|s| s.from <= e.at && e.at < s.to))
+                    .filter_map(|e| Some((&e.id, e.placed?)))
+                    .collect();
+                if *keep_manual && !by_hand.is_empty() {
+                    // Cut again where the hand placed them, from the stretch as recorded.
+                    let edit = Edit {
+                        targets: by_hand.iter().map(|(id, at)| (id.0.clone(), *at)).collect(),
+                        ..Edit::default()
+                    };
+                    let again = cut::cut(&song.after(&outcome)?, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                    outcome.items.extend(again.items);
+                    outcome.editing.extend(again.editing);
+                    outcome.report = again.report;
+                } else if !by_hand.is_empty() {
+                    // As recorded: a requantize that keeps hand placements doesn't bring these back.
+                    outcome.editing.push(EditingAction::SetPlaced {
+                        id: group.id,
+                        placed: by_hand.iter().map(|(id, _)| ((*id).clone(), None)).collect(),
+                    });
+                }
                 if *hold {
                     let mut next = group.zones.iter().map(|z| z.id.0).max().unwrap_or(0);
                     for span in spans {
