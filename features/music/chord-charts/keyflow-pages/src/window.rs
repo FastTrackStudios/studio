@@ -259,7 +259,7 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
+                phone_top_bar: phone.then(|| if only || editing { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -688,7 +688,7 @@ fn ChartCentre() -> Element {
                 whole_pages: only,
                 // The window's status bar says it all: a strip over the page
                 // only to name the part the chart is shown for.
-                quiet: only || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
+                quiet: only || (keyflow.phone() && keyflow.touch_pane().is_some()) || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
                 ontap: taps.then(|| EventHandler::new(move |()| keyflow.run(Action::ChartOnly))),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
@@ -704,6 +704,7 @@ fn ChartCentre() -> Element {
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
+                aim: keyflow.touch_aim(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

@@ -528,6 +528,9 @@ async function walk(origin, size) {
       const opened = (await windowState()) === "chart" || (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) > charts || (await present("[data-name-refused]"));
       check(at("New chart, the round button, runs the action"), opened, `${await windowState()} ${await said()}`);
       if (await present("[data-name-cancel]")) await tapOn("[data-name-cancel]");
+      // It opens ready for its chords: done with them, then the foot back.
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
       await tapOn(tab("Home"));
 
       // Safe areas: a notch and a home indicator are cleared by the foot and the top bar.
