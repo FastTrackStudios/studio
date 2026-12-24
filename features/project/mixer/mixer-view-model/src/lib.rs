@@ -99,6 +99,15 @@ pub struct Strip {
     pub input_monitor: Monitoring,
     /// What it records from, if anything.
     pub record_input: Option<Input>,
+    /// The MIDI port that input is, kept beside its number.
+    pub input_port: Option<mixer::MidiPort>,
+    /// Where its MIDI goes out, if anywhere, and the port that is.
+    pub midi_output: Option<mixer::MidiOutput>,
+    pub output_port: Option<mixer::MidiPort>,
+    /// Its MIDI input, or its MIDI output, isn't on this computer now:
+    /// [`input::mark_missing`] says so, where the ports are known.
+    pub input_missing: bool,
+    pub output_missing: bool,
     /// Whether it goes to its folder (or the master).
     pub parent_send: bool,
     /// Where it goes, by name ([`output::label`]).
@@ -164,6 +173,11 @@ impl Strip {
             automation_mode: automation::Mode::default(),
             input_monitor: defaults.monitoring,
             record_input: defaults.input,
+            input_port: None,
+            midi_output: defaults.midi_output,
+            output_port: None,
+            input_missing: false,
+            output_missing: false,
             parent_send: true,
             output: "Master".to_owned(),
             parent_guid: None,
@@ -258,6 +272,11 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 automation_mode: modes::mode_of(project, track.id.into()),
                 input_monitor: strip.monitoring,
                 record_input: strip.input,
+                input_port: project.mixer.ports(track.id).input.clone(),
+                midi_output: strip.midi_output,
+                output_port: project.mixer.ports(track.id).output.clone(),
+                input_missing: false,
+                output_missing: false,
                 parent_send: project.routing.parent_send(track.id),
                 output: output::label(project, track.id),
                 parent_guid: track.parent.map(|parent| guid_of(parent.into())),
@@ -306,6 +325,11 @@ pub fn master(project: &ProjectState) -> Strip {
         automation_mode: modes::mode_of(project, StripId::MASTER),
         input_monitor: Monitoring::Off,
         record_input: None,
+        input_port: None,
+        midi_output: None,
+        output_port: None,
+        input_missing: false,
+        output_missing: false,
         parent_send: true,
         output: String::new(),
         parent_guid: None,

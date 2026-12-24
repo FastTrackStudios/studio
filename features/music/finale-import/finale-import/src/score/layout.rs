@@ -1667,6 +1667,7 @@ fn chart_header(
         time_signature: (4, 4),
         count_in: None,
         compact: false,
+        swings: false,
     });
     height
 }

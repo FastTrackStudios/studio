@@ -283,7 +283,16 @@ fn record_arm_monitoring_and_input() {
     });
     assert_eq!(auto.strip(t(2)).monitoring, Monitoring::Auto);
     let input = Some(Input::Audio { channel: 3 });
-    assert_eq!(after(SetInput { id: t(2), input }).strip(t(2)).input, input);
+    assert_eq!(
+        after(SetInput {
+            id: t(2),
+            input,
+            port: None
+        })
+        .strip(t(2))
+        .input,
+        input
+    );
     let mixer = Mixer::default();
     assert_eq!(
         apply(&mixer, SetRecordArm { id: t(9), armed: true }),
@@ -300,7 +309,14 @@ fn record_arm_monitoring_and_input() {
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
     assert_eq!(
-        apply(&mixer, SetInput { id: t(9), input: None }),
+        apply(
+            &mixer,
+            SetInput {
+                id: t(9),
+                input: None,
+                port: None
+            }
+        ),
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
     let bad = Input::Midi {
@@ -312,7 +328,8 @@ fn record_arm_monitoring_and_input() {
             &mixer,
             SetInput {
                 id: t(2),
-                input: Some(bad)
+                input: Some(bad),
+                port: None
             }
         ),
         Err(MixerError::BadInput { input: bad })
@@ -320,16 +337,35 @@ fn record_arm_monitoring_and_input() {
     // A stereo pair: its left input, the right the next; the last pair
     // REAPER encodes is 1022 and 1023.
     let pair = Some(Input::Stereo { channel: 2 });
-    assert_eq!(after(SetInput { id: t(2), input: pair }).strip(t(2)).input, pair);
+    assert_eq!(
+        after(SetInput {
+            id: t(2),
+            input: pair,
+            port: None
+        })
+        .strip(t(2))
+        .input,
+        pair
+    );
     let last = Some(Input::Stereo { channel: 1022 });
-    assert_eq!(after(SetInput { id: t(2), input: last }).strip(t(2)).input, last);
+    assert_eq!(
+        after(SetInput {
+            id: t(2),
+            input: last,
+            port: None
+        })
+        .strip(t(2))
+        .input,
+        last
+    );
     let past = Input::Stereo { channel: 1023 };
     assert_eq!(
         apply(
             &mixer,
             SetInput {
                 id: t(2),
-                input: Some(past)
+                input: Some(past),
+                port: None
             }
         ),
         Err(MixerError::BadInput { input: past })
@@ -342,19 +378,55 @@ fn a_tracks_midi_output() {
         device: 2,
         channel: Some(10),
     });
-    assert_eq!(after(SetMidiOutput { id: t(2), output }).strip(t(2)).midi_output, output);
-    let own = Some(MidiOutput { device: 31, channel: None });
-    assert_eq!(after(SetMidiOutput { id: t(2), output: own }).strip(t(2)).midi_output, own);
-    let mixer = after(SetMidiOutput { id: t(2), output });
     assert_eq!(
-        apply(&mixer, SetMidiOutput { id: t(2), output: None })
-            .unwrap()
-            .strip(t(2))
-            .midi_output,
+        after(SetMidiOutput {
+            id: t(2),
+            output,
+            port: None
+        })
+        .strip(t(2))
+        .midi_output,
+        output
+    );
+    let own = Some(MidiOutput { device: 31, channel: None });
+    assert_eq!(
+        after(SetMidiOutput {
+            id: t(2),
+            output: own,
+            port: None
+        })
+        .strip(t(2))
+        .midi_output,
+        own
+    );
+    let mixer = after(SetMidiOutput {
+        id: t(2),
+        output,
+        port: None,
+    });
+    assert_eq!(
+        apply(
+            &mixer,
+            SetMidiOutput {
+                id: t(2),
+                output: None,
+                port: None
+            }
+        )
+        .unwrap()
+        .strip(t(2))
+        .midi_output,
         None
     );
     assert_eq!(
-        apply(&mixer, SetMidiOutput { id: t(9), output: None }),
+        apply(
+            &mixer,
+            SetMidiOutput {
+                id: t(9),
+                output: None,
+                port: None
+            }
+        ),
         Err(MixerError::NoSuchTrack { id: t(9) })
     );
     for bad in [
@@ -373,12 +445,240 @@ fn a_tracks_midi_output() {
                 &mixer,
                 SetMidiOutput {
                     id: t(2),
-                    output: Some(bad)
+                    output: Some(bad),
+                    port: None
                 }
             ),
             Err(MixerError::BadMidiOutput { output: bad })
         );
     }
+}
+
+fn keys() -> MidiPort {
+    MidiPort::new("in:Keystation 61", "Keystation 61")
+}
+
+fn pads() -> MidiPort {
+    MidiPort::new("in:Launchpad", "Launchpad")
+}
+
+fn midi(device: u8) -> Option<Input> {
+    Some(Input::Midi {
+        device: Some(device),
+        channel: Some(3),
+    })
+}
+
+#[test]
+fn a_track_keeps_the_midi_port_beside_its_number_until_its_input_is_another() {
+    let mixer = after(SetInput {
+        id: t(2),
+        input: midi(0),
+        port: Some(keys()),
+    });
+    assert_eq!(mixer.strip(t(2)).input, midi(0), "the number stays");
+    assert_eq!(mixer.ports(t(2)).input, Some(keys()));
+    let muted = apply(
+        &mixer,
+        SetMute {
+            id: t(2).into(),
+            muted: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(muted.ports(t(2)).input, Some(keys()), "another edit leaves it");
+    let output = Some(MidiOutput { device: 1, channel: None });
+    let both = apply(
+        &mixer,
+        SetMidiOutput {
+            id: t(2),
+            output,
+            port: Some(pads()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        both.ports(t(2)),
+        &TrackPorts {
+            input: Some(keys()),
+            output: Some(pads())
+        }
+    );
+    let numbered = apply(
+        &both,
+        SetInput {
+            id: t(2),
+            input: midi(1),
+            port: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        numbered.ports(t(2)),
+        &TrackPorts {
+            input: None,
+            output: Some(pads())
+        },
+        "a number alone is no port's"
+    );
+    let nowhere = apply(
+        &both,
+        SetMidiOutput {
+            id: t(2),
+            output: None,
+            port: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(nowhere.ports(t(2)).output, None);
+    assert_eq!(both.without_track(t(2)).ports(t(2)), &TrackPorts::default(), "gone with its track");
+}
+
+/// A port is kept only beside a device's number.
+#[test]
+fn an_input_that_is_no_device_keeps_no_port() {
+    let keyboard = Some(Input::Midi {
+        device: Some(VIRTUAL_KEYBOARD),
+        channel: None,
+    });
+    let every = Some(Input::Midi {
+        device: None,
+        channel: None,
+    });
+    for input in [keyboard, every, Some(Input::Audio { channel: 0 }), None] {
+        assert_eq!(
+            after(SetInput {
+                id: t(2),
+                input,
+                port: Some(keys())
+            })
+            .ports(t(2)),
+            &TrackPorts::default(),
+            "{input:?}"
+        );
+    }
+    let blank = after(SetInput {
+        id: t(2),
+        input: midi(0),
+        port: Some(MidiPort::default()),
+    });
+    assert_eq!(blank.ports(t(2)).input, None, "nor one that names nothing");
+    let strip = Strip {
+        input: midi(0),
+        ..Strip::default()
+    };
+    let ports = TrackPorts {
+        input: Some(keys()),
+        output: Some(pads()),
+    };
+    let read =
+        Mixer::from_parts(Strip::default(), [(t(2), strip)], &tracks()).with_ports([(t(2), ports.clone()), (t(9), ports)], &tracks());
+    assert_eq!(
+        read.ports(t(2)),
+        &TrackPorts {
+            input: Some(keys()),
+            output: None
+        },
+        "a document's too"
+    );
+    assert_eq!(read.ports(t(9)), &TrackPorts::default(), "for tracks there are");
+}
+
+#[test]
+fn a_port_is_found_by_its_id_then_its_name_wherever_it_is_listed() {
+    let one_order = ListedPorts {
+        inputs: vec![keys(), pads()],
+        outputs: vec![],
+    };
+    let other = ListedPorts {
+        inputs: vec![pads(), keys()],
+        outputs: vec![],
+    };
+    for listed in [&one_order, &other] {
+        assert_eq!(listed.input(0, Some(&keys())), Some(&keys()));
+        assert_eq!(listed.input(0, Some(&pads())), Some(&pads()));
+        assert!(!listed.misses_input(midi(0), Some(&pads())));
+    }
+    assert_eq!(other.input(0, None), Some(&pads()), "a number alone is the n-th");
+    assert!(other.misses_input(midi(2), None), "past the end, nothing");
+    let alone = ListedPorts {
+        inputs: vec![keys()],
+        outputs: vec![],
+    };
+    assert_eq!(alone.input(0, Some(&pads())), None, "one that isn't there is never another");
+    assert!(alone.misses_input(midi(0), Some(&pads())));
+    assert!(
+        !alone.misses_input(Some(Input::Audio { channel: 9 }), None),
+        "sound isn't MIDI's to miss"
+    );
+    assert!(alone.misses_output(Some(MidiOutput { device: 0, channel: None }), Some(&pads())));
+
+    // Another system's id for it: its name finds it. Two of the name: the
+    // same one, however they're listed.
+    let elsewhere = |id: &str| MidiPort::new(id, "Launchpad");
+    let (first, second) = (elsewhere("in:Launchpad:MIDI 1"), elsewhere("in:Launchpad:MIDI 1 (2)"));
+    assert_eq!(pads().find(&[keys(), first.clone()]), Some(1));
+    assert_eq!(pads().find(&[second.clone(), first.clone()]), Some(1));
+    assert_eq!(pads().find(&[first.clone(), second.clone()]), Some(0));
+    assert_eq!(second.find(&[first, second.clone()]), Some(1), "its id before its name");
+    assert_eq!(MidiPort::default().find(&[MidiPort::default()]), None, "no name finds nothing");
+}
+
+#[test]
+fn a_number_alone_is_given_the_port_listed_there() {
+    let listed = ListedPorts {
+        inputs: vec![keys(), pads()],
+        outputs: vec![pads()],
+    };
+    let asked = |port| SetInput {
+        id: t(2),
+        input: midi(1),
+        port,
+    };
+    assert_eq!(listed.named(asked(None)), asked(Some(pads())));
+    assert_eq!(
+        listed.named(asked(Some(keys()))),
+        asked(Some(keys())),
+        "one named is what was meant"
+    );
+    let past = SetInput {
+        id: t(2),
+        input: midi(7),
+        port: None,
+    };
+    assert_eq!(listed.named(past.clone()), past, "nothing there to name");
+    let output = Some(MidiOutput { device: 0, channel: None });
+    assert_eq!(
+        listed.named(SetMidiOutput {
+            id: t(2),
+            output,
+            port: None
+        }),
+        SetMidiOutput {
+            id: t(2),
+            output,
+            port: Some(pads())
+        }
+    );
+}
+
+/// An action written before ports were reads as it did.
+#[test]
+fn an_action_with_no_port_reads_as_a_number_alone() {
+    let read: MixerAction =
+        serde_json::from_str(r#"{"action": "set_input", "id": 2, "input": {"midi": {"device": 0, "channel": 3}}}"#).unwrap();
+    assert_eq!(
+        read,
+        SetInput {
+            id: t(2),
+            input: midi(0),
+            port: None
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"action":"set_input","id":2,"input":{"midi":{"device":0,"channel":3}}}"#
+    );
 }
 
 #[test]
@@ -894,6 +1194,7 @@ fn monitoring_set_unarmed_is_kept_for_when_it_is_armed() {
         SetInput {
             id: t(1),
             input: Some(Input::Audio { channel: 0 }),
+            port: None,
         },
     )
     .unwrap();
@@ -912,6 +1213,7 @@ fn a_track_armed_monitor_only_is_heard_and_records_nothing() {
             device: None,
             channel: None,
         }),
+        port: None,
     });
     for action in [
         SetRecordArm { id: t(1), armed: true },

@@ -203,9 +203,9 @@ impl<'a> ChartParser<'a> {
                 // Pass section measure_count for x^ calculation
                 //
                 // Positions computed inside the line parse (key changes) are
-                // line-relative; publish the beats already consumed by earlier
+                // line-relative; publish the bars already written by earlier
                 // lines of this section so they come out section-relative.
-                self.section_beats_offset = measures.iter().map(|m| f64::from(m.time_signature.0)).sum();
+                self.section_bars_before = i32::try_from(measures.len()).unwrap_or(i32::MAX);
                 self.carried_measure = measures.last().cloned();
                 // A `->140bpm` inside the line records the bar it falls in
                 // counted from the line's start; shifted below to the
@@ -250,7 +250,7 @@ impl<'a> ChartParser<'a> {
         }
 
         self.melody_octave_memory = section_melody_octave;
-        self.section_beats_offset = 0.0;
+        self.section_bars_before = 0;
         self.carried_measure = None;
         Ok(measures)
     }

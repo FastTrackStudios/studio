@@ -6,6 +6,7 @@ mod old_support;
 #[path = "../tests/studio_parts/mod.rs"]
 mod studio_parts;
 // Shared with the `ignition` bench, which includes it by path as an outside user of this crate.
+mod arranging;
 mod automation;
 mod chains;
 mod chart;
@@ -36,6 +37,7 @@ mod midi;
 mod midi_in;
 mod midi_out;
 mod midi_record;
+mod midi_replug;
 mod missing_media;
 mod no_allocation;
 mod offline;

@@ -271,6 +271,7 @@ fn main() {
                     device: Some(mixer::VIRTUAL_KEYBOARD),
                     channel: None,
                 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring {
                 id: TrackId(2),
