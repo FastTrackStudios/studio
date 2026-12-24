@@ -680,9 +680,9 @@ stage-into out base:
 # target/dx/<package>/release/web/public. Session: the web audio engine
 # beside it (engine/), for Synced · Follow · Full.
 web-app-session:
-    rm -rf target/dx/session-app/release/web/public
-    cd apps/session && dx bundle --platform web -p session-app --release
-    just engine-into target/dx/session-app/release/web/public/engine
+    rm -rf target/dx/session/release/web/public
+    cd apps/session && dx bundle --platform web -p session-app --bin session --release
+    just engine-into target/dx/session/release/web/public/engine
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
