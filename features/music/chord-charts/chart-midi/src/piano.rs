@@ -167,6 +167,8 @@ fn classes(pitches: &[u8]) -> Vec<u8> {
 /// into its beat, where a beat is a quarter.
 struct Swing {
     share: Option<f64>,
+    /// Where it changes, and to what: none is straight.
+    changes: Vec<(i64, Option<f64>)>,
     /// Where each bar starts, and whether its beat is a quarter.
     bars: Vec<(i64, bool)>,
 }
@@ -175,6 +177,7 @@ impl Swing {
     fn of(item: &MidiItem) -> Swing {
         let mut swing = Swing {
             share: None,
+            changes: Vec::new(),
             bars: Vec::new(),
         };
         for event in item.events.values() {
@@ -183,17 +186,22 @@ impl Swing {
                 (names::SETTING, [name, value]) if name == "swing" => {
                     swing.share = value.parse().ok().filter(|share| *share > 0.5 && *share < 1.0)
                 }
+                (names::FEEL, [share]) => swing.changes.push((event.at, share.parse().ok())),
                 (names::BAR, [meter, ..]) => swing.bars.push((event.at, meter.ends_with("/4"))),
                 _ => {}
             }
         }
         swing.bars.sort_unstable();
+        swing.changes.sort_by_key(|(from, _)| *from);
         swing
     }
 
     /// Where what is written at `at` is played.
     fn at(&self, at: i64) -> i64 {
-        let Some(share) = self.share else { return at };
+        let changed = self.changes.iter().rev().find(|(from, _)| *from <= at);
+        let Some(share) = changed.map_or(self.share, |(_, share)| *share) else {
+            return at;
+        };
         // A later pass of a bar has no event: it is on the same clock.
         let (bar, quarters) = self
             .bars

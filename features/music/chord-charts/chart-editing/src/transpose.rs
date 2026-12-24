@@ -219,7 +219,7 @@ fn part(text: &str, by: i8, spelled: Option<&Spelled>, bars: BarRange) -> Result
             .iter()
             .zip(&wants)
             .zip(&was)
-            .all(|((now, want), was)| now.key == *want && (now.tempo, now.meter) == (was.tempo, was.meter))
+            .all(|((now, want), was)| now.key == *want && (now.tempo, now.meter, now.swung) == (was.tempo, was.meter, was.swung))
         && had.iter().zip(&have).all(|(a, b)| same(a, b, false));
     if right {
         Ok(made)

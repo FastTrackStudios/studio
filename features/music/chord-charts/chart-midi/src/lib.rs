@@ -53,6 +53,9 @@ pub mod names {
     pub const SETTING: &str = "keyflow.setting";
     /// A tempo, in beats a minute: at 0 the chart's, elsewhere a change.
     pub const TEMPO: &str = "keyflow.tempo";
+    /// From here on eighths are played so: how far into the beat the second
+    /// is, or `straight`. Only for playing: the words over the bar are its text.
+    pub const FEEL: &str = "keyflow.feel";
     /// A section starts: its header word (`VS`, `[Tag]`), its bars, its note.
     pub const SECTION: &str = "keyflow.section";
     /// A bar starts: its meter (`4/4`), and `simile` for a `%` bar, `|:`
@@ -344,7 +347,16 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             changes.insert(k, &change.to_key);
         }
     }
+    let swung = chart.swung();
+    let share = |bar: &PlacedBar| swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+    // The setting's, which a bar plays that nothing changes.
+    let mut feel = settings.swing.filter(|share| *share > 0.5 && *share < 1.0);
     for (k, bar) in bars.iter().enumerate() {
+        if share(bar) != feel {
+            feel = share(bar);
+            let said = feel.map_or_else(|| "straight".to_owned(), |share| share.to_string());
+            add(&mut item, ticks(bar.at), custom(names::FEEL, [said]));
+        }
         let Some(section) = chart.sections.get(bar.section) else { continue };
         let Some(measure) = section.measures().get(bar.index) else {
             continue;

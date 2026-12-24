@@ -243,20 +243,27 @@ pub fn sources<'a>(items: impl IntoIterator<Item = &'a Item>) -> impl Iterator<I
     })
 }
 
+/// The media one item's (or take's) `data` names, its own and its guide's,
+/// each named as `change` says instead; whether any was.
+pub fn change_sources(data: &mut KindData, change: impl Fn(&str) -> Option<String>) -> bool {
+    let mut any = false;
+    for field in [SOURCE, GUIDE] {
+        let Some(KindValue::Text(source)) = data.get(field) else { continue };
+        if let Some(source) = change(source) {
+            data.insert(field.into(), KindValue::Text(source));
+            any = true;
+        }
+    }
+    any
+}
+
 /// `items`, each source `change` gives another for playing that instead:
 /// their own and their takes', whatever kind names its media as an audio
 /// item does ([`SOURCE`]), and a stretched one's guide.
 pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
     let changed = |data: &KindData| {
-        let mut made: Option<KindData> = None;
-        for field in [SOURCE, GUIDE] {
-            let Some(KindValue::Text(source)) = data.get(field) else { continue };
-            if let Some(source) = change(source) {
-                made.get_or_insert_with(|| data.clone())
-                    .insert(field.into(), KindValue::Text(source));
-            }
-        }
-        made
+        let mut data = data.clone();
+        change_sources(&mut data, &change).then_some(data)
     };
     let of_item = |item: &'a Item| {
         let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
@@ -306,7 +313,10 @@ impl AudioItemAction {
             .ok_or(AudioItemError::NotAudio { id })?;
         match self {
             AudioItemAction::SetSource { source, .. } if source.0.is_empty() => return Err(AudioItemError::NoSource),
-            AudioItemAction::SetSource { source, .. } => audio.source.clone_from(source),
+            AudioItemAction::SetSource { source, .. } => {
+                audio.source.clone_from(source);
+                audio.guide = None;
+            }
             AudioItemAction::SetItemGain { gain, .. } if !(0.0..=MAX_GAIN).contains(gain) => {
                 return Err(AudioItemError::GainOutOfRange { gain: *gain });
             }
@@ -350,6 +360,36 @@ mod tests {
             panic!("data")
         };
         AudioItem::from_data(&data).unwrap()
+    }
+
+    #[test]
+    fn other_media_doesnt_keep_the_old_ones_guide() {
+        let guided = AudioItem {
+            guide: Some(Guide {
+                source: "over.wav".into(),
+                later: 0.002,
+            }),
+            ..AudioItem::new("kick.wav")
+        };
+        let items = Items::from_items([guided.item(ItemId(1), TrackId(1), 0.0, 1.0)]);
+        let guide = |action: AudioItemAction| {
+            let ItemAction::SetItemData { data, .. } = action.to_item_action(&items).unwrap() else {
+                panic!("data")
+            };
+            AudioItem::from_data(&data).unwrap().guide
+        };
+        assert_eq!(
+            guide(SetItemGain { id: ItemId(1), gain: 0.5 }),
+            guided.guide,
+            "its gain is no other recording"
+        );
+        assert_eq!(
+            guide(SetSource {
+                id: ItemId(1),
+                source: "loop.wav".into()
+            }),
+            None
+        );
     }
 
     #[test]
