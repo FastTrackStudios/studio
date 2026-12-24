@@ -954,7 +954,7 @@ mod window {
         fn silent(&self) -> Option<String> {
             None
         }
-        fn mix(&self, _: f32) {}
+        fn level(&self, _: f32) {}
         fn strike(&self, pitches: &[u8]) {
             self.struck.borrow_mut().push(pitches.to_vec());
         }

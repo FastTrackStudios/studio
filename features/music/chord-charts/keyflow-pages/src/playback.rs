@@ -1,12 +1,14 @@
-//! Hearing the chart: what's played ([`heard`]: the chart's MIDI item
-//! voiced for the piano, on its song's tempo map, and the reference
-//! recording it's played along with) and what plays it
-//! ([`Playback`]: the app's piano on the sound card, made by its assembly).
+//! Hearing the song: what's played ([`heard`]: the project itself, its own
+//! tracks and its chart on a piano beside them, and how it's practised) and
+//! what plays it ([`Playback`]: Session's engine, made by the app).
 //! The window asks; it never touches a device.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+
+use chart_playback::Plays;
 
 use item::Item;
 use project::ProjectState;
@@ -28,9 +30,9 @@ pub trait Playback {
     /// Why nothing will be heard, if so (no piano, no sound card), said in
     /// the status line.
     fn silent(&self) -> Option<String>;
-    /// The mix between the piano and the reference: 0 the reference alone,
-    /// 1 the piano alone, both full in the middle.
-    fn mix(&self, piano: f32);
+    /// How loud the chart's piano is beside the song's own tracks: 1 as it
+    /// is, 0 silent.
+    fn level(&self, piano: f32);
     /// `pitches` (MIDI numbers) heard together for a moment, about half a
     /// second, in place of what was struck last: a note just written, a chord
     /// pressed. The playhead stays where it is, and while the chart plays
@@ -58,10 +60,23 @@ impl PartialEq for Player {
     }
 }
 
-/// What's heard: the chart's MIDI item voiced for the piano, and the tempo
-/// map its seconds are on.
+/// What's heard: the song, its chart on a piano beside its own tracks, and
+/// how it's practised. Every time in it is the song's own, in seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Heard {
+    /// The song as it's played. A chart alone is a song of its chart, made
+    /// in memory, with the recording it names.
+    pub song: Arc<ProjectState>,
+    /// The folder the song's media is under.
+    pub folder: PathBuf,
+    /// Where the song ends.
+    pub ends: f64,
+    /// How fast it's played: 1 is the song's own tempo.
+    pub speed: f64,
+    /// What of the chart the piano plays.
+    pub plays: Plays,
+    /// The chart's MIDI, voiced for the piano (a browser's, until it plays
+    /// the song itself).
     pub item: Item,
     pub tempo: TempoMap,
     /// The song's reference recordings (a session's reference tracks, a
@@ -80,6 +95,13 @@ impl Heard {
     #[must_use]
     pub fn has_melody(&self) -> bool {
         midi_item::MidiItem::of(&self.item).is_some_and(|notes| notes.notes.values().any(|note| note.channel >= chart_midi::MELODY_CHANNEL))
+    }
+
+    /// Whether anything but the chart plays: the piano has something to be
+    /// level with.
+    #[must_use]
+    pub fn has_tracks(&self) -> bool {
+        self.song.items.all().iter().any(|item| item.kind == audio_item::KIND)
     }
 }
 
@@ -114,16 +136,33 @@ pub fn song_of(chart: &OpenChart) -> Result<Cow<'_, ProjectState>, String> {
 /// The text doesn't read, or it has no chords to play.
 pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
     let project = song_of(chart)?;
-    let project = &*project;
-    let item = chart_editing::chart_item(project).ok_or("the chart has no MIDI to play")?;
+    let folder = Path::new(&chart.from).parent().unwrap_or(Path::new("")).to_owned();
+    let empty = || midi_item::MidiItem::new().item(item::ItemId(0), track::TrackId(0), 0.0, project.end());
+    let chart_item = match chart_editing::chart_item(&project) {
+        Some(item) => Cow::Borrowed(item),
+        // A song whose chart isn't written yet plays all the same.
+        None if project.items.all().iter().any(|item| item.kind == audio_item::KIND) => Cow::Owned(empty()),
+        None => return Err("the chart has no MIDI to play".to_owned()),
+    };
+    let item = &*chart_item;
     let notation = midi_item::MidiItem::of(item).ok_or("the chart's item isn't MIDI")?;
     let voiced = chart_midi::piano::piano(&notation);
-    let folder = Path::new(&chart.from).parent().unwrap_or(Path::new(""));
-    let references = match &chart.song {
-        Some(song) => song_references(song, folder),
-        None => media_reference(chart, folder).into_iter().collect(),
+    let (song, ends, references) = match &chart.song {
+        Some(song) => (song.clone(), song.end(), song_references(song, &folder)),
+        None => {
+            let recording = media_reference(chart, &folder);
+            let song = with_recording(&project, recording.as_ref());
+            // The recording may run on after its chart.
+            (song, item.end(), recording.into_iter().collect())
+        }
     };
+    let project = &*project;
     Ok(Heard {
+        song: Arc::new(song),
+        folder,
+        ends,
+        speed: 1.0,
+        plays: Plays::All,
         item: Item {
             data: voiced.write_into(&item.data),
             ..item.clone()
@@ -134,6 +173,23 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         click: false,
         looped: None,
     })
+}
+
+/// `song`, a chart's own, with the recording it names on a track of its own.
+fn with_recording(song: &ProjectState, recording: Option<&Reference>) -> ProjectState {
+    let Some(recording) = recording else { return song.clone() };
+    let track = recording.item.track;
+    let made: [project::ProjectAction; 2] = [
+        track::TrackAction::AddTrack {
+            track: track::Track::new(track, "Reference"),
+        }
+        .into(),
+        item::ItemAction::AddItem {
+            item: recording.item.clone(),
+        }
+        .into(),
+    ];
+    song.apply_all(&made).unwrap_or_else(|_| song.clone())
 }
 
 /// Where `song` counts in: from its count-in mark (its start, with none)
@@ -174,6 +230,10 @@ fn song_references(song: &ProjectState, folder: &Path) -> Vec<Reference> {
         .collect()
 }
 
+/// The id of a chart's recording and of its track: far from those the chart
+/// is laid out with, and one a JSON number holds.
+const RECORDING: u64 = 1 << 52;
+
 /// A chart's own recording (`\media = "song.mp3"`, beside the chart),
 /// placed so its `\downbeat` (seconds into it) is bar 1: as long as an
 /// hour, the player cutting it to the recording's own length.
@@ -184,7 +244,7 @@ fn media_reference(chart: &OpenChart, folder: &Path) -> Option<Reference> {
     let bar_one = chart.page().ok()?.bars().next()?.plays.first()?.0;
     let start = bar_one - downbeat;
     let audio = audio_item::AudioItem::new(media.clone());
-    let mut item = audio.item(item::ItemId(u64::MAX - 1), track::TrackId(u64::MAX - 1), start.max(0.0), 3_600.0);
+    let mut item = audio.item(item::ItemId(RECORDING), track::TrackId(RECORDING), start.max(0.0), 3_600.0);
     item.offset = (-start).max(0.0);
     Some(Reference {
         item,

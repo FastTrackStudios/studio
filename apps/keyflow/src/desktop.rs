@@ -263,10 +263,11 @@ fn window() -> Element {
             }
         });
     });
-    // The piano on the sound card: opened once, with the window.
+    // The engine on the sound card: opened once, with the window.
     let player = use_hook(|| {
-        let pack = keyflow_desktop_assembly::piano_pack();
-        Player(std::rc::Rc::new(keyflow_desktop_assembly::piano(&pack)))
+        Player(std::rc::Rc::new(crate::player::EnginePlayer::open(
+            keyflow_desktop_assembly::piano_pack(),
+        )))
     });
     // Each chart's shared document, as it's opened: hosted here, or joined
     // when Session or another Keyflow has it open.

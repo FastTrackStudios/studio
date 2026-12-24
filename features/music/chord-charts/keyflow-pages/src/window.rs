@@ -154,7 +154,7 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(keyflow.practice_now().from_player(at)),
+                Some(at) => playhead.set(at),
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;
@@ -756,48 +756,56 @@ fn ChartCentre() -> Element {
     }
 }
 
-/// The mix between the piano and the reference recording: a track with
-/// the piano at its left and the reference at its right, pressed where it
-/// should sit (the keys `[` and `]` step it).
+/// The chart's piano beside the song's own tracks: PIANO mutes it, and the
+/// track sets its level, pressed where it should sit (the keys `[` and `]`
+/// step it).
 #[component]
 fn MixPill() -> Element {
     const TRACK: f64 = 64.0;
     let keyflow: Keyflow = use_context();
-    let mix = f64::from((keyflow.mix)());
-    let has = (keyflow.has_reference)();
-    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its words.
+    let level = f64::from((keyflow.mix)());
+    let muted = (keyflow.piano_muted)();
+    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its word.
     let narrow = keyflow
         .viewport
         .read()
         .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
-    if narrow && !has {
+    if narrow && !(keyflow.has_reference)() {
         return rsx! {};
     }
-    let knob = (1.0 - mix) * TRACK;
-    let title = if has {
-        format!(
-            "Mix: piano {:.0}%, reference {:.0}% (press where it sits; [ and ] step it)",
-            mix * 100.0,
-            (1.0 - mix) * 100.0
-        )
+    let knob = level * TRACK;
+    let percent = (level * 100.0).round();
+    let title = format!("The piano, {percent}%: press where it sits; [ and ] step it");
+    let (ink, fill, mute) = if muted {
+        (app_frame::look::FAINT, app_frame::look::RIM, "The piano is muted: hear it again")
     } else {
-        "No reference recording to mix with: a session's reference track, or the chart's \\media".to_owned()
+        (INK, ACCENT, "Mute the piano")
     };
-    let opacity = if has { "1" } else { "0.45" };
     rsx! {
-        div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
-            if !narrow { span { "PIANO" } }
+        div { "data-mix": "{level:.2}", "data-muted": "{muted}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{ink};",
+            if !narrow {
+                div {
+                    "data-mute": "piano",
+                    role: "button",
+                    title: "{mute}",
+                    "aria-label": "{mute}",
+                    "aria-pressed": "{muted}",
+                    style: "height:28px; display:flex; align-items:center; cursor:pointer; user-select:none; -webkit-user-select:none;",
+                    onclick: move |_| keyflow.mute_piano(),
+                    "PIANO"
+                }
+            }
             div {
-                style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
+                title: "{title}",
+                style: "position:relative; width:{TRACK}px; height:28px; cursor:pointer;",
                 onclick: move |event: MouseEvent| {
                     let at = event.element_coordinates().x;
-                    keyflow.set_mix((1.0 - at / TRACK) as f32);
+                    keyflow.set_mix((at / TRACK) as f32);
                 },
-                div { style: "position:absolute; left:0; right:0; top:6px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
-                div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
-                div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
+                div { style: "position:absolute; left:0; right:0; top:13px; height:2px; border-radius:1px; background:{app_frame::look::RIM};" }
+                div { style: "position:absolute; left:0; width:{knob}px; top:13px; height:2px; border-radius:1px; background:{fill};" }
+                div { style: "position:absolute; left:{knob - 5.0}px; top:9px; width:10px; height:10px; border-radius:5px; background:{fill};" }
             }
-            if !narrow { span { "REF" } }
         }
     }
 }

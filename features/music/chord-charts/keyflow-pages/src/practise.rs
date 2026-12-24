@@ -11,6 +11,7 @@
 
 use app_frame::look::{DIM, INK, PILL, RIM};
 use chart::ChartPage;
+pub use chart_playback::Plays;
 use dioxus::prelude::*;
 use item::{Fade, Item};
 use tempo_map::{TempoMap, TempoPoint};
@@ -25,38 +26,15 @@ pub const SLOWEST: f64 = 0.5;
 pub const FASTEST: f64 = 1.5;
 const STEP: f64 = 0.05;
 
-/// What of a chart with a melody is played, to play the rest yourself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Plays {
-    #[default]
-    All,
-    Chords,
-    Melody,
-}
-
-impl Plays {
-    /// What a press goes on to.
-    #[must_use]
-    pub fn next(self) -> Plays {
-        match self {
-            Plays::All => Plays::Chords,
-            Plays::Chords => Plays::Melody,
-            Plays::Melody => Plays::All,
-        }
-    }
-
-    /// `item` (voiced for the piano) with only this in it.
-    fn only(self, item: Item) -> Item {
-        let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| self != Plays::All) else {
-            return item;
-        };
-        notes
-            .notes
-            .retain(|_, note| (note.channel >= chart_midi::MELODY_CHANNEL) == (self == Plays::Melody));
-        Item {
-            data: notes.write_into(&item.data),
-            ..item
-        }
+/// `item` (voiced for the piano) with only what `plays` leaves in it.
+fn only(plays: Plays, item: Item) -> Item {
+    let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| plays != Plays::All) else {
+        return item;
+    };
+    notes.notes.retain(|_, note| plays.takes(note.channel));
+    Item {
+        data: notes.write_into(&item.data),
+        ..item
     }
 }
 
@@ -105,18 +83,6 @@ impl Practice {
             (fives - 0.01).ceil() - 1.0
         };
         self.at(next * STEP)
-    }
-
-    /// The song's second `seconds` on the player's timeline.
-    #[must_use]
-    pub fn to_player(self, seconds: f64) -> f64 {
-        seconds / self.speed
-    }
-
-    /// The player's second `seconds` on the song's timeline.
-    #[must_use]
-    pub fn from_player(self, seconds: f64) -> f64 {
-        seconds * self.speed
     }
 
     /// Where playing from `at` starts: there, or the loop's start when it's
@@ -191,12 +157,25 @@ impl Heard {
     /// This, practised: `looped` is the loop's bars in the song's seconds.
     #[must_use]
     pub fn practised(self, practice: Practice, looped: Option<(f64, f64)>) -> Heard {
-        let speed = practice.speed;
+        Heard {
+            speed: practice.speed,
+            click: practice.click,
+            plays: practice.plays,
+            looped,
+            ..self
+        }
+    }
+
+    /// This, for a player with no speed of its own (a browser's): the chart
+    /// and the recordings each where they come at that speed, so a second of
+    /// the song is `1 / speed` of the player's.
+    #[must_use]
+    pub fn retimed(self) -> Heard {
+        let speed = self.speed;
         let sooner = |span: (f64, f64)| (span.0 / speed, span.1 / speed);
         let heard = Heard {
-            click: practice.click,
-            looped: looped.map(sooner),
-            item: practice.plays.only(self.item),
+            looped: self.looped.map(sooner),
+            item: only(self.plays, self.item),
             ..self
         };
         // As it is, note for note, at the song's own speed.
@@ -331,8 +310,7 @@ mod tests {
         assert_eq!((0..40).fold(now, |at, _| at.stepped(-1)).speed, SLOWEST);
         assert_eq!((0..40).fold(now, |at, _| at.stepped(1)).speed, FASTEST);
         assert_eq!(now.at(f64::NAN).speed, 1.0);
-        let slow = now.at(0.7);
-        assert!((slow.from_player(slow.to_player(12.3)) - 12.3).abs() < 1e-9);
+
     }
 
     #[test]
@@ -365,6 +343,7 @@ mod tests {
                 },
                 None,
             );
+            let played = played.retimed();
             let notes = midi_item::MidiItem::of(&played.item).expect("MIDI").notes;
             let tune = notes.values().filter(|note| note.channel >= chart_midi::MELODY_CHANNEL).count();
             (notes.len() - tune, tune)
@@ -390,7 +369,7 @@ mod tests {
             file: "take.wav".into(),
         }];
         assert_eq!(
-            heard.clone().practised(Practice::default(), None),
+            heard.clone().practised(Practice::default(), None).retimed(),
             heard,
             "at its own speed, as it is"
         );
@@ -403,6 +382,8 @@ mod tests {
             },
             Some((2.0, 6.0)),
         );
+        assert_eq!((half.looped, half.speed), (Some((2.0, 6.0)), 0.5), "in the song's seconds");
+        let half = half.retimed();
         assert_eq!(half.tempo.bpm, 60.0);
         assert_eq!(
             (half.item.position, half.item.length),

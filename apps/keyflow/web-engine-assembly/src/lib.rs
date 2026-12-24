@@ -31,7 +31,6 @@
 
 #[cfg(target_arch = "wasm32")]
 mod abi;
-#[path = "../../desktop-assembly/src/chain.rs"]
 mod chain;
 
 use std::collections::{BTreeSet, HashMap, HashSet};

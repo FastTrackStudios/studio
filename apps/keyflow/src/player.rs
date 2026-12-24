@@ -1,0 +1,338 @@
+//! What Keyflow plays through on a computer: Session's engine, playing the
+//! song as Session does, with the chart on a piano beside it. The engine is
+//! on a thread of its own, so the window never waits for it; it is handed
+//! the song as a value and opens no session, so nothing is saved.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+use keyflow_pages::playback::{Heard, Playback};
+use midi_device::{MidiDevice as _, MidiDeviceAction};
+use midi_ports::{Clock, MidiPorts};
+use studio_engine::{ChartPiano, Config, Engine, Output};
+use time::Seconds;
+use transport::{Transport as _, TransportAction, TransportRef};
+
+/// How long a struck note is held.
+const HELD_FOR: Duration = Duration::from_millis(500);
+/// How hard one is struck: a chord's loudness with no dynamic written.
+const STRUCK_VELOCITY: u8 = 80;
+/// How long the last notes ring after the song's end before it stops.
+const RING_OUT: f64 = 1.5;
+/// How often the thread looks up with nothing asked: the song's end.
+const LOOK: Duration = Duration::from_millis(50);
+/// How often the engine frees what it's done with.
+const REPORT: Duration = Duration::from_secs(2);
+
+/// What the window asks of the thread.
+enum Ask {
+    Follow(Box<Heard>),
+    Play(f64),
+    Stop,
+    Level(f32),
+    Strike(Vec<u8>),
+}
+
+/// What both threads read and set.
+#[derive(Default)]
+struct Shared {
+    transport: OnceLock<TransportRef>,
+    /// Asked to play from here, and not playing yet.
+    wanted: Mutex<Option<f64>>,
+    silent: Mutex<Option<String>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keyflow's [`Playback`] on a computer.
+pub struct EnginePlayer {
+    asks: Sender<Ask>,
+    shared: Arc<Shared>,
+}
+
+impl EnginePlayer {
+    /// An engine on the default sound card, the chart on the piano `pack`.
+    #[must_use]
+    pub fn open(pack: PathBuf) -> EnginePlayer {
+        EnginePlayer::on(
+            Config {
+                output: Output::SoundCard,
+                ..playing()
+            },
+            pack,
+        )
+    }
+
+    fn on(config: Config, pack: PathBuf) -> EnginePlayer {
+        let shared = Arc::new(Shared::default());
+        let (asks, asked) = channel();
+        let theirs = shared.clone();
+        let spawned = std::thread::Builder::new()
+            .name("keyflow-player".into())
+            .spawn(move || run(config, &pack, &asked, &theirs));
+        if let Err(why) = spawned {
+            *lock(&shared.silent) = Some(format!("Nothing plays: {why}"));
+        }
+        EnginePlayer { asks, shared }
+    }
+
+    fn ask(&self, ask: Ask) {
+        // The thread is gone only when it couldn't start, which is said.
+        let _ = self.asks.send(ask);
+    }
+}
+
+/// An engine that plays a song handed to it and nothing else: no inputs, no
+/// lights, no pictures of its media kept.
+fn playing() -> Config {
+    Config {
+        inputs: 0,
+        dmx: studio_engine::DmxOutput::Off,
+        prepare_set: false,
+        peaks: false,
+        ..Config::default()
+    }
+}
+
+impl Playback for EnginePlayer {
+    fn follow(&self, heard: &Heard) {
+        self.ask(Ask::Follow(Box::new(heard.clone())));
+    }
+
+    fn play(&self, seconds: f64) {
+        *lock(&self.shared.wanted) = Some(seconds.max(0.0));
+        self.ask(Ask::Play(seconds.max(0.0)));
+    }
+
+    fn stop(&self) {
+        *lock(&self.shared.wanted) = None;
+        self.ask(Ask::Stop);
+    }
+
+    fn position(&self) -> Option<f64> {
+        if let Some(from) = *lock(&self.shared.wanted) {
+            return Some(from);
+        }
+        let transport = self.shared.transport.get()?;
+        let state = transport.state();
+        state.playing.then(|| seconds_at(transport))
+    }
+
+    fn silent(&self) -> Option<String> {
+        lock(&self.shared.silent).clone()
+    }
+
+    fn level(&self, piano: f32) {
+        self.ask(Ask::Level(piano));
+    }
+
+    fn strike(&self, pitches: &[u8]) {
+        self.ask(Ask::Strike(pitches.to_vec()));
+    }
+}
+
+fn seconds_at(transport: &TransportRef) -> f64 {
+    let state = transport.state();
+    let Seconds(seconds) = state.rate.seconds(state.position_at(transport.now()));
+    seconds
+}
+
+/// The engine started, on the null device where there's no sound card: the
+/// page follows all the same.
+fn start(config: Config, shared: &Shared) -> Option<Engine> {
+    let made = |config| {
+        let engine = studio_engine::start_with_effects(config, studio_assembly::built_in_effects())?;
+        for part in studio_assembly::engine_parts() {
+            engine.register(part);
+        }
+        Ok::<_, audio_device::DeviceError>(engine)
+    };
+    match made(config) {
+        Ok(engine) => Some(engine),
+        Err(why) => {
+            *lock(&shared.silent) = Some(format!("No sound card: {why}"));
+            made(Config {
+                output: Output::Null,
+                ..config
+            })
+            .inspect_err(|why| tracing::warn!(%why, "keyflow: the engine didn't start"))
+            .ok()
+        }
+    }
+}
+
+/// The engine's thread: what the window asks, in order, until it's gone.
+fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Shared) {
+    if !pack.is_file() {
+        *lock(&shared.silent) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
+    }
+    let Some(engine) = start(config, shared) else { return };
+    let _ = shared.transport.set(engine.transport.clone());
+    let mut desk = Desk::new(engine, pack);
+    loop {
+        match asked.recv_timeout(desk.due()) {
+            Ok(ask) => desk.answer(ask, asked, shared),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        desk.look();
+    }
+}
+
+/// The engine, and what it was last told.
+struct Desk {
+    engine: Engine,
+    /// The keyboard struck notes come in on.
+    keys: Option<Arc<MidiPorts>>,
+    piano: ChartPiano,
+    /// The notes struck and still held, and until when.
+    struck: Vec<u8>,
+    until: Instant,
+    /// Where the song ends, unless it goes round.
+    ends: Option<f64>,
+    reported: Instant,
+}
+
+impl Desk {
+    fn new(engine: Engine, pack: &Path) -> Desk {
+        // Its keyboard only: the computer's own are heard by the window.
+        let keys = MidiPorts::stepped("Keyflow piano", Clock::monotonic())
+            .inspect_err(|why| tracing::warn!(%why, "keyflow: notes written aren't struck: MIDI didn't open"))
+            .ok()
+            .map(Arc::new);
+        if let Some(keys) = &keys {
+            engine.open_midi(keys.clone());
+        }
+        // Slower or faster, the recordings keep their pitch.
+        engine.keep_pitch(true);
+        Desk {
+            engine,
+            keys,
+            piano: ChartPiano {
+                keyboard: true,
+                ..ChartPiano::new(pack.to_string_lossy())
+            },
+            struck: Vec::new(),
+            until: Instant::now(),
+            ends: None,
+            reported: Instant::now(),
+        }
+    }
+
+    /// How long until there's something to do unasked.
+    fn due(&self) -> Duration {
+        if self.struck.is_empty() {
+            LOOK
+        } else {
+            self.until.saturating_duration_since(Instant::now()).min(LOOK)
+        }
+    }
+
+    fn told(&self, action: TransportAction) {
+        // Refused only for what is so already: stopping what's stopped.
+        if let Err(why) = self.engine.transport.execute(action) {
+            tracing::debug!(%why, "keyflow: the transport refused");
+        }
+    }
+
+    fn answer(&mut self, ask: Ask, _asked: &Receiver<Ask>, shared: &Shared) {
+        match ask {
+            Ask::Follow(heard) => self.follow(&heard),
+            Ask::Play(from) => {
+                self.let_go();
+                self.told(TransportAction::Seek { seconds: from });
+                self.told(TransportAction::Play);
+                // Playing from the block that takes it, a few milliseconds on.
+                let asked = Instant::now();
+                while !self.engine.transport.state().playing && asked.elapsed() < Duration::from_millis(500) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let mut wanted = lock(&shared.wanted);
+                // Unless another place, or none, was asked since.
+                if *wanted == Some(from) {
+                    *wanted = None;
+                }
+            }
+            Ask::Stop => self.told(TransportAction::Stop),
+            Ask::Level(level) => {
+                self.piano.gain = f64::from(level.clamp(0.0, 1.0));
+                self.piano.muted = level <= 0.0;
+                self.engine.play_chart(Some(self.piano.clone()));
+            }
+            Ask::Strike(pitches) => self.strike(pitches),
+        }
+    }
+
+    fn follow(&mut self, heard: &Heard) {
+        if let Err(why) = self.engine.play_project(&heard.song, &heard.folder) {
+            tracing::warn!(%why, "keyflow: the song isn't played");
+            return;
+        }
+        self.piano.plays = heard.plays;
+        self.engine.play_chart(Some(self.piano.clone()));
+        self.told(TransportAction::SetPlayRate { rate: heard.speed });
+        self.engine
+            .click_only_between(heard.count_in.filter(|_| !heard.click).map(|(from, to)| (Seconds(from), Seconds(to))));
+        // The song's own click counts it in; pressed, the metronome clicks too.
+        let counts = heard.count_in.is_some() && !self.engine.song_has_a_click();
+        self.told(TransportAction::SetMetronome { on: heard.click || counts });
+        if let Some((start, end)) = heard.looped {
+            self.told(TransportAction::SetLoopRange { start, end });
+        }
+        self.told(TransportAction::SetLooping { on: heard.looped.is_some() });
+        self.ends = heard.looped.is_none().then_some(heard.ends);
+    }
+
+    /// `pitches` heard together for a moment, in place of the last; nothing
+    /// while the song plays.
+    fn strike(&mut self, pitches: Vec<u8>) {
+        self.let_go();
+        if self.engine.transport.state().playing {
+            return;
+        }
+        for note in &pitches {
+            self.key(*note, true);
+        }
+        self.struck = pitches;
+        self.until = Instant::now() + HELD_FOR;
+    }
+
+    fn let_go(&mut self) {
+        for note in std::mem::take(&mut self.struck) {
+            self.key(note, false);
+        }
+    }
+
+    fn key(&self, note: u8, on: bool) {
+        let Some(keys) = &self.keys else { return };
+        let action = MidiDeviceAction::VirtualNote {
+            note,
+            velocity: STRUCK_VELOCITY,
+            channel: 1,
+            on,
+        };
+        if let Err(why) = keys.execute(action) {
+            tracing::debug!(%why, "keyflow: a note wasn't struck");
+        }
+    }
+
+    /// What falls due by itself: struck notes let go, the song's end, and
+    /// what the engine is done with freed.
+    fn look(&mut self) {
+        if !self.struck.is_empty() && Instant::now() >= self.until {
+            self.let_go();
+        }
+        let transport = &self.engine.transport;
+        if self.ends.is_some_and(|ends| transport.state().playing && seconds_at(transport) >= ends + RING_OUT) {
+            self.told(TransportAction::Stop);
+        }
+        if self.reported.elapsed() >= REPORT {
+            self.reported = Instant::now();
+            self.engine.report();
+        }
+    }
+}

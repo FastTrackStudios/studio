@@ -12,34 +12,9 @@ kind = "assembly"
 [dependencies]
 # The window's side: what it plays and how it asks.
 keyflow-pages.workspace = true
-# The transport, the chart's MIDI to the frame, the piano.
-transport.workspace = true
-transport-engine.workspace = true
-midi-item-player.workspace = true
-sampler-engine.workspace = true
-sampler-bank.workspace = true
-sampler-dsp.workspace = true
-# The reference recordings, decoded and played along.
-audio-item-player.workspace = true
-audio-files = { workspace = true, features = ["load", "decode-compressed"] }
-media.workspace = true
-# The count-in's click.
-metronome.workspace = true
-tempo-map.workspace = true
-# The device.
-sound-card.workspace = true
-audio-device.workspace = true
 # The MIDI keyboards notes are entered with.
 midi-ports.workspace = true
-# What is struck by itself, sent to the piano.
-midi.workspace = true
 midi-device.workspace = true
-# The values between them.
-audio.workspace = true
-processor.workspace = true
-time.workspace = true
-item.workspace = true
-timebase.workspace = true
 # The chart's shared document: its copy, its session host on the user's
 # own carrier between processes, who hosts a chart and who joins.
 architect = { workspace = true, features = ["tracing"] }
@@ -60,8 +35,6 @@ tracing.workspace = true
 [dev-dependencies]
 # A chart alone's document is its text.
 song-chart.workspace = true
-# The chart out loud, written for a listen (`KEYFLOW_WAV`).
-sample-stream = { workspace = true, features = ["write"] }
 tempfile = "3.8"
 # A PDF made, read back.
 lopdf = "0.36"

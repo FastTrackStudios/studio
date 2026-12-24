@@ -397,7 +397,7 @@ fn pitch(heard: &[f32], from: f64, to: f64) -> f64 {
 fn practised_at_half_speed_a_recording_lasts_twice_as_long_at_its_own_pitch() {
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
     let chart = OpenChart::new("Along", "Along - Test\n#C 120bpm 4/4\n\\media = \"take.wav\"\n\nVS 2\nC\nF\n");
-    let half = heard(&chart).expect("heard").practised(Practice::default().at(0.5), None);
+    let half = heard(&chart).expect("heard").practised(Practice::default().at(0.5), None).retimed();
     let mut follow = follow_of(&half);
     follow.references[0].media = "take.wav".to_owned();
     engine.follow(follow);
@@ -420,7 +420,7 @@ fn a_looped_bar_comes_round_and_the_click_goes_on_under_it() {
         click: true,
         ..Practice::default()
     };
-    let round = heard(&chart).expect("heard").practised(practice, Some((2.0, 4.0)));
+    let round = heard(&chart).expect("heard").practised(practice, Some((2.0, 4.0))).retimed();
     engine.follow(follow_of(&round));
     engine.play(2.0);
     let out = engine.render_interleaved(u64::from(RATE) * 5, QUANTUM);
