@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 2);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 3);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,14 +52,37 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("chart_view.chart_paste_half", ApiVersion::new(1, 2)),
-    ("chart_view.chart_paste_double", ApiVersion::new(1, 2)),
-    ("chart_view.chart_swap", ApiVersion::new(1, 2)),
-    ("chart_view.extend_chart_selection_bar", ApiVersion::new(1, 1)),
-    ("chart_view.extend_chart_to_first", ApiVersion::new(1, 1)),
-    ("chart_view.extend_chart_to_last", ApiVersion::new(1, 1)),
-    ("chart_view.select_whole_chart", ApiVersion::new(1, 1)),
+    ("chart_view.chart_paste_half", ApiVersion::new(1, 3)),
+    ("chart_view.chart_paste_double", ApiVersion::new(1, 3)),
+    ("chart_view.chart_swap", ApiVersion::new(1, 3)),
+    ("chart_view.extend_chart_selection_bar", ApiVersion::new(1, 2)),
+    ("chart_view.extend_chart_to_first", ApiVersion::new(1, 2)),
+    ("chart_view.extend_chart_to_last", ApiVersion::new(1, 2)),
+    ("chart_view.select_whole_chart", ApiVersion::new(1, 2)),
+    ("tuning.set_tuned_notes", TUNING),
+    ("tuning.move_tuned_notes", TUNING),
+    ("tuning.set_tuned_pitch", TUNING),
+    ("tuning.snap_tuned_notes", TUNING),
+    ("tuning.set_tuned_drift", TUNING),
+    ("tuning.set_tuned_vibrato", TUNING),
+    ("tuning.set_tuned_formant", TUNING),
+    ("tuning.set_tuned_gain", TUNING),
+    ("tuning.set_tuned_time", TUNING),
+    ("tuning.split_tuned_note", TUNING),
+    ("tuning.join_tuned_notes", TUNING),
+    ("tuning.reset_tuned_notes", TUNING),
+    ("tuning.bypass_tuning", TUNING),
+    ("tuning.clear_tuning", TUNING),
+    ("tuner.analyse_takes", TUNING),
+    ("tuner.render_tuned_take", TUNING),
+    ("tuning_read.list_tuned_notes", TUNING),
+    ("tuning_read.propose_tuning", TUNING),
+    ("tuning_read.measure_tuning", TUNING),
+    ("tuning_read.get_sung_curve", TUNING),
 ];
+
+/// Vocal tuning, note by note.
+const TUNING: ApiVersion = ApiVersion::new(1, 1);
 
 /// An action that's going away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -45,6 +45,7 @@ automation.workspace = true
 routing.workspace = true
 item.workspace = true
 audio-item.workspace = true
+vocal-tuning.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
 midi-selection.workspace = true
@@ -105,6 +106,8 @@ null-device.workspace = true
 track-fader.workspace = true
 audio-item-document.workspace = true
 audio-item-player.workspace = true
+# Takes heard, and played tuned.
+vocal-tuning-engine.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
 lighting-item-document.workspace = true
@@ -238,6 +241,8 @@ group.workspace = true
 # Signal's core and its files, as Studio has them (tests/studio_parts
 # includes the assembly's signal.rs and rig.rs).
 signal-engine.workspace = true
+# What a tuned take is heard as (tests/tuning.rs).
+vocal-tuning-dsp.workspace = true
 signal-dsp.workspace = true
 signal-performance-store.workspace = true
 # Studio's video, registered in the tests as Studio registers it

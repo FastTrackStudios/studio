@@ -368,6 +368,9 @@ impl Action {
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::AudioItem(_)
+            | Action::Tuning(_)
+            | Action::Tuner(_)
+            | Action::TuningRead(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
             | Action::ChartView(_)
@@ -517,7 +520,7 @@ impl Action {
     pub fn is_document_edit(&self) -> bool {
         match self {
             Action::History(_) => false,
-            Action::AudioItem(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
+            Action::AudioItem(_) | Action::Tuning(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
             other => other.project().is_some(),
         }
     }
@@ -622,6 +625,11 @@ pub enum Refusal {
     Timeline(timeline::TimelineError),
     #[error(transparent)]
     AudioItem(audio_item::AudioItemError),
+    #[error(transparent)]
+    Tuning(vocal_tuning::TuningError),
+    /// A take couldn't be heard, or written.
+    #[error(transparent)]
+    Tuner(vocal_tuning::TunerError),
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
@@ -789,6 +797,16 @@ impl From<project::ProjectError> for Refusal {
     }
 }
 
+/// What a take's own rules refuse is its tuning's refusal, whoever asked.
+impl From<vocal_tuning::TunerError> for Refusal {
+    fn from(why: vocal_tuning::TunerError) -> Refusal {
+        match why {
+            vocal_tuning::TunerError::Refused(why) => Refusal::Tuning(why),
+            why => Refusal::Tuner(why),
+        }
+    }
+}
+
 macro_rules! from_errors {
     ($($variant:ident($error:ty)),*) => {$(
         impl From<$error> for Refusal {
@@ -802,6 +820,7 @@ from_errors!(
     Transport(transport::TransportError),
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
+    Tuning(vocal_tuning::TuningError),
     MidiItem(midi_item::MidiItemError),
     MidiSelection(midi_selection::SelectionError),
     Chart(chart::ChartRefusal),
@@ -988,6 +1007,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "tuning",
+        "tuner",
         "media_finding",
         "midi_item",
         "chart",
@@ -1702,6 +1723,34 @@ actions! {
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
         Relink "relink" Changes,
+    }
+    // The notes sung in an audio item's take, and what's asked of each.
+    Tuning("tuning", vocal_tuning::TuningAction, vocal_tuning::TuningAction) {
+        SetTunedNotes "set_tuned_notes" Changes,
+        MoveTunedNotes "move_tuned_notes" Changes,
+        SetTunedPitch "set_tuned_pitch" Changes,
+        SnapTunedNotes "snap_tuned_notes" Changes,
+        SetTunedDrift "set_tuned_drift" Changes,
+        SetTunedVibrato "set_tuned_vibrato" Changes,
+        SetTunedFormant "set_tuned_formant" Changes,
+        SetTunedGain "set_tuned_gain" Changes,
+        SetTunedTime "set_tuned_time" Changes,
+        SplitTunedNote "split_tuned_note" Changes,
+        JoinTunedNotes "join_tuned_notes" Changes,
+        ResetTunedNotes "reset_tuned_notes" Changes,
+        BypassTuning "bypass_tuning" Changes,
+        ClearTuning "clear_tuning" Destroys,
+    }
+    // What needs the take heard: its notes found, it written to a file.
+    Tuner("tuner", vocal_tuning::TuningRequest, vocal_tuning::TuningRequest) {
+        AnalyseTakes "analyse_takes" Changes,
+        RenderTunedTake "render_tuned_take" Changes,
+    }
+    TuningRead("tuning_read", vocal_tuning::TuningQuery, vocal_tuning::TuningQuery) {
+        ListTunedNotes "list_tuned_notes" Reads,
+        ProposeTuning "propose_tuning" Reads,
+        MeasureTuning "measure_tuning" Reads,
+        GetSungCurve "get_sung_curve" Reads,
     }
     MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
         SelectNotes "select_notes" Changes,

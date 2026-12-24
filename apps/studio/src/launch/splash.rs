@@ -295,7 +295,7 @@ fn splash_window() -> dioxus::prelude::Element {
     });
     rsx! {
         div { style: "position:fixed; inset:0;",
-            loading_view::LoadingView { progress }
+            loading_view::LoadingView { progress, app: crate::launch::product().name() }
         }
     }
 }
