@@ -299,7 +299,7 @@ fn duplicate(project: &ProjectState, to: &mut Edited, on: &On, times: u32) -> Do
     let (start, end) = (on.from.unwrap_or(start), on.to.unwrap_or(end));
     let first = items.iter().map(|item| item.position).fold(f64::INFINITY, f64::min) - start;
     for n in 1..=times {
-        paste(project, to, &items, start + first + (end - start) * f64::from(n), None)?;
+        put(project, to, &items, start + first + (end - start) * f64::from(n), None)?;
     }
     Ok(())
 }
