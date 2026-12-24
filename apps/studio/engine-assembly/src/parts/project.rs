@@ -202,7 +202,7 @@ impl Engine {
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(_) | Action::Arrange(_) => {
-                let worked = self.work_out(self.project.state(), &action)?;
+                let worked = worked_out(&action, || self.project.state(), |song| self.work_out(song, &action))?;
                 if !worked.actions.is_empty() {
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
@@ -451,6 +451,51 @@ fn envelopes_carried(
 pub struct WorkedOut {
     pub actions: Vec<ProjectAction>,
     pub answer: serde_json::Value,
+}
+
+/// What `action` comes to on the song as it is once that is known (`work` on
+/// `song`): an edit takes seconds to listen for, and the song may be edited
+/// meanwhile, by hand, by an agent, by someone else. Then it is worked out
+/// again on the song as it is now, or it would put back what was there.
+///
+/// # Errors
+/// What `work` refuses; a song that changed each time.
+pub fn worked_out(
+    action: &actions::Action,
+    song: impl Fn() -> ProjectState,
+    work: impl Fn(ProjectState) -> Result<WorkedOut, actions::Refusal>,
+) -> Result<WorkedOut, actions::Refusal> {
+    /// How often it is worked out before it is refused.
+    const TRIES: usize = 3;
+    let mut on = song();
+    for _ in 0..TRIES {
+        let worked = work(on.clone())?;
+        let now = song();
+        if cut_alike(&on, &now) {
+            return Ok(worked);
+        }
+        on = now;
+    }
+    Err(actions::ActionError::BadArguments {
+        name: action.name().to_string(),
+        why: "the song kept changing while this was worked out: try again".into(),
+    }
+    .into())
+}
+
+/// Whether an edit worked out on `before` is the same on `after`: nothing it
+/// is made of (the items, their lanes and takes, what the edit groups keep,
+/// the time they are counted in, their envelopes) has changed.
+fn cut_alike(before: &ProjectState, after: &ProjectState) -> bool {
+    before.items == after.items
+        && before.compings == after.compings
+        && before.editing == after.editing
+        && before.tempo == after.tempo
+        && before.timebases == after.timebases
+        && before.tracks == after.tracks
+        && before.marks == after.marks
+        && before.automation == after.automation
+        && before.automation_items == after.automation_items
 }
 
 /// What the editing engine doesn't work out yet is refused by name (each
