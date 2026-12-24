@@ -1220,8 +1220,8 @@ pub enum ListenError {
     /// What this engine can't do yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
-    /// The render's, written as it writes itself (its own `error` word), so
-    /// it reads back as itself.
+    /// A render's own refusal, written as it is: a tag around it would be a
+    /// second `error` beside its own, and read back as neither.
     #[error(transparent)]
     #[serde(untagged)]
     Render(crate::RenderError),

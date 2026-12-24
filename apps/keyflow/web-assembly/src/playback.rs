@@ -61,6 +61,8 @@ pub fn follow_of(heard: &Heard) -> Follow {
             })
             .collect(),
         count_in: heard.count_in,
+        click: heard.click,
+        looped: heard.looped,
     }
 }
 

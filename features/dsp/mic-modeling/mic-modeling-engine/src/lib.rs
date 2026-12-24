@@ -34,6 +34,7 @@ use std::{
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+use dsp_core::playable;
 use mic_modeling::{DEFAULT_MIC, PARAMETER_COUNT, Solo, id};
 use mic_modeling_dsp::{DualMic, DualSettings, MicChain, MicModel, Settings, StereoMic, StereoSettings};
 use parameters::{Normalized, Parameter, ParameterId};
@@ -540,8 +541,8 @@ impl Processor for MicProcessor {
         let last = input.channels().saturating_sub(1);
         let rear_channel = 1.min(last);
         for k in 0..frames {
-            let front = f64::from(input.channel(0).get(k).copied().unwrap_or(0.0));
-            let rear = f64::from(input.channel(rear_channel).get(k).copied().unwrap_or(0.0));
+            let front = f64::from(playable(input.channel(0).get(k).copied().unwrap_or(0.0)));
+            let rear = f64::from(playable(input.channel(rear_channel).get(k).copied().unwrap_or(0.0)));
             let (left, right) = self.mics.process(front, rear);
             for (channel, sample) in [(0, left), (1, right)] {
                 if channel < out.channels() {

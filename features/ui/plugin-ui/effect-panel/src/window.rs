@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyrender::Scene;
 use blitz_dom::Widget;
@@ -31,6 +31,7 @@ use face_library::Library;
 use frame::embed::{AnyRender, Button, Modifiers};
 use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
+use web_time::Instant;
 
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::surface::{KeyPress, PanelSurface};
@@ -339,6 +340,10 @@ pub fn EffectPanel(
     /// The block's files (its asset, its state): what its file pickers show.
     #[props(default)]
     files: effect_face::Files,
+    /// How far down the window its place starts: what is over it (a title
+    /// strip) stays over it when it's expanded.
+    #[props(default)]
+    top: f64,
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
@@ -444,17 +449,17 @@ pub fn EffectPanel(
         Some((key, spec.label.clone(), spec.accepts.clone()))
     });
     let sources = try_use_context::<FileSources>();
-    let bar = "display:flex; align-items:center; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let bar = "display:flex; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let chip = |on: bool| {
         if on {
-            "padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
+            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
         } else {
-            "padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
+            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
         }
     };
     rsx! {
         div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
-            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
+            style: if expanded() { "position:fixed; left:0; top:{top}px; width:100vw; height:calc(100vh - {top}px); z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
             // Takes the keyboard on a click: a key is the plug-in keymap's
             // (a key it doesn't bind goes on to the host).
             tabindex: "0",
@@ -521,35 +526,42 @@ pub fn EffectPanel(
                 move |_| on_heard.call(playing.unfocus())
             },
             div { style: "{bar}",
-                for choice in choices {
-                    {
-                        let on = choice.id.as_deref().map_or(own_pro, |id| id == package.face.id());
-                        let to = choice.id.clone();
-                        let switch_to = switch_to.clone();
-                        let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
-                        rsx! {
-                            button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
+                // As many rows as the views need, so what's beside them (the
+                // way to the whole window) is always in reach.
+                div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;",
+                    for choice in choices {
+                        {
+                            let on = choice.id.as_deref().map_or(own_pro, |id| id == package.face.id());
+                            let to = choice.id.clone();
+                            let switch_to = switch_to.clone();
+                            let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
+                            rsx! {
+                                button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
+                            }
                         }
                     }
-                }
-                if let Some(id) = missing {
-                    span { "data-missing-view": "{id}", title: "This block was saved with the view {id}, which isn't installed here. Its choice is kept until another is picked.", style: "color:#8b93a3;", "{id} isn't installed" }
-                }
-                div { style: "flex:1;" }
-                if !marked.is_empty() {
-                    span { "data-pro-settings": "{marked.len()}", title: "Set in Pro and kept: {marked.join(\", \")}", style: "padding:2px 8px; border-radius:4px; border:1px solid #f7b955; color:#f7b955;",
-                        "Pro settings active · {marked.len()}"
+                    if let Some(id) = missing {
+                        span { "data-missing-view": "{id}", title: "This block was saved with the view {id}, which isn't installed here. Its choice is kept until another is picked.", style: "color:#8b93a3;", "{id} isn't installed" }
                     }
-                    button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
+                    if !marked.is_empty() {
+                        span { "data-pro-settings": "{marked.len()}", title: "Set in Pro and kept: {marked.join(\", \")}", style: "padding:2px 8px; border-radius:4px; border:1px solid #f7b955; color:#f7b955;",
+                            "Pro settings active · {marked.len()}"
+                        }
+                        button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
+                    }
                 }
-                if let Some((address, text)) = entry.read().clone() {
-                    // A form: Enter submits it, as a text field's own; leaving
-                    // the field lets the entry go.
-                    ValueEntry { address, text, entry }
-                } else if let Some((address, label, text)) = readout {
-                    button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
-                        onclick: move |_| entry.set(Some((address.clone(), String::new()))),
-                        "{label}: {text}"
+                // Kept free while nothing is touched: a readout that comes up
+                // under a hand must not push the views, and the panel, about.
+                div { style: "flex:0 1 190px; min-width:0; display:flex; justify-content:flex-end; overflow:hidden;",
+                    if let Some((address, text)) = entry.read().clone() {
+                        // A form: Enter submits it, as a text field's own; leaving
+                        // the field lets the entry go.
+                        ValueEntry { address, text, entry }
+                    } else if let Some((address, label, text)) = readout {
+                        button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
+                            onclick: move |_| entry.set(Some((address.clone(), String::new()))),
+                            "{label}: {text}"
+                        }
                     }
                 }
                 button { "data-panel-expand": "{expanded}", title: if expanded() { "Back to its place" } else { "Over the whole window" }, style: "{chip(expanded())}",

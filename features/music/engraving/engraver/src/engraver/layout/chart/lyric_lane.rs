@@ -3,10 +3,11 @@
 //! on.
 //!
 //! The words come from a timed lyric track (`@<bar>:<beat> words`, see
-//! `LyricLine::parse_timed`). A beat is a place, not a promise of room: a
-//! word goes at its beat when it fits, and otherwise right after the word
-//! before it, so a busy bar reads as a run of words instead of a pile.
-//! Nothing here reaches into the measure loop — the caller hands over a
+//! `LyricLine::parse_timed`). Over written notes a syllable is centred
+//! under its note, a held one starting at the note's edge; over slashes a
+//! word starts at its beat. A beat is a place, not a promise of room: words
+//! too wide for their beats move apart, each as little as it can, so a busy
+//! bar reads as a run of words instead of a pile. Nothing here reaches into the measure loop — the caller hands over a
 //! system's geometry once its other below-staff text is placed, and the
 //! whole row is autoplaced below that text as one unit, so the words share
 //! a baseline.
@@ -18,11 +19,12 @@ use crate::chart::track::TrackType;
 use crate::chart::types::ChartSection;
 use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::scene::id::{ElementType, SemanticId};
-use crate::engraver::scene::node::SceneNode;
+use crate::engraver::scene::node::{SceneNode, metadata_keys};
 use crate::engraver::scene::paint::PaintCommand;
 use crate::engraver::style::{MStyle, Sid};
 
 use super::notation_renderer::{self, MeasureSkyline};
+use super::spanners::{LaidBar, LineSpan};
 
 /// Where the row starts before autoplace moves it clear of cues.
 const LYRIC_BASELINE_BELOW_STAFF_SP: f64 = 3.0;
@@ -32,17 +34,11 @@ fn lyric_color() -> Color {
 }
 
 /// A system's geometry, as the measure loop left it.
-pub struct LyricSystem<'a> {
+pub(super) struct LyricSystem<'a> {
     pub section: &'a ChartSection,
-    /// Section-local indices of the system's bars, left to right.
-    pub measure_indices: &'a [usize],
-    /// Left edge of the first bar's content.
-    pub first_measure_x: f64,
-    /// Width of each bar, parallel to `measure_indices`.
-    pub widths: &'a [f64],
-    pub staff_y: f64,
-    pub staff_height: f64,
-    pub spatium: f64,
+    /// The bars on it, where they stand.
+    pub bars: &'a [LaidBar],
+    pub span: LineSpan,
     /// The theme: `Sid::LyricsFontFace` / `LyricsFontSize` / `LyricsFontStyle`.
     pub style: &'a MStyle,
 }
@@ -86,8 +82,6 @@ impl LyricFont {
         use std::sync::{Arc, OnceLock};
         // layout:allow(static) metrics of an embedded font, read once and never changed
         static OBLIQUE: OnceLock<TextFontMetrics> = OnceLock::new();
-        // layout:allow(static) metrics of an embedded font, read once and never changed
-        static UPRIGHT: OnceLock<TextFontMetrics> = OnceLock::new();
         if self.family != "FreeSans" {
             return chart.clone();
         }
@@ -96,18 +90,47 @@ impl LyricFont {
                 .get_or_init(|| TextFontMetrics::new(Arc::new(crate::engraver::fonts::bundle::FREESANS_OBLIQUE_FONT_BYTES.to_vec())))
                 .clone()
         } else {
-            UPRIGHT
-                .get_or_init(|| TextFontMetrics::new(Arc::new(crate::engraver::fonts::bundle::FREESANS_FONT_BYTES.to_vec())))
-                .clone()
+            upright().clone()
         }
     }
+}
+
+/// FreeSans upright, the page's words' face, measured from its own outlines.
+pub(super) fn upright() -> &'static TextFontMetrics {
+    // layout:allow(static) metrics of an embedded font, read once and never changed
+    static UPRIGHT: std::sync::OnceLock<TextFontMetrics> = std::sync::OnceLock::new();
+    UPRIGHT.get_or_init(|| TextFontMetrics::new(std::sync::Arc::new(crate::engraver::fonts::bundle::FREESANS_FONT_BYTES.to_vec())))
+}
+
+/// A word of a line of lyrics as drawn, in the line's own space: what lights
+/// as it is sung.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SungWord {
+    /// Which of its section's lines of lyrics it is on, from 0 (a repeat's
+    /// passes sing them in turn).
+    pub line: usize,
+    /// Where its beat is across the page: in the bar it is sung in, though
+    /// the word may start before the bar does.
+    pub sung_x: f64,
+    /// Its beat in the bar, from 0.
+    pub beat: f64,
+    /// Whether it is held on past the next bar line until another word.
+    pub held: bool,
+    /// Its box: left, top, right, bottom.
+    pub at: [f64; 4],
 }
 
 /// One syllable to draw, with where its beat is.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Placed {
     text: String,
+    /// Where its beat is.
     target_x: f64,
+    /// Its beat in its bar, from 0.
+    beat: f64,
+    /// The head it is sung on is there, this wide: the word goes under its
+    /// middle. None over slashes, where a word starts at its beat.
+    head: Option<f64>,
     /// Finishes the hyphenated word before it (the `ceive` of `re-ceive`).
     glued: bool,
     /// The word goes on in the next syllable.
@@ -149,26 +172,28 @@ fn timed_lines(section: &ChartSection) -> impl Iterator<Item = &crate::chart::ly
 /// a line of its own across the whole system, below every cue row: a row
 /// that only stepped around the cues it touched would interleave words with
 /// the cues beside them, and read as neither.
-pub fn place_system_lyrics(
+pub(super) fn place_system_lyrics(
     skyline: &mut MeasureSkyline,
     system: &LyricSystem<'_>,
     text_metrics: &TextFontMetrics,
     id_counter: &mut u64,
 ) -> Vec<SceneNode> {
-    let font = LyricFont::from_style(system.style, system.spatium);
+    let LineSpan { start_x: left_edge, staff_y, spatium } = system.span;
+    let Some(right_edge) = system.bars.last().map(|bar| bar.x + bar.width) else {
+        return Vec::new();
+    };
+    let font = LyricFont::from_style(system.style, spatium);
     let text_metrics = &font.metrics(text_metrics);
     let font_size = font.size;
-    let first_baseline = system.staff_y + system.staff_height + system.spatium * LYRIC_BASELINE_BELOW_STAFF_SP;
-    let left_edge = system.first_measure_x;
-    let right_edge = system.first_measure_x + system.widths.iter().sum::<f64>();
+    let first_baseline = staff_y + spatium * (4.0 + LYRIC_BASELINE_BELOW_STAFF_SP);
     let metrics = Metrics {
-        space: text_metrics.horizontal_advance(" ", font_size).max(system.spatium * 0.6),
+        space: text_metrics.horizontal_advance(" ", font_size).max(spatium * 0.6),
         hyphen: text_metrics.horizontal_advance("-", font_size),
-        pad: system.spatium * 0.35,
+        pad: spatium * 0.35,
     };
 
     let mut nodes = Vec::new();
-    for line in timed_lines(system.section) {
+    for (nth, line) in timed_lines(system.section).enumerate() {
         let row = place_row(line, system);
         if row.words.is_empty() && !row.leading_extender {
             continue;
@@ -178,10 +203,10 @@ pub fn place_system_lyrics(
             .iter()
             .map(|p| text_metrics.horizontal_advance(&p.text, font_size))
             .collect();
-        let Some(baseline) = reserve_row(skyline, system, first_baseline, font_size, left_edge, right_edge) else {
+        let Some(baseline) = reserve_row(skyline, spatium, first_baseline, font_size, left_edge, right_edge) else {
             continue;
         };
-        let xs = flow(&row.words, &widths, &metrics, right_edge);
+        let xs = flow(&row.words, &widths, &metrics, left_edge, right_edge);
         let marks = connectors(&row, &xs, &widths, &metrics, left_edge, right_edge);
 
         let color = lyric_color();
@@ -195,13 +220,21 @@ pub fn place_system_lyrics(
             paints.push(match mark {
                 Mark::Hyphen(x) => font.text("-", Point::new(x, baseline), color),
                 Mark::Extender(x0, x1) => {
-                    let y = baseline + system.spatium * 0.15;
-                    PaintCommand::line(Point::new(x0, y), Point::new(x1, y), color, system.spatium * 0.12)
+                    let y = baseline + spatium * 0.15;
+                    PaintCommand::line(Point::new(x0, y), Point::new(x1, y), color, spatium * 0.12)
                 }
             });
         }
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Lyrics, *id_counter), paints);
         node.set_element_type("lyric_lane");
+        let words = row.words.iter().zip(&xs).zip(&widths).map(|((word, x), width)| SungWord {
+            line: nth,
+            sung_x: word.target_x,
+            beat: word.beat,
+            held: word.extender_after || word.hyphen_after,
+            at: [*x, baseline - font_size * 0.8, x + width, baseline + font_size * 0.25],
+        });
+        node.set_json_metadata(metadata_keys::SUNG, &words.collect::<Vec<_>>());
         *id_counter += 1;
         nodes.push(node);
     }
@@ -213,7 +246,7 @@ pub fn place_system_lyrics(
 /// the skyline, so a second row lands below the first.
 fn reserve_row(
     skyline: &mut MeasureSkyline,
-    system: &LyricSystem<'_>,
+    spatium: f64,
     baseline: f64,
     font_size: f64,
     left_edge: f64,
@@ -224,19 +257,18 @@ fn reserve_row(
         SemanticId::new(ElementType::Lyrics, 0),
         vec![PaintCommand::filled_rect(band, Color::TRANSPARENT)],
     );
-    let placed = notation_renderer::autoplace_node(skyline, probe, false, system.spatium)?;
+    let placed = notation_renderer::autoplace_node(skyline, probe, false, spatium)?;
     let moved = notation_renderer::scene_ink_bounds(&placed, kurbo::Affine::IDENTITY)?;
     Some(baseline + (moved.y0 - band.y0))
 }
 
 /// The syllables of `line` that fall in this system, at their beats.
 fn place_row(line: &crate::chart::lyrics::LyricLine, system: &LyricSystem<'_>) -> Row {
-    let measures = system.section.measures();
     let mut row = Row::default();
     let mut prev_hyphen = false;
     for syl in &line.syllables {
         let glued = prev_hyphen;
-        let in_system = system.measure_indices.iter().position(|&m| m == syl.measure_index);
+        let in_system = system.bars.iter().find(|bar| bar.measure_idx == syl.measure_index);
         if is_extender(&syl.text) {
             if in_system.is_some() {
                 match row.words.last_mut() {
@@ -247,33 +279,20 @@ fn place_row(line: &crate::chart::lyrics::LyricLine, system: &LyricSystem<'_>) -
             continue;
         }
         prev_hyphen = syl.hyphen_after;
-        let Some(local) = in_system else {
+        let Some(bar) = in_system else {
             continue;
         };
-        let measure_x = system.first_measure_x + system.widths[..local].iter().sum::<f64>();
-        let width = system.widths[local];
-        let beats = measures
-            .get(syl.measure_index)
-            .map(|m| m.time_signature.0)
-            .filter(|&b| b > 0)
-            .unwrap_or(4) as f64;
         row.words.push(Placed {
             text: syl.text.clone(),
-            target_x: beat_x(measure_x, width, beats, syl.beat as f64, system.spatium),
+            target_x: bar.x_at_beat(f64::from(syl.beat)),
+            beat: f64::from(syl.beat),
+            head: bar.notes.then_some(1.2 * system.span.spatium),
             glued,
             hyphen_after: syl.hyphen_after,
             extender_after: false,
         });
     }
     row
-}
-
-/// The x of a 0-based beat on an even grid across the bar — the same grid
-/// the bar's slashes sit on, near enough for "this word is on beat 3".
-fn beat_x(measure_x: f64, width: f64, beats: f64, beat: f64, spatium: f64) -> f64 {
-    let usable = (width - spatium).max(0.0);
-    let beat = beat.clamp(0.0, (beats - 0.25).max(0.0));
-    measure_x + spatium * 0.5 + beat / beats * usable
 }
 
 /// Widths the flow needs besides the words'.
@@ -294,27 +313,55 @@ impl Metrics {
     }
 }
 
-/// Left edges for each word: at its beat when it fits, else right after
-/// the word before it; then pulled back from the system's right edge so the
-/// last words stay on the page. Words never overlap and never reorder.
-fn flow(placed: &[Placed], widths: &[f64], m: &Metrics, right_edge: f64) -> Vec<f64> {
-    let mut xs = Vec::with_capacity(placed.len());
-    let mut prev_end = f64::NEG_INFINITY;
-    for (p, w) in placed.iter().zip(widths) {
-        let x = p.target_x.max(prev_end + m.gap_before(p));
-        xs.push(x);
-        prev_end = x + w;
-    }
-    // Backward pass: keep the row inside the system — a trailing hyphen
-    // included.
-    let mut limit = right_edge - placed.last().filter(|p| p.hyphen_after).map_or(0.0, |_| m.hyphen + m.pad);
-    for i in (0..xs.len()).rev() {
-        if xs[i] + widths[i] > limit {
-            xs[i] = limit - widths[i];
+/// Left edges for each word: where it is sung when it fits. Where words are
+/// too wide for their beats, those under notes spread from there as evenly
+/// as keeps them apart, and those over slashes (or with no beat of their
+/// own) run on after the word before. Then inside the system's edges. Words
+/// never overlap and never reorder.
+fn flow(placed: &[Placed], widths: &[f64], m: &Metrics, left_edge: f64, right_edge: f64) -> Vec<f64> {
+    // Each word's distance from the first when all are packed tight: the
+    // words can only spread from that, so less it, their places only grow.
+    let mut packed = Vec::with_capacity(placed.len());
+    let mut from_first = 0.0;
+    for (i, p) in placed.iter().enumerate() {
+        if i > 0 {
+            from_first += widths[i - 1] + m.gap_before(p);
         }
-        limit = xs[i] - m.gap_before(&placed[i]);
+        packed.push(from_first);
     }
-    xs
+    // Words that would run into each other move as one block, to the mean of
+    // where they want to be.
+    let mut blocks: Vec<(f64, usize, usize)> = Vec::new();
+    let mut beat_before = f64::NEG_INFINITY;
+    for ((p, w), offset) in placed.iter().zip(widths).zip(&packed) {
+        let wanted = match p.head {
+            Some(head) if !p.extender_after => p.target_x + (head - w) / 2.0,
+            _ => p.target_x,
+        };
+        // Only a word on a note of its own has a say in where its block goes.
+        let own = p.head.is_some() && p.target_x > beat_before;
+        beat_before = p.target_x;
+        let (mut at, mut says, mut words) = (wanted - offset, usize::from(own), 1);
+        while let Some((before, n, count)) = blocks.pop_if(|(before, _, _)| *before > at) {
+            let n = n.max(usize::from(says == 0));
+            at = (at * says as f64 + before * n as f64) / (says + n) as f64;
+            says += n;
+            words += count;
+        }
+        blocks.push((at, says, words));
+    }
+    // A word may hang a little left of the first bar, under the signatures;
+    // a trailing hyphen stays inside the right edge.
+    let first = left_edge - 1.5 * m.space;
+    let trailing = placed.last().filter(|p| p.hyphen_after).map_or(0.0, |_| m.hyphen + m.pad);
+    let row = packed.last().zip(widths.last()).map_or(0.0, |(at, w)| at + w);
+    let last = (right_edge - trailing - row).max(first);
+    blocks
+        .into_iter()
+        .flat_map(|(at, _, words)| std::iter::repeat_n(at.clamp(first, last), words))
+        .zip(packed)
+        .map(|(at, offset)| at + offset)
+        .collect()
 }
 
 /// A mark between syllables.
@@ -382,20 +429,20 @@ mod tests {
     #[test]
     fn a_word_sits_on_its_beat_when_there_is_room() {
         let placed = [word("Joy", 10.0), word("world", 60.0)];
-        assert_eq!(flow(&placed, &[20.0, 30.0], &M, 500.0), vec![10.0, 60.0]);
+        assert_eq!(flow(&placed, &[20.0, 30.0], &M, 0.0, 500.0), vec![10.0, 60.0]);
     }
 
     #[test]
     fn crowded_words_run_on_instead_of_overlapping() {
         let placed = [word("Joy", 10.0), word("to", 12.0), word("the", 14.0)];
-        let xs = flow(&placed, &[20.0, 10.0, 15.0], &M, 500.0);
+        let xs = flow(&placed, &[20.0, 10.0, 15.0], &M, 0.0, 500.0);
         assert_eq!(xs, vec![10.0, 35.0, 50.0]);
     }
 
     #[test]
     fn the_row_stays_inside_the_system() {
         let placed = [word("one", 80.0), word("two", 90.0)];
-        let xs = flow(&placed, &[10.0, 10.0], &M, 100.0);
+        let xs = flow(&placed, &[10.0, 10.0], &M, 0.0, 100.0);
         assert!(xs[1] + 10.0 <= 100.0);
         assert!(xs[0] + 10.0 + 5.0 <= xs[1]);
     }
@@ -415,7 +462,7 @@ mod tests {
     fn a_hyphen_sits_centred_between_the_syllables_of_a_word() {
         let row = heaven(60.0);
         let widths = [20.0, 10.0];
-        let xs = flow(&row.words, &widths, &M, 500.0);
+        let xs = flow(&row.words, &widths, &M, 0.0, 500.0);
         assert_eq!(xs, vec![10.0, 60.0]);
         let marks = connectors(&row, &xs, &widths, &M, 0.0, 500.0);
         // Gap 30..60, hyphen 4 wide: left edge at 43.
@@ -427,7 +474,7 @@ mod tests {
     fn syllables_on_the_same_place_keep_room_for_their_hyphen() {
         let row = heaven(10.0);
         let widths = [20.0, 10.0];
-        let xs = flow(&row.words, &widths, &M, 500.0);
+        let xs = flow(&row.words, &widths, &M, 0.0, 500.0);
         assert_eq!(xs[1], 30.0 + 4.0 + 2.0);
     }
 
@@ -464,10 +511,21 @@ mod tests {
     }
 
     #[test]
-    fn beats_spread_across_the_bar() {
-        let b1 = beat_x(100.0, 200.0, 4.0, 0.0, 10.0);
-        let b3 = beat_x(100.0, 200.0, 4.0, 2.0, 10.0);
-        assert_eq!(b1, 105.0);
-        assert_eq!(b3, 105.0 + 0.5 * 190.0);
+    fn a_syllable_is_centred_under_its_note_and_a_held_one_starts_at_it() {
+        let mut syllable = word("slow", 50.0);
+        syllable.head = Some(10.0);
+        assert_eq!(flow(&[syllable.clone()], &[30.0], &M, 0.0, 500.0), vec![40.0]);
+        syllable.extender_after = true;
+        assert_eq!(flow(&[syllable], &[30.0], &M, 0.0, 500.0), vec![50.0]);
+    }
+
+    #[test]
+    fn crowded_syllables_share_the_move_apart() {
+        let mut placed = [word("through", 100.0), word("strength", 130.0)];
+        for syllable in &mut placed {
+            syllable.head = Some(10.0);
+        }
+        // Wanted 85 and 115: twenty-five short of room for 50 and a space.
+        assert_eq!(flow(&placed, &[40.0, 40.0], &M, 0.0, 500.0), vec![77.5, 122.5]);
     }
 }

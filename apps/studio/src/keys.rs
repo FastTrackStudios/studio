@@ -129,6 +129,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Together(actions)) => out.extend(actions.into_iter().filter_map(named)),
             Asked::Edit(Edit::Timeline(action)) => out.push(action.into()),
             Asked::Edit(Edit::Transport(action)) => out.push(action.into()),
+            Asked::Edit(Edit::Preset(action)) => out.push(Action::Presets(action)),
             // No command asks the engine to listen to the audio.
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),
@@ -142,7 +143,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
 /// Whether the window does what `binding` runs: a Studio command or a
 /// named action (a REAPER id the profile still names is not served yet).
 pub fn served(binding: &key_bindings::Binding) -> bool {
-    Command::of_call(&binding.run).is_some() || actions::is_action(&binding.run.name)
+    Command::of_call(&binding.run).is_some() || actions::is_action(&binding.run.name) || audio_editor::AudioKey::named(&binding.run.name).is_some()
 }
 
 #[cfg(test)]

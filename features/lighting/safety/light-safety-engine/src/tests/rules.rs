@@ -131,7 +131,7 @@ fn panic_beats_everything() {
     map.insert((1, Attribute::ColorAdd { channel: fixture::ColorChannel::Red }), 1.0);
     let reading = clamp(&mut map, &rules, &mut state, FRAME);
     assert!(map.values().all(|v| *v == 0.0), "{map:?}");
-    assert_eq!(reading, SafetyReading { strobe_limited: 0, clamped: 0, panic: true });
+    assert_eq!(reading, SafetyReading { panic: true, ..SafetyReading::default() });
     // Cleared: the programmer's levels come back.
     let cleared = rules.apply(&SafetyAction::ClearPanic).unwrap();
     let mut map = values(&[(1, 1.0)], &[]);

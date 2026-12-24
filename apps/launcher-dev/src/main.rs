@@ -9,12 +9,10 @@
 //! ```sh
 //! dx serve -p launcher-dev --platform linux --renderer native
 //! # No window: drawn on the CPU, pressed by selector, saved as a PNG.
-//! launcher-dev shot out.png [--size 1440x900] [--ignition STATE] [--click 'SELECTOR']...
-//! # Ignition's main page (the Console): LAUNCHER_PLACE=ignition, or
-//! # `--ignition auto,queued` (`ignition`'s states), a song's set open on it.
+//! launcher-dev shot out.png [--size 1440x900] [--click 'SELECTOR']...
 //! ```
-
-mod ignition;
+//!
+//! Ignition's pages alone: `cargo run -p ignition-pages --example draw`.
 
 use std::path::{Path, PathBuf};
 
@@ -64,8 +62,7 @@ fn main() {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Launcher — dev")
         .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
-    let ignition = (std::env::var("LAUNCHER_PLACE").as_deref() == Ok("ignition")).then(|| std::env::var("LAUNCHER_IGNITION").unwrap_or_default());
-    dioxus_native::launch_cfg_with_props(App, AppProps { windowed: true, width: 1440.0, ignition }, vec![], vec![Box::new(attributes)]);
+    dioxus_native::launch_cfg_with_props(App, AppProps { windowed: true, width: 1440.0 }, vec![], vec![Box::new(attributes)]);
 }
 
 fn folder(var: &str, under: &str) -> PathBuf {
@@ -159,8 +156,7 @@ fn shot(args: &[String]) -> i32 {
         .and_then(|pair| pair[1].split_once('x'))
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         .unwrap_or((1440, 900));
-    let ignition = args.windows(2).find(|pair| pair[0] == "--ignition").map(|pair| pair[1].clone());
-    let vdom = VirtualDom::new_with_props(App, AppProps { windowed: false, width: f64::from(size.0), ignition });
+    let vdom = VirtualDom::new_with_props(App, AppProps { windowed: false, width: f64::from(size.0) });
     let mut window = headless_window::Headless::new(vdom, size, 0.0);
     let mut now = 0.0;
     window.settle(now);
@@ -194,25 +190,16 @@ fn shot(args: &[String]) -> i32 {
 }
 
 /// `windowed`: in a native window (its size followed), not drawn headless;
-/// `width` the first, logical px; `ignition`: Ignition's main page in this
-/// busk state (`ignition::busk`), a song's set open on it.
+/// `width` the first, logical px.
 #[component]
-fn App(windowed: bool, width: f64, #[props(default)] ignition: Option<String>) -> Element {
+fn App(windowed: bool, width: f64) -> Element {
     let store = use_hook(|| std::rc::Rc::new(store()));
     let listed_now = {
         let store = store.clone();
         move || listed(&store)
     };
     let mut home = use_signal(listed_now.clone());
-    let mut at = use_signal(|| match &ignition {
-        Some(_) => Where {
-            place: Place::Home,
-            stack: vec![Opened::Setlist(setlist::SetlistId("dev".to_owned()))],
-            tab: Some(launcher_model::navigation::Tab::Ignition),
-            ..Where::default()
-        },
-        None => Where { place: first_place(), ..Where::default() },
-    });
+    let mut at = use_signal(|| Where { place: first_place(), ..Where::default() });
     let mut order = use_signal(|| None::<RunningOrder>);
     let session = use_signal(|| None::<SessionFacts>);
     let song = use_signal(|| None::<SongSheet>);
@@ -270,10 +257,7 @@ fn App(windowed: bool, width: f64, #[props(default)] ignition: Option<String>) -
     let on_now = EventHandler::new(|press: launcher_view::NowPress| eprintln!("launcher-dev: now playing {press:?}"));
     rsx! {
         launcher_view::LauncherPage { home, at, order, session, song, width, on_does, now, on_now,
-            page: match (&ignition, at.read().tab()) {
-                (Some(state), Some(launcher_model::navigation::Tab::Ignition)) => rsx! { ignition::DevIgnition { state: state.clone() } },
-                _ => rsx! {},
-            },
+            page: rsx! {},
         }
         // A shot is one frame: a page's way in would be caught at its start.
         if !windowed {

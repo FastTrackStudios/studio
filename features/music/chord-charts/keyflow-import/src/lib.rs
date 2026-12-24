@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `.kf` | the chart parser (`keyflow_lang::text::chart`) | the text, unchanged |
 //! | ChordPro (`.cho .crd .chopro .chordpro .pro`) | `keyflow_lang::chordpro` | sections, chords (a bar each), words on the lyric lane |
-//! | MusicXML (`.musicxml .xml .mxl`) | `keyflow_lang::musicxml` | what its importer reads, written as `.kf` |
+//! | MusicXML (`.musicxml .xml .mxl`) | `musicxml` here, over `roxmltree` | the part with the chord symbols: sections, chords with their rhythm and pushes, melodies, words, repeats and jumps, dynamics, marks, text, key, meter and tempo changes |
 //!
 //! Nothing is dropped silently: [`Imported::losses`] lists, in plain words, what
 //! the file had that the chart has no place for. A file that doesn't read is

@@ -21,6 +21,7 @@ mod live;
 mod surround;
 use audio::Audio;
 use automation::{Automation, Edit, Schedule, Settings};
+use dsp_core::playable;
 use eq::{BAND_PARAMETERS, BANDS, BYPASS_START, STAGE_PARAMETERS};
 use eq_dsp::analyzer::{Analyzer, AudioFeed, InstanceId, sharing};
 pub use live::{Reader, Readings, SPECTRUM_BINS};
@@ -457,7 +458,7 @@ impl Processor for EqProcessor {
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
-                *into = f64::from(*from);
+                *into = f64::from(playable(*from));
             }
         }
         // Nobody reading the analyser: nothing is measured for it.
@@ -486,7 +487,7 @@ impl Processor for EqProcessor {
             let (kl, kr) = (&mut kl[..frames], &mut kr[..frames]);
             for (dst, channel) in [(&mut *kl, 0), (&mut *kr, 1.min(source.channels() - 1))] {
                 for (sample, &x) in dst.iter_mut().zip(source.channel(channel)) {
-                    *sample = f64::from(x);
+                    *sample = f64::from(playable(x));
                 }
             }
             if watched {

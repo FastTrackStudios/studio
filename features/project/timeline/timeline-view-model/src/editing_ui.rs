@@ -5,7 +5,7 @@
 //! [`Edit::Engine`]; a proposal it answers with is applied as comp areas.
 
 use comping::{AUTO_COMP, Area, BestCompChoice, Choice, CompId, CompingAction};
-use editing::{EditGroup, EditGroupId, EditRequest, EditingAction, GroupTrack};
+use editing::{EditGroupId, EditRequest, EditingAction};
 use project::{
     ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -46,23 +46,15 @@ pub fn inside(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
 }
 
 /// The edit group of `folder`'s tracks: the one already made, or a new one
-/// (the drums preset, the kick and snare labelled by their names).
+/// (a kit's, each track's class read from its name and folders).
 fn group(project: &ProjectState, folder: TrackId) -> (EditGroupId, Option<EngineAsk>) {
     let tracks = inside(project, folder);
     if let Some(found) = project.editing.groups().iter().find(|group| group.tracks.iter().any(|track| tracks.contains(&track.track))) {
         return (found.id, None);
     }
     let id = EditGroupId(project.editing.groups().iter().map(|group| group.id.0).max().unwrap_or(0) + 1);
-    let name = project.tracks.get(folder).map_or_else(|| "Group".to_owned(), |track| track.name.clone());
-    let mut made = EditGroup::new(id, name, edit_classes_dsp::presets::drums());
-    made.tracks = tracks
-        .iter()
-        .map(|track| {
-            let name = project.tracks.get(*track).map(|track| track.name.clone()).unwrap_or_default();
-            let class = ["Kick", "Snare"].into_iter().find(|label| name.eq_ignore_ascii_case(label));
-            GroupTrack::new(*track, class.map(editing::ClassLabel::new))
-        })
-        .collect();
+    let holds = |track| project.items.on(track).next().is_some();
+    let made = edit_classes_dsp::kit::group_of_folder(id, edit_classes_dsp::presets::drums(), &project.tracks, folder, &holds);
     (id, Some(EngineAsk::Editing(EditingAction::AddEditGroup { group: made })))
 }
 
@@ -74,10 +66,11 @@ pub fn hits(project: &ProjectState, folder: TrackId) -> Edit {
     Edit::Engine(made.into_iter().chain([EngineAsk::Edit(detect)]).collect())
 }
 
-/// `q` on `folder`'s hits: every one moved to the sixteenth-note grid.
+/// `q` on `folder`'s hits: every one moved to its line, sixteenths unless
+/// the group's settings say otherwise.
 pub fn quantise(project: &ProjectState, folder: TrackId) -> Edit {
     let (id, made) = group(project, folder);
-    let quantise: EditRequest = serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16, "target": "Grid"}}))
+    let quantise: EditRequest = serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16}}))
         .expect("quantize_events reads with a grid");
     // Quantising cuts an edit lane: each track's source and edit lanes set
     // up first (kept as they are where they already are).
@@ -131,13 +124,16 @@ pub fn apply_best_comp(project: &ProjectState, folder: TrackId, choices: &[BestC
 #[cfg(test)]
 mod tests {
     use super::*;
+    use item::{Item, ItemAction, ItemId};
     use track::{Track, TrackAction};
 
     fn kit() -> ProjectState {
         let tracks = [(1, "Drums", None), (2, "Kick", Some(1)), (3, "Snare", Some(1)), (4, "Bass", None)];
+        let audio = |id: u64| ItemAction::AddItem { item: Item::new(ItemId(id), TrackId(id), "audio", 0.0, 8.0) };
         let actions: Vec<ProjectAction> = tracks
             .iter()
             .map(|(id, name, parent)| TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(*id), *name) } }.into())
+            .chain([2, 3, 4].map(|id| audio(id).into()))
             .collect();
         ProjectState::default().apply_all(&actions).unwrap()
     }

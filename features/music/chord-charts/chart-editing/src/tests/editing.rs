@@ -1,7 +1,7 @@
 //! Every chart edit on a made-up song (written for these tests), each
 //! checked on the page the edited chart draws.
 
-use chart::{ChartAction, ChartPage, ChartRefusal, SlotKind};
+use chart::{ChartAction, ChartPage, ChartRefusal, Push, SlotKind};
 use crate::{edit, edit_text, page, page_of};
 use project::{ProjectAction, ProjectState};
 use tempo_map::{TempoMap, TimeSignature};
@@ -23,7 +23,7 @@ fn page_after(action: &ChartAction) -> ChartPage {
     page_of(&edited, &tempo(), "Morning Lantern").unwrap_or_else(|why| panic!("{action:?} made a chart that doesn't read: {why}\n{edited}"))
 }
 
-/// Each bar's chord line, as `C@1 D'@3 r@3`: symbol, push mark, beat.
+/// Each bar's chord line, as `C@1 D'@3 r@3`: symbol, push mark (`,` a pull's), beat.
 fn line(page: &ChartPage, bar: u32) -> String {
     let bar = page.bar(bar).expect("the bar");
     let beat = bar.beat_ticks() as f64;
@@ -32,7 +32,10 @@ fn line(page: &ChartPage, bar: u32) -> String {
         .filter_map(|slot| {
             let at = slot.at as f64 / beat + 1.0;
             match &slot.kind {
-                SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                SlotKind::Chord { symbol, pushed } => {
+                    let marks = pushed.map_or(String::new(), |by| if by.is_late() { "," } else { "'" }.repeat(by.quotes()));
+                    Some(format!("{symbol}{marks}@{at}"))
+                }
                 SlotKind::Rest => Some(format!("r@{at}")),
                 SlotKind::Hold => None,
             }
@@ -96,11 +99,73 @@ fn a_chord_typed_on_a_beat_takes_it_to_the_next_chord() {
 fn a_rest_and_a_push_go_on_beats() {
     let page = page_after(&ChartAction::SetRest { bar: 6, beat: 3 });
     assert_eq!(line(&page, 6), "Em7@1 r@3");
-    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: false });
+    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: false, by: Push::Eighth });
     assert_eq!(line(&page, 7), "C@1 D@3", "on its beat");
-    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true });
+    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true, by: Push::Eighth });
     assert_eq!(line(&page, 5), "G@1 D/F#'@3");
-    assert_eq!(edit_text(&text(), &ChartAction::SetPush { bar: 5, beat: 2, pushed: true }), Err(ChartRefusal::NoChordThere { bar: 5, beat: 2 }));
+    assert_eq!(edit_text(&text(), &ChartAction::SetPush { bar: 5, beat: 2, pushed: true, by: Push::Eighth }), Err(ChartRefusal::NoChordThere { bar: 5, beat: 2 }));
+    let page = page_after(&ChartAction::SetPush { bar: 5, beat: 3, pushed: true, by: Push::Sixteenth });
+    assert_eq!(line(&page, 5), "G@1 D/F#''@3");
+    let page = page_after(&ChartAction::SetPush { bar: 7, beat: 3, pushed: true, by: Push::Sixteenth });
+    assert_eq!(line(&page, 7), "C@1 D''@3", "a sixteenth in the eighth's place");
+}
+
+#[test]
+fn a_downbeat_is_pushed_over_the_barline_and_back() {
+    let song = "Lantern Pushes\n120bpm 4/4 #G\n\nVS 4\nG // D // | C | C // r2 | Em // D //\n\nCH 2\nC | G\n";
+    let page = |text: &str| page_of(text, &tempo(), "Lantern Pushes").expect("it reads");
+    let lines = |text: &str| (1..=6).map(|bar| line(&page(text), bar)).collect::<Vec<_>>();
+    for (by, mark) in [(Push::Eighth, "'"), (Push::Sixteenth, "''")] {
+        // After a chord, after a rest, a section's first bar, the chart's first.
+        for bar in [2, 4, 5, 1] {
+            let push = |pushed| ChartAction::SetPush { bar, beat: 1, pushed, by };
+            let early = edit_text(song, &push(true)).unwrap_or_else(|why| panic!("bar {bar} {by:?}: {why}"));
+            let mut wanted = lines(song);
+            let at = bar as usize - 1;
+            wanted[at] = wanted[at].replacen("@1", &format!("{mark}@1"), 1);
+            assert_eq!(lines(&early), wanted, "bar {bar} {by:?}: {early}");
+            let back = edit_text(&early, &push(false)).unwrap_or_else(|why| panic!("bar {bar} {by:?} back: {why}"));
+            assert_eq!(lines(&back), lines(song), "bar {bar} {by:?} back: {back}");
+        }
+    }
+    // The bar before is still its own to edit, its neighbour's push kept.
+    let early = edit_text(song, &ChartAction::SetPush { bar: 2, beat: 1, pushed: true, by: Push::Eighth }).expect("pushed");
+    let edited = edit_text(&early, &ChartAction::SetChord { bar: 1, beat: 3, chord: "Bm".into() }).expect("bar 1 takes a chord");
+    assert_eq!((line(&page(&edited), 1), line(&page(&edited), 2)), ("G@1 Bm@3".into(), "C'@1".into()), "{edited}");
+}
+
+#[test]
+fn a_chord_is_pulled_changed_and_put_back_wherever_it_is_written() {
+    let page = |text: &str| page_of(text, &tempo(), "Lantern Pulls").expect("it reads");
+    for song in [
+        "Lantern Pulls\n120bpm 4/4 #G\n\nVS 3\nG // D // | C | C // r2\n\nCH 2\nC | G\n",
+        "Lantern Pulls\n120bpm 4/4 #G\n\nVS 3\nG_2 D_2 | C | C_2 r2\n\nCH 2\nC | G\n",
+    ] {
+        let lines = |text: &str| (1..=5).map(|bar| line(&page(text), bar)).collect::<Vec<_>>();
+        // Within a bar, its first chord, before a rest, a section's first, the chart's first and last.
+        for (bar, beat) in [(1, 3), (2, 1), (3, 1), (4, 1), (1, 1), (5, 1)] {
+            let mut text = song.to_owned();
+            for (pushed, by, mark) in [(true, Push::LateEighth, ","), (true, Push::LateSixteenth, ",,"), (true, Push::Eighth, "'"), (true, Push::LateEighth, ","), (false, Push::LateEighth, "")] {
+                let action = ChartAction::SetPush { bar, beat, pushed, by };
+                text = edit_text(&text, &action).unwrap_or_else(|why| panic!("{action:?}: {why}\n{text}"));
+                let mut wanted = lines(song);
+                let at = bar as usize - 1;
+                wanted[at] = wanted[at].replacen(&format!("@{beat}"), &format!("{mark}@{beat}"), 1);
+                assert_eq!(lines(&text), wanted, "{action:?}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_accented_chord_is_pushed_once_and_keeps_its_accent() {
+    let text = "Song\n120bpm 4/4 #C\n\nVS 1\n| C // >G // |\n";
+    let pushed = edit_text(text, &ChartAction::SetPush { bar: 1, beat: 3, pushed: true, by: Push::Eighth }).expect("pushed");
+    assert!(pushed.contains(">'G"), "{pushed}");
+    let sooner = edit_text(&pushed, &ChartAction::SetPush { bar: 1, beat: 3, pushed: true, by: Push::Sixteenth }).expect("pushed");
+    assert!(sooner.contains(">''G"), "{sooner}");
+    let back = edit_text(&sooner, &ChartAction::SetPush { bar: 1, beat: 3, pushed: false, by: Push::Sixteenth }).expect("on its beat");
+    assert!(back.contains(">G") && !back.contains('\''), "{back}");
 }
 
 #[test]
@@ -321,10 +386,35 @@ fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
 }
 
 #[test]
+fn a_bar_is_the_one_before_it_again_or_written_out() {
+    use chart::BarMark;
+    let sign = marked(MARKED, 5, BarMark::RepeatBar, true);
+    assert!(sign.contains("\nEm | D | % | G\n"), "{sign}");
+    assert_eq!(crate::bar_marks(&sign, 5), [BarMark::RepeatBar]);
+    // Its own marks stay, and so does the bar's line.
+    let tempo = marked(&marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true), 2, BarMark::RepeatBar, true);
+    assert!(tempo.contains("\n->132 %\n"), "{tempo}");
+    assert!(marked(&tempo, 2, BarMark::RepeatBar, false).contains("\n->132 G\n"));
+    // Written out, a sign after a sign is the bar they both repeat.
+    let two = marked(&sign, 6, BarMark::RepeatBar, true);
+    assert!(marked(&two, 6, BarMark::RepeatBar, false).contains("\nEm | D | % | D\n"));
+    let three = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG %3\n";
+    assert!(marked(three, 3, BarMark::RepeatBar, false).contains("\nG % | G | %\n"), "{}", marked(three, 3, BarMark::RepeatBar, false));
+    // Nothing before it, or notes of its own: refused, and nothing changes.
+    let notes = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 2\nG\n<< C ; m{ C:51 } >>\n";
+    for (text, bar) in [(MARKED, 1), (notes, 2)] {
+        assert!(edit_text(text, &ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on: true }).is_err());
+    }
+}
+
+#[test]
 fn a_mark_in_a_bars_text_is_written_before_its_chords_and_replaced_or_taken_off() {
     use chart::{BarMark, Navigation};
     let tempo = marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true);
     assert!(tempo.contains("\n->132 C\n"), "{tempo}");
+    // 6/8 is counted in dotted quarters, and its mark says so.
+    let six = marked(&MARKED.replace("4/4", "6/8"), 2, BarMark::Tempo { bpm: 72 }, true);
+    assert!(six.contains("\n->4.=72 C\n"), "{six}");
     assert_eq!(crate::bar_marks(&tempo, 2), [BarMark::Tempo { bpm: 132 }]);
     let again = marked(&tempo, 2, BarMark::Tempo { bpm: 90 }, true);
     assert!(again.contains("\n->90 C\n") && !again.contains("132"), "one tempo a bar: {again}");
@@ -392,7 +482,7 @@ fn a_dynamic_is_on_its_beat_and_a_bar_has_one_a_beat() {
 #[test]
 fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
     use chart::{BarMark, Swell};
-    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars };
+    let hairpin = |swell, bars| BarMark::Hairpin { swell, bars, beat: 1, until: 0 };
     let louder = marked(MARKED, 1, hairpin(Swell::Crescendo, 2), true);
     assert!(louder.contains("\nhairpin < 1..+1\nG\n"), "{louder}");
     assert_eq!(crate::bar_marks(&louder, 1), [hairpin(Swell::Crescendo, 2)]);
@@ -406,6 +496,13 @@ fn a_hairpin_runs_over_its_bars_beside_a_dynamic_and_a_cue() {
     assert!(again.contains("@drums \"Down\"\ndyn p\n") && !again.contains("Build"), "one cue, over the dynamic: {again}");
     let off = marked(&marks, 1, hairpin(Swell::Diminuendo, 1), false);
     assert!(off.contains("\ndyn p\nG\n") && !off.contains("hairpin"), "{off}");
+    // Over beats of a bar, one after another, each its own.
+    let beats = |swell, beat, until| BarMark::Hairpin { swell, bars: 1, beat, until };
+    let both = marked(&marked(MARKED, 1, beats(Swell::Crescendo, 1, 2), true), 1, beats(Swell::Diminuendo, 3, 4), true);
+    assert!(both.contains("\nhairpin < 1..+0:2\nhairpin > 3..+0\nG\n"), "{both}");
+    assert_eq!(crate::bar_marks(&both, 1), [beats(Swell::Crescendo, 1, 2), beats(Swell::Diminuendo, 3, 0)]);
+    let one = marked(&both, 1, beats(Swell::Crescendo, 1, 2), false);
+    assert!(!one.contains("hairpin <") && one.contains("hairpin > 3..+0"), "{one}");
     let past = edit_text(MARKED, &ChartAction::SetBarMark { bar: 2, mark: hairpin(Swell::Crescendo, 40), on: true });
     assert!(matches!(past, Err(ChartRefusal::CannotEdit { bar: 2, .. })), "past its section's end: {past:?}");
 }
@@ -526,4 +623,16 @@ fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
     // A chord written on the bar leaves its break.
     let chord = edit_text(&line, &ChartAction::SetChord { bar: 4, beat: 1, chord: "Am".into() }).expect("the bar takes a chord");
     assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
+}
+
+/// The clef is the chart's own: it comes back from the notated MIDI the
+/// song keeps.
+#[test]
+fn a_clef_is_kept_in_the_song() {
+    let mut fresh = ids(8000);
+    let before = song();
+    let actions = edit(&before, "Morning Lantern", &ChartAction::SetHeader { field: chart::HeaderField::Clef, value: "treble".into() }, &mut fresh).expect("done");
+    let after = before.apply_all(&actions).unwrap();
+    let text = crate::chart_text(&after, "Morning Lantern").expect("its text");
+    assert_eq!(crate::header_of(&text).clef, "treble", "{text}");
 }

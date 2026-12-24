@@ -61,6 +61,11 @@ enum Ask {
     Draw { size: (u32, u32), density: f32, picture: bool, anchor: Option<String>, press: Vec<String> },
     /// One input to the arrangement's pointer, as the mouse's.
     Point(timeline_view::PointerInput),
+    /// What runs a computed edit on this window's copy, on our thread: the
+    /// engine for it, and what its person must be allowed.
+    Apart(Arc<Engine>, Option<session::Permission>),
+    /// A step made that way since a version: to be sent to everyone.
+    Stepped(sync::Version),
 }
 
 enum Answer {
@@ -68,6 +73,8 @@ enum Answer {
     Described(Value),
     Drawn(Result<Drawn, String>),
     Pointed(Result<Value, String>),
+    Apart(Result<crate::studio::Apart, Refusal>),
+    Stepped,
 }
 
 /// A window drawn again from its state.
@@ -130,6 +137,15 @@ impl Slot {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
                 Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
+                Ask::Apart(engine, needed) => {
+                    let studio = platform.studio.borrow();
+                    Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)))
+                }
+                Ask::Stepped(before) => {
+                    platform.studio.borrow_mut().stepped_apart(before);
+                    screen.redraw();
+                    Answer::Stepped
+                }
                 Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || point_in(screen, input))),
             };
             // The asker may have stopped waiting: nothing to do then.
@@ -497,14 +513,27 @@ impl agent_socket::Host for Host {
             return self.engine.run(request);
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
+        let unanswered = || {
+            Err(Refusal::Action(ActionError::BadArguments {
+                name: request.action.name().to_string(),
+                why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
+            }))
+        };
+        // An edit the engine works out is the window's to make (its undo
+        // takes it back), on this thread rather than between its frames; a
+        // read is of the same copy, so it sees the edit before it.
+        if let actions::Action::Edit(_) | actions::Action::EditRead(_) = &request.action {
+            let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else { return unanswered() };
+            let ran = apart?.run(request.action);
+            if let Some(before) = ran.stepped_from {
+                // Not answered in time: it's sent with the next step.
+                let _ = self.ask(window, Ask::Stepped(before));
+            }
+            return ran.answer;
+        }
         let ran = match self.ask(window, Ask::Run(request.clone())) {
             Some(Answer::Ran(ran)) => ran,
-            _ => {
-                return Err(Refusal::Action(ActionError::BadArguments {
-                    name: request.action.name().to_string(),
-                    why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
-                }));
-            }
+            _ => return unanswered(),
         };
         match ran {
             // Not the window's: the engine's (renders, listens, the set).

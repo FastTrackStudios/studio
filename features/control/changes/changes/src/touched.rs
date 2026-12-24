@@ -1,6 +1,6 @@
 //! What a change touches in the document: each thing it adds, changes or
 //! takes away, named as the document names it ([`Touched`]). What a preview
-//! answers with (`preview.preview`), worked out by comparing the document
+//! answers with (`preview.preview_actions`), worked out by comparing the document
 //! before and after (`studio-engine`'s `parts/preview/diff.rs`).
 
 use alloc::string::String;

@@ -154,6 +154,19 @@ fn a_refusal_read_back_is_its_own_contracts() {
     );
 }
 
+/// A contract that passes on another's refusal (a listen's render, a
+/// chain's block) writes one `error`, the inner one, and reads it back.
+#[test]
+fn a_refusal_inside_a_refusal_reads_back() {
+    let outside = Refusal::Listen(render::ListenError::Render(render::RenderError::FolderOutside));
+    let layer = Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Tone".into() }));
+    for refusal in [outside, layer] {
+        let sent = serde_json::to_string(&refusal).unwrap();
+        assert_eq!(sent.matches("\"error\"").count(), 1, "{sent}");
+        assert_eq!(serde_json::from_str::<Refusal>(&sent).unwrap(), refusal, "{sent}");
+    }
+}
+
 #[test]
 fn each_action_says_what_it_does() {
     let effect = |json: &str| action(json).map(|action| action.effect());

@@ -11,7 +11,7 @@ kind pro
 effect comp
 schema 1
 document face.frame
-size (1200 950)
+size (1200 1062)
 
 controls {
     "comp/on" {
@@ -1236,6 +1236,163 @@ controls {
         bipolar false
         unit "%"
         writes ({param macro2, law @linear{slope 0.01, at 0}})
+    }
+    "comp/autothr" {
+        label "Auto Threshold"
+        range (0 1)
+        default 0
+        labels ("Off" "On")
+        writes ({param autothr})
+    }
+    "comp/charplace" {
+        label "Drive Place"
+        range (0 1)
+        default 0
+        labels ("Post" "Pre")
+        writes ({param charplace})
+    }
+    "comp/panmode" {
+        label "Pan Mode"
+        range (0 1)
+        default 0
+        labels ("Left / Right" "Mid / Side")
+        writes ({param panmode})
+    }
+    "comp/sclevel" {
+        label "SC Level"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param sclevel})
+    }
+    "comp/inpan" {
+        label "Input Pan"
+        range (-1 1)
+        default 0
+        writes ({param inpan})
+    }
+    "comp/wetpan" {
+        label "Wet Pan"
+        range (-1 1)
+        default 0
+        writes ({param wetpan})
+    }
+    "comp/drygain" {
+        label "Dry Gain"
+        range (-60 36)
+        default -60
+        unit "dB"
+        writes ({param drygain})
+    }
+    "comp/drypan" {
+        label "Dry Pan"
+        range (-1 1)
+        default 0
+        writes ({param drypan})
+    }
+    "comp/mixover" {
+        label "Mix Over"
+        range (0 100)
+        default 0
+        unit "%"
+        writes ({param mixover, law @linear{slope 0.01, at 0}})
+    }
+    "comp/outlevel" {
+        label "Output Level"
+        range (-36 36)
+        default 0
+        unit "dB"
+        writes ({param outlevel})
+    }
+    "comp/outpan" {
+        label "Output Pan"
+        range (-1 1)
+        default 0
+        writes ({param outpan})
+    }
+    "comp/scon_1" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_1})
+    }
+    "comp/scslope_1" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_1})
+    }
+    "comp/scon_2" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_2})
+    }
+    "comp/scslope_2" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_2})
+    }
+    "comp/scon_3" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_3})
+    }
+    "comp/scslope_3" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_3})
+    }
+    "comp/scon_4" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_4})
+    }
+    "comp/scslope_4" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_4})
+    }
+    "comp/scon_5" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_5})
+    }
+    "comp/scslope_5" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_5})
+    }
+    "comp/scon_6" {
+        label "SC On"
+        range (0 1)
+        default 1
+        labels ("Off" "On")
+        writes ({param scon_6})
+    }
+    "comp/scslope_6" {
+        label "SC Slope"
+        range (0 5)
+        default 0
+        labels ("12" "24" "36" "48" "72" "96")
+        writes ({param scslope_6})
     }
 }
 

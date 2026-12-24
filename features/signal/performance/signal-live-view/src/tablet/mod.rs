@@ -11,6 +11,7 @@
 //! its stored mode, the FX row's preset bar.
 
 pub mod audio;
+mod block_menu;
 mod browser;
 mod build;
 #[allow(dead_code)]
@@ -505,14 +506,28 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
     // The rig's routing first (the owner's, 2026-12-16); the chart is a press away.
     let mut middle = use_signal(|| MainView::Routing);
+    // A slot tapped that takes a capture: the browser, to pick one.
+    let filling = rig.filling;
+    use_effect(move || {
+        if filling.read().is_some() {
+            middle.set(MainView::Browser);
+        }
+    });
     let (chart_view, chart_tools) = match chart {
         Some((view, tools)) => (Some(view), Some(tools)),
         None => (None, None),
     };
     // The sidebar's tab: the profile (the switches' own), or the set.
-    // On the set when there is one: a show is played from it.
+    // On the set when one is open: a show is played from it.
     let has_setlist = setlist.is_some();
-    let mut side_mode = use_signal(|| if has_setlist { 2_u32 } else { 1 });
+    let mut side_mode = use_signal(|| if has_strip { 2_u32 } else { 1 });
+    let mut set_open = use_signal(|| has_strip);
+    if *set_open.peek() != has_strip {
+        set_open.set(has_strip);
+        if has_strip {
+            side_mode.set(2);
+        }
+    }
     let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {
@@ -528,6 +543,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
                     let Some(chord) = key_bindings::Chord::from_key(&e.key().to_string(), modifiers) else { return };
                     let Some(command) = keys::command(&key_map.0.peek(), chord) else { return };
+                    // Elsewhere text may be copied.
+                    if matches!(command, keys::Command::Block(_)) && (building() || middle() != MainView::Routing) {
+                        return;
+                    }
                     e.prevent_default();
                     let mut view = |to: MainView| {
                         building.set(false);
@@ -536,6 +555,13 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     match command {
                         keys::Command::Undo => {
                             rig.undo();
+                        }
+                        keys::Command::Save => rig.save_to_library(),
+                        keys::Command::Block(act) => {
+                            let picked = rig.selected.peek().clone();
+                            if let Some(id) = picked {
+                                block_menu::run(&rig, &id, act);
+                            }
                         }
                         keys::Command::Redo => {
                             rig.redo();

@@ -53,6 +53,20 @@ fn svg_renders_the_chart() {
 }
 
 #[test]
+fn a_chart_is_written_for_other_programs_and_read_back() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let (score, song) = (folder.join("kf-export.musicxml"), folder.join("kf-export.mid"));
+    for (command, path) in [("export-musicxml", &score), ("export-midi", &song)] {
+        let out = kf(&[command, "-", "-o", path.to_str().expect("a UTF-8 path")]);
+        assert!(out.status.success(), "{command}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    assert!(std::fs::read(&song).expect("the MIDI file was written").starts_with(b"MThd"));
+    let back = kf(&["musicxml-kf", score.to_str().expect("a UTF-8 path")]);
+    let text = String::from_utf8_lossy(&back.stdout);
+    assert!(text.contains("Smoke Test") && text.contains("VS\nG  C  Em  D"), "{text}");
+}
+
+#[test]
 fn a_bad_command_fails() {
     let out = kf(&["no-such-command"]);
     assert!(!out.status.success());

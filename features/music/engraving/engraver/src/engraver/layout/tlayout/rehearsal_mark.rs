@@ -234,6 +234,11 @@ pub struct MarginLabelParams {
     pub style: RehearsalMarkStyle,
 }
 
+/// The narrowest left margin, in points, that belongs to a sheet of paper.
+const PAPER_MARGIN: f64 = 60.0;
+/// What home and office printers leave blank at the paper's edge, about 4 mm.
+const UNPRINTABLE_EDGE: f64 = 12.0;
+
 impl Default for MarginLabelParams {
     fn default() -> Self {
         Self {
@@ -277,8 +282,11 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     let style = &params.style;
 
     // Calculate available space in the margin
-    let capsule_x = params.page_x + params.padding_h;
-    let available_width = params.margin_width - (params.padding_h * 2.0);
+    // A page's margin keeps the strip at the paper's edge that printers
+    // can't reach empty; a screen's narrow one has no room to give away.
+    let edge = if params.margin_width >= PAPER_MARGIN { UNPRINTABLE_EDGE } else { params.padding_h };
+    let capsule_x = params.page_x + edge;
+    let available_width = params.margin_width - edge - params.padding_h;
     // Align top of capsule with top of staff (capsule grows downward)
     let capsule_y = params.staff_y;
 
@@ -359,12 +367,17 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     // Comment is rendered in a smaller font below the capsule, ALL CAPS, black text
     let mut total_height = capsule_height;
     if let Some(ref comment) = params.comment {
-        let comment_font_size = base_font_size * 0.75; // Slightly smaller than main text
+        // Slightly smaller than the label, and never wider than its capsule:
+        // the page's edge is just past it. Capitals run about 0.7 em.
+        let widest = capsule_width / (comment.chars().count().max(1) as f64 * 0.7);
+        let comment_font_size = (base_font_size * 0.75).min(widest);
         let comment_spacing = 4.0; // Gap between capsule and comment
         let comment_y = capsule_y + capsule_height + comment_spacing + comment_font_size * 0.75;
 
-        commands.push(PaintCommand::section_comment(
+        // The label's own face: one voice for the whole mark.
+        commands.push(PaintCommand::text_centered(
             comment.to_uppercase(),
+            "sans-serif",
             comment_font_size,
             Point::new(capsule_center_x, comment_y),
             Color::BLACK,

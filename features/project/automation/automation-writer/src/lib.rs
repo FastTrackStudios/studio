@@ -89,6 +89,11 @@ impl AutomationWriter {
         }
     }
 
+    /// The override in force, if there is one.
+    pub fn overriding(&self) -> Option<Mode> {
+        self.lock().override_mode
+    }
+
     /// Everything the writer has for others, taken.
     pub fn take(&self) -> Vec<Written> {
         std::mem::take(&mut self.lock().out)

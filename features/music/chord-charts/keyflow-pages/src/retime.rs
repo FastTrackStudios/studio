@@ -15,7 +15,7 @@
 //! own timebase; here there is no choice to offer, so the edit waits for
 //! Session, where there is.
 
-use chart::ChartAction;
+use chart::{ChartAction, ChartRefusal};
 use chart_apply::{COUNT_IN, END, SECTIONS_LANE, SONG_END, SONG_LANE, SONG_START};
 use item::Item;
 use midi_conventions::Role;
@@ -63,8 +63,14 @@ pub fn retime(song: &ProjectState, text: &str, tempo: Option<f64>, meter: Option
         .ok_or("The chart has no title line to put a tempo under")?;
     let laid = session_chart::edit(&timed, &ChartAction::SetChartText { text: written }).map_err(|why| match (new_signature, why) {
         (Some(signature), why) => format!(
-            "{}/{} doesn't fit the bars as they are written: {why}",
-            signature.numerator, signature.denominator
+            "{}/{} doesn't fit the bars as they are written: {}",
+            signature.numerator,
+            signature.denominator,
+            // Its place is in a text no one sees: the one this would have made.
+            match why {
+                ChartRefusal::DoesNotRead { why, .. } => why,
+                why => why.to_string(),
+            }
         ),
         (None, why) => why.to_string(),
     })?;

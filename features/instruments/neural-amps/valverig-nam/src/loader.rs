@@ -217,6 +217,7 @@ mod tests {
     /// `prewarm` on a model that was never `reset` sizes it to the default,
     /// so the reported size has to say so rather than staying at 0.
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn a_bare_prewarm_reports_the_size_it_actually_settled_at() {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/wavenet.nam");
         let mut m = Model::from_file(&p).unwrap();
@@ -236,6 +237,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn every_bundled_fixture_loads() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models");
         let mut seen = 0;
@@ -286,6 +288,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn a_model_reports_the_sample_rate_it_was_trained_at() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/wavenet.nam");
         let m = Model::from_file(path).unwrap();

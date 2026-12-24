@@ -776,8 +776,8 @@ pub enum AutomationItemError {
     LevelOutOfRange { baseline: f64, amplitude: f64 },
     #[error("{at} s isn't inside the item")]
     NotInside { at: f64 },
-    /// An envelope's, and a generator's below, each written as it writes
-    /// itself (its own `error` word), so it reads back as itself.
+    /// A point's or a generator's own refusal, written as it is (a tag
+    /// around it would be a second `error` beside its own).
     #[error("{0}")]
     #[serde(untagged)]
     Point(AutomationError),

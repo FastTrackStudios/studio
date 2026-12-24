@@ -10,6 +10,7 @@ use crate::text::chart::types::{ChartSection, Measure, RhythmElement};
 use crate::text::primitives::RootNotation;
 use crate::text::sections::{Section, SectionType};
 use crate::text::time::{AbsolutePosition, MusicalDuration, TimeSignature, TimeSignatureExt};
+use chord_chart::chart::fold::played_length;
 
 // region:    --- Section Parsing
 
@@ -118,6 +119,12 @@ fn looks_like_chord_content(line: &str) -> bool {
     false
 }
 
+/// Whether `measures` make the `count` bars their heading says: as written,
+/// or as played, `|: C G | Am F :|` under `CH 4`.
+fn fills(measures: &[Measure], count: usize) -> bool {
+    measures.len() == count || played_length(measures) == count
+}
+
 impl<'a> ChartParser<'a> {
     fn empty_measure_with_active_time_signature(&self) -> Measure {
         let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
@@ -163,17 +170,6 @@ impl<'a> ChartParser<'a> {
             } else {
                 (line.trim(), None)
             };
-
-            // Check for "pre" or "post" special handling (based on marker part only)
-            let line_lower = marker_part.to_lowercase();
-            if line_lower == "pre" || line_lower.starts_with("pre ") {
-                idx = self.parse_pre_section(lines, idx)?;
-                continue;
-            }
-            if line_lower == "post" || line_lower.starts_with("post ") {
-                idx = self.parse_post_section(lines, idx)?;
-                continue;
-            }
 
             // Check for subsection prefix (^)
             let (is_subsection, section_marker) = if marker_part.starts_with('^') {
@@ -238,7 +234,7 @@ impl<'a> ChartParser<'a> {
 
                         // Pad with empty measures if fewer than expected count
                         // This ensures "Count 2: | |" creates 2 empty measures
-                        if let Some(count) = measure_count {
+                        if let Some(count) = measure_count.filter(|&count| !fills(&parsed_measures, count)) {
                             while parsed_measures.len() < count {
                                 parsed_measures.push(self.empty_measure_with_active_time_signature());
                             }
@@ -285,11 +281,6 @@ impl<'a> ChartParser<'a> {
                         (content_line.trim(), None)
                     };
                     if SectionType::parse_with_measure_count(marker_part).is_some() {
-                        break;
-                    }
-
-                    let line_lower = content_line.to_lowercase();
-                    if line_lower == "pre" || line_lower.starts_with("pre ") || line_lower == "post" || line_lower.starts_with("post ") {
                         break;
                     }
 
@@ -490,11 +481,6 @@ impl<'a> ChartParser<'a> {
                 break;
             }
 
-            let line_lower = line.to_lowercase();
-            if line_lower == "pre" || line_lower.starts_with("pre ") || line_lower == "post" || line_lower.starts_with("post ") {
-                break;
-            }
-
             // This is content for the current section
             content_lines.push(line);
             idx += 1;
@@ -625,7 +611,7 @@ impl<'a> ChartParser<'a> {
                         if track_type == TrackType::Chords {
                             if let Some(count) = measure_count {
                                 let actual_measures = parsed_measures.len();
-                                if actual_measures < count {
+                                if actual_measures < count && !fills(&parsed_measures, count) {
                                     let padding_needed = count - actual_measures;
                                     let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
 
@@ -654,9 +640,8 @@ impl<'a> ChartParser<'a> {
                                     }
                                 } else if actual_measures > count {
                                     return Err(format!(
-                                        "Section {:?} has {} parsed measures but header specifies {}. \
-                                         Add explicit durations or split the content so the parsed measure count matches the section header.",
-                                        section_type, actual_measures, count
+                                        "{} is {actual_measures} bars as written, but its heading says {count}: change the heading, or make its chords fill {count}",
+                                        section_type.full_name()
                                     ));
                                 }
                             }
@@ -743,45 +728,6 @@ impl<'a> ChartParser<'a> {
         }
 
         Ok(idx)
-    }
-
-    /// Parse "pre" section (pre-chorus, pre-verse, etc.)
-    pub(super) fn parse_pre_section(&mut self, lines: &[&str], start_idx: usize) -> Result<usize, String> {
-        let line = lines[start_idx];
-        let parts: Vec<&str> = line.split_whitespace().collect();
-
-        // Default to Pre-Chorus
-        let section_type = SectionType::Pre(Box::new(SectionType::Chorus));
-        let measure_count = self.pre_post_measure_count(&section_type, parts.get(1).copied());
-
-        self.parse_section_content(lines, start_idx, section_type, measure_count, false, None, None)
-    }
-
-    /// Resolve the bar count for a bare `pre`/`post` line, threading the
-    /// section-measure memory the same way the main marker path does: an
-    /// explicit count updates the memory; a missing count inherits the last
-    /// count seen for this exact section type (so a lone `PRE` after `PRE 2`
-    /// still gets 2 measures).
-    fn pre_post_measure_count(&mut self, section_type: &SectionType, count_token: Option<&str>) -> Option<usize> {
-        match count_token.and_then(|t| t.parse::<usize>().ok()) {
-            Some(count) => {
-                self.section_measure_memory.insert(section_type.clone(), count);
-                Some(count)
-            }
-            None => self.section_measure_memory.get(section_type).copied(),
-        }
-    }
-
-    /// Parse "post" section (post-chorus, post-verse, etc.)
-    pub(super) fn parse_post_section(&mut self, lines: &[&str], start_idx: usize) -> Result<usize, String> {
-        let line = lines[start_idx];
-        let parts: Vec<&str> = line.split_whitespace().collect();
-
-        // Default to Post-Chorus
-        let section_type = SectionType::Post(Box::new(SectionType::Chorus));
-        let measure_count = self.pre_post_measure_count(&section_type, parts.get(1).copied());
-
-        self.parse_section_content(lines, start_idx, section_type, measure_count, false, None, None)
     }
 }
 

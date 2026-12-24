@@ -1,0 +1,18 @@
+[package]
+name = "annotations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "One person's own marks over a chart (ink, highlighter, words), kept by section and bar so they stay on their music, never in the chart"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

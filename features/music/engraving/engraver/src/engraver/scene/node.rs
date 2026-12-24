@@ -28,10 +28,19 @@ pub mod metadata_keys {
     /// The notes a beam joins (their semantic ids, comma-separated): a
     /// selection of all of them draws the beam and its stems too.
     pub const BEAMED: &str = "beamed";
+    /// Where each word of a line of lyrics is and when it is sung
+    /// (JSON-serialized Vec`<SungWord>`)
+    pub const SUNG: &str = "sung";
     /// Measure index
     pub const MEASURE: &str = "measure";
     /// Beat index
     pub const BEAT: &str = "beat";
+    /// Where a note, a chord of notes or a rest starts in its bar, in the
+    /// engraver's ticks.
+    pub const TICK: &str = "tick";
+    /// Where a notehead is in its node, without its accidental, dots and
+    /// ledger lines: `x,width,space`, a space high around its staff line.
+    pub const HEAD: &str = "head";
     /// Voice number
     pub const VOICE: &str = "voice";
     /// Section type

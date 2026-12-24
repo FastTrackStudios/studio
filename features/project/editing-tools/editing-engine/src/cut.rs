@@ -32,7 +32,7 @@ use item::{ItemAction, ItemId};
 use slip_dsp::solve::{self, Edit, Limits, Stroke};
 
 /// A shift smaller than this is no move, s.
-const NO_MOVE: f64 = 0.000_05;
+pub const NO_MOVE: f64 = 0.000_05;
 /// How much of a slice plays as recorded before a delete draws it on, s.
 const KEEP: f64 = 0.030;
 /// The slowest a slice may be drawn on (`RequestError::RateOutOfRange`).
@@ -69,12 +69,13 @@ impl Ids {
 /// Every event of the group that plays, as the solve reads them.
 #[must_use]
 pub fn strokes(song: &Song, group: &EditGroup, base: Base) -> Vec<Stroke> {
+    let playing = song.playing(group);
     group
         .events
         .iter()
         .filter_map(|e| {
             let now = match base {
-                Base::Now => song.plays(group, e)?,
+                Base::Now => playing.plays(e)?,
                 Base::Recorded => e.at,
             };
             Some(Stroke {
@@ -103,6 +104,121 @@ fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)>
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
+/// How many times an edit's conflicts are gone through: a pair settled can
+/// meet the next.
+const SETTLING: usize = 8;
+
+/// Played further apart than this, s, two strokes are no loose unison: one
+/// was sent to the wrong place, which is for whoever asked to say.
+const LOOSE: f64 = 0.120;
+
+/// Recorded nearer than this, s, two strokes can't be cut apart: every mic
+/// has both in one slice, and the second's attack would sound twice.
+const INSEPARABLE: f64 = 0.025;
+
+/// Moved apart (or nearer) by less than this, s, a pair is as played.
+const AS_PLAYED: f64 = 0.003;
+
+/// `edit` with what can't be done for the pairs it asks too much of
+/// settled: two strokes sent to one place, or past each other, or pulled
+/// apart where no cut fits between them, keep the distance they were
+/// played at, the lesser of the two riding the other. With what was
+/// settled, to say.
+#[must_use]
+pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Edit, base: Base) -> (Edit, Vec<String>) {
+    let strokes = strokes(song, group, base);
+    let of = |id: &str| strokes.iter().find(|s| s.id == id);
+    let mut notes = Vec::new();
+    for _ in 0..SETTLING {
+        let solution = solve::solve(&strokes, &edit, limits(settings));
+        let refused = solution.conflicts.iter().filter_map(|c| match c.ids.as_slice() {
+            [a, b, ..] => Some((of(a)?, of(b)?)),
+            _ => None,
+        });
+        let mut changed = false;
+        let pulled = split(&solution);
+        let pulled = pulled.iter().filter_map(|(a, b)| Some((of(a)?, of(b)?)));
+        for (a, b) in refused.chain(pulled) {
+            if (a.now - b.now).abs() > LOOSE {
+                continue;
+            }
+            // The lead class leads, then the louder.
+            let rank = |s: &Stroke| (settings.lead.as_ref().is_some_and(|c| c.0 == s.class), s.peak_db);
+            let (lead, rider) = if rank(b) > rank(a) { (b, a) } else { (a, b) };
+            // Whole groups are joined, first stroke to first, so a chain
+            // never comes back round on itself.
+            let (first, second) = (led_by(&strokes, &edit, &lead.id), led_by(&strokes, &edit, &rider.id));
+            if first == second {
+                continue;
+            }
+            edit.targets.remove(&second);
+            edit.rides.insert(second, first);
+            notes.push(format!("{} kept {:.0} ms from {}, as played: one line for both", rider.id, (rider.now - lead.now) * 1000.0, lead.id));
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    (edit, notes)
+}
+
+/// The strokes, by id, that `solution` pulls apart and that were recorded
+/// too near each other for a cut between them.
+fn split(solution: &solve::Solution) -> Vec<(String, String)> {
+    let shift = |m: &solve::Moment| m.lands() - m.recorded;
+    let stroke = |k: Option<&usize>| solution.strokes.get(*k?);
+    let mut kept: Vec<&solve::Moment> = solution.moments.iter().filter(|m| !m.deleted).collect();
+    kept.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
+    kept.windows(2)
+        .filter(|w| (shift(w[1]) - shift(w[0])).abs() > AS_PLAYED)
+        .filter_map(|w| Some((stroke(w[0].hits.last())?, stroke(w[1].hits.first())?)))
+        .filter(|(a, b)| b.recorded - a.recorded < INSEPARABLE)
+        .map(|(a, b)| (a.id.clone(), b.id.clone()))
+        .collect()
+}
+
+/// The track every other keeps in phase with where it is drawn out: one
+/// that hears the whole kit (it is no one drum's), else the reference.
+fn guide<'t>(tracks: &'t [(&'t GroupTrack, EditLanes)]) -> Option<&'t (&'t GroupTrack, EditLanes)> {
+    if tracks.len() < 2 {
+        return None;
+    }
+    let hears_all = |t: &GroupTrack| !t.key && t.classes.iter().all(|c| c.0 == "Other");
+    tracks
+        .iter()
+        .find(|(t, _)| hears_all(t))
+        .or_else(|| tracks.iter().find(|(t, _)| t.reference))
+        .or(tracks.first())
+}
+
+/// The stroke that leads `id`: what it rides, followed to the end.
+fn led_by(strokes: &[Stroke], edit: &Edit, id: &str) -> String {
+    let mut seen = BTreeSet::from([id]);
+    let mut at = id;
+    while let Some(next) = edit.rides.get(at).map(String::as_str).or_else(|| {
+        let stroke = strokes.iter().find(|s| s.id == at)?;
+        let main = strokes.iter().find(|s| Some(&s.id) == stroke.pair_with.as_ref())?;
+        (main.peak_db >= stroke.peak_db).then_some(main.id.as_str())
+    }) {
+        if !seen.insert(next) {
+            break;
+        }
+        at = next;
+    }
+    at.to_owned()
+}
+
+/// How near two moments may be cut with these settings.
+fn limits(settings: &Settings) -> Limits {
+    let (lead, xfade) = (settings.lead_ms / 1000.0, settings.xfade_ms / 1000.0);
+    Limits {
+        apart: lead + xfade + 0.002,
+        guard: Cut::default().guard + xfade,
+        ..Limits::drums()
+    }
+}
+
 /// What `edit` comes to on the group's edit lanes.
 ///
 /// # Errors
@@ -129,12 +245,7 @@ pub fn cut_with(
     let xfade = settings.xfade_ms / 1000.0;
     let cutting = Cut { lead, ..Cut::default() };
     let strokes = strokes(song, group, base);
-    let limits = Limits {
-        apart: lead + xfade + 0.002,
-        guard: cutting.guard + xfade,
-        ..Limits::drums()
-    };
-    let solution = solve::solve(&strokes, edit, limits);
+    let solution = solve::solve(&strokes, edit, limits(settings));
     let mut report = Report {
         events: strokes.len() as u32,
         moved: solution.moved() as u32,
@@ -164,11 +275,16 @@ pub fn cut_with(
         .moments
         .iter()
         .filter(|m| !m.deleted)
-        .map(|m| Hit {
-            at: m.recorded,
-            shift: m.now - m.recorded + m.by,
+        // Every stroke of a moment, so that each one's attack is kept
+        // whole, not the first's alone.
+        .flat_map(|m| {
+            let shift = m.now - m.recorded + m.by;
+            m.hits.iter().filter_map(|k| solution.strokes.get(*k)).map(move |s| Hit { at: s.recorded, shift })
         })
         .collect();
+    hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let unmarked = unmarked(&strokes, edit, &solution, &hits, lead);
+    hits.extend(unmarked);
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
     hits.dedup_by(|a, b| (a.at - b.at).abs() < 1e-6);
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
@@ -185,11 +301,12 @@ pub fn cut_with(
     let mut gone: Vec<f64> = solution.moments.iter().filter(|m| m.deleted).map(|m| m.recorded).collect();
     if base == Base::Now {
         let removed: BTreeSet<&str> = edit.remove.iter().map(String::as_str).collect();
+        let playing = song.playing(group);
         gone.extend(
             group
                 .events
                 .iter()
-                .filter(|e| !removed.contains(e.id.0.as_str()) && song.plays(group, e).is_none())
+                .filter(|e| !removed.contains(e.id.0.as_str()) && playing.plays(e).is_none())
                 .map(|e| e.at),
         );
     }
@@ -198,6 +315,7 @@ pub fn cut_with(
         pieces = without(pieces, recorded, &hits, lead, xfade)?;
     }
     let joins = Joins { crossfade: xfade };
+    let guide = guide(&tracks).map_or_else(Vec::new, |(track, lanes)| song.on_lane(track.track, Some(lanes.source)));
     let mut items = Vec::new();
     for (track, lanes) in &tracks {
         let lanes = TrackLanes {
@@ -205,6 +323,7 @@ pub fn cut_with(
             edit_lane: lanes.edit,
             edit: song.on_lane(track.track, Some(lanes.edit)),
             source: song.on_lane(track.track, Some(lanes.source)),
+            guide: guide.clone(),
         };
         items.extend(slicing_dsp::render::render(&lanes, &pieces, span, joins, &mut || ids.take()));
     }
@@ -218,6 +337,28 @@ pub fn cut_with(
         report,
         ..EditOutcome::default()
     })
+}
+
+/// The strokes with no cut of their own (their marker removed: a false
+/// double) as hits all the same: their attack is in the recording, and a
+/// slice reaching back over it would sound it twice. Each goes with the
+/// slice it sounds in: the one before it, or the one after when it is
+/// inside that one's `lead`.
+fn unmarked(strokes: &[Stroke], edit: &Edit, solution: &solve::Solution, hits: &[Hit], lead: f64) -> Vec<Hit> {
+    let deleted = |at: f64| {
+        let before = solution.moments.iter().filter(|m| m.recorded <= at).max_by(|a, b| a.recorded.total_cmp(&b.recorded));
+        before.is_some_and(|m| m.deleted)
+    };
+    strokes
+        .iter()
+        .filter(|s| edit.remove.contains(&s.id) && !deleted(s.recorded))
+        .filter_map(|s| {
+            let after = hits.partition_point(|h| h.at <= s.recorded);
+            let next = hits.get(after).filter(|h| h.at - s.recorded <= lead);
+            let with = next.or_else(|| hits.get(after.checked_sub(1)?))?;
+            Some(Hit { at: s.recorded, shift: with.shift })
+        })
+        .collect()
 }
 
 /// `pieces` with the stroke recorded at `recorded` taken out: its slice
@@ -310,6 +451,35 @@ pub fn revert(song: &Song, group: &EditGroup, spans: &[Span], xfade: f64, ids: &
     items
 }
 
+/// The gaps the edit left inside `spans` (anywhere, when none) filled on
+/// every track, and how many: not the recording's own stops.
+#[must_use]
+pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) -> (Vec<ItemAction>, usize) {
+    let tracks = cut_tracks(group);
+    let edit: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.edit))).collect();
+    let source: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source))).collect();
+    let mics: Vec<&[item::Item]> = edit.iter().map(Vec::as_slice).collect();
+    let recorded = |(from, to): (f64, f64)| {
+        source.iter().any(|items| {
+            let sounds = |at: f64| items.iter().any(|i| i.position <= at && at < i.end());
+            sounds(from) || sounds((from + to) / 2.0) || sounds(to)
+        })
+    };
+    let everywhere = [Span { from: f64::NEG_INFINITY, to: f64::INFINITY }];
+    let mut gaps: Vec<(f64, f64)> = if spans.is_empty() { &everywhere[..] } else { spans }
+        .iter()
+        .flat_map(|span| slicing_dsp::seams::gaps(&mics, (span.from, span.to)))
+        .filter(|gap| recorded(*gap))
+        .collect();
+    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    gaps.dedup();
+    let playing = song.playing(group);
+    let mut hits: Vec<f64> = group.events.iter().filter_map(|event| playing.plays(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let leads = guide(&tracks).and_then(|(lead, _)| tracks.iter().position(|(t, _)| t.track == lead.track)).unwrap_or(0);
+    (slicing_dsp::seams::filled(&mics, &hits, &gaps, leads, &mut || ids.take()), gaps.len())
+}
+
 /// `span` taken out of some tracks' edit lanes (all the group's when
 /// none): cut at both ends, the ends faded over 2 ms.
 #[must_use]
@@ -374,8 +544,18 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
             }));
             id
         };
+        // A comp that plays is laid out on a lane of its own to cut from.
+        let mut comped = None;
         let source = match (existing.first(), comping.and_then(comping::Comping::active)) {
             (_, Some(Choice::Lane(playing))) => playing,
+            (Some(_), Some(Choice::Comp(_))) => {
+                let lane = fresh("Source", &mut out);
+                let audio = song.items.on(track.track).filter(|i| i.kind == audio_item::KIND);
+                let laid = comping.map_or_else(Vec::new, |c| audio_item::comp::flatten(audio, c, |_| None, lane, || ids.take()));
+                out.items.extend(laid.iter().cloned().map(|item| ItemAction::AddItem { item }));
+                comped = Some(laid);
+                lane
+            }
             (Some(first), _) => *first,
             (None, _) => {
                 let lane = fresh("Source", &mut out);
@@ -387,7 +567,9 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
                 lane
             }
         };
-        let held = if existing.is_empty() {
+        let mut held = if let Some(laid) = comped {
+            laid
+        } else if existing.is_empty() {
             song.on_lane(track.track, None)
                 .into_iter()
                 .map(|mut i| {
@@ -398,6 +580,16 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
         } else {
             song.on_lane(track.track, Some(source))
         };
+        // Items in no lane sound whatever lane plays: they are cut with the
+        // rest, or they would stay behind when it moves.
+        if !existing.is_empty() {
+            for mut loose in song.on_lane(track.track, None) {
+                out.items.push(ItemAction::SetItemLane { id: loose.id, lane: Some(source) });
+                loose.lane = Some(source);
+                held.push(loose);
+            }
+            held.sort_by(|a, b| a.position.total_cmp(&b.position));
+        }
         let edit = fresh("Edit", &mut out);
         out.items.extend(copy_onto(edit, &held, ids));
         out.comping.push((track.track, CompingAction::PlayLane { lane: edit }));

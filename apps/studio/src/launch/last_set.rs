@@ -91,9 +91,16 @@ impl LastSet {
     }
 }
 
-/// Where the file is on this machine.
+/// The file named instead of this machine's: the gallery's, whose app
+/// neither opens your last set nor leaves its own as yours.
+pub const FILE_ENV: &str = "STUDIO_LAST_SETLIST";
+
+/// Where the file is: `$STUDIO_LAST_SETLIST`, else this machine's.
 #[must_use]
 pub fn file() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os(FILE_ENV) {
+        return Some(PathBuf::from(named));
+    }
     dirs::config_dir().map(|dir| dir.join("studio").join(FILE))
 }
 

@@ -310,6 +310,10 @@ pub fn ArrangementView(
     /// Where every edit goes: the project's, the timeline's and the
     /// transport's actions.
     execute: Callback<Edit, Result<(), Refusal>>,
+    /// An item or a folder double-clicked: opened in its editor, wherever
+    /// the window has one.
+    #[props(default)]
+    on_open: Option<EventHandler<timeline_view_model::tools::Opens>>,
     /// The session workflow modes to show in `LeftToolbar`/
     /// `ModeIndicator` — see the module doc on why `daw-ui` doesn't
     /// define this list itself. Empty hides both.
@@ -434,6 +438,7 @@ pub fn ArrangementView(
     let full_w = panel_width(&look);
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
+    let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // An armed track's input list, open under its field (tools' coordinates).
     let choosing_input = use_signal(|| None::<(track::TrackId, ::tool::Rect)>);
@@ -656,6 +661,16 @@ pub fn ArrangementView(
         }
     });
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
+        // An envelope lane under the hand, drawn as it goes; gone once the
+        // drag says nothing of it (let go, cancelled).
+        let draft = acts.iter().find_map(|act| match act {
+            timeline_view_model::tools::Act::Draft(draft) => Some((**draft).clone()),
+            _ => None,
+        });
+        let mut drafting = drafting;
+        if *drafting.peek() != draft {
+            drafting.set(draft);
+        }
         for act in acts {
             match act {
                 timeline_view_model::tools::Act::Edit(Edit::Timeline(action)) | timeline_view_model::tools::Act::View(Edit::Timeline(action))
@@ -673,8 +688,14 @@ pub fn ArrangementView(
                     let mut retyped = retyping;
                     retyped.set(Some(typing));
                 }
+                timeline_view_model::tools::Act::Draft(_) => {}
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
                 timeline_view_model::tools::Act::Call { call, live } => calls.call((call, live)),
+                timeline_view_model::tools::Act::Open(what) => {
+                    if let Some(on_open) = on_open {
+                        on_open.call(what);
+                    }
+                }
                 timeline_view_model::tools::Act::ChooseInput { track, field } => {
                     let mut choosing = choosing_input;
                     let open = choosing.peek().is_some_and(|(open, _)| open == track);
@@ -776,7 +797,7 @@ pub fn ArrangementView(
     // arrangement" block exactly — one row list, two renderings, sharing
     // `plan_rows` so an envcp lane is exactly as tall on both sides.
     // Automation hidden (the default): no envelope lanes under the tracks.
-    let env_lanes_snapshot = if view.automation { timeline_view_model::envelope_lanes(&project)
+    let env_lanes_snapshot = if view.automation { timeline_view_model::envelope_lanes(&project, drafting.read().as_ref())
     } else {
         Default::default()
     };
@@ -1341,6 +1362,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Reorder::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Open::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -2590,7 +2612,7 @@ pub fn lanes_for(project: &ProjectState, look: &Look, peaks: &media::PeakStoreRe
     let strips = mixer_view_model::strips(project, Some(&timeline));
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let derived = Derived::of(project, &timeline, look, &tracks, shut, 1, &mut timeline_view_model::ItemsMemo::default());
-    let env_lanes = timeline_view_model::envelope_lanes(project);
+    let env_lanes = timeline_view_model::envelope_lanes(project, None);
     let base_plan = plan_rows(&tracks, &env_lanes, (crate::tcp::row_height(look), 1.0), &take_lane_counts(project, &view));
     let lane_bands: Vec<LaneBand> = timeline_view_model::lanes_shown(project, &view)
         .iter()

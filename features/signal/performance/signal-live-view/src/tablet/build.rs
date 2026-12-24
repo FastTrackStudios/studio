@@ -342,7 +342,7 @@ fn StackRow(s: usize, profile: Profile) -> Element {
 pub fn BuildMain() -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let history = rig.history.read().clone();
+    let (can_undo, can_redo) = rig.can_undo_redo();
     let Some((s, p)) = playing_at(&profile) else {
         return rsx! { div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3};", "No patch is playing." } };
     };
@@ -361,8 +361,8 @@ pub fn BuildMain() -> Element {
                     div { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3}; text-transform: uppercase;", "{stack.name} · patch" }
                     div { style: "font-size: 24px; font-weight: 750; white-space: nowrap; overflow: hidden;", "{patch.name}" }
                 }
-                ToolButton { label: "Undo", on: history.can_undo(), onclick: move |_| { undo.undo(); } }
-                ToolButton { label: "Redo", on: history.can_redo(), onclick: move |_| { redo.redo(); } }
+                ToolButton { label: "Undo", on: can_undo, onclick: move |_| { undo.undo(); } }
+                ToolButton { label: "Redo", on: can_redo, onclick: move |_| { redo.redo(); } }
                 span { style: "display: flex; align-items: center; height: {HIT}px; padding-left: 10px; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-size: 14px; font-weight: 700;",
                     "New preset"
                     MoreButton { label: super::with_keys("New preset", super::keys::Command::NewPatch), items: new_preset_items(&profile), on_pick: new_preset }
