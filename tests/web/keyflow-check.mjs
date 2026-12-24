@@ -1954,6 +1954,28 @@ async function typedOver(origin) {
     check(at("two chords run together stay in the field"), (await held())?.text === "CDm" && (await ann.evaluate(first)).startsWith("Chord F#m7,"), `${JSON.stringify(await held())} ${await ann.evaluate(first)}`);
     check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
     await ann.shot("refused");
+    // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
+    await ann.open();
+    await ann.until(`document.querySelector('.as-round[aria-label="New chart"]')`);
+    await ann.click('.as-round[aria-label="New chart"]');
+    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+    await ann.page("Input.insertText", { text: "Resting" });
+    await ann.click("[data-name-make]");
+    const rest = '[data-anchor][data-kind="rest"][data-bar="1"]';
+    await ann.until(`document.querySelector('${rest}')`);
+    await ann.click('[data-phone="edit"]');
+    await ann.until(`document.querySelector('[data-touch-key="pane-Chords"]')`, 5000);
+    await nowait(400);
+    await ann.click(rest);
+    check(at("a rest is selected"), await ann.until(`document.querySelector("[data-notation-status]")?.dataset.notationStatus.includes("Rest")`, 3000));
+    await ann.click('[data-touch-key="pane-Chords"]');
+    await ann.until(`document.querySelector('[data-touch-key="root-C"]')`, 3000);
+    await ann.click('[data-touch-key="root-C"]');
+    check(at("a chord key puts a chord on it"), await ann.until(`(${first}).startsWith("Chord C,")`, 5000), await ann.evaluate(first));
+    await ann.click('[data-touch-key="root-D"]');
+    await ann.click('[data-touch-key="quality-m"]');
+    check(at("and another in its place"), await ann.until(`(${first}).startsWith("Chord Dm,")`, 5000), await ann.evaluate(first));
+    check(at("and the app goes on"), !(await ann.evaluate(`!!document.querySelector("#keyflow-stopped")`)));
     check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
   } finally {
     await ann.close();
