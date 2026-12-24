@@ -238,6 +238,22 @@ pub fn InkLayer(
     let mut held = use_signal(|| false);
     // Where words are being typed.
     let mut typing = use_signal(|| None::<(f64, f64)>);
+    let mut words = use_signal(String::new);
+    // The words typed, put down: Enter, or the field left.
+    let put = move || {
+        let Some(at) = typing.take() else { return };
+        let words = words.take();
+        if !words.trim().is_empty() {
+            onmark.call((vec![at], Some(words)));
+        }
+    };
+    let let_go = move || {
+        held.set(false);
+        let line = std::mem::take(&mut *drawn.write());
+        if !line.is_empty() {
+            onmark.call((line, None));
+        }
+    };
     // A pen has touched this page: a finger scrolls it from now on, and a
     // resting palm draws nothing.
     let mut stylus = use_signal(|| false);
@@ -307,7 +323,12 @@ pub fn InkLayer(
                         }
                         let at = (event.element_coordinates().x, event.element_coordinates().y);
                         match pen.nib {
-                            Nib::Words => typing.set(Some(at)),
+                            Nib::Words => {
+                                // Words under way elsewhere are put down first.
+                                let mut put = put;
+                                put();
+                                typing.set(Some(at));
+                            }
                             Nib::Eraser => {
                                 held.set(true);
                                 rub(at);
@@ -325,16 +346,19 @@ pub fn InkLayer(
                         if !held() || !event.is_primary() {
                             return;
                         }
+                        // Let go of outside the page, where nothing told us.
+                        if event.held_buttons().is_empty() {
+                            let mut let_go = let_go;
+                            let_go();
+                            return;
+                        }
                         let at = (event.element_coordinates().x, event.element_coordinates().y);
                         if pen.nib == Nib::Eraser { rub(at); } else { drawn.write().push(at); }
                     }
                 },
                 onpointerup: move |_| {
-                    held.set(false);
-                    let line = std::mem::take(&mut *drawn.write());
-                    if !line.is_empty() {
-                        onmark.call((line, None));
-                    }
+                    let mut let_go = let_go;
+                    let_go();
                 },
                 // Taken by the browser (two fingers scrolling): no line.
                 onpointercancel: move |_| {
@@ -357,15 +381,21 @@ pub fn InkLayer(
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
-                    if event.key().to_string() == "Escape" { typing.set(None); }
-                },
-                onchange: move |event: FormEvent| {
-                    if !event.value().trim().is_empty() {
-                        onmark.call((vec![at], Some(event.value())));
+                    let mut put = put;
+                    match event.key() {
+                        Key::Escape => {
+                            words.set(String::new());
+                            typing.set(None);
+                        }
+                        Key::Enter => put(),
+                        _ => {}
                     }
-                    typing.set(None);
                 },
-                onblur: move |_| typing.set(None),
+                oninput: move |event: FormEvent| words.set(event.value()),
+                onblur: move |_| {
+                    let mut put = put;
+                    put();
+                },
             }
         }
     }

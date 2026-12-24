@@ -32,7 +32,22 @@ pub struct OpenChart {
     /// [`OpenChart::take_actions`] made, for the shared document (each
     /// edit is done here too, so the chart reads at once).
     pub actions: Vec<project::ProjectAction>,
+    /// A song's chart whose typed text doesn't read, so the song hasn't
+    /// taken it: the text as the song has it. The typed text is nowhere
+    /// but here until it reads.
+    pub untaken: Option<String>,
 }
+
+/// `song`'s typed chart as text; none: empty.
+fn text_of_song(song: &project::ProjectState) -> String {
+    session_chart::open(song)
+        .map(|document| session_chart::text_of(song, &document))
+        .unwrap_or_default()
+}
+
+/// Why the page's edits wait: they're made on the song, and would put the
+/// song's text over what was typed.
+const MEND_FIRST: &str = "A line in the text doesn't read: mend it first";
 
 /// Something in the text that doesn't read, or should be looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,15 +70,14 @@ impl OpenChart {
             from: String::new(),
             snippet: false,
             actions: Vec::new(),
+            untaken: None,
         }
     }
 
     /// The chart of `song` (a session), as its typed chart writes it.
     #[must_use]
     pub fn of_song(title: impl Into<String>, song: project::ProjectState) -> OpenChart {
-        let text = session_chart::open(&song)
-            .map(|document| session_chart::text_of(&song, &document))
-            .unwrap_or_default();
+        let text = text_of_song(&song);
         OpenChart {
             title: title.into(),
             text,
@@ -72,6 +86,7 @@ impl OpenChart {
             from: String::new(),
             snippet: false,
             actions: Vec::new(),
+            untaken: None,
         }
     }
 
@@ -108,6 +123,9 @@ impl OpenChart {
     ///
     /// The rule refused it (no such bar, not a chord…); nothing changed.
     pub fn apply(&mut self, action: &ChartAction) -> Result<(), ChartRefusal> {
+        if self.untaken.is_some() {
+            return Err(ChartRefusal::does_not_read(MEND_FIRST));
+        }
         // A bar added or taken out of a song's chart changes its structure:
         // the song moves with it (items whole, never spliced).
         if let (Some(_), Some(edit)) = (&self.song, self.as_structure(action)) {
@@ -119,9 +137,7 @@ impl OpenChart {
             let after = song
                 .apply_all(&actions)
                 .map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
-            let text = session_chart::open(&after)
-                .map(|document| session_chart::text_of(&after, &document))
-                .unwrap_or_default();
+            let text = text_of_song(&after);
             self.song = Some(Box::new(after));
             self.text = text;
             self.revision += 1;
@@ -199,12 +215,13 @@ impl OpenChart {
     /// A chart alone (no song), or the edit's refusal, in words.
     pub fn structure(&mut self, edit: &session_chart::structure::SongEdit) -> Result<Vec<String>, String> {
         let song = self.song.as_ref().ok_or("a chart alone has no song to change: open its session")?;
+        if self.untaken.is_some() {
+            return Err(MEND_FIRST.to_owned());
+        }
         let done = session_chart::structure::edit(song, edit).map_err(|why| why.to_string())?;
         self.actions.extend(done.actions);
         let after = done.song;
-        self.text = session_chart::open(&after)
-            .map(|document| session_chart::text_of(&after, &document))
-            .unwrap_or_default();
+        self.text = text_of_song(&after);
         self.song = Some(Box::new(after));
         self.revision += 1;
         Ok(short_note(done.needs_a_look.into_iter().map(|look| look.why)))
@@ -223,13 +240,14 @@ impl OpenChart {
             self.type_text(text);
             return Ok(());
         };
+        if self.untaken.is_some() {
+            return Err(MEND_FIRST.to_owned());
+        }
         let Some(retimed) = crate::retime::retime(song, &self.text, tempo, meter)? else {
             return Ok(());
         };
         self.actions.extend(retimed.actions);
-        self.text = session_chart::open(&retimed.song)
-            .map(|document| session_chart::text_of(&retimed.song, &document))
-            .unwrap_or_default();
+        self.text = text_of_song(&retimed.song);
         self.song = Some(Box::new(retimed.song));
         self.revision += 1;
         Ok(())
@@ -245,9 +263,7 @@ impl OpenChart {
     /// typed chart's text, a chart alone its text.
     pub fn follow(&mut self, state: &project::ProjectState) {
         let text = if self.song.is_some() {
-            session_chart::open(state)
-                .map(|document| session_chart::text_of(state, &document))
-                .unwrap_or_default()
+            text_of_song(state)
         } else {
             state.chart.text.clone().unwrap_or_default()
         };
@@ -255,6 +271,15 @@ impl OpenChart {
             self.song = Some(Box::new(state.clone()));
             self.revision += 1;
         }
+        // What's typed and doesn't read yet stays, over what the song has now.
+        let text = match self.untaken.take() {
+            Some(had) => {
+                let kept = crate::live::rebase(&had, &self.text, &text);
+                self.untaken = (kept != text).then_some(text);
+                kept
+            }
+            None => text,
+        };
         if text != self.text {
             self.text = text;
             self.revision += 1;
@@ -264,6 +289,7 @@ impl OpenChart {
     /// The Text panel's typing: kept as typed, read or not.
     pub fn type_text(&mut self, text: String) {
         if text != self.text {
+            let mut taken = self.song.is_none();
             // A song's chart takes the text when it reads (its typed chart
             // read again, its ids kept); what's typed stays as typed.
             if let Some(song) = &self.song
@@ -279,8 +305,14 @@ impl OpenChart {
                     actions.extend(edit);
                     self.actions.extend(actions);
                     self.song = Some(Box::new(after));
+                    taken = true;
                 }
             }
+            self.untaken = if taken {
+                None
+            } else {
+                self.untaken.take().or_else(|| self.song.as_deref().map(text_of_song))
+            };
             self.text = text;
             self.revision += 1;
         }

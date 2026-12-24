@@ -1305,6 +1305,7 @@ impl Keyflow {
             && *self.last_page.peek() != page
         {
             self.retitle(&page.title);
+            self.marks_follow(&self.last_page.peek().clone(), &page);
             self.last_page.set(page);
             self.keep_beat_in_bar();
         }
@@ -1557,10 +1558,11 @@ impl Keyflow {
     }
 
     /// Whether there are changes that aren't kept anywhere yet: ones not
-    /// written, or typed and not the chart's yet. What leaving should warn about.
+    /// written, typed and not the chart's yet, or typed in a song's chart and
+    /// not read. What leaving should warn about.
     #[must_use]
     pub fn unsaved(&self) -> bool {
-        self.typed.read().is_some() || self.saving.read().unsaved()
+        self.typed.read().is_some() || self.chart.read().untaken.is_some() || self.saving.read().unsaved()
     }
 
     /// What was typed made the chart's now: its page, its document, its save.
@@ -1654,7 +1656,7 @@ impl Keyflow {
 
     /// The chart told to `saved`, when this copy writes its file.
     fn save(self) {
-        let writes = self.live.peek().as_ref().is_none_or(|live| live.saves);
+        let writes = self.live.peek().as_ref().is_none_or(|live| live.keeper.is_here());
         if writes && let Some(saved) = self.saved {
             saved.call(self.chart.peek().clone());
         }
@@ -1682,6 +1684,9 @@ impl Keyflow {
         let changed = self.chart.peek().revision != before;
         if changed {
             self.read_page();
+        }
+        // The one who kept the file closed: what it hadn't written is ours to.
+        if live.keeper.owed() || changed {
             self.save();
         }
         changed

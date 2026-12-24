@@ -799,7 +799,7 @@ fn Status() -> Element {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT_TEXT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
-            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
+            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.keeper.with()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
             crate::notes::SaveMark {}
