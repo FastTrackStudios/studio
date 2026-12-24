@@ -17926,6 +17926,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 26.12.3",
  "timebase",
  "track",
  "vocal-leveling",
