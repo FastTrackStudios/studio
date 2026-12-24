@@ -925,10 +925,7 @@ pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, 
 
 /// The rig's moving heads as the wire has them, for the outlet to keep
 /// (`dmx_outlet::heads`): each at each of its addresses.
-pub(crate) fn wire_heads(
-    stage: &show_cook::Stage,
-    kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>,
-) -> Vec<dmx_outlet::heads::Head> {
+pub(crate) fn wire_heads(stage: &show_cook::Stage, kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>) -> Vec<dmx_outlet::heads::Head> {
     use dmx_outlet::heads::{Axis, Head};
     use fixture::Attribute as A;
     let mut heads = Vec::new();
@@ -944,7 +941,10 @@ pub(crate) fn wire_heads(
                 })
             };
             // As `dmx-encode` has them turn.
-            let axes = [axis(A::Pan, A::PanFine, 540.0), axis(A::Tilt, A::TiltFine, 270.0)];
+            let axes = [
+                axis(A::Pan, A::PanFine, 540.0),
+                axis(A::Tilt, A::TiltFine, 270.0),
+            ];
             if axes == [None, None] {
                 continue;
             }
