@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 
 use chord_chart::SectionType;
 use chord_chart::chart::RoadSign;
+use chord_chart::chart::melody::TupletText;
+use chord_chart::core::duration::TupletRatio;
 use keyflow_lang::text::rests::{bar_rest, rest_run};
 use spelling::Spelling;
 
@@ -324,6 +326,24 @@ fn meter_of(bar: &Bar) -> (u8, u8) {
             (bar.length % unit == 0 && (1..=32).contains(&over)).then_some((over as u8, under))
         })
         .unwrap_or(bar.meter)
+}
+
+/// The value of a note `length` long in a tuplet of `actual` in the time of
+/// `normal`, as it's written: `8t5`, `8.t5:3`.
+fn tuplet_value(length: Ticks, (actual, normal): (u8, u8)) -> Option<String> {
+    // Triplets, and sixes, which are two of them, have their own letter.
+    if !(2..=15).contains(&actual) || !(1..=16).contains(&normal) || u32::from(actual) * 2 == u32::from(normal) * 3 || actual == normal {
+        return None;
+    }
+    let ratio = TupletRatio::new(actual, normal);
+    [1, 2, 4, 8, 16, 32, 64].into_iter().find_map(|value| {
+        let plain = QUARTER * 4 / value;
+        [("", plain), (".", plain * 3 / 2)].into_iter().find_map(|(dot, written)| {
+            // A score's divisions may not hold a ninth of a beat exactly.
+            let lasts = written as f64 * f64::from(normal) / f64::from(actual);
+            ((lasts - length as f64).abs() < 1.5).then(|| format!("{value}{dot}{}", TupletText(ratio)))
+        })
+    })
 }
 
 /// The note values `length` is written with, the longest first: one where
@@ -1147,7 +1167,8 @@ impl Writer<'_, '_> {
                     )
                 }
             };
-            let values = values(note.length());
+            let in_tuplet = note.tuplet.and_then(|ratio| tuplet_value(note.length(), ratio));
+            let values = in_tuplet.map_or_else(|| values(note.length()), |value| vec![value]);
             let last = values.len().saturating_sub(1);
             for (nth, value) in values.iter().enumerate() {
                 let ties = |flag: bool| if flag && !silent { "~" } else { "" };

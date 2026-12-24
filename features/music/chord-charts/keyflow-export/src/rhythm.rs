@@ -75,8 +75,9 @@ fn plain(at: Ticks) -> bool {
 }
 
 /// The notes `stretches` (start and end in their bar, one after another) are
-/// written as.
-pub(crate) fn write(stretches: &[(Ticks, Ticks)], bar: Ticks) -> Vec<Written> {
+/// written as. `tuplets` has the one each is written in, where the chart
+/// says; the rest are known by their times.
+pub(crate) fn write(stretches: &[(Ticks, Ticks)], tuplets: &[Option<(u8, u8)>], bar: Ticks) -> Vec<Written> {
     let mut left: Vec<(usize, Ticks, Ticks)> = stretches
         .iter()
         .enumerate()
@@ -86,7 +87,8 @@ pub(crate) fn write(stretches: &[(Ticks, Ticks)], bar: Ticks) -> Vec<Written> {
     left.reverse();
     let mut out: Vec<Written> = Vec::new();
     while let Some(&(of, start, end)) = left.last() {
-        match tuplet_at(&left, bar) {
+        let said = tuplets.get(of).copied().flatten().and_then(|ratio| tuplet_of(&left, ratio, bar));
+        match said.or_else(|| tuplet_at(&left, bar)) {
             Some((length, actual, normal)) => {
                 let from = out.len();
                 while let Some((of, start_here, end)) = left.pop() {
@@ -122,6 +124,19 @@ pub(crate) fn write(stretches: &[(Ticks, Ticks)], bar: Ticks) -> Vec<Written> {
         note.last = ends.get(at + 1) != Some(&note.of);
     }
     out
+}
+
+/// The tuplet of `actual` notes in the time of `normal` that starts with the
+/// last of `left`: the shortest its notes fill.
+fn tuplet_of(left: &[(usize, Ticks, Ticks)], (actual, normal): (u8, u8), bar: Ticks) -> Option<(Ticks, u8, u8)> {
+    let &(_, start, _) = left.last()?;
+    let bounds = || left.iter().rev().map(|&(_, _, end)| end);
+    VALUES.iter().rev().map(|(value, _)| value * i64::from(normal)).find_map(|length| {
+        let until = start + length;
+        let inside = |at: &Ticks| (at - start) * i64::from(actual) % length == 0;
+        let fits = until <= bar && bounds().any(|at| at == until) && bounds().take_while(|&at| at < until).all(|at| inside(&at));
+        fits.then_some((length, actual, normal))
+    })
 }
 
 /// The tuplet that starts with the last of `left`, if its times need one:
