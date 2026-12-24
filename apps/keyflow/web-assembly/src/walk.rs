@@ -23,7 +23,7 @@ use headless_window::{Headless, Modifiers};
 use keyflow_pages::actions::Action;
 use keyflow_pages::playback::{Heard, Playback, Player};
 use keyflow_pages::state::{Entry, Keyflow, Opener};
-use keyflow_pages::supply::{Placer, Supply};
+use keyflow_pages::supply::{MarksKept, Memory, Placer, Remembers, Supply};
 use keyflow_pages::window::KeyflowWindow;
 
 /// A step that takes longer has hung, as far as a person can tell.
@@ -413,7 +413,20 @@ impl Playback for Silent {
     fn mix(&self, _piano: f32) {}
 }
 
-/// The made-up charts, each as a song's too, one empty and one of odd meters and marks.
+/// What's chosen, as a device remembers it.
+#[derive(Default)]
+struct Chosen(std::cell::RefCell<std::collections::BTreeMap<String, String>>);
+
+impl Remembers for Chosen {
+    fn get(&self, what: &str) -> Option<String> {
+        self.0.borrow().get(what).cloned()
+    }
+    fn set(&self, what: &str, value: &str) {
+        self.0.borrow_mut().insert(what.to_owned(), value.to_owned());
+    }
+}
+
+/// The made-up charts, then one empty, one new, one of odd meters and marks, and a song's.
 fn library() -> Vec<Entry> {
     let mut library = super::made_up();
     let bare = |title: &str, text: &str| Entry {
@@ -427,6 +440,16 @@ fn library() -> Vec<Entry> {
     library.push(bare("Empty", ""));
     library.push(bare("New", &format!("New\n{}", keyflow_pages::state::new_chart_text())));
     library.push(bare("Odd", ODD));
+    // A song's: its chart is in tracks, regions and markers, written back at every edit.
+    let first = library[0].text.clone();
+    let song = keyflow_drive::new_song("Kept", |_| first.clone(), |_| false).expect("a song").held.state;
+    let text = session_chart::open(&song)
+        .map(|document| session_chart::text_of(&song, &document))
+        .expect("its chart");
+    library.push(Entry {
+        song: Some(Box::new(song)),
+        ..bare("Kept", &text)
+    });
     library
 }
 
@@ -450,6 +473,8 @@ fn Root(chart: usize) -> Element {
                 unread: false,
             })
         }))),
+        marks: Some(MarksKept(Rc::new(|_: &str, marks| Box::pin(async move { Ok(marks) })))),
+        memory: Some(Memory(Rc::<Chosen>::default())),
         ..Supply::default()
     });
     let opener = use_hook(|| Opener(Rc::new(super::live::live)));
@@ -696,8 +721,9 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 {
                     fault("slow".to_owned(), format!("{step} took {took:?}"))
                 } else {
-                    // What gives it back may take a frame or two.
-                    for _ in 0..20 {
+                    // What gives it back may take a frame or two, or, with no
+                    // screen, until the window's new size is looked at (0.5 s).
+                    for _ in 0..140 {
                         if walker.focused() || !focused {
                             break;
                         }
