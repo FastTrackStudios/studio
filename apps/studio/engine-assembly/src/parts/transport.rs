@@ -296,6 +296,7 @@ impl Engine {
         }
         self.roll_on();
         self.recording_over();
+        self.others_watched();
         let (heard, link) = {
             let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
             let Mode::Follow {

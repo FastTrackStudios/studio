@@ -344,6 +344,13 @@ impl Engine {
         self.session.folder()
     }
 
+    /// Which document the session has open, never waiting for whoever is
+    /// changing it ([`SessionHistory::which`](session_history::SessionHistory::which)):
+    /// how many times another took the open one's place, and its id.
+    pub fn session_document(&self) -> (u64, Option<u64>) {
+        self.session.which()
+    }
+
     /// `act` on `by`'s timeline presence, and sent to everyone as theirs
     /// (their pointer and playhead kept). Refused for someone not in the
     /// session: a presence is a person's (join first).

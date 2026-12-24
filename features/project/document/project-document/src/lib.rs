@@ -412,6 +412,11 @@ impl sync::SharedDocument for ProjectDocument {
         self.changed();
         taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
+
+    fn put_back(&self) -> Option<Update> {
+        // Busy taking something in: with the next.
+        self.try_copy()?.take_put_back().map(Update)
+    }
 }
 
 impl project::Project for ProjectDocument {

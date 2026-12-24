@@ -40,8 +40,20 @@ pub(crate) struct Leaving {
     saving: Mutex<()>,
     /// The folder the last such song was given here.
     kept_in: Mutex<Option<PathBuf>>,
+    /// In a session joined, whether its others are there.
+    joined: Mutex<Option<Others>>,
     /// Said to the window, in turn ([`Engine::take_told`]).
     told: Mutex<std::collections::VecDeque<String>>,
+}
+
+/// The others of a session joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Others {
+    /// None yet: just connected.
+    Awaited,
+    There,
+    /// They were, and now nobody is: what's done from here on is only here.
+    Gone,
 }
 
 /// The most said and not yet shown: with nobody to show it, the oldest go.
@@ -111,14 +123,77 @@ impl Engine {
                 .map_err(|why| carrier::CarrierError::Unreachable { why: why.to_string() })?;
         }
         self.session_service.connect(act.clone())?;
-        match act {
-            ConnectionAction::Connect { .. } => self.is_theirs(),
-            ConnectionAction::Disconnect if self.session.folder().is_none() && self.opened_as().is_none() => {
-                self.opened_untitled(None);
+        let joined = match act {
+            ConnectionAction::Connect { .. } => {
+                self.a_copy_of_theirs();
+                Some(Others::Awaited)
             }
-            ConnectionAction::Share | ConnectionAction::Disconnect => {}
-        }
+            ConnectionAction::Disconnect => {
+                self.left_with_a_copy();
+                None
+            }
+            ConnectionAction::Share => {
+                self.session.is_shared();
+                None
+            }
+        };
+        *self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner) = joined;
         Ok(())
+    }
+
+    /// What's open is a copy of theirs, which goes as they open another
+    /// song. Only where songs are kept: what was open here was kept first.
+    fn a_copy_of_theirs(&self) {
+        self.is_theirs();
+        let keeps = self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner).is_some();
+        self.session.joins(keeps);
+    }
+
+    /// Out of their session, or left alone in it: what's open is ours now,
+    /// worth keeping once it's edited here.
+    fn left_with_a_copy(&self) {
+        self.session.is_ours();
+        if self.session.folder().is_none() && self.opened_as().is_none() {
+            self.opened_untitled(None);
+        }
+    }
+
+    /// In a session joined, the others going and coming back: with nobody
+    /// there, an edit is only here, and kept as one's own song would be; as
+    /// they're back, it's kept before theirs takes its place.
+    pub(crate) fn others_watched(&self) {
+        let now = *self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(before) = now else { return };
+        let Some(others) = self.session_host.others() else { return };
+        let there = others > 0;
+        let now = match (before, there) {
+            (Others::Awaited | Others::Gone, true) => {
+                if let Err(why) = self.keep_if_untitled() {
+                    // Tried again: until then it's ours, and theirs doesn't
+                    // take its place.
+                    tracing::debug!(%why, "what was done alone isn't kept yet");
+                    return;
+                }
+                self.a_copy_of_theirs();
+                Others::There
+            }
+            (Others::There, false) => {
+                tracing::info!("the others in the session are gone: what's done now is kept here");
+                self.left_with_a_copy();
+                Others::Gone
+            }
+            (Others::Awaited | Others::Gone, false) | (Others::There, true) => return,
+        };
+        let mut joined = self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner);
+        // Unless it was left meanwhile.
+        if *joined == Some(before) {
+            *joined = Some(now);
+        }
+    }
+
+    /// Whether everybody else in the session joined is gone.
+    fn is_alone(&self) -> bool {
+        *self.leaving.joined.lock().unwrap_or_else(PoisonError::into_inner) == Some(Others::Gone)
     }
 
     /// Which document is open: what [`keep_untitled_of`](Self::keep_untitled_of)
@@ -129,11 +204,11 @@ impl Engine {
 
     /// Whether the song open could be given a folder of its own: it has
     /// none, there's somewhere to keep it, and it's this Studio's, not that
-    /// of a session joined.
+    /// of a session joined whose others are there.
     fn has_no_folder(&self) -> bool {
         self.session.folder().is_none()
             && self.leaving.home.lock().unwrap_or_else(PoisonError::into_inner).is_some()
-            && !matches!(self.session_service.status().connection, carrier::Connection::Joined { .. })
+            && (self.is_alone() || !matches!(self.session_service.status().connection, carrier::Connection::Joined { .. }))
     }
 
     /// Whether the song open is only in memory: it has no folder, and it
