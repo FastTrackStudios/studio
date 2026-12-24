@@ -12,6 +12,8 @@ kind = "impl"
 [dependencies]
 setlist.workspace = true
 people.workspace = true
+# A person's and a team's files, the same text as `people-files`.
+people-text.workspace = true
 song.workspace = true
 song-key.workspace = true
 thiserror = { workspace = true, features = ["std"] }

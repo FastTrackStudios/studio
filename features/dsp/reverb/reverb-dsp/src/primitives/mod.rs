@@ -19,4 +19,5 @@ pub mod response_curves;
 pub mod reverb_line;
 pub mod saturation;
 pub mod spectral_delay;
+pub mod tail_convolver;
 pub mod tilt_eq;

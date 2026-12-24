@@ -5,15 +5,15 @@
 //! this machine's own apps, picks it, and runs `lighting_setlist` (read from
 //! *that* machine's files), `transport_play` and `read_get_transport` on it.
 
-use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use device_link::relay::{self, Config, Tokens};
-use serde_json::{Value, json};
+use mcp_client::Mcp;
+use serde_json::json;
 
 const TITLE: &str = "Out Of The Black";
 
@@ -42,58 +42,6 @@ fn command(root: &Path, runtime: &Path) -> Command {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"));
     command
-}
-
-struct Mcp {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next: u64,
-}
-
-impl Mcp {
-    fn start(mut command: Command) -> Mcp {
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("ignition mcp starts");
-        let input = child.stdin.take().expect("its stdin");
-        let output = BufReader::new(child.stdout.take().expect("its stdout"));
-        let mut mcp = Mcp { child, input, output, next: 0 };
-        mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} }));
-        writeln!(mcp.input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        mcp
-    }
-
-    fn ask(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        writeln!(self.input, "{}", json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params })).expect("sent");
-        loop {
-            let mut line = String::new();
-            assert!(self.output.read_line(&mut line).expect("read") > 0, "ignition mcp closed while asked {method}");
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(self.next) {
-                return reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}"));
-            }
-        }
-    }
-
-    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
-        let result = self.ask("tools/call", json!({ "name": tool, "arguments": args }));
-        let text = result["content"].as_array().and_then(|parts| parts.iter().find(|part| part["type"] == "text")).and_then(|part| part["text"].as_str()).unwrap_or_default().to_owned();
-        if result["isError"] == true {
-            return Err(text);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
-    }
-
-    fn must(&mut self, tool: &str, args: Value) -> Value {
-        self.call(tool, args.clone()).unwrap_or_else(|why| panic!("{tool} {args}: {why}"))
-    }
-}
-
-impl Drop for Mcp {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 /// A child stopped (SIGTERM, so it stops what it started) when dropped,
@@ -155,7 +103,7 @@ fn an_agent_reaches_a_desktop_ignition_on_another_machine_through_the_relay() {
     let mut agent = command(root.path(), &here);
     agent.args(["mcp", "--relay", &url, "--relay-token-file"]).arg(&token_file);
     let mut mcp = Mcp::start(agent);
-    let names: Vec<String> = mcp.ask("tools/list", json!({}))["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).collect();
+    let names = mcp.tools();
     assert!(names.contains(&"studio_devices".to_owned()) && names.contains(&"studio_use_device".to_owned()), "{names:?}");
     assert!(mcp.call("transport_play", json!({})).unwrap_err().contains("studio.use_device"), "no app here and none chosen: it says to choose");
 

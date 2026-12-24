@@ -633,6 +633,14 @@ pub trait PluginHost {
     /// while it's active.
     fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<Ports, PluginError>;
 
+    /// Tell `instance` whether it's rendered offline (VST3's `kOffline`,
+    /// CLAP's offline render mode), as REAPER tells a plug-in: some choose
+    /// other algorithms then. A new instance is told what its host was made
+    /// for; a render's copy of the song shares the host of an engine that
+    /// may play live, and says otherwise here. A format or a plug-in with
+    /// no such mode takes it and plays the same. Refused while it's active.
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError>;
+
     /// Load what [`save_state`](PluginHost::save_state) gave, from this
     /// plug-in. Every value it held comes back.
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError>;

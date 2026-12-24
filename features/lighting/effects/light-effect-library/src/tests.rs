@@ -17,6 +17,12 @@ return {
 }
 "#;
 
+/// A library whose effects may take their time: only the tests of the budget
+/// itself (their own [`Limits`]) are timed, so a busy machine fails none.
+fn unhurried() -> Library {
+    Library::new(Limits { frame: Duration::from_secs(60), load: Duration::from_secs(60), ..Limits::default() })
+}
+
 fn fixtures<'a>(groups: &'a [&'a str], can: &'a [Attribute]) -> Vec<Fixture<'a>> {
     (0..4)
         .map(|index| Fixture {
@@ -59,7 +65,7 @@ fn every_shipped_file_is_listed() {
 
 #[test]
 fn a_frame_effect_reads_the_clock_hits_and_params() {
-    let mut library = Library::default();
+    let mut library = unhurried();
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     let can = [Attribute::Dimmer];
     let fixtures = fixtures(&["Wash"], &can);
@@ -116,11 +122,7 @@ return {
 /// is gone from `ctx.hits`, and each track's level is in `ctx.audio.tracks`.
 #[test]
 fn a_frame_effect_reads_the_section_hits_and_tracks() {
-    // A generous budget: what's tested is what ctx carries, not the time.
-    let mut library = Library::new(Limits {
-        frame: Duration::from_secs(1),
-        ..Limits::default()
-    });
+    let mut library = unhurried();
     assert_eq!(library.load("hears", HEARS), Loaded::Ok);
     let can = [Attribute::Dimmer];
     let fixtures = fixtures(&["Wash"], &can);
@@ -176,7 +178,7 @@ fn a_frame_effect_reads_the_section_hits_and_tracks() {
 
 #[test]
 fn a_broken_reload_keeps_the_last_good_version() {
-    let mut library = Library::default();
+    let mut library = unhurried();
     assert_eq!(library.load("wave", WAVE), Loaded::Ok);
     let Loaded::Kept(error) = library.load("wave", "return { frame = function( end }") else {
         panic!("a syntax error loaded")
@@ -204,7 +206,8 @@ fn a_runaway_frame_stops_at_its_budget_and_gives_the_last_good_frame() {
         return { Dimmer = 0.5 }
       end }";
     let mut library = Library::new(Limits {
-        frame: Duration::from_millis(5),
+        // The good frame before must fit in it on a busy machine; the runaway one never does.
+        frame: Duration::from_millis(500),
         ..Limits::default()
     });
     assert_eq!(library.load("runaway", runaway), Loaded::Ok);
@@ -237,7 +240,7 @@ fn a_runaway_file_stops_at_its_load_budget() {
 
 #[test]
 fn a_file_cannot_reach_outside_the_sandbox() {
-    let mut library = Library::default();
+    let mut library = unhurried();
     for escape in [
         "return require('x')",
         "return load('return 1')()",
@@ -305,8 +308,7 @@ fn attribute_names_round_trip() {
 /// columns of six, two of eight far wider, one lamp, a flat line.
 #[test]
 fn every_frame_effect_plays_on_any_rig() {
-    // Time isn't what's tested: a loaded test machine mustn't trip the budget.
-    let mut library = Library::new(Limits { frame: Duration::from_secs(1), load: Duration::from_secs(5), ..Limits::default() });
+    let mut library = unhurried();
     assert!(library.load_all(shipped::FILES.iter().copied()).is_empty());
     let can = [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt];
     let rig = |columns: &[f32], rows: &[f32]| -> Vec<Fixture<'static>> {

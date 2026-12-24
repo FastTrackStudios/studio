@@ -1,19 +1,17 @@
 //! Old Signal's opening screen over the window while a rig loads: the
 //! remembered rig at a start, and a rig chosen in the rig chooser. The rig
-//! here is slow to make (as captures and a device are), so the screen is
-//! seen, then lifts once the rig plays.
+//! here is made only when the test says (as captures and a device take their
+//! time), so the screen is seen, then lifts once the rig plays.
 
 use super::common;
 
 use std::time::Duration;
 
-use common::{Run, desktop_with, library};
+use common::{Gate, Run, desktop_with, library};
 use signal_pages::{HostRef, Mode, RigNow};
 
 /// An iPad held sideways: the rig's whole screen.
 const SIZE: (u32, u32) = (1194, 834);
-/// How long the slow rig takes to make.
-const SLOW: Duration = Duration::from_millis(1500);
 
 fn playing(host: &HostRef) -> Option<String> {
     match host.0.rig() {
@@ -26,7 +24,9 @@ fn playing(host: &HostRef) -> Option<String> {
 fn the_remembered_rig_loads_under_the_opening_screen() {
     let root = tempfile::tempdir().expect("a folder");
     let library = library(root.path());
-    let (host, rigs) = desktop_with(root.path(), &library, Mode::Standalone, None, true, SLOW);
+    let gate = Gate::shut();
+    let (host, rigs) = desktop_with(root.path(), &library, Mode::Standalone, None, true, gate.clone());
+    let opener = gate.opener();
     assert!(host.0.rig().loading(), "the window opens before the rig is in: {:?}", host.0.rig());
     let mut run = Run::open(host.clone(), SIZE);
 
@@ -36,6 +36,7 @@ fn the_remembered_rig_loads_under_the_opening_screen() {
     assert!(rigs.borrow().is_empty(), "the rig is still being made");
 
     run.step = "the rig in";
+    drop(opener);
     run.until("the loading screen gone", Duration::from_secs(20), |run| !run.has("[data-signal-loading]"));
     assert_eq!(playing(&host).as_deref(), Some("Worship Guitar"), "the remembered rig plays");
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "made once");
@@ -46,7 +47,9 @@ fn the_remembered_rig_loads_under_the_opening_screen() {
 fn a_rig_chosen_loads_under_the_opening_screen() {
     let root = tempfile::tempdir().expect("a folder");
     let library = library(root.path());
-    let (host, rigs) = desktop_with(root.path(), &library, Mode::Standalone, None, false, SLOW);
+    let gate = Gate::shut();
+    let (host, rigs) = desktop_with(root.path(), &library, Mode::Standalone, None, false, gate.clone());
+    let opener = gate.opener();
     let mut run = Run::open(host.clone(), SIZE);
 
     run.step = "the rig chooser";
@@ -60,8 +63,10 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
     run.tap("[data-signal-rig-choice]");
     run.until("the loading screen", Duration::from_secs(5), |run| run.has("[data-signal-loading]"));
     assert!(host.0.rig().loading(), "it loads: {:?}", host.0.rig());
+    assert!(rigs.borrow().is_empty(), "the rig is still being made");
 
     run.step = "the rig in";
+    drop(opener);
     run.until("the loading screen gone", Duration::from_secs(20), |run| !run.has("[data-signal-loading]"));
     assert_eq!(playing(&host).as_deref(), Some("Worship Guitar"), "the chosen rig plays");
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "made once");

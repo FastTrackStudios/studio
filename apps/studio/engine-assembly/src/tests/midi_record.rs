@@ -1,19 +1,17 @@
-//! MIDI from a port is recorded and heard: a virtual keyboard (the
-//! computer's own virtual port, CoreMIDI or ALSA: no hardware) plays into
-//! an armed synth track while recording. The notes become a MIDI take on
+//! MIDI from a port is recorded and heard: a keyboard plugged into a
+//! computer made here (`midi_ports::fake`: no hardware, no driver) plays
+//! into an armed synth track while recording. The notes become a MIDI take on
 //! the frames the ports' stamping rule gives (the clock is the test's, so
 //! where they land is worked out, not timed), and the track hears them
 //! through its synth meanwhile (monitoring on auto: heard while
-//! recording). A note from another port isn't the track's. Windows can't
-//! make virtual ports.
+//! recording). A note from another port isn't the track's.
 
 use super::studio_parts;
 use std::sync::Arc;
 
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
 use midi_item::MidiItem;
-use midi_ports::{Clock, MidiPorts};
-use midir::os::unix::VirtualOutput;
+use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
 use mixer::{Input, MixerAction, Monitoring};
 use project::{Project, ProjectAction};
 use recording::RecorderAction;
@@ -23,10 +21,10 @@ use transport::{Transport, TransportAction};
 
 const BLOCK: u32 = 512;
 
-/// A virtual keyboard named `name`, enabled on `ports`; its device number.
-fn keyboard(ports: &MidiPorts, name: &str) -> (midir::MidiOutputConnection, u8) {
-    let keyboard = midir::MidiOutput::new("studio test keyboard").unwrap().create_virtual(name).expect("a virtual source");
-    ports.rescan().unwrap();
+/// A keyboard named `name` plugged into `computer`, enabled on `ports`; its
+/// device number.
+fn keyboard(computer: &Computer, ports: &MidiPorts, name: &str) -> (Source, u8) {
+    let keyboard = computer.source("studio test keyboard", name);
     let listed = ports.state();
     let inputs: Vec<_> = listed.devices(Direction::Input).collect();
     let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
@@ -43,15 +41,6 @@ fn block(engine: &Engine) -> Vec<f32> {
     let mut samples = Vec::new();
     engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
     samples.into_iter().step_by(2).collect()
-}
-
-/// Wait (bounded) until the ports have taken in `count` messages.
-fn arrived(ports: &MidiPorts, count: u64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while ports.arrived() < count {
-        assert!(std::time::Instant::now() < deadline, "the message didn't arrive");
-        std::thread::yield_now();
-    }
 }
 
 /// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
@@ -80,10 +69,10 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
     engine.new_session(folder.path()).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let clock = Clock::manual(0);
-    let ports = Arc::new(MidiPorts::new("studio record tests", clock.clone()).expect("the MIDI driver answers"));
-    let id = format!("studio-record-test-{}", std::process::id());
-    let (mut keys, device) = keyboard(&ports, &format!("{id} Keys"));
-    let (mut other, _) = keyboard(&ports, &format!("{id} Pads"));
+    let computer = Computer::new();
+    let ports = Arc::new(computer.ports("studio record tests", clock.clone()).unwrap());
+    let (mut keys, device) = keyboard(&computer, &ports, "Keys");
+    let (mut other, _) = keyboard(&computer, &ports, "Pads");
     engine.open_midi(ports.clone());
     engine
         .project
@@ -106,17 +95,17 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
     clock.set(1_000);
     assert!(block(&engine).iter().all(|sample| *sample == 0.0));
     clock.set(3_500);
-    keys.send(&[0x90, 60, 100]).unwrap();
-    other.send(&[0x90, 67, 100]).unwrap();
-    arrived(&ports, 2);
+    keys.send(&[0x90, 60, 100]);
+    other.send(&[0x90, 67, 100]);
+    assert_eq!(ports.arrived(), 2);
     clock.set(11_000);
     let heard: Vec<f32> = (0..4).flat_map(|_| block(&engine)).collect();
     assert!(heard.iter().any(|sample| *sample != 0.0), "heard through its synth while recording");
     // The note-off 10 ms on: frame 632 + 480 = 1,112 of the window after
     // block 4 (rendered by 21 ms), 120 frames into block 5: frame 2,680.
     clock.set(13_500);
-    keys.send(&[0x80, 60, 0]).unwrap();
-    arrived(&ports, 3);
+    keys.send(&[0x80, 60, 0]);
+    assert_eq!(ports.arrived(), 3);
     clock.set(21_000);
     for _ in 0..4 {
         block(&engine);

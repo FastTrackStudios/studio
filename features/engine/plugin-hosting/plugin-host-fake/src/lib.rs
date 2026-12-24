@@ -401,6 +401,14 @@ impl PluginHost for FakeHost {
         Ok(self.describe(plugin)?.ports)
     }
 
+    /// It sounds the same either way.
+    fn set_offline(&self, instance: InstanceId, _offline: bool) -> Result<(), PluginError> {
+        self.with_running(instance, |running| match running.instance.lifecycle {
+            Lifecycle::Inactive => Ok(()),
+            _ => Err(PluginError::AlreadyActive),
+        })
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         let parameters = self.parameters(instance)?;
         let values = decode(&parameters, &state)?;

@@ -13,11 +13,11 @@
 //! The children's home, data and runtime folders are the test's own.
 
 use std::{
-    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::Command,
 };
 
+use mcp_client::Mcp;
 use serde_json::{Value, json};
 
 const TITLE: &str = "Out Of The Black";
@@ -59,73 +59,22 @@ fn library(root: &Path) -> PathBuf {
     library
 }
 
-/// `ignition mcp --library` and a client of it.
-struct Mcp {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next: u64,
-}
-
-impl Mcp {
-    fn start(root: &Path, runtime: &Path, library: &Path) -> Mcp {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ignition"))
-            .args(["mcp", "--library"])
-            .arg(library)
-            .args(["--setlist", "test"])
-            .env("OTEL_SDK_DISABLED", "true")
-            .env("XDG_RUNTIME_DIR", runtime)
-            .env("HOME", root.join("home"))
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("XDG_DATA_HOME", root.join("data"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("ignition mcp starts");
-        let input = child.stdin.take().expect("its stdin");
-        let output = BufReader::new(child.stdout.take().expect("its stdout"));
-        let mut mcp = Mcp { child, input, output, next: 0 };
-        let init = mcp.ask("initialize", json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} }));
-        assert_eq!(init["serverInfo"]["name"], "Ignition", "{init}");
-        assert!(init["instructions"].as_str().unwrap_or_default().contains("lighting_check"), "{init}");
-        writeln!(mcp.input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        mcp
-    }
-
-    fn ask(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        writeln!(self.input, "{}", json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params })).expect("sent");
-        loop {
-            let mut line = String::new();
-            assert!(self.output.read_line(&mut line).expect("read") > 0, "ignition mcp closed while asked {method}");
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(self.next) {
-                return reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}"));
-            }
-        }
-    }
-
-    /// A tool's answer (its text read as JSON), or what refused it.
-    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
-        let result = self.ask("tools/call", json!({ "name": tool, "arguments": args }));
-        let text = result["content"].as_array().and_then(|parts| parts.iter().find(|part| part["type"] == "text")).and_then(|part| part["text"].as_str()).unwrap_or_default().to_owned();
-        if result["isError"] == true {
-            return Err(text);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
-    }
-
-    fn must(&mut self, tool: &str, args: Value) -> Value {
-        self.call(tool, args.clone()).unwrap_or_else(|why| panic!("{tool} {args}: {why}"))
-    }
-
-    /// The server ends with its stdin; the headless Ignition it started with it.
-    fn end(mut self) {
-        drop(self.input);
-        let status = self.child.wait().expect("it ends");
-        assert!(status.success(), "ignition mcp ended {status}");
-    }
+/// `ignition mcp --library` started, and a client of it.
+fn start(root: &Path, runtime: &Path, library: &Path) -> Mcp {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ignition"));
+    command
+        .args(["mcp", "--library"])
+        .arg(library)
+        .args(["--setlist", "test"])
+        .env("OTEL_SDK_DISABLED", "true")
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"));
+    let mcp = Mcp::start(command);
+    assert_eq!(mcp.init["serverInfo"]["name"], "Ignition", "{}", mcp.init);
+    assert!(mcp.init["instructions"].as_str().unwrap_or_default().contains("lighting_check"), "{}", mcp.init);
+    mcp
 }
 
 /// Answering control sockets' cards left in the runtime folder.
@@ -139,10 +88,10 @@ fn an_agent_programs_a_song_makes_an_effect_and_a_look_checks_saves_and_finds_it
     // A short runtime folder: a socket's path has a limit (SUN_LEN).
     let runtime = tempfile::Builder::new().prefix("ign").tempdir_in("/tmp").expect("a runtime folder");
     let library = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
 
     // Ignition's tools and prompts: the lights, never the mixer or a window.
-    let tools: Vec<String> = mcp.ask("tools/list", json!({}))["tools"].as_array().expect("tools").iter().map(|tool| tool["name"].as_str().unwrap_or_default().to_owned()).collect();
+    let tools = mcp.tools();
     for needed in ["lighting_setlist", "studio_use_song", "lighting_place", "lighting_change", "lighting_check", "lighting_picture", "effect_library_create_effect_file", "project_file_save_session", "transport_play", "lighting_busk_look", "lighting_busk_looks"] {
         assert!(tools.contains(&needed.to_owned()), "{needed} isn't a tool: {tools:?}");
     }
@@ -241,7 +190,7 @@ fn an_agent_programs_a_song_makes_an_effect_and_a_look_checks_saves_and_finds_it
     assert!(text.contains("test sweep") && text.contains("Test Teal"), "saved in the session");
 
     // Served again: the change is there.
-    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    let mut again = start(root.path(), runtime.path(), &library);
     again.must("studio_use_song", json!({ "song": TITLE }));
     let shows = again.must("lighting_shows", json!({})).to_string();
     assert!(shows.contains("test sweep") && shows.contains("Test Teal"), "found again: {}", &shows[..shows.len().min(600)]);

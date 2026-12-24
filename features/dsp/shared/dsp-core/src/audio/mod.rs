@@ -25,6 +25,7 @@ pub mod prng;
 pub mod slew;
 pub mod smoothing;
 pub mod soft_clip;
+pub mod spectrum;
 pub mod stereo;
 pub mod watched;
 pub mod window;

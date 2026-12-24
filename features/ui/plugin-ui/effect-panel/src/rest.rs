@@ -90,11 +90,11 @@ impl Watch {
 
     /// Whether `now`, the picture at `t` ms, is still changing: it differs
     /// from the ones before, or hasn't been the same for long enough yet.
-    pub(crate) fn changing(&mut self, now: Scene, t: f64) -> bool {
+    pub(crate) fn changing(&mut self, now: &Scene, t: f64) -> bool {
         match &self.last {
-            Some((last, since)) if *last == now => t - since < self.quiet_ms,
+            Some((last, since)) if last == now => t - since < self.quiet_ms,
             _ => {
-                self.last = Some((now, t));
+                self.last = Some((now.clone(), t));
                 true
             }
         }

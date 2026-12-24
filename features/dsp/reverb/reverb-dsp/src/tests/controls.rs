@@ -77,8 +77,7 @@ fn the_decay_rate_multiplies_the_tail() {
 fn freeze_holds_the_tail_and_takes_nothing_in() {
     // Every looped engine holds; one with no loop (an impulse response, a
     // handful of reflections, a window) has nothing to hold and dies away.
-    // (Velvet's is too slow to play here, and has none.)
-    for profile in PROFILES.iter().filter(|p| p.algorithm != AlgorithmType::Velvet) {
+    for profile in PROFILES {
         let mut chain = chain(profile, |c| c.params.decay = 0.5);
         let mut noise = XorShift32::new(0x77aa_3311);
         play(&mut chain, &mut noise, SECOND, 0.1);

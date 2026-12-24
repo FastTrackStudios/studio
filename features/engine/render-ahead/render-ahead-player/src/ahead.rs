@@ -17,6 +17,13 @@ use crate::{Aim, Chunk, Control, Counters, Course, Feed, POOL, Place, Rings, Wra
 
 /// What renders the tracks ahead: the engine's part of the render ahead.
 pub trait Ahead: Send {
+    /// Take hold of what it renders, until [`handed_over`](Self::handed_over).
+    /// `false`: it isn't the render ahead's now (the block has taken it
+    /// back), so nothing is rendered and nothing handed over. While it's
+    /// held the block can't start another run with it.
+    fn begin(&mut self) -> bool {
+        true
+    }
     /// The tracks ahead over `frames` frames from timeline sample `at`, into
     /// `feed` (it resets it: the master, the live tracks' lanes, the
     /// meters).
@@ -289,6 +296,23 @@ impl Worker {
                 }
             }
             let (frames, next) = place.course.next(want, wrap);
+            // The block may have taken the steps back since this round
+            // began. Then there is nothing to render, and an empty chunk
+            // handed over would be played: the tracks ahead silent for it,
+            // and a block behind the rest from there.
+            if !self.ahead.begin() {
+                spare.push(chunk);
+                std::thread::park_timeout(REST);
+                continue;
+            }
+            // Or taken them back, and handed them over again for another
+            // run: rendered at this one's place, they would be somewhere
+            // else when the new run renders. From here none can start.
+            if self.control.paused.load(Ordering::SeqCst) || self.control.generation.load(Ordering::Acquire) != generation {
+                spare.push(chunk);
+                self.ahead.handed_over();
+                continue;
+            }
             let started = Instant::now();
             self.ahead.render(place.course.at, frames, &mut chunk.feed);
             self.counters.render_ns.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);

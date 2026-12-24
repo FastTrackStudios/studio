@@ -11,12 +11,12 @@
 //! The children's home, data and runtime folders are the test's own.
 
 use std::{
-    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
+use mcp_client::Mcp;
 use serde_json::{Value, json};
 
 /// Where the recital's songs are, unless `SIGNAL_RECITAL` says.
@@ -90,27 +90,7 @@ fn isolate(command: &mut Command, root: &Path, runtime: &Path) {
         .env("XDG_RUNTIME_DIR", runtime)
         .env("HOME", root.join("home"))
         .env("XDG_CONFIG_HOME", root.join("config"))
-        .env("XDG_DATA_HOME", root.join("data"))
-        // A headless Signal it starts writes its stderr here (`headless_logs`).
-        .env("STUDIO_HEADLESS_LOG", root.join("headless"));
-}
-
-/// The end of every headless Signal's stderr under `root`: why one didn't
-/// answer, said where the test fails.
-fn headless_logs(root: &Path) -> String {
-    let Ok(entries) = std::fs::read_dir(root.join("headless")) else {
-        return "no headless Signal was started".into();
-    };
-    entries
-        .filter_map(Result::ok)
-        .map(|entry| {
-            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            let lines: Vec<&str> = text.lines().collect();
-            let tail = lines[lines.len().saturating_sub(40)..].join("\n");
-            format!("--- {} ---\n{tail}", entry.path().display())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .env("XDG_DATA_HOME", root.join("data"));
 }
 
 /// A short runtime folder: a socket's path has a limit (SUN_LEN).
@@ -118,101 +98,24 @@ fn runtime() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("sig").tempdir_in("/tmp").expect("a runtime folder")
 }
 
-/// `signal mcp …` and a client of it.
-struct Mcp {
-    /// Its scratch folder (the headless Signals' logs are under it).
-    root: PathBuf,
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next: u64,
+/// `signal mcp --library <library> --setlist test` started, and a client of it.
+fn start(root: &Path, runtime: &Path, library: &Path) -> Mcp {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_signal"));
+    command.args(["mcp", "--library"]).arg(library).args(["--setlist", "test"]);
+    isolate(&mut command, root, runtime);
+    started(command)
 }
 
-impl Mcp {
-    /// `signal mcp --library <library> --setlist test`.
-    fn start(root: &Path, runtime: &Path, library: &Path) -> Mcp {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_signal"));
-        command.args(["mcp", "--library"]).arg(library).args(["--setlist", "test"]);
-        Mcp::spawn(command, root, runtime, Stdio::inherit())
-    }
-
-    fn spawn(mut command: Command, root: &Path, runtime: &Path, stderr: Stdio) -> Mcp {
-        isolate(&mut command, root, runtime);
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(stderr)
-            .spawn()
-            .expect("signal mcp starts");
-        let input = child.stdin.take().expect("its stdin");
-        let output = BufReader::new(child.stdout.take().expect("its stdout"));
-        let mut mcp = Mcp {
-            root: root.to_path_buf(),
-            child,
-            input,
-            output,
-            next: 0,
-        };
-        let init = mcp.ask(
-            "initialize",
-            json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} }),
-        );
-        assert_eq!(init["serverInfo"]["name"], "Signal", "{init}");
-        assert!(
-            init["instructions"].as_str().unwrap_or_default().contains("signal_change"),
-            "{init}"
-        );
-        writeln!(mcp.input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        mcp
-    }
-
-    fn ask(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        writeln!(
-            self.input,
-            "{}",
-            json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params })
-        )
-        .expect("sent");
-        loop {
-            let mut line = String::new();
-            assert!(
-                self.output.read_line(&mut line).expect("read") > 0,
-                "signal mcp closed while asked {method}; the headless Signals said:\n{}",
-                headless_logs(&self.root)
-            );
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(self.next) {
-                return reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}"));
-            }
-        }
-    }
-
-    /// A tool's answer (its text read as JSON), or what refused it.
-    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
-        let result = self.ask("tools/call", json!({ "name": tool, "arguments": args }));
-        let text = result["content"]
-            .as_array()
-            .and_then(|parts| parts.iter().find(|part| part["type"] == "text"))
-            .and_then(|part| part["text"].as_str())
-            .unwrap_or_default()
-            .to_owned();
-        if result["isError"] == true {
-            return Err(text);
-        }
-        Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
-    }
-
-    fn must(&mut self, tool: &str, args: Value) -> Value {
-        self.call(tool, args.clone()).unwrap_or_else(|why| panic!("{tool} {args}: {why}"))
-    }
-
-    /// The server ends with its stdin; the headless Signal it started with it.
-    fn end(mut self) {
-        drop(self.input);
-        let status = self.child.wait().expect("it ends");
-        assert!(status.success(), "signal mcp ended {status}");
-    }
+/// `command` (a `signal mcp`) started, and a client of it.
+fn started(command: Command) -> Mcp {
+    let mcp = Mcp::start(command);
+    assert_eq!(mcp.init["serverInfo"]["name"], "Signal", "{}", mcp.init);
+    assert!(
+        mcp.init["instructions"].as_str().unwrap_or_default().contains("signal_change"),
+        "{}",
+        mcp.init
+    );
+    mcp
 }
 
 /// Answering control sockets' cards left in the runtime folder.
@@ -272,7 +175,7 @@ fn signal_offers_its_tools_and_prompts_and_never_the_lights_or_the_faders() {
     let root = scratch();
     let runtime = runtime();
     let (library, _) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     let tools: Vec<String> = mcp.ask("tools/list", json!({}))["tools"]
         .as_array()
         .expect("tools")
@@ -333,7 +236,7 @@ fn an_agent_builds_a_rig_reads_it_back_saves_it_and_finds_it_again() {
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("studio_use_song", json!({ "song": title }));
     let (guitar, _) = two_tracks(&mut mcp);
     let owner = json!({ "track": guitar });
@@ -428,7 +331,7 @@ fn an_agent_builds_a_rig_reads_it_back_saves_it_and_finds_it_again() {
     assert_eq!(cards(runtime.path()), 0, "the headless Signal it started is stopped");
 
     // Served again: the rig is there, its values with it.
-    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    let mut again = start(root.path(), runtime.path(), &library);
     again.must("studio_use_song", json!({ "song": title }));
     let chain = blocks(&mut again, guitar);
     assert_eq!(
@@ -447,7 +350,7 @@ fn an_agent_saves_a_chain_as_a_preset_puts_it_on_another_track_renames_and_delet
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("tools", json!({ "sets": ["signal_chain"] }));
     mcp.must("studio_use_song", json!({ "song": title }));
     let (guitar, second) = two_tracks(&mut mcp);
@@ -558,7 +461,7 @@ fn an_agent_programs_a_songs_changes_as_scenes_per_section_and_finds_them_again(
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("studio_use_song", json!({ "song": title }));
     let (guitar, _) = two_tracks(&mut mcp);
     let owner = json!({ "track": guitar });
@@ -614,7 +517,7 @@ fn an_agent_programs_a_songs_changes_as_scenes_per_section_and_finds_them_again(
     mcp.end();
 
     // Served again: the scenes are the song's, and recall as they were.
-    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    let mut again = start(root.path(), runtime.path(), &library);
     again.must("studio_use_song", json!({ "song": title }));
     let snapshots = again.must("read_get_project", json!({}))["snapshots"].clone();
     assert!(
@@ -653,7 +556,7 @@ fn an_agent_checks_a_rig_for_kinds_that_do_not_exist_plugins_blocks_off_and_rout
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("studio_use_song", json!({ "song": title }));
     let (first, second) = two_tracks(&mut mcp);
     let owner = json!({ "track": first });
@@ -778,13 +681,6 @@ impl agent_socket::Host for Fake {
     }
 }
 
-fn stderr_of(mut child: Child) -> String {
-    let mut text = String::new();
-    child.stderr.take().expect("stderr").read_to_string(&mut text).expect("read");
-    child.wait().expect("ended");
-    text
-}
-
 /// Attach: the newest running *Signal*, never a Studio or another app
 /// beside it, a newer one included; none running says which are; `--start` starts one.
 #[test]
@@ -806,13 +702,8 @@ fn signal_mcp_attaches_to_a_running_signal_and_never_to_another_app() {
 
     // Only another app running: no Signal, and it says which is running.
     let studio = fake("Studio");
-    let refused = attach(&[])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("starts");
-    let said = stderr_of(refused);
+    let refused = attach(&[]).stdin(Stdio::null()).output().expect("runs");
+    let said = String::from_utf8_lossy(&refused.stderr);
     assert!(
         said.contains("no Signal is running") && said.contains("Studio") && said.contains("signal mcp --start"),
         "{said}"
@@ -820,20 +711,9 @@ fn signal_mcp_attaches_to_a_running_signal_and_never_to_another_app() {
     drop(studio);
 
     // `--start`: a headless Signal started and attached to; it keeps running.
-    let command = attach(&["--start"]);
-    let mut started = Mcp::spawn(command, root.path(), runtime.path(), Stdio::piped());
-    let mut stderr = String::new();
-    let tools = started.ask("tools/list", json!({}));
-    assert!(tools.to_string().contains("effects_add_block"));
-    drop(started.input);
-    started.child.wait().expect("ends");
-    started
-        .child
-        .stderr
-        .take()
-        .expect("stderr")
-        .read_to_string(&mut stderr)
-        .expect("read");
+    let mut signal = started(attach(&["--start"]));
+    assert!(signal.tools().contains(&"effects_add_block".to_owned()));
+    let stderr = signal.end();
     let pid: u32 = stderr
         .split("started a headless Signal, process ")
         .nth(1)
@@ -843,17 +723,14 @@ fn signal_mcp_attaches_to_a_running_signal_and_never_to_another_app() {
 
     // A Studio newer than the Signal is on the machine now: the next server still attaches to the Signal.
     let newer = fake("Studio");
-    let mut again = Mcp::spawn(attach(&[]), root.path(), runtime.path(), Stdio::piped());
+    let mut again = started(attach(&[]));
     again.must("studio_use_song", json!({ "song": title }));
     let project = again.must("read_get_project", json!({}));
     assert!(
         project["tracks"].as_array().is_some_and(|tracks| !tracks.is_empty()),
         "the Signal's song is open to it"
     );
-    drop(again.input);
-    again.child.wait().expect("ends");
-    let mut said = String::new();
-    again.child.stderr.take().expect("stderr").read_to_string(&mut said).expect("read");
+    let said = again.end();
     assert!(said.contains(&format!("attached to Signal, process {pid}")), "{said}");
     drop(newer);
 
@@ -894,9 +771,10 @@ fn playing(mcp: &mut Mcp) -> String {
         .to_owned()
 }
 
-/// Waits (real time: the song is playing) until the rig plays `wanted`.
-fn wait_for_patch(mcp: &mut Mcp, wanted: &str, seconds: u64) -> bool {
-    let until = Instant::now() + Duration::from_secs(seconds);
+/// Waits (real time: the song is playing) until the rig plays `wanted`:
+/// under a second and a half of the song, a minute at most on a busy machine.
+fn wait_for_patch(mcp: &mut Mcp, wanted: &str) -> bool {
+    let until = Instant::now() + Duration::from_secs(60);
     while Instant::now() < until {
         if playing(mcp) == wanted {
             return true;
@@ -906,11 +784,14 @@ fn wait_for_patch(mcp: &mut Mcp, wanted: &str, seconds: u64) -> bool {
     false
 }
 
-/// Where the transport stands, in seconds (stopped).
-fn stopped_at(mcp: &mut Mcp) -> f64 {
-    let transport = mcp.must("read_get_transport", json!({}));
-    assert_eq!(transport["playing"], false, "{transport}");
-    transport["anchor"].as_f64().expect("anchor") / transport["rate"].as_f64().expect("rate")
+/// The song going round `from` to `to`, seconds, from its start. How fast a
+/// busy machine asks then decides nothing: whatever is seen was played in
+/// there.
+fn round(mcp: &mut Mcp, from: f64, to: f64) {
+    mcp.must("transport_set_loop_range", json!({ "start": from, "end": to }));
+    mcp.must("transport_set_looping", json!({ "on": true }));
+    mcp.must("transport_seek", json!({ "seconds": from }));
+    mcp.must("transport_play", json!({}));
 }
 
 /// Automated patch changes, the owner's bar for done: programmed against a
@@ -922,7 +803,7 @@ fn patch_changes_programmed_at_a_section_and_a_bar_are_saved_and_fire_by_themsel
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("studio_use_song", json!({ "song": title }));
 
     // The song's structure, and no rig yet.
@@ -1047,7 +928,7 @@ fn patch_changes_programmed_at_a_section_and_a_bar_are_saved_and_fire_by_themsel
     mcp.end();
 
     // A fresh server finds them, and the song played by its transport fires them.
-    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    let mut again = start(root.path(), runtime.path(), &library);
     again.must("studio_use_song", json!({ "song": title }));
     let found = again.must("signal_changes", json!({}));
     assert_eq!(
@@ -1058,31 +939,26 @@ fn patch_changes_programmed_at_a_section_and_a_bar_are_saved_and_fire_by_themsel
     again.must("studio_use_song", json!({ "song": null }));
     assert_eq!(playing(&mut again), "clean/clean", "the rig opens on its first patch");
 
-    // From just before the first change: Clean, and then, by itself, Lead.
-    again.must("transport_seek", json!({ "seconds": first.seconds - 0.6 }));
-    again.must("transport_play", json!({}));
-    assert!(wait_for_patch(&mut again, "lead/lead", 10), "the rig never went to Lead");
-    again.must("transport_stop", json!({}));
-    let switched = stopped_at(&mut again);
-    assert!(
-        switched >= first.seconds - 0.05 && switched < first.seconds + 3.0,
-        "it switched at {switched} s, the change is at {} s (bar {})",
-        first.seconds,
-        first.bar
-    );
-
-    // From just before the second (it holds Lead until then): Lead, and then, by itself, Clean.
-    again.must("transport_seek", json!({ "seconds": second.seconds - 0.6 }));
-    again.must("transport_play", json!({}));
-    assert!(wait_for_patch(&mut again, "clean/clean", 10), "the rig never went back to Clean");
-    again.must("transport_stop", json!({}));
-    let switched = stopped_at(&mut again);
-    assert!(
-        switched >= second.seconds - 0.05 && switched < second.seconds + 3.0,
-        "it switched at {switched} s, the change is at {} s (bar {})",
-        second.seconds,
-        second.bar
-    );
+    // Each change by itself as the song plays: not before its place, and
+    // within a second of the song after it.
+    for (due, was, to) in [
+        (first.seconds, "clean/clean", "lead/lead"),
+        (second.seconds, "lead/lead", "clean/clean"),
+    ] {
+        round(&mut again, due - 0.6, due - 0.1);
+        assert!(wait_for_patch(&mut again, was), "the rig never went to {was} before {due} s");
+        for _ in 0..20 {
+            assert_eq!(playing(&mut again), was, "nothing changes before {due} s");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        again.must("transport_stop", json!({}));
+        round(&mut again, due - 0.6, due + 1.0);
+        assert!(
+            wait_for_patch(&mut again, to),
+            "the change at {due} s was never made within a second of the song"
+        );
+        again.must("transport_stop", json!({}));
+    }
     again.end();
 }
 
@@ -1096,7 +972,7 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back_from_the_shared_files() {
     let root = scratch();
     let runtime = runtime();
     let (library, title) = library(root.path());
-    let mut mcp = Mcp::start(root.path(), runtime.path(), &library);
+    let mut mcp = start(root.path(), runtime.path(), &library);
     mcp.must("studio_use_song", json!({ "song": title }));
     let all = sections(&mut mcp);
     let verse = &all[3];
@@ -1174,7 +1050,7 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back_from_the_shared_files() {
     mcp.end();
 
     // A fresh server, and no one's memory but the files'.
-    let mut again = Mcp::start(root.path(), runtime.path(), &library);
+    let mut again = start(root.path(), runtime.path(), &library);
     again.must("studio_use_song", json!({ "song": title }));
     let notes = again.must("song_notes_read", json!({}));
     assert_eq!(notes["anchored"][0]["text"], VERSE_NOTE, "{notes}");

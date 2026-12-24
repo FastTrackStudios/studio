@@ -88,9 +88,11 @@ impl ChartLayoutEngine {
                 let is_triplet_push = chord
                     .push_pull
                     .as_ref()
-                    .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet);
-                // Only count as internal if we've accumulated some beats (not at beat 0)
-                if is_triplet_push && cumulative_beats > 0 {
+                    .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet);
+                // Only count as internal if we've accumulated some beats (not at beat 0):
+                // a pull is always in its own bar.
+                let is_pull = matches!(chord.push_pull, Some((false, _)));
+                if is_triplet_push && (cumulative_beats > 0 || is_pull) {
                     found_internal = true;
                     break;
                 }
@@ -213,25 +215,26 @@ impl ChartLayoutEngine {
         // Apply auto_rhythm_slashes: expand whole/half notes to quarter slashes
         // This makes master rhythm charts easier to read by showing consistent quarter slashes
         // instead of whole note diamonds for sustained chords
+        let beat = rhythm_builder::simple_beat(time_signature);
         let auto_expanded = self.config.auto_rhythm_slashes && !has_melodies && !has_explicit_chord_rhythm;
         let full_rhythm = if auto_expanded {
-            self.expand_rhythm_to_quarters(full_rhythm)
+            expand_to_beats(full_rhythm.into_iter().map(RhythmEntry::Note), beat).iter().map(RhythmEntry::duration).collect()
         } else {
             full_rhythm
         };
         // Expand half/whole note entries to quarter slashes when auto_rhythm_slashes is enabled.
-        // Rests are preserved as-is (expand_entries_to_quarters keeps them unchanged).
+        // Rests are preserved as-is (expand_to_beats keeps them unchanged).
         // In a rhythm figure only the slash-written chords are spelled out
         // as beats, and `beat_slashes` marks them to draw stemless.
         let mut beat_slashes: Vec<bool> = Vec::new();
         let rhythm_entries = rhythm_entries.map(|entries| {
             if written_rhythm {
                 let slash_onsets = slash_written_onsets(measure, time_signature);
-                let (expanded, mask) = expand_slash_written_entries(entries, &slash_onsets);
+                let (expanded, mask) = expand_slash_written_entries(entries, &slash_onsets, beat);
                 beat_slashes = mask;
                 expanded
             } else if self.config.auto_rhythm_slashes && !has_melodies {
-                self.expand_entries_to_quarters(entries)
+                expand_to_beats(entries, beat)
             } else {
                 entries
             }
@@ -498,71 +501,27 @@ impl ChartLayoutEngine {
             result.scene.add_child(built.scene);
         }
     }
+}
 
-    /// Expand whole/half note durations to quarter notes for auto_rhythm_slashes.
-    ///
-    /// This converts sustained chord notation (diamonds) to rhythmic slashes,
-    /// which is standard for master rhythm charts.
-    fn expand_rhythm_to_quarters(&self, rhythm: Vec<Duration>) -> Vec<Duration> {
-        let mut expanded = Vec::with_capacity(rhythm.len() * 4);
-        for dur in rhythm {
-            let ticks = dur.ticks();
-            let quarter_ticks = Duration::Quarter.ticks(); // 480
-
-            if ticks >= quarter_ticks * 2 {
-                // Whole note (1920 ticks) -> 4 quarters
-                // Half note (960 ticks) -> 2 quarters
-                // Dotted half (1440 ticks) -> 3 quarters
-                let num_quarters = ticks / quarter_ticks;
-                for _ in 0..num_quarters {
-                    expanded.push(Duration::Quarter);
-                }
-                // Handle remaining ticks (e.g., dotted rhythms may have fractional beats)
-                let remaining = ticks % quarter_ticks;
-                if remaining > 0 {
-                    // For now, just add an eighth if there's a half-beat remainder
-                    if remaining >= Duration::Eighth.ticks() {
-                        expanded.push(Duration::Eighth);
-                    }
-                }
-            } else {
-                // Quarter notes and shorter stay as-is
-                expanded.push(dur);
-            }
-        }
-        expanded
-    }
-
-    /// Expand rhythm entries (notes/rests) to quarters for auto_rhythm_slashes.
-    fn expand_entries_to_quarters(&self, entries: Vec<RhythmEntry>) -> Vec<RhythmEntry> {
-        let mut expanded = Vec::with_capacity(entries.len() * 4);
-        for entry in entries {
-            match entry {
-                RhythmEntry::Note(dur) => {
-                    let ticks = dur.ticks();
-                    let quarter_ticks = Duration::Quarter.ticks();
-
-                    if ticks >= quarter_ticks * 2 {
-                        let num_quarters = ticks / quarter_ticks;
-                        for _ in 0..num_quarters {
-                            expanded.push(RhythmEntry::Note(Duration::Quarter));
-                        }
-                        let remaining = ticks % quarter_ticks;
-                        if remaining >= Duration::Eighth.ticks() {
-                            expanded.push(RhythmEntry::Note(Duration::Eighth));
-                        }
-                    } else {
-                        expanded.push(RhythmEntry::Note(dur));
-                    }
-                }
-                RhythmEntry::Rest(dur) => {
-                    // Keep rests as-is (don't expand sustained rests to quarter slashes)
-                    expanded.push(RhythmEntry::Rest(dur));
+/// Each note of two beats or more as beat slashes (a bar's `beat`: a
+/// quarter, an eighth in 7/8), what is left over as an eighth: sustained
+/// chords read as rhythm slashes, the standard for master rhythm charts.
+/// Rests stay as they are.
+fn expand_to_beats(entries: impl IntoIterator<Item = RhythmEntry>, beat: Duration) -> Vec<RhythmEntry> {
+    let beat_ticks = beat.ticks();
+    let mut expanded = Vec::new();
+    for entry in entries {
+        match entry {
+            RhythmEntry::Note(dur) if dur.ticks() >= beat_ticks * 2 => {
+                expanded.extend((0..dur.ticks() / beat_ticks).map(|_| RhythmEntry::Note(beat)));
+                if dur.ticks() % beat_ticks >= Duration::Eighth.ticks() {
+                    expanded.push(RhythmEntry::Note(Duration::Eighth));
                 }
             }
+            other => expanded.push(other),
         }
-        expanded
     }
+    expanded
 }
 
 /// The `repeat1Bar` mark, centred in the measure and sitting on the middle
@@ -657,22 +616,22 @@ fn slash_written_onsets(measure: &crate::chart::types::Measure, time_signature: 
     onsets
 }
 
-/// Spell the notes that start on a slash-written onset as quarter slashes,
+/// Spell the notes that start on a slash-written onset as `beat` slashes,
 /// returning the entries and, per entry, whether it is such a beat slash.
-fn expand_slash_written_entries(entries: Vec<RhythmEntry>, slash_onsets: &[i32]) -> (Vec<RhythmEntry>, Vec<bool>) {
-    let quarter = Duration::Quarter.ticks();
+fn expand_slash_written_entries(entries: Vec<RhythmEntry>, slash_onsets: &[i32], beat: Duration) -> (Vec<RhythmEntry>, Vec<bool>) {
+    let beat_ticks = beat.ticks();
     let mut out = Vec::with_capacity(entries.len());
     let mut mask = Vec::with_capacity(entries.len());
     let mut tick = 0;
     for entry in entries {
         let len = entry.duration().ticks();
         match entry {
-            RhythmEntry::Note(dur) if slash_onsets.contains(&tick) && len >= quarter => {
-                for _ in 0..len / quarter {
-                    out.push(RhythmEntry::Note(Duration::Quarter));
+            RhythmEntry::Note(dur) if slash_onsets.contains(&tick) && len >= beat_ticks => {
+                for _ in 0..len / beat_ticks {
+                    out.push(RhythmEntry::Note(beat));
                     mask.push(true);
                 }
-                if len % quarter >= Duration::Eighth.ticks() {
+                if len % beat_ticks >= Duration::Eighth.ticks() {
                     out.push(RhythmEntry::Note(Duration::Eighth));
                     mask.push(false);
                 }

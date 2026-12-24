@@ -276,11 +276,11 @@ mod linked {
         });
         let client = Arc::new(RelayClient::connect(&url(&hub), "J71D-ZD9M-CTB7", "signal mcp on voyager").unwrap());
         let end = Instant::now() + Duration::from_secs(5);
-        while client.devices().unwrap().is_empty() {
+        // Both sides know: the hub lists it, and the link has read the hub's answer (which comes after).
+        while client.devices().unwrap().is_empty() || !matches!(linked.last(), Some(Event::Registered { .. })) {
             assert!(Instant::now() < end, "the iPad never registered: {:?}", linked.last());
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(matches!(linked.last(), Some(Event::Registered { .. })));
         let devices = client.devices().unwrap();
         assert_eq!((devices[0].platform, devices[0].app.as_str(), devices[0].online), (Platform::Ios, "Signal", true));
         let remote = RemoteSurface::new(client.clone(), "ipad-signal", Vec::new());

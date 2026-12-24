@@ -639,6 +639,8 @@ struct BeatPushInfo {
     level: u8,
     /// Index of the pushed chord within the measure (None for spillbacks)
     chord_idx: Option<usize>,
+    /// Pulled: the beat is the chord's own, and it comes in late in it.
+    late: bool,
 }
 
 /// Extract rhythm from slash/chord notation with push/pull support.
@@ -681,6 +683,7 @@ fn extract_from_slash(
     // fill the bar with six eighth slashes and tell the player to feel it
     // in six.
     let (meter_beats, meter_beat_duration) = beats_per_measure(config.time_signature);
+    let beat_ticks = simple_beat(config.time_signature).ticks();
 
     let num_beats = if all_dotted_slashes {
         chords
@@ -703,14 +706,22 @@ fn extract_from_slash(
     for (chord_idx, chord) in chords.iter().enumerate() {
         let is_push = chord.push_pull.as_ref().is_some_and(|(is_push, _)| *is_push);
 
+        // The silence a section's pushed first chord is read with (it isn't
+        // written, and lasts nothing): that chord is still the bar's first.
+        let is_unwritten = chord.original_token == "s" && chords.get(chord_idx + 1).is_some_and(|next| matches!(next.push_pull, Some((true, _))));
+        if is_unwritten {
+            continue;
+        }
+
         let chord_duration_beats = match &chord.rhythm {
             ChordRhythm::Slashes { count, .. } => *count as usize,
             _ => 1,
         };
 
         // Push affects the PREVIOUS beat (where the anticipation lands)
+        // of this bar: the first chord's is in the bar before.
         if is_push
-            && chord_idx > 0
+            && cumulative_beats > 0
             && let Some((_, amount)) = &chord.push_pull
         {
             let target_beat = cumulative_beats.saturating_sub(1);
@@ -719,6 +730,22 @@ fn extract_from_slash(
                     base: amount.base,
                     level: amount.level,
                     chord_idx: Some(chord_idx),
+                    late: false,
+                });
+            }
+        }
+
+        // A pull affects the chord's own beat: it comes in partway through.
+        if let Some((false, amount)) = &chord.push_pull {
+            // By a whole beat (an eighth where the beat is one): a beat on.
+            let whole = beat_ticks <= Duration::Eighth.ticks() && amount.base == PushPullBase::Standard && amount.level <= 1;
+            let target_beat = cumulative_beats + usize::from(whole);
+            if target_beat < num_beats && beats_with_pushes[target_beat].is_none() {
+                beats_with_pushes[target_beat] = Some(BeatPushInfo {
+                    base: amount.base,
+                    level: amount.level,
+                    chord_idx: Some(chord_idx),
+                    late: true,
                 });
             }
         }
@@ -750,6 +777,7 @@ fn extract_from_slash(
                     base: spillback.push_base,
                     level: spillback.push_level,
                     chord_idx: None, // spillback, not internal
+                    late: false,
                 });
             }
         }
@@ -761,7 +789,32 @@ fn extract_from_slash(
         if let Some(info) = push_info {
             if config.push_alters_rhythm {
                 let start_idx = rhythm_index;
+                let mut whole_beat = false;
                 let is_triplet_group = match (info.base, info.level) {
+                    // A beat of an eighth: a push by an eighth is the whole
+                    // beat before, a shorter one its second half.
+                    _ if beat_ticks < Duration::Quarter.ticks() && info.base == PushPullBase::Standard && info.level <= 1 => {
+                        result.entries.push(RhythmEntry::Note(meter_beat_duration));
+                        whole_beat = true;
+                        false
+                    }
+                    // A dotted beat (6/8, 12/16): all but the push's own value
+                    // first, a sixteenth's in 6/8 as two values.
+                    _ if is_compound_meter(config.time_signature) => {
+                        let parts: &[Duration] = match (config.time_signature.1, info.base == PushPullBase::Standard && info.level >= 2) {
+                            (8, false) => &[Duration::Quarter, Duration::Eighth],
+                            (8, true) => &[Duration::Quarter, Duration::Sixteenth, Duration::Sixteenth],
+                            (_, false) => &[Duration::Sixteenth, Duration::Eighth],
+                            (_, true) => &[Duration::Eighth, Duration::Sixteenth],
+                        };
+                        result.entries.extend(parts.iter().map(|part| RhythmEntry::Note(*part)));
+                        false
+                    }
+                    _ if beat_ticks == Duration::Eighth.ticks() => {
+                        result.entries.push(RhythmEntry::Note(Duration::Sixteenth));
+                        result.entries.push(RhythmEntry::Note(Duration::Sixteenth));
+                        false
+                    }
                     // Triplet push: [TripletQuarter, TripletEighth] = 480 ticks
                     (PushPullBase::Triplet, 1) => {
                         result.entries.push(RhythmEntry::Note(Duration::TripletQuarter));
@@ -795,27 +848,39 @@ fn extract_from_slash(
                     }
                 };
 
+                // Late, the beat's short part is first.
+                if info.late {
+                    result.entries[start_idx..].reverse();
+                }
+
+                let end = result.entries.len();
+                let lands = match (whole_beat, info.late) {
+                    (true, _) => start_idx,
+                    (false, true) => start_idx + 1,
+                    (false, false) => end - 1,
+                };
+
                 // Track internal push position
                 if let Some(chord_idx) = info.chord_idx {
-                    result.internal_push_positions.push((chord_idx, rhythm_index + 1));
+                    result.internal_push_positions.push((chord_idx, lands));
                 }
 
                 // Track spillback chord position
                 if let Some(spills) = spillbacks
                     && let Some(spillback) = spills.iter().find(|s| s.beat_position == beat_idx)
                 {
-                    result.spillback_positions.push((rhythm_index + 1, spillback.chord_symbol.clone()));
+                    result.spillback_positions.push((lands, spillback.chord_symbol.clone()));
                 }
 
-                rhythm_index += 2;
+                rhythm_index = end;
 
                 // Only add tuplet spec for triplet groups
                 if is_triplet_group {
                     result.tuplet_specs.push(TupletSpec::triplet(start_idx, rhythm_index));
                 }
             } else {
-                // push_alters_rhythm is false — just render a standard quarter
-                result.entries.push(RhythmEntry::Note(Duration::Quarter));
+                // push_alters_rhythm is false — just render a standard beat
+                result.entries.push(RhythmEntry::Note(simple_beat(config.time_signature)));
                 rhythm_index += 1;
             }
         } else {
@@ -1164,7 +1229,20 @@ pub fn beats_per_measure(time_signature: (u8, u8)) -> (usize, Duration) {
         };
         (usize::from(time_signature.0) / 3, beat)
     } else {
-        (usize::from(time_signature.0), Duration::Quarter)
+        (usize::from(time_signature.0), simple_beat(time_signature))
+    }
+}
+
+/// The plain beat a slash stands for where the meter isn't compound: an
+/// eighth in 7/8, a sixteenth in 5/16, else a quarter. A 7/8 bar is seven
+/// eighths long: seven quarter slashes would put its fourth beat where the
+/// seventh is.
+#[must_use]
+pub fn simple_beat(time_signature: (u8, u8)) -> Duration {
+    match time_signature.1 {
+        8 if !is_compound_meter(time_signature) => Duration::Eighth,
+        16 if !is_compound_meter(time_signature) => Duration::Sixteenth,
+        _ => Duration::Quarter,
     }
 }
 
@@ -1175,6 +1253,7 @@ pub fn calculate_measure_ticks(time_signature: (u8, u8)) -> i32 {
         2 => 960, // Half note beat
         4 => 480, // Quarter note beat
         8 => 240, // Eighth note beat
+        16 => 120, // Sixteenth note beat
         _ => 480, // Default to quarter
     };
     beat_ticks * i32::from(time_signature.0)

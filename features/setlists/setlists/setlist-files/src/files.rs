@@ -4,7 +4,8 @@
 //! only these few reads and writes differ.
 
 use std::collections::BTreeMap;
-use std::io::{Error, ErrorKind, Result};
+use std::fs::File;
+use std::io::{Error, ErrorKind, Result, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
@@ -79,11 +80,16 @@ impl Files for Disk {
             std::fs::create_dir_all(folder)?;
         }
         // A file beside it, then renamed over it.
-        let mut writing = path.as_os_str().to_owned();
-        writing.push(".writing");
-        let writing = PathBuf::from(writing);
-        std::fs::write(&writing, text)?;
-        std::fs::rename(&writing, path)
+        let (writing, mut file) = staging(path)?;
+        let written = file.write_all(text.as_bytes()).and_then(|()| {
+            drop(file);
+            std::fs::rename(&writing, path)
+        });
+        if written.is_err() {
+            // What failed is what's said, not that this couldn't be tidied.
+            let _ = std::fs::remove_file(&writing);
+        }
+        written
     }
 
     fn remove(&self, path: &Path) -> Result<()> {
@@ -101,6 +107,20 @@ impl Files for Disk {
     fn remove_empty_folder(&self, folder: &Path) {
         // Not empty (something else was put there): kept.
         let _ = std::fs::remove_dir(folder);
+    }
+}
+
+/// A new file beside `path`, this write's alone: `<file>.writing`, numbered
+/// past any there (another store's, writing the same folder: the people's).
+fn staging(path: &Path) -> Result<(PathBuf, File)> {
+    let mut n = 1;
+    loop {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 1 { ".writing".into() } else { format!(".{n}.writing") });
+        match File::create_new(&name) {
+            Err(why) if why.kind() == ErrorKind::AlreadyExists => n += 1,
+            made => return Ok((name.into(), made?)),
+        }
     }
 }
 
@@ -228,6 +248,17 @@ mod tests {
         assert!(files.entries(Path::new("/nowhere")).is_err());
         assert!(files.is_dir(Path::new("/s/Songs")) && !files.is_file(Path::new("/s/Songs")));
         assert!(files.is_file(Path::new("/s/Songs/A/A.session")));
+    }
+
+    #[test]
+    fn a_file_another_is_writing_is_never_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let (path, theirs) = (folder.path().join("amy.person"), folder.path().join("amy.person.writing"));
+        std::fs::write(&theirs, "half of ano").unwrap();
+        Disk.write(&path, "ours").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "half of ano");
+        assert_eq!(Disk.entries(folder.path()).unwrap().len(), 2, "nothing of ours is left beside it");
     }
 
     #[test]

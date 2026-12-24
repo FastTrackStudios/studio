@@ -58,6 +58,8 @@ pub enum Request {
     /// Run its main `channels` wide, when it has that layout (inactive
     /// only). Answers its ports, as they are after.
     SetMainChannels { channels: u16 },
+    /// Whether it's rendered offline (inactive only).
+    SetOffline { offline: bool },
     OpenEditor,
     CloseEditor,
     /// Serve the instance's blocks from the region at `region`, at `rate`

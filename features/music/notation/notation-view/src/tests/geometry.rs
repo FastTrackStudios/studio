@@ -58,8 +58,7 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
         }
         assert!(wrong.is_empty(), "{name}: symbols with no chord written there: {wrong:#?}");
         unjudged.dedup();
-        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 56] } else { &[] };
-        assert_eq!(unjudged, expected, "{name}: bars whose page line doesn't fill them (take a bar off when keyflow measures it right)");
+        assert!(unjudged.is_empty(), "{name}: bars whose page line doesn't fill them: {unjudged:?}");
         assert!(engraved.geometry.of_kind("chord").count() > 0, "{name} has chord symbols");
     }
 }
@@ -196,6 +195,16 @@ fn a_page_turns_to_the_next_and_back_and_no_further() {
     assert_eq!(turned(&tops, 0.0, false), None);
     // Part way down a page, back is to its top.
     assert_eq!(turned(&tops, 700.0, false), Some(600.0));
+}
+
+#[test]
+fn a_turn_the_browser_never_set_out_on_is_finished_and_any_other_is_left() {
+    use crate::stalled;
+    assert!(stalled(0.0, 0.0, 687.0) && stalled(0.0, 1.0, 687.0), "asked, and still there");
+    assert!(!stalled(0.0, 90.0, 687.0), "on its way");
+    assert!(!stalled(0.0, 687.0, 687.0), "arrived");
+    assert!(!stalled(687.0, 687.0, 687.0), "there already");
+    assert!(stalled(687.0, 687.0, 0.0), "back, too");
 }
 
 #[test]
@@ -438,6 +447,33 @@ fn every_piece_of_a_page_has_its_own_name() {
         for page in engrave(&text, 1, Room::FULL).expect("engraves").pages {
             let names: std::collections::HashSet<&str> = page.pieces.iter().map(|piece| piece.key.as_str()).collect();
             assert_eq!(names.len(), page.pieces.len(), "{name}");
+        }
+    }
+}
+
+/// A bar of eighths has its seven beats, each a place to click, and a chord
+/// over the beat it is written on; so does a bar in another meter after it.
+#[test]
+fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
+    let sevens = "Seven - A\n#G 97bpm 7/8\n\nVS 3\nG\nC // D /////\nT4/4 C // D //\n";
+    let fours = "Four - A\n#G 97bpm 4/4\n\nVS 3\nG\nT7/8 C // D /////\nT4/4 C // D //\n";
+    for (text, meters) in [(sevens, [7, 7, 4]), (fours, [4, 7, 4])] {
+        let geometry = engrave(text, 1, Room::FULL).unwrap().geometry;
+        let of = |kind: &str, bar: usize| {
+            let mut found: Vec<(f64, f64)> = geometry.of_kind(kind).filter(|a| a.num("bar") as usize == bar).map(|a| (a.num("beat"), a.rect.x)).collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            found
+        };
+        for (n, count) in meters.into_iter().enumerate() {
+            let beats: Vec<f64> = of("beat", n + 1).iter().map(|(beat, _)| *beat).collect();
+            assert_eq!(beats, (1..=count).map(f64::from).collect::<Vec<_>>(), "bar {} of {text}", n + 1);
+        }
+        for bar in [2, 3] {
+            let (beats, chords) = (of("beat", bar), of("chord", bar));
+            assert_eq!(chords.iter().map(|(beat, _)| *beat).collect::<Vec<_>>(), [1.0, 3.0], "bar {bar} of {text}");
+            let off = |beat: &(f64, f64)| (beat.1 - chords[1].1).abs();
+            let nearest = beats.iter().min_by(|a, b| off(a).total_cmp(&off(b))).unwrap();
+            assert_eq!(nearest.0, 3.0, "bar {bar}: D over the third slash: {beats:?} {chords:?}");
         }
     }
 }

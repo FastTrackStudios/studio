@@ -6,8 +6,11 @@
 //! The graph grants the requested latency before a new topology starts.
 //! The timeline and MIDI inputs drive musical modulation in multiband mode.
 
+mod live;
 mod multiband;
 use audio::Audio;
+use dsp_core::playable;
+pub use live::{Reader, Readings, SPECTRUM_BINS};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use saturation::profiles::{Controls, Engine, PROFILES, Profile};
@@ -19,6 +22,7 @@ use saturation_dsp::emphasis::{EmphBand, EmphShape, EmphasisEq};
 use saturation_dsp::multiband::{LINEAR_PHASE_LATENCY, MAX_OVERSAMPLER_LATENCY, MultibandProcessor, PreparedMultiband, ProcessSpec};
 use saturation_dsp::preamp::ClassAPreamp;
 use saturation_dsp::profiles::{apply, bluebox_params, deluxe_params};
+use std::sync::Arc;
 use time::{Block, SampleRate};
 
 /// Every parameter's plain value, in the contract's order.
@@ -293,6 +297,10 @@ pub struct Saturation {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    /// What's measured while a panel reads it.
+    #[control]
+    control_live: Arc<live::Live>,
+    live: Arc<live::Live>,
     /// The Bluebox's latency, for the controller to say a profile's.
     #[control]
     bluebox_latency: u32,
@@ -373,6 +381,7 @@ impl Saturation {
             .with_offline(offline);
         let prepared = playing.config().prepare(spec).expect("valid slot parameters");
         let bands = MultibandProcessor::new(&prepared).expect("prepared filters");
+        let live = Arc::new(live::Live::new(spec.sample_rate));
         Saturation::pair(
             spec,
             Box::new(bands),
@@ -380,6 +389,8 @@ impl Saturation {
             saturation::multiband::multiband_parameters(),
             false,
             (values, saturation::parameters()),
+            Arc::clone(&live),
+            live,
             bluebox,
             Box::new(stage),
             bluebox,
@@ -542,9 +553,16 @@ impl Processor for SaturationProcessor {
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
-                *into = *from;
+                *into = playable(*from);
             }
         }
+        let watched = self.live.is_watched();
+        if watched {
+            self.live.enter(&self.left[..frames], &self.right[..frames]);
+        } else {
+            self.live.rest();
+        }
+        self.bands.keep_bands(watched);
         if self.playing.multiband() {
             self.clock.play(
                 &mut self.bands,
@@ -555,6 +573,10 @@ impl Processor for SaturationProcessor {
             );
         } else {
             self.stage.process(&mut self.left[..frames], &mut self.right[..frames]);
+        }
+        if watched {
+            let bands = self.playing.multiband().then_some(&*self.bands);
+            self.live.leave(&self.left[..frames], &self.right[..frames], bands);
         }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {

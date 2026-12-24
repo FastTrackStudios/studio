@@ -34,5 +34,5 @@ processor-conformance.workspace = true
 # Counting allocations: the callback's and the audio thread's work allocate nothing.
 architect = { workspace = true, features = ["rt"] }
 midi-device-conformance.workspace = true
-# Virtual ports, made by the tests as devices plugged in.
+# Virtual ports, made by tests/system.rs as devices plugged in.
 midir = "0.11.1"

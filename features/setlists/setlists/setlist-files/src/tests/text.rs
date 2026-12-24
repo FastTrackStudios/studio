@@ -6,10 +6,10 @@ use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
     Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
-use people::{Org, OrgId, Person, PersonKey, SeatId, Team, TeamId};
+use people::{Org, OrgId, PersonKey};
 use crate::text::{
-    Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, person_from_text, person_to_text, series_from_text, setlist_from_text, setlist_to_text,
-    song_from_text, song_to_text, team_from_text, team_to_text,
+    Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, series_from_text, setlist_from_text, setlist_to_text,
+    song_from_text, song_to_text,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -384,31 +384,6 @@ fn an_old_series_file_reads_as_a_recurring_event() {
     assert_eq!(event.recurs, Some(Recurrence { days: vec![0, 3], size: 5 }));
     assert_eq!((event.venue.shown().as_str(), event.starts, event.call, event.colour), ("Sanctuary", Some(TimeOfDay { hour: 10, minute: 30 }), Some(TimeOfDay { hour: 8, minute: 0 }), Some(0x3366ff)));
     assert_eq!(event_from_text(&event_to_text(&event)).unwrap(), event, "and is written back as an event");
-}
-
-#[test]
-fn a_person_and_a_team_round_trip() {
-    let person = Person {
-        seats: vec![SeatId::new("guitar"), SeatId::new("sax")],
-        contact: "555 0100".into(),
-        colour: Some(0x22aa88),
-        notes: "Brings her own pedalboard".into(),
-        ..Person::named("lee-cho", "Lee Cho")
-    };
-    let text = person_to_text(&person);
-    assert_eq!(text, "// A person: Studio reads and writes it.\nversion 2\nkey lee-cho\nname \"Lee Cho\"\nseats (guitar sax)\ncontact \"555 0100\"\ncolour #22aa88\nnotes \"Brings her own pedalboard\"\n");
-    assert_eq!(person_from_text(&text).unwrap(), person);
-    let kazoo = text.replace("(guitar sax)", "(kazoo)");
-    assert!(matches!(person_from_text(&kazoo).unwrap_err().problem, Problem::Refused { .. }));
-    let team = Team {
-        id: TeamId::new("tech"),
-        name: "Tech crew".into(),
-        people: vec![PersonKey::new("tess-vale"), PersonKey::new("ollie-sand")],
-        notes: String::new(),
-    };
-    let text = team_to_text(&team);
-    assert!(text.contains("people (tess-vale ollie-sand)\n"), "{text}");
-    assert_eq!(team_from_text(&text).unwrap(), team);
 }
 
 #[test]

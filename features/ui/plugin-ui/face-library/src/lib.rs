@@ -430,7 +430,7 @@ pub fn feed_kind(feed: &str) -> FeedKind {
     match feed {
         "gain_reduction" => FeedKind::GainReduction,
         "gain_reduction_history" => FeedKind::gr_history(HISTORY),
-        "input_history" | "output_history" => FeedKind::History {
+        "input_history" | "output_history" | "input_mean_history" | "output_mean_history" => FeedKind::History {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
         },
@@ -449,6 +449,20 @@ pub fn feed_kind(feed: &str) -> FeedKind {
         },
         // And one for all.
         "tail_seconds" => FeedKind::Scalar { range: tail_range() },
+        "input_loudness" | "output_loudness" | "sidechain" | "auto_threshold" => FeedKind::Level { channels: 1 },
+        f if f.starts_with("band_dynamics_") => FeedKind::Scalar {
+            range: Range::linear(-36.0, 36.0, Unit::Db),
+        },
+        f if f.starts_with("band_drive_") || f.starts_with("source_phase_") => FeedKind::Scalar {
+            range: Range::linear(0.0, 1.0, Unit::None),
+        },
+        f if f.starts_with("band_input_") || f.starts_with("band_output_") || f.starts_with("source_input_") => {
+            FeedKind::Level { channels: 1 }
+        }
+        f if ["source_", "slot_", "pad_"].iter().any(|name| f.starts_with(name)) => FeedKind::Scalar {
+            range: Range::linear(-1.0, 1.0, Unit::None),
+        },
+        f if f.starts_with("band_reduction_") => FeedKind::GainReduction,
         // One band's, by its number: a moving gain, a level, a threshold.
         f if f.starts_with("band_gain_") => FeedKind::Scalar {
             range: Range::linear(-36.0, 36.0, Unit::Db),

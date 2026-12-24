@@ -3,6 +3,7 @@
 
 use dsp_core::num;
 
+use crate::comp::Glide;
 use crate::comp::styles::{PeakResponse, StyleCurveBehavior};
 
 /// A detector owns the history needed to turn audio into a level.
@@ -1126,6 +1127,9 @@ pub struct Compressor<D, G, E, C = Transparent> {
     pub gain_computer: G,
     pub envelope: E,
     pub coloration: C,
+    /// How much of the gain comes before the colour: all of it, unless the
+    /// colour is placed first.
+    gain_first: Glide,
     pub makeup_db: f64,
     reduction_db: f64,
     /// The gain computer's quiet level, and the linear amplitude surely
@@ -1146,10 +1150,20 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             gain_computer,
             envelope,
             coloration,
+            gain_first: Glide::resting_at(1.0),
             makeup_db: 0.0,
             reduction_db: 0.0,
             quiet: (f64::NAN, f64::NEG_INFINITY),
         }
+    }
+    /// Colour the input before the gain cell instead of its output. The
+    /// gain moves over to the other side of the colour, so nothing jumps.
+    pub fn place_colour(&mut self, first: bool, rate: f64) {
+        self.gain_first.aim(if first { 0.0 } else { 1.0 }, rate);
+    }
+    /// The colour is where it was placed at once.
+    pub fn snap_colour(&mut self) {
+        self.gain_first.snap();
     }
     pub fn process(&mut self, input: f64) -> f64 {
         self.process_with_sidechain(input, input)
@@ -1174,7 +1188,24 @@ impl<D: LevelDetector, G: GainComputer, E: Envelope, C: Coloration> Compressor<D
             None => 0.0,
         };
         self.reduction_db = self.envelope.reduction_db(target);
-        self.coloration.process(input * db_gain(self.makeup_db - self.reduction_db))
+        let gain_db = self.makeup_db - self.reduction_db;
+        let (before, after) = if self.gain_first.rests_at(1.0) {
+            (db_gain(gain_db), 1.0)
+        } else {
+            self.gains_apart(gain_db)
+        };
+        self.coloration.process(input * before) * after
+    }
+    /// The gain before the colour and the one after it, with the colour
+    /// first or on its way.
+    #[cold]
+    #[inline(never)]
+    fn gains_apart(&mut self, gain_db: f64) -> (f64, f64) {
+        if self.gain_first.rests_at(0.0) {
+            return (1.0, db_gain(gain_db));
+        }
+        let before = self.gain_first.step();
+        (db_gain(gain_db * before), db_gain(gain_db * (1.0 - before)))
     }
     pub const fn gain_reduction_db(&self) -> f64 {
         self.reduction_db

@@ -21,7 +21,6 @@ mod effects;
 mod plugin_scan;
 mod engine;
 mod export;
-#[cfg(unix)]
 mod follow;
 mod graph;
 mod guide;
@@ -38,11 +37,8 @@ mod live_taps;
 mod loading;
 mod media_pin;
 mod midi;
-#[cfg(unix)]
 mod midi_in;
-#[cfg(unix)]
 mod midi_out;
-#[cfg(unix)]
 mod midi_record;
 mod virtual_keyboard;
 mod no_allocation;

@@ -1,7 +1,7 @@
 //! The one place UI intent becomes engine state: a released drag's value,
 //! written once as the gesture's one edit.
 
-use mixer_view_model::{gesture, id_of};
+use mixer_view_model::{Edit, gesture, id_of};
 
 use crate::{Drafts, Execute, Held};
 
@@ -10,18 +10,33 @@ use crate::{Drafts, Execute, Held};
 /// value again.
 pub fn commit(execute: Execute, mut drafts: Drafts, guid: &str, what: Held) {
     let Some(value) = drafts.release(guid, what) else { return };
-    let Some(id) = id_of(guid) else { return };
-    let edit = match what {
-        Held::Volume => gesture::set_volume(id, value),
-        Held::Pan => gesture::set_pan(id, value),
-        Held::Width => gesture::set_width(id, value),
-        Held::Trim => match gesture::trim_of(id, value) {
-            Some(edit) => edit,
-            None => return,
-        },
-    };
+    let Some(edit) = written(guid, what, value) else { return };
+    commit_group(execute, drafts, edit, what, &[guid.to_owned()]);
+}
+
+/// The edit that writes `value` to `guid`'s `what`.
+#[must_use]
+pub fn written(guid: &str, what: Held, value: f64) -> Option<Edit> {
+    let id = id_of(guid)?;
+    match what {
+        Held::Volume => Some(gesture::set_volume(id, value)),
+        Held::Pan => Some(gesture::set_pan(id, value)),
+        Held::Width => Some(gesture::set_width(id, value)),
+        Held::Trim => gesture::trim_of(id, value),
+    }
+}
+
+/// `edit` run as the end of one drag of `what`, drawn on every strip of
+/// `guids` (the one held and its group): their drafts let go together, all
+/// dropped if it's refused.
+pub fn commit_group(execute: Execute, mut drafts: Drafts, edit: Edit, what: Held, guids: &[String]) {
+    for guid in guids {
+        drafts.release(guid, what);
+    }
     if let Err(why) = execute.0.call(edit) {
         tracing::warn!("{what:?}: {why}");
-        drafts.forget(guid, what);
+        for guid in guids {
+            drafts.forget(guid, what);
+        }
     }
 }

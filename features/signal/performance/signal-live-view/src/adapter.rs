@@ -280,6 +280,9 @@ pub fn module_of(profile: &Profile, module: &signal_performance::layout::Module)
     signal_performance::presets::ModulePreset { blocks: crate::rig::blocks(profile).into_iter().filter(|b| owned(&b.id)).collect() }
 }
 
+/// Where an edit of the song's own values goes, and what keeps it.
+type OverrideScope = (signal_cues::Scope, Callback<signal_cues::OverrideEdit, Result<(), String>>);
+
 impl Rig {
     /// Made once, in the root (its signals are the root's).
     pub fn new(live: Rc<Live>) -> Self {
@@ -304,7 +307,7 @@ impl Rig {
 
     /// The scope an edit of the playing scene goes to, when it goes to the
     /// song on (none: to the profile).
-    fn override_scope(&self) -> Option<(signal_cues::Scope, Callback<signal_cues::OverrideEdit, Result<(), String>>)> {
+    fn override_scope(&self) -> Option<OverrideScope> {
         let song = self.song.peek().clone()?;
         let scope = match *self.scope.peek() {
             EditScope::Profile => return None,
@@ -353,8 +356,7 @@ impl Rig {
         let press = pressed.take();
         if let Some(press) = press.filter(|press| press.switch == switch && !press.held) {
             let hold = logic::is_hold(press.at.elapsed());
-            let played = self.perform(PerformAction::Press { switch, hold });
-            self.pressed_here(played);
+            self.by_hand(PerformAction::Press { switch, hold });
         }
     }
 
@@ -368,20 +370,40 @@ impl Rig {
 
     /// A hold-row tile tapped: that switch's hold.
     pub fn hold(&self, switch: usize) {
-        let played = self.perform(PerformAction::Press { switch, hold: true });
-        self.pressed_here(played);
+        self.by_hand(PerformAction::Press { switch, hold: true });
     }
 
     /// A stack pressed on the screen.
     pub fn play_stack(&self, stack: &StackId) {
-        let played = self.perform(PerformAction::PlayStack { stack: stack.clone() });
-        self.pressed_here(played);
+        self.by_hand(PerformAction::PlayStack { stack: stack.clone() });
     }
 
     /// A patch pressed on the screen (a stack's row, the browser).
     pub fn play_patch(&self, stack: &StackId, patch: &PatchId) {
-        let played = self.perform(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+        self.by_hand(PerformAction::PlayPatch { stack: stack.clone(), patch: patch.clone() });
+    }
+
+    /// A press on the screen. What came before it and still waits for the
+    /// next [`tick`](Self::tick) (the pedal's presses, a section's programmed
+    /// change) goes first: the press is the last thing asked for, so it's
+    /// what plays, never put back by a change from before it.
+    fn by_hand(&self, action: PerformAction) {
+        self.take_waiting();
+        let played = self.perform(action);
         self.pressed_here(played);
+    }
+
+    /// The foot controller's presses, as the screen's switches' (its own
+    /// messages say which row), and the changes programmed for the rig, in
+    /// the order they came.
+    fn take_waiting(&self) {
+        let Some(footswitch) = &self.live.footswitch else { return };
+        for (switch, hold) in footswitch.take_presses() {
+            self.perform(PerformAction::Press { switch, hold });
+        }
+        for action in footswitch.take_actions() {
+            self.perform(action);
+        }
     }
 
     /// A patch played by a press on the screen (never the pedal's): in
@@ -977,16 +999,7 @@ impl Rig {
         if *signal.peek() != health {
             signal.set(health);
         }
-        // The foot controller's presses, as the screen's switches' (its own
-        // messages say which row).
-        if let Some(footswitch) = &self.live.footswitch {
-            for (switch, hold) in footswitch.take_presses() {
-                self.perform(PerformAction::Press { switch, hold });
-            }
-            for action in footswitch.take_actions() {
-                self.perform(action);
-            }
-        }
+        self.take_waiting();
         let mut pressed = self.pressed;
         let press = *pressed.peek();
         if let Some(press) = press
@@ -994,8 +1007,7 @@ impl Rig {
             && logic::is_hold(press.at.elapsed())
         {
             pressed.set(Some(Press { held: true, ..press }));
-            let played = self.perform(PerformAction::Press { switch: press.switch, hold: true });
-            self.pressed_here(played);
+            self.by_hand(PerformAction::Press { switch: press.switch, hold: true });
         }
         if let Some(reading) = self.live.tuner.take() {
             let mut tuner = self.tuner;
@@ -1159,7 +1171,7 @@ mod tests {
 
     use dioxus::prelude::*;
     use signal_performance::{PerformAction, Profile, ProfileDocument as _};
-    use signal_performance_fake::{FakeDocument, FakeFiles, FakeRig};
+    use signal_performance_fake::{FakeDocument, FakeFiles, FakeFootswitch, FakeRig};
 
     use super::{Live, Rig};
 
@@ -1175,9 +1187,14 @@ mod tests {
 
     /// [`after`] on the profile `profile` makes.
     fn after_on(profile: fn() -> Profile, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
+        after_with(profile, FakeFootswitch::default(), gesture)
+    }
+
+    /// [`after_on`] with what `footswitch` was already pressed.
+    fn after_with(profile: fn() -> Profile, footswitch: FakeFootswitch, gesture: fn(&Rig, &FakeDocument)) -> (Rc<FakeDocument>, Arc<FakeRig>, Profile) {
         let document = Rc::new(FakeDocument::holding(profile()));
         let rig = Arc::new(FakeRig::new(&profile().rig_patches()));
-        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), None, "made up".into(), 128, profile(), profile()));
+        let live = Rc::new(Live::new(rig.clone(), document.clone(), Arc::new(FakeFiles::default()), Some(Arc::new(footswitch)), "made up".into(), 128, profile(), profile()));
         let shown = Rc::new(RefCell::new(None));
         #[derive(Clone)]
         struct Props(Rc<Live>, Rc<FakeDocument>, fn(&Rig, &FakeDocument), Rc<RefCell<Option<Profile>>>);
@@ -1334,6 +1351,23 @@ mod tests {
         assert!(document.edits().is_empty(), "playing, not editing");
         assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "the rig plays what the screen shows");
         assert_ne!(shown.playing, profile().playing);
+    }
+
+    /// A change that came first (the pedal's here; a section's programmed
+    /// one takes the same way) waits for the next tick. A stack picked on
+    /// the screen before that tick is the last thing asked for: it plays,
+    /// and the tick doesn't put the earlier one back.
+    #[test]
+    fn a_stack_picked_while_an_earlier_change_waits_is_what_plays() {
+        let pressed = FakeFootswitch::default();
+        pressed.press(1, false);
+        let (_, rig, shown) = after_with(profile, pressed, |rig, _| {
+            let picked = rig.profile.peek().stacks[2].id.clone();
+            rig.play_stack(&picked);
+            rig.tick();
+        });
+        assert_eq!(shown.playing.stack, profile().stacks[2].id, "the stack picked");
+        assert_eq!(signal_performance::LiveRig::playing(&*rig), shown.playing_id(), "on the rig too");
     }
 
     #[test]

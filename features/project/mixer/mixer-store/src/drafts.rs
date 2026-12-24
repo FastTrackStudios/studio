@@ -131,6 +131,14 @@ impl Drafts {
         self.held.write().remove(&(guid.to_string(), what));
     }
 
+    /// The gesture was called off: what it held is the project's again,
+    /// nothing written. A draft let go before it still waits for its rows.
+    pub fn cancel(&mut self) {
+        if self.held.peek().values().any(|draft| !draft.released) {
+            self.held.write().retain(|_, draft| draft.released);
+        }
+    }
+
     /// The project's rows moved on: every released draft has been written
     /// and its write is in them (or was refused), so the controls draw the
     /// project again.
@@ -169,6 +177,18 @@ mod tests {
             assert_eq!(drafts.volume("t"), Some(0.7), "still drawn until the rows move on");
             drafts.landed();
             assert_eq!(drafts.count(), 0, "the project's value is drawn again");
+        });
+    }
+
+    #[test]
+    fn a_drag_called_off_draws_the_project_again_and_leaves_one_let_go_before_it() {
+        with_drafts(|mut drafts| {
+            drafts.set_volume("t", 0.4);
+            drafts.release("t", Held::Volume);
+            drafts.set_pan("t", 0.2);
+            drafts.set_pan("its group", 0.3);
+            drafts.cancel();
+            assert_eq!((drafts.pan("t"), drafts.pan("its group"), drafts.volume("t")), (None, None, Some(0.4)));
         });
     }
 

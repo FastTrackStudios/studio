@@ -319,10 +319,13 @@ impl Plan {
 
     /// Parent sends, then every strip and the master's, field by field.
     fn mixer(&mut self, to: &ProjectState) {
-        for track in to.tracks.all() {
-            let on = to.routing.parent_send(track.id);
-            if self.state.routing.parent_send(track.id) != on {
-                self.push(RoutingAction::SetParentSend { track: track.id, on });
+        // The ones going off first, whatever the tracks' order: one may only
+        // be loop-free on, with the sends, because another is off (#1609).
+        for on in [false, true] {
+            for track in to.tracks.all() {
+                if to.routing.parent_send(track.id) == on && self.state.routing.parent_send(track.id) != on {
+                    self.push(RoutingAction::SetParentSend { track: track.id, on });
+                }
             }
         }
         // The mixer's settings before the strips (with exclusive solo still
@@ -1675,11 +1678,25 @@ impl Plan {
     /// (a type whose name or alias a removed one held), then the patch
     /// again for the fixtures of those (each pass edits only what still
     /// differs), then the show.
+    ///
+    /// Types and fixtures can wait on each other: a type renamed that keeps
+    /// an alias can't come in until the old one goes, which can't go while
+    /// a fixture is patched to it (#1152); two types trade aliases. Then
+    /// the rig (types and patch) goes in whole, and nothing else does.
     fn lighting(&mut self, to: &ProjectState) {
+        let before = self.clone();
         self.fixture_types(to, false);
         self.patch(to);
         self.fixture_types(to, true);
         self.patch(to);
+        // (A paired session has no rig of its own: what differs is refused.)
+        let there = self.state.fixtures == to.fixtures && self.state.patch == to.patch;
+        if !there && self.state.show.venue.is_empty() {
+            *self = before;
+            for action in self.state.rig_actions(&to.fixtures, &to.patch) {
+                self.push(action);
+            }
+        }
         self.show(to);
     }
 

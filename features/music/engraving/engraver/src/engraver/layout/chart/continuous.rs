@@ -7,7 +7,7 @@ use super::bar_body::{BarFrame, BarRun};
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
-use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata};
+use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata, only_slashes, opens_pushed};
 use super::{
     BeatPosition, ChartLayoutEngine, ChartLayoutResult, MeasureLayoutParams, chord_layout, chord_renderer, constants,
     detect_push_spillbacks, detect_section_start_spillback, engine_helpers, lyric_lane, measure_pass, melody_note_extent,
@@ -28,15 +28,15 @@ impl ChartLayoutEngine {
     /// Where a line `height` tall that would start at `y` starts in a column
     /// of pages `page` tall: there, else at the top of the next page when it
     /// would cross this one's end. The room under a line's staff is mostly
-    /// air, so a line may run a space into the end. A line taller than a
+    /// air, so a line may run `air` spaces into the end. A line taller than a
     /// page starts one.
-    fn column_line_top(&self, y: f64, height: f64, page: f64) -> f64 {
+    fn column_line_top(&self, y: f64, height: f64, page: f64, air: f64) -> f64 {
         let sp = self.config.spatium;
         // Over a page's first line: its chords and what stands over them.
         let top = sp * 4.5;
         let first = (y / page).floor() * page;
         let y = if first > 0.0 { y.max(first + top) } else { y };
-        let crosses = y + height - sp > first + page;
+        let crosses = y + height - sp * air > first + page;
         if crosses && y > first + top + 0.01 { first + page + top } else { y }
     }
 
@@ -197,7 +197,10 @@ impl ChartLayoutEngine {
                 let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
                 let system_height = heading_lead + raised + system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
                 if let Some(page) = self.config.column_page_height {
-                    total_height = self.column_line_top(total_height, system_height, page);
+                    // All of a line's own bars, and the next one's first: its push is drawn in this line.
+                    let next = measure_indices.last().and_then(|&last| chart_section.measures().get(last + 1)).or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
+                    let bare = !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
+                    total_height = self.column_line_top(total_height, system_height, page, if bare { 3.0 } else { 1.0 });
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
 
@@ -351,7 +354,6 @@ impl ChartLayoutEngine {
                                 section_start_dynamic_stack: section_start_dynamic_stack.clone(),
                                 chart_measurements: &chart_measurements,
                                 global_section_measure_offset,
-                                time_signature,
                                 harmony_style: &harmony_style,
                                 text_metrics: &text_metrics,
                                 ctx: &ctx,

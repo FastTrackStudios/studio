@@ -347,6 +347,7 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+group.workspace = true
 tool-conformance.workspace = true
 # A fixture under test's attributes (tests/lights.rs).
 fixture.workspace = true

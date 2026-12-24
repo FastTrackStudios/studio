@@ -7,38 +7,22 @@
 
 use super::common;
 
-use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use device_link::Access;
+use mcp_client::Turn;
 use serde_json::{Value, json};
 use signal_pages::{Mode, SignalHost};
 
 const PASS: &str = "J71D-ZD9M-CTB7";
 
-fn converse(mut child: std::process::Child, calls: Vec<(&'static str, Value)>) -> Vec<Value> {
-    let mut input = child.stdin.take().expect("its stdin");
-    let mut output = BufReader::new(child.stdout.take().expect("its stdout"));
-    let mut results = Vec::new();
-    for (id, (method, params)) in calls.into_iter().enumerate() {
-        writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": id + 1, "method": method, "params": params })).expect("sent");
-        if method == "initialize" {
-            writeln!(input, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).expect("sent");
-        }
-        loop {
-            let mut line = String::new();
-            assert!(output.read_line(&mut line).expect("read") > 0, "signal mcp closed while asked {method}");
-            let reply: Value = serde_json::from_str(&line).expect("JSON");
-            if reply["id"] == json!(id + 1) {
-                results.push(reply.get("result").cloned().unwrap_or_else(|| panic!("{method}: {reply}")));
-                break;
-            }
-        }
-    }
-    drop(input);
-    let _ = child.wait();
+fn converse(turn: Turn, command: Command, calls: Vec<(&'static str, Value)>) -> Vec<Value> {
+    let mut mcp = turn.start(command);
+    let mut results = vec![mcp.init.clone()];
+    results.extend(calls.into_iter().map(|(method, params)| mcp.ask(method, params)));
+    mcp.end();
     results
 }
 
@@ -72,22 +56,17 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     let token = root.path().join("relay-token");
     std::fs::write(&token, PASS).expect("written");
     std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).expect("private");
-    let child = Command::new(env!("CARGO_BIN_EXE_signal"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_signal"));
+    command
         .args(["mcp", "--relay", &format!("ws://127.0.0.1:{}", hub.addr.port()), "--relay-token-file"])
         .arg(&token)
         .env("OTEL_SDK_DISABLED", "true")
         .env("XDG_RUNTIME_DIR", runtime.path())
         .env("HOME", root.path().join("stage-home"))
         .env("XDG_CONFIG_HOME", root.path().join("stage-config"))
-        .env("XDG_DATA_HOME", root.path().join("stage-data"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("signal mcp starts");
+        .env("XDG_DATA_HOME", root.path().join("stage-data"));
     let tool = |name: &str, arguments: Value| ("tools/call", json!({ "name": name, "arguments": arguments }));
     let calls = vec![
-        ("initialize", json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "test" }, "capabilities": {} })),
         tool("studio_devices", json!({})),
         tool("studio_use_device", json!({ "device": "ipad" })),
         tool("signal_live_set_song_cues", json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] })),
@@ -102,8 +81,10 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
         assert!(Instant::now() < until, "the iPad never linked: {:?}", linked.last());
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Its turn first: what follows is timed.
+    let turn = Turn::take();
     let started = Instant::now();
-    let talking = std::thread::spawn(move || converse(child, calls));
+    let talking = std::thread::spawn(move || converse(turn, command, calls));
     let until = Instant::now() + Duration::from_secs(60);
     while !talking.is_finished() {
         ipad.tick();

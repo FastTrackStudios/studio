@@ -218,6 +218,18 @@ pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: 
     edit.into()
 }
 
+/// `edit` with the group of the track it moves, as the mixer's own
+/// gestures have it ([`mixer_view_model::gang`]): a fader, a pan or a
+/// button on a track that leads others moves them too, unless it's meant
+/// for that track `alone`. Any other edit as it is.
+#[must_use]
+pub fn with_its_group(project: &project::ProjectState, edit: Edit, alone: bool) -> Edit {
+    match edit {
+        Edit::Project(project::ProjectAction::Mixer(action)) => Edit::Project(mixer_view_model::gang::action(project, action, alone)),
+        other => other,
+    }
+}
+
 /// How far, in pixels, a press on the ruler must move before it selects
 /// time instead of being a click (which seeks).
 pub const RULER_DRAG_PX: f32 = 3.0;

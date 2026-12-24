@@ -861,9 +861,8 @@ fn select_midi(selection: &midi_selection::MidiSelection, items: &item::Items, a
 }
 
 /// A project action as the named action it is, for [`Studio::execute`].
-/// `None` for a grouped mixer edit, which has no name of its own yet (the
-/// action table has no line for it), and for an old slot action (`fx`):
-/// the table names effects as `effects.*` now, and no screen sends one.
+/// `None` for an old slot action (`fx`): the table names effects as
+/// `effects.*` now, and no screen sends one.
 pub fn named(action: ProjectAction) -> Option<Action> {
     Some(match action {
         ProjectAction::Track(action) => action.into(),
@@ -901,7 +900,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Levelers(action) => action.into(),
         ProjectAction::AutomationItems(action) => action.into(),
         ProjectAction::LiveTracks(action) => action.into(),
-        ProjectAction::Grouped { .. } => return None,
+        ProjectAction::Grouped { grouped } => Action::Grouped(project::Gesture::Gang { grouped }),
     })
 }
 

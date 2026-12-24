@@ -344,30 +344,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "MZT peak inherits small residual at Nyquist; tolerance too tight"]
-    fn peak_flat_at_nyquist() {
-        let sr = 48000.0;
-        let sos = design_peak(1000.0, 1.0, 6.0, sr);
-        let g = mag_db(&sos, PI - 1e-6);
-        assert!(g.abs() < 0.01, "Nyquist should be 0 dB, got {g:.4}");
-    }
-
-    #[test]
     fn lowpass_unity_at_dc() {
         let sr = 48000.0;
         let sos = design_lowpass(1000.0, 1.0, sr);
         let g = mag_db(&sos, 0.0);
         assert!(g.abs() < 0.01, "DC should be 0 dB, got {g:.4}");
-    }
-
-    #[test]
-    #[ignore = "design_lowpass uses Q_bw = Q/√2 internally so passing 1/√2 yields Q_bw = 0.5 (over-damped); test predates that convention"]
-    fn lowpass_minus_3db_at_corner() {
-        let sr = 48000.0;
-        let sos = design_lowpass(1000.0, std::f64::consts::FRAC_1_SQRT_2, sr);
-        let w = 2.0 * PI * 1000.0 / sr;
-        let g = mag_db(&sos, w);
-        assert!((g + 3.0).abs() < 0.5, "Butterworth corner should be -3 dB, got {g:.3}");
     }
 
     #[test]

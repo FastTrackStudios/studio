@@ -19,6 +19,13 @@ A test binary that runs longer than the time limit (a hang: a test waiting for s
 never comes) is killed, named, and red; the run goes on with the next binary. The tests of it
 that had been running over 60 seconds are listed, so the hang can be found.
 
+`--workspace` runs what `cargo test --workspace` runs, in three steps: the
+libraries', binaries' and integration tests' tests; the examples built (what
+`cargo test` does with them); and the doc-tests, of only the packages whose
+sources hold one (`doc_test_packages`). `cargo test` runs rustdoc on every
+library one after another, and about 500 of the 556 have no doc-test: that
+pass was most of the run's last hour.
+
 A test is named `<binary>::<test>`: the binary is the test binary's file name
 without its hash (a package's unit tests are the crate's name, `studio_mcp`;
 an integration test is its file's, `lighting`), the test is libtest's path.
@@ -59,6 +66,9 @@ FAILED = re.compile(r"^test (.+) \.\.\. FAILED\s*$")
 BINARY_FAILED = re.compile(r"^error: test failed, to rerun pass `([^`]*)`")
 COMPILE_ERROR = re.compile(r"^error: could not compile")
 FINISHED = re.compile(r"^test result: ")
+# A test with nothing to run on here passes, and says so on its program's own stderr (not
+# `eprintln!`, which libtest keeps): `skipped: <test>: <why>`, maybe after a `test … ...` being printed.
+SKIPPED = re.compile(r"^(?:test .* \.\.\. )?skipped: (\S+::\S+): (.+)$")
 LONG_RUNNING = re.compile(r"^test (.+) has been running for over \d+ seconds")
 TEST_DONE = re.compile(r"^test (.+?) \.\.\. (?:ok|FAILED|ignored)")
 TIMED_OUT = re.compile(r"^ci-tests: TIMED OUT (\S+) after (\d+)s")
@@ -118,6 +128,7 @@ class Verdict:
         self.ran: set[str] = set()  # binaries that ran
         self.timed_out: list[tuple[str, int]] = []  # (binary, seconds): killed for running too long
         self.unfinished: dict[str, list[str]] = {}  # binary -> its tests that ran over 60 s and never finished
+        self.skipped: list[str] = []  # `<binary>::<test>: <why>`: passed, having tested nothing here
         self.rerun: dict[str, str] = {}  # binary -> cargo's own arguments to run it again (`-p crate --test file`)
 
     def feed(self, lines) -> None:
@@ -137,6 +148,8 @@ class Verdict:
                     self.rerun[binary] = m.group(1)
             elif COMPILE_ERROR.match(line):
                 self.compile_errors += 1
+            elif m := SKIPPED.match(line):
+                self.skipped.append(f"{binary}::{m.group(1)}: {m.group(2)}")
             elif m := TIMED_OUT.match(line):
                 self.timed_out.append((m.group(1), int(m.group(2))))
             elif m := LONG_RUNNING.match(line):
@@ -157,6 +170,8 @@ def judge(verdict: Verdict, known: set[str], exit_code: int) -> tuple[int, list[
     if now_passing:
         report += ["known failures that pass now, delete them from scripts/known-failures.txt:"]
         report += [f"  {n}" for n in now_passing]
+    if verdict.skipped:
+        report += ["skipped themselves, nothing to run on here:"] + [f"  {n}" for n in sorted(verdict.skipped)]
     red = False
     if unknown:
         red = True
@@ -245,6 +260,7 @@ def run_watched(command: list[str], cwd: Path, timeout: float, poll: float = 1.0
         watcher.start()
         for line in process.stdout:
             sys.stdout.write(line)
+            sys.stdout.flush()  # a log being watched shows where the run is
             text = line.rstrip("\n")
             lines.append(text)
             if name := started_binary(text):
@@ -266,6 +282,44 @@ def run_cargo(packages: list[str], timeout: float, extra: list[str] | None = Non
     command = ["cargo", "test", "--locked", "--no-fail-fast"]
     command += extra if extra is not None else [arg for package in packages for arg in ("-p", package)] or ["--workspace"]
     return run_watched(command, cwd, timeout)
+
+
+# A doc comment holding a code block, or docs read from a file (a README's
+# blocks are doc-tests too): what makes rustdoc find a doc-test.
+DOC_TEST_HINT = re.compile(r"^\s*(///|//!).*```|#!?\[doc\s*=\s*include_str!|#!?\[doc\s*=\s*\".*```")
+
+
+def has_doc_test_hint(source_dir: Path) -> bool:
+    """Whether any `.rs` file under `source_dir` could hold a doc-test. It may say yes for one that
+    holds none (a block marked `text`, or in a private item): that crate's doc-tests run, finding none."""
+    for path in source_dir.rglob("*.rs"):
+        try:
+            with path.open(errors="replace") as source:
+                if any(DOC_TEST_HINT.search(line) for line in source):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def doc_test_packages(metadata: dict) -> list[str]:
+    """The workspace's packages whose library could hold a doc-test (`cargo metadata`'s packages)."""
+    packages = []
+    for package in metadata["packages"]:
+        libraries = [target for target in package["targets"] if "lib" in target["kind"] or "proc-macro" in target["kind"] or "rlib" in target["kind"]]
+        if libraries and libraries[0].get("doctest", True) and has_doc_test_hint(Path(libraries[0]["src_path"]).parent):
+            packages.append(package["name"])
+    return sorted(packages)
+
+
+def run_workspace(timeout: float) -> tuple[int, list[str]]:
+    """Every test of every package, as `cargo test --workspace` runs them (see the top)."""
+    code, lines = run_cargo([], timeout, ["--workspace", "--lib", "--bins", "--tests"])
+    examples_code, examples = run_watched(["cargo", "build", "--locked", "--workspace", "--examples"], ROOT, timeout)
+    metadata = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    packages = doc_test_packages(metadata)
+    doc_code, docs = run_cargo([], timeout, ["--doc", *[arg for package in packages for arg in ("-p", package)]]) if packages else (0, [])
+    return next((c for c in (code, examples_code, doc_code) if c), 0), lines + examples + docs
 
 
 def option(args: list[str], name: str, default: str = "") -> str:
@@ -292,7 +346,7 @@ def main(argv: list[str]) -> int:
     elif "--fast" in args:
         exit_code, lines = run_cargo(packages_to_test(args), timeout)
     elif "--workspace" in args:
-        exit_code, lines = run_cargo([], timeout)
+        exit_code, lines = run_workspace(timeout)
     else:
         print(__doc__, file=sys.stderr)
         return 2

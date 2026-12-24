@@ -392,7 +392,7 @@ pub fn measure_measure(measure: &Measure, style: &HarmonyStyle, cache: &mut Meas
     let has_triplet_push = measure.chords.iter().any(|c| {
         c.push_pull
             .as_ref()
-            .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
+            .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
     });
 
     // Use the extended version with detected use_stems (no spillbacks at this stage)
@@ -663,7 +663,7 @@ where
             let has_triplet_push = measure.chords.iter().any(|c| {
                 c.push_pull
                     .as_ref()
-                    .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
+                    .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
             });
 
             let measure_data =

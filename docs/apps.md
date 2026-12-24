@@ -425,9 +425,10 @@ that is playing, and read along.
   come from the account (the VPS vault).
 - **Opens into:** Home (editing together, then the library and its
   snippets, New chart) and Charts; no
-  launcher. Its own look from one set of product tokens: **magenta**
-  `#E8479A` (hover `#F06BAE`, pressed `#CF2F84`) on near-black tinted
-  toward it (desk `#0A0609`, surface `#171016`, rule `#33282F`).
+  launcher. Its own look from one set of product tokens: **deep
+  purple** `#6D28D9` (white on it; `#A78BFA` where it is text) on the
+  family's neutral greys, untinted (desk `#0D0E10`, surface `#1D1E22`,
+  rule `#2A2C31`).
 - **Rehearsal charts** (`docs/onboarding/rehearsal-charts.md`) start
   here: a musician's part link opens their part in Keyflow.
 

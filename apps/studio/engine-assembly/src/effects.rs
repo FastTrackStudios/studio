@@ -274,9 +274,12 @@ fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u
 /// [`make`] runs it in a chain of it alone.
 pub fn by_its_processor(block: &Block, built_ins: &BuiltInsRef) -> bool {
     let plain = block.algorithm.is_none()
-        // A hosted plug-in's key is its sidechain, not a layer to listen to.
-        && (block.key.is_none() || block.kind.processor().format != Format::BuiltIn
-            || (block.key.as_deref() == Some("sidechain") && block.kind.processor().id == "eq"))
+        // A hosted plug-in's key is its sidechain, and so is a built-in's that
+        // says so (`sidechain`, `sidechain:5-6`): what sends into its track's
+        // channels 3 and up feed. Any other is a layer to listen to.
+        && block.key.as_deref().is_none_or(|key| {
+            block.kind.processor().format != Format::BuiltIn || key == "sidechain" || key.starts_with("sidechain:")
+        })
         && block.asset.is_none()
         && block.requires.is_none()
         && block.fallback.is_none()
@@ -377,6 +380,12 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     if making.channels > 2 {
         let _ = host.set_main_channels(instance, making.channels);
     }
+    // A render's copy shares the live engine's host: its instances told
+    // they render offline, as REAPER tells a plug-in when it renders. One
+    // that can't be renders as it plays live.
+    if making.rendering == effect_making::Rendering::Offline {
+        let _ = host.set_offline(instance, true);
+    }
     if let Some(state) = state {
         // A state the plug-in refuses leaves it at its defaults.
         let _ = host.load_state(instance, state);
@@ -388,7 +397,7 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
             max_frames: making.max_frames,
         })
         .and_then(|()| host.execute(InstanceAction::StartProcessing { instance }))
-        .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32));
+        .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32, making.rendering));
     let processor = match started {
         Ok(processor) => processor,
         Err(error) => {

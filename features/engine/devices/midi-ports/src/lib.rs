@@ -33,6 +33,8 @@
 //!   [`live::LiveInput`] node in the graph.
 //! - **Out of tracks** ([`track_out`]): a track's MIDI to its output, a
 //!   [`track_out::TrackOut`] node sending to an output slot.
+//! - **In a test**, [`fake::Computer`] stands in for midir and the OS: the
+//!   same ports over devices the test plugs in, with nothing to wait for.
 //!
 //! The callback and the audio thread never allocate, lock or wait: their
 //! queues are preallocated rings, an input's settings one atomic word,
@@ -41,6 +43,8 @@
 //! split over packets; sysex isn't carried.)
 
 pub mod clock;
+mod driver;
+pub mod fake;
 pub mod ids;
 pub mod lead;
 pub mod live;
@@ -48,6 +52,7 @@ mod naming;
 pub mod queues;
 pub mod settings;
 pub mod stamp;
+mod system;
 pub mod track_out;
 
 use std::collections::BTreeMap;
@@ -58,8 +63,8 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use driver::{Driver, Found, InputPort, Listing, OpenInput, OpenOutput, OutputPort};
 use midi_device::{Direction, InputSettings, MidiDevice, MidiDeviceAction, MidiDeviceError, MidiState, PortId, PortInfo};
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection, MidiOutputPort};
 
 pub use clock::Clock;
 pub use queues::{Arrivals, INPUT_SLOTS, InputReader, OUTPUT_SLOTS, OutputWriter, QUEUE_LEN, Stamped};
@@ -72,10 +77,11 @@ pub const KEYBOARD_SLOT: usize = INPUT_SLOTS - 1;
 const SENDER_REST: Duration = Duration::from_micros(500);
 
 /// The opened outputs, by slot: the sender's and the control side's.
-type Outputs = Arc<Mutex<Vec<Option<MidiOutputConnection>>>>;
+type Outputs = Arc<Mutex<Vec<Option<Box<dyn OpenOutput>>>>>;
 
 /// The computer's MIDI ports.
 pub struct MidiPorts {
+    driver: Box<dyn Driver>,
     client: String,
     clock: Clock,
     inner: Mutex<Inner>,
@@ -88,15 +94,8 @@ pub struct MidiPorts {
     sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
     /// followed), by port.
-    listening: Mutex<BTreeMap<PortId, MidiInputConnection<Listener>>>,
+    listening: Mutex<BTreeMap<PortId, OpenInput>>,
     listened: Arc<AtomicU64>,
-}
-
-/// Where a control-side listener's messages go: stamped with the clock.
-struct Listener {
-    to: std::sync::mpsc::Sender<(u64, Vec<u8>)>,
-    clock: Clock,
-    count: Arc<AtomicU64>,
 }
 
 /// Who sends the audio thread's messages when they're due.
@@ -141,7 +140,7 @@ struct Inner {
     input_slots: BTreeMap<PortId, usize>,
     output_slots: BTreeMap<PortId, usize>,
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
-    connections: BTreeMap<usize, MidiInputConnection<Arrivals>>,
+    connections: BTreeMap<usize, OpenInput>,
     handing: queues::Handing,
     /// The virtual keyboard's end of its queue: what a note played into it
     /// arrives through.
@@ -152,30 +151,31 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn driver(why: impl std::fmt::Display) -> MidiDeviceError {
+fn driver_error(why: impl std::fmt::Display) -> MidiDeviceError {
     MidiDeviceError::Driver(why.to_string())
 }
 
-/// The ports present now, each with its id and midir's handle on it.
+/// The ports present now, each with its id and what opens it.
 struct Listed {
-    inputs: Vec<(PortInfo, MidiInputPort)>,
-    outputs: Vec<(PortInfo, MidiOutputPort)>,
+    inputs: Vec<(PortInfo, Box<dyn InputPort>)>,
+    outputs: Vec<(PortInfo, Box<dyn OutputPort>)>,
 }
 
 impl MidiPorts {
     /// The ports, as the MIDI client `client`, stamping by `clock`; a
     /// thread of their own sends the audio thread's messages when due.
     pub fn new(client: &str, clock: Clock) -> Result<MidiPorts, MidiDeviceError> {
-        MidiPorts::make(client, clock, true)
+        MidiPorts::on(Box::new(system::System), client, clock, true)
     }
 
     /// The same, sending the audio thread's messages only when
     /// [`MidiPorts::send_due`] is called: a test steps it with its clock.
     pub fn stepped(client: &str, clock: Clock) -> Result<MidiPorts, MidiDeviceError> {
-        MidiPorts::make(client, clock, false)
+        MidiPorts::on(Box::new(system::System), client, clock, false)
     }
 
-    fn make(client: &str, clock: Clock, threaded: bool) -> Result<MidiPorts, MidiDeviceError> {
+    /// The ports `driver` lists.
+    pub(crate) fn on(driver: Box<dyn Driver>, client: &str, clock: Clock, threaded: bool) -> Result<MidiPorts, MidiDeviceError> {
         let (reader, mut handing) = queues::reader();
         let (dropped_in, arrived) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let settings: [Arc<AtomicU64>; INPUT_SLOTS] = std::array::from_fn(|_| Arc::new(AtomicU64::new(0)));
@@ -185,7 +185,7 @@ impl MidiPorts {
         handing
             .to_audio
             .push(queues::Handoff { slot: KEYBOARD_SLOT, queue })
-            .map_err(|_| driver("the audio thread's hand-over is full"))?;
+            .map_err(|_| driver_error("the audio thread's hand-over is full"))?;
         let keys = PortInfo::virtual_keyboard();
         let mut state = MidiState::default().plugged(keys.clone());
         state.inputs.insert(keys.id.clone(), InputSettings { enabled: true, ..InputSettings::default() });
@@ -202,12 +202,13 @@ impl MidiPorts {
             let thread = std::thread::Builder::new()
                 .name("midi out".into())
                 .spawn(move || send_when_due(sender, &looking, &clock))
-                .map_err(driver)?;
+                .map_err(driver_error)?;
             Sending::Thread { stop, thread: Some(thread) }
         } else {
             Sending::Stepped(Mutex::new(sender))
         };
         let ports = MidiPorts {
+            driver,
             client: client.to_string(),
             clock,
             inner: Mutex::new(Inner {
@@ -283,21 +284,14 @@ impl MidiPorts {
             .iter()
             .find(|(info, _)| info.id == *port)
             .ok_or_else(|| MidiDeviceError::NoSuchPort { port: port.clone() })?;
-        let mut input = MidiInput::new(&self.client).map_err(driver)?;
-        input.ignore(Ignore::None);
-        let listener = Listener {
-            to,
-            clock: self.clock.clone(),
-            count: self.listened.clone(),
+        let (clock, count) = (self.clock.clone(), self.listened.clone());
+        let hear = move |bytes: &[u8]| {
+            let at = clock.now_us();
+            if to.send((at, bytes.to_vec())).is_ok() {
+                count.fetch_add(1, Ordering::Release);
+            }
         };
-        let connection = input
-            .connect(found, "studio listens", |_, bytes, listener: &mut Listener| {
-                let at = listener.clock.now_us();
-                if listener.to.send((at, bytes.to_vec())).is_ok() {
-                    listener.count.fetch_add(1, Ordering::Release);
-                }
-            }, listener)
-            .map_err(driver)?;
+        let connection = found.open(&self.client, "studio listens", Box::new(hear))?;
         lock(&self.listening).insert(port.clone(), connection);
         Ok(())
     }
@@ -335,29 +329,12 @@ impl MidiPorts {
     }
 
     /// The ports present now, each named ([`naming`]) and given its id
-    /// ([`ids::assign`]); the ids remembered for the next listing. Our own
-    /// client's ports (ALSA lists the ones midir makes to connect) aren't
-    /// devices and aren't listed.
+    /// ([`ids::assign`]); the ids remembered for the next listing.
     fn list(&self) -> Result<Listed, MidiDeviceError> {
-        let input = MidiInput::new(&self.client).map_err(driver)?;
-        let output = MidiOutput::new(&self.client).map_err(driver)?;
-        let names = naming::Names::open()?;
-        let named = |handle: String, full: Result<String, midir::PortInfoError>| {
-            full.ok().and_then(|full| names.naming(&handle, &full, &self.client)).map(|naming| (handle, naming))
-        };
-        let ins: Vec<_> = input
-            .ports()
-            .into_iter()
-            .filter_map(|port| named(port.id(), input.port_name(&port)).map(|named| (named, port)))
-            .collect();
-        let outs: Vec<_> = output
-            .ports()
-            .into_iter()
-            .filter_map(|port| named(port.id(), output.port_name(&port)).map(|named| (named, port)))
-            .collect();
+        let Listing { inputs, outputs } = self.driver.list(&self.client)?;
         let mut inner = lock(&self.inner);
-        let (inputs, present_in) = identify(Direction::Input, ins, &inner.present.0);
-        let (outputs, present_out) = identify(Direction::Output, outs, &inner.present.1);
+        let (inputs, present_in) = identify(Direction::Input, inputs, &inner.present.0);
+        let (outputs, present_out) = identify(Direction::Output, outputs, &inner.present.1);
         inner.present = (present_in, present_out);
         Ok(Listed { inputs, outputs })
     }
@@ -426,7 +403,7 @@ impl MidiPorts {
             let Some(slot) = slot else { continue };
             inner.settings[slot].store(settings::pack(settings), Ordering::Release);
             match (settings.enabled, inner.connections.contains_key(&slot)) {
-                (true, false) => match self.open_input(inner, slot, port) {
+                (true, false) => match self.open_input(inner, slot, port.as_ref()) {
                     Ok(connection) => {
                         inner.connections.insert(slot, connection);
                     }
@@ -455,7 +432,7 @@ impl MidiPorts {
             };
             let mut outputs = lock(&self.outputs);
             match (enabled, outputs[slot].is_some()) {
-                (true, false) => match MidiOutput::new(&self.client).map_err(driver).and_then(|out| out.connect(port, "studio out").map_err(driver)) {
+                (true, false) => match port.open(&self.client, "studio out") {
                     Ok(connection) => outputs[slot] = Some(connection),
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
@@ -467,18 +444,14 @@ impl MidiPorts {
     }
 
     /// Open `port` into a new queue for `slot`, handed to the audio thread.
-    fn open_input(&self, inner: &mut Inner, slot: usize, port: &MidiInputPort) -> Result<MidiInputConnection<Arrivals>, MidiDeviceError> {
-        let mut input = MidiInput::new(&self.client).map_err(driver)?;
-        input.ignore(Ignore::None);
-        let (arrivals, queue) = queues::input_queue(inner.settings[slot].clone(), self.clock.clone(), self.dropped_in.clone(), self.arrived.clone());
-        let connection = input
-            .connect(port, "studio in", |_, bytes, arrivals: &mut Arrivals| arrivals.arrive(bytes), arrivals)
-            .map_err(driver)?;
+    fn open_input(&self, inner: &mut Inner, slot: usize, port: &dyn InputPort) -> Result<OpenInput, MidiDeviceError> {
+        let (mut arrivals, queue) = queues::input_queue(inner.settings[slot].clone(), self.clock.clone(), self.dropped_in.clone(), self.arrived.clone());
+        let connection = port.open(&self.client, "studio in", Box::new(move |bytes| arrivals.arrive(bytes)))?;
         inner
             .handing
             .to_audio
             .push(queues::Handoff { slot, queue })
-            .map_err(|_| driver("the audio thread hasn't taken the inputs opened before"))?;
+            .map_err(|_| driver_error("the audio thread hasn't taken the inputs opened before"))?;
         Ok(connection)
     }
 }
@@ -517,8 +490,8 @@ impl MidiDevice for MidiPorts {
             inner.output_slots.get(&port).copied()
         };
         let mut outputs = lock(&self.outputs);
-        let connection = slot.and_then(|slot| outputs[slot].as_mut()).ok_or_else(|| driver(format!("{} isn't open", port.0)))?;
-        connection.send(&message).map_err(driver)
+        let connection = slot.and_then(|slot| outputs[slot].as_mut()).ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
+        connection.send(&message)
     }
 }
 
@@ -527,23 +500,24 @@ fn free_slot(slots: &BTreeMap<PortId, usize>) -> Option<usize> {
     (0..KEYBOARD_SLOT).find(|slot| !slots.values().any(|held| held == slot))
 }
 
-/// Each listed port's [`PortInfo`] (its id by [`ids::assign`]) with
-/// midir's handle on it, and the ids by the backend's handle.
-fn identify<P>(direction: Direction, ports: Vec<((String, naming::Naming), P)>, before: &BTreeMap<String, PortId>) -> (Vec<(PortInfo, P)>, BTreeMap<String, PortId>) {
-    let keys: Vec<(&str, &str)> = ports.iter().map(|((handle, naming), _)| (handle.as_str(), naming.lasting.as_str())).collect();
+/// Each found port's [`PortInfo`] (its id by [`ids::assign`]) with what
+/// opens it, and the ids by the driver's handle.
+#[expect(clippy::type_complexity, reason = "the two halves of one listing, taken apart at once by `list`")]
+fn identify<P: ?Sized>(direction: Direction, ports: Vec<Found<P>>, before: &BTreeMap<String, PortId>) -> (Vec<(PortInfo, Box<P>)>, BTreeMap<String, PortId>) {
+    let keys: Vec<(&str, &str)> = ports.iter().map(|found| (found.handle.as_str(), found.naming.lasting.as_str())).collect();
     let assigned = ids::assign(direction, &keys, before);
     let present = keys.iter().map(|(handle, _)| (*handle).to_string()).zip(assigned.iter().cloned()).collect();
     let listed = assigned
         .into_iter()
         .zip(ports)
-        .map(|(id, ((_, naming), port))| {
+        .map(|(id, found)| {
             let info = PortInfo {
                 id,
-                name: naming.shown,
+                name: found.naming.shown,
                 direction,
                 virtual_port: false,
             };
-            (info, port)
+            (info, found.port)
         })
         .collect();
     (listed, present)
@@ -575,6 +549,8 @@ architect::rt::count_allocations!();
 mod tests {
     mod conformance;
     mod ports;
+    #[cfg(unix)]
+    mod system;
 
     use super::*;
 

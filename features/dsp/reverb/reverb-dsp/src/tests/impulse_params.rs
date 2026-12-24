@@ -250,11 +250,11 @@ fn feedback_recirculates_and_stays_stable() {
         .chunks(num::f64_to_index(SR))
         .map(|second| second.iter().fold(0.0f64, |m, s| m.max(s.abs())))
         .collect();
-    // It overshoots, then rings at one level that the soft clamp in the
-    // loop holds, and doesn't grow.
+    // It never runs away, and it fades: each second is quieter than the
+    // one before, and the last is under -60 dB.
     assert!(peaks.iter().all(|peak| *peak < 10.0), "fb=1.0 ran away: {peaks:?}");
-    assert!(peaks[4..].iter().all(|peak| *peak < 6.0), "fb=1.0 doesn't settle: {peaks:?}");
-    assert!(peaks[9] <= peaks[4] * 1.001, "fb=1.0 grows: {peaks:?}");
+    assert!(peaks.windows(2).all(|pair| pair[1] < pair[0]), "fb=1.0 doesn't fade: {peaks:?}");
+    assert!(peaks[9] < peaks[0] * 1e-3, "fb=1.0 is still heard after 10 s: {peaks:?}");
 }
 
 #[test]

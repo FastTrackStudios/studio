@@ -223,6 +223,18 @@ pub trait PluginSound: Send + Sync {
     /// [`PluginError::NoSuchInstance`], [`PluginError::NotActive`], or
     /// [`PluginError::Crashed`] when its plug-in has died.
     fn sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError>;
+
+    /// [`sound`](Self::sound) for an engine that renders offline, whatever
+    /// this host was made for: a render's copy of the song shares the host
+    /// of the engine that plays it. A host whose sound may miss a block's
+    /// deadline (a sandbox) waits for every block here instead.
+    ///
+    /// # Errors
+    ///
+    /// As [`sound`](Self::sound).
+    fn offline_sound(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        self.sound(instance, rate)
+    }
 }
 
 #[cfg(test)]

@@ -32,11 +32,11 @@ const STRIP: &str = "mcp.strip";
 
 /// The strip's fields no mixer value fills yet: handed missing, so a page
 /// hides what binds them. Each goes when the child of #839 that serves it
-/// lands (the loudness meters #854, automation #907,
-/// groups and VCAs #906, who holds a control #930).
+/// lands (the loudness meters #854, automation #907, who holds a control
+/// #930).
 #[cfg(test)]
 pub(crate) const ABSENT: &[&str] = &[
-    "track.automation", "track.group", "track.vca",
+    "track.automation",
     "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
 ];
 
@@ -147,10 +147,14 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         Some(icon) => values.text("track.icon", icon),
         None => values,
     };
-    match &track.notes {
+    let values = match &track.notes {
         Some(notes) => values.text("track.notes", notes),
         None => values,
-    }
+    };
+    // Its groups' slots, as REAPER numbers them: `1`, `1 3`.
+    let slots = |slots: &[u32]| slots.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    let values = if track.groups.is_empty() { values } else { values.text("track.group", &slots(&track.groups)) };
+    if track.vcas.is_empty() { values } else { values.text("track.vca", &slots(&track.vcas)) }
 }
 
 /// One channel strip, drawn by the pack's `mcp.strip`: painted by Frame into
@@ -293,7 +297,7 @@ mod tests {
     fn every_strip_field_is_bound() {
         let part = ::theme::spec::part(STRIP).expect("the spec's strip");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), groups: vec![1, 3], vcas: vec![2], ..Track::new(track::TrackId(1), 0, "Kick") };
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
         let bound = values.named();
         for field in part.fields {
@@ -305,7 +309,7 @@ mod tests {
     fn uses_check_passes_and_names_every_field_the_strip_hands() {
         assert_eq!(crate::USES.check(), Vec::new(), "the mixer draws with names the spec has");
         let look = ::theme::Look::fts();
-        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), ..Track::new(track::TrackId(1), 0, "Kick") };
+        let track = Track { icon: Some("kick".into()), notes: Some("47".into()), groups: vec![1, 3], vcas: vec![2], ..Track::new(track::TrackId(1), 0, "Kick") };
         for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
             assert!(crate::USES.fields.contains(&name), "the strip hands {name}, which USES doesn't declare");
         }

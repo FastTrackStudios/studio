@@ -26,7 +26,9 @@ use item::{Fade, Item, ItemId};
 
 /// `item` kept from `start` to `end` on the timeline, fading in and out
 /// over `fade_in` and `fade_out` where those ends cut it (its own fades
-/// where they don't), or nothing if it isn't there.
+/// where they don't), or nothing if it isn't there. What it holds by its
+/// start moves as a trim moves it (`ItemAction::TrimItem`): its content, its
+/// stretch markers, where it snaps.
 fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option<Item> {
     let from = start.max(item.position);
     let to = end.min(item.end());
@@ -34,21 +36,33 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
         return None;
     }
     let mut piece = item.clone();
-    let by = (from - item.position) * item.rate;
+    let later = from - item.position;
+    let by = later * item.rate;
     piece.offset += by;
+    for marker in &mut piece.stretch_markers {
+        marker.position -= by;
+    }
     for take in &mut piece.takes {
         take.offset += by;
     }
     piece.position = from;
     piece.length = to - from;
+    piece.snap_offset = (item.snap_offset - later).clamp(0.0, piece.length);
     piece.fade_in = if start > item.position { Fade::linear(fade_in) } else { item.fade_in };
     piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
     // Both shortened alike when they don't fit what's left.
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
     if total > piece.length {
         let scale = piece.length / total;
-        piece.fade_in.seconds *= scale;
-        piece.fade_out.seconds *= scale;
+        // An item's fades must fit it, to the last bit: the first no longer
+        // than the piece by a rounding, the second what's left. Their sum can
+        // still round up when what's left is itself rounded up, and then by
+        // no more than its own last place: one step down is enough.
+        piece.fade_in.seconds = (piece.fade_in.seconds * scale).min(piece.length);
+        piece.fade_out.seconds = piece.length - piece.fade_in.seconds;
+        if piece.fade_in.seconds + piece.fade_out.seconds > piece.length {
+            piece.fade_out.seconds = piece.fade_out.seconds.next_down().max(0.0);
+        }
     }
     Some(piece)
 }
@@ -295,7 +309,67 @@ mod tests {
             Some(Choice::Comp(CompId(1))),
         );
         let piece = &pieces([&item], Some(&tiny), none)[0];
-        assert!(piece.fade_in.seconds + piece.fade_out.seconds <= piece.length + 1e-12);
+        assert!(piece.fade_in.seconds + piece.fade_out.seconds <= piece.length && piece.is_valid(), "they fit, as an item's must");
+        // The item's own second-long fade on a piece shorter than it.
+        for end in [0.3, 0.7, 0.9] {
+            let start = Comping::from_parts(
+                [Lane::new(l(1), "1")],
+                None,
+                [Comp { areas: vec![Area { fade_out: 0.1, ..Area::new(0.0, end, l(1)) }], ..Comp::new(CompId(1), "c") }],
+                Some(Choice::Comp(CompId(1))),
+            );
+            let piece = &pieces([&item], Some(&start), none)[0];
+            assert!(piece.is_valid(), "to {end}: {piece:?}");
+            assert!((piece.fade_in.seconds / piece.fade_out.seconds - 10.0).abs() < 1e-6, "each shortened alike");
+        }
+    }
+
+    /// A fade shortened to the whole of a piece, nothing at the other end:
+    /// `0.14 * (0.11 / 0.14)` is a rounding more than 0.11. And many more
+    /// lengths and fades, none left longer than its piece.
+    #[test]
+    fn a_fade_as_long_as_its_piece_fits_it_whatever_the_rounding() {
+        let cut_to = |length: f64, fade_in: f64, fade_out: f64| {
+            let item = Item { fade_in: Fade::linear(fade_in), ..take(1, 1, "a") };
+            cut(&item, 0.0, length, 0.0, fade_out).expect("a piece")
+        };
+        let piece = cut_to(0.11, 0.14, 0.0);
+        assert_eq!((piece.fade_in.seconds, piece.fade_out.seconds), (0.11, 0.0));
+        for n in 1..=2_000 {
+            let n = f64::from(n);
+            let (length, fade_in, fade_out) = (n * 0.001_3, n * 0.001_7, (n * 0.37) % 0.9);
+            let piece = cut_to(length, fade_in, fade_out);
+            assert!(piece.is_valid(), "{length} {fade_in} {fade_out}: {piece:?}");
+        }
+    }
+
+    /// A piece is the item trimmed to it: its content, its stretch markers
+    /// and its snap offset where the trim leaves them, so a stretched take
+    /// sounds in a comp as it does alone, and a piece can be kept as an item.
+    #[test]
+    fn a_piece_holds_what_the_item_trimmed_to_it_holds() {
+        use item::{ItemAction, Items, StretchMarker};
+        for snap_offset in [0.0, 1.0, 4.5, 9.0] {
+            let item = Item {
+                position: 2.0,
+                offset: 1.0,
+                rate: 1.5,
+                snap_offset,
+                stretch_markers: vec![StretchMarker::new(0.0, 1.0), StretchMarker::new(6.0, 8.0)],
+                ..take(1, 1, "a")
+            };
+            let comping = Comping::from_parts(
+                [Lane::new(l(1), "1")],
+                None,
+                [Comp { areas: vec![Area::new(5.0, 8.0, l(1))], ..Comp::new(CompId(1), "c") }],
+                Some(Choice::Comp(CompId(1))),
+            );
+            let piece = &pieces([&item], Some(&comping), none)[0];
+            let trim = ItemAction::TrimItem { id: item.id, start: 5.0, end: 8.0 };
+            let items = Items::from_items([item]);
+            let trimmed = items.apply(&trim).expect("trims").get(ItemId(1)).cloned();
+            assert_eq!(Some(piece), trimmed.as_ref(), "snapping at {snap_offset}");
+        }
     }
 
     #[test]

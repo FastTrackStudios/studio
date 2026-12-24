@@ -1,11 +1,11 @@
-//! MIDI in reaches an instrument: a note sent to a virtual port (the
-//! computer's own, CoreMIDI or ALSA) sounds from a synth track whose input
-//! is that port, in an offline engine stepped block by block, from the
+//! MIDI in reaches an instrument: a note played on a keyboard plugged into
+//! a computer made here (`midi_ports::fake`) sounds from a synth track whose
+//! input is its port, in an offline engine stepped block by block, from the
 //! frame the stamping rule gives, as the synth plays that note handed it
 //! there by hand. Monitoring decides whether it's heard.
 //!
 //! The ports are stamped by a clock the test sets, so where the note lands
-//! is worked out, not timed. Windows can't make virtual ports.
+//! is worked out, not timed.
 
 use super::studio_parts;
 use std::sync::Arc;
@@ -13,8 +13,7 @@ use std::sync::Arc;
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
-use midi_ports::{Clock, MidiPorts};
-use midir::os::unix::VirtualOutput;
+use midi_ports::{Clock, MidiPorts, fake::{Computer, Source}};
 use mixer::{Input, MixerAction, Monitoring};
 use processor::{Format, Processor, Rig};
 use project::{Project, ProjectAction};
@@ -26,9 +25,9 @@ const BLOCK: u32 = 512;
 const RATE: SampleRate = SampleRate::constant(48_000);
 
 /// An offline engine with a synth track (track 1, the synth its first
-/// slot), its input a virtual keyboard, monitored as `monitoring` says;
+/// slot), its input a keyboard, monitored as `monitoring` says;
 /// the keyboard to play.
-fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, Source) {
     keys_guarded(monitoring, clock, None)
 }
 
@@ -39,12 +38,12 @@ const ARMED: bool = true;
 /// [`keys`]; with `guard` (`Some(on)`), Buffer Guard there (blocks of
 /// 2,048 ahead), on or off, and a second synth track (track 2) playing a
 /// part from the timeline: rendered ahead, the keyboard's track live.
-fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+fn keys_guarded(monitoring: Monitoring, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, Source) {
     keys_armed(monitoring, ARMED, clock, guard)
 }
 
 /// [`keys_guarded`], the keys' track record-armed when `armed`.
-fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<bool>) -> (Engine, Arc<MidiPorts>, Source) {
     let guarded = guard.is_some();
     let engine = studio_parts::start(Config {
         output: Output::Offline,
@@ -74,14 +73,12 @@ fn keys_armed(monitoring: Monitoring, armed: bool, clock: &Clock, guard: Option<
             ])
             .unwrap();
     }
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("studio-engine-test-{}-{n} Keys", std::process::id());
-    let keyboard = midir::MidiOutput::new("studio test keyboard").unwrap().create_virtual(&name).expect("a virtual source");
-    let ports = Arc::new(MidiPorts::new("studio engine tests", clock.clone()).expect("the MIDI driver answers"));
+    let computer = Computer::new();
+    let keyboard = computer.source("studio test keyboard", "Keys");
+    let ports = Arc::new(computer.ports("studio engine tests", clock.clone()).unwrap());
     let listed = ports.state();
     let inputs: Vec<_> = listed.devices(Direction::Input).collect();
-    let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
+    let device = inputs.iter().position(|port| port.name == "Keys").expect("the keyboard is listed");
     ports
         .execute(MidiDeviceAction::EnableInput {
             port: inputs[device].id.clone(),
@@ -138,12 +135,12 @@ fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
 
 /// [`play_c`] with the pad sounding before the note: the blocks from
 /// 11 ms on, the left channel.
-fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
+fn play_c_with_song(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, clock: &Clock, blocks: u32) -> Vec<f32> {
     play_maybe_c(engine, ports, keyboard, clock, blocks, true)
 }
 
 /// [`play_c_with_song`], the note played only when `note`.
-fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32, note: bool) -> Vec<f32> {
+fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, clock: &Clock, blocks: u32, note: bool) -> Vec<f32> {
     use transport::Transport as _;
     engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(transport::TransportAction::Play).unwrap();
@@ -155,12 +152,8 @@ fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOu
     let _ = block(engine);
     clock.set(3_500);
     if note {
-        keyboard.send(&[0x90, 60, 100]).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while ports.arrived() == 0 {
-            assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
-            std::thread::yield_now();
-        }
+        keyboard.send(&[0x90, 60, 100]);
+        assert_eq!(ports.arrived(), 1);
     }
     clock.set(11_000);
     (0..blocks).flat_map(|_| block(engine)).collect()
@@ -168,17 +161,13 @@ fn play_maybe_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOu
 
 /// Play middle C on the keyboard at `at_us` on the test's clock, after a
 /// block rendered at 1 ms; render the blocks from 11 ms on.
-fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
+fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut Source, clock: &Clock, blocks: u32) -> Vec<f32> {
     clock.set(1_000);
     let before = block(engine);
     assert!(before.iter().all(|sample| *sample == 0.0), "silent before the note");
     clock.set(3_500);
-    keyboard.send(&[0x90, 60, 100]).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while ports.arrived() == 0 {
-        assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
-        std::thread::yield_now();
-    }
+    keyboard.send(&[0x90, 60, 100]);
+    assert_eq!(ports.arrived(), 1);
     clock.set(11_000);
     (0..blocks).flat_map(|_| block(engine)).collect()
 }

@@ -1057,8 +1057,11 @@ impl ItemLights {
                 *byte = level;
             }
         }
-        // Back to the show: from the frame sent before, byte by byte.
-        if let Some(t) = crossfade {
+        // Back to the show: from the frame sent before, byte by byte. Not in
+        // a panic: the frame before is lit, and only its dimmer bytes are
+        // clamped below.
+        let panic = self.safety.as_ref().is_some_and(|(rules, _)| rules.panic);
+        if let Some(t) = crossfade.filter(|_| !panic) {
             let t = t.clamp(0.0, 1.0);
             for (levels, old) in frame.levels.iter_mut().zip(self.from.levels.iter()) {
                 for (byte, was) in levels.iter_mut().zip(old.iter()) {
@@ -1092,6 +1095,19 @@ impl crate::tick::Evaluate for ItemLights {
             && new.cue == old.cue
         {
             new.elapsed = old.elapsed;
+        }
+        // What the safety stage remembers: an edit doesn't start the count
+        // of the last second's flashes again.
+        if let (Some((_, new)), Some((_, old))) = (self.safety.as_mut(), older.safety.as_ref()) {
+            new.carry_from(old, Some);
+        }
+        for (slot, at, state) in &mut self.byte_safety {
+            let number = self.frame.numbers[*slot];
+            let Some((_, was, old)) = older.byte_safety.iter().find(|(slot, _, _)| older.frame.numbers[*slot] == number) else { continue };
+            state.carry_from(old, |i| {
+                let byte = at.get(usize::try_from(i).ok()?)?;
+                was.binary_search(byte).ok().and_then(|i| ChanId::try_from(i).ok())
+            });
         }
         // Hidden, held where it was, or crossfading back: as it was.
         self.state.shown = older.state.shown;

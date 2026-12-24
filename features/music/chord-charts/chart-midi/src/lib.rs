@@ -292,6 +292,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     if let Some(media) = &settings.media {
         written.push(("media".into(), format!("\"{media}\"")));
     }
+    // Named on the header line, and kept as the setting it is.
+    if let Some(clef) = chart.initial_clef {
+        written.push(("clef".into(), clef.word().into()));
+    }
     for (name, value) in written {
         add(&mut item, 0, custom(names::SETTING, [name, value]));
     }
@@ -346,8 +350,8 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                 changes.range(..=first).next_back().map_or(chart.initial_key.as_ref(), |(_, key)| Some(*key))
             });
             match own.flatten().filter(|own| Some(*own) != key.as_ref()) {
-                Some(own) => write_pass(&mut item, chart, measure, Some(own), &mut spelling::Region::new(signature(own)), at, bar.pass),
-                None => write_pass(&mut item, chart, measure, key.as_ref(), &mut region, at, bar.pass),
+                Some(own) => write_pass(&mut item, sounds(chart, bars, k), measure, Some(own), &mut spelling::Region::new(signature(own)), at, bar.pass),
+                None => write_pass(&mut item, sounds(chart, bars, k), measure, key.as_ref(), &mut region, at, bar.pass),
             }
             continue;
         }
@@ -380,24 +384,20 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             values.push(format!("[{}{length}]", numbers.join(",")));
         }
         add(&mut item, at, custom(names::BAR, values));
-        let mut beat = 0.0;
         let mut nth = 0;
-        let place = |beat: f64| at + ticks(beat * per_beat);
-        for element in &measure.rhythm_elements {
-            let length = element.duration().to_beats(TimeSignature::new(u32::from(ts.0), u32::from(ts.1)));
+        for (element, Sounds { written, start, end }) in measure.rhythm_elements.iter().zip(sounds(chart, bars, k)) {
+            let place = at + ticks(written);
             match element {
-                RhythmElement::Chord(chord) if chord.full_symbol == "s" => add(&mut item, place(beat), custom(names::SPACE, [rest_text(&chord.rhythm)])),
+                RhythmElement::Chord(chord) if chord.full_symbol == "s" => add(&mut item, place, custom(names::SPACE, [rest_text(&chord.rhythm)])),
                 RhythmElement::Chord(chord) => {
-                    let shift = chord.push_pull.as_ref().map_or(0.0, |(push, amount)| if *push { -amount.to_beats() } else { amount.to_beats() });
-                    let start = (place(beat) + ticks(shift)).max(0);
-                    let end = place(beat + length).max(start + 1);
+                    let start = (at + ticks(start)).max(0);
+                    let end = (at + ticks(end)).max(start + 1);
                     write_chord(&mut item, chord, key.as_ref(), &mut region, start, end - start, nth);
                     nth += 1;
                 }
-                RhythmElement::Rest(rest) => add(&mut item, place(beat), custom(names::REST, [rest_text(&rest.rhythm)])),
-                RhythmElement::Space(space) => add(&mut item, place(beat), custom(names::SPACE, [rest_text(&space.rhythm)])),
+                RhythmElement::Rest(rest) => add(&mut item, place, custom(names::REST, [rest_text(&rest.rhythm)])),
+                RhythmElement::Space(space) => add(&mut item, place, custom(names::SPACE, [rest_text(&space.rhythm)])),
             }
-            beat += length;
         }
         write_marks(&mut item, measure, at, per_beat);
         write_melodies(&mut item, measure, at);
@@ -418,26 +418,78 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     item
 }
 
+/// Where a chord or rest is in its bar, in quarter notes from the barline.
+struct Sounds {
+    /// Where it's written.
+    written: f64,
+    /// Where it's heard: before that when it's pushed, after when pulled.
+    start: f64,
+    /// Where the next one is heard, or its own end before a rest.
+    end: f64,
+}
+
+/// How much later than it is written `element` is heard, in quarter notes: a
+/// push's is below 0.
+fn late(element: &RhythmElement) -> f64 {
+    match element {
+        RhythmElement::Chord(chord) => chord.push_pull.map_or(0.0, |(push, amount)| if push { -amount.to_beats() } else { amount.to_beats() }),
+        RhythmElement::Rest(_) | RhythmElement::Space(_) => 0.0,
+    }
+}
+
+/// When each chord and rest of played bar `k` is heard. The chart's lengths
+/// have the pushes and pulls in them (what is before a chord gives or takes
+/// its time): taken out again, they are the lengths written.
+fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
+    let measures = |bar: &PlacedBar| chart.sections.get(bar.section).map(|section| section.measures());
+    let Some((measures_here, measure)) = measures(&bars[k]).and_then(|all| Some((all, all.get(bars[k].index)?))) else { return Vec::new() };
+    let (over, under) = measure.time_signature;
+    let meter = TimeSignature::new(u32::from(over), u32::from(under.max(1)));
+    let per_beat = 4.0 / f64::from(under.max(1));
+    let elements = &measure.rhythm_elements;
+    let chord = |element: &RhythmElement| matches!(element, RhythmElement::Chord(_));
+    let after = measures_here.get(bars[k].index + 1).and_then(|next| next.rhythm_elements.first());
+    let mut at = 0.0;
+    let mut out: Vec<Sounds> = Vec::new();
+    for (i, element) in elements.iter().enumerate() {
+        let mut length = element.duration().to_beats(meter) * per_beat;
+        let own = late(element);
+        if chord(element) {
+            length += own.abs();
+        }
+        // The next one's push or pull: a chord was lengthened by either, a
+        // rest shortened by a push and lengthened by a pull.
+        let next = elements.get(i + 1).or(after).map_or(0.0, late);
+        length -= if chord(element) { next.abs() } else { next };
+        out.push(Sounds { written: at, start: at + own, end: at + length });
+        at += length;
+    }
+    // Each chord until the next is heard, over the barline too.
+    let next_bar = bars.get(k + 1).and_then(|next| measures(next)?.get(next.index)?.rhythm_elements.first());
+    for i in 0..out.len() {
+        if chord(&elements[i])
+            && let Some(next) = elements.get(i + 1).or(next_bar)
+        {
+            out[i].end += late(next);
+        }
+    }
+    out
+}
+
 /// A repeat's later pass of a bar: its chords sound, marked with their pass.
-fn write_pass(item: &mut MidiItem, _chart: &Chart, measure: &chord_chart::chart::types::Measure, key: Option<&chord_chart::Key>, region: &mut spelling::Region, at: i64, pass: u32) {
-    let ts = measure.time_signature;
-    let per_beat = 4.0 / f64::from(if ts.1 == 0 { 4 } else { ts.1 });
-    let mut beat = 0.0;
-    for element in &measure.rhythm_elements {
-        let length = element.duration().to_beats(TimeSignature::new(u32::from(ts.0), u32::from(ts.1)));
+fn write_pass(item: &mut MidiItem, sounds: Vec<Sounds>, measure: &chord_chart::chart::types::Measure, key: Option<&chord_chart::Key>, region: &mut spelling::Region, at: i64, pass: u32) {
+    for (element, Sounds { start, end, .. }) in measure.rhythm_elements.iter().zip(sounds) {
         if let RhythmElement::Chord(chord) = element
             && chord.full_symbol != "s"
         {
-            let shift = chord.push_pull.as_ref().map_or(0.0, |(push, amount)| if *push { -amount.to_beats() } else { amount.to_beats() });
-            let start = (at + ticks(beat * per_beat) + ticks(shift)).max(0);
-            let end = (at + ticks((beat + length) * per_beat)).max(start + 1);
+            let start = (at + ticks(start)).max(0);
+            let end = (at + ticks(end)).max(start + 1);
             let first = item.notes.len() as u64;
             write_chord(item, chord, key, region, start, end - start, 0);
             if item.notes.len() as u64 > first {
                 item.notation.insert(NoteId(first), vec![Notation::custom(names::PASS, [pass.to_string()])]);
             }
         }
-        beat += length;
     }
 }
 
@@ -631,7 +683,9 @@ struct Sung {
 enum Mark<'a> {
     Rest(&'a str),
     Space(&'a str),
-    Chord { symbol: String, notation: &'a [Notation], length: i64 },
+    /// `lengths`: the one written, and the one its notes have (a chart kept
+    /// before a push was taken from the chord before it has only that).
+    Chord { symbol: String, notation: &'a [Notation], lengths: [i64; 2] },
 }
 
 fn values(notation: &Notation) -> Vec<&str> {
@@ -762,6 +816,20 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
         }
         starts.entry(note.start).or_default().push((id, note));
     }
+    // How much earlier each chord is heard than written, by where it starts.
+    let early_of = |notation: &[Notation]| {
+        notation.iter().find(|n| n.name == names::PUSH || n.name == names::PULL).map_or(0, |n| {
+            let beats = push_beats(n.values.first().map_or("'", String::as_str));
+            if n.name == names::PUSH { ticks(beats) } else { -ticks(beats) }
+        })
+    };
+    let early: BTreeMap<i64, i64> = starts
+        .iter()
+        .filter_map(|(start, notes)| {
+            let early = notes.iter().filter_map(|(id, _)| item.notation.get(id)).map(|notation| early_of(notation)).find(|early| *early != 0)?;
+            Some((*start, early))
+        })
+        .collect();
     for (start, notes) in &starts {
         let marked = |id: &NoteId| item.notation.get(id).is_some_and(|l| l.iter().any(|n| n.name == names::ROOT || n.name == names::PASS));
         let Some((root_id, root)) = notes.iter().find(|(id, _)| marked(id)).or_else(|| notes.iter().min_by_key(|(_, n)| n.pitch)).copied() else { continue };
@@ -783,13 +851,12 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
             None => written.unwrap_or_else(|| root.spelling.unwrap_or_else(|| Spelling::plain(root.pitch, false)).to_string()),
         };
         // Where it's written: a push sounds early, a pull late.
-        let shift = notation.iter().find(|n| n.name == names::PUSH || n.name == names::PULL).map_or(0, |n| {
-            let beats = push_beats(n.values.first().map_or("'", String::as_str));
-            if n.name == names::PUSH { ticks(beats) } else { -ticks(beats) }
-        });
-        let written_at = start + shift;
+        let written_at = start + early_of(notation);
+        // It's heard until the next chord is, which may be pushed too.
+        let end = start + root.length;
+        let written_end = end + early.get(&end).copied().unwrap_or(0);
         let n = bar_of(written_at);
-        elements.entry(n).or_default().push((written_at, Mark::Chord { symbol, notation, length: root.length }));
+        elements.entry(n).or_default().push((written_at, Mark::Chord { symbol, notation, lengths: [written_end - written_at, root.length] }));
     }
     Ok(text(&bars, &at_zero, &mut elements, &marks, &before, &lyrics, &tempos, &keys, &melodies))
 }
@@ -880,20 +947,21 @@ fn text(
     }
     let first_meter = bars.first().map_or((4, 4), |b| b.meter);
     head.push(format!("{}/{}", first_meter.0, first_meter.1));
+    let settings = || at_zero.iter().filter(|n| n.name == names::SETTING).filter_map(|n| if let [name, value] = n.values.as_slice() { Some((name.as_str(), value)) } else { None });
+    head.extend(settings().filter(|(name, _)| *name == "clef").map(|(_, clef)| clef.clone()));
     let _ = writeln!(out, "{}", head.join(" "));
     let _ = writeln!(out, "\\title \"{title}\"");
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
     }
-    for setting in at_zero.iter().filter(|n| n.name == names::SETTING) {
-        if let [name, value] = setting.values.as_slice() {
-            match name.as_str() {
-                "downbeat" | "swing" | "media" | "push" => {
-                    let _ = writeln!(out, "\\{name} {value}");
-                }
-                _ => {
-                    let _ = writeln!(out, "\\{name} = {value}");
-                }
+    for (name, value) in settings() {
+        match name {
+            "clef" => {}
+            "downbeat" | "swing" | "media" | "push" => {
+                let _ = writeln!(out, "\\{name} {value}");
+            }
+            _ => {
+                let _ = writeln!(out, "\\{name} = {value}");
             }
         }
     }
@@ -953,7 +1021,7 @@ fn text(
                 let token = match mark {
                     Mark::Rest(len) => format!("r{len}"),
                     Mark::Space(len) => format!("s{len}"),
-                    Mark::Chord { symbol, notation, length } => chord_token(symbol, notation, *length),
+                    Mark::Chord { symbol, notation, lengths } => chord_token(symbol, notation, *lengths),
                 };
                 (*at, token)
             })
@@ -1079,7 +1147,7 @@ fn header_key(name: &str) -> String {
 }
 
 /// A chord as written: marks before, push, symbol, rhythm, pull, commands after.
-fn chord_token(symbol: &str, notation: &[Notation], length: i64) -> String {
+fn chord_token(symbol: &str, notation: &[Notation], lengths: [i64; 2]) -> String {
     let has = |name: &str| notation.iter().any(|n| n.kind == NotationKind::Articulation && n.name == name);
     let command = |name: &str| notation.iter().any(|n| n.name == names::COMMAND && n.values.first().is_some_and(|v| v == name));
     let value = |name: &str| notation.iter().find(|n| n.name == name).and_then(|n| n.values.first()).cloned();
@@ -1087,13 +1155,13 @@ fn chord_token(symbol: &str, notation: &[Notation], length: i64) -> String {
     let pull = value(names::PULL).unwrap_or_default();
     let mut rhythm = value(names::RHYTHM).unwrap_or_default();
     // The notes are the truth: a written length they no longer last is
-    // written as the length they have (a pushed chord's notes start early
-    // and last its written length).
+    // written as the length they have.
     if let Some(len) = rhythm.strip_prefix('_') {
         let written = value_beats(len.trim_end_matches(" ~"));
-        let sounding = length as f64 / TICKS_PER_QUARTER as f64;
-        if (written - sounding).abs() > 0.02
-            && let Some(now) = written_length(sounding)
+        let [now, _] = lengths.map(|length| length as f64 / TICKS_PER_QUARTER as f64);
+        let lasts = lengths.iter().any(|length| (written - *length as f64 / TICKS_PER_QUARTER as f64).abs() <= 0.02);
+        if !lasts
+            && let Some(now) = written_length(now)
         {
             rhythm = format!("_{now}{}", if len.ends_with(" ~") { " ~" } else { "" });
         }
@@ -1121,8 +1189,11 @@ fn chord_token(symbol: &str, notation: &[Notation], length: i64) -> String {
         }
     }
     token.push_str(symbol);
+    // A pull goes after a note value: `D'_2` is pulled by a half.
+    let (value, tie) = if rhythm.starts_with('_') { rhythm.split_at(rhythm.find(" ~").unwrap_or(rhythm.len())) } else { ("", rhythm.as_str()) };
+    token.push_str(value);
     token.push_str(&pull);
-    token.push_str(&rhythm);
+    token.push_str(tie);
     if has("marcato") {
         token.push_str(" \\marcato");
     }
