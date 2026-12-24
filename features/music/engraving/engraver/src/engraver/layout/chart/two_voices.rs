@@ -6,9 +6,9 @@
 //! same one, else two heads side by side.
 
 use super::MelodyNoteSegment;
+use super::constants::TICKS_PER_QUARTER;
 use super::types::melody_pitch_to_line_for_clef_and_key;
 use crate::chart::ChartClef;
-use super::constants::TICKS_PER_QUARTER;
 
 // In staff spaces.
 const HEAD: f64 = 1.18;
@@ -32,7 +32,11 @@ fn beside(upper: &MelodyNoteSegment, lower: &MelodyNoteSegment, clef: ChartClef,
             return Vec::new();
         };
         std::iter::once((note.pitch.as_str(), octave))
-            .chain(note.extra_pitches.iter().map(|(pitch, own)| (pitch.as_str(), own.unwrap_or(octave))))
+            .chain(
+                note.extra_pitches
+                    .iter()
+                    .map(|(pitch, own)| (pitch.as_str(), own.unwrap_or(octave))),
+            )
             .map(|(pitch, octave)| melody_pitch_to_line_for_clef_and_key(pitch, octave, clef, key).0)
             .collect()
     };
@@ -119,14 +123,20 @@ mod tests {
         assert_eq!(by(note("E", 3, 1.0), note("E", 3, 1.0)), 0.0, "two quarters");
         assert_eq!(by(note("E", 3, 1.0), note("E", 3, 0.5)), 0.0, "a quarter, an eighth");
         assert!(by(note("E", 3, 1.0), note("E", 3, 2.0)) >= HEAD, "a half isn't a quarter");
-        assert!(by(note("E", 3, 4.0), note("E", 3, 4.0)) >= HEAD, "whole notes have no stems to tell them by");
+        assert!(
+            by(note("E", 3, 4.0), note("E", 3, 4.0)) >= HEAD,
+            "whole notes have no stems to tell them by"
+        );
         assert!(by(note("E", 3, 1.0), note("Eb", 3, 1.0)) >= HEAD, "two pitches");
         assert!(by(note("E", 3, 1.5), note("E", 3, 2.0)) > HEAD + DOT, "past the dot");
     }
 
     #[test]
     fn a_second_stands_beside_and_a_third_under() {
-        assert!((by(note("E", 3, 1.0), note("D", 3, 1.0)) - (HEAD - STEM)).abs() < 1e-9, "stems in one line");
+        assert!(
+            (by(note("E", 3, 1.0), note("D", 3, 1.0)) - (HEAD - STEM)).abs() < 1e-9,
+            "stems in one line"
+        );
         assert!(by(note("D", 3, 1.0), note("E", 3, 1.0)) > HEAD, "crossed");
         assert_eq!(by(note("E", 3, 1.0), note("C", 3, 1.0)), 0.0);
         assert_eq!(by(note("r", 3, 1.0), note("E", 3, 1.0)), 0.0);

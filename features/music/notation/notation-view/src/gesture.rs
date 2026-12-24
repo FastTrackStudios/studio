@@ -167,7 +167,11 @@ pub struct Outcome {
 
 impl Outcome {
     fn view(editing: Editing) -> Outcome {
-        Outcome { editing, action: None, then: None }
+        Outcome {
+            editing,
+            action: None,
+            then: None,
+        }
     }
 }
 

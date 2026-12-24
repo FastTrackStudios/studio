@@ -543,7 +543,11 @@ impl Tool for ChartTool {
                     .map(String::as_str)
                     .filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str())))
                     .collect();
-                let under = if under.is_empty() { off_the_staff(geometry, *at).into_iter().collect() } else { under };
+                let under = if under.is_empty() {
+                    off_the_staff(geometry, *at).into_iter().collect()
+                } else {
+                    under
+                };
                 let mut context = self.context.borrow_mut();
                 if let Some((shadow, model)) = context.shadow(geometry, *at).zip(context.model.clone()) {
                     // On the staff in note input: MuseScore's clicks.
