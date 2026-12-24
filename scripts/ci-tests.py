@@ -19,6 +19,13 @@ A test binary that runs longer than the time limit (a hang: a test waiting for s
 never comes) is killed, named, and red; the run goes on with the next binary. The tests of it
 that had been running over 60 seconds are listed, so the hang can be found.
 
+`--workspace` runs what `cargo test --workspace` runs, in three steps: the
+libraries', binaries' and integration tests' tests; the examples built (what
+`cargo test` does with them); and the doc-tests, of only the packages whose
+sources hold one (`doc_test_packages`). `cargo test` runs rustdoc on every
+library one after another, and about 500 of the 556 have no doc-test: that
+pass was most of the run's last hour.
+
 A test is named `<binary>::<test>`: the binary is the test binary's file name
 without its hash (a package's unit tests are the crate's name, `studio_mcp`;
 an integration test is its file's, `lighting`), the test is libtest's path.
@@ -253,6 +260,7 @@ def run_watched(command: list[str], cwd: Path, timeout: float, poll: float = 1.0
         watcher.start()
         for line in process.stdout:
             sys.stdout.write(line)
+            sys.stdout.flush()  # a log being watched shows where the run is
             text = line.rstrip("\n")
             lines.append(text)
             if name := started_binary(text):
@@ -274,6 +282,44 @@ def run_cargo(packages: list[str], timeout: float, extra: list[str] | None = Non
     command = ["cargo", "test", "--locked", "--no-fail-fast"]
     command += extra if extra is not None else [arg for package in packages for arg in ("-p", package)] or ["--workspace"]
     return run_watched(command, cwd, timeout)
+
+
+# A doc comment holding a code block, or docs read from a file (a README's
+# blocks are doc-tests too): what makes rustdoc find a doc-test.
+DOC_TEST_HINT = re.compile(r"^\s*(///|//!).*```|#!?\[doc\s*=\s*include_str!|#!?\[doc\s*=\s*\".*```")
+
+
+def has_doc_test_hint(source_dir: Path) -> bool:
+    """Whether any `.rs` file under `source_dir` could hold a doc-test. It may say yes for one that
+    holds none (a block marked `text`, or in a private item): that crate's doc-tests run, finding none."""
+    for path in source_dir.rglob("*.rs"):
+        try:
+            with path.open(errors="replace") as source:
+                if any(DOC_TEST_HINT.search(line) for line in source):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def doc_test_packages(metadata: dict) -> list[str]:
+    """The workspace's packages whose library could hold a doc-test (`cargo metadata`'s packages)."""
+    packages = []
+    for package in metadata["packages"]:
+        libraries = [target for target in package["targets"] if "lib" in target["kind"] or "proc-macro" in target["kind"] or "rlib" in target["kind"]]
+        if libraries and libraries[0].get("doctest", True) and has_doc_test_hint(Path(libraries[0]["src_path"]).parent):
+            packages.append(package["name"])
+    return sorted(packages)
+
+
+def run_workspace(timeout: float) -> tuple[int, list[str]]:
+    """Every test of every package, as `cargo test --workspace` runs them (see the top)."""
+    code, lines = run_cargo([], timeout, ["--workspace", "--lib", "--bins", "--tests"])
+    examples_code, examples = run_watched(["cargo", "build", "--locked", "--workspace", "--examples"], ROOT, timeout)
+    metadata = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    packages = doc_test_packages(metadata)
+    doc_code, docs = run_cargo([], timeout, ["--doc", *[arg for package in packages for arg in ("-p", package)]]) if packages else (0, [])
+    return next((c for c in (code, examples_code, doc_code) if c), 0), lines + examples + docs
 
 
 def option(args: list[str], name: str, default: str = "") -> str:
@@ -300,7 +346,7 @@ def main(argv: list[str]) -> int:
     elif "--fast" in args:
         exit_code, lines = run_cargo(packages_to_test(args), timeout)
     elif "--workspace" in args:
-        exit_code, lines = run_cargo([], timeout)
+        exit_code, lines = run_workspace(timeout)
     else:
         print(__doc__, file=sys.stderr)
         return 2
