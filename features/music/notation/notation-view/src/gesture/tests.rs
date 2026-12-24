@@ -398,8 +398,23 @@ fn delete_rests_a_beat_and_removes_a_bar() {
             plain()
         )
         .action,
-        None,
-        "no action removes a range yet"
+        Some(ChartAction::RemoveBars { from: 1, to: 2 })
+    );
+    let ctrl = key(
+        &page,
+        &Editing {
+            selected: Selected::Bars { from: 2, to: 3 },
+            typing: None,
+        },
+        "Delete",
+        CTRL,
+    );
+    assert_eq!(
+        (ctrl.action, ctrl.editing.selected),
+        (
+            Some(ChartAction::RemoveBars { from: 2, to: 3 }),
+            Selected::Bar(page.bars().count() as u32 - 2)
+        )
     );
     assert_eq!(
         key(&page, &beat(2, 3), "Delete", CTRL).action,
@@ -446,6 +461,15 @@ fn insert_adds_a_bar_after_and_selects_it() {
     let out = key(&page(), &beat(2, 3), "Insert", plain());
     assert_eq!(out.action, Some(ChartAction::AddBar { after: 2 }));
     assert_eq!(out.editing.selected, Selected::Bar(3));
+    let before = key(&page(), &beat(1, 1), "Insert", Held { shift: true, ..plain() });
+    assert_eq!(
+        before.action,
+        Some(ChartAction::InsertBars {
+            before: 1,
+            bars: String::new()
+        })
+    );
+    assert_eq!(before.editing.selected, Selected::Bar(1), "the new one");
 }
 
 #[test]
@@ -469,7 +493,7 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 47);
+    assert_eq!(GESTURES.len(), 48);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();

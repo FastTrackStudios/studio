@@ -248,6 +248,26 @@ impl ChartLayoutConfig {
         self
     }
 
+    /// The staff size and the bars a line a chart asks of its printed page.
+    /// A phone's column and a chart being fitted to one page have their own.
+    #[must_use]
+    pub(super) fn with_printed_page(self, settings: &crate::chart::ChartSettings) -> Self {
+        if self.snippet_mode || self.tight_system_spacing {
+            return self;
+        }
+        let mut config = self;
+        if let Some(size) = settings.staff_size() {
+            let (margins, root) = (config.margins, config.harmony_style.root_size);
+            config = config.with_scale(size);
+            config.margins = margins;
+            config.harmony_style = config.harmony_style.with_root_size(root * size);
+        }
+        if let Some(bars) = settings.bars_per_line() {
+            config.max_measures_per_system = bars;
+        }
+        config
+    }
+
     /// Disable page offsets for single-page export.
     ///
     /// When disabled, the page renders at (0, 0) instead of (20, 20),

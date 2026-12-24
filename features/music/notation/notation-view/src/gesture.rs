@@ -157,8 +157,9 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("move a section", "drop its label on another's"),
     ("a rest on a beat", "Delete with a beat picked"),
     ("remove a bar", "Ctrl+Delete"),
+    ("remove bars", "Ctrl+Delete with bars picked"),
     ("a push", "' with a beat picked"),
-    ("add a bar", "Insert"),
+    ("add a bar", "Insert, or Shift+Insert before the one picked"),
     ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
     ("select a note", "press its head, one of a chord's too, or a rest"),
     ("select notes to there", "Shift-press another, or Shift → / ←"),
@@ -541,6 +542,17 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             },
             ChartAction::RemoveBar { bar },
         ),
+        (A::ChartRemoveBar | A::ChartDelete, Selected::Bars { from, to }) => {
+            let (from, to) = (from.min(to), from.max(to));
+            let left = (page.bars().count() as u32).saturating_sub(to - from + 1).max(1);
+            edit(
+                Editing {
+                    selected: Selected::Bar(from.min(left)),
+                    typing: None,
+                },
+                ChartAction::RemoveBars { from, to },
+            )
+        }
         // A chord after another in its bar is taken out, the one before
         // carrying on over it; else (a bar's first, or a beat with no chord
         // of its own: Delete again) a rest.
@@ -572,6 +584,16 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
                 typing: None,
             },
             ChartAction::AddBar { after: bar },
+        ),
+        (A::InsertBarBefore, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { from: bar, .. }) => edit(
+            Editing {
+                selected: Selected::Bar(bar),
+                typing: None,
+            },
+            ChartAction::InsertBars {
+                before: bar,
+                bars: String::new(),
+            },
         ),
         _ => Outcome::view(editing.clone()),
     }
