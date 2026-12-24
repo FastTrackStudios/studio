@@ -152,6 +152,7 @@ impl Inner {
 
 impl HistoryStore for SessionHistory {
     fn record(&self, step: NewStep) -> Revision {
+        self.close_abandoned(step.when);
         let mut inner = self.inner();
         inner.kept.history = inner.kept.history.record(step);
         let revision = inner.kept.history.revision();

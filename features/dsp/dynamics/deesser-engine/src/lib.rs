@@ -2,11 +2,12 @@
 use audio::Audio;
 use deesser_dsp::{Band, Config, Mode, Monitor};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
+use dynamics_dsp::history::{History, Pace, Point};
 use parameters::{Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, AtomicUsize, Ordering},
+    atomic::{AtomicU32, Ordering},
 };
 use time::{Block, SampleRate};
 
@@ -52,49 +53,54 @@ fn config(v: [f64; deesser::COUNT]) -> Config {
     }
 }
 
-const HISTORY: usize = 128;
-/// Detection peak, output peak and maximum reduction per block.
+/// The last block's detection peak, output peak and largest reduction, and
+/// their history.
 pub struct Meters {
-    points: [[AtomicU32; 3]; HISTORY],
-    cursor: AtomicUsize,
+    now: [AtomicU32; 3],
+    history: History,
 }
 impl Meters {
     fn new() -> Self {
         Self {
-            points: std::array::from_fn(|_| [-120f32, -120., 0.].map(|v| AtomicU32::new(v.to_bits()))),
-            cursor: AtomicUsize::new(0),
+            now: [-120f32, -120., 0.].map(|v| AtomicU32::new(v.to_bits())),
+            history: History::default(),
         }
     }
-    fn publish(&self, detection: f64, output: f64, reduction: f64) {
+    /// A block, which began `begun` points of the history.
+    fn publish(&self, begun: usize, detection: f64, output: f64, reduction: f64) {
         let db = |v: f64| 20. * v.max(1e-6).log10() as f32;
-        let pos = self.cursor.load(Ordering::Relaxed);
-        for (target, value) in self.points[pos].iter().zip([db(detection), db(output), reduction as f32]) {
+        let block = [db(detection), db(output), reduction as f32];
+        for (target, value) in self.now.iter().zip(block) {
             target.store(value.to_bits(), Ordering::Relaxed);
         }
-        self.cursor.store((pos + 1) % HISTORY, Ordering::Release);
+        let [input_db, output_db, reduction_db] = block;
+        self.history.play(
+            begun,
+            Point {
+                input_db,
+                output_db,
+                reduction_db,
+            },
+        );
     }
     pub fn readings(&self) -> comp::MeterReadings {
-        let pos = self.cursor.load(Ordering::Acquire);
-        let history: Vec<_> = (0..HISTORY)
-            .map(|i| {
-                let [input_db, output_db, gr_db] = self.points[(pos + i) % HISTORY]
-                    .each_ref()
-                    .map(|a| f32::from_bits(a.load(Ordering::Relaxed)));
-                comp::TracePoint {
-                    input_db,
-                    output_db,
-                    gr_db,
-                }
-            })
-            .collect();
-        let last = history[HISTORY - 1];
+        let [input, output, gr_db] = self.now.each_ref().map(|a| f32::from_bits(a.load(Ordering::Relaxed)));
         comp::MeterReadings {
             band_gr_db: [0.; 6],
             spectrum_db: Vec::new(),
-            input_peak_db: [last.input_db; 2],
-            output_peak_db: [last.output_db; 2],
-            gr_db: last.gr_db,
-            history,
+            input_peak_db: [input; 2],
+            output_peak_db: [output; 2],
+            gr_db,
+            history: self
+                .history
+                .read()
+                .into_iter()
+                .map(|p| comp::TracePoint {
+                    input_db: p.input_db,
+                    output_db: p.output_db,
+                    gr_db: p.reduction_db,
+                })
+                .collect(),
         }
     }
 }
@@ -110,6 +116,7 @@ pub struct Deesser {
     #[control]
     control_meters: Arc<Meters>,
     meters: Arc<Meters>,
+    pace: Pace,
     rate: f64,
     wanted: Config,
     playing: Config,
@@ -127,6 +134,7 @@ impl Deesser {
             hz,
             meters.clone(),
             meters,
+            Pace::new(hz),
             hz,
             c,
             c,
@@ -208,7 +216,8 @@ impl Processor for DeesserProcessor {
         };
         let key = inputs.get::<Audio>(1);
         let (mut detection, mut output, mut reduction) = (0f64, 0f64, 0f64);
-        for i in 0..(block.frames as usize).min(input.frames()).min(out.frames()) {
+        let frames = (block.frames as usize).min(input.frames()).min(out.frames());
+        for i in 0..frames {
             let y = self.dsp.process(frame(input, i), key.map(|k| frame(k, i)));
             for (j, sample) in y.into_iter().take(out.channels()).enumerate() {
                 out.channel_mut(j)[i] = sample as f32;
@@ -217,7 +226,7 @@ impl Processor for DeesserProcessor {
             detection = detection.max(self.dsp.detection_peak());
             reduction = reduction.max(self.dsp.reduction_db());
         }
-        self.meters.publish(detection, output, reduction);
+        self.meters.publish(self.pace.begun(frames), detection, output, reduction);
     }
 }
 #[cfg(test)]

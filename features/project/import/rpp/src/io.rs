@@ -24,6 +24,7 @@ pub fn parse_project_text(content: &str) -> RppResult<ReaperProject> {
     let parsed = parse_rpp_file(content)?;
     let mut project = ReaperProject::from_rpp_project(&parsed).map_err(RppParseError::ParseError)?;
     project.pooled_envelopes = crate::types::envelope::PooledEnvelope::all_in(content);
+    crate::types::pool::share_pools(&mut project);
     Ok(project)
 }
 
@@ -32,6 +33,7 @@ pub fn parse_project_text_with_options(content: &str, options: DecodeOptions) ->
     let parsed = parse_rpp_file(content)?;
     let mut project = ReaperProject::from_rpp_project_with_options(&parsed, options).map_err(RppParseError::ParseError)?;
     project.pooled_envelopes = crate::types::envelope::PooledEnvelope::all_in(content);
+    crate::types::pool::share_pools(&mut project);
     Ok(project)
 }
 

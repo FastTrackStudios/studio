@@ -430,9 +430,15 @@ fn every_pass_of_a_loop_is_the_full_render_from_its_start() {
             let played = player.process(Some(&sched), &t, Input::Track, &[], &mut buf);
             assert_eq!(played, Played::Document, "pass {pass}, block {b}: never silent");
             out.extend_from_slice(&buf);
-            // Real time, roughly: the worker gets its turn.
-            std::thread::sleep(std::time::Duration::from_micros(200));
         }
         assert_eq!(bits(&out), bits(want), "pass {pass}");
+        // A pass here takes no time: the wrap waits for the worker, which on
+        // a busy machine may not have had its turn yet.
+        let mut n = 0;
+        while !player.loop_cued() {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+            n += 1;
+            assert!(n < 20_000, "pass {pass}: the loop's start never came");
+        }
     }
 }

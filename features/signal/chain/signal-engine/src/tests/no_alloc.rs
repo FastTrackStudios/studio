@@ -1,6 +1,7 @@
 //! `process` never allocates or frees, counted on the thread that runs it,
-//! while another thread changes the chain's parameters and installs new
-//! chains through its controller.
+//! while another thread changes the chain's parameters, installs new
+//! chains, swaps single blocks and places a piece's hits through its
+//! controller.
 
 use std::{
     sync::{
@@ -13,12 +14,16 @@ use std::{
 use audio::Audio;
 use midi::{Midi, MidiEvent};
 use processor::{Format, Rig};
-use signal_dsp::block::ParamChange;
+use signal_dsp::block::{BuildContext, ParamChange};
 use signal_dsp::engine::Command;
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
-use signal_dsp::{BlockFactory, BuiltinFactory, Graph, rigs};
+use signal_dsp::kit::{KitPieces, drum_kit};
+use signal_dsp::session::{HitBus, Session};
+use signal_dsp::{BlockFactory, BuiltinFactory, Controller, Graph, rigs};
 use time::{Block, SampleRate};
+
+use super::blocks;
 
 // The counting allocator is installed once for the crate's tests, in `src/tests.rs`.
 const SR: u32 = 48_000;
@@ -103,12 +108,181 @@ fn processing_allocates_nothing_while_the_chain_is_changed() {
     assert!(peak > 0.0 && sent > 0, "it played while {sent} changes were sent");
 }
 
-// ── a Signal block's patches ────────────────────────────────────────────
+/// The control side of [`play_while`]: its waits end when the playing does,
+/// so a processor that panics fails its test instead of hanging it.
+struct Commands<'a> {
+    controller: Controller,
+    stopped: &'a AtomicBool,
+}
 
-// The made-up blocks the patches' own tests use.
-#[path = "patches/blocks.rs"]
-#[allow(dead_code)] // each test uses part of them
-mod blocks;
+impl Commands<'_> {
+    /// Send `command`, waiting for room.
+    fn send(&mut self, mut command: Command) {
+        while let Err(back) = self.controller.send(command) {
+            if self.stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            command = back;
+            thread::yield_now();
+        }
+    }
+
+    /// Wait until everything sent has been taken.
+    fn taken(&mut self) {
+        while self.controller.queued() > 0 && !self.stopped.load(Ordering::Relaxed) {
+            self.controller.collect();
+            thread::yield_now();
+        }
+    }
+}
+
+/// Play `graph` on this thread, counted, while `change` sends its commands
+/// from another until it returns; `after` is told each block played. The
+/// loudest sample out.
+fn play_while(graph: Graph, change: impl FnOnce(&mut Commands<'_>) + Send, mut after: impl FnMut(u64)) -> f32 {
+    let (controller, mut processor) = crate::new(FRAMES);
+    processor.install(graph);
+    let mut rig = Rig::new(
+        &processor,
+        &Format {
+            max_frames: FRAMES,
+            channels: 2,
+            events: 16,
+        },
+    );
+    let (done, stopped) = (AtomicBool::new(false), AtomicBool::new(false));
+    let mut commands = Commands { controller, stopped: &stopped };
+    thread::scope(|scope| {
+        // Dropped however this side ends, before the scope waits.
+        let playing = Over(&stopped);
+        let changer = scope.spawn(|| {
+            let _over = Over(&done);
+            change(&mut commands);
+            // Everything sent is taken before the playing stops.
+            commands.taken();
+            commands.controller.collect();
+        });
+        let peak = architect::rt::assert_no_alloc(|| {
+            let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+            let (mut peak, mut played) = (0.0_f32, 0);
+            while !done.load(Ordering::Relaxed) {
+                rig.clear_inputs(FRAMES);
+                if let Some(audio) = rig.input::<Audio>(0) {
+                    for (n, sample) in (block.start..).zip(audio.channel_mut(0).iter_mut()) {
+                        *sample = 0.5 * (n as f32 * 0.0576).sin();
+                    }
+                }
+                rig.run(&mut processor, &block);
+                peak = rig
+                    .output::<Audio>(0)
+                    .map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+                played += 1;
+                after(played);
+                block = block.next();
+            }
+            peak
+        });
+        changer.join().expect("the changer finished");
+        drop(playing);
+        peak
+    })
+}
+
+/// The playing side failing with commands still queued, and more waiting
+/// for room: the test above it fails; it doesn't hang.
+#[test]
+fn a_playing_side_that_panics_ends_the_test_that_counts_its_allocations() {
+    let failed = std::panic::catch_unwind(|| {
+        play_while(
+            chain(),
+            |commands| {
+                // Far more than the queue holds.
+                for _ in 0..4 * signal_dsp::engine::COMMAND_CAPACITY {
+                    commands.send(Command::Param { lane: 0, block: 0, param: 2, change: ParamChange::Set(1.0) });
+                }
+            },
+            |played| assert!(played < 2, "made to fail"),
+        )
+    });
+    assert!(failed.is_err());
+}
+
+/// One block replaced under the chain (a plug-in form of it, an amp's
+/// capture changed): the new one takes the parameters over and the old one
+/// goes back to be freed on the control side.
+#[test]
+fn swapping_each_block_of_the_chain_while_it_plays_allocates_nothing() {
+    let preset = rigs::dsp_chain();
+    let context = BuildContext {
+        sample_rate: SR as f32,
+        max_block: FRAMES as usize,
+        host: &NoHost,
+    };
+    let build = |spec: &signal::Block| Box::new(BuiltinFactory.build(spec, &context).expect("a block of Signal's own builds").backend);
+    let swap = |commands: &mut Commands<'_>| {
+        for round in 0..40_u32 {
+            for (block, spec) in preset.lanes[0].blocks.iter().enumerate() {
+                let change = ParamChange::Set((round % 12) as f32 - 6.0);
+                commands.send(Command::Param { lane: 0, block, param: 2, change });
+                let backend = build(spec);
+                commands.send(Command::SwapBackend { lane: 0, block, backend });
+            }
+        }
+        // A place there is no block at: handed back, not dropped there.
+        let backend = build(&preset.lanes[0].blocks[0]);
+        commands.send(Command::SwapBackend { lane: 9, block: 9, backend });
+    };
+    assert!(play_while(chain(), swap, |_| {}) > 0.0, "it played");
+}
+
+/// A kit's overheads, their EQ keyed by the snare's hits: the host places
+/// the snare's hits again and again while it plays (its markers edited).
+#[test]
+fn placing_a_pieces_hits_while_it_plays_allocates_nothing() {
+    const OVERHEADS: &str = "Drums/Cymbals/OHs";
+    const SNARE: &str = "Drums/Snare/Sum/Trig";
+    let mut kit = drum_kit(&KitPieces::default());
+    let piece = kit.lanes.iter().position(|lane| lane.name == SNARE).expect("the kit's snare trigger") as u16;
+    let overheads = kit.lanes.iter_mut().find(|lane| lane.name == OVERHEADS).expect("the kit's overheads");
+    overheads.blocks.push(
+        signal::Block::signal("snare_eq", "dyn_eq")
+            .key(SNARE)
+            .param("band.1.used", 1.0)
+            .param("band.1.freq", 450.0)
+            .param("band.1.range", -6.0)
+            .param("band.1.source", 2.0),
+    );
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let (mut graph, _) = graph::build(
+        &kit,
+        &BuildOptions {
+            sample_rate: SR as f32,
+            max_block: FRAMES as usize,
+            port: Some(OVERHEADS),
+            factories: &factories,
+            host: &NoHost,
+        },
+    );
+    graph.join(Arc::new(Session {
+        id: signal::SessionId("placed-hits".into()),
+        hits: HitBus::new(),
+    }));
+    let place = |commands: &mut Commands<'_>| {
+        for round in 0..400_u64 {
+            // A hit every 10 ms from the start of what is played, more or
+            // fewer of them each time.
+            let hits: Vec<(u64, f32)> = (0..500 + 20 * (round % 50)).map(|k| (k * 480 + round, 0.8)).collect();
+            commands.send(Command::PlannedHits { piece, hits: hits.into_boxed_slice() });
+            // A piece this chain doesn't listen to: handed back.
+            commands.send(Command::PlannedHits { piece: piece + 1, hits: Box::new([(0, 1.0)]) });
+            // Each list is taken before the next is sent.
+            commands.taken();
+        }
+    };
+    assert!(play_while(graph, place, |_| {}) > 0.0, "it played");
+}
+
+// ── a Signal block's patches ────────────────────────────────────────────
 
 /// Says the control side is to stop, even when the test panics.
 struct Over<'a>(&'a AtomicBool);

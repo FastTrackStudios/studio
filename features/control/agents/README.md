@@ -67,7 +67,7 @@ Each set adds one tool per action in it, named `contract_action` (for example `m
 | `studio_use_window` | which window later calls go to |
 | `studio_look` | a PNG of the window and its element and anchor tree |
 
-A batch holds 64 calls. For more, or with reads and listening between, open a step first (`project_history_begin_history_step`), make as many batches and calls as it takes, and end it: all of it is one undo, and a batch refused part way takes back only its own part. A step left open is closed when its client goes, or after its `timeout_s` with nothing joining it; it stays one step, called "… (unfinished)".
+A batch holds 64 calls. For more, or with reads and listening between, open a step first (`project_history_begin_history_step`), make as many calls as it takes, and end it: all of it is one undo. Where nobody else can edit the song (`studio mcp --offline`) batches join the open step too, and one refused part way takes back only its own part; with the app open a batch in an open step is refused as a conflict. A step left open is closed when its client goes, or after its `timeout_s` with nothing joining it (an hour in all at most); it stays one step, called "… (unfinished)".
 
 Reads are also resources (`studio://read.get_project`).
 
@@ -87,7 +87,7 @@ The classes are one table over every contract's errors: `features/control/action
 
 ## Asking first
 
-`run {name: "preview.preview", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
+`run {name: "preview.preview_actions", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
 
 ## The names are an API
 

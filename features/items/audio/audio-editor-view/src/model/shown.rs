@@ -1,0 +1,262 @@
+//! Which tracks are edited together, and what each plays.
+
+use audio_editor::{AudioView, Side};
+use comping::{Choice, Comping, CompingAction};
+use edit_classes_dsp as classes;
+use editing::{ClassLabel, EditGroup, EditGroupId, Preset};
+use item::{Item, ItemId};
+use project::{ProjectState, lanes::{LaneAction, Owner}};
+use track::TrackId;
+
+/// One track's row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mic {
+    pub track: TrackId,
+    pub name: String,
+    /// Which drum it's on; none, only heard (a room, an overhead).
+    pub class: Option<ClassLabel>,
+    /// Its hits are found on it alone: a trigger's signal.
+    pub trigger: bool,
+    /// Edited on its own.
+    pub alone: bool,
+}
+
+/// What the editor has open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    pub name: String,
+    pub group: Option<EditGroupId>,
+    /// The folder the mics are in, when they're a folder's.
+    pub folder: Option<TrackId>,
+    /// In the project's order.
+    pub mics: Vec<Mic>,
+}
+
+impl Shown {
+    /// Mics of one kit, not a track of its own.
+    #[must_use]
+    pub fn is_kit(&self) -> bool {
+        self.group.is_some() || self.folder.is_some()
+    }
+}
+
+/// The folders `track` is in, nearest first.
+fn folders(project: &ProjectState, track: TrackId) -> Vec<TrackId> {
+    let mut out = Vec::new();
+    let mut at = project.tracks.get(track).and_then(|track| track.parent);
+    while let Some(folder) = at.filter(|folder| !out.contains(folder)) {
+        out.push(folder);
+        at = project.tracks.get(folder).and_then(|track| track.parent);
+    }
+    out
+}
+
+fn name_of(project: &ProjectState, track: TrackId) -> &str {
+    project.tracks.get(track).map_or("", |track| track.name.as_str())
+}
+
+/// The kit `track` is in, or is: the nearest folder named as one.
+#[must_use]
+pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
+    let preset = classes::presets::drums();
+    std::iter::once(track).chain(folders(project, track)).find(|at| {
+        classes::is_group_folder(&preset, name_of(project, *at)) && project.tracks.all().iter().any(|track| track.parent == Some(*at))
+    })
+}
+
+/// The tracks inside `folder` that hold audio, in the project's order.
+#[must_use]
+pub fn audio_in(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
+    let audio: std::collections::BTreeSet<TrackId> = project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == audio_item::KIND)
+        .map(|item| item.track)
+        .collect();
+    let inside = |track: TrackId| project.tracks.is_within(track, folder);
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|track| audio.contains(track) && inside(*track))
+        .collect()
+}
+
+/// The drum `track` is on by its name and its folders'; none when it only
+/// hears them all.
+#[must_use]
+pub fn class_of(project: &ProjectState, preset: &Preset, track: TrackId) -> Option<ClassLabel> {
+    let around = folders(project, track);
+    let names: Vec<&str> = around.iter().map(|folder| name_of(project, *folder)).collect();
+    let name = name_of(project, track);
+    let lane = classes::lane_of_track(preset, name, &names)?;
+    if !classes::detects(preset, lane) {
+        return None;
+    }
+    if !classes::splits_members(preset, lane) {
+        return Some(lane.clone());
+    }
+    // A tom is the tom its name, or the nearest folder that numbers it, says.
+    std::iter::once(name)
+        .chain(names.iter().copied())
+        .find_map(|name| classes::class_of_any_token(preset, name).filter(|class| preset.lane_of(&class.label) == lane))
+        .map(|class| class.label.clone())
+        .or_else(|| Some(lane.clone()))
+}
+
+/// What to call `track`: its name, after its folder's when it says
+/// nothing alone ("Top" in "Snare").
+fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
+    let name = name_of(project, track);
+    let around = project
+        .tracks
+        .get(track)
+        .and_then(|track| track.parent)
+        .map_or("", |folder| name_of(project, folder));
+    // "Bottom" has a tom in it: only the drum its folder says counts.
+    let folder = classes::folder_lane(preset, around);
+    let says = folder.is_none() || classes::folder_lane(preset, name) == folder;
+    if says || around.is_empty() || classes::is_group_folder(preset, around) || name.to_lowercase().contains(&around.to_lowercase()) {
+        return name.to_owned();
+    }
+    format!("{around} {name}")
+}
+
+/// Whether the hits of `class` are looked for.
+fn detects(preset: &Preset, class: &ClassLabel) -> bool {
+    preset.classes.iter().find(|spec| spec.label == *class).is_none_or(|spec| spec.detects)
+}
+
+fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
+    let name = called(project, preset, track);
+    let held = group.and_then(|group| group.tracks.iter().find(|held| held.track == track));
+    let (class, trigger) = match held {
+        // On a drum nobody listens for (a hat, a ride), it's on none.
+        Some(held) => (held.classes.iter().find(|class| detects(preset, class)).cloned(), held.key),
+        None => (
+            class_of(project, preset, track),
+            classes::is_key_name(preset, name_of(project, track)),
+        ),
+    };
+    Mic {
+        track,
+        name,
+        class,
+        trigger,
+        alone: view.alone.contains(&track),
+    }
+}
+
+/// What `selected` opens: the selected audio item's edit group, else the
+/// kit it's in, else its own track; or the folder that was opened.
+#[must_use]
+pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> Option<Shown> {
+    let track = selected
+        .iter()
+        .find_map(|id| project.items.get(*id).filter(|item| item.kind == audio_item::KIND))
+        .map(|item| item.track);
+    // The folder opened, until something outside it is picked.
+    let opened = view
+        .folder
+        .filter(|folder| project.tracks.get(*folder).is_some() && track.is_none_or(|track| project.tracks.is_within(track, *folder)));
+    let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
+    let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
+    let group = track
+        .and_then(|track| project.editing.group_of(track))
+        .or_else(|| tracks.iter().find_map(|track| project.editing.group_of(*track)));
+    if let Some(group) = group.filter(|_| opened.is_none()) {
+        tracks = project
+            .tracks
+            .all()
+            .iter()
+            .map(|track| track.id)
+            .filter(|track| group.has(*track))
+            .collect();
+    }
+    if tracks.is_empty() {
+        tracks.extend(track);
+    }
+    let first = *tracks.first()?;
+    let preset = group.map_or_else(classes::presets::drums, |group| group.preset.clone());
+    let name = match (group.filter(|group| opened.is_none() && !group.name.is_empty()), folder) {
+        (Some(group), _) => group.name.clone(),
+        (None, Some(folder)) => name_of(project, folder).to_owned(),
+        (None, None) => name_of(project, first).to_owned(),
+    };
+    // One track of its own is no drum: its name alone doesn't make it one.
+    let kit = group.is_some() || folder.is_some();
+    let mics = tracks
+        .into_iter()
+        .map(|track| {
+            let mic = mic(project, group, view, &preset, track);
+            if kit {
+                mic
+            } else {
+                Mic {
+                    class: None,
+                    trigger: false,
+                    ..mic
+                }
+            }
+        })
+        .collect();
+    Some(Shown {
+        name,
+        group: group.map(|group| group.id),
+        folder,
+        mics,
+    })
+}
+
+/// What `track` plays, as ordinary items in time order: its chosen lane,
+/// comp and takes; or, `Recorded`, what its edit was cut from.
+#[must_use]
+pub fn playing(project: &ProjectState, track: TrackId, side: Side) -> Vec<Item> {
+    let source = match side {
+        Side::Playing => None,
+        Side::Recorded => project
+            .editing
+            .group_of(track)
+            .and_then(|group| group.tracks.iter().find(|held| held.track == track))
+            .and_then(|held| held.lanes)
+            .map(|lanes| lanes.source),
+    };
+    let audio = project.items.on(track).filter(|item| item.kind == audio_item::KIND);
+    let mut out = match source {
+        Some(lane) => audio.filter(|item| item.lane == Some(lane)).cloned().collect(),
+        None => audio_item::comp::pieces(audio, project.compings.get(Owner::Track(track)), |item| {
+            project.compings.get(Owner::Item(item))
+        }),
+    };
+    out.sort_by(|a, b| a.position.total_cmp(&b.position));
+    out
+}
+
+/// Which side of its edit `group` plays: the recording, when a track of it
+/// plays the lane its edit was cut from.
+#[must_use]
+pub fn sounding(project: &ProjectState, group: Option<EditGroupId>) -> Side {
+    let recorded = group.and_then(|id| project.editing.group(id)).is_some_and(|group| {
+        group.tracks.iter().any(|held| {
+            let source = held.lanes.map(|lanes| Choice::Lane(lanes.source));
+            source.is_some() && project.compings.get(Owner::Track(held.track)).and_then(Comping::active) == source
+        })
+    });
+    if recorded { Side::Recorded } else { Side::Playing }
+}
+
+/// Every track of `group` playing that side.
+#[must_use]
+pub fn turned_to(group: &EditGroup, side: Side) -> Vec<LaneAction> {
+    group
+        .tracks
+        .iter()
+        .filter_map(|held| {
+            let lanes = held.lanes?;
+            let lane = if side == Side::Recorded { lanes.source } else { lanes.edit };
+            Some(LaneAction { owner: Owner::Track(held.track), action: CompingAction::PlayLane { lane } })
+        })
+        .collect()
+}

@@ -48,8 +48,10 @@ mod taps;
 mod parts;
 
 pub use parts::hosting::{EffectReport};
+pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
+pub use parts::media_finding::relinked;
 pub use parts::health::{ProcessorMeter};
 pub use parts::mix::SilentPlugin;
 pub use parts::session::{SessionOpened, Open, OpenError, SessionHost, Me, window_host};
@@ -93,7 +95,7 @@ use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
-use editing::{EditOutcome, Editor, service::EditorRef};
+use editing::{EditOutcome, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
 use dmx_out::DmxOutRef;
@@ -352,6 +354,12 @@ pub struct Engine {
     song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
+    /// What looking for the open song's missing media came to, and how many
+    /// times it has been looked for.
+    media_finding: Mutex<(u64, media_finding::Finding)>,
+    /// The project file the open song was imported from, until it's saved
+    /// in a folder of its own.
+    imported_from: Mutex<Option<PathBuf>>,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -736,6 +744,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         monitor: audio_device::ReferenceMonitor::default(),
         chasing: false,
         lighting,
+        safety_told: show_cook::tick::SafetyTotals::default(),
         lights: lights.clone(),
         pictures: pictures.clone(),
         applied: project_graph::fixed(),
@@ -902,6 +911,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         mixdown,
         song_listening: Mutex::default(),
         media_folder,
+        media_finding: Mutex::default(),
+        imported_from: Mutex::default(),
         media,
         loading: feed,
         streamed,
@@ -986,10 +997,9 @@ impl Engine {
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
-        // A step someone opened and left: closed before this could join it.
-        if steps {
-            history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
-        }
+        // A step someone opened and left: closed before this could join it
+        // (more than document actions record: an edit, an import, a take).
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         // A paired session's rig edit, or the undo of one: the venue's.
         if let Some(ran) = self.run_venue_rig(&action) {
             if ran.is_ok() {
@@ -1058,6 +1068,7 @@ impl Engine {
             Action::VideoCapture(_) => self.run_video(&action, asked),
             Action::Jobs(_) | Action::Analysis(_) | Action::Listen(_) => self.run_render(&action, asked),
             Action::Streaming(_) => self.run_media(&action, asked),
+            Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => self.run_devices(&action, asked),

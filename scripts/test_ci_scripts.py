@@ -326,5 +326,41 @@ class Timeout(unittest.TestCase):
         self.assertFalse(any("TIMED OUT" in l for l in lines))
 
 
+class DocTests(unittest.TestCase):
+    """`--workspace` runs rustdoc only on the packages whose sources could hold a doc-test."""
+
+    def package(self, root: Path, name: str, source: str, doctest: bool = True) -> dict:
+        (root / name / "src").mkdir(parents=True)
+        (root / name / "src" / "lib.rs").write_text(source)
+        target = {"kind": ["lib"], "src_path": str(root / name / "src" / "lib.rs"), "doctest": doctest}
+        return {"name": name, "targets": [target, {"kind": ["test"], "src_path": str(root / name / "tests" / "x.rs")}]}
+
+    def test_a_package_with_a_doc_block_or_a_readme_is_tested_and_one_without_is_not(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = {
+                "packages": [
+                    self.package(root, "fenced", "/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n"),
+                    self.package(root, "inner", "//! ```\n//! let _ = 1;\n//! ```\n"),
+                    self.package(root, "readme", '#![doc = include_str!("../README.md")]\n'),
+                    self.package(root, "plain", "/// No example here.\npub fn f() {}\n// ``` in a plain comment\n"),
+                    self.package(root, "off", "/// ```\n/// x\n/// ```\n", doctest=False),
+                    {"name": "binary", "targets": [{"kind": ["bin"], "src_path": str(root / "binary.rs")}]},
+                ]
+            }
+            self.assertEqual(tests.doc_test_packages(metadata), ["fenced", "inner", "readme"])
+
+    def test_a_block_in_a_module_file_counts(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = self.package(root, "nested", "mod deep;\n")
+            (root / "nested" / "src" / "deep.rs").write_text("    /// ```\n    /// 1;\n    /// ```\n")
+            self.assertEqual(tests.doc_test_packages({"packages": [package]}), ["nested"])
+
+
 if __name__ == "__main__":
     unittest.main()

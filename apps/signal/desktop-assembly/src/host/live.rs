@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use signal_live::{At, Checked, LiveAction, LiveError, PatchName, Rig, Window};
 use signal_pages::{RigNow, SignalHost};
-use signal_performance::{LiveRig, PatchId, PerformAction, Profile, StackId, patch_id};
+use signal_performance::{LiveRig, PatchId, PerformAction, Profile, ProfileDocument as _, StackId, patch_id};
 
 use signal_cues::CueEdit;
 
@@ -298,8 +298,8 @@ impl Desktop {
     /// The profile playing (here or on the device), else the one Load plays.
     fn profile_now(&self) -> Profile {
         let state = self.state.borrow();
-        if let Some(playing) = &state.playing {
-            return playing.profile.clone();
+        if let Some(open) = state.tabs.active() {
+            return open.copy.now();
         }
         if let Links::Controller { dial, .. } = &state.links
             && let Some((_, value)) = dial.linked()
@@ -313,7 +313,7 @@ impl Desktop {
 
     /// The rig that plays: this machine's, or the device's a controller holds.
     pub(super) fn live_rig(state: &State) -> Option<Arc<dyn LiveRig>> {
-        if let Some(playing) = &state.playing {
+        if let Some(playing) = state.tabs.playing() {
             return Some(playing.rig.clone());
         }
         match &state.links {
@@ -422,6 +422,9 @@ impl Desktop {
 
     /// Profile `name` from Signal's home.
     fn profile_named(&self, name: &str) -> Result<Profile, LiveError> {
+        if let Some(open) = self.state.borrow().tabs.named(name) {
+            return Ok(open.copy.now());
+        }
         let path = signal_performance_store::profile_path_in(&self.home, name);
         signal_performance_store::load_profile(&path).map_err(|why| LiveError::BadProfile {
             why: format!("no profile {name} in Signal's home ({why})"),
@@ -584,30 +587,51 @@ impl Desktop {
         };
         let mut changed = changed;
         settle(&mut changed);
-        let path = signal_performance_store::profile_path_in(&self.home, &name);
+        let was = match edit {
+            LiveAction::ProfileEdit { profile, .. } => profile.trim(),
+            _ => name.as_str(),
+        };
+        let renamed = !was.eq_ignore_ascii_case(&name);
+        let open = self.state.borrow().tabs.named(was).map(|open| (open.id, open.copy.clone()));
+        match &open {
+            // Open, with changes the player hasn't saved: theirs to save,
+            // this one with them.
+            Some((_, copy)) if copy.has_changes() && !renamed => copy.edit(&changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?,
+            _ => self.write_profile(&changed, renamed.then_some(was))?,
+        }
+        tracing::info!(profile = %name, "signal: a profile edited by an agent");
+        if let Some((id, copy)) = open {
+            let mut state = self.state.borrow_mut();
+            if renamed {
+                state.tabs.renamed(id, &name);
+            } else if !copy.has_changes() {
+                copy.saved_as(&changed);
+            }
+            state.tabs.make_again(id);
+            state.changed = true;
+        }
+        Ok(self.profile_answer(&changed, &named(&changed)))
+    }
+
+    /// `changed` over the library's file of its name, the one before kept
+    /// beside it; `was`: the name it had, whose file is put aside.
+    fn write_profile(&self, changed: &Profile, was: Option<&str>) -> Result<(), LiveError> {
+        let path = signal_performance_store::profile_path_in(&self.home, &changed.name);
         if path.is_file() {
             let kept = path.with_extension(format!("json.bak-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs())));
             let _ = std::fs::copy(&path, kept);
         }
-        signal_performance_store::save_profile(&path, &changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
+        signal_performance_store::save_profile(&path, changed).map_err(|why| LiveError::NotSaved { why: why.to_string() })?;
         // Renamed: the file under the old name is kept aside, not left as a
         // second profile.
-        if let LiveAction::ProfileEdit { profile: was, .. } = edit
-            && !was.trim().eq_ignore_ascii_case(&name)
-        {
-            let old = signal_performance_store::profile_path_in(&self.home, was.trim());
+        if let Some(was) = was {
+            let old = signal_performance_store::profile_path_in(&self.home, was);
             let aside = old.with_extension(format!("json.renamed-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs())));
             if let Err(why) = std::fs::rename(&old, &aside) {
                 tracing::warn!(%why, old = %old.display(), "signal: the profile's old file stays");
             }
         }
-        tracing::info!(profile = %name, "signal: a profile edited by an agent");
-        let plays = self.state.borrow().playing.as_ref().is_some_and(|playing| playing.profile.name == name);
-        if plays {
-            let mut state = self.state.borrow_mut();
-            self.start(&mut state, changed.clone());
-        }
-        Ok(self.profile_answer(&changed, &named(&changed)))
+        Ok(())
     }
 
     /// The set to `place`, its patch played.
@@ -625,10 +649,7 @@ impl Desktop {
         let Some((_, title)) = state.songs.get(at.song) else { return };
         let Some(cue) = state.sheet.cues(title).get(at.cue) else { return };
         let Some(rig) = Self::live_rig(state) else { return };
-        let profile = match &state.playing {
-            Some(playing) => playing.profile.clone(),
-            None => return,
-        };
+        let Some(profile) = state.tabs.active().filter(|open| open.playing.is_some()).map(|open| open.copy.now()) else { return };
         if let Some(PerformAction::PlayPatch { stack, patch }) = signal_cues::play(&profile, &cue.patch) {
             rig.play(&patch_id(&stack.0, &patch.0));
         }
@@ -731,11 +752,10 @@ impl Desktop {
     /// with their note values and times.
     fn tempo_answer(&self) -> Value {
         let state = self.state.borrow();
-        let delays: Vec<Value> = match (&state.tempo, &state.playing) {
+        let delays: Vec<Value> = match (&state.tempo, state.tabs.playing()) {
             (Some(tempo), Some(playing)) => {
                 let id = playing.rig.playing();
-                playing
-                    .profile
+                self.profile_on(&state)
                     .stacks
                     .iter()
                     .flat_map(|stack| stack.patches.iter().map(move |patch| (patch_id(&stack.id.0, &patch.id.0), patch)))
@@ -772,7 +792,7 @@ impl Desktop {
         json!({
             "profile": profile.name,
             "stacks": stacks,
-            "loaded": state.playing.is_some(),
+            "loaded": state.tabs.playing().is_some(),
             "playing": Self::playing_answer(&state, patches),
         })
     }
@@ -808,20 +828,18 @@ impl Desktop {
     fn turn_macro(&self, mut profile: Profile, name: &str, value: f64) -> Profile {
         let Ok(moved) = profile.set_macro(name, value) else { return profile };
         let id = profile.playing_id();
-        let mut state = self.state.borrow_mut();
+        let state = self.state.borrow_mut();
         if let Some(rig) = Self::live_rig(&state) {
             for (block, parameter, plain) in &moved {
                 rig.set(&id, block, parameter, *plain);
             }
         }
-        if let Some(playing) = state.playing.as_mut() {
-            playing.profile = profile.clone();
+        if let Some(open) = state.tabs.active()
+            && let Err(why) = open.copy.edit(&profile)
+        {
+            tracing::warn!(%why, "signal: a macro's turn wasn't kept");
         }
-        let controller = matches!(state.links, Links::Controller { .. });
         drop(state);
-        if !controller {
-            self.files(&profile).save_profile(&profile);
-        }
         self.pedal.act(PerformAction::SetMacro { name: name.to_owned(), value });
         profile
     }

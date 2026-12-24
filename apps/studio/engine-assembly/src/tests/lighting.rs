@@ -359,8 +359,9 @@ fn dmx_outputs_are_patched_and_listed_by_name() {
 
 /// Flashes on par 1 over two seconds of an 8 Hz strobe on the Left pars
 /// (the item starts at 1 s; the wire read each frame from 1 s to 3 s), with
-/// the show's strobe ceiling at `ceiling` Hz (none: the default).
-fn flashes_under(ceiling: Option<f32>) -> usize {
+/// the show's strobe ceiling at `ceiling` Hz (none: the default); and what
+/// `lights_read.safety` says after.
+fn flashes_under(ceiling: Option<f32>) -> (usize, serde_json::Value) {
     use project::Project as _;
     use crate::{Config, EngineAction, Output};
     let mut item = LightingItem { lanes: vec![Lane { target: Some(Target::Group("Left".into())), ..Lane::new(LaneId(1), "Left") }], clips: BTreeMap::new() };
@@ -384,17 +385,20 @@ fn flashes_under(ceiling: Option<f32>) -> usize {
         flashes += usize::from(was < 64 && now >= 128);
         was = now;
     }
-    flashes
+    let safety = press(&engine, serde_json::json!({ "action": "lights_read.safety" }));
+    (flashes, safety)
 }
 
 /// The show's strobe ceiling reaches the wire (`light_safety`): a strobe
 /// flashing at 8 Hz is held to the ceiling's flashes in the bytes the
-/// engine sends.
+/// engine sends, and the engine says it's holding them.
 #[test]
 fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
-    let free = flashes_under(None);
+    let (free, safety) = flashes_under(None);
+    assert_eq!((&safety["panic"], &safety["strobes_off"], &safety["ever"]["flashes"]), (&false.into(), &false.into(), &0.into()), "{safety}");
     assert!(free >= 6, "the strobe flashes several times a second under the default ceiling: {free} in 2 s");
-    let held = flashes_under(Some(1.0));
+    let (held, safety) = flashes_under(Some(1.0));
+    assert!(safety["ever"]["flashes"].as_u64() > Some(0) && safety["ever"]["heads_dark"] == 0, "{safety}");
     assert!(held <= 3, "at most a flash a second (and one at the start): {held} in 2 s");
 }
 
@@ -649,6 +653,182 @@ fn on_stop_fades_to_black_over_its_seconds() {
     assert!((0.4..=0.6).contains(&ratio), "about half after half a second: {half} of {lit}");
     render_for(&engine, 0.6);
     assert_eq!(universe_one(&engine), [0; 512], "black after a second");
+}
+
+/// A head beside the pars, its shutter open at the top of its range: with
+/// `on_stop_keeps_heads` a stop dims the pars and leaves the head pointing
+/// where it did, its shutter open. Without it every channel goes down
+/// together, the head's too, as it always did.
+#[test]
+fn an_on_stop_leaves_a_head_where_it_points() {
+    use project::Project as _;
+    let head = {
+        let channels = ChannelMap::new(4, vec![(0, Attribute::Pan), (1, Attribute::Tilt), (2, Attribute::Strobe), (3, Attribute::Dimmer)]);
+        let mut head = FixtureType::new("Head", "4ch", channels);
+        head.modes.get_mut("4ch").unwrap().rest = vec![(0, 200), (1, 90), (2, 255)];
+        head
+    };
+    for on_stop in [serde_json::json!("Black"), serde_json::json!({"FadeToBlack": {"seconds": 1.0}})] {
+        let (engine, _) = playing_with(on_stop);
+        keep_heads(&engine, true);
+        let fixture = Fixture { chan: 9, fixture_type: "Head".into(), mode: "4ch".into(), name: String::new() };
+        let address = Some(DmxAddress { universe: 1, start_channel: 101 });
+        engine
+            .project
+            .execute_all(vec![fixture::FixtureAction::AddType { fixture_type: head.clone() }.into(), patch::PatchAction::AddFixture { fixture, address, force: false }.into()])
+            .unwrap();
+        render_for(&engine, 0.2);
+        let aimed = |engine: &crate::Engine| universe_one(engine)[100..103].to_vec();
+        assert_eq!(aimed(&engine), [200, 90, 255]);
+        stop_in_place(&engine);
+        for tenth in 1..=12 {
+            render_for(&engine, 0.1);
+            assert_eq!(aimed(&engine), [200, 90, 255], "{tenth} tenths of a second after the stop");
+        }
+        assert!(universe_one(&engine)[..100].iter().all(|level| *level == 0), "the pars are dark");
+        // Asked not to any more: the next stop takes every channel down.
+        keep_heads(&engine, false);
+        engine.execute(crate::EngineAction::Transport(TransportAction::Play)).unwrap();
+        render_for(&engine, 0.2);
+        assert_eq!(aimed(&engine), [200, 90, 255]);
+        stop_in_place(&engine);
+        render_for(&engine, 1.2);
+        assert_eq!(universe_one(&engine), [0; 512], "nothing kept");
+    }
+}
+
+/// The rule by its action (`light_safety.set_on_stop_keeps_heads`).
+fn keep_heads(engine: &crate::Engine, keep: bool) {
+    press(engine, serde_json::json!({ "action": "light_safety.set_on_stop_keeps_heads", "keep": keep }));
+}
+
+/// What an on-stop may leave alone: aims always; a shutter, wheels, zoom,
+/// focus and iris where a dimmer takes the light away; never a channel nobody
+/// named, nor one that's light to another fixture over it.
+#[test]
+fn only_what_is_known_not_to_be_light_stays_on_a_stop() {
+    let slot = |offset, attr| (offset, attr);
+    let mover = |last| {
+        ChannelMap::new(
+            9,
+            vec![
+                slot(0, Attribute::Pan),
+                slot(1, Attribute::PanFine),
+                slot(2, Attribute::Tilt),
+                slot(3, Attribute::Strobe),
+                slot(4, Attribute::ColorWheel { slot: 0 }),
+                slot(5, Attribute::Zoom),
+                slot(6, Attribute::Custom("Lamp".into())),
+                slot(7, last),
+            ],
+        )
+    };
+    let types = [FixtureType::new("Spot", "m", mover(Attribute::Dimmer)), FixtureType::new("Discharge", "m", mover(Attribute::Iris)), par()];
+    let (fixtures, _) = FixtureLibrary::from_types(types);
+    // The par is patched over the last head's pan and its fine channel.
+    let at = [("Spot", "m", 1), ("Discharge", "m", 21), ("Spot", "m", 41), ("Par", "4ch", 39)];
+    let patched = (1..).zip(at).map(|(chan, (kind, mode, start_channel))| Patched {
+        addresses: vec![DmxAddress { universe: 1, start_channel }],
+        ..Patched::new(Fixture { chan, fixture_type: kind.into(), mode: mode.into(), name: String::new() })
+    });
+    let parts = Parts { fixtures, patch: patch::Patch::from_parts("", patched, [], []), ..Parts::default() };
+    let limit: light_safety::MovementLimit = serde_json::from_value(serde_json::json!({ "target": { "Chans": [1] }, "max_deg_per_second": 100.0 })).unwrap();
+    let steady = |on_stop_keeps_heads, movement| {
+        let safety = light_safety::SafetyRules { on_stop_keeps_heads, movement, ..light_safety::SafetyRules::default() };
+        let project = ProjectState::from(Parts { safety, ..parts.clone() });
+        let mut steady: Vec<u16> = crate::parts::lighting::steady_channels(&show_import::pairing::rig(&project)).into_iter().map(|(_, channel)| channel).collect();
+        steady.sort_unstable();
+        steady
+    };
+    assert_eq!(steady(true, vec![]), [0, 1, 2, 3, 4, 5, 20, 21, 22, 42, 43, 44, 45]);
+    assert_eq!(steady(false, vec![limit]), [0, 1, 2, 20, 21, 22, 42], "aims alone, so no head swings past its limits");
+    assert_eq!(steady(false, vec![]), Vec::<u16>::new(), "as every show was");
+}
+
+/// A head at 100 degrees a second at most, asked from straight down to 100
+/// degrees two seconds in: its bytes on channels 1 to 5.
+fn slow_head(rules: &[serde_json::Value]) -> crate::Engine {
+    use project::Project as _;
+    use crate::{Config, EngineAction, Output};
+    let map = ChannelMap::new(
+        5,
+        vec![(0, Attribute::Pan), (1, Attribute::PanFine), (2, Attribute::Tilt), (3, Attribute::TiltFine), (4, Attribute::Dimmer)],
+    );
+    let (fixtures, _) = FixtureLibrary::from_types([FixtureType::new("Head", "5ch", map)]);
+    let head = Patched {
+        addresses: vec![DmxAddress { universe: 1, start_channel: 1 }],
+        ..Patched::new(Fixture { chan: 1, fixture_type: "Head".into(), mode: "5ch".into(), name: String::new() })
+    };
+    let cue = |tilt: f32| light_show::Cue {
+        values: [(Attribute::Dimmer, 1.0), (Attribute::Pan, 0.0), (Attribute::Tilt, tilt)]
+            .into_iter()
+            .map(|(attr, value)| light_show::CueValue { chan: 1, attr, value })
+            .collect(),
+        ..light_show::Cue::default()
+    };
+    let list = light_show::CueList { name: "aims".into(), cues: vec![cue(0.0), cue(100.0)], ..light_show::CueList::default() };
+    let mut item = LightingItem { lanes: vec![Lane::new(LaneId(1), "Aims")], clips: BTreeMap::new() };
+    for (n, start) in [(1, 0.0), (2, 4.0)] {
+        let content = ClipContent::Cue { list: CueListId(1), cue: CueId(n) };
+        item = item.apply(&Edit::AddClip { clip: Clip::new(ClipId(u32::try_from(n).unwrap()), LaneId(1), start, 4.0, content) }).unwrap();
+    }
+    let project = ProjectState::from(Parts {
+        tracks: vec![Track::new(TrackId(1), "Lights").into()],
+        items: vec![item.item(ItemId(1), TrackId(1), 0.0, 4.0)],
+        fixtures,
+        patch: patch::Patch::from_parts("", [head], [], []),
+        show: ShowDocument { lists: vec![light_show::contract::list_to_contract(&list, CueListId(1), 1)], ..ShowDocument::default() },
+        ..Parts::default()
+    });
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    engine.project.execute_all(project.building_actions()).unwrap();
+    press(&engine, serde_json::json!({ "action": "light_safety.set_movement", "movement": [{ "target": { "Chans": [1] }, "max_deg_per_second": 100.0 }] }));
+    for rule in rules {
+        press(&engine, rule.clone());
+    }
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    engine
+}
+
+/// A stop takes the playhead back to where the head is asked to point
+/// elsewhere: the wire holds the stop's frame, and Play goes on from its aim
+/// at the head's speed, lit, never from where the head would have got to.
+#[test]
+fn a_limited_head_goes_on_from_the_wire_after_a_stop() {
+    let keeps = serde_json::json!({ "action": "light_safety.set_on_stop_keeps_heads", "keep": true });
+    let black = serde_json::json!({ "action": "light_safety.set_on_stop", "on_stop": "Black" });
+    for (rules, held_level) in [(vec![], 255), (vec![black.clone()], 0), (vec![keeps, black], 0)] {
+        let engine = slow_head(&rules);
+        let tilt = |sent: &[u8; 512]| (f32::from(u16::from_be_bytes([sent[2], sent[3]])) / 65_535.0 - 0.5) * 270.0;
+        // A block at a time: a DMX frame's turn at most, and a rounding.
+        let most = 100.0 / HZ as f32 + 0.05;
+        let mut last: Option<f32> = None;
+        let mut blocks = |seconds: f64, level: Option<u8>| {
+            let mut rendered = Vec::new();
+            for _ in 0..(seconds * 48_000.0 / 512.0) as u32 {
+                engine.render_into(512, &mut rendered).unwrap();
+                let sent = universe_one(&engine);
+                let now = tilt(&sent);
+                if let Some(was) = last {
+                    assert!((now - was).abs() <= most, "from {was} to {now} in one block");
+                }
+                if let Some(level) = level {
+                    assert_eq!(sent[4], level, "at {now}");
+                }
+                last = Some(now);
+            }
+            last.unwrap()
+        };
+        blocks(0.2, None);
+        let stopped = blocks(2.3, Some(255));
+        assert!((30.0..70.0).contains(&stopped), "on its way: {stopped}");
+        stop(&engine);
+        assert_eq!(blocks(1.0, Some(held_level)), stopped, "the wire holds");
+        engine.execute(crate::EngineAction::Transport(TransportAction::Play)).unwrap();
+        let first = blocks(0.05, Some(255));
+        assert!(stopped - first <= 4.0 * most && first < stopped, "from {stopped}, not from where it was asked: {first}");
+        assert!(blocks(1.0, Some(255)).abs() < 0.01, "and there in its own time");
+    }
 }
 
 /// An engine playing `lights()` (the Left pars red from 1 s) with a desk

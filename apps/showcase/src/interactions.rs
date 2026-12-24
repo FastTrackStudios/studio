@@ -322,7 +322,7 @@ impl Fast {
                     .filter_map(|slot| {
                         let at = f64::from(slot.at) / beat + 1.0;
                         match &slot.kind {
-                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, chart::Push::quotes)))),
                             chart::SlotKind::Rest => Some(format!("r@{at}")),
                             chart::SlotKind::Hold => None,
                         }
@@ -403,7 +403,7 @@ impl Window for Fast {
         let playhead = desk.playhead(view_shell::desk_clock(now_ms()));
         // The view, the presets the bench keeps (a preset saved changes no
         // document: the library is the engine's), and the strip faces the
-        // mixer has open (an FX slot pressed opens one, the mixer's own).
+        // mixer has open ("Controls in the strip" in an insert's list opens one, the mixer's own).
         let open: Vec<String> = self.screen.tree().elements.iter().filter_map(|e| e.attr("data-strip-face").map(str::to_owned)).collect();
         // The chart's view state: its tool's marks (selection, caret, what's
         // typed) where they are, and its status line (the input mode).

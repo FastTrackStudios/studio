@@ -572,7 +572,11 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
         } else {
             json!({ "id": id, "error": "a request is run, windows, look or point" })
         };
-        writeln!(out, "{reply}")?;
+        // Written in one piece: a long answer (a preview's 15 MB) is a
+        // write a token otherwise.
+        let mut line = serde_json::to_vec(&reply)?;
+        line.push(b'\n');
+        out.write_all(&line)?;
     }
     Ok(())
 }

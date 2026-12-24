@@ -40,6 +40,7 @@ use audio::Audio;
 use drum_trigger::{DetectAlgorithm, PARAMETER_COUNT, VelocityCurve, id};
 use drum_trigger_dsp::{TriggerChain, VelocityMapper};
 use dsp_core::audio::{AudioConfig, Processor as _};
+use dsp_core::playable;
 use midi::{Midi, MidiEvent};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Events, Inputs, Outputs, Port, Processor};
@@ -569,7 +570,7 @@ impl Processor for TriggerProcessor {
         let right_channel = 1.min(input.channels() - 1);
         for k in 0..(frames as usize).min(input.frames()) {
             let (left, right) = (input.channel(0)[k], input.channel(right_channel)[k]);
-            if let Some(hit) = self.chain.detect_tick(f64::from(left), f64::from(right)) {
+            if let Some(hit) = self.chain.detect_tick(f64::from(playable(left)), f64::from(playable(right))) {
                 // Its onset was `found` frames ago: played `delay` late, it
                 // lands here (or, while a longer latency waits for the
                 // graph, as soon as it can).

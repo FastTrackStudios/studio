@@ -17,8 +17,12 @@ library-bundle.workspace = true
 # The account's charts on Drive: listed, read when opened, made, saved.
 keyflow-drive.workspace = true
 drive-access.workspace = true
+# A person's own marks over a chart, on the device and on Drive.
+annotations.workspace = true
 # Drive over HTTP from the page, and its sign-in.
 web-drive-access.workspace = true
+# What was last read of Drive, kept on the device for when there is no network.
+kept-drive-access.workspace = true
 # The deploy's config.json and the page's timer.
 web-page.workspace = true
 # The window's state, told how it saves.

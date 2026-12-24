@@ -101,7 +101,7 @@ dependencies = [
 [[package]]
 name = "accesskit_unix"
 version = "0.24.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.1"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -272,6 +272,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -592,6 +593,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "hound",
  "parameters",
  "plugin-instance",
@@ -705,6 +707,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "annotations"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -785,7 +797,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 [[package]]
 name = "anyrender"
 version = "0.14.0"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "kurbo 0.13.1",
  "peniko 0.6.1",
@@ -1769,6 +1781,64 @@ dependencies = [
  "audio",
  "audio-device",
  "time 26.12.3",
+]
+
+[[package]]
+name = "audio-editor"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "audio-editor-canvas"
+version = "26.12.3"
+dependencies = [
+ "anyrender",
+ "audio-editor",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "frame",
+ "fts-audio-ui",
+ "item",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "tempo-map",
+ "theme",
+ "time 26.12.3",
+ "web-canvas",
+ "web-time",
+]
+
+[[package]]
+name = "audio-editor-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-item",
+ "comping",
+ "components",
+ "dioxus",
+ "edit-classes-dsp",
+ "editing",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "slicing-dsp",
+ "theme",
+ "timeline-editing",
+ "tool",
+ "tool-conformance",
+ "tool-host",
+ "track",
+ "value-drag",
+ "web-time",
 ]
 
 [[package]]
@@ -3829,7 +3899,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -3840,7 +3910,7 @@ dependencies = [
  "color",
  "cssparser 0.38.0",
  "cursor-icon",
- "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a)",
+ "debug_timer 0.1.3 (git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33)",
  "euclid",
  "html-escape",
  "icu_casemap",
@@ -3880,7 +3950,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3891,7 +3961,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -3903,7 +3973,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -3925,7 +3995,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3952,7 +4022,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -6084,7 +6154,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 
 [[package]]
 name = "deesser"
@@ -7009,7 +7079,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7750,6 +7820,7 @@ name = "edit-classes-dsp"
 version = "26.12.3"
 dependencies = [
  "editing",
+ "track",
 ]
 
 [[package]]
@@ -7830,7 +7901,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "serde",
  "serde_json",
@@ -7839,7 +7910,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7853,7 +7924,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7863,9 +7934,11 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
+ "blitz-dom",
  "dioxus",
+ "dioxus-native-dom",
  "editor-state",
  "editor-vim",
  "futures-channel",
@@ -7881,7 +7954,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-state",
  "tracing",
@@ -7993,6 +8066,7 @@ dependencies = [
  "studio-utils",
  "tracing",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -8763,6 +8837,7 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
+ "audio-editor",
  "key-bindings",
  "key-profiles",
 ]
@@ -9212,7 +9287,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=a7efb4364179e27631848a13566aa7d2c304568f#a7efb4364179e27631848a13566aa7d2c304568f"
+source = "git+https://github.com/FastTrackStudios/frame?rev=b9aa53096ffa73a68e1412648a71b6e5a1b3468d#b9aa53096ffa73a68e1412648a71b6e5a1b3468d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -11362,6 +11437,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-pages"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "app-shell",
+ "carrier",
+ "carrier-fake",
+ "dioxus",
+ "dmx-out",
+ "fixture-test",
+ "futures-timer",
+ "headless-window",
+ "ignition-library",
+ "ignition-link",
+ "launcher-model",
+ "launcher-view",
+ "playback",
+ "setlist",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11919,6 +12015,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-drive-access"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-conformance",
+ "drive-access-fake",
+ "futures-util",
+ "js-sys",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "key-bindings"
 version = "26.12.3"
 dependencies = [
@@ -11970,21 +12083,26 @@ version = "26.12.3"
 name = "keyflow-app"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-shell",
  "app-shell-native",
  "deterministic",
  "dioxus",
  "dioxus-native",
+ "dirs",
  "fontique 0.12.0",
+ "futures-channel",
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
  "keyflow-web-assembly",
  "project",
+ "serde_json",
  "session-chart",
  "session-text",
  "song-chart",
  "telemetry",
+ "tempfile",
  "tracing",
  "web-sys",
 ]
@@ -12030,6 +12148,7 @@ dependencies = [
 name = "keyflow-drive"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "chart",
  "chart-apply",
  "chart-editing",
@@ -12038,11 +12157,28 @@ dependencies = [
  "drive-walk",
  "pollster",
  "project",
+ "serde",
+ "serde_json",
  "session-chart",
  "session-text",
  "tempo-map",
  "thiserror 2.0.21",
  "track",
+]
+
+[[package]]
+name = "keyflow-export"
+version = "26.12.3"
+dependencies = [
+ "chart-midi",
+ "chord-chart",
+ "keyflow-import",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "midly",
+ "roxmltree 0.20.0",
+ "spelling",
 ]
 
 [[package]]
@@ -12052,6 +12188,7 @@ dependencies = [
  "chord-chart",
  "keyflow-lang",
  "roxmltree 0.20.0",
+ "spelling",
  "thiserror 2.0.21",
  "zip 2.6.1",
 ]
@@ -12088,6 +12225,7 @@ dependencies = [
 name = "keyflow-pages"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-frame",
  "app-shell",
  "audio-item",
@@ -12100,9 +12238,11 @@ dependencies = [
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "item",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-lang",
  "marker",
@@ -12116,6 +12256,7 @@ dependencies = [
  "song-base",
  "song-chart",
  "tempo-map",
+ "theme",
  "tracing",
  "track",
  "web-time",
@@ -12137,6 +12278,7 @@ dependencies = [
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "architect",
  "audio-item",
  "chart",
@@ -12145,6 +12287,7 @@ dependencies = [
  "drive-access-fake",
  "item",
  "js-sys",
+ "kept-drive-access",
  "keyflow-drive",
  "keyflow-import",
  "keyflow-pages",
@@ -12203,6 +12346,8 @@ dependencies = [
  "clap",
  "engraver",
  "finale-import",
+ "keyflow-export",
+ "keyflow-import",
  "keyflow-lang",
  "lopdf 0.36.0",
  "lyric-alignment",
@@ -12348,17 +12493,12 @@ name = "launcher-dev"
 version = "26.12.3"
 dependencies = [
  "base64 0.22.1",
- "carrier",
- "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
- "ignition-library",
- "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",
- "serde_json",
  "setlist",
  "setlist-files",
  "song",
@@ -12407,7 +12547,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",
@@ -12795,6 +12934,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 
@@ -13865,12 +14005,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -14410,6 +14560,7 @@ dependencies = [
  "mixer-store",
  "mixer-view-model",
  "project",
+ "signal",
  "strip-art",
  "theme",
  "theme-widget",
@@ -14425,10 +14576,13 @@ dependencies = [
 name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
+ "automation",
+ "curve",
  "effect-chains",
  "group",
  "key-bindings",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",
@@ -14760,6 +14914,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "nam",
  "parameters",
  "plugin-instance",
@@ -15117,6 +15272,7 @@ dependencies = [
 name = "notation-view"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "anyrender",
  "anyrender_vello",
  "blitz-dom",
@@ -17415,6 +17571,7 @@ version = "26.12.3"
 dependencies = [
  "plugin-host",
  "plugin-host-conformance",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
 ]
@@ -18006,6 +18163,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comping",
  "curve",
  "effect-chains",
  "item",
@@ -18021,6 +18179,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 
@@ -18747,6 +18906,7 @@ name = "reference-lane"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "media",
  "song-base",
  "timeline-lanes",
@@ -20883,6 +21043,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21237,6 +21399,8 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",
@@ -21367,16 +21531,19 @@ dependencies = [
  "effect-chains",
  "effect-face",
  "effect-panel",
+ "effect-schemas",
  "eq",
  "eq-view",
  "face",
  "face-form",
+ "face-library",
  "gate",
  "headless-window",
  "limiter",
  "mic-modeling",
  "mic-modeling-view",
  "mixer-view",
+ "mixer-view-model",
  "modulation",
  "modulation-view",
  "nam",
@@ -21603,6 +21770,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",
@@ -22419,9 +22587,13 @@ dependencies = [
  "arrangement-canvas",
  "arrangement-table",
  "audio-device",
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-editor-view",
  "audio-files",
  "audio-item",
  "audio-session",
+ "automation-writing",
  "base64 0.22.1",
  "blitz-dom",
  "blitz-shell",
@@ -22446,6 +22618,8 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "effect-library",
  "effect-panel",
@@ -22471,6 +22645,7 @@ dependencies = [
  "ignition-arrangement",
  "ignition-library",
  "ignition-link",
+ "ignition-pages",
  "input-select",
  "item",
  "jiff 0.2.46",
@@ -22497,6 +22672,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22517,6 +22693,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "palette 26.12.3",
+ "parameters",
  "patch",
  "peniko 0.6.1",
  "playback",
@@ -22584,6 +22761,7 @@ dependencies = [
  "tokio",
  "tool",
  "tool-conformance",
+ "tool-host",
  "tool-script",
  "tracing",
  "tracing-subscriber",
@@ -22626,6 +22804,7 @@ dependencies = [
  "delay-engine",
  "drum-trigger",
  "drum-trigger-engine",
+ "dsp-core",
  "effect-making",
  "engine-part",
  "eq",
@@ -22835,6 +23014,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",
@@ -23068,6 +23248,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23084,7 +23265,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",
@@ -23297,7 +23477,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "git+https://www.github.com/FastTrackStudios/blitz?rev=0a537e59b752c868b7263ba5f40a8757f802cf5a#0a537e59b752c868b7263ba5f40a8757f802cf5a"
+source = "git+https://www.github.com/FastTrackStudios/blitz?rev=06ed2f2094e45df9f2f2c170a6e6a2424bedfc33#06ed2f2094e45df9f2f2c170a6e6a2424bedfc33"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -24378,7 +24558,9 @@ name = "timeline-lanes"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "dioxus",
+ "item",
  "kurbo 0.13.1",
  "media",
  "peniko 0.6.1",
@@ -25916,6 +26098,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "pitch-dsp",
  "processor",

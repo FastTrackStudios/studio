@@ -158,9 +158,151 @@ fn a_long_rest_comes_back_as_one() {
 }
 
 #[test]
+fn a_downbeat_pushed_over_the_barline_comes_back() {
+    for push in ["'", "''", ">'"] {
+        for bars in ["PG // D // | C | C // r2 | Em", "G // D // | PC | C // r2 | Em", "G | C | C // r2 | PEm"] {
+            let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\n{}\n\nCH 1\n{push}C\n", bars.replace('P', push)));
+            assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{push} {bars}\ncame back\n{text}");
+        }
+    }
+}
+
+/// Where each chord sounds, in quarter notes: a pushed one its note value
+/// early, the others on their beats, in every meter.
+#[test]
+fn a_pushed_chord_sounds_its_note_value_early() {
+    let starts = |meter: &str, line: &str| {
+        let chart = parse(&format!("Song - Band\n#C 90bpm {meter}\n\nVS 2\n{line}\n"));
+        let midi = write(&chart, &written_bars(&chart));
+        let mut starts: Vec<f64> = midi.notes.values().map(|note| note.start as f64 / 960.0).collect();
+        starts.sort_by(f64::total_cmp);
+        starts.dedup();
+        starts
+    };
+    assert_eq!(starts("4/4", "C // 'D // | F // G //"), [0.0, 1.5, 4.0, 6.0]);
+    assert_eq!(starts("4/4", "C // D // | 'F // G //"), [0.0, 2.0, 3.5, 6.0]);
+    assert_eq!(starts("4/4", "C // D // | ''F // ''G //"), [0.0, 2.0, 3.75, 5.75]);
+    assert_eq!(starts("6/8", "C_4. 'D_4. | 'F_4. G_4."), [0.0, 1.0, 2.5, 4.5]);
+    assert_eq!(starts("7/8", "C_2 D_4. | 'F_2 G_4."), [0.0, 2.0, 3.0, 5.5]);
+}
+
+/// A pulled chord sounds its note value late, the others on their beats, and
+/// the chart comes back with its pulls.
+#[test]
+fn a_pulled_chord_sounds_its_note_value_late_and_comes_back() {
+    for (line, wanted) in [
+        ("C // D' // | F // G //", [0.0, 2.5, 4.0, 6.0]),
+        ("C // D // | F' // G''  //", [0.0, 2.0, 4.5, 6.25]),
+        ("C' // D // | F // G' //", [0.5, 2.0, 4.0, 6.5]),
+        ("C_2 D_2' | F' // 'G //", [0.0, 2.5, 4.5, 5.5]),
+    ] {
+        let (chart, back, text) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nVS 2\n{line}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{line}\ncame back\n{text}");
+        let midi = write(&chart, &written_bars(&chart));
+        let mut starts: Vec<f64> = midi.notes.values().map(|note| note.start as f64 / 960.0).collect();
+        starts.sort_by(f64::total_cmp);
+        starts.dedup();
+        assert_eq!(starts, wanted, "{line}");
+    }
+}
+
+#[test]
 fn a_second_verse_comes_back_as_its_own_lane() {
     let lanes = "[lyrics 1]\n@1 First I went @2 down the @3 ri- ver\n@4 bank\n[lyrics 2]\n@1 Then I came @2:3 back with the @3 rain\n";
     let (chart, back, text) = round_trip(&format!("Song - Band\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n{lanes}\nCH 1\nC\n[lyrics lrc]\n@1 Hold on\n"));
     assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
     assert!(text.contains("[lyrics 2]\n@1 Then I came"), "{text}");
+}
+
+/// The chart's bars as they're played, repeats and all.
+fn played_bars(chart: &Chart) -> Vec<PlacedBar> {
+    use keyflow_lang::text::bar_times::{BarClock, bar_times};
+    let mut at = 0.0;
+    bar_times(chart, BarClock::at(0.0))
+        .into_iter()
+        .map(|bar| {
+            let placed = PlacedBar { section: bar.section, index: bar.index, pass: bar.pass, at };
+            at += quarters(chart.sections[bar.section].measures()[bar.index].time_signature);
+            placed
+        })
+        .collect()
+}
+
+/// A chart's piano part: where each stroke is and how long, in quarter notes,
+/// and how hard its bass is struck.
+fn strokes(text: &str) -> Vec<(f64, f64, u8)> {
+    let chart = parse(&format!("Song - Band\n#C 90bpm 4/4\n{text}\n"));
+    let bars = played_bars(&chart);
+    let heard = piano::piano(&write(&chart, &bars));
+    let mut strokes: std::collections::BTreeMap<i64, &midi_item::Note> = std::collections::BTreeMap::new();
+    for note in heard.notes.values().filter(|note| note.channel == 0) {
+        let bass = strokes.entry(note.start).or_insert(note);
+        if note.pitch < bass.pitch {
+            *bass = note;
+        }
+    }
+    strokes.values().map(|note| (note.start as f64 / 960.0, note.length as f64 / 960.0, note.velocity)).collect()
+}
+
+fn hard(text: &str) -> Vec<u8> {
+    strokes(text).into_iter().map(|(_, _, velocity)| velocity).collect()
+}
+
+#[test]
+fn a_dynamic_holds_until_the_next() {
+    let plain = hard("\nVS 2\nC\nF\n");
+    assert_eq!(plain[0], plain[1]);
+    let marked = hard("\nVS 5\nC\ndyn p\nF\nG\ndyn mf\nC\ndyn ff\nF\n");
+    assert_eq!((marked[0], marked[3]), (plain[0], plain[0]), "unmarked is mf: {marked:?}");
+    assert!(marked[1] == marked[2] && marked[1] < plain[0] && marked[4] > plain[0], "{marked:?}");
+}
+
+#[test]
+fn a_hairpin_grows_over_its_beats() {
+    let grows = hard("\nVS 2\ndyn p\nhairpin < 1..4\nC_4 F_4 G_4 C_4\ndyn f\nF\n");
+    assert!(grows.windows(2).all(|pair| pair[0] < pair[1]), "{grows:?}");
+}
+
+#[test]
+fn a_sforzando_is_one_stroke() {
+    let struck = hard("\nVS 2\ndyn sfz\nC_4 F_4 G_4 C_4\nF\n");
+    let plain = hard("\nVS 1\nC\n")[0];
+    assert!(struck[0] > plain && struck[1..].iter().all(|velocity| *velocity == plain), "{struck:?}");
+}
+
+#[test]
+fn an_accent_is_louder_and_a_staccato_short() {
+    let played = strokes("\nVS 1\nC_4 >F_4 .G_4 C_4\n");
+    assert!(played[1].2 > played[0].2 && played[2].2 == played[0].2, "{played:?}");
+    assert_eq!((played[1].1, played[2].1), (1.0, 0.25), "{played:?}");
+}
+
+#[test]
+fn a_tied_chord_is_struck_once() {
+    assert_eq!(strokes("\nVS 2\nC_2 G_2 ~\nG_2 F_2\n").iter().map(|stroke| (stroke.0, stroke.1)).collect::<Vec<_>>(), [(0.0, 2.0), (2.0, 4.0), (6.0, 2.0)]);
+}
+
+#[test]
+fn a_swung_chart_plays_its_off_beats_late() {
+    let starts = |setting: &str| strokes(&format!("{setting}\nVS 1\nC_8 F_8 G_4 C_2\n")).iter().map(|stroke| stroke.0).collect::<Vec<_>>();
+    assert_eq!(starts(""), [0.0, 0.5, 1.0, 2.0]);
+    let swung = starts("\\swing = 0.66\n");
+    assert!((swung[1] - 0.66).abs() < 0.01 && swung[2] == 1.0, "{swung:?}");
+}
+
+/// A repeat plays its melody and its dynamics again, and the chart still
+/// reads back from its first pass.
+#[test]
+fn a_repeat_is_played_as_it_is_written() {
+    let text = "Song - Band\n#C 90bpm 4/4\n\nVS 2\n|: dyn p\n<< C ; m{ C:54-> E:54 ~E:54 G:54-. } >>\nF :|\n";
+    let chart = parse(text);
+    let bars = played_bars(&chart);
+    let item = write(&chart, &bars);
+    let heard = piano::piano(&item);
+    let tune = |from: i64| -> Vec<(i64, i64, u8, u8)> { heard.notes.values().filter(|note| note.channel >= MELODY_CHANNEL && (from..from + 7680).contains(&note.start)).map(|note| (note.start - from, note.length, note.pitch, note.velocity)).collect() };
+    let first = tune(0);
+    assert_eq!(first.iter().map(|note| (note.0, note.1)).collect::<Vec<_>>(), [(0, 960), (960, 1920), (2880, 480)], "a tie is one note, a staccato short");
+    assert!(first[0].3 > first[1].3, "the accent: {first:?}");
+    assert_eq!(first, tune(7680), "the second time the same");
+    assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());
 }

@@ -17,18 +17,29 @@
 //!   time haven't changed isn't read again. The cache is written as the
 //!   scan goes (at most every [`SAVE_EVERY`], and at its end), so a scan
 //!   cut short keeps what it read.
-//! - **In parallel.** [`HELPERS`] helpers read bundles at once; the
+//! - **In parallel, a few.** [`HELPERS`] helpers read bundles at once; the
 //!   bundles named by [`ScanCatalog::want`] are read first.
+//! - **One scan at a time** ([`Setup::turn`]): across every program on the
+//!   machine, only the scan holding the turn reads bundles. The others wait
+//!   for it and take what it read from the cache, so a plug-in is read once
+//!   however many ask, and [`HELPERS`] is the machine's limit.
+//! - **Nothing left behind.** What a plug-in's reading starts (a Windows
+//!   plug-in's bridge) ends with it, with the scan given up on, and with
+//!   the program that asked (`bridges`).
 //! - **Watched.** [`ScanCatalog::watch`] says whether a scan is going and
 //!   how many bundles it has read ([`Watch::generation`]), and
 //!   [`ScanCatalog::wait`] waits for that to change: what lets a host
 //!   use plug-ins as they're found rather than after the whole scan.
 
+#[cfg(target_os = "linux")]
+mod bridges;
 pub mod helper;
+pub mod tested;
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    io::Read,
+    fs::{File, TryLockError},
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
@@ -38,18 +49,26 @@ use std::{
 use plugin_host::{Format, ScanFailure, ScanReport};
 use serde::{Deserialize, Serialize};
 
-/// How many helpers read bundles at once by default: each is its own
-/// process, mostly waiting on the disk and on the plug-in's own start-up,
-/// so more than the cores pays. The `FTS_PLUGIN_HELPERS` setting changes it
-/// ([`helpers_at_once`]).
-pub const HELPERS: usize = plugin_host::HELPERS_AT_ONCE;
+/// How many helpers read bundles at once by default, on the whole machine
+/// ([`Setup::turn`]). A Windows plug-in's helper starts a Wine process as
+/// well, so a few: 300 scans of 8 at once left 2,600 of them on one machine.
+/// The `FTS_PLUGIN_HELPERS` setting changes it ([`helpers_at_once`]).
+pub const HELPERS: usize = 4;
 
-/// How many plug-in processes may be starting at once: the
+/// How many bundles a scan reads at once: the
 /// [`plugin_host::HELPERS_SETTING`] setting (`FTS_PLUGIN_HELPERS`), else
-/// [`plugin_host::HELPERS_AT_ONCE`]. Read when a scan starts.
+/// [`HELPERS`]. Read when a scan starts.
 pub fn helpers_at_once() -> usize {
-    plugin_host::helpers_from(std::env::var(plugin_host::HELPERS_SETTING).ok().as_deref())
+    std::env::var(plugin_host::HELPERS_SETTING).map_or(HELPERS, |asked| plugin_host::helpers_from(Some(&asked)))
 }
+
+/// How often a scan waiting its turn looks at whether it's come, and at
+/// what the scan before it has read.
+const TURN_LOOK: Duration = Duration::from_millis(100);
+
+/// How long a helper has to end by itself once it's not needed (it ends
+/// what the plug-in started first), before it's killed.
+const ENDS_WITHIN: Duration = Duration::from_secs(3);
 
 /// While a scan goes on, the cache is written at most this often.
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
@@ -110,6 +129,10 @@ pub struct Setup {
     pub cache: Option<PathBuf>,
     /// How long one bundle may take.
     pub timeout: Duration,
+    /// The file every program's scan takes turns by (locked while bundles
+    /// are read, and let go by the system if the program dies). `None`
+    /// takes no turns: for a test with a helper of its own.
+    pub turn: Option<PathBuf>,
 }
 
 /// What a bundle held when it was read, and the stamp it had then.
@@ -215,9 +238,15 @@ fn start(command: &mut Command) -> std::io::Result<std::process::Child> {
 }
 
 /// Read `bundle` with the helper, bounded by `timeout` and [`OUTPUT_CAP`].
+///
+/// The helper's word is its one line, taken as soon as it's said: what a
+/// plug-in started may hold the helper's output open long after (a Windows
+/// plug-in's bridge does), and waiting for it to close took every one of
+/// them for hung. The helper's input is the other way round: it closes when
+/// this gives up or this program dies, and the helper then ends.
 pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Duration) -> Ran {
     let mut command = Command::new(program);
-    command.arg("scan").arg(format.prefix()).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.arg("scan").arg(format.prefix()).arg(bundle).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = match start(&mut command) {
         Ok(child) => child,
         Err(why) => return Ran::Unstarted(format!("the scan helper {} didn't start: {why}", program.display())),
@@ -225,29 +254,51 @@ pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Durat
     let Some(stdout) = child.stdout.take() else { return Ran::Crashed("the scan helper has no output".into()) };
     let (said, heard) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut text = String::new();
-        // A read cut short is judged by what was read.
-        let _ = stdout.take(OUTPUT_CAP).read_to_string(&mut text);
         // The scan waits on the other end, or has given up on it.
-        let _ = said.send(text);
+        let _ = said.send(helpers_line(BufReader::new(stdout.take(OUTPUT_CAP))));
     });
-    let text = match heard.recv_timeout(timeout) {
-        Ok(text) => text,
-        Err(_) => {
-            // Hung: killed, and its pipe closes with it.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ran::Crashed(format!("it took longer than {} s to read", timeout.as_secs()));
-        }
-    };
-    let status = child.wait();
-    let found = text.lines().find_map(|line| line.strip_prefix(PREFIX)).map(serde_json::from_str::<ScanReport>);
-    match (found, status) {
-        (Some(Ok(report)), _) => Ran::Read(report),
-        (Some(Err(why)), _) => Ran::Crashed(format!("the scan helper's answer didn't read: {why}")),
-        (None, Ok(status)) => Ran::Crashed(format!("it ended the scan helper ({status})")),
-        (None, Err(why)) => Ran::Crashed(why.to_string()),
+    let heard = heard.recv_timeout(timeout);
+    let status = end(&mut child);
+    match heard {
+        Err(_) => Ran::Crashed(format!("it took longer than {} s to read", timeout.as_secs())),
+        Ok(Some(line)) => match serde_json::from_str::<ScanReport>(&line) {
+            Ok(report) => Ran::Read(report),
+            Err(why) => Ran::Crashed(format!("the scan helper's answer didn't read: {why}")),
+        },
+        Ok(None) => Ran::Crashed(match status {
+            Ok(status) => format!("it ended the scan helper ({status})"),
+            Err(why) => why.to_string(),
+        }),
     }
+}
+
+/// What follows [`PREFIX`] on the helper's line, once it's said; `None` if
+/// the output ends (or can't be read) without it.
+fn helpers_line(mut output: impl BufRead) -> Option<String> {
+    let mut line = Vec::new();
+    while output.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+        if let Some(said) = String::from_utf8_lossy(&line).strip_prefix(PREFIX) {
+            return Some(said.to_owned());
+        }
+        line.clear();
+    }
+    None
+}
+
+/// The helper ended: its input closed, which it ends at (after what the
+/// plug-in started), and killed if it hasn't by [`ENDS_WITHIN`].
+fn end(child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
+    drop(child.stdin.take());
+    let asked = Instant::now();
+    while asked.elapsed() < ENDS_WITHIN {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Already gone is what was wanted.
+    let _ = child.kill();
+    child.wait()
 }
 
 /// Every format's bundles, read out of process, what was read kept.
@@ -269,6 +320,9 @@ pub struct Watch {
     /// How many scans are going now.
     pub scanning: usize,
 }
+
+/// The bundles a scan has still to take, each with its place in the order.
+type Queue = Mutex<VecDeque<(usize, PathBuf)>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -303,25 +357,20 @@ impl ScanCatalog {
     /// [`watch`](Self::watch) counts it. The whole report comes back in
     /// the bundles' order, as `scan`'s does.
     pub fn scan_each(&self, format: Format, each: &(dyn Fn(&ScanReport) + Sync)) -> ScanReport {
+        self.note(|watch| watch.scanning += 1);
         let queue = Mutex::new(bundles_in(format, self.folders(format)).into_iter().enumerate().collect::<VecDeque<_>>());
         let read = Mutex::new(Vec::new());
-        let saved = Mutex::new(Instant::now());
-        self.note(|watch| watch.scanning += 1);
-        let helpers = helpers_at_once().min(lock(&queue).len()).max(1);
-        std::thread::scope(|scope| {
-            for _ in 0..helpers {
-                scope.spawn(|| {
-                    while let Some((place, bundle)) = self.next(&queue) {
-                        let kept = self.read(format, &bundle);
-                        each(&kept.report);
-                        self.note(|watch| watch.generation += 1);
-                        self.save_if_due(&saved);
-                        lock(&read).push((place, kept.report));
-                    }
-                });
-            }
-        });
-        self.save();
+        let take = |place: usize, kept: Kept| {
+            each(&kept.report);
+            self.note(|watch| watch.generation += 1);
+            lock(&read).push((place, kept.report));
+        };
+        self.take_known(&queue, &take);
+        // All known: no turn is waited for, and nothing is written.
+        if !lock(&queue).is_empty() {
+            let _turn = self.wait_for_turn(&queue, &take);
+            self.read_the_rest(format, &queue, &take);
+        }
         self.note(|watch| watch.scanning -= 1);
         let mut read = read.into_inner().unwrap_or_else(PoisonError::into_inner);
         read.sort_by_key(|(place, _)| *place);
@@ -331,6 +380,72 @@ impl ScanCatalog {
             report.failed.extend(read.failed);
         }
         report
+    }
+
+    /// Each queued bundle that's kept and hasn't changed, taken off `queue`
+    /// and given to `take`.
+    fn take_known(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync)) {
+        let mut known = Vec::new();
+        lock(queue).retain(|(place, bundle)| match self.known(bundle) {
+            Some(kept) => {
+                known.push((*place, kept));
+                false
+            }
+            None => true,
+        });
+        for (place, kept) in known {
+            take(place, kept);
+        }
+    }
+
+    /// The machine's turn to read bundles, held until dropped. While
+    /// another scan has it, what that one reads is taken from the cache as
+    /// it's written, and nothing left to read is the end of the wait.
+    /// `None` with no turns to take, or where files can't be locked.
+    fn wait_for_turn(&self, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync)) -> Option<File> {
+        let path = self.setup.turn.as_deref()?;
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let turn = File::options().create(true).append(true).open(path).ok()?;
+        let mut seen = None;
+        loop {
+            let mine = match turn.try_lock() {
+                Ok(()) => true,
+                Err(TryLockError::WouldBlock) => false,
+                Err(TryLockError::Error(_)) => return None,
+            };
+            // After the lock: whoever let it go had written all it read.
+            let written = self.setup.cache.as_deref().map(stamp_of);
+            if written != seen {
+                seen = written;
+                self.take_in_cache();
+                self.take_known(queue, take);
+            }
+            if mine || lock(queue).is_empty() {
+                return Some(turn);
+            }
+            std::thread::sleep(TURN_LOOK);
+        }
+    }
+
+    /// Every bundle left in `queue` read, [`helpers_at_once`] at a time,
+    /// and what was read written.
+    fn read_the_rest(&self, format: Format, queue: &Queue, take: &(dyn Fn(usize, Kept) + Sync)) {
+        let left = lock(queue).len();
+        if left == 0 {
+            return;
+        }
+        let saved = Mutex::new(Instant::now());
+        std::thread::scope(|scope| {
+            for _ in 0..helpers_at_once().min(left) {
+                scope.spawn(|| {
+                    while let Some((place, bundle)) = self.next(queue) {
+                        take(place, self.read(format, &bundle));
+                        self.save_if_due(&saved);
+                    }
+                });
+            }
+        });
+        self.save();
     }
 
     /// A plug-in wanted now, by its name as a project names it ("Pro-Q 4",
@@ -367,19 +482,22 @@ impl ScanCatalog {
 
     /// The next bundle to read: the first a wanted name names, else the
     /// first in order.
-    fn next(&self, queue: &Mutex<VecDeque<(usize, PathBuf)>>) -> Option<(usize, PathBuf)> {
+    fn next(&self, queue: &Queue) -> Option<(usize, PathBuf)> {
         let wanted = lock(&self.wanted).clone();
         let mut queue = lock(queue);
         let first = queue.iter().position(|(_, bundle)| names_one_of(bundle, &wanted)).unwrap_or(0);
         queue.remove(first)
     }
 
-    /// What `bundle` holds: kept, if it hasn't changed; else read.
+    /// What `bundle` held when it was read, if it hasn't changed since.
+    fn known(&self, bundle: &Path) -> Option<Kept> {
+        let kept = lock(&self.kept).get(bundle).cloned()?;
+        (kept.stamp == stamp_of(bundle)).then_some(kept)
+    }
+
+    /// What `bundle` holds, read now and kept.
     fn read(&self, format: Format, bundle: &Path) -> Kept {
         let stamp = stamp_of(bundle);
-        if let Some(kept) = lock(&self.kept).get(bundle).filter(|kept| kept.stamp == stamp) {
-            return kept.clone();
-        }
         let failed = |why| Kept {
             stamp,
             report: ScanReport {
@@ -410,11 +528,28 @@ impl ScanCatalog {
         }
     }
 
+    /// Written with what others wrote since this catalog last looked, so
+    /// one program never loses another's reading.
     fn save(&self) {
-        if let Some(cache) = &self.setup.cache {
-            let kept = lock(&self.kept).clone();
+        let Some(cache) = &self.setup.cache else { return };
+        self.take_in_cache();
+        let kept = lock(&self.kept).clone();
+        // Nothing learned: a cache that's there isn't written over with it.
+        if !kept.is_empty() {
             // A cache that can't be written only costs a read next time.
             let _ = save_cache(cache, &kept);
+        }
+    }
+
+    /// The cache's reading of every bundle this catalog doesn't know as it
+    /// is now.
+    fn take_in_cache(&self) {
+        let Some(written) = self.setup.cache.as_deref().and_then(load_cache) else { return };
+        let mut kept = lock(&self.kept);
+        for (bundle, theirs) in written {
+            if kept.get(&bundle).is_none_or(|ours| ours.stamp != theirs.stamp && ours.stamp != stamp_of(&bundle)) {
+                kept.insert(bundle, theirs);
+            }
         }
     }
 }
@@ -525,8 +660,9 @@ fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
 /// (every Ozone 12 bundle's is `PluginHooksVST3`; each failed before).
 /// 4: a helper that didn't start is no longer kept as the bundle's failure
 /// (an engine run without `sandboxed-plugin` beside it lost every plug-in
-/// for good).
-const CACHE_REVISION: u32 = 4;
+/// for good). 5: a plug-in whose bridge held the helper's output open is no
+/// longer taken for hung (every Windows plug-in on Linux was).
+pub const CACHE_REVISION: u32 = 5;
 
 /// The cache's file: the revision it was written under, and every bundle's.
 #[derive(Serialize, Deserialize)]
@@ -541,13 +677,15 @@ fn load_cache(path: &Path) -> Option<BTreeMap<PathBuf, Kept>> {
 }
 
 /// Written beside itself and moved into place, so a reader (another
-/// Session) never sees half a file.
+/// Session) never sees half a file. The name it's written under is this
+/// thread's own: two engines of one program writing one name moved half a
+/// file into place, which then read as no cache at all.
 fn save_cache(path: &Path, kept: &BTreeMap<PathBuf, Kept>) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let mut writing = path.as_os_str().to_owned();
-    writing.push(format!(".{}.tmp", std::process::id()));
+    writing.push(format!(".{}-{:?}.tmp", std::process::id(), std::thread::current().id()));
     let writing = PathBuf::from(writing);
     let file = CacheFile { revision: CACHE_REVISION, bundles: kept };
     std::fs::write(&writing, serde_json::to_vec(&file).map_err(std::io::Error::other)?)?;
@@ -605,6 +743,7 @@ mod tests {
             folders: vec![(Format::Clap, vec![folder.clone()])],
             cache: Some(folder.join("cache.json")),
             timeout: Duration::from_secs(5),
+            turn: None,
         });
         let reads = || std::fs::read_to_string(&count).map_or(0, |text| text.lines().count());
         catalog.scan(Format::Clap);
@@ -618,6 +757,7 @@ mod tests {
             folders: vec![(Format::Clap, vec![folder.clone()])],
             cache: Some(folder.join("cache.json")),
             timeout: Duration::from_secs(5),
+            turn: None,
         });
         assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
     }
@@ -670,6 +810,7 @@ mod tests {
             folders: vec![(Format::Clap, vec![folder.to_path_buf()])],
             cache,
             timeout: Duration::from_secs(60),
+            turn: None,
         })
     }
 
@@ -756,6 +897,7 @@ mod tests {
             folders: vec![(Format::Clap, vec![folder.clone()]), (Format::Vst3, vec![folder])],
             cache: None,
             timeout: Duration::from_secs(10),
+            turn: None,
         }));
         let taking = |format| Taking { format, some: Box::new(|_| {}), whole: Box::new(|_| {}) };
         catalog.in_background(vec![taking(Format::Clap), taking(Format::Vst3)])
@@ -778,6 +920,7 @@ mod tests {
             folders: vec![(Format::Clap, vec![folder.clone()]), (Format::Vst3, vec![folder.clone()])],
             cache: None,
             timeout: Duration::from_secs(10),
+            turn: None,
         }));
         let (told, heard) = mpsc::channel();
         let taking = |format: Format| {
@@ -846,5 +989,118 @@ mod tests {
         let found = bundles_in(Format::Vst3, std::slice::from_ref(&folder));
         assert_eq!(found, [folder.join("One.vst3"), folder.join("Vendor").join("Two.vst3")]);
         assert_eq!(bundles_in(Format::Clap, std::slice::from_ref(&folder)), [folder.join("Three.clap")]);
+    }
+
+    /// A helper that says how many of it are running as it runs, and which
+    /// bundle it read, in `folder`'s `seen`.
+    fn counting(folder: &Path) -> PathBuf {
+        let running = folder.join("running");
+        std::fs::create_dir_all(&running).unwrap();
+        let (running, seen) = (running.display(), folder.join("seen"));
+        let body = format!(": > '{running}'/$$\necho \"$(ls '{running}' | wc -l) $3\" >> '{}'\nsleep 0.05\nrm '{running}'/$$\necho '{PREFIX}{EMPTY}'", seen.display());
+        helper(&format!("counting-{}", folder.file_name().unwrap().display()), &body)
+    }
+
+    /// What [`counting`]'s helpers said: the most running at once, and every
+    /// bundle read, in order.
+    fn counted(folder: &Path) -> (usize, Vec<String>) {
+        let seen = std::fs::read_to_string(folder.join("seen")).unwrap();
+        let (running, mut read): (Vec<usize>, Vec<String>) = seen.lines().filter_map(|line| line.split_once(' ')).map(|(n, bundle)| (n.trim().parse::<usize>().unwrap(), bundle.to_string())).unzip();
+        read.sort();
+        (running.into_iter().max().unwrap_or(0), read)
+    }
+
+    /// Twenty engines open at once, none knowing any plug-in (what left
+    /// 2,600 Wine processes on a machine): one scans, with the cap's few
+    /// helpers, and the others take what it read.
+    #[test]
+    fn twenty_scans_at_once_read_each_bundle_once_and_never_more_than_the_cap_at_a_time() {
+        let folder = bundles("storm", 12);
+        let program = counting(&folder);
+        std::thread::scope(|scope| {
+            for _ in 0..20 {
+                scope.spawn(|| {
+                    let catalog = ScanCatalog::new(Setup {
+                        turn: Some(folder.join("turn")),
+                        ..catalog(program.clone(), &folder, Some(folder.join("cache.json"))).setup
+                    });
+                    catalog.scan(Format::Clap);
+                    assert_eq!(catalog.watch().generation, 12, "every scan knows every bundle");
+                });
+            }
+        });
+        let (most, read) = counted(&folder);
+        assert!(most <= helpers_at_once(), "{most} helpers at once");
+        assert_eq!(read.len(), 12, "each bundle read once: {read:?}");
+    }
+
+    /// Scans that share no cache (another user's, a test's) still take
+    /// turns: the cap is the machine's.
+    #[test]
+    fn scans_with_caches_of_their_own_still_keep_to_the_cap() {
+        let folder = bundles("apart", 6);
+        let program = counting(&folder);
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| ScanCatalog::new(Setup { turn: Some(folder.join("turn")), ..catalog(program.clone(), &folder, None).setup }).scan(Format::Clap));
+            }
+        });
+        let (most, read) = counted(&folder);
+        assert!(most <= helpers_at_once(), "{most} helpers at once");
+        assert_eq!(read.len(), 36, "each scan read them all");
+    }
+
+    /// Everything known: read from what was kept with another scan holding
+    /// the turn, not waited for.
+    #[test]
+    fn a_scan_that_knows_every_bundle_waits_for_no_turn() {
+        let folder = bundles("known", 3);
+        let setup = Setup { turn: Some(folder.join("turn")), ..catalog(helper("known", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(folder.join("cache.json"))).setup };
+        ScanCatalog::new(setup.clone()).scan(Format::Clap);
+        let held = File::options().append(true).open(folder.join("turn")).unwrap();
+        held.lock().unwrap();
+        let again = ScanCatalog::new(setup);
+        again.scan(Format::Clap);
+        assert_eq!(again.watch().generation, 3);
+    }
+
+    /// Many engines of one program writing one cache: whoever reads it, at
+    /// any moment, finds it whole.
+    #[test]
+    fn a_cache_written_by_many_at_once_always_reads() {
+        let folder = bundles("torn", 0);
+        let cache = folder.join("cache.json");
+        let report = ScanReport::default();
+        let kept: BTreeMap<PathBuf, Kept> = (0..400).map(|n| (folder.join(format!("Plug-in {n}.clap")), Kept { stamp: Stamp { bytes: n, modified: 0 }, report: report.clone() })).collect();
+        save_cache(&cache, &kept).unwrap();
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..40).for_each(|_| save_cache(&cache, &kept).unwrap()))).collect();
+            while writers.iter().any(|writer| !writer.is_finished()) {
+                assert_eq!(load_cache(&cache).map(|read| read.len()), Some(400), "half a cache");
+            }
+        });
+    }
+
+    /// A program without the helper beside it learns nothing, and leaves
+    /// what others read as it was.
+    #[test]
+    fn a_scan_that_learns_nothing_loses_nothing() {
+        let folder = bundles("nothing", 2);
+        let cache = folder.join("cache.json");
+        let unread = ScanCatalog::new(Setup { folders: vec![(Format::Clap, vec![folder.clone()])], ..catalog(folder.join("no-such-helper"), &folder, Some(cache.clone())).setup });
+        catalog(helper("learns", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache.clone())).scan(Format::Clap);
+        std::fs::write(folder.join("B0.clap").join("library"), b"changed").unwrap();
+        unread.scan(Format::Clap);
+        assert_eq!(load_cache(&cache).map(|kept| kept.len()), Some(2));
+    }
+
+    /// What a plug-in started holds the helper's output open: the helper
+    /// had already said its line, and that is the answer.
+    #[test]
+    fn a_helper_is_heard_though_something_it_started_holds_its_output() {
+        let program = helper("held", &format!("sleep 30 &\necho '{PREFIX}{EMPTY}'"));
+        let began = Instant::now();
+        assert_eq!(read_bundle(&program, Format::Vst3, Path::new("/x.vst3"), Duration::from_secs(20)), Ran::Read(ScanReport::default()));
+        assert!(began.elapsed() < Duration::from_secs(15), "not when its output closed");
     }
 }

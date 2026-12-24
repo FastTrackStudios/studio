@@ -74,7 +74,7 @@ UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", U
 
 # ── The web (`dx serve --platform web`, `just web-app-session`) ───────────
 # `dx bundle --platform web -p session-app --release`, served as it is from
-# target/dx/session-app/release/web/public, with a config.json beside
+# target/dx/session/release/web/public, with a config.json beside
 # index.html (docs/apps.md, "Web").
 
 [web.app]

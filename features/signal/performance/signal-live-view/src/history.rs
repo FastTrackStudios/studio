@@ -5,9 +5,13 @@
 
 use signal_performance::presets::{BlockPreset, ModulePreset};
 use signal_performance::{PresetError, Profile, RigFiles};
+use web_time::{Duration, Instant};
 
 /// How many steps can be undone.
 pub const DEPTH: usize = 200;
+
+/// Turns of one knob no further apart than this are one step.
+pub const TURN: Duration = Duration::from_secs(1);
 
 /// One thing done, as what puts it back.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,12 +101,15 @@ fn remove(files: &dyn RigFiles, shelf: &Shelf, name: &str) -> Result<(), PresetE
 pub struct History {
     back: Vec<Step>,
     forward: Vec<Step>,
+    /// The knob the last step turned, and when it last moved.
+    turning: Option<(String, Instant)>,
 }
 
 impl History {
     /// Something was done, `step` putting it back: it can be undone, and
     /// what was undone can no longer be redone.
     pub fn did(&mut self, step: Step) {
+        self.turning = None;
         self.back.push(step);
         if self.back.len() > DEPTH {
             self.back.remove(0);
@@ -110,8 +117,21 @@ impl History {
         self.forward.clear();
     }
 
+    /// Knob `knob` turned at `now`, from the profile `was`: a step of its
+    /// own, or more of the last one while the same knob is on the move.
+    /// Whether it was a new step.
+    pub fn turned(&mut self, knob: &str, now: Instant, was: impl FnOnce() -> Profile) -> bool {
+        let goes_on = self.turning.as_ref().is_some_and(|(last, at)| last == knob && now.duration_since(*at) < TURN);
+        if !goes_on {
+            self.did(Step::Profile(was()));
+        }
+        self.turning = Some((knob.to_owned(), now));
+        !goes_on
+    }
+
     /// The last step done, to undo; its inverse goes to [`History::undone`].
     pub fn take_undo(&mut self) -> Option<Step> {
+        self.turning = None;
         self.back.pop()
     }
 
@@ -122,6 +142,7 @@ impl History {
 
     /// The last step undone, to redo; its inverse goes to [`History::redone`].
     pub fn take_redo(&mut self) -> Option<Step> {
+        self.turning = None;
         self.forward.pop()
     }
 
@@ -168,6 +189,24 @@ mod tests {
         h.undone(Step::Profile(a.clone()));
         h.did(Step::Profile(a));
         assert!(!h.can_redo(), "a new step drops what was undone");
+    }
+
+    #[test]
+    fn a_knob_on_the_move_is_one_step_and_another_knob_or_a_rest_a_new_one() {
+        let a = worship_guitar("/c");
+        let mut h = History::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(h.turned("mix", at(0), || a.clone()));
+        assert!(!h.turned("mix", at(900), || renamed(&a, "midway")), "still turning");
+        assert!(!h.turned("mix", at(1800), || renamed(&a, "midway")), "a second from its last move, not its first");
+        assert!(h.turned("time", at(1900), || renamed(&a, "B")), "another knob");
+        assert!(h.turned("time", at(5000), || renamed(&a, "C")), "picked up again");
+        assert_eq!(h.take_undo(), Some(Step::Profile(renamed(&a, "C"))));
+        assert_eq!(h.take_undo(), Some(Step::Profile(renamed(&a, "B"))));
+        h.undone(Step::Profile(renamed(&a, "C")));
+        assert!(h.turned("mix", at(5100), || a.clone()), "after an undo, a new step");
+        assert!(!h.can_redo());
     }
 
     #[test]

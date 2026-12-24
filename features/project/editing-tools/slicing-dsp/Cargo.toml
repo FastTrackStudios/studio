@@ -10,6 +10,7 @@ description = "Slicing an edit lane: a placement's pieces rendered as ordinary i
 kind = "library"
 
 [dependencies]
+audio-item.workspace = true
 editing.workspace = true
 item.workspace = true
 comping.workspace = true

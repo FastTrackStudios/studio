@@ -113,11 +113,11 @@ impl<'a> ChartParser<'a> {
     }
 
     /// Apply push/pull timing adjustments
-    /// Push: lengthen current chord, shorten previous chord by same amount
-    ///       If no previous chord, insert a space (tacet) before
-    /// Pull: lengthen current chord, shorten next chord by same amount
-    ///       If no next chord, insert a space after
-    /// This keeps the total duration constant
+    /// A pushed or pulled chord is shortened by its amount, and the chord
+    /// before it lengthened by as much: so a pulled chord comes in late, and
+    /// the chord after either is where it is written.
+    /// A push with no chord before it has a space (tacet) put there; a pull
+    /// with none is only shortened.
     /// Works across measure boundaries
     pub(super) fn apply_push_pull_adjustments(&mut self) {
         use crate::text::chord::{Chord as ChordStruct, ChordQuality, LilySyntax};
@@ -139,9 +139,7 @@ impl<'a> ChartParser<'a> {
 
             for (measure_idx, measure) in section.measures().iter().enumerate() {
                 for (chord_idx, chord) in measure.chords.iter().enumerate() {
-                    if let Some((is_push, amount)) = chord.push_pull {
-                        let _adjustment = Self::push_pull_to_duration(amount);
-
+                    if let Some((is_push, _)) = chord.push_pull {
                         // Check if this is the first chord overall
                         let is_first = measure_idx == 0 && chord_idx == 0;
 
@@ -174,7 +172,8 @@ impl<'a> ChartParser<'a> {
             // A pushed chord written right after a rest or a space (in the
             // same bar, or at a bar's start after a bar ending in one) takes
             // its time from that rest: the chord before it already stopped.
-            // For each bar, its pushed chords in order: the rest or space
+            // A pulled one gives its time to it.
+            // For each bar, its pushed and pulled chords in order: the rest or space
             // before each, as (bar, element), when there is one.
             let after_rest: Vec<Vec<Option<(usize, usize)>>> = {
                 let measures = section.measures();
@@ -186,7 +185,7 @@ impl<'a> ChartParser<'a> {
                             .rhythm_elements
                             .iter()
                             .enumerate()
-                            .filter(|(_, e)| matches!(e, RhythmElement::Chord(c) if matches!(c.push_pull, Some((true, _)))))
+                            .filter(|(_, e)| matches!(e, RhythmElement::Chord(c) if c.push_pull.is_some()))
                             .map(|(e, _)| {
                                 let before = if e > 0 {
                                     Some((m, e - 1))
@@ -199,18 +198,19 @@ impl<'a> ChartParser<'a> {
                     })
                     .collect()
             };
+            // How much less each such rest lasts (below 0: more).
             let mut rests_shortened: Vec<((usize, usize), f64)> = Vec::new();
 
             // Second pass: flatten all chords and apply duration adjustments
             let mut all_chords: Vec<&mut ChordInstance> = Vec::new();
-            // Each chord's rest before it, when it's a pushed chord after one.
+            // Each chord's rest before it, when it's a pushed or pulled chord after one.
             let mut rest_before: Vec<Option<(usize, usize)>> = Vec::new();
             for (m, measure) in section.measures_mut().iter_mut().enumerate() {
                 let mut pushed = 0;
                 for chord in &mut measure.chords {
-                    let is_push = matches!(chord.push_pull, Some((true, _))) && chord.full_symbol != "s";
-                    rest_before.push(if is_push { after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten() } else { None });
-                    if is_push {
+                    let is_moved = chord.push_pull.is_some() && chord.full_symbol != "s";
+                    rest_before.push(if is_moved { after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten() } else { None });
+                    if is_moved {
                         pushed += 1;
                     }
                     all_chords.push(chord);
@@ -221,16 +221,14 @@ impl<'a> ChartParser<'a> {
             let mut i = 0;
             while i < all_chords.len() {
                 if let Some((is_push, amount)) = all_chords[i].push_pull {
-                    let adjustment = Self::push_pull_to_duration(amount);
+                    let adjustment = Self::push_pull_to_duration(amount, time_sig);
 
-                    if let (true, Some(rest)) = (is_push, rest_before[i]) {
-                        // After a rest: the rest gives the time, the chord before keeps its own.
+                    if let Some(rest) = rest_before[i] {
+                        // After a rest: the rest gives the time (or takes it), the chord before keeps its own.
                         let curr_duration = all_chords[i].duration.to_beats(time_sig);
                         all_chords[i].duration = MusicalDuration::from_beats((curr_duration - adjustment).max(0.0), time_sig);
-                        rests_shortened.push((rest, adjustment));
-                    } else if is_push && i > 0 {
-                        // Push: shorten current chord, lengthen previous chord (or space) by same amount
-                        // This makes the current chord play earlier by "stealing" time from itself
+                        rests_shortened.push((rest, if is_push { adjustment } else { -adjustment }));
+                    } else if i > 0 {
                         let prev_duration = all_chords[i - 1].duration.to_beats(time_sig);
                         let curr_duration = all_chords[i].duration.to_beats(time_sig);
 
@@ -239,16 +237,10 @@ impl<'a> ChartParser<'a> {
 
                         all_chords[i - 1].duration = MusicalDuration::from_beats(new_prev, time_sig);
                         all_chords[i].duration = MusicalDuration::from_beats(new_curr, time_sig);
-                    } else if !is_push && i + 1 < all_chords.len() {
-                        // Pull: lengthen current chord, shorten next chord
+                    } else {
+                        // Pulled, with nothing before it: the bar starts on silence.
                         let curr_duration = all_chords[i].duration.to_beats(time_sig);
-                        let next_duration = all_chords[i + 1].duration.to_beats(time_sig);
-
-                        let new_curr = curr_duration + adjustment;
-                        let new_next = (next_duration - adjustment).max(0.0);
-
-                        all_chords[i].duration = MusicalDuration::from_beats(new_curr, time_sig);
-                        all_chords[i + 1].duration = MusicalDuration::from_beats(new_next, time_sig);
+                        all_chords[i].duration = MusicalDuration::from_beats((curr_duration - adjustment).max(0.0), time_sig);
                     }
                 }
                 i += 1;
@@ -273,7 +265,7 @@ impl<'a> ChartParser<'a> {
                 }
             }
 
-            // The rests that gave a push its time sound that much less.
+            // The rests that gave a push its time sound that much less, those that took a pull's more.
             for ((m, e), adjustment) in rests_shortened {
                 let duration = match &mut section.measures_mut()[m].rhythm_elements[e] {
                     RhythmElement::Rest(rest) => &mut rest.duration,
@@ -285,10 +277,11 @@ impl<'a> ChartParser<'a> {
         }
     }
 
-    /// Convert push/pull amount to beat adjustment
-    pub(super) fn push_pull_to_duration(amount: PushPullAmount) -> f64 {
-        // Use the new to_beats method which handles triplets and tuplets
-        amount.to_beats()
+    /// A push or pull's length in beats of `meter`: a note value, the same in
+    /// every meter (`'` is an eighth, half a beat of 4/4 and one of 7/8).
+    pub(super) fn push_pull_to_duration(amount: PushPullAmount, meter: TimeSignature) -> f64 {
+        // `to_beats` counts quarter notes; it handles triplets and tuplets.
+        amount.to_beats() * f64::from(meter.denominator) / 4.0
     }
 
     /// Calculate absolute positions for all elements in the chart
@@ -318,7 +311,7 @@ impl<'a> ChartParser<'a> {
                         RhythmElement::Chord(chord) => {
                             // Calculate position adjustment for push/pull
                             let position_adjustment = if let Some((is_push, amount)) = chord.push_pull {
-                                let adjustment_beats = Self::push_pull_to_duration(amount);
+                                let adjustment_beats = Self::push_pull_to_duration(amount, current_time_sig);
                                 if is_push { -adjustment_beats } else { adjustment_beats }
                             } else {
                                 0.0

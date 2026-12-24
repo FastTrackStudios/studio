@@ -213,10 +213,19 @@ fn an_agents_batches_join_the_step_it_opened_and_a_failed_one_takes_back_its_own
         fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
             self.0.run(request)
         }
+        fn edits_alone(&self) -> bool {
+            true
+        }
     }
     let surface = action_surface::ActionSurface::new(Engined(offline()), Author::LOCAL);
     let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }));
     let tracks = || surface.runner().0.project.state().tracks.all().iter().map(|track| track.id.0).collect::<Vec<_>>();
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a kit" })).expect("begun");
+    // Before the song has any step at all.
+    let refused = architect_surface::grouped(&surface, "Batch", || [1, 1].iter().try_for_each(|id| add(*id).map(drop)));
+    assert!(refused.is_err());
+    assert_eq!(tracks(), Vec::<u64>::new(), "back to as it opened");
+    surface.call("project_history.end_history_step", json!({ "name": "Agent: a kit" })).expect("ended");
     add(1).expect("a track before");
     surface.call("project_history.begin_history_step", json!({ "name": "Agent: a kit" })).expect("begun");
     for ids in [[2, 3], [4, 5]] {

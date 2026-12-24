@@ -12,7 +12,7 @@
 //! selected section is renamed by pressing it again or Enter, and moved by
 //! dropping its label on another's.
 
-use chart::{ChartAction, ChartPage, ChartViewAction, SlotKind};
+use chart::{ChartAction, ChartPage, ChartViewAction, Push, SlotKind};
 
 use tool::Geometry;
 pub use crate::keys::Held;
@@ -150,6 +150,14 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a push", "' with a beat picked"),
     ("add a bar", "Insert"),
     ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
+    ("select a note", "press its head, one of a chord's too, or a rest"),
+    ("select notes to there", "Shift-press another, or Shift → / ←"),
+    ("add a note to the selection", "Ctrl-press it (⌘ on a Mac), again to take it out"),
+    ("select notes in a box", "drag over the paper round them"),
+    ("move notes", "drag one up or down, or ↑ / ↓ by a semitone, Alt+Shift+↑ / ↓ by a step, Ctrl+↑ / ↓ by an octave"),
+    ("change selected notes", "1 to 7 their length, . a dot, + - = an accidental, J its spelling, T a tie"),
+    ("divide a note into a tuplet", "Ctrl+2 to 9 with it picked: that many in its time"),
+    ("make notes rests", "Delete with notes picked"),
     // The note input modes.
     ("enter notes by name", "N, a duration (1 to 7), a letter"),
     ("enter notes by duration", "Shift+N, ↑ ↓ to the pitch, a duration"),
@@ -200,6 +208,26 @@ pub fn rect_of(geometry: &Geometry, selected: Selected) -> Option<tool::Rect> {
         Selected::Bar(bar) => find("bar", &|anchor| anchor.num("number") as u32 == bar),
         Selected::Section(n) => find("section", &|anchor| anchor.num("section") as u32 == n),
     }
+}
+
+/// What is written on the staff at `tick` (as published) of bar `bar`: the
+/// ids of the note or rest there, the chord symbols over it not among them.
+#[must_use]
+pub fn written_at(geometry: &Geometry, bar: u32, tick: f64) -> Vec<String> {
+    let parent = format!("bar:{bar}");
+    let Some(slot) = geometry.of_kind("beat").find(|slot| slot.parent.as_deref() == Some(parent.as_str()) && (slot.num("tick") - tick).abs() < 0.5).map(|slot| slot.rect) else {
+        return Vec::new();
+    };
+    geometry
+        .anchors
+        .iter()
+        .filter(|anchor| matches!(anchor.kind.as_ref(), "note" | "rest") && anchor.num("bar") as u32 == bar)
+        .filter(|anchor| {
+            let middle = anchor.rect.x + anchor.rect.w / 2.0;
+            middle >= slot.x && middle < slot.x + slot.w.max(1.0)
+        })
+        .map(|anchor| anchor.id.to_string())
+        .collect()
 }
 
 /// The drawn elements `selected` takes in (their anchors' ids): a bar's
@@ -431,7 +459,8 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
             edit(kept, if page.check(&carry).is_ok() { carry } else { ChartAction::SetRest { bar, beat } })
         }
         (A::ChartDelete, Selected::Bar(bar)) => edit(kept, ChartAction::RemoveBar { bar }),
-        (A::TogglePush, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetPush { bar, beat, pushed: !is_pushed(page, bar, beat) }),
+        // Pushed that far already: back on its beat.
+        (A::TogglePush { by }, Selected::Beat { bar, beat }) => edit(kept, ChartAction::SetPush { bar, beat, pushed: push_on(page, bar, beat) != Some(by), by }),
         (A::InsertBar, Selected::Bar(bar) | Selected::Beat { bar, .. } | Selected::Bars { to: bar, .. }) => {
             edit(Editing { selected: Selected::Bar(bar + 1), typing: None }, ChartAction::AddBar { after: bar })
         }
@@ -439,11 +468,13 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
     }
 }
 
-/// Whether the chord written on `beat` of `bar` is pushed.
-fn is_pushed(page: &ChartPage, bar: u32, beat: u32) -> bool {
-    page.bar(bar).is_some_and(|b| {
-        let at = (beat - 1) * b.beat_ticks();
-        b.slots.iter().any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { pushed: true, .. }))
+/// How far the chord written on `beat` of `bar` is pushed.
+fn push_on(page: &ChartPage, bar: u32, beat: u32) -> Option<Push> {
+    let bar = page.bar(bar)?;
+    let at = (beat - 1) * bar.beat_ticks();
+    bar.slots.iter().find(|slot| slot.at == at).and_then(|slot| match slot.kind {
+        SlotKind::Chord { pushed, .. } => pushed,
+        _ => None,
     })
 }
 
@@ -504,7 +535,11 @@ pub fn status(editing: &Editing) -> String {
         Some(typed) => {
             let text = if typed.selected { format!("[{}]", typed.text) } else { typed.text.clone() };
             // Where in the bar the words start, if not on beat 1.
-            let hint = if typed.entry == Entry::Words { " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2" } else { "" };
+            let hint = match typed.entry {
+                Entry::Words => " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2",
+                Entry::Cue => " · `^` first puts it over the bar, `@drums ` makes it theirs, blank takes the bar's cues away",
+                _ => "",
+            };
             format!("{place} · {}: {text}▏{hint}", typed.entry.name())
         }
         None => place,

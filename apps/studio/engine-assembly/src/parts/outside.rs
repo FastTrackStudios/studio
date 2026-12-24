@@ -38,6 +38,15 @@ impl Engine {
         }
     }
 
+    /// [`check_from_outside`](Self::check_from_outside) against `state`, a
+    /// window's own copy, which may hold edits the engine hasn't yet.
+    ///
+    /// # Errors
+    /// An effect or a parameter nothing here has.
+    pub fn check_from_outside_on(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {
+        self.check_effects(state, action)
+    }
+
     /// `action` on the project `state`: whether the effects and parameters
     /// it adds are ones this engine has.
     pub(crate) fn check_effects(&self, state: &ProjectState, action: &Action) -> Result<(), Refusal> {

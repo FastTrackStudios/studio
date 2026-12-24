@@ -1,4 +1,4 @@
-//! What some actions would do, asked without doing it: `preview.preview`.
+//! What some actions would do, asked without doing it: `preview.preview_actions`.
 //!
 //! The actions are tried one after another on a copy of the document, each
 //! against what the ones before it leave, as a batch is checked, and the
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Action, BatchError, Class, Effect, Retry};
 
-/// The read. As JSON `{"action": "preview.preview", "actions": [{"action":
+/// The read. As JSON `{"action": "preview.preview_actions", "actions": [{"action":
 /// "track.remove_track", "id": 2}]}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -27,7 +27,7 @@ pub enum PreviewAction {
     /// doing any of it: whether they'd be applied or which would be refused
     /// and why, what each would add, change and remove, and everything that
     /// would be destroyed. One action is a list of one.
-    Preview {
+    PreviewActions {
         /// Each as it would be sent: its name in `action`, its arguments beside it.
         #[schemars(with = "Vec<Call>")]
         actions: Vec<Action>,

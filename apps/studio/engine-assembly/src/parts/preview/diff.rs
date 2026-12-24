@@ -10,7 +10,7 @@
 //! brings what it holds with it (a chain its blocks), but for what's inside
 //! an item: its notes go without saying.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use changes::{How, ThingId, Touched};
 use serde_json::{Map, Value};
@@ -72,9 +72,18 @@ fn compare(key: &str, inside: Option<&str>, was: &Value, is: &Value, found: &mut
     }
 }
 
+/// Where each thing is among `things`, the first of an id said twice.
+fn places<'v>(things: &'v [(ThingId, &Value)]) -> BTreeMap<&'v ThingId, usize> {
+    let mut places = BTreeMap::new();
+    for (at, (id, _)) in things.iter().enumerate() {
+        places.entry(id).or_insert(at);
+    }
+    places
+}
+
 fn compare_things(kind: &str, inside: Option<&str>, before: &[(ThingId, &Value)], after: &[(ThingId, &Value)], found: &mut Vec<Touched>) {
-    let find = |among: &[(ThingId, &Value)], id: &ThingId| among.iter().position(|(other, _)| other == id);
-    let moved = moved(&after.iter().filter_map(|(id, _)| find(before, id)).collect::<Vec<_>>());
+    let (was, is) = (places(before), places(after));
+    let moved = moved(&after.iter().filter_map(|(id, _)| was.get(id).copied()).collect::<Vec<_>>());
     let thing = |id: &ThingId, value: &Value, how: How| {
         let mut thing = Touched {
             kind: kind.to_owned(),
@@ -89,12 +98,12 @@ fn compare_things(kind: &str, inside: Option<&str>, before: &[(ThingId, &Value)]
         }
         thing
     };
-    for (id, value) in before.iter().filter(|(id, _)| find(after, id).is_none()) {
+    for (id, value) in before.iter().filter(|(id, _)| !is.contains_key(id)) {
         found.push(thing(id, value, How::Removed));
         held(kind, inside, id, value, How::Removed, found);
     }
     for (id, value) in after {
-        let Some(at) = find(before, id) else {
+        let Some(at) = was.get(id).copied() else {
             found.push(thing(id, value, How::Added));
             held(kind, inside, id, value, How::Added, found);
             continue;

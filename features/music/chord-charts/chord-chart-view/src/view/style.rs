@@ -89,4 +89,12 @@ pub const PANE_CSS: &str = r#"
 .kf-code-editor-frame .editor-root.ed-render-native {
   --ed-scroll-height: 100%;
 }
+/* The editor draws its own selection there. Blitz draws one as well unless
+   the element pressed, or the one right around it, says not to: it looks no
+   further up, so every piece of text says so itself. */
+.kf-code-editor-frame .editor-root.ed-render-native .cm-line,
+.kf-code-editor-frame .editor-root.ed-render-native .cm-line * {
+  user-select: none;
+  cursor: text;
+}
 "#;

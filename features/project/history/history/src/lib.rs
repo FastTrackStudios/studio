@@ -317,9 +317,14 @@ impl History {
     }
 
     /// Whether the named step has been left open past its time at `now`:
-    /// nothing joined it since.
+    /// nothing joined it since. Anybody's edits join it, so it never stays
+    /// open longer than [`STEP_TIMEOUT_S`] in all (or its own time, if that
+    /// is longer), however busy the song is.
     pub fn is_abandoned(&self, now: When) -> bool {
-        self.open.as_ref().is_some_and(|open| (now.0 - open.joined.unwrap_or(open.began).0) as f64 > open.timeout_s)
+        self.open.as_ref().is_some_and(|open| {
+            let since = |then: When| (now.0 - then.0) as f64;
+            since(open.joined.unwrap_or(open.began)) > open.timeout_s || since(open.began) > open.timeout_s.max(STEP_TIMEOUT_S)
+        })
     }
 
     /// The history with the named step closed if it was left open past its
@@ -449,6 +454,8 @@ impl History {
             }
             HistoryAction::RestoreHistory { to } => {
                 let label = match to {
+                    // Before the first step: the song as it opened.
+                    RestoreTo::Step { revision: Revision(0) } => String::from("Back to as it opened"),
                     RestoreTo::Step { revision } => {
                         let step = next.step(*revision).ok_or(HistoryError::NoSuchStep { revision: *revision })?;
                         if !step.restorable {
@@ -596,7 +603,7 @@ pub enum HistoryAction {
         name: String,
         // Left by whoever opened it, and named so: said by what serves them
         // when they go, so no caller is told of it.
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
         #[schemars(skip)]
         unfinished: bool,
     },

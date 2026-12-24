@@ -6,6 +6,21 @@
 bindings (
     {keys "n", action "chart_view.note_input_by_name", context @Custom"chart", desc "Note input by name"}
     {keys "N", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
+    {keys "m", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
+    {keys "M", action "chart_view.note_input_by_duration", context @Custom"chart", desc "Note input by duration"}
+    {keys "<C-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
+    {keys "<D-S-i>", action "chart_view.toggle_repitch", context @Custom"chart", desc "Re-pitch, the rhythm kept"}
+    {keys "R", action "chart_view.repeat_note", context @Custom"chart", desc "Repeat the note"}
+    {keys "<C-c>", action "chart_view.chart_copy", context @Custom"chart", desc "Copy the notes"}
+    {keys "<D-c>", action "chart_view.chart_copy", context @Custom"chart", desc "Copy the notes"}
+    {keys "<C-x>", action "chart_view.chart_cut", context @Custom"chart", desc "Cut the notes"}
+    {keys "<D-x>", action "chart_view.chart_cut", context @Custom"chart", desc "Cut the notes"}
+    {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
+    {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
+    {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}
+    {keys "S", action "chart_view.toggle_chord_mark articulation=staccato", context @Custom"chart", desc "Staccato"}
+    {keys "V", action "chart_view.toggle_chord_mark articulation=accent", context @Custom"chart", desc "Accent"}
+    {keys "O", action "chart_view.toggle_chord_mark articulation=marcato", context @Custom"chart", desc "Marcato"}
     {keys "<C-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}
     {keys "<D-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}
     {keys "<escape>", action "chart_view.leave_chart_input", context @Custom"chart", desc "Leave note input / select nothing"}
@@ -27,6 +42,8 @@ bindings (
     {keys "<C-down>", action "chart_view.step_octave up=false", context @Custom"chart", desc "Octave down"}
     {keys "<D-up>", action "chart_view.step_octave up=true", context @Custom"chart", desc "Octave up"}
     {keys "<D-down>", action "chart_view.step_octave up=false", context @Custom"chart", desc "Octave down"}
+    {keys "<A-S-up>", action "chart_view.step_diatonic up=true", context @Custom"chart", desc "A step of the key up"}
+    {keys "<A-S-down>", action "chart_view.step_diatonic up=false", context @Custom"chart", desc "A step of the key down"}
     {keys "<A-up>", action "chart_view.step_quality up=true", context @Custom"chart", desc "Chord quality up"}
     {keys "<A-down>", action "chart_view.step_quality up=false", context @Custom"chart", desc "Chord quality down"}
     {keys "j", action "chart_view.respell_note", context @Custom"chart", desc "Respell"}
@@ -53,7 +70,24 @@ bindings (
     {keys "<A-7>", action "chart_view.add_interval interval=7", context @Custom"chart", desc "Add a seventh"}
     {keys "<A-8>", action "chart_view.add_interval interval=8", context @Custom"chart", desc "Add an octave"}
     {keys "<A-9>", action "chart_view.add_interval interval=9", context @Custom"chart", desc "Add a ninth"}
-    {keys "<C-3>", action "chart_view.toggle_triplet", context @Custom"chart", desc "Triplet"}
+    {keys "<A-0>", action "chart_view.add_interval interval=10", context @Custom"chart", desc "Add a tenth"}
+    {keys "<A-S-2>", action "chart_view.add_interval interval=-2", context @Custom"chart", desc "Add a second below"}
+    {keys "<A-S-3>", action "chart_view.add_interval interval=-3", context @Custom"chart", desc "Add a third below"}
+    {keys "<A-S-4>", action "chart_view.add_interval interval=-4", context @Custom"chart", desc "Add a fourth below"}
+    {keys "<A-S-5>", action "chart_view.add_interval interval=-5", context @Custom"chart", desc "Add a fifth below"}
+    {keys "<A-S-6>", action "chart_view.add_interval interval=-6", context @Custom"chart", desc "Add a sixth below"}
+    {keys "<A-S-7>", action "chart_view.add_interval interval=-7", context @Custom"chart", desc "Add a seventh below"}
+    {keys "<A-S-8>", action "chart_view.add_interval interval=-8", context @Custom"chart", desc "Add an octave below"}
+    {keys "<A-S-9>", action "chart_view.add_interval interval=-9", context @Custom"chart", desc "Add a ninth below"}
+    {keys "<A-S-0>", action "chart_view.add_interval interval=-10", context @Custom"chart", desc "Add a tenth below"}
+    {keys "<C-2>", action "chart_view.make_tuplet notes=2", context @Custom"chart", desc "Duplet"}
+    {keys "<C-3>", action "chart_view.make_tuplet notes=3", context @Custom"chart", desc "Triplet"}
+    {keys "<C-4>", action "chart_view.make_tuplet notes=4", context @Custom"chart", desc "Quadruplet"}
+    {keys "<C-5>", action "chart_view.make_tuplet notes=5", context @Custom"chart", desc "Quintuplet"}
+    {keys "<C-6>", action "chart_view.make_tuplet notes=6", context @Custom"chart", desc "Sextuplet"}
+    {keys "<C-7>", action "chart_view.make_tuplet notes=7", context @Custom"chart", desc "Septuplet"}
+    {keys "<C-8>", action "chart_view.make_tuplet notes=8", context @Custom"chart", desc "Octuplet"}
+    {keys "<C-9>", action "chart_view.make_tuplet notes=9", context @Custom"chart", desc "Nonuplet"}
     {keys ".", action "chart_view.toggle_dot", context @Custom"chart", desc "Dotted"}
     {keys "w", action "chart_view.double_duration", context @Custom"chart", desc "Twice as long"}
     {keys "q", action "chart_view.halve_duration", context @Custom"chart", desc "Half as long"}
@@ -78,6 +112,8 @@ bindings (
     {keys "e", action "chart_view.chart_letter letter=E", context @Custom"chart", desc "E"}
     {keys "f", action "chart_view.chart_letter letter=F", context @Custom"chart", desc "F"}
     {keys "g", action "chart_view.chart_letter letter=G", context @Custom"chart", desc "G"}
+    {keys "h", action "chart_view.chart_letter letter=B", context @Custom"chart", desc "B"}
+    {keys "H", action "chart_view.add_to_chord letter=B", context @Custom"chart", desc "Add B to the chord"}
     {keys "A", action "chart_view.add_to_chord letter=A", context @Custom"chart", desc "Add A to the chord"}
     {keys "B", action "chart_view.add_to_chord letter=B", context @Custom"chart", desc "Add B to the chord"}
     {keys "C", action "chart_view.add_to_chord letter=C", context @Custom"chart", desc "Add C to the chord"}

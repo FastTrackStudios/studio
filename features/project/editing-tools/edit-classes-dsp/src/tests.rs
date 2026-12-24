@@ -96,3 +96,24 @@ fn a_material_with_no_drum_words_reads_by_its_own_preset() {
     assert_eq!(group.lanes, 1);
     assert_eq!(group.members, 2);
 }
+
+#[test]
+fn a_kit_folder_is_read_into_a_group() {
+    use track::{Track, TrackAction, TrackId, Tracks};
+    let rows = [
+        (1, "Bass", None), (2, "Drums", None), (3, "Kick", Some(2)), (4, "In", Some(3)), (5, "Trig", Some(3)), (6, "Toms", Some(2)),
+        (7, "T1", Some(6)), (8, "Trig", Some(6)), (9, "T1 Trig", Some(8)), (10, "Cymbals", Some(2)), (11, "OHs", Some(10)),
+        (12, "Hi Hat", Some(10)), (13, "Rooms", Some(2)), (14, "Snare", Some(2)), (15, "Bottom", Some(14)), (16, "Empty", Some(2)),
+    ];
+    let tracks = rows.iter().fold(Tracks::default(), |tracks, (id, name, parent)| {
+        tracks.apply(&TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(*id), *name) } }).expect("a track")
+    });
+    let preset = presets::drums();
+    assert_eq!(kit::kit_folder(&preset, &tracks), Some(TrackId(2)));
+    let made = kit::group_of_folder(editing::EditGroupId(1), preset, &tracks, TrackId(2), &|id| id != TrackId(16));
+    let read: Vec<(u64, &str, bool)> = made.tracks.iter().map(|t| (t.track.0, t.classes[0].as_str(), t.key)).collect();
+    assert_eq!(read, [
+        (4, "Kick", false), (5, "Kick", true), (7, "Tom 1", false), (9, "Tom 1", true), (11, "Other", false),
+        (12, "Hi-hat", false), (13, "Other", false), (15, "Snare", false),
+    ]);
+}

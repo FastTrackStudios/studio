@@ -377,9 +377,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `link_group` | Follow a track group's media-edit family, or none. | changes | `id`, `slot`? | 1.0 |
 | `set_preset` | Edit the group as another material. | changes | `id`, `preset` | 1.0 |
 | `set_settings` | Change edit settings (`reset` first goes back to the preset's). | changes | `id`, `patch`?, `reset`? | 1.0 |
-| `set_detect_settings` | Change some of how an edit group's events are found; what `patch` leaves out stays. | changes | `id`, `patch` | 1.0 |
+| `set_detect_settings` | Change how events are found: the group's settings, or (`classes` named) each of those classes' own over the group's. | changes | `classes`?, `id`, `patch`?, `reset`? | 1.0 |
 | `set_note_map` | Set classes to written note numbers by hand (0 takes one out); `clear` lets go of the hand's map first. | changes | `clear`?, `id`, `set`? | 1.0 |
 | `set_plan` | Keep a region plan with the song. | changes | `id`, `steps` | 1.0 |
+| `accept_places` | Keep places with no hit of their own (a gap, a slice drawn out) as they are: they aren't listed to be heard again. | changes | `again`?, `id`, `places` | 1.0 |
 | `add_event` | Add one event (placed by hand: [`Origin::Manual`] unless said). | changes | `event`, `id` | 1.0 |
 | `remove_edit_events` | Forget events: their markers go, their sound stays. | destroys | `id`, `ids` | 1.0 |
 | `move_event` | Move an event's recorded time; it becomes hand-placed. | changes | `event`, `id`, `to` | 1.0 |
@@ -489,6 +490,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
+| `set_up_kit` | Make a folder's tracks an edit group, ready to work on: every track under it read by name (its class, whether it is a trigger), and its lanes set up. | changes | `folder`?, `group` | 1.0 |
 | `set_up_lanes` | Give every track a source lane (the comp that plays) and an edit lane holding a copy of it, playing; `reset` copies the source onto the edit lane again. | changes | `group`, `reset`? | 1.0 |
 | `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
 | `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
@@ -503,6 +505,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `stretch` | Move an event by stretching the slices either side. | changes | `group`, `id`, `to` | 1.0 |
 | `delete` | Take events' sound out: their slice cut out, the slice before drawn on. | destroys | `group`, `ids` | 1.0 |
 | `remove_span` | Take a stretch out of some (or every) track's edit lane: cut at both ends, 2 ms fades. | destroys | `group`, `span`, `tracks`? | 1.0 |
+| `fill_gaps` | Fill the silences an edit left where the recording sounds, on every track alike: a short one by the slice after reaching back into its ring, a longer one by the ring before it drawn out or played on. | changes | `group`, `where`? | 1.0 |
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
@@ -532,6 +535,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `change_list` | Every event as a change list (old `DRUMS_EDIT_EXPORT`; writing the file is the caller's). | reads | `group` | 1.0 |
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
+| `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
+| `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `request` | 1.0 |
 
 ## history
 
@@ -575,7 +580,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_chord` | `chord` from `beat` to where the next chord or rest is written (a chord on beat 1 of a bar of one chord is the bar's). | changes | `bar`, `beat`, `chord` | 1.0 |
 | `set_rest` | A rest from `beat` to the next chord: the band stops there. | changes | `bar`, `beat` | 1.0 |
 | `carry_over` | The chord written on `beat` taken out: the chord before it in the bar carries on over its beats. | changes | `bar`, `beat` | 1.0 |
-| `set_push` | The chord written on `beat` sounds an eighth early (`pushed`), or on its beat. | changes | `bar`, `beat`, `pushed` | 1.0 |
+| `set_push` | The chord written on `beat` sounds early (`pushed`) `by` an eighth (when it isn't said) or a sixteenth, or late by one, or on its beat. | changes | `bar`, `beat`, `by`?, `pushed` | 1.0 |
 | `add_bar` | A new bar after bar `after` in its section, empty (a rest) until a chord is typed on it; `after` 0 is before the first bar. | changes | `after` | 1.0 |
 | `remove_bar` | Bar `bar` gone, the bars after it closing up. | destroys | `bar` | 1.0 |
 | `name_section` | Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a chart has is written as that kind of section, any other as itself). | changes | `name`, `section` | 1.0 |
@@ -585,7 +590,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_bar_mark` | A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat sign, an ending, a D.S.), or taken off it (`on` false). | changes | `bar`, `mark`, `on` | 1.0 |
 | `write_bars` | `bars` (Keyflow's syntax, bars between `\|`: `C \| Am \| F G`) written over the chart's bars from bar `bar` on, as a paste does; bars past the chart's end are added after it. | changes | `bar`, `bars` | 1.0 |
 | `set_chart_text` | The whole chart as `text`, in Keyflow (`.kf`): what the text mode sends when what was typed reads. | changes | `text` | 1.0 |
-| `set_cue` | A cue over bar `bar` (blank: none): words for the band (`Tracks only`), or an instrument's (`@drums Fill`: the instrument, then its words). | changes | `bar`, `cue` | 1.0 |
+| `set_cue` | A cue on bar `bar`, in the place of the one like it: words for the band under it (`Tracks only`) or over it (`^Lift`), or an instrument's beside the others' (`@drums Fill`: the instrument, then its words; none: its cue gone). | changes | `bar`, `cue` | 1.0 |
 | `set_articulation` | The chord written on `beat` of `bar` accented, short or held, or not (`on` false). | changes | `articulation`, `bar`, `beat`, `on` | 1.0 |
 | `add_section` | A new section called `name` (`Chorus`, `Break`, `Chorus (down)`: a note in brackets after it), of `bars` empty bars, after section `after` (0: before the first). | changes | `after`, `bars`, `name` | 1.0 |
 | `set_header` | One of the chart's header lines written (blank: taken off). | changes | `field`, `value` | 1.0 |
@@ -611,7 +616,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `note_input_by_name` | Note input by note name (N; MuseScore's): a duration, then a letter. | changes |  | 1.0 |
-| `note_input_by_duration` | Note input by duration (Shift+N): the pitch, then the duration. | changes |  | 1.0 |
+| `note_input_by_duration` | Note input by duration (M, Shift+N): the pitch, then the duration. | changes |  | 1.0 |
 | `note_input_via_syntax` | Keyflow's syntax typed at the cursor (Ctrl+T). | changes |  | 1.0 |
 | `leave_chart_input` | Out of note input; in Normal mode, nothing selected (Escape). | changes |  | 1.0 |
 | `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
@@ -621,12 +626,20 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
 | `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
 | `step_octave` | The note an octave up or down (Ctrl+↑, Ctrl+↓). | changes | `up` | 1.0 |
+| `step_diatonic` | The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓). | changes | `up` | 1.0 |
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
 | `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
 | `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4). | changes | `voice` | 1.0 |
-| `add_interval` | A note `interval` above the last added to its chord (Alt+1 to 9). | changes | `interval` | 1.0 |
-| `toggle_triplet` | Triplets on or off (Ctrl+3). | changes |  | 1.0 |
+| `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
+| `repeat_note` | The selected note or chord again at the cursor, as long; the notes selected again after themselves (R). | changes |  | 1.0 |
+| `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
+| `chart_cut` | The notes selected kept to paste, and made rests (Ctrl+X). | changes |  | 1.0 |
+| `chart_paste` | The notes kept written from the note or beat selected (Ctrl+V). | changes |  | 1.0 |
+| `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
+| `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
+| `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
+| `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
 | `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
 | `double_duration` | The note twice as long, or half (W, Q). | changes |  | 1.0 |
 | `halve_duration` | The note half as long (Q). | changes |  | 1.0 |
@@ -647,7 +660,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
 | `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/). | changes |  | 1.0 |
-| `toggle_push` | The chord on the selected beat pushed an eighth early, or back ('). | changes |  | 1.0 |
+| `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
 | `insert_bar` | A bar added after the selected one (Insert). | changes |  | 1.0 |
 | `rename_section` | The selected section's name typed (Enter). | changes |  | 1.0 |
 
@@ -1023,7 +1036,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `set_strobe` | The show's strobe ceiling and its "no strobes" switch. | changes | `enabled`, `max_hz` | 1.0 |
 | `set_protected` | The protected fixtures, all of them, in order. | changes | `protected` | 1.0 |
+| `set_movement` | Where moving heads may point, all of the limits, in order. | changes | `movement` | 1.0 |
 | `set_on_stop` | What the lights do when the transport stops. | changes | `on_stop` | 1.0 |
+| `set_on_stop_keeps_heads` | Whether heads stay where they point as the lights go dark on a stop (`true`), or every channel goes down together. | changes | `keep` | 1.0 |
 | `panic` | Blackout, until `clear_panic`. | changes |  | 1.0 |
 | `clear_panic` | End the blackout `panic` began. | changes |  | 1.0 |
 | `set_venue_ceiling` | The venue's cap on the show's strobe ceiling. | changes | `hz` | 1.0 |
@@ -1319,6 +1334,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `load_multitracks` | SESSION_MULTITRACKS: hear every streamed song by its stems. | changes |  | 1.0 |
 | `prepare_for_sharing` | SESSION_PREPARE. | changes |  | 1.0 |
 
+## media_finding
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `find_missing` | Look for every file the song names that isn't there: in `folder`, or beside the song and in the songs' folders next to it. | changes | `dry_run`?, `folder`? | 1.0 |
+
 ## plugin_query
 
 | action | does | effect | takes | since |
@@ -1504,6 +1525,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `frame` | Every patched fixture as the rig got it ([`LightsFrame`]): the fixtures in `universe` only, when one is named (a universe nothing is patched in answers an empty list, not a refusal); with `bytes`, the universes' 512 levels too. | reads | `bytes`?, `universe`? | 1.0 |
 | `picture` | The stage from above, `width` by `height` pixels, as a PNG ([`StagePng`]): each fixture a dot where it hangs, in the colour and level it shows; a mover's beam a line the way it points. | reads | `height`, `width` | 1.0 |
+| `safety` | What the safety rules hold the lights back from ([`LightsSafety`]): panic, strobes off, and how many fixtures were held in the last frame and ever. | reads |  | 1.0 |
 
 ## playback
 
@@ -1581,7 +1603,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `preview` | What these actions would do, run in order as one batch, without doing any of it: whether they'd be applied or which would be refused and why, what each would add, change and remove, and everything that would be destroyed. | reads | `actions`, `if_revision`? | 1.0 |
+| `preview_actions` | What these actions would do, run in order as one batch, without doing any of it: whether they'd be applied or which would be refused and why, what each would add, change and remove, and everything that would be destroyed. | reads | `actions`, `if_revision`? | 1.0 |
 
 ## read
 

@@ -41,6 +41,15 @@ pub trait Runner: Send + Sync {
     fn has_window(&self) -> bool {
         false
     }
+
+    /// Whether nobody but this caller edits the document, so a group in a
+    /// step it opened may join that step: one that's refused part way is
+    /// taken back by bringing the document to where it was, which would
+    /// take anybody else's edits with it. `false`: a group in an open step
+    /// is refused, as a conflict.
+    fn edits_alone(&self) -> bool {
+        false
+    }
 }
 
 impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
@@ -49,6 +58,9 @@ impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
     }
     fn has_window(&self) -> bool {
         (**self).has_window()
+    }
+    fn edits_alone(&self) -> bool {
+        (**self).edits_alone()
     }
 }
 
@@ -433,8 +445,11 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         // The project as the runner holds it (a window's own copy, or the
         // engine's): what a discarded group is compared with.
         let before = self.call("read.get_project", json!({}))?;
-        let joins = self.step.lock().unwrap_or_else(PoisonError::into_inner).is_some();
-        let joined = if joins {
+        let step = self.step.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let joined = if let Some(name) = step.filter(|_| self.runner.edits_alone()) {
+            // Beginning the one open again changes nothing; one closed since
+            // (left too long, another song) is begun anew.
+            self.call("project_history.begin_history_step", json!({ "name": name }))?;
             Some(self.call("project_history_read.list_changes", json!({ "limit": 1 }))?["changes"]["revision"].clone())
         } else {
             self.call("project_history.begin_history_step", json!({ "name": label, "timeout_s": GROUP_TIMEOUT_S }))?;

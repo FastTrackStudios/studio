@@ -55,7 +55,7 @@ pub fn module_blocks(module: &str) -> &'static [&'static str] {
 
 /// Where a block of id `id` goes in a one-lane patch: the guitar chain's
 /// order (gate, captures, reverbs, delays, chorus, then the rest).
-fn rank(id: &str) -> usize {
+pub(crate) fn rank(id: &str) -> usize {
     const ORDER: [&str; 20] = [
         "input", "gate", "precomp", "pitch", "drive-1", "drive-2", "drive-3", "premotion", "amp", "cab", "amp-r", "ampeq", "comp", "verb", "verb2", "delay", "delay2", "chorus", "boost", "limit",
     ];

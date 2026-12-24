@@ -35,7 +35,11 @@ pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
             if heard.contains(&track.id) {
                 continue;
             }
-            let fader_open = !project.mixer.strip(track.id).muted && pass(n) != Pass::Off;
+            if pass(n) == Pass::Off {
+                // Its fader and its sends, before the fader or after.
+                continue;
+            }
+            let fader_open = !project.mixer.strip(track.id).muted;
             let through_fader = fader_open
                 && (pass(n) == Pass::Monitor
                     || (project.routing.parent_send(track.id)

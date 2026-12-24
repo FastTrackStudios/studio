@@ -16,6 +16,8 @@
 //!   tells you *where* (which window of the buffer) a later run diverged.
 //! - [`alloc`] arms a counting allocator around `process()` so "allocation-free
 //!   on the hot path" is a test result rather than a comment.
+//! - [`broken`] plays an effect a sample no sound has, and says whether it
+//!   plays on after it.
 //! - [`num`] is re-exported from `dsp-core`: the audited conversion boundary the
 //!   DSP crates themselves are built on, the one place an `as` may happen.
 //!
@@ -36,6 +38,7 @@
 //! tolerance and when re-recording is legitimate.
 
 pub mod alloc;
+pub mod broken;
 pub mod golden;
 pub mod signal;
 
@@ -44,4 +47,5 @@ pub mod signal;
 pub use crate::num;
 
 pub use alloc::{AllocReport, CountingAlloc, assert_no_alloc, measure_alloc};
+pub use broken::{BROKEN, FRAMES, stopped_by_a_broken_sample};
 pub use golden::{Golden, Mismatch, Sample};

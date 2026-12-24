@@ -161,6 +161,7 @@ contracts! {
     Project: "read.get_project";
     Timeline: "read.get_project";
     AudioItem: "read.get_project";
+    MediaFinding: "read.get_project";
     MidiItem: "read.get_project";
     MidiSelection: "read.get_project";
     Chart: "read.get_chart";
@@ -312,9 +313,9 @@ reasons! {
         Refused: UnnamedInLibrary BadNumber BadTime NotFinite NotAnEffect NoName NoNewId;
     }
     editing::RequestError {
-        NotFound: NoSuchSection;
+        NotFound: NoSuchSection NoSuchTrack;
         Conflict: Conflicts;
-        Refused: NeedsAStretch BadConsistency BadRange NothingNamed NoLanes BadAddress NothingThere RateOutOfRange
+        Refused: Refused NoKit EmptyFolder NeedsAStretch BadConsistency BadRange NothingNamed NoLanes BadAddress NothingThere RateOutOfRange
             ShorterThanItsAttack StruckTogether BadListFormat BadBand NoBand NotMapped NotANote NoNote NoRepeat Scope
             NothingToHear NoWrittenPart TooFewBars NothingToPlan;
         NotServed: NotYet;
@@ -333,6 +334,10 @@ reasons! {
     audio_item::AudioItemError {
         NotFound: NoSuchItem;
         Refused: NotAudio GainOutOfRange NoSource NothingPlays ManyItems;
+    }
+    media_finding::Refused {
+        NotFound: NoFolder;
+        Refused: NoSongFolder;
     }
     midi_item::MidiItemError {
         NotFound: NoSuchItem NoSuchNote NoSuchEvent;
@@ -447,7 +452,8 @@ reasons! {
         => inside: Document;
     }
     light_safety::SafetyError {
-        Refused: AboveVenueCeiling AboveDmx NotFinite Negative LevelOutOfRange MinAboveMax;
+        Refused: AboveVenueCeiling AboveDmx NotFinite Negative LevelOutOfRange MinAboveMax TurnBackwards PastReach NoSpeed
+            KeepOutNeedsSpeed MarginTooWide;
     }
     effect_library::EffectLibraryError {
         NotFound: NotFound;

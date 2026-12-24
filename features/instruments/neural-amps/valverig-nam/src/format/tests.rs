@@ -291,6 +291,7 @@ fn weight_bitsum(f: &NamFile) -> (usize, u32) {
 }
 
 #[test]
+#[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
 fn every_bundled_model_parses_and_agrees_with_its_json() {
     let dir = models_dir();
     let files = nam_files_in(&dir);
@@ -337,6 +338,7 @@ fn upstream_example_models_parse() {
 }
 
 #[test]
+#[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
 fn bundled_model_shapes_are_what_the_json_says() {
     // (file, version, sample_rate, top-level weight count, recursive weight
     //  count, recursive sum of f32 bit patterns).
@@ -411,6 +413,7 @@ fn bundled_model_shapes_are_what_the_json_says() {
 }
 
 #[test]
+#[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
 fn wavenet_weights_round_exactly_as_python_does() {
     // Individual weights of wavenet.nam, with the f32 bits CPython produces.
     // A double-rounding bug (parsing to f32 directly, say) moves these.
@@ -436,6 +439,7 @@ fn wavenet_weights_round_exactly_as_python_does() {
 }
 
 #[test]
+#[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
 fn feature_test_model_exercises_every_wavenet_field() {
     // wavenet_a2_feature_test.nam is upstream's kitchen sink. Reading a few
     // specific values out of it checks that the exotic branches actually fire
@@ -568,6 +572,7 @@ fn a2_ships_null_secondary_activations_next_to_ungated_layers() {
 }
 
 #[test]
+#[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
 fn a_slimmable_file_is_read_at_full_width() {
     let f = load_file(models_dir().join("slimmable_wavenet.nam")).unwrap();
     let ArchConfig::WaveNet(w) = &f.config else {

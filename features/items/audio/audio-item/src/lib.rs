@@ -19,6 +19,7 @@
 extern crate alloc;
 
 pub mod comp;
+pub mod warp;
 
 use alloc::{
     string::{String, ToString},
@@ -33,14 +34,18 @@ use serde::{Deserialize, Serialize};
 
 /// What the audio kind's items say they are.
 pub const KIND: &str = "audio";
-/// The loudest an item's own gain goes: 4 is about +12 dB.
-pub const MAX_GAIN: f64 = 4.0;
+/// The loudest an item's own gain goes: 1,000 is +60 dB. Above a fader's
+/// +12 dB: a quiet take brought up to level is often more (+20 dB on a real
+/// album), and REAPER plays it.
+pub const MAX_GAIN: f64 = 1_000.0;
 
 /// The field naming the media an audio item plays.
 pub const SOURCE: &str = "source";
 const GAIN: &str = "gain";
 const CHANNELS: &str = "channels";
 const PAN: &str = "pan";
+const GUIDE: &str = "guide";
+const GUIDE_LATER: &str = "guide_later";
 
 /// Which of its media's channels an item plays, onto the two sides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -74,6 +79,17 @@ impl ChannelMode {
     }
 }
 
+/// What a stretched item stays in phase with: one mic of the kit it is of,
+/// the same for every mic. Each turns its phases as the guide's turn, so
+/// what one stroke put on two mics stays as far apart as it was recorded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Guide {
+    pub source: MediaId,
+    /// How much later in the guide's media what is heard with a moment of
+    /// this item's is, seconds.
+    pub later: f64,
+}
+
 /// An audio item's own fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioItem {
@@ -86,6 +102,9 @@ pub struct AudioItem {
     /// REAPER take's pan: the far side turned down, the near side as it
     /// is). 0 leaves both sides as they are.
     pub pan: f64,
+    /// What it stays in phase with when it is stretched with its pitch
+    /// kept; none: itself.
+    pub guide: Option<Guide>,
 }
 
 impl AudioItem {
@@ -96,6 +115,7 @@ impl AudioItem {
             gain: 1.0,
             channels: ChannelMode::Normal,
             pan: 0.0,
+            guide: None,
         }
     }
 
@@ -122,7 +142,15 @@ impl AudioItem {
             Some(KindValue::Number(pan)) if (-1.0..=1.0).contains(pan) => *pan,
             Some(_) => return None,
         };
-        Some(AudioItem { source, gain, channels, pan })
+        let guide = match (data.get(GUIDE), data.get(GUIDE_LATER)) {
+            (None, _) => None,
+            (Some(KindValue::Text(source)), Some(KindValue::Number(later))) if !source.is_empty() && later.is_finite() => Some(Guide {
+                source: MediaId(source.clone()),
+                later: *later,
+            }),
+            _ => return None,
+        };
+        Some(AudioItem { source, gain, channels, pan, guide })
     }
 
     /// The fields as an item's data.
@@ -135,6 +163,10 @@ impl AudioItem {
         // Centred is no field at all: what every item saved before it had.
         if self.pan != 0.0 {
             data.insert(PAN.to_string(), KindValue::Number(self.pan));
+        }
+        if let Some(guide) = &self.guide {
+            data.insert(GUIDE.to_string(), KindValue::Text(guide.source.0.clone()));
+            data.insert(GUIDE_LATER.to_string(), KindValue::Number(guide.later));
         }
         data
     }
@@ -181,6 +213,40 @@ pub enum AudioItemError {
     ManyItems,
 }
 
+/// The paths of the media `items` name, their own and their takes', by any
+/// kind that names its media as an audio item does ([`SOURCE`]), and the
+/// guide a stretched one keeps its phase with.
+pub fn sources<'a>(items: impl IntoIterator<Item = &'a Item>) -> impl Iterator<Item = &'a str> {
+    let data = |item: &'a Item| core::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data));
+    let named = |data: &'a KindData| [SOURCE, GUIDE].into_iter().filter_map(move |field| data.get(field));
+    items.into_iter().flat_map(data).flat_map(named).filter_map(|value| match value {
+        KindValue::Text(source) => Some(source.as_str()),
+        _ => None,
+    })
+}
+
+/// `items`, each source `change` gives another for playing that instead:
+/// their own and their takes', whatever kind names its media as an audio
+/// item does ([`SOURCE`]), and a stretched one's guide.
+pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
+    let changed = |data: &KindData| {
+        let mut made: Option<KindData> = None;
+        for field in [SOURCE, GUIDE] {
+            let Some(KindValue::Text(source)) = data.get(field) else { continue };
+            if let Some(source) = change(source) {
+                made.get_or_insert_with(|| data.clone()).insert(field.into(), KindValue::Text(source));
+            }
+        }
+        made
+    };
+    let of_item = |item: &'a Item| {
+        let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
+        let takes = item.takes.iter().filter_map(|take| changed(&take.data).map(|data| ItemAction::SetTake { id: item.id, take: item::Take { data, ..take.clone() } }));
+        own.into_iter().chain(takes).collect::<Vec<_>>()
+    };
+    items.into_iter().flat_map(of_item).collect()
+}
+
 impl AudioItemAction {
     /// What this comes to as actions on items (one each, a relink as many
     /// as play its media), or why it's refused.
@@ -191,17 +257,7 @@ impl AudioItemAction {
         if to.0.is_empty() {
             return Err(AudioItemError::NoSource);
         }
-        let relinked: Vec<ItemAction> = items
-            .all()
-            .iter()
-            .filter(|item| item.kind == KIND)
-            .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
-            .filter(|(_, audio)| audio.source == *from)
-            .map(|(id, mut audio)| {
-                audio.source.clone_from(to);
-                ItemAction::SetItemData { id, data: audio.to_data() }
-            })
-            .collect();
+        let relinked = sources_changed(items.all().iter().filter(|item| item.kind == KIND), |source| (source == from.0).then(|| to.0.clone()));
         if relinked.is_empty() {
             return Err(AudioItemError::NothingPlays);
         }
@@ -289,6 +345,20 @@ mod tests {
     }
 
     #[test]
+    fn a_stretched_items_guide_moves_with_its_media() {
+        let mut stretched = AudioItem::new("Media/Snare.wav");
+        stretched.guide = Some(Guide { source: "Media/Kick.wav".into(), later: 0.25 });
+        let items = Items::from_items([stretched.item(ItemId(1), TrackId(1), 0.0, 1.0)]);
+        assert_eq!(sources(items.all()).collect::<alloc::vec::Vec<_>>(), ["Media/Snare.wav", "Media/Kick.wav"]);
+        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        let actions = relink.to_item_actions(&items).unwrap();
+        let [ItemAction::SetItemData { data, .. }] = actions.as_slice() else { panic!("{actions:?}") };
+        let moved = AudioItem::from_data(data).unwrap();
+        assert_eq!(moved.source, "Media/Snare.wav".into());
+        assert_eq!(moved.guide, Some(Guide { source: "Found/Kick.wav".into(), later: 0.25 }));
+    }
+
+    #[test]
     fn each_action_changes_its_field() {
         assert_eq!(
             after(SetSource {
@@ -321,8 +391,8 @@ mod tests {
             AudioItemError::NotAudio { id: ItemId(2) }
         );
         assert_eq!(
-            refused(SetItemGain { id: ItemId(1), gain: 5.0 }),
-            AudioItemError::GainOutOfRange { gain: 5.0 }
+            refused(SetItemGain { id: ItemId(1), gain: 1_001.0 }),
+            AudioItemError::GainOutOfRange { gain: 1_001.0 }
         );
         assert_eq!(
             refused(SetSource {

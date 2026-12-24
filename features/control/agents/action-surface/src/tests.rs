@@ -12,6 +12,7 @@ use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of, fault_of_ba
 #[derive(Default)]
 struct Fake {
     window: bool,
+    alone: bool,
     log: Mutex<Vec<String>>,
     changes: Mutex<Vec<String>>,
 }
@@ -41,6 +42,9 @@ impl Runner for Fake {
 
     fn has_window(&self) -> bool {
         self.window
+    }
+    fn edits_alone(&self) -> bool {
+        self.alone
     }
 }
 
@@ -180,7 +184,7 @@ fn an_old_name_runs_the_new_action_and_says_what_to_call_it() {
 
 #[test]
 fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to_where_it_began() {
-    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    let surface = ActionSurface::new(Fake { alone: true, ..Fake::default() }, Author::LOCAL);
     let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } })).unwrap();
     let count = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
     surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
@@ -189,7 +193,8 @@ fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to
         add(id);
         surface.end_group("Batch", true).unwrap();
     }
-    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (1, 0), "one step, still open");
+    // Each asks for the step by its name again, which changes nothing while it is open.
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (4, 0), "one step, still open");
     surface.begin_group("Batch").unwrap();
     add(4);
     surface.end_group("Batch", false).unwrap();
@@ -198,5 +203,18 @@ fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to
     // The step ended: the next group is a step of its own again.
     surface.begin_group("Batch").unwrap();
     surface.end_group("Batch", true).unwrap();
-    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (2, 2));
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (6, 2));
+}
+
+/// Where others edit too, taking a group back would take their edits with
+/// it: it asks for a step of its own, which the history refuses while one
+/// is open.
+#[test]
+fn a_group_where_others_edit_never_joins_a_step() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    surface.begin_group("Batch").unwrap();
+    surface.end_group("Batch", false).unwrap();
+    let ran = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
+    assert_eq!((ran("project_history.begin_history_step"), ran("project_history.restore_history")), (2, 0));
 }
