@@ -12,6 +12,13 @@ use crate::spectrum::Spectrum;
 const APART: f64 = 0.045;
 /// How many frames back a band is compared with.
 const BACK: usize = 3;
+/// And how many before that: a low string's wave comes round slower than one
+/// frame sees (a low E, 24 ms), and each time round isn't a note.
+const ROUND: usize = 6;
+/// A rise this small may still be a note when it stands [`ALONE`] times over
+/// what's usual about it: a new pitch under heavy distortion, as loud as the last.
+const SOFT: f64 = 0.06;
+const ALONE: f64 = 10.0;
 /// How many frames on each side the usual amount of change is taken from.
 const AROUND: usize = 20;
 
@@ -38,12 +45,17 @@ pub fn attacks(samples: &[f32], rate: f64, sensitivity: f64) -> Vec<f64> {
     for f in 0..rise.len() {
         let here = rise[f];
         let near = &rise[f.saturating_sub(4)..(f + 5).min(rise.len())];
-        if here < least || near.iter().any(|r| *r > here) {
+        if here < least.min(SOFT) || near.iter().any(|r| *r > here) {
             continue;
         }
         let around = &rise[f.saturating_sub(AROUND)..(f + AROUND).min(rise.len())];
         let usual = around.iter().sum::<f64>() / around.len() as f64;
-        let reached = levels[f..(f + 8).min(levels.len())].iter().copied().fold(f64::MIN, f64::max);
+        if here < least && here < usual * ALONE {
+            continue;
+        }
+        // What it leads to: a note cut off is a change too, to nothing.
+        let after = &levels[(f + BACK).min(levels.len())..(f + BACK + 8).min(levels.len())];
+        let reached = after.iter().copied().fold(f64::MIN, f64::max);
         if here < usual * (1.2 + quieter) || reached < range.open.max(range.loud - 32.0 + 12.0 * (quieter - 0.5)) {
             continue;
         }
@@ -70,7 +82,7 @@ fn rises(samples: &[f32], rate: f64, frames: usize, loud: f64) -> Vec<f64> {
     let quiet = 10_f64.powf((loud - 45.0) / 20.0) as f32;
     let (mut a, mut b) = (vec![0.0; bins], vec![0.0; bins]);
     // The last few frames' bands, round and round.
-    let kept = BACK + 1;
+    let kept = BACK + ROUND + 1;
     let mut past = vec![quiet.ln(); kept * bands];
     let hop = hop(rate) as isize;
     let mut out = Vec::with_capacity(frames + 1);
@@ -78,7 +90,8 @@ fn rises(samples: &[f32], rate: f64, frames: usize, loud: f64) -> Vec<f64> {
         let begin = |f: usize| f as isize * hop + hop / 2 - bins as isize;
         spectrum.pair(samples, begin(f), begin(f + 1), &mut a, &mut b);
         for (f, power) in [(f, &a), (f + 1, &b)] {
-            let (now, then) = ((f % kept) * bands, ((f + 1) % kept) * bands);
+            let row = |back: usize| ((f + kept - back) % kept) * bands;
+            let (now, then) = (row(0), row(BACK));
             let mut sum = 0.0;
             for band in 0..bands {
                 let p: f32 = power[edges[band]..edges[band + 1]].iter().sum();
@@ -88,6 +101,7 @@ fn rises(samples: &[f32], rate: f64, frames: usize, loud: f64) -> Vec<f64> {
                 let low = band.saturating_sub(1);
                 let high = (band + 2).min(bands);
                 let was = past[then + low..then + high].iter().copied().fold(f32::MIN, f32::max);
+                let was = (BACK + 1..=BACK + ROUND).map(|back| past[row(back) + band]).fold(was, f32::max);
                 sum += f64::from((level - was).max(0.0));
             }
             out.push(sum / bands as f64);

@@ -41,7 +41,7 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
             shape,
             curve,
         } => fade(project, to, on, (*fade_in, *fade_out), *shape, *curve)?,
-        R::JoinItems { on, across } => {
+        R::JoinPieces { on, across } => {
             let items = reached(project, on)?;
             if join(to, items.iter().map(|item| item.id), *across)? == 0 {
                 return Err(nothing("no two of these are pieces of one recording that still line up"));

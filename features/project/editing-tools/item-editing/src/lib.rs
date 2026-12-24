@@ -199,7 +199,7 @@ pub enum ArrangeRequest {
     },
     /// Pieces of one recording that still line up made one item again; a
     /// gap of up to `across` seconds between them comes back too.
-    JoinItems {
+    JoinPieces {
         on: On,
         #[serde(default = "touching")]
         across: f64,

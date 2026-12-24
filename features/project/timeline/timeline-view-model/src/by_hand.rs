@@ -140,7 +140,7 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
             seconds: CROSSFADE,
             shape: item::FadeShape::EqualPower,
         },
-        Command::JoinItems => R::JoinItems { on, across: 0.002 },
+        Command::JoinItems => R::JoinPieces { on, across: 0.002 },
         Command::CloseItemGaps => R::CloseGaps { on, gap: 0.0 },
         Command::ChangeItemGain { db } => R::ChangeGain { on, by_db: f64::from(db) },
         Command::ReverseItems => R::ReverseItems { on },

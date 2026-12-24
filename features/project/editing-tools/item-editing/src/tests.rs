@@ -261,7 +261,7 @@ fn pieces_that_line_up_join_and_others_dont() {
     };
     let (joined, _) = after(
         &cut,
-        &R::JoinItems {
+        &R::JoinPieces {
             on: on.clone(),
             across: 0.002,
         },
@@ -269,7 +269,7 @@ fn pieces_that_line_up_join_and_others_dont() {
     assert_eq!(places(&joined), places(&whole));
     let moved = with([piece(1, AMP, 0.0, 1.0, 0.0), piece(2, AMP, 1.0, 1.0, 1.3)]);
     assert!(matches!(
-        plan(&moved, &R::JoinItems { on, across: 0.002 }),
+        plan(&moved, &R::JoinPieces { on, across: 0.002 }),
         Err(ArrangeError::NothingToDo { .. })
     ));
 }

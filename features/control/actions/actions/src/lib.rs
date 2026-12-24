@@ -1582,7 +1582,7 @@ actions! {
         InsertTime "insert_time" Changes,
         CrossfadeItems "crossfade_items" Changes,
         FadeItems "fade_items" Changes,
-        JoinItems "join_items" Changes,
+        JoinPieces "join_pieces" Changes,
         CloseGaps "close_gaps" Changes,
         ChangeGain "change_gain" Changes,
         SetGain "set_gain" Changes,
