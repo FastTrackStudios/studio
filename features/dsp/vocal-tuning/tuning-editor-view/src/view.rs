@@ -839,7 +839,7 @@ pub fn TuningEditor(
                     }
                 }
                 div { style: "flex:1 1 0; min-width:0;" }
-                if some {
+                if any {
                     Values { note: shown_note, tool: now.tool, turning, ontype: typed, onback: put_back }
                     Gap {}
                 }

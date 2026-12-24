@@ -79,10 +79,11 @@ impl TuningView {
     #[must_use]
     pub fn scale_for(&self, takes: &[Take], song: Option<Scale>) -> Scale {
         self.scale.or(song).unwrap_or_else(|| {
+            // What's heard: a recording's other verses may be in another key.
             let notes: Vec<_> = takes
                 .iter()
-                .filter_map(|take| take.tuning.as_ref())
-                .flat_map(|tuning| tuning.notes.iter().copied())
+                .filter_map(|take| Some((take, take.tuning.as_ref()?)))
+                .flat_map(|(take, tuning)| tuning.notes.iter().filter(|note| take.shows(note)).copied())
                 .collect();
             best_scale(&notes).unwrap_or(Scale::CHROMATIC)
         })
