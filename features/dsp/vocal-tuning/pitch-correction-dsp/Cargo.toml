@@ -1,0 +1,19 @@
+[package]
+name = "pitch-correction-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Live pitch correction's sound: hears a voice's period as it's sung and plays it a period at a time on the note"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# Reading between samples, as the note editor's renderer does.
+vocal-tuning-dsp.workspace = true
+
+[dev-dependencies]
+# `examples/measure.rs`: recordings, and the key's notes.
+hound.workspace = true
+pitch-correction.workspace = true

@@ -210,6 +210,10 @@ fn now_playing_shows_at_a_phone_s_places_and_the_overview_tabs_but_chart_and_lyr
     let set = Where::at(Place::Setlists).push(Opened::Setlist(SetlistId("set".into())));
     assert!(shows_now_playing(&Where::at(Place::Home)));
     assert!(shows_now_playing(&set), "the setlist's first tab: Overview");
+    assert!(
+        shows_now_playing(&set.push(Opened::Notes(SetlistId("set".into())))),
+        "Notes has no tabs: the bar is all that pauses the song"
+    );
     assert!(shows_now_playing(&Where {
         tab: Some(Tab::Teams),
         ..set.clone()

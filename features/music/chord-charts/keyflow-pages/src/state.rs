@@ -88,6 +88,8 @@ pub struct Keyflow {
     /// On a phone, the chart alone on the screen: what a chart opens as, and
     /// what a tap on it goes to and from ([`Keyflow::chart_only`]).
     pub bare: Signal<bool>,
+    /// Editing by finger: what the bar at the chart's foot is for.
+    pub touch: Signal<crate::touch_edit::Touch>,
     /// The room the chart alone last had, px: the window's width then, and
     /// the height ([`Keyflow::page_height`]).
     pub(crate) stage: Signal<Option<(f64, f64)>>,
@@ -293,6 +295,7 @@ impl Keyflow {
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),
+            touch: Signal::new(crate::touch_edit::Touch::default()),
             stage: Signal::new(None),
             hints: Signal::new(false),
             shown_for: Signal::new(crate::shown::ShownFor::default()),

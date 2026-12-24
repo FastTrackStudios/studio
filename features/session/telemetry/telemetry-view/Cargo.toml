@@ -1,0 +1,24 @@
+[package]
+name = "telemetry-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Telemetry's choice on screen: the first-run notice, the switch every app's Settings has, and a small Settings sheet for the apps with no Settings of their own"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# The choice: what is in force, and keeping it (no exporter comes with it).
+telemetry = { workspace = true, features = ["choice"] }
+# The bars' colours, for the notice and the sheet over them.
+app-frame.workspace = true
+# What is in force, looked at again while it's on screen.
+futures-timer.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The notice and the switch laid out with no screen, and pressed.
+headless-window.workspace = true

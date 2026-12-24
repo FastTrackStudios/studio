@@ -212,6 +212,7 @@ fn joined(there: Event, new: Event) -> Result<Event, String> {
     let mut chord = Event {
         tie: there.tie || new.tie,
         marks: if there.marks == 0 { new.marks } else { there.marks },
+        grace: if there.marks == 0 { new.grace } else { there.grace },
         slur_start: there.slur_start || new.slur_start,
         slur_stop: there.slur_stop || new.slur_stop,
         ..there

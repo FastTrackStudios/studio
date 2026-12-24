@@ -8039,6 +8039,7 @@ dependencies = [
  "comp",
  "effect-chains",
  "parameters",
+ "pitch-correction",
  "plugin-host",
  "processor",
  "project-graph",
@@ -8092,6 +8093,7 @@ dependencies = [
  "modulation",
  "nam",
  "pitch",
+ "pitch-correction",
  "reverb",
  "saturation",
  "transient",
@@ -12122,6 +12124,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "web-sys",
@@ -12282,6 +12285,7 @@ dependencies = [
  "session-chart",
  "song-base",
  "song-chart",
+ "telemetry-view",
  "tempo-map",
  "theme",
  "tracing",
@@ -17269,6 +17273,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "pitch-correction"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "pitch-correction-dsp"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "pitch-correction",
+ "vocal-tuning-dsp",
+]
+
+[[package]]
+name = "pitch-correction-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "parameters",
+ "pitch-correction",
+ "pitch-correction-dsp",
+ "processor",
+ "processor-conformance",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "26.12.3"
 dependencies = [
@@ -17847,6 +17884,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "reverb",
  "saturation",
@@ -20611,6 +20649,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-touch"
+version = "26.12.3"
+dependencies = [
+ "comping",
+ "dioxus",
+ "headless-window",
+ "item",
+ "marker",
+ "mixer",
+ "mixer-view-model",
+ "progress-view-model",
+ "project",
+ "routing",
+ "song-key",
+ "tempo-map",
+ "time 26.12.3",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+]
+
+[[package]]
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
@@ -21139,6 +21200,7 @@ dependencies = [
  "parameters",
  "parley 0.12.0",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "png 0.17.16",
  "reverb",
@@ -21162,6 +21224,7 @@ dependencies = [
  "studio-config",
  "studio-web",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "transient",
@@ -21217,6 +21280,7 @@ dependencies = [
  "nam-engine",
  "parameters",
  "peak-store",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -21481,6 +21545,7 @@ dependencies = [
  "signal-live-view",
  "signal-performance",
  "signal-widgets",
+ "telemetry-view",
  "tracing",
 ]
 
@@ -21553,6 +21618,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "reverb",
  "saturation",
@@ -21611,6 +21677,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "project",
  "reverb",
@@ -21661,6 +21728,7 @@ dependencies = [
  "modulation-engine",
  "nam-engine",
  "parameters",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -22784,6 +22852,7 @@ dependencies = [
  "session-link",
  "session-people",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-bar",
  "setlist-import",
@@ -22815,6 +22884,7 @@ dependencies = [
  "studio-mcp",
  "sync",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "theme",
  "thiserror 2.0.21",
@@ -22901,6 +22971,8 @@ dependencies = [
  "old-session",
  "parameters",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-audio",
  "plugin-host",
@@ -23007,6 +23079,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-part",
+ "chart-reader",
  "clap-host",
  "click-instrument",
  "comp",
@@ -23118,6 +23191,8 @@ dependencies = [
  "peak-store",
  "performance-meter",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "playback",
  "plugin-audio",
@@ -23185,6 +23260,7 @@ dependencies = [
  "signal-view-model",
  "silence-watch",
  "song",
+ "song-chart",
  "song-key",
  "song-template",
  "sound-card",
@@ -23339,6 +23415,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-planner",
  "setlist-send",
@@ -24318,6 +24395,18 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.34.0",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "telemetry-view"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]
