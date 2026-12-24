@@ -218,14 +218,26 @@ impl ProjectState {
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };
+        let started = match action {
+            ItemAction::SplitItem { id, .. } | ItemAction::TrimItem { id, .. } => self.items.get(*id).map(|item| item.position),
+            _ => None,
+        };
         self.items.apply_in_place(action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
             ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => self.check_item_lanes(*id)?,
             // The second part has the same takes.
-            ItemAction::SplitItem { new_id, .. } => {
+            ItemAction::SplitItem { id, at, new_id } => {
                 if let Some(takes) = split_takes {
                     self.compings.set(Owner::Item(*new_id), takes);
+                }
+                if let Some(started) = started {
+                    self.rides_go_on(*id, *new_id, at - started)?;
+                }
+            }
+            ItemAction::TrimItem { id, start, .. } => {
+                if let Some(started) = started {
+                    self.rides_stay(*id, start - started)?;
                 }
             }
             _ => {}
