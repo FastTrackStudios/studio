@@ -17,9 +17,9 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
-mod clef;
 mod bars;
 mod chords_copied;
+mod clef;
 mod leave_out;
 mod lines;
 mod marks;
@@ -31,8 +31,8 @@ mod text;
 mod transpose;
 
 pub use bars::{bars_put, section_again};
-pub use clef::section_clef;
 pub use chords_copied::{Chords, chords_in, chords_over};
+pub use clef::section_clef;
 pub use leave_out::leaving_out;
 pub use lines::{Header, header_of, retitled, setting_of};
 pub use marks::bar_marks;
