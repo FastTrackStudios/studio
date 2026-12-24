@@ -397,7 +397,12 @@ impl ChartLayoutEngine {
                 .rest_line(4);
         }
 
-        let mut result = builder.build(ctx);
+        let altered = |seg: &super::MelodyNoteSegment| {
+            let key = melody_data.map_or(0, |data| data.key_signature);
+            !seg.is_rest && seg.octave.is_some_and(|octave| super::types::melody_pitch_to_line_for_clef_and_key(&seg.pitch, octave, clef, key).1 != crate::engraver::layout::tlayout::Accidental::None)
+        };
+        let lower_altered = lower_voices.iter().any(|(_, voice)| voice.first().is_some_and(altered));
+        let mut result = builder.opens_altered(has_written_notes && lower_altered).build(ctx);
 
         if has_written_notes && let Some(data) = melody_data {
             self.add_lower_voices(&mut result, data, &lower_voices, &config, width_spatiums, id_base, ctx, clef);

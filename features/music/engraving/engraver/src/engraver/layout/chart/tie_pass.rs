@@ -3,7 +3,6 @@
 //! bar's `open_arcs`, and its line draws it (`spanners`).
 
 use crate::engraver::layout::context::LayoutContext;
-use crate::engraver::fonts::Glyph;
 use crate::engraver::layout::segment::SegmentType;
 use crate::engraver::layout::tlayout::{
     ArticulationConfig, ArticulationContext, ArticulationInput, ArticulationType, SlurDirection, SlurEndpoint, SlurObstacle, SlurTieConfig,
@@ -16,6 +15,9 @@ use crate::engraver::scene::paint::PaintCommand;
 use super::ChartLayoutEngine;
 use super::spanners::{OpenTie, SlurEnd};
 use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
+
+/// How wide Leland's fermata is, in spaces.
+const FERMATA_WIDTH_SP: f64 = 2.488;
 
 impl ChartLayoutEngine {
     /// Add tie arcs on rhythm-slash heads marked `ChordRhythm::Slashes.tied`.
@@ -427,12 +429,6 @@ impl ChartLayoutEngine {
             .iter()
             .filter(|seg| seg.seg_type.contains(SegmentType::CHORD_REST))
             .collect();
-        // A mark's glyph starts at its left edge: its middle goes over the
-        // head's.
-        let to_middle = |glyph: Glyph| {
-            let ink = ctx.font.bounding_box(glyph);
-            ink.map_or(0.0, |ink| (ink.sw.x().0 + ink.ne.x().0) / 2.0) * spatium * config.scale
-        };
         for (i, seg) in melody_data.segments.iter().enumerate() {
             if seg.is_rest || seg.articulations.is_empty() {
                 continue;
@@ -449,7 +445,7 @@ impl ChartLayoutEngine {
                 let y = y_of(p, o.unwrap_or(oct));
                 (t.min(y), b.max(y))
             });
-            let x = cs.x + 0.6 * spatium;
+            let x = cs.x + 0.65 * spatium;
             let stem_up = measure_result.entry_stem_up.get(i).copied().flatten().unwrap_or(main > 0.0);
             let above = !stem_up;
             // Stacked outward from the head, close marks first.
@@ -466,7 +462,7 @@ impl ChartLayoutEngine {
                     } else {
                         // fermataAbove, over the stem tip when the stem is up.
                         let reach = if stem_up { top - 3.5 * spatium } else { top };
-                        ('\u{E4C0}', kurbo::Point::new(x - to_middle(Glyph::FermataAbove), reach.min(-2.0 * spatium) - 0.8 * spatium))
+                        ('\u{E4C0}', kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium))
                     };
                     measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::glyph(
                         glyph,
@@ -484,13 +480,6 @@ impl ChartLayoutEngine {
                     "marcato" => ArticulationType::Marcato,
                     _ => continue,
                 };
-                let middle = to_middle(match kind {
-                    ArticulationType::Staccato => Glyph::ArticStaccatoAbove,
-                    ArticulationType::Staccatissimo => Glyph::ArticStaccatissimoAbove,
-                    ArticulationType::Tenuto => Glyph::ArticTenutoAbove,
-                    ArticulationType::Marcato => Glyph::ArticMarcatoAbove,
-                    _ => Glyph::ArticAccentAbove,
-                });
                 let close = matches!(
                     kind,
                     ArticulationType::Staccato | ArticulationType::Staccatissimo | ArticulationType::Tenuto
@@ -513,12 +502,12 @@ impl ChartLayoutEngine {
                     offset = (y - if above { top } else { bottom }).abs() + 0.5 * spatium;
                     measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::glyph(
                         glyph,
-                        kurbo::Point::new(x - middle, y),
+                        kurbo::Point::new(x - kind.glyph_dimensions().0 / 2.0 * spatium * config.scale, y),
                         spatium * config.scale,
                         peniko::Color::BLACK,
                     )]));
                 } else {
-                    let context = ArticulationContext::new(x - middle, main, -2.0 * spatium, 2.0 * spatium)
+                    let context = ArticulationContext::new(x, main, -2.0 * spatium, 2.0 * spatium)
                         .with_stem(if stem_up { x + 0.6 * spatium } else { x - 0.6 * spatium }, stem_up)
                         .with_chord_bounds(
                             top - offset * f64::from(u8::from(above)),
