@@ -238,11 +238,11 @@ const MATRIX: &[Row] = &[
     row(
         "clefs",
         None,
-        Partly("in the header"),
+        Partly("the chart's and a section's"),
         Yes,
-        Partly("the chart's own"),
+        Partly("the chart's and a section's"),
         No,
-        Partly("in the header"),
+        Partly("the chart's and a section's"),
     ),
     row(
         "transposing parts",
