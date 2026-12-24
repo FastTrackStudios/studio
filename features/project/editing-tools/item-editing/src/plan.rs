@@ -8,7 +8,7 @@ use project::{ProjectState, lanes::Owner};
 use track::TrackId;
 
 use crate::carried;
-use crate::edited::{SHORTEST, gain_of, room_before};
+use crate::edited::{SHORTEST, gain_of};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
 
 type Done = Result<(), ArrangeError>;
@@ -124,8 +124,9 @@ fn trim(project: &ProjectState, to: &mut Edited, on: &On, start: Option<f64>, en
     let mut trimmed = 0;
     for item in reached(project, on)? {
         // Never before its recording starts.
-        let from = start.map_or(item.position, |start| start.max(item.position - room_before(&item)).max(0.0));
-        let until = end.unwrap_or(item.end());
+        let (before, after) = item.room();
+        let from = start.map_or(item.position, |start| start.max(item.position - before).max(0.0));
+        let until = end.map_or(item.end(), |end| end.min(item.end() + after));
         if until - from < SHORTEST {
             to.leave(item.id, "nothing of it would be left");
         } else if (from, until) != (item.position, item.end()) {
@@ -160,7 +161,10 @@ fn nudge(project: &ProjectState, to: &mut Edited, on: &On, by: f64) -> Done {
 fn slip(project: &ProjectState, to: &mut Edited, on: &On, by: f64) -> Done {
     let items = reached(project, on)?;
     // All by the same, so what's phase-locked stays so.
-    let room = items.iter().map(room_before).fold(f64::INFINITY, f64::min);
+    let room = items
+        .iter()
+        .map(|item| item.room().0.min(item.room().1))
+        .fold(f64::INFINITY, f64::min);
     let by = finite("a slip", by)?.max(-room);
     if by == 0.0 {
         return Err(nothing("the recording starts there: there's nothing earlier"));
@@ -543,6 +547,11 @@ fn gain(project: &ProjectState, to: &mut Edited, on: &On, change: impl Fn(f64) -
 
 fn reverse(project: &ProjectState, to: &mut Edited, on: &On) -> Done {
     for item in reached(project, on)? {
+        // Notes and pictures have no way to play backwards.
+        if !is_audio(&item) {
+            to.leave(item.id, "only a recording plays backwards");
+            continue;
+        }
         to.make(ItemAction::SetReverse {
             id: item.id,
             reversed: !item.reversed,
@@ -555,6 +564,9 @@ fn reverse(project: &ProjectState, to: &mut Edited, on: &On) -> Done {
         })?;
         to.fade(item.id, FadeEnd::In, item.fade_out)?;
         to.fade(item.id, FadeEnd::Out, item.fade_in)?;
+    }
+    if to.actions.is_empty() {
+        return Err(nothing("none of these is a recording"));
     }
     Ok(())
 }

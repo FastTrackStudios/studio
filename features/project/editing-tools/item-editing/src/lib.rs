@@ -36,7 +36,7 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use edited::{Edited, from_db, gain_of, room_before};
+pub use edited::{Edited, from_db, gain_of};
 pub use plan::{cut, pieces, plan};
 pub use reach::{plays, reached};
 

@@ -349,6 +349,117 @@ fn slices_keep_the_volume_ride_of_the_item_they_are_cut_from() {
     }
 }
 
+/// The gain the player gives `item` at `t` on the timeline, its volume and
+/// its take's together (`audio_item_player::Curves::gains`).
+fn played_gain(envelopes: &item::ItemEnvelopes, item: &item::Item, t: f64) -> f64 {
+    let Some(curves) = envelopes.get(&item.id) else { return 1.0 };
+    let value = |points: &[curve::Point], scaling: curve::Scaling| {
+        curve::value_at(points, t - curves.origin).map_or(1.0, |value| scaling.gain(value))
+    };
+    let take = curves.take_at(t).map_or(1.0, |take| value(&take.volume, take.scaling));
+    value(&curves.volume, curves.volume_scaling) * take
+}
+
+/// Counted in beats, bent and joined along the fader; a take's own; a
+/// take's with its item's: each slice is as loud all through as the
+/// recording was there.
+#[test]
+fn slices_are_as_loud_as_the_recording_was_there_whatever_its_rides() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Target};
+    use comping::{CompingAction, Lane, LaneId};
+    use curve::{Point, Scaling, Shape};
+    use project::lanes::{LaneAction, Owner};
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = kit(dir.path());
+    let shaped = |at: f64, value: f64, shape: Shape| Point {
+        shape,
+        ..Point::new(at, value)
+    };
+    let own = LaneId(1);
+    let take = |id: u64| Target::TakeVolume {
+        item: item::ItemId(id),
+        lane: own,
+    };
+    let mut steps: Vec<ProjectAction> = Vec::new();
+    for id in [2, 3] {
+        let owner = Owner::Item(item::ItemId(id));
+        let lane = Lane::new(own, "own");
+        for action in [CompingAction::AddLane { lane, at: None }, CompingAction::PlayLane { lane: own }] {
+            steps.push(ProjectAction::Lanes(LaneAction { owner, action }));
+        }
+    }
+    let envelopes = [
+        Envelope {
+            // 120 a minute: 18 beats are its 9 seconds.
+            time: EnvelopeTime::Beats,
+            scaling: Scaling::Fader,
+            points: vec![
+                shaped(0.0, 0.2, Shape::FastStart),
+                shaped(7.0, 1.6, Shape::Square),
+                shaped(9.0, 0.4, Shape::SlowStartEnd),
+                shaped(18.0, 1.0, Shape::Linear),
+            ],
+            ..Envelope::new(EnvelopeId(1), Target::ItemVolume(item::ItemId(1)))
+        },
+        Envelope {
+            points: vec![Point::new(0.0, 1.0), Point::new(9.0, 0.1)],
+            ..Envelope::new(EnvelopeId(2), take(2))
+        },
+        Envelope {
+            points: vec![
+                Point::new(1.0, 0.5),
+                Point::new(4.3, 2.0),
+                Point::new(4.3, 1.0),
+                Point::new(8.0, 1.5),
+            ],
+            ..Envelope::new(EnvelopeId(3), Target::ItemVolume(item::ItemId(2)))
+        },
+        Envelope {
+            points: vec![Point::new(0.0, 0.3), Point::new(9.0, 1.3)],
+            ..Envelope::new(EnvelopeId(4), take(3))
+        },
+    ];
+    steps.extend(envelopes.map(|envelope| AutomationAction::AddEnvelope { envelope }.into()));
+    for step in steps {
+        engine.execute(EngineAction::Project(step)).expect("the rides");
+    }
+    let before = engine.project.state();
+    let recorded = crate::automate::item_envelopes(&before);
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
+    run(
+        &engine,
+        "edit.quantize_events",
+        json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}}),
+    )
+    .expect("quantize");
+    let edited = song(&engine);
+    let now = crate::automate::item_envelopes(&engine.project.state());
+    let group = edited.editing.group(GROUP).expect("the kit").clone();
+    for track in &group.tracks {
+        let was = before.items.get(item::ItemId(track.track.0)).expect("the recording");
+        let slices = edited.edit_items(track);
+        assert!(slices.len() > 5, "cut: {}", slices.len());
+        for slice in &slices {
+            for n in 0..=20 {
+                let into = slice.length * f64::from(n) / 20.0;
+                let (is, meant) = (
+                    played_gain(&now, slice, slice.position + into),
+                    played_gain(&recorded, was, was.timeline_time(slice.content_time(slice.position + into))),
+                );
+                // A jump within a sample of here may fall either side.
+                let jump = (slice.offset + into - 4.3).abs() < 1e-3 || [3.5, 4.5].iter().any(|at| (slice.offset + into - at).abs() < 1e-3);
+                assert!(
+                    jump || (is - meant).abs() < 0.004,
+                    "track {}, {into:.3} s into the slice at {}: {is}, was {meant}",
+                    track.track.0,
+                    slice.position
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_drum_edit_is_one_step_and_undoing_it_restores_the_project_exactly() {
     let dir = tempfile::tempdir().expect("a folder");

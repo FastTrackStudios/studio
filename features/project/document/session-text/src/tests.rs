@@ -4087,3 +4087,28 @@ fn a_typed_chart_changed_in_the_text_is_imported_as_its_action() {
         .join("\n");
     assert!(from_text(&cleared).is_err(), "sections with no header before them are refused");
 }
+
+#[test]
+fn an_item_that_plays_backwards_is_cut_at_either_end_by_its_text() {
+    let whole = Item {
+        offset: 2.0,
+        rate: 2.0,
+        reversed: true,
+        ..Item::new(ItemId(1), TrackId(1), "audio", 4.0, 3.0)
+    };
+    let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
+    let from = holding(whole.clone());
+    for (position, length, offset) in [(4.0, 2.0, 4.0), (5.0, 2.0, 2.0), (4.5, 1.0, 5.0), (4.0, 4.0, 0.0), (9.0, 1.0, 3.0)] {
+        let to = holding(Item {
+            position,
+            length,
+            offset,
+            ..whole.clone()
+        });
+        assert_eq!(
+            from.apply_all(&crate::diff::changes(&from, &to)).as_ref(),
+            Ok(&to),
+            "to {position}, {length} s, from {offset}"
+        );
+    }
+}

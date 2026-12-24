@@ -360,13 +360,19 @@ impl ProjectState {
                 name: comp.name.clone(),
             })?;
             for area in &comp.areas {
+                let (start, end) = item.timeline_span(area.start, area.end);
+                let (first, last) = if item.reversed {
+                    (area.fade_out, area.fade_in)
+                } else {
+                    (area.fade_in, area.fade_out)
+                };
                 add(CompingAction::AddCompArea {
                     comp: comp.id,
                     area: Area {
-                        start: item.timeline_time(area.start),
-                        end: item.timeline_time(area.end),
-                        fade_in: area.fade_in / item.rate,
-                        fade_out: area.fade_out / item.rate,
+                        start,
+                        end,
+                        fade_in: first / item.rate,
+                        fade_out: last / item.rate,
                         ..*area
                     },
                 })?;

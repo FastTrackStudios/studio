@@ -884,6 +884,47 @@ mod lane_rules {
         assert_eq!(back, exploded);
     }
 
+    /// Across lanes, a comp of an item that plays backwards is heard as it was.
+    #[test]
+    fn exploding_a_backwards_item_keeps_each_part_of_its_comp_where_it_is_heard() {
+        let (item, lane) = (ItemId(10), Owner::Item(ItemId(10)));
+        let best = Area {
+            fade_in: 0.1,
+            ..Area::new(1.0, 3.0, l(7))
+        };
+        let start = with_takes()
+            .apply_all(&[
+                on(
+                    lane,
+                    C::CreateComp {
+                        id: CompId(3),
+                        name: "best".to_string(),
+                    },
+                ),
+                on(
+                    lane,
+                    C::AddCompArea {
+                        comp: CompId(3),
+                        area: best,
+                    },
+                ),
+                ItemAction::SetReverse { id: item, reversed: true }.into(),
+            ])
+            .unwrap();
+        let exploded = start
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item,
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        // 1 to 3 s of the content of an item that ends at 10 s.
+        let area = exploded.comping(TRACK).comp(CompId(3)).unwrap().areas[0];
+        assert_eq!((area.start, area.end, area.fade_in, area.fade_out), (7.0, 9.0, 0.0, 0.1));
+    }
+
     #[test]
     fn explode_turns_a_comp_of_takes_into_a_comp_across_lanes() {
         let comped = with_takes()

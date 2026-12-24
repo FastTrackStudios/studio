@@ -1525,7 +1525,13 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
         // Only where its content starts: slipped under it.
         edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
     } else if now.offset != to.offset || length != to.length {
-        let start = now.position + (to.offset - now.offset) / to.rate;
+        // The edge its content starts at moves by as much as the content does.
+        let by = (to.offset - now.offset) / to.rate;
+        let start = if now.reversed {
+            now.position + length - by - to.length
+        } else {
+            now.position + by
+        };
         edits.push(ItemAction::TrimItem {
             id,
             start,

@@ -348,7 +348,7 @@ impl Engine {
         let song = song_of(project.clone());
         let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
-        actions.extend(envelopes_carried(&project, &song, &outcome).map_err(actions::Refusal::Edit)?);
+        actions.extend(super::rides::carried(&project, &song, &outcome).map_err(actions::Refusal::Edit)?);
         Ok(WorkedOut {
             answer: answer_of(&outcome),
             actions,
@@ -380,69 +380,6 @@ impl Engine {
     pub(crate) fn song(&self) -> editing::Song {
         song_of(self.project.state())
     }
-}
-
-/// The envelopes of the items an edit cuts (volume, pan, mute, pitch), on
-/// the items it makes of them: an envelope belongs to one item, so without
-/// this a slice would lose the ride it was recorded under.
-fn envelopes_carried(
-    project: &ProjectState,
-    song: &editing::Song,
-    outcome: &EditOutcome,
-) -> Result<Vec<ProjectAction>, editing::RequestError> {
-    use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, Target, edits::take_span};
-    type OfItem = fn(item::ItemId) -> Target;
-    let on_items: Vec<(item::ItemId, OfItem, &Envelope)> = project
-        .automation
-        .envelopes()
-        .iter()
-        // One that counts beats would need the tempo to be cut: left out.
-        .filter(|envelope| envelope.time == EnvelopeTime::default())
-        .filter_map(|envelope| {
-            let (id, of): (item::ItemId, OfItem) = match Target::from_address(&envelope.target)? {
-                Target::ItemVolume(id) => (id, Target::ItemVolume),
-                Target::ItemPan(id) => (id, Target::ItemPan),
-                Target::ItemMute(id) => (id, Target::ItemMute),
-                Target::ItemPitch(id) => (id, Target::ItemPitch),
-                _ => return None,
-            };
-            Some((id, of, envelope))
-        })
-        .collect();
-    if on_items.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut next = project
-        .automation
-        .envelopes()
-        .iter()
-        .map(|envelope| envelope.id.0)
-        .max()
-        .unwrap_or(0);
-    let mut steps = Vec::new();
-    for new in editing_engine::comps::carried(song, outcome)? {
-        for (_, of, envelope) in on_items.iter().filter(|(id, ..)| *id == new.from) {
-            let span = Span {
-                from: new.starts,
-                to: new.starts + new.lasts,
-            };
-            let mut points = take_span(envelope, span);
-            for point in &mut points {
-                point.at /= new.rate;
-            }
-            next += 1;
-            let envelope = Envelope {
-                id: EnvelopeId(next),
-                target: of(new.to).into(),
-                points,
-                point_ids: Vec::new(),
-                authors: Default::default(),
-                ..(*envelope).clone()
-            };
-            steps.push(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
-        }
-    }
-    Ok(steps)
 }
 
 /// A computed edit, worked out and not made: the document actions it is,

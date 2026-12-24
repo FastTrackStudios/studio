@@ -24,7 +24,7 @@
 //! comp chosen in each laid out first ([`set_up_lanes`]), and which older
 //! item each new one plays on from ([`carried`]).
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use comping::{
     AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit,
@@ -176,6 +176,21 @@ pub fn set_up_lanes(
     out.items.extend(made.items);
     out.editing.extend(made.editing);
     Ok(out)
+}
+
+/// `song` with the lanes of `group` set up, for listening to: what a group
+/// with none yet plays is what its lanes would be cut from (the take or
+/// comp chosen, the track's lane that plays), so a hit found before they are
+/// set up is one that is there after. As it is when its lanes are there, or
+/// can't be made.
+#[must_use]
+pub fn as_cut<'s>(song: &'s Song, group: &EditGroup) -> Cow<'s, Song> {
+    if group.tracks.iter().all(|track| track.lanes.is_some()) {
+        return Cow::Borrowed(song);
+    }
+    set_up_lanes(song, &song.takes, group, false, &mut Ids::of(song))
+        .and_then(|made| song.after(&made))
+        .map_or(Cow::Borrowed(song), Cow::Owned)
 }
 
 /// Every item the lanes will be cut from that plays another take than its
