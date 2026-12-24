@@ -150,6 +150,9 @@ const fn row(feature: &'static str, counted: Option<Feature>, parsed: Can, engra
 
 use Can::{No, Partly, Yes};
 
+/// The engraver sees to it, wherever the chart was made.
+const SELF: Can = Partly("by itself");
+
 /// Every feature a master rhythm chart, a lead sheet and a full score
 /// need (#942's list), as of `rw/keyflow-editor`.
 const MATRIX: &[Row] = &[
@@ -254,6 +257,7 @@ const MATRIX: &[Row] = &[
         Yes,
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
+    row("courtesy key and meter signs", None, SELF, Yes, SELF, SELF, SELF),
 ];
 
 /// The matrix as Markdown: the table above, with which fixtures use each

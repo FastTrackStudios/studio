@@ -280,3 +280,14 @@ fn fretboard_diagrams_stand_under_the_title() {
     assert_golden("engraving/fretboards", &page_one(&mut view, &chart, 1, 1.5, 0.4));
     assert_golden("engraving/fretboards-phone", &phone_page(&chart, 0, (390.0, 700.0), 1.8));
 }
+
+/// A key and a meter that change where the next line starts are printed at
+/// the end of this one too, a short line's as well as a full one's.
+#[test]
+fn a_change_on_the_next_line_is_warned_of() {
+    picture(
+        "courtesy-signs",
+        0.5,
+        "Courtesy - Test\n#D 96bpm 4/4\n\nVS 6\nD\nG\nA\nD\nT3/4 G\nD\n\nCH 4 #Bb\nT4/4 Bb\nEb\nF\nBb\n",
+    );
+}
