@@ -82,6 +82,8 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The field that goes to a bar or section ([`crate::goto`]) is open.
+    pub going_to: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
     /// Whether the key to transpose to is being asked ([`crate::transposing`]).
@@ -300,6 +302,7 @@ impl Keyflow {
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            going_to: Signal::new(false),
             naming: Signal::new(None),
             transposing: Signal::new(false),
             menu: Signal::new(None),
@@ -495,6 +498,10 @@ impl Keyflow {
                 }
                 Action::Help => {
                     self.help.toggle();
+                    None
+                }
+                Action::GoTo => {
+                    self.going_to.toggle();
                     None
                 }
                 Action::Hints => {
@@ -1352,6 +1359,8 @@ impl Keyflow {
         self.open(&entry);
         let (mut bare, mut note) = (self.bare, self.note);
         bare.set(false);
+        // Its first beat selected: a letter is its first chord, N its notes.
+        self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
         note.set(Some(format!("New chart: {title}")));
         Ok(())
     }

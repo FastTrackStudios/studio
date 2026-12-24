@@ -843,3 +843,16 @@ fn an_accidental_lasts_to_the_barline_so_a_later_plain_note_gets_its_natural() {
     // Two flats: the key signature's B♭ and the first E♭ — not one per E♭.
     assert_eq!(count_glyphs(&repeat.scene, '\u{E260}'), 2, "the flat prints once per bar");
 }
+
+/// Repeat signs leave a bar of one chord the slashes it has without them.
+#[test]
+fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
+    let slashes = |bars: &str| {
+        let result = render(&format!("TC\nbF 93bpm 4/4\n\nVS 2\n{bars}\n"));
+        count_glyphs(&result.scene, '\u{E101}')
+    };
+    let plain = slashes("F\nC");
+    assert!(plain > 0);
+    assert_eq!(slashes("|: F\nC :|"), plain);
+    assert!(slashes("F_1\nC") < plain, "a length written is a hold");
+}
