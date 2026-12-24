@@ -233,6 +233,16 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
     let keyflow: Keyflow = use_context();
     let practice = keyflow.practice();
     let mut typing = use_signal(|| false);
+    let mut typed = use_signal(String::new);
+    // The speed typed, set: Enter, or the field left.
+    let mut set = move || {
+        if !typing.replace(false) {
+            return;
+        }
+        if let Ok(typed) = typed.take().trim().trim_end_matches('%').parse::<f64>() {
+            keyflow.practise(|now| now.at(typed / 100.0));
+        }
+    };
     let (height, wide, size) = if tall { (44, 48, 15) } else { (30, 24, 11) };
     let changed = practice.speed != 1.0;
     let speed = if changed { "#ffffff" } else { DIM };
@@ -266,15 +276,14 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
                     onmounted: move |event| async move { let _ = event.set_focus(true).await; },
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        if event.key().to_string() == "Escape" { typing.set(false); }
-                    },
-                    onchange: move |event: FormEvent| {
-                        if let Ok(typed) = event.value().trim().trim_end_matches('%').parse::<f64>() {
-                            keyflow.practise(|now| now.at(typed / 100.0));
+                        match event.key() {
+                            Key::Escape => typing.set(false),
+                            Key::Enter => set(),
+                            _ => {}
                         }
-                        typing.set(false);
                     },
-                    onblur: move |_| typing.set(false),
+                    oninput: move |event: FormEvent| typed.set(event.value()),
+                    onblur: move |_| set(),
                 }
             } else {
                 div {
@@ -282,7 +291,7 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
                     title: "Speed: double-click for the song's own, Alt+double-click to type it",
                     style: "min-width:{wide + 14}px; text-align:center; font-size:{size}px; font-weight:700; font-variant-numeric:tabular-nums; color:{speed}; cursor:default; user-select:none; -webkit-user-select:none;",
                     ondoubleclick: move |event: MouseEvent| {
-                        if event.modifiers().alt() { typing.set(true); } else { keyflow.practise(|now| now.at(1.0)); }
+                        if event.modifiers().alt() { typed.set(String::new()); typing.set(true); } else { keyflow.practise(|now| now.at(1.0)); }
                     },
                     "{percent}%"
                 }
