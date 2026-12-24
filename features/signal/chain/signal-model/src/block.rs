@@ -281,6 +281,7 @@ block_types! {
     Filter,        "filter",         Special,  ("#14B8A6", "#F0FDFA", "#0D9488");
     Doubler,       "doubler",        Special,  ("#14B8A6", "#F0FDFA", "#0D9488");
     Pitch,         "pitch",          Special,  ("#FACC15", "#1C1917", "#EAB308");
+    PitchCorrection, "pitch-correction", Special, ("#FACC15", "#1C1917", "#EAB308"), as "Pitch Correction";
 
     // ── Catch-all ───────────────────────────────────────────────
     Custom,        "custom",         Other,    ("#A8A29E", "#FAFAF9", "#78716C");

@@ -18,6 +18,7 @@ mod kit;
 mod marks;
 mod modulation;
 mod pitch;
+mod pitch_correction;
 mod reverb;
 mod saturation;
 mod small;
@@ -36,6 +37,7 @@ pub use self::eq::eq;
 pub use self::gate::gate;
 pub use self::modulation::modulation;
 pub use self::pitch::pitch;
+pub use self::pitch_correction::pitch_correction;
 pub use self::reverb::reverb;
 pub use self::saturation::saturation;
 pub use self::small::{amp_sim, cab, limiter, nam, transient};
@@ -56,6 +58,7 @@ pub fn all() -> Vec<Pro> {
         reverb(),
         modulation(),
         pitch(),
+        pitch_correction(),
         unison(),
         amp_sim(),
         nam(),

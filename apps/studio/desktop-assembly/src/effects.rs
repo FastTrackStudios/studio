@@ -51,6 +51,7 @@ pub const ENGINES: &[&str] = &[
     "modulation",
     "pitch",
     "unison",
+    "pitch-correction",
     "transient",
     "mic-modeling",
     "drum-trigger",
@@ -106,6 +107,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "modulation" => modulation::parameters(),
         "pitch" => pitch::parameters(),
         "unison" => unison::parameters(),
+        "pitch-correction" => pitch_correction::parameters(),
         "transient" => transient::parameters(),
         "mic-modeling" => mic_modeling::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
@@ -602,6 +604,15 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
+        "pitch-correction" => made!(
+            pitch_correction_engine::PitchCorrection::new(making.rate),
+            latency,
+            |_| None,
+            |controller: &pitch_correction_engine::PitchCorrectionController| {
+                let heard = controller.heard();
+                Some(Arc::new(move || heard.feeds()) as effect_making::EffectFeeds)
+            }
+        ),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.

@@ -1,0 +1,14 @@
+[package]
+name = "pitch-correction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Live pitch correction: a voice brought to the notes of a key as it's sung"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true
+vocal-tuning.workspace = true

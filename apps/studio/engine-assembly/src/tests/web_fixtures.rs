@@ -91,6 +91,7 @@ fn cases(files: &Path) -> Vec<Case> {
         one("modulation", b("x", "modulation"), vec![], vec![]),
         one("pitch", with(b("x", "pitch"), &[("semitones", -12.0), ("mix", 0.7)]), vec![], vec![]),
         one("unison", b("x", "unison"), vec![], vec![]),
+        one("pitch-correction", with(b("x", "pitch-correction"), &[("speed", 0.0)]), vec![], vec![]),
         one("transient", b("x", "transient"), vec![], vec![]),
         one("delay", b("x", "delay"), vec![], vec![]),
         one("reverb", b("x", "reverb"), vec![], vec![]),

@@ -1,0 +1,23 @@
+[package]
+name = "pitch-correction-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Live pitch correction as a processor, with what it hears for its page"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+pitch-correction.workspace = true
+pitch-correction-dsp.workspace = true
+parameters.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+# The processor contract's promises.
+processor-conformance.workspace = true

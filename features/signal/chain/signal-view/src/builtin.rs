@@ -29,6 +29,7 @@ pub fn built_in() -> Vec<Processor> {
         processor("reverb", reverb::parameters()),
         processor("pitch", pitch::parameters()),
         processor("unison", unison::parameters()),
+        processor("pitch-correction", pitch_correction::parameters()),
         processor("mic-modeling", mic_modeling::parameters()),
         processor("drum-trigger", drum_trigger::parameters()),
         processor("amp-sim", amp_sim::parameters()),
