@@ -787,6 +787,13 @@ mod window {
         let corner = (f64::from(SIZE.0) - 4.0, f64::from(SIZE.1) - 4.0);
         window.in_runtime(|| crate::menu::open(state(), corner));
         settled(&mut window, &mut at);
+        // Opened from outside the window's own events: drawn once it's polled.
+        for _ in 0..50 {
+            if window.find(MENU).is_some() {
+                break;
+            }
+            settled(&mut window, &mut at);
+        }
         let (x, y, w, h) = window.find(MENU).expect("the menu is open");
         assert!(
             x + w <= SIZE.0 as f32 && y + h <= SIZE.1 as f32,

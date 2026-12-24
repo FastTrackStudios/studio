@@ -49,6 +49,7 @@ pub mod tabs;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
+mod typing_line;
 pub mod window;
 
 #[cfg(test)]
