@@ -4759,6 +4759,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-playback"
+version = "26.12.3"
+dependencies = [
+ "chart-editing",
+ "chart-midi",
+ "effect-chains",
+ "item",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "mixer",
+ "project",
+ "signal",
+ "song-chart",
+ "track",
+]
+
+[[package]]
 name = "chart-reader"
 version = "26.12.3"
 dependencies = [
@@ -23106,6 +23124,7 @@ dependencies = [
  "system-video-writer",
  "test-plugins",
  "time 26.12.3",
+ "tracing",
  "transient",
  "transient-engine",
  "transport",
@@ -23171,6 +23190,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-part",
+ "chart-playback",
  "chart-reader",
  "clap-host",
  "click-instrument",
