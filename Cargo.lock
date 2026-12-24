@@ -18035,6 +18035,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 
