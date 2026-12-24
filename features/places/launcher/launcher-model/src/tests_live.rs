@@ -1316,3 +1316,28 @@ fn song_cues_travel_to_the_desk_and_back_to_song_lets_go_of_everything() {
     let read: Busk = serde_json::from_value(old).expect("still a busk");
     assert_eq!(read.cues, SongCues::All);
 }
+
+/// A library look taken up plays by its name at the focus it opens on; the
+/// overlay is the Talking switch; a look held back runs on the clock.
+#[test]
+fn a_library_look_is_taken_up_as_a_press_would() {
+    use crate::busk::{Busk, Drive};
+    let mut busk = Busk::default();
+    let drives = busk.take_library_look("tide", 0.0);
+    assert_eq!(busk.look.as_deref(), Some("Tide"));
+    assert!(
+        drives.iter().any(|d| matches!(d, Drive::Look { look, .. } if look == "Tide")),
+        "{drives:?}"
+    );
+    let library = ignition_library::Library::shared();
+    let overlay = library
+        .looks
+        .iter()
+        .find(|(_, look)| look.kind == "overlay")
+        .map(|(id, _)| id.clone());
+    let _ = busk.take_library_look(&overlay.expect("an overlay"), 0.0);
+    assert!(busk.talking && busk.look.as_deref() == Some("Tide"));
+    assert!(!busk.ticking());
+    busk.auto = true;
+    assert!(busk.ticking());
+}

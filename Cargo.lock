@@ -11407,12 +11407,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-desk"
+version = "26.12.3"
+dependencies = [
+ "ignition-library",
+ "launcher-model",
+ "light-patch",
+ "palette 26.12.3",
+ "patch",
+ "playback",
+ "serde_json",
+]
+
+[[package]]
 name = "ignition-engine"
 version = "26.12.3"
 dependencies = [
  "desk-items",
  "effect-library-show",
  "fixture",
+ "fixture-test",
+ "ignition-desk",
  "ignition-library",
  "item",
  "launcher-model",
@@ -11425,13 +11440,13 @@ dependencies = [
  "palette 26.12.3",
  "patch",
  "playback",
- "serde_json",
  "session-text",
  "show",
  "show-cook",
  "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "tracing",
  "track",
 ]
 
@@ -22706,6 +22721,7 @@ dependencies = [
  "history",
  "hound",
  "ignition-arrangement",
+ "ignition-desk",
  "ignition-library",
  "ignition-link",
  "ignition-pages",
@@ -23328,6 +23344,7 @@ dependencies = [
  "launcher-home",
  "launcher-model",
  "launcher-view",
+ "lighting-item",
  "lyrics-view",
  "mixer",
  "notation-view",
@@ -23350,6 +23367,7 @@ dependencies = [
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
+ "time 26.12.3",
  "timeline",
  "timeline-view-model",
  "track",

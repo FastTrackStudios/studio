@@ -29,6 +29,7 @@ mod demo;
 mod device;
 mod engine;
 mod fixture;
+mod fixture_show;
 #[cfg(feature = "hub-pages")]
 mod hub;
 #[cfg(feature = "hub-pages")]
@@ -48,6 +49,8 @@ mod show;
 #[cfg(feature = "signal-pages")]
 mod signal;
 mod split;
+#[cfg(feature = "lights-pages")]
+mod stage_link;
 
 pub use product::Product;
 

@@ -283,6 +283,7 @@
 /* ---- Looks, Colour, Groups, FX ---- */
 .gn-stage.low { height: 104px; }
 .gn-stage.out { display: none; }
+.gn-stage.kept { position: absolute; visibility: hidden; pointer-events: none; }
 .gn-song.slim { flex-direction: row-reverse; align-items: center; gap: 8px; padding: 4px 8px; }
 .gn-song.slim .gn-song-bar { flex: 1 1 0px; min-width: 0; }
 .gn-song.slim .gn-transport button { display: none; }

@@ -92,10 +92,12 @@ fn ignition_entry(props: crate::lights::LightsTabProps) -> Element {
         playing,
         progress,
         folder,
+        project,
+        on_seek,
         arranged,
         on_open,
     } = props;
-    rsx! { crate::lights::LightsTab { tab, library, seconds, at, playing, progress, folder, arranged, on_open } }
+    rsx! { crate::lights::LightsTab { tab, library, seconds, at, playing, progress, folder, project, on_seek, arranged, on_open } }
 }
 
 /// `chunk`'s page: fetched first when it's split and not yet here.

@@ -400,12 +400,24 @@ pub fn read_song(files: &dyn SongFiles, order: &RunningOrder, n: usize) -> Optio
     })
 }
 
+/// A song's cues for its light show: its sections.
+#[must_use]
+pub fn cues(project: &ProjectState) -> Vec<launcher_model::ignition::Cue> {
+    song_base::sections(&project.marks)
+        .into_iter()
+        .map(|region| launcher_model::ignition::Cue {
+            name: region.name.clone(),
+            at: region.start,
+        })
+        .collect()
+}
+
 /// The light shows of the song in `folder` (read as `project`): each
 /// `.ignition` file, the one its text names loaded; a song whose lighting
 /// is still in its own text has that as a show too, loaded. Its cues are
 /// its sections; a show follows playback when it has audio to follow.
 fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> launcher_model::ignition::Shows {
-    use launcher_model::ignition::{Cue, IN_THE_SONG, Shows};
+    use launcher_model::ignition::{IN_THE_SONG, Shows};
     // Each show's file, as `session_text::light_show::shows` finds them.
     let one = session_text::light_show::file(folder, "show");
     let mut names: Vec<String> = one
@@ -433,13 +445,7 @@ fn song_shows(files: &dyn SongFiles, folder: &Path, project: &ProjectState) -> l
         }
         None => None,
     };
-    let cues = song_base::sections(&project.marks)
-        .into_iter()
-        .map(|region| Cue {
-            name: region.name.clone(),
-            at: region.start,
-        })
-        .collect();
+    let cues = cues(project);
     let playback = items.iter().any(|item| item.kind != lighting_item::KIND);
     Shows {
         names,

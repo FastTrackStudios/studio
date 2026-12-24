@@ -27,11 +27,15 @@ effect-library-show.workspace = true
 launcher-model.workspace = true
 # The factory library: looks seeded onto the desk, colour presets, generic actions.
 ignition-library.workspace = true
+# The desk as the pages read it, and what their asks change of it.
+ignition-desk.workspace = true
+# A frozen stage's strobes closed.
+fixture-test.workspace = true
+tracing.workspace = true
 item.workspace = true
 track.workspace = true
 tempo-map.workspace = true
 time.workspace = true
-serde_json.workspace = true
 # A song's show: its text joined to the song's, read, and its lighting items.
 session-text.workspace = true
 lighting-item.workspace = true

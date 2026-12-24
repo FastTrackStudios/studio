@@ -22,6 +22,7 @@ pub mod gesture;
 pub mod ignition;
 pub mod library_looks;
 pub mod live_fx;
+pub mod live_play;
 pub mod loaded;
 pub mod looks;
 pub mod macros;
