@@ -12,6 +12,9 @@ use crate::{Blob, Key, Picked, Take, TuningTool, applied};
 /// Two notes whose edges are this close, in seconds, are sung as one line:
 /// an edge moved takes the other with it.
 const TOUCHING: f64 = 1e-3;
+/// A note this near its line, in seconds, is on it: finer than one is
+/// written down.
+const THERE: f64 = 1e-5;
 /// Pixels dragged for a whole vibrato or drift, a semitone of formant, and a
 /// decibel.
 const WHOLE: f64 = 120.0;
@@ -187,6 +190,133 @@ pub fn placed(takes: &[Take], picked: &Picked, held: &Blob, part: Part, seconds:
         })
         .flatten()
         .collect()
+}
+
+/// A note as [`quantised`] lays it out: seconds of the recording that go up
+/// as the song does, so below 0 where it plays backwards.
+struct Laid {
+    id: NoteId,
+    sung: (f64, f64),
+    plays: (f64, f64),
+}
+
+/// The picked notes' starts moved to the line `nearest` each, both in the
+/// song's seconds, `strength` of the way. Notes nearest one line keep the
+/// distance between them, the closest going to it. An end joined to the next
+/// note goes with that one's start; any other keeps the note's length, up to
+/// the next note. A note that can't go there, or would leave one under half
+/// its length, stays.
+#[must_use]
+pub fn quantised(takes: &[Take], picked: &Picked, nearest: impl Fn(f64) -> f64, strength: f64) -> Vec<TuningAction> {
+    by_item(picked)
+        .into_iter()
+        .filter_map(|(id, notes)| {
+            let take = takes.iter().find(|take| take.item == id)?;
+            Some(on_the_grid(take, take.tuning.as_ref()?, &notes, &nearest, strength))
+        })
+        .flatten()
+        .collect()
+}
+
+fn on_the_grid(take: &Take, tuning: &Tuning, picked: &[NoteId], nearest: &impl Fn(f64) -> f64, strength: f64) -> Vec<TuningAction> {
+    let forwards = take.second_at(take.to) >= take.second_at(take.from);
+    let way = if forwards { 1.0 } else { -1.0 };
+    // Its own inverse.
+    let turned = |(from, to): (f64, f64)| if forwards { (from, to) } else { (-to, -from) };
+    let mut notes: Vec<Laid> = tuning
+        .notes
+        .iter()
+        .map(|note| Laid {
+            id: note.id,
+            sung: turned((note.start, note.end)),
+            plays: turned(note.plays()),
+        })
+        .collect();
+    if !forwards {
+        notes.reverse();
+    }
+    // As far as an edge goes from where it was sung.
+    let reach = |sung: f64| {
+        let (least, most) = (sung - MAX_MOVE, sung + MAX_MOVE);
+        if forwards { least.max(0.0)..=most } else { least..=most.min(0.0) }
+    };
+
+    // The picked notes whose start is heard: which, where, and its line.
+    let heard = way * take.second_at(take.from) - THERE..way * take.second_at(take.to);
+    let starts: Vec<(usize, f64, f64)> = (0..notes.len())
+        .filter(|n| picked.contains(&notes[*n].id) && heard.contains(&notes[*n].plays.0))
+        .map(|n| {
+            let at = take.plays_at(way * notes[n].plays.0);
+            (n, at, nearest(at))
+        })
+        .collect();
+    // How far each note's start moves.
+    let mut moves = vec![0.0f64; notes.len()];
+    for together in starts.chunk_by(|a, b| (a.2 - b.2).abs() < THERE) {
+        let closest = together
+            .iter()
+            .map(|(_, at, line)| line - at)
+            .min_by(|a, b| a.abs().total_cmp(&b.abs()));
+        let by = closest.unwrap_or(0.0) * strength;
+        for (n, at, _) in together.iter().filter(|_| by.abs() >= THERE) {
+            let to = way * take.second_at(at + by);
+            if heard.contains(&to) && reach(notes[*n].sung.0).contains(&to) {
+                moves[*n] = to - notes[*n].plays.0;
+            }
+        }
+    }
+
+    // Where a note then starts and ends.
+    let placed = |moves: &[f64], n: usize| {
+        let (start, end) = notes[n].plays;
+        let reach = reach(notes[n].sung.1);
+        let own = if moves[n] == 0.0 {
+            end
+        } else {
+            (end + moves[n]).clamp(*reach.start(), *reach.end())
+        };
+        let end = match notes.get(n + 1).map(|next| next.plays.0) {
+            Some(next) if next - end < TOUCHING => end + moves[n + 1],
+            Some(next) => own.min(next + moves[n + 1]),
+            None => own,
+        };
+        (start + moves[n], end)
+    };
+    let fits = |moves: &[f64], n: usize| {
+        let (was, now) = (notes[n].plays, placed(moves, n));
+        now == was || (reach(notes[n].sung.1).contains(&now.1) && now.1 - now.0 >= ((was.1 - was.0) / 2.0).max(MIN_NOTE))
+    };
+    // Of two that crowd each other, the one going further stays.
+    while let Some(n) = (0..notes.len()).find(|n| !fits(&moves, *n)) {
+        let next = moves.get(n + 1).is_some_and(|next| next.abs() > moves[n].abs());
+        moves[n + usize::from(next)] = 0.0;
+    }
+
+    let (mut held, mut out, mut waiting) = (tuning.clone(), Vec::new(), Vec::new());
+    for (n, note) in notes.iter().enumerate() {
+        let to = placed(&moves, n);
+        if to == note.plays {
+            continue;
+        }
+        let (start, end) = turned(to);
+        waiting.push(TuningAction::SetTunedTime {
+            id: take.item,
+            note: note.id,
+            start,
+            end,
+        });
+        // One that goes where the next still is waits until that has gone.
+        if notes.get(n + 1).is_some_and(|next| to.1 > next.plays.0 + 1e-6) {
+            continue;
+        }
+        while let Some(action) = waiting.pop() {
+            if let Ok(next) = action.apply(&held) {
+                held = next;
+                out.push(action);
+            }
+        }
+    }
+    out
 }
 
 /// A cut at `at`, a second of the song, each half's pitch as it was sung.

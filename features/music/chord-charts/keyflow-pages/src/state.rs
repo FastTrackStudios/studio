@@ -430,8 +430,8 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
-                Action::CutNotes if !self.on_notes() => Some("Select the notes to cut".to_owned()),
-                Action::CopyBars | Action::CutNotes if self.on_notes() => {
+                Action::CutNotes if !self.on_notes() && !self.on_symbol() => Some("Select the notes or chord to cut".to_owned()),
+                Action::CopyBars | Action::CutNotes if self.on_notes() || self.on_symbol() => {
                     // What is pasted next is these, not bars copied before.
                     let mut clipboard = self.clipboard;
                     clipboard.set(None);
@@ -651,6 +651,7 @@ impl Keyflow {
             _ => return Err("Press the beat of the chord to mark".to_owned()),
         };
         let on = !chart_editing::articulations_at(&self.chart.peek().text, bar, beat).contains(&articulation);
+        let before = self.chart.peek().text.clone();
         let mut refused = None;
         self.change(|chart| {
             refused = chart
@@ -662,7 +663,13 @@ impl Keyflow {
                 })
                 .err()
         });
-        refused.map_or(Ok(()), |why| Err(why.to_string()))
+        match refused {
+            Some(why) => Err(why.to_string()),
+            None if self.chart.peek().text == before => {
+                Err(format!("That mark doesn't go on bar {bar} from here: write it in the Text panel"))
+            }
+            None => Ok(()),
+        }
     }
 
     /// A section of `kind` after the selected one (the last with none
@@ -1055,6 +1062,18 @@ impl Keyflow {
         page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
+    /// Whether a beat with a chord symbol on it is selected, not its notes.
+    fn on_symbol(self) -> bool {
+        let page = self.page.peek();
+        !page.input.mode.is_input() && page.notes.is_none() && notation_view::symbols::on_page(&self.last_page.peek(), page.selected)
+    }
+
+    /// Whether a tuplet has something to divide: note input, or notes selected.
+    fn divides(self) -> bool {
+        let page = self.page.peek();
+        page.input.mode.is_input() || page.notes.is_some()
+    }
+
     /// The selected bars, first to last.
     fn selected_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
@@ -1241,7 +1260,10 @@ impl Keyflow {
             self.run(Action::CloseSheet);
             return true;
         }
-        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift) {
+        // Ctrl+2 is the duplet's, as Ctrl+3 is the triplet's, while there are
+        // notes to divide.
+        let duplet = |action: &Action| *action == Action::Space(SpaceId::Chart) && self.space() == SpaceId::Chart && self.divides();
+        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift).filter(|action| !duplet(action)) {
             self.run(action);
             return true;
         }

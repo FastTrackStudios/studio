@@ -119,6 +119,11 @@ fn articulations_by_name() {
         ("C:44-^", "marcato"),
         ("C:44-!", "staccatissimo"),
         ("C:44-fermata", "fermata"),
+        ("C:44-x", "cross"),
+        ("C:44-ghost", "ghost"),
+        ("C:44-trem1", "tremolo1"),
+        ("C:44-trem2", "tremolo2"),
+        ("C:44-trem3", "tremolo3"),
     ] {
         let note = MelodyNote::parse(src).unwrap();
         assert_eq!(note.articulations, vec![name.to_string()], "{src}");

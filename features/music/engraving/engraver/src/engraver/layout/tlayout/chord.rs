@@ -321,6 +321,10 @@ const STEM_UP_SE_Y: f64 = 0.168;
 const STEM_DOWN_NW_X: f64 = 0.0;
 const STEM_DOWN_NW_Y: f64 = -0.168;
 
+/// How far above the middle of an X head a stem up leaves it, and below it
+/// a stem down (Leland's noteheadXBlack: its arms' corners).
+pub(super) const X_STEM_Y: f64 = 0.424;
+
 /// SMuFL stemUpSE anchor for slash noteheads (noteheadSlashHorizontalEnds).
 /// From Bravura metadata: [2.12, 1.0]
 const SLASH_STEM_UP_SE_X: f64 = 2.12;
@@ -408,6 +412,8 @@ fn draw_stem(
                 (WHITE_HALF_SLASH_STEM_UP_SE_X, SLASH_STEM_UP_SE_Y)
             } else if head_type == NoteHeadType::Slash {
                 (SLASH_STEM_UP_SE_X, SLASH_STEM_UP_SE_Y)
+            } else if head_type == NoteHeadType::X && duration != NoteDuration::Half {
+                (STEM_UP_SE_X, X_STEM_Y)
             } else {
                 (STEM_UP_SE_X, STEM_UP_SE_Y)
             };
@@ -421,6 +427,8 @@ fn draw_stem(
             // Use SMuFL anchors from Bravura font metadata
             let (anchor_x, anchor_y) = if head_type == NoteHeadType::Slash {
                 (SLASH_STEM_DOWN_NW_X, SLASH_STEM_DOWN_NW_Y)
+            } else if head_type == NoteHeadType::X && duration != NoteDuration::Half {
+                (STEM_DOWN_NW_X, -X_STEM_Y)
             } else {
                 (STEM_DOWN_NW_X, STEM_DOWN_NW_Y)
             };

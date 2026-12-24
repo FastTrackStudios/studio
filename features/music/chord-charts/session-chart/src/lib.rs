@@ -140,6 +140,11 @@ fn in_a_linked_section(
         | ChartAction::SetBarMark { bar, .. }
         | ChartAction::SetCue { bar, .. }
         | ChartAction::SetArticulation { bar, .. } => *bar,
+        ChartAction::SetSyllables { syllables, .. } => {
+            let bar = syllables.first()?.bar;
+            // Over several bars: `along_linked_sections`.
+            syllables.iter().all(|syllable| syllable.bar == bar).then_some(bar)?
+        }
         ChartAction::AddSection { .. } | ChartAction::SetHeader { .. } => return None,
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
@@ -179,6 +184,42 @@ fn in_a_linked_section(
             })
             .map_err(|why| refused(why.to_string()))
     })())
+}
+
+/// Syllables over several bars, one of them at least in a linked section:
+/// each written in its turn, on its section or as its override. None when
+/// the action isn't that.
+fn along_linked_sections(
+    project: &ProjectState,
+    document: &ChartDocument,
+    action: &ChartAction,
+    fresh: &mut dyn FnMut() -> u64,
+) -> Option<Result<ChartDocument, ChartRefusal>> {
+    let ChartAction::SetSyllables { verse, syllables } = action else {
+        return None;
+    };
+    let linked = |bar: u32| {
+        place(document, bar).is_some_and(|(index, _)| {
+            let section = &document.sections[index];
+            section
+                .link
+                .as_ref()
+                .is_some_and(|link| document.home_of(link.content) != Some(section.id))
+        })
+    };
+    syllables.iter().any(|syllable| linked(syllable.bar)).then_some(())?;
+    Some(syllables.iter().try_fold(document.clone(), |document, syllable| {
+        let one = ChartAction::SetSyllables {
+            verse: *verse,
+            syllables: vec![syllable.clone()],
+        };
+        if let Some(overridden) = in_a_linked_section(project, &document, &one, fresh) {
+            return overridden;
+        }
+        let edited = chart_editing::edit_text(&text_of(project, &document), &one)?;
+        let read = chart_document_text::reread(&edited, &document, fresh).map_err(ChartRefusal::does_not_read)?;
+        Ok(bound(read.document, &read.names, &project.marks))
+    }))
 }
 
 /// Page bar `bar` (from 1) as its section's index and its place in it
@@ -288,6 +329,7 @@ pub fn edit(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectA
     let typed = previous.as_ref().map(|document| text_of(project, document));
     if let Some(document) = &previous
         && let Some(overridden) = in_a_linked_section(project, document, action, &mut fresh)
+            .or_else(|| along_linked_sections(project, document, action, &mut fresh))
     {
         let document = overridden?;
         let text = text_of(project, &document);
