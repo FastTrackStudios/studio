@@ -497,6 +497,7 @@ pub(crate) fn chain(
     nodes: &[FxChainNode],
     inputs: Inputs,
     numbers: &mut Numbers,
+    items: &mut Vec<automation::AutomationItem>,
     place: &Place,
     notes: &mut Notes,
 ) -> (effect_chains::OwnedChain, Vec<Envelope>) {
@@ -568,9 +569,10 @@ pub(crate) fn chain(
             ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
         });
         for from in &plugin.param_envelopes {
-            if !from.automation_items.is_empty() {
-                notes.add(place, What::AutomationItems { count: from.automation_items.len() });
-            }
+            // Its automation items, on it: a pool's points run 0 to 1 along
+            // the envelope's range, as ours do.
+            let envelope = numbers.envelope();
+            carry_items(&from.automation_items, envelope, items);
             // A parameter's points are in its own units (an Audio Unit's
             // cutoff in hertz), over the range its header gives: ours run
             // 0 to 1 over it, and the range is kept to write them back.
@@ -593,7 +595,7 @@ pub(crate) fn chain(
                 visible: from.visible,
                 armed: from.armed,
                 ..Envelope::new(
-                    numbers.envelope(),
+                    envelope,
                     Target::Parameter {
                         slot: id,
                         index: if is_bypass(&from.param) {

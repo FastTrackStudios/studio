@@ -780,3 +780,38 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
     assert_eq!(second.automation, first.automation, "the same envelopes:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ on a
+/// track, its low shelf's gain enveloped, and on that envelope an
+/// automation item from 1 s to 3 s with its own points, played at 1.5×,
+/// its baseline and amplitude moved, looped. The item lands on the
+/// parameter's envelope, is written as its `POOLEDENVINST` in the
+/// `<PARMENV>` with its pool, and reads back as it was.
+#[test]
+fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-envelope-items.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let [envelope] = first.automation.envelopes() else { panic!("one envelope: {:?}", first.automation.envelopes()) };
+    assert!(matches!(automation::Target::from_address(&envelope.target), Some(automation::Target::Parameter { index: 1, .. })), "ReaEQ's gain");
+    let [item] = first.automation_items.items() else { panic!("one item: {:?}", first.automation_items.items()) };
+    assert_eq!(item.envelope, envelope.id, "on the effect's envelope");
+    assert_eq!((item.at, item.length, item.rate, item.loops), (1.0, 2.0, 1.5, true), "{item:?}");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
+        "the effect and its envelope are written: {said:?}"
+    );
+    let text = &written.text;
+    let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
+    assert!(at("<POOLEDENV") < at("<TRACK"), "the pool, in the project:\n{text}");
+    let parameter = &text[at("<PARMENV 1 0 1 0.25")..];
+    let parameter = &parameter[..parameter.find("WAK").expect("the slot's end")];
+    assert!(parameter.contains("POOLEDENVINST "), "the item, in its envelope:\n{parameter}");
+
+    let second = read(text);
+    assert_eq!(second.automation_items, first.automation_items, "the same pool and item:\n{text}");
+    assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
