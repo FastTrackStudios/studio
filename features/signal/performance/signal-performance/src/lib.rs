@@ -16,6 +16,7 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
+pub mod blocks;
 pub mod edit;
 mod guitar;
 pub mod layout;
@@ -25,10 +26,13 @@ pub mod presets;
 mod rig;
 pub mod setup;
 mod starter;
+mod template;
 pub use rig::{DeviceHealth, FootController, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id};
+pub use blocks::{BlockEdit, BlockError};
 pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name};
 pub use guitar::worship_guitar;
 pub use starter::worship_bass;
+pub use template::Template;
 
 /// How many footswitches a row has.
 pub const SWITCHES: usize = 5;

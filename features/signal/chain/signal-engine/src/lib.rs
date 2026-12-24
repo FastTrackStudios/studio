@@ -28,6 +28,7 @@
 //! mask; block values as the chain controller's commands.
 
 pub mod patches;
+pub mod rack;
 
 use std::sync::{
     Arc, Mutex,
