@@ -739,6 +739,18 @@ fn placed(
 /// into it, when it makes the bar a block: a block is a bar of its own, and
 /// its marks go in it (`<< T3/4 C ; m{ … } >>`).
 fn marks_inside(source: &str, (start, end, text): (usize, usize, String)) -> (usize, usize, String) {
+    // The marks in the bar's own text, unless they're only words over it.
+    let own = lead(&text);
+    if let Some(block) = text.trim_start()[own.len()..].trim_start().strip_prefix("<<")
+        && own
+            .split_whitespace()
+            .any(|word| word.starts_with(['T', '!', '#', 'b']) || word.starts_with("->"))
+    {
+        let block = block.trim_start();
+        let block = block.strip_prefix(own).unwrap_or(block).trim_start();
+        let text = format!("<< {own} {block}");
+        return (start, end, text);
+    }
     let Some(block) = text.strip_prefix("<<") else {
         return (start, end, text);
     };

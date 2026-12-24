@@ -2112,7 +2112,6 @@ pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
     moved && busy
 }
 
-<<<<<<< HEAD
 /// `page`'s tempo as it's printed, in the note its meter counts: what the
 /// palette's tempo change starts from.
 pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
@@ -2120,9 +2119,9 @@ pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
         let note = app_frame::song::NoteValue::counted_in(page.meter.0.into(), page.meter.1.into());
         app_frame::song::shown_bpm(bpm, note).round() as u32
     })
-=======
+}
+
 /// Whether key `name` moves the caret of a text, or deletes at it.
 fn is_carets(name: &str) -> bool {
     name.starts_with("Arrow") || matches!(name, "Home" | "End" | "PageUp" | "PageDown" | "Backspace" | "Delete" | "Enter")
->>>>>>> origin/main
 }
