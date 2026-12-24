@@ -169,3 +169,14 @@ fn a_save_between_anothers_change_heard_and_read_doesnt_write_over_it() {
     }
     assert_eq!(there.store.read(&evening()).unwrap(), "from here");
 }
+
+#[test]
+fn paths_go_between_the_store_and_drive() {
+    let file = folders().songs.join("Paper Boats/Paper Boats.session");
+    let path = doc_path(&file).unwrap();
+    assert_eq!(path.as_str(), "Studio/Songs/Paper Boats/Paper Boats.session");
+    assert_eq!(store_path(&path), Some(file));
+    assert_eq!(store_path(&DocPath::new("Elsewhere/a").unwrap()), None);
+    assert!(read_first(&DocPath::new("Studio/Setlists/People/jt.person").unwrap()));
+    assert!(!read_first(&path), "a session is read when its set opens");
+}
