@@ -508,9 +508,14 @@ async function walk(origin, size) {
       // New chart, the round button, calls the existing action: a chart opens, or it says why.
       const charts = await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`);
       await tapOn('.as-round[aria-label="New chart"]');
+      check(at("New chart asks its name"), await until(`document.querySelector("[data-name-input]")`));
+      check(at("the name's field is ready to type in"), await until(`document.activeElement === document.querySelector("[data-name-input]")`));
+      await shot("new-chart");
+      await tapOn("[data-name-make]");
       await wait(400);
-      const opened = (await windowState()) === "chart" || (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) > charts || (await said()).length > 0;
+      const opened = (await windowState()) === "chart" || (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) > charts || (await present("[data-name-refused]"));
       check(at("New chart, the round button, runs the action"), opened, `${await windowState()} ${await said()}`);
+      if (await present("[data-name-cancel]")) await tapOn("[data-name-cancel]");
       await tapOn(tab("Home"));
 
       // Safe areas: a notch and a home indicator are cleared by the foot and the top bar.
@@ -991,19 +996,30 @@ async function account(root, node, put, elsewhere) {
     // A new chart is a song.
     await ben.home();
     check(at("Home again"), await ben.until(`document.querySelector("[data-home]")`));
-    await ben.click('[data-action="chart.new"]');
+    const create = async (name) => {
+      await ben.click('[data-action="chart.new"]');
+      await ben.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+      if (name) await ben.page("Input.insertText", { text: name });
+      await pressed(ben, "Enter", "Enter", 0);
+    };
+    await create("");
     check(at("a new chart opens"), await ben.until(ben.engraved));
     check(at("it is saved by itself"), await ben.saved());
     const made = await stored(node, "Studio/Songs/Untitled/Untitled.session");
     check(at("it is Studio/Songs/Untitled/Untitled.session, with its chart as the typed document"), made?.includes("chart-sections") === true);
     await ben.home();
-    await ben.click('[data-action="chart.new"]');
+    await create("");
     check(at("a second new chart"), await ben.until(ben.engraved));
     check(at("a name taken gets a number, never an overwrite"), await ben.until(`true`) && (await (async () => { await ben.saved(); return stored(node, "Studio/Songs/Untitled 2/Untitled 2.session"); })()) !== null);
     check(at("the first is as it was"), (await stored(node, "Studio/Songs/Untitled/Untitled.session")) === made);
+    await ben.home();
+    await create("Quiet Harbor");
+    check(at("a chart named as it's made opens"), await ben.until(ben.engraved));
+    await ben.saved();
+    check(at("it is filed under its name"), (await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session")) !== null);
     // Reload: the edit is there.
     check(at("the page opens again"), await ben.open());
-    check(at("Home lists the songs it made"), await ben.until(`document.querySelector('[data-library-chart="Untitled 2"]') && document.querySelector('[data-library-chart="Untitled"]')`));
+    check(at("Home lists the songs it made"), await ben.until(`document.querySelector('[data-library-chart="Untitled 2"]') && document.querySelector('[data-library-chart="Quiet Harbor"]') && document.querySelector('[data-library-chart="Untitled"]')`));
     await ben.click('[data-library-chart="Harbor Lights"]');
     check(at("the edited song opens again"), await ben.until(ben.engraved));
     check(at("the edit survived the reload"), (await ben.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')`)) && (await ben.firstChord()) === chordAfter, `first chord ${await ben.firstChord()}, was ${chordAfter}`);
@@ -1346,6 +1362,9 @@ async function editing(root, node, put, elsewhere) {
     await second("3", "Digit3");
     await grab();
     await second("N", "KeyN");
+    check(at("keys: Alt+Shift+N asks the new chart's name"), await ben.until(`document.activeElement === document.querySelector("[data-name-input]")`));
+    await ben.shot("new-chart");
+    await pressed(ben, "Enter", "Enter", 0);
     check(at("keys: Alt+Shift+N is a new chart"), await ben.until(ben.engraved) && (await ben.saved()));
     check(at("keys: a chart just opened has the keyboard on its page"), await ben.until(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await ben.shot("new-by-key");

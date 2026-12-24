@@ -286,6 +286,10 @@ pub fn EngravedPage(
     /// page's own.
     #[props(default)]
     keys: Option<WindowKeys>,
+    /// Whether the keyboard is the page's: false while something of the
+    /// window's over it is typed in, and taken back once that is gone.
+    #[props(default = true)]
+    keyboard: bool,
     /// Told where the editing is whenever it changes (the input mode, the
     /// next note's duration, the selection, the status line's words): an
     /// app's own bars light what's chosen and insert where it is.
@@ -327,6 +331,11 @@ pub fn EngravedPage(
             });
         }
     };
+    use_effect(use_reactive!(|keyboard| {
+        if keyboard {
+            focus();
+        }
+    }));
     // The pages are engraved and painted on a thread of their own
     // (`pictures`): asked for what's wanted, they come back finished, and
     // the window only places them.

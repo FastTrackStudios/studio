@@ -26,6 +26,7 @@ pub mod home;
 pub mod import;
 pub mod link;
 pub mod live;
+pub mod naming;
 pub mod navigation;
 pub mod notes;
 pub mod palette;
