@@ -205,6 +205,9 @@ struct Inner {
     /// of the same session (a part of one show) is gone to without loading
     /// it again.
     loaded: Option<String>,
+    /// The key the song loaded had before an entry of the set moved it: an
+    /// entry with no key of its own plays it in that again.
+    moved_from: Option<Key>,
     stage: Stage,
     /// The setlist open, its songs looked for.
     resolved: Option<Resolved>,
@@ -294,6 +297,7 @@ impl<E: Engine> Performer<E> {
             published: Mutex::new(None),
             inner: Mutex::new(Inner {
                 loaded: None,
+                moved_from: None,
                 stage: Stage::default(),
                 resolved: None,
                 set: SetState::default(),
@@ -334,12 +338,23 @@ impl<E: Engine> Performer<E> {
         if inner.loaded.as_deref() != Some(folder.as_str()) {
             self.engine.load(Path::new(&folder)).map_err(stage_error(&folder))?;
             inner.loaded = Some(folder.clone());
+            inner.moved_from = None;
         }
         let folder = &folder;
         let project = self.engine.project();
         let mut actions = Vec::new();
-        if let Piece::Song { key: Some(key), .. } = &entry.piece {
-            actions.extend(key_actions(&project, own, *key));
+        match (&entry.piece, inner.moved_from) {
+            (Piece::Song { key: Some(key), .. }, from) => {
+                actions.extend(key_actions(&project, own, *key));
+                if !actions.is_empty() {
+                    inner.moved_from = from.or(project.key.key()).or(own);
+                }
+            }
+            (Piece::Song { key: None, .. }, Some(from)) => {
+                actions.extend(key_actions(&project, own, from));
+                inner.moved_from = None;
+            }
+            _ => {}
         }
         if !actions.is_empty() {
             self.engine.change(actions).map_err(stage_error(folder))?;
@@ -653,7 +668,8 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     // Every song made ready again, as it's now heard.
                     self.engine.prepare(&Self::folders(&inner));
                 }
-                // Saved with the setlist, so it opens this way. A setlist
+                // Saved with the setlist (this alone: its other details may have
+                // changed since it was opened), so it opens this way. A setlist
                 // that can't be written (a read-only folder) still hears
                 // it now; the store says why among its problems.
                 let saved = inner
@@ -668,9 +684,10 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     };
                     if self
                         .store
-                        .execute(setlist::SetlistAction::SetDetails {
+                        .execute(setlist::SetlistAction::ChangeDetails {
                             setlist: performance.setlist.clone(),
-                            details: details.clone(),
+                            from: setlist.details.clone(),
+                            to: details.clone(),
                         })
                         .is_ok()
                         && let Some(resolved) = inner.resolved.as_mut()

@@ -406,6 +406,23 @@ fn a_set_is_renamed_dated_and_copied_and_the_copy_is_up() {
 }
 
 #[test]
+fn a_time_reads_as_its_written_and_what_isnt_one_goes_back() {
+    let mut person = Person::on(PHONE, Some(evening()));
+    person.press("[data-set-press=day]");
+    person.press("[data-set-field=Starts]");
+    person.typed("7:30 PM");
+    person.press("[data-set-field=Where]");
+    let starts = |person: &Person| set(&person.store).details.starts.map(|time| (time.hour, time.minute));
+    assert_eq!(starts(&person), Some((19, 30)));
+    person.press("[data-set-field=Starts]");
+    person.window.key("End", person.at);
+    person.typed("ish");
+    person.press("[data-set-field=Where]");
+    assert_eq!(starts(&person), Some((19, 30)));
+    assert!(person.has("[data-set-field=Starts][value=19:30]"), "said by going back");
+}
+
+#[test]
 fn a_new_set_is_named_made_and_shown() {
     let mut person = Person::on(PHONE, None);
     person.press("[data-home-press=new-set]");

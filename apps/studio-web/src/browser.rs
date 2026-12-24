@@ -84,12 +84,16 @@ pub fn show_panic(name: &str, why: &str) {
     let _ = (name, why);
 }
 
-/// Today, in days since 1970 (UTC, as Home says it).
+/// Today where the page is, in days since 1970.
 pub fn today_days() -> i64 {
     let ms = web_time::SystemTime::now()
         .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
-    ms.div_euclid(86_400_000)
+    #[cfg(target_arch = "wasm32")]
+    let west = js_sys::Date::new_0().get_timezone_offset() as i64;
+    #[cfg(not(target_arch = "wasm32"))]
+    let west = 0;
+    (ms - west * 60_000).div_euclid(86_400_000)
 }
 
 /// The window's width, logical px, kept as it's resized.
