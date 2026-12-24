@@ -27,9 +27,9 @@ fn the_line_counts_the_effects_and_a_row_says_where_each_is() {
     );
     assert_eq!(
         row(&gone(&["Kick", "Kick", "Snare"])),
-        "Gone ×3 · Kick, Snare · not on this computer"
+        "Gone ×3 · not on this computer · Kick, Snare"
     );
-    assert_eq!(row(&gone(&["Kick"])), "Gone · Kick · not on this computer");
+    assert_eq!(row(&gone(&["Kick"])), "Gone · not on this computer · Kick");
 }
 
 /// Added, the window says so without being asked; bypassed, it's no loss;

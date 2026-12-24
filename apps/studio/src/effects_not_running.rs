@@ -79,7 +79,8 @@ pub fn says(effects: &[NotRunning]) -> Option<String> {
     }
 }
 
-/// An effect's row in the list: `Gone ×2 · Kick, Snare · not on this computer`.
+/// An effect's row in the list: `Gone ×2 · not on this computer · Kick, Snare`:
+/// the tracks last, as a long row is cut there.
 #[must_use]
 pub fn row(effect: &NotRunning) -> String {
     let times = if effect.on.len() > 1 {
@@ -89,7 +90,7 @@ pub fn row(effect: &NotRunning) -> String {
     };
     let mut places = effect.on.clone();
     places.dedup();
-    format!("{}{times} · {} · {}", effect.name, places.join(", "), effect.why)
+    format!("{}{times} · {} · {}", effect.name, effect.why, places.join(", "))
 }
 
 /// The line under the bars, until it's closed or other effects stop.
