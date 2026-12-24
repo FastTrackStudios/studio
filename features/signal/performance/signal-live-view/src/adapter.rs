@@ -1327,6 +1327,32 @@ impl Rig {
         }
     }
 
+    /// Blocks `blocks` of the playing patch bypassed, or none of them: one
+    /// step to undo.
+    pub fn bypass_all(&self, blocks: &[String], bypass: bool) {
+        if self.override_scope().is_some() {
+            for block in blocks.iter().filter(|block| !block.starts_with("slot:")) {
+                self.set_bypass(block, Some(bypass));
+            }
+            return;
+        }
+        // Never refused.
+        let _ = self.change_playing(|chain| {
+            for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks).filter(|block| blocks.contains(&block.id)) {
+                block.bypass = bypass;
+            }
+            Ok(())
+        });
+    }
+
+    /// `blocks` laid on the playing patch, as a module preset's are: each in
+    /// the place of the one of its id, else added where it goes.
+    pub fn lay_blocks(&self, blocks: Vec<signal::Block>) {
+        let preset = signal_performance::presets::ModulePreset { blocks };
+        // Never refused.
+        let _ = self.change_playing(|chain| Ok(crate::library::apply_module(chain, &preset)));
+    }
+
     /// Set parameter `key` of block `block` of the playing patch, in the
     /// profile (the engine follows).
     pub fn set_parameter(&self, block: &str, key: &str, value: f64) {

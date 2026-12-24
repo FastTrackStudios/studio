@@ -536,13 +536,7 @@ fn ModuleCard(module: layout::Module, places: Vec<Place>) -> Element {
     let items = module_items(&module.name, &presets, playing_preset.as_deref());
     let on_pick = {
         let (rig, module) = (rig.clone(), module.clone());
-        EventHandler::new(move |picked: Picked| match module_picked(&picked) {
-            Some(ModulePick::Load { folder, name }) => rig.apply_module_preset(&folder, &name),
-            Some(ModulePick::Save(name)) => rig.save_module_preset(&module, &name),
-            Some(ModulePick::Rename { from, to }) => rig.rename_module_preset(&module.name, &from, &to),
-            Some(ModulePick::Delete(name)) => rig.delete_module_preset(&module.name, &name),
-            None => {}
-        })
+        EventHandler::new(move |picked: Picked| super::module_menu::run(&rig, &module, &picked))
     };
     rsx! {
         div { "data-build-module": "{module.name}", style: "min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 6px; border: 1px solid {RULE_STRONG}; border-radius: 10px; background: {SHEET};",
@@ -677,7 +671,7 @@ pub fn module_picked(picked: &Picked) -> Option<ModulePick> {
 
 /// Module `module`'s presets as `(folder, name)`: its own folder's first
 /// (a folder of its name), then the rest, grouped by folder.
-fn module_presets(rig: &Rig, module: &str) -> Vec<(String, String)> {
+pub(super) fn module_presets(rig: &Rig, module: &str) -> Vec<(String, String)> {
     let files = &rig.live.files;
     let mut folders = files.modules();
     folders.sort_by_key(|folder| !folder.eq_ignore_ascii_case(module));

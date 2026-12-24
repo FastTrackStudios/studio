@@ -82,6 +82,16 @@ pub fn Routing() -> Element {
                 }
             });
         }
+        CanvasPick::ModuleMenu(name, ids, (x, y)) => {
+            let module = layout.iter().find(|module| module.name == name).cloned();
+            let (rig, ground) = (picking.clone(), ground.peek().clone());
+            spawn(async move {
+                let Some(ground) = ground else { return };
+                if let Ok(rect) = ground.get_client_rect().await {
+                    super::module_menu::open(&rig, host, &name, ids, module, (rect.min_x() + x, rect.min_y() + y));
+                }
+            });
+        }
         CanvasPick::Move(block, onto, module) => {
             let onto = if onto.starts_with("slot:") {
                 let profile = picking.profile.peek();

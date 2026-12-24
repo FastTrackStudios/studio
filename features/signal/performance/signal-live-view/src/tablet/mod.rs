@@ -25,6 +25,7 @@ pub(crate) mod fx_row;
 mod keys;
 mod macros;
 mod marks;
+mod module_menu;
 #[allow(dead_code)]
 pub mod menu;
 mod prefs;
