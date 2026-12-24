@@ -1,5 +1,5 @@
 {
-"version": "1.5",
+"version": "1.6",
 "contracts": {
 "account": {
  "actions": {
@@ -291,10 +291,12 @@
   "enter_pitch": {"effect":"changes","input":{"properties":{"add":{"default":false,"type":"boolean"},"note":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["note"],"type":"object"},"since":"1.4"},
   "enter_rest": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "enter_space": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "exchange_voices": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "extend_chart_selection": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
   "extend_chart_selection_bar": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.2"},
   "extend_chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "extend_chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
+  "extend_to_next_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "halve_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_note": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.5"},
@@ -304,10 +306,14 @@
   "note_input_by_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "note_input_by_name": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "note_input_via_syntax": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "regroup_rhythms": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "rename_section": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "repeat_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "respell_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "select_similar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
+  "select_similar_in_range": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "select_whole_chart": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
+  "select_whole_chord": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "set_accidental": {"effect":"changes","input":{"properties":{"by":{"format":"int8","maximum":127,"minimum":-128,"type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
   "set_voice": {"effect":"changes","input":{"properties":{"voice":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["voice"],"type":"object"},"since":"1.0"},
   "shorten_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -321,6 +327,7 @@
   "toggle_beam": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_chord_mark": {"effect":"changes","input":{"properties":{"articulation":{"$ref":"#/$defs/Articulation"}},"required":["articulation"],"type":"object"},"since":"1.0"},
   "toggle_dot": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_note_mark": {"effect":"changes","input":{"properties":{"mark":{"$ref":"#/$defs/NoteMark"}},"required":["mark"],"type":"object"},"since":"1.6"},
   "toggle_push": {"effect":"changes","input":{"properties":{"by":{"$ref":"#/$defs/Push","default":"eighth"}},"required":[],"type":"object"},"since":"1.0"},
   "toggle_repitch": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_slur": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -334,6 +341,7 @@
  },
  "definitions": {
   "Articulation": {"oneOf":[{"const":"accent","type":"string"},{"const":"staccato","type":"string"},{"const":"marcato","type":"string"},{"const":"fermata","type":"string"},{"const":"stop","type":"string"}]},
+  "NoteMark": {"oneOf":[{"const":"cross","type":"string"},{"const":"ghost","type":"string"},{"const":"tremolo","type":"string"},{"const":"staccatissimo","type":"string"},{"const":"fall","type":"string"}]},
   "Push": {"oneOf":[{"const":"eighth","type":"string"},{"const":"sixteenth","type":"string"},{"const":"late_eighth","type":"string"},{"const":"late_sixteenth","type":"string"}]}
  }
 },

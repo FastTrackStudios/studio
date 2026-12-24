@@ -1,4 +1,4 @@
-# Every action, version 1.5
+# Every action, version 1.6
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -629,6 +629,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `extend_chart_to_first` | The selection reaching back to the chart's start (Ctrl+Shift+Home). | changes |  | 1.2 |
 | `extend_chart_to_last` | The selection reaching on to the chart's end (Ctrl+Shift+End). | changes |  | 1.2 |
 | `select_whole_chart` | Every bar of the chart selected (Ctrl+A). | changes |  | 1.2 |
+| `select_whole_chord` | Every note of the chord a note is selected of (Ctrl+Alt+A). | changes |  | 1.6 |
+| `select_similar` | Every note of the chart's melodies of the pitch selected; for a rest, every rest as long. | changes |  | 1.6 |
+| `select_similar_in_range` | The notes like the one pressed first, in the bars selected. | changes |  | 1.6 |
 | `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
 | `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
@@ -637,7 +640,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
 | `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
-| `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4). | changes | `voice` | 1.0 |
+| `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected moved to it. | changes | `voice` | 1.0 |
+| `exchange_voices` | Voices 1 and 2 exchanged in the bars selected. | changes |  | 1.6 |
 | `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
 | `repeat_note` | The selected note or chord again at the cursor, as long; the notes selected again after themselves (R). | changes |  | 1.0 |
 | `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
@@ -651,6 +655,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
+| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, or a fall. | changes | `mark` | 1.6 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
 | `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
@@ -663,7 +668,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `enter_space` | A space on chord symbols (`s4`): silent and not drawn, left to a melody written over the bar. | changes |  | 1.0 |
 | `toggle_tie` | The note tied to the next (T). | changes |  | 1.0 |
 | `chart_delete` | In note input the note before the cursor out; in Normal mode a rest on the beat, or the bar out (Delete). | destroys |  | 1.0 |
-| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"). | destroys |  | 1.0 |
+| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"); of notes selected that are part of a bar, them, and the later ones moved up into their place. | destroys |  | 1.0 |
 | `chart_letter` | A note `letter` (A to G) in note input; on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `add_to_chord` | A note `letter` added to the chord (Shift+A to G); on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `switch_note_target` | Note input onto notes instead of chord symbols, or back (Y). | changes |  | 1.0 |
@@ -672,7 +677,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
-| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/). | changes |  | 1.0 |
+| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
+| `regroup_rhythms` | The bars of the notes selected with their values split, tied, where the meter groups its beats, sounding the same. | changes |  | 1.6 |
+| `extend_to_next_note` | Each note selected held through the rests after it, up to the next note of its voice (Alt+W). | changes |  | 1.6 |
 | `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
 | `insert_bar` | A bar added after the selected one (Insert). | changes |  | 1.0 |
 | `rename_section` | The selected section's name typed (Enter). | changes |  | 1.0 |
