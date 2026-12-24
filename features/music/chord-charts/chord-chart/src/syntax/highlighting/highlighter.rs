@@ -487,8 +487,9 @@ impl Highlighter {
             blanked.replace_range(from..from + len, &" ".repeat(len));
         };
         while at < bytes.len() {
-            if bytes[at].is_ascii_whitespace() {
-                at += 1;
+            // Any space there is: Option+Space on a Mac types one that isn't ASCII.
+            if let Some(space) = line[at..].chars().next().filter(|c| c.is_whitespace()) {
+                at += space.len_utf8();
                 continue;
             }
             // A comment runs to the line's end.
@@ -1188,6 +1189,11 @@ mod tests {
                 let _ = Highlighter::highlight_line(line);
             }
         }
+    }
+
+    #[test]
+    fn a_line_with_a_space_that_isnt_ascii_ends() {
+        assert!(has("C\u{a0}G", "G", HighlightKind::Root), "{:?}", read("C\u{a0}G"));
     }
 
     #[test]
