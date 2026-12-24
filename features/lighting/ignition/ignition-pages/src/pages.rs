@@ -258,8 +258,9 @@ pub fn Pages(
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
-                if staged {
-                    div { class: if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                // Kept while Home or an action's controls cover it: a stage takes seconds to start.
+                if layout == Layout::Phone && stage() {
+                    div { class: if !staged { "gn-stage out" } else if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
                     if viewed {

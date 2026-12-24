@@ -497,7 +497,11 @@ pub fn Studio(ready: Ready) -> Element {
     // into what it does as Home makes it (`launcher_model::press`).
     let on_does = EventHandler::new(on_does);
     #[cfg(feature = "lights-pages")]
-    let on_press = EventHandler::new(move |pressed: launcher_model::Press| on_does.call(launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed)));
+    let on_press = EventHandler::new(move |pressed: launcher_model::Press| {
+        // Read before the call: it writes `at`.
+        let does = launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed);
+        on_does.call(does);
+    });
     let shows_playing = library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
     let playing = shows_playing && position.read().playing;
     let guide = position.read().guide;
@@ -559,7 +563,11 @@ pub fn Studio(ready: Ready) -> Element {
                 }
             });
             let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: song_at.into(), playing, on_seek: seek, on_play });
-            let on_open = EventHandler::new(move |tab: Tab| on_does.call(Does::Go(at.peek().show_tab(tab))));
+            let on_open = EventHandler::new(move |tab: Tab| {
+                // Read before the call: it writes `at`.
+                let there = at.peek().show_tab(tab);
+                on_does.call(Does::Go(there));
+            });
             let props = crate::lights::LightsTabProps {
                 tab,
                 library: library.clone(),
@@ -596,6 +604,7 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(not(all(feature = "lights-pages", not(feature = "split"))))]
     let body = launcher(true);
+    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH { 60 } else { 8 };
     rsx! {
         div {
             "data-studio-web": "",
@@ -610,7 +619,8 @@ pub fn Studio(ready: Ready) -> Element {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                div { "data-note": "", style: "position:absolute; right:12px; top:8px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+                // Under a phone's strip, which has the live state at its right.
+                div { "data-note": "", style: "position:absolute; right:12px; top:{note_top}px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
             }
         }
     }

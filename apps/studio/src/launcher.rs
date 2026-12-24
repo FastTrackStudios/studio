@@ -446,7 +446,10 @@ pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: E
         Browse::GoTo(entry) => hub.perform(PerformAction::GoToSong { entry }, now_ms),
         Browse::Open(entry) => {
             // The clock Realtime's effects ran on: the set waits for Play.
-            transport::Transport::execute(&*hub.engine().transport, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
+            let clock = &hub.engine().transport;
+            if transport::Transport::state(&**clock).playing {
+                transport::Transport::execute(&**clock, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
+            }
             open_heard_by_references(hub, setlist, Some(entry), now_ms)
         }
     }

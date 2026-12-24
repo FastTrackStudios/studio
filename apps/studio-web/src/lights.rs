@@ -130,14 +130,18 @@ pub struct Arranged {
 #[component]
 fn IgnitionArrangement(arranged: Arranged) -> Element {
     let Arranged { project, position, playing, on_seek, on_play } = arranged;
-    let arrangement = use_memo(move || Rc::new(ignition_arrangement::arrangement_of(&project.read(), &|_| None)));
+    let made = use_memo(move || Rc::new(ignition_arrangement::arrangement_of(&project.read(), &|_| None)));
+    // One handle for its life, and never read here: a signal read here and
+    // handed down anew at each render re-rendered the two without end.
+    let arrangement = use_hook(|| ReadSignal::from(made));
     // The page reads the song after this mounts: the arrangement is shown
     // once it's there, one for each song (it fits its zoom to the song it
     // opened on, as the desktop's opens on a song already loaded).
-    let (end, regions) = {
-        let shown = arrangement.read();
-        (shown.song.end, shown.song.regions.len())
-    };
+    let shown = use_memo(move || {
+        let made = made.read();
+        (made.song.end, made.song.regions.len())
+    });
+    let (end, regions) = shown();
     if end <= 0.0 {
         return rsx! { div { "data-arrangement-waiting": "" } };
     }
@@ -217,11 +221,12 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
         Some((read(show.session).await?, read(show.file).await?))
     }));
     let ready = use_signal(|| 0_u32);
+    // Heard while the frame is on screen: Home and a stage turned off take it away.
     use_hook(|| {
-        listen_for_stage(move || {
+        Rc::new(StageHeard::new(move || {
             let mut ready = ready;
             ready += 1;
-        })
+        }))
     });
     use_effect(move || {
         let _ = ready();
@@ -240,10 +245,16 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
     }
 }
 
-/// `then` called each time the stage's page says it listens (`{stage: "ready"}`).
-fn listen_for_stage(then: impl Fn() + 'static) {
+/// The stage's page listened to for as long as this lives.
+struct StageHeard {
     #[cfg(target_arch = "wasm32")]
-    {
+    heard: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
+}
+
+impl StageHeard {
+    /// `then` called each time the stage's page says it listens (`{stage: "ready"}`).
+    #[cfg(target_arch = "wasm32")]
+    fn new(then: impl Fn() + 'static) -> Self {
         use wasm_bindgen::JsCast as _;
         let heard = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
             let said = js_sys::Reflect::get(&event.data(), &"stage".into()).ok().and_then(|word| word.as_string());
@@ -254,11 +265,23 @@ fn listen_for_stage(then: impl Fn() + 'static) {
         if let Some(window) = web_sys::window() {
             let _ = window.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref());
         }
-        // Listened to for the page's life.
-        heard.forget();
+        Self { heard }
     }
+
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = then;
+    fn new(_then: impl Fn() + 'static) -> Self {
+        Self {}
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for StageHeard {
+    fn drop(&mut self) {
+        use wasm_bindgen::JsCast as _;
+        if let Some(window) = web_sys::window() {
+            let _ = window.remove_event_listener_with_callback("message", self.heard.as_ref().unchecked_ref());
+        }
+    }
 }
 
 /// `{"show": {song, show}}` (the song's session text and its show file's) posted to

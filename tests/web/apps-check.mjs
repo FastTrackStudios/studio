@@ -293,6 +293,14 @@ async function run() {
     await shot(`${app.name}-${label}-load-a-setlist`);
     await js(`document.querySelector(".ln-scrim")?.click()`);
     await until(`!document.querySelector("[data-home-sets-sheet]")`, 5000);
+    // Another song, from Home: the window follows it, and back.
+    for (const song of ["Paper Boats", "Steady Ground"]) {
+      if (!(await js(`!!document.querySelector("[data-home-song]")`))) await press("[data-strip-press=home]");
+      await until(`!!document.querySelector("[data-home-song]")`, 5000);
+      await js(`[...document.querySelectorAll("[data-home-song]")].find((b) => b.dataset.homeSong === ${JSON.stringify(song)})?.click()`);
+      const open = await until(`!document.querySelector("[data-home-song]") && (document.querySelector("[data-tab-open=true]")?.dataset.tab ?? document.querySelector("[data-strip-press=home]")?.innerText ?? "").includes(${JSON.stringify(song)})`, 10000);
+      check(`${tag}: Home opens ${song}`, open === true);
+    }
     for (const tab of app.view) {
       await goTo(tab);
       const here = await until(app.shows(tab), 30000);
@@ -524,7 +532,7 @@ async function run() {
       const beforeLinks = errors.length;
       await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture` });
       const deep = app.alone
-        ? await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && !!document.querySelector('[data-home-set-open="Sunday Morning"]')`, 60000)
+        ? await until(`${app.shows(app.view[0])} && document.querySelectorAll("[data-tab]").length > 1 && document.querySelector("[data-ignition-window]").innerText.includes("Sunday Morning")`, 60000)
         : await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
       check(`${app.name}: /setlists/<name> opens that setlist${app.alone ? "'s live page" : "'s Overview"}`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
       await shot(`${app.name}-desktop-deeplink`);
