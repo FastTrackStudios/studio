@@ -1,3 +1,5 @@
+use alloc::vec;
+
 use super::*;
 
 fn heard(track: u64, integrated_lufs: f64, true_peak_dbtp: f64, set_db: f64) -> Heard {
@@ -106,4 +108,26 @@ fn what_cannot_be_staged_is_refused_first() {
         .check(),
         Err(Refused::NoSuchLevel)
     );
+}
+
+#[test]
+fn a_staging_that_moved_nothing_says_the_peak_that_held_it() {
+    let moved = |by_db, held, true_peak_dbtp| Move {
+        track: TrackId(1),
+        integrated_lufs: -23.8,
+        true_peak_dbtp,
+        to_db: by_db,
+        by_db,
+        held,
+    };
+    let staged = |moves| Staged {
+        control: Where::Trim,
+        target: Target::default(),
+        moves,
+        done: false,
+    };
+    let held = |peak| moved(0.0, Some(Held::Peak), peak);
+    assert_eq!(staged(vec![held(-2.8), held(-4.0)]).peak_that_held_all(), Some(-2.8));
+    assert_eq!(staged(vec![held(-2.8), moved(1.3, None, -9.0)]).peak_that_held_all(), None);
+    assert_eq!(staged(vec![]).peak_that_held_all(), None);
 }

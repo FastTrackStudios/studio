@@ -125,6 +125,9 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
+    /// The selected bars' chords kept without their melodies: pasted, they
+    /// leave the melodies there alone.
+    CopyChords,
     /// The notes selected kept, and rests in their place.
     CutNotes,
     /// The bars kept written from the selected bar on.
@@ -207,6 +210,9 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// Notes and chords heard as they are entered, changed or pressed, or not;
+    /// heard at first.
+    HearNotes,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -542,6 +548,7 @@ impl Action {
             Action::Transpose(1),
             Action::Transpose(-1),
             Action::CopyBars,
+            Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
             Action::Repeat,
@@ -578,6 +585,7 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::HearNotes,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -633,6 +641,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::Repeat => "bars.repeat".into(),
@@ -672,6 +681,7 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -736,6 +746,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy".into(),
+            Action::CopyChords => "Copy the chords only".into(),
             Action::CutNotes => "Cut the notes".into(),
             Action::PasteBars => "Paste".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
@@ -776,6 +787,7 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -807,7 +819,7 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -862,6 +874,7 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -983,6 +996,7 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::HearNotes
             | Action::Play
             | Action::Stop
             | Action::ChartOnly
@@ -1009,6 +1023,7 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
             | Action::Repeat
@@ -1063,6 +1078,7 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("e", true, true, _) => Some(Action::HearNotes),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),

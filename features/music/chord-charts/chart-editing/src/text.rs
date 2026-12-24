@@ -5,8 +5,8 @@
 //!
 //! A bar's chord line is keyflow's to write (`ChordBar`, then
 //! `commit::splice_syntax` writes it over the bar); a bar added or gone is
-//! its line, its section's bar count and its lyric lane's bar numbers; a
-//! section is its header line and the lines down to the next one.
+//! [`crate::bars`]'s; a section is its header line and the lines down to the
+//! next one.
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
@@ -87,12 +87,13 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             line.events[i].slot = Line::Chord(moved);
             Ok(())
         })?,
-        ChartAction::AddBar { after } => add_bar(text, &chart, *after)?,
-        ChartAction::RemoveBar { bar } => remove_bar(text, &chart, *bar)?,
+        ChartAction::AddBar { after } => crate::bars::add_bar(text, &chart, *after)?,
+        ChartAction::RemoveBar { bar } => crate::bars::remove_bar(text, &chart, *bar)?,
         ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
+        ChartAction::SetSyllables { verse, syllables } => crate::syllables::set_syllables(text, &chart, *verse, syllables)?,
         ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
         ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
             .map(|(text, _)| text)
@@ -350,8 +351,8 @@ fn beat_at(meter: (u8, u8), beat: u32) -> u32 {
 /// Where each drawn bar is: its section (index into `chart.sections`), its
 /// index in it, and the byte range of its line.
 pub(crate) struct Place {
-    section: usize,
-    index: usize,
+    pub(crate) section: usize,
+    pub(crate) index: usize,
     pub(crate) line: (usize, usize),
 }
 
@@ -379,7 +380,7 @@ pub(crate) fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefus
 }
 
 /// The byte range of the line holding byte `at`, its newline included.
-fn line_of(text: &str, at: usize) -> (usize, usize) {
+pub(crate) fn line_of(text: &str, at: usize) -> (usize, usize) {
     let start = text[..at.min(text.len())].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at.min(text.len())..].find('\n').map_or(text.len(), |n| at + n + 1);
     (start, end)
@@ -423,7 +424,7 @@ pub(crate) fn block(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize
 }
 
 /// `header` with its bar count moved by `by`.
-fn recount(header: &str, by: i64) -> String {
+pub(crate) fn recount(header: &str, by: i64) -> String {
     let mut done = false;
     let mut skip_name = header.trim_start().starts_with('[');
     header
@@ -449,7 +450,7 @@ fn recount(header: &str, by: i64) -> String {
 /// One stamp of a lyric lane: `@3:2.5 in the morn-` is bar 3 (of its
 /// section, from 1), at `:2.5`, the words after it.
 #[derive(Debug, Clone)]
-struct Stamp {
+pub(crate) struct Stamp {
     bar: usize,
     at: String,
     words: String,
@@ -508,7 +509,7 @@ fn write_lane(lines: &[(String, Vec<Stamp>)]) -> String {
 
 /// `lane` (a section's `[lyrics …]` line and its lines) changed by
 /// `change` on its stamps; the lane gone when no stamp is left.
-fn change_lane(lane: &str, change: impl FnOnce(&mut Vec<(String, Vec<Stamp>)>)) -> String {
+pub(crate) fn change_lane(lane: &str, change: impl FnOnce(&mut Vec<(String, Vec<Stamp>)>)) -> String {
     let (head, lines) = lane.split_once('\n').unwrap_or((lane, ""));
     // The lane's own lines: up to the first blank line (what follows it
     // isn't the lane's).
@@ -527,7 +528,7 @@ fn change_lane(lane: &str, change: impl FnOnce(&mut Vec<(String, Vec<Stamp>)>)) 
 }
 
 /// Every stamp past bar `from` moved by `by` bars.
-fn shift(lines: &mut [(String, Vec<Stamp>)], from: usize, by: i64) {
+pub(crate) fn shift(lines: &mut [(String, Vec<Stamp>)], from: usize, by: i64) {
     for stamp in lines.iter_mut().flat_map(|(_, stamps)| stamps.iter_mut()) {
         if stamp.bar > from {
             stamp.bar = usize::try_from(stamp.bar as i64 + by).unwrap_or(1).max(1);
@@ -536,7 +537,7 @@ fn shift(lines: &mut [(String, Vec<Stamp>)], from: usize, by: i64) {
 }
 
 /// Bar `bar`'s words gone.
-fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
+pub(crate) fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
     for (_, stamps) in lines.iter_mut() {
         stamps.retain(|stamp| stamp.bar != bar);
     }
@@ -544,7 +545,7 @@ fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
 
 /// The lyric lanes of section block `block`, a verse each: from each
 /// `[lyrics` line to the next, the last to the block's end.
-fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
+pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     let mut at = block.0;
     let mut starts: Vec<usize> = Vec::new();
     for line in text[block.0..block.1].split_inclusive('\n') {
@@ -557,73 +558,15 @@ fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     starts.iter().copied().zip(ends).collect()
 }
 
-/// `text` with each range replaced by its text (ranges not overlapping).
+/// `text` with each range replaced by its text (ranges not overlapping; what
+/// goes in where another starts comes before it).
 pub(crate) fn splice(text: &str, mut edits: Vec<((usize, usize), String)>) -> String {
-    edits.sort_by_key(|((start, _), _)| std::cmp::Reverse(*start));
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(*range));
     let mut out = text.to_owned();
     for ((start, end), with) in edits {
         out.replace_range(start..end, &with);
     }
     out
-}
-
-fn add_bar(text: &str, chart: &Chart, after: u32) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let (anchor, before) = match after {
-        0 => (places.first().ok_or(ChartRefusal::NoChart)?, true),
-        n => (places.get(n as usize - 1).ok_or(ChartRefusal::NoSuchBar { bar: n })?, false),
-    };
-    let measure = &chart.sections[anchor.section].measures()[anchor.index];
-    let meter = if measure.time_signature.0 == 0 {
-        (4, 4)
-    } else {
-        measure.time_signature
-    };
-    let empty = ChordBar::empty(meter)
-        .to_text()
-        .map_err(|why| ChartRefusal::CannotEdit { bar: after, why })?;
-    let at = if before { anchor.line.0 } else { anchor.line.1 };
-    let head = header(text, chart, anchor.section)?;
-    let block = block(text, chart, anchor.section)?;
-    // Its place in the section, from 1: the lane's stamps after it move on.
-    let position = if before { 0 } else { anchor.index + 1 };
-    let mut edits = vec![
-        ((head.0, head.1), recount(&text[head.0..head.1], 1)),
-        ((at, at), format!("{empty}\n")),
-    ];
-    for lane in lanes(text, block) {
-        edits.push((lane, change_lane(&text[lane.0..lane.1], |lines| shift(lines, position, 1))));
-    }
-    Ok(splice(text, edits))
-}
-
-fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
-    if chart.sections[place.section].measures().len() < 2 {
-        return Err(ChartRefusal::OnlyBar { bar });
-    }
-    if places.iter().filter(|other| other.line == place.line).count() > 1 {
-        return Err(ChartRefusal::CannotEdit {
-            bar,
-            why: "it shares its line with another bar".to_owned(),
-        });
-    }
-    let head = header(text, chart, place.section)?;
-    let block = block(text, chart, place.section)?;
-    let mut edits = vec![((head.0, head.1), recount(&text[head.0..head.1], -1)), (place.line, String::new())];
-    for lane in lanes(text, block) {
-        // Its own words go; those after it move back a bar.
-        let bar = place.index + 1;
-        edits.push((
-            lane,
-            change_lane(&text[lane.0..lane.1], |lines| {
-                drop_bar(lines, bar);
-                shift(lines, bar, -1);
-            }),
-        ));
-    }
-    Ok(splice(text, edits))
 }
 
 /// The section kinds a chart names, by what a person calls them.
@@ -774,7 +717,7 @@ pub(crate) fn is_key_token(word: &str) -> bool {
     matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
 }
 
-fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
+pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
     let places = places(text, chart)?;
     let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
     let token = key_token(key);
