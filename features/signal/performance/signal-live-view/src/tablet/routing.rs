@@ -62,6 +62,7 @@ pub fn Routing() -> Element {
     };
     let placed = place(&layout, &blocks, |b| applied.get(&b.id).map(|(name, _)| name.clone()), algorithm);
     let modules = canvas_modules(placed, &faces);
+    let grid: Vec<(String, Vec<String>)> = modules.iter().map(|module| (module.name.clone(), module.ids())).collect();
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
     let picking = rig.clone();
     let host = signal_widgets::PopupHost::try_use();
@@ -86,7 +87,18 @@ pub fn Routing() -> Element {
             });
         }
         CanvasPick::Move(block, onto, module) => {
-            picking.edit_blocks(BlockEdit::Drop { block, onto, module });
+            let onto = if onto.starts_with("slot:") {
+                let profile = picking.profile.peek();
+                let lanes = &profile.playing_patch().chain.lanes;
+                let lane = lanes.iter().find(|lane| lane.blocks.iter().any(|each| each.id == block));
+                let ids: Vec<&str> = lane.iter().flat_map(|lane| &lane.blocks).map(|each| each.id.as_str()).collect();
+                into_empty(&grid, &ids, &block, module.as_deref().unwrap_or_default())
+            } else {
+                Some(onto)
+            };
+            if let Some(onto) = onto {
+                picking.edit_blocks(BlockEdit::Drop { block, onto, module });
+            }
         }
         CanvasPick::Clear => picking.select(None),
     };
@@ -312,6 +324,21 @@ fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<&'a Slot> {
             .iter()
             .find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id)
     })
+}
+
+/// The block of `lane` whose place `block` takes when it's put into module
+/// `into` on a slot nothing fills: it sounds after everything the `grid`
+/// draws up to that module, and before the rest.
+fn into_empty(grid: &[(String, Vec<String>)], lane: &[&str], block: &str, into: &str) -> Option<String> {
+    let from = lane.iter().position(|id| *id == block)?;
+    let module = grid.iter().position(|(name, _)| name == into)?;
+    let before = |id: &str| id != block && grid[..=module].iter().any(|(_, ids)| ids.iter().any(|each| each == id));
+    let to = match lane.iter().rposition(|id| before(id)) {
+        Some(last) if from < last => last,
+        Some(last) => last + 1,
+        None => 0,
+    };
+    Some(lane[to].to_owned())
 }
 
 /// A slot the patch doesn't play: off, or empty when it's an open one (a
@@ -754,6 +781,31 @@ mod tests {
         let played: Vec<String> = of("Drive").filter(|id| !id.starts_with("slot:")).collect();
         assert_eq!(played, ["drive-1", "delay", "drive-2"], "where it sounds");
         assert!(of("Time").all(|id| id.starts_with("slot:")));
+    }
+
+    #[test]
+    fn a_block_put_on_an_empty_slot_sounds_where_its_module_does() {
+        let grid = [
+            ("Drive", vec!["drive"]),
+            ("Motion", vec!["slot:Motion/Rotary"]),
+            ("Time", vec!["delay", "verb"]),
+        ]
+        .map(|(name, ids)| (name.to_owned(), ids.into_iter().map(str::to_owned).collect::<Vec<_>>()));
+        let onto = |lane: &[&str], block: &str, into: &str| into_empty(&grid, lane, block, into);
+        let lane = ["drive", "delay", "verb"];
+        assert_eq!(
+            onto(&lane, "verb", "Motion").as_deref(),
+            Some("delay"),
+            "back to just after the drive"
+        );
+        assert_eq!(onto(&lane, "delay", "Motion").as_deref(), Some("delay"), "where it is already");
+        assert_eq!(onto(&lane, "drive", "Time").as_deref(), Some("verb"), "last");
+        assert_eq!(
+            onto(&["delay", "verb"], "verb", "Motion").as_deref(),
+            Some("delay"),
+            "first, with nothing before"
+        );
+        assert_eq!(onto(&lane, "gone", "Motion"), None);
     }
 
     #[test]

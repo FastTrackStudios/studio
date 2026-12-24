@@ -107,7 +107,7 @@ pub fn NewRigWindow(
                                         refused.set(None);
                                     },
                                     onkeydown: move |event| {
-                                        if event.key() == Key::Enter {
+                                        if event.key().to_string() == "Enter" {
                                             event.stop_propagation();
                                             template.set(choice);
                                         }
@@ -127,7 +127,7 @@ pub fn NewRigWindow(
                         onclick: move |_| onclose.call(()),
                         // Enter is Create everywhere else in the window.
                         onkeydown: move |event| {
-                            if event.key() == Key::Enter {
+                            if event.key().to_string() == "Enter" {
                                 event.stop_propagation();
                                 onclose.call(());
                             }

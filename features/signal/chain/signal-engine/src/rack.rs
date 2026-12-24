@@ -258,7 +258,11 @@ impl RackPlayer {
             }
             if !on && slot.faded == 0 {
                 slot.rung = slot.rung.saturating_add(frames as u32);
-                slot.quiet = if loudest < QUIET { slot.quiet.saturating_add(frames as u32) } else { 0 };
+                slot.quiet = if loudest < QUIET {
+                    slot.quiet.saturating_add(frames as u32)
+                } else {
+                    0
+                };
                 slot.running = slot.quiet < self.quiet && slot.rung < self.tail;
             }
         }

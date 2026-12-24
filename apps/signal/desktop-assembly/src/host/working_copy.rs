@@ -120,7 +120,10 @@ impl WorkingCopy {
 
     /// What the library has it as; one a song brought, what it's called.
     pub fn name(&self) -> String {
-        self.file.borrow().clone().unwrap_or_else(|| self.with(|profile| profile.name.clone()))
+        self.file
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| self.with(|profile| profile.name.clone()))
     }
 
     /// What the library's rig was renamed to on its pages, its file not
@@ -291,7 +294,9 @@ fn mark(profile: &Profile) -> u64 {
     serde_json::to_vec(&profile)
         .unwrap_or_default()
         .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |mark, byte| (mark ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+        .fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
+            (mark ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 /// `value` as `path`, whole or not at all.
@@ -398,7 +403,10 @@ mod tests {
         assert!(again.opened_on(&song), "still what the song brought");
         assert!(again.take_joined() && !again.has_changes());
         assert_eq!(WorkingCopy::open(home.path(), "Worship Guitar 2").now().tempo_bpm, 61.0);
-        assert!(!WorkingCopy::of_song(home.path(), song).has_changes(), "the song's is as the song has it");
+        assert!(
+            !WorkingCopy::of_song(home.path(), song).has_changes(),
+            "the song's is as the song has it"
+        );
     }
 
     #[test]

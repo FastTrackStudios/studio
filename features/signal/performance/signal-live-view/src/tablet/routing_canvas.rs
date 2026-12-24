@@ -132,7 +132,8 @@ pub enum CanvasPick {
     /// the grid.
     Menu(String, (f64, f64)),
     /// A block dragged onto another: into its place, and into the module
-    /// named when that is another than its own.
+    /// named when that is another than its own. Or onto a slot nothing
+    /// fills, of another module.
     Move(String, String, Option<String>),
     /// Empty grid: nothing.
     Clear,
@@ -900,10 +901,12 @@ mod painter {
         /// The block whose place block `id` takes, dropped at `p`, and the
         /// module it goes into when that is another than its own.
         fn place_for(&self, id: &str, p: (f64, f64)) -> Option<(String, Option<String>)> {
-            let onto = self.block_under(p).filter(|onto| onto != id)?;
+            let Some(Hit::Cell(onto)) = self.under(p).filter(|hit| !matches!(hit, Hit::Cell(onto) if onto == id)) else {
+                return None;
+            };
             let module = self.modules.iter().find(|module| module.ids().contains(&onto))?;
             let another = !module.ids().iter().any(|each| each == id);
-            Some((onto, another.then(|| module.name.clone())))
+            (another || !onto.starts_with("slot:")).then(|| (onto, another.then(|| module.name.clone())))
         }
 
         /// A finger (or the mouse) down at `at`, element px: a pinch when it
