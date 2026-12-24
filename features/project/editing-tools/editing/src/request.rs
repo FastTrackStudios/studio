@@ -215,6 +215,7 @@ pub enum EditRequest {
         span: Option<Span>,
         #[serde(default)]
         classes: Vec<ClassLabel>,
+        /// Not yet: hits are found on the take that plays.
         #[serde(default)]
         all_takes: bool,
         #[serde(default)]
@@ -288,6 +289,8 @@ pub enum EditRequest {
         /// A protect zone over it.
         #[serde(default)]
         hold: bool,
+        /// Events a hand placed stay where it put them; otherwise their
+        /// placements are forgotten with the rest.
         #[serde(default)]
         keep_manual: bool,
     },

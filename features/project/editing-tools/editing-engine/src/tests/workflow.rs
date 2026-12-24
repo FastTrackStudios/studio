@@ -389,6 +389,50 @@ fn a_reverted_stretch_plays_as_recorded_again() {
     );
 }
 
+#[test]
+fn a_revert_keeps_what_a_hand_placed_only_when_asked() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, quantize(16));
+    let chosen = group(&edited).events.iter().find(|e| e.at > 2.6 && e.at < 4.7).unwrap().clone();
+    let to = plays(&edited, &chosen.id) + 0.02;
+    let placing = EditRequest::Place {
+        group: GROUP,
+        ids: vec![chosen.id.clone()],
+        to: editing::Shift::To { seconds: to },
+        snap: false,
+    };
+    let (placed, ..) = run(&engine, &edited, placing);
+    let revert = |keep_manual| EditRequest::Revert {
+        group: GROUP,
+        place: Where::span(2.5, 4.75),
+        hold: false,
+        keep_manual,
+    };
+    let (kept, ..) = run(&engine, &placed, revert(true));
+    assert!((plays(&kept, &chosen.id) - to).abs() < 1e-6, "where the hand put it");
+    let g = group(&kept);
+    let others = g.events.iter().filter(|e| e.at > 2.6 && e.at < 4.7 && (e.at - chosen.at).abs() > 0.05);
+    for e in others {
+        assert!((plays(&kept, &e.id) - e.at).abs() < 1e-6, "{} as recorded", e.id.0);
+    }
+    let (back, ..) = run(&engine, &placed, revert(false));
+    assert!((plays(&back, &chosen.id) - chosen.at).abs() < 1e-6, "as recorded");
+    assert_eq!(group(&back).event(&chosen.id).unwrap().placed, None, "and forgotten");
+}
+
+#[test]
+fn detecting_on_every_take_says_it_cant_yet() {
+    let (song, _, _, engine) = prepared();
+    let every = EditRequest::Detect {
+        group: GROUP,
+        span: None,
+        classes: Vec::new(),
+        all_takes: true,
+        settings: editing::DetectPatch::default(),
+    };
+    assert!(matches!(engine.edit(song, every), Err(editing::RequestError::NotYet { .. })));
+}
+
 // ── a plucked part, no drums anywhere ───────────────────────────────────
 
 /// The amp's latency behind the DI, samples.
