@@ -30,6 +30,11 @@ pub(crate) enum TabAsk {
 pub(crate) struct Strip {
     pub rigs: Signal<OpenRigs>,
     pub on_home: Signal<bool>,
+    /// Rigs open here ([`crate::SignalHost::opens_rigs`]); false: the strip
+    /// has the one rig's name alone, no Home and no +.
+    pub opens: bool,
+    /// That one rig's name.
+    pub one: Memo<String>,
     pub ask: Callback<TabAsk>,
 }
 
@@ -87,12 +92,16 @@ pub(crate) fn RigTabs(strip: Strip) -> Element {
 
 #[component]
 fn TabStrip(strip: Strip) -> Element {
-    let Strip { rigs, on_home, ask } = strip;
+    let Strip { rigs, on_home, opens, one, ask } = strip;
     let home = on_home();
     let rigs = rigs.read().clone();
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:2px; padding:0; min-width:0;",
-            TabFace { title: "Home", colour: None, open: home, onpress: move |()| ask.call(TabAsk::Home) }
+            if opens {
+                TabFace { title: "Home", colour: None, open: home, onpress: move |()| ask.call(TabAsk::Home) }
+            } else {
+                TabFace { title: one(), colour: None, open: true, onpress: |()| {} }
+            }
             // As many as are open: the strip scrolls when they don't fit.
             div { "data-tabs": "", style: "flex:0 1 auto; min-width:0; height:100%; display:flex; align-items:center; gap:2px; overflow-x:scroll; overflow-y:hidden; scrollbar-width:none;",
                 for rig in rigs.rigs().iter().cloned() {
@@ -114,7 +123,9 @@ fn TabStrip(strip: Strip) -> Element {
                     }
                 }
             }
-            NewTab { title: "New rig", onpress: move |_| ask.call(TabAsk::New) }
+            if opens {
+                NewTab { title: "New rig", onpress: move |_| ask.call(TabAsk::New) }
+            }
             TitleSpace {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT.ink};", "Signal" }
         }

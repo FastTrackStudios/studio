@@ -55,8 +55,11 @@ pub fn Routing() -> Element {
     let selected = rig.selected.read().clone().map(CanvasSel::Block);
     let picking = rig.clone();
     let on_pick = move |pick: CanvasPick| match pick {
-        // A slot the patch doesn't play: nothing to show.
-        CanvasPick::Block(id) if id.starts_with("slot:") => picking.select(None),
+        // A slot nothing fills: filled.
+        CanvasPick::Block(id) if id.starts_with("slot:") => match slot_of(&layout, &id) {
+            Some(slot) => picking.fill_slot(slot),
+            None => picking.select(None),
+        },
         CanvasPick::Block(id) => picking.select(Some(id)),
         // A module: its first block's controls.
         CanvasPick::Module(_, ids) => picking.select(ids.into_iter().find(|id| !id.starts_with("slot:"))),
@@ -228,13 +231,22 @@ fn live(
     }
 }
 
+/// A slot nothing fills, on the grid (names repeat between modules).
+fn slot_id(module: &str, slot: &Slot) -> String {
+    format!("slot:{module}/{}", slot.name)
+}
+
+fn slot_of<'a>(layout: &'a [Module], id: &str) -> Option<&'a Slot> {
+    layout.iter().find_map(|module| module.slots.iter().find(|slot| slot.name != "Patch Trim" && slot_id(&module.name, slot) == id))
+}
+
 /// A slot the patch doesn't play: off, or empty when it's an open one (a
 /// pedal slot, the second amp). The trim always plays, at the patch's
 /// level.
 fn slot(module: &str, slot: &Slot, limiter: Option<&Block>) -> Live {
     let trim = slot.name == "Patch Trim";
     Live {
-        id: format!("slot:{}", slot.name),
+        id: slot_id(module, slot),
         name: slot.name.clone(),
         module: module.to_string(),
         kind: slot.kind.clone(),
@@ -564,9 +576,9 @@ mod tests {
         assert_eq!(cell("drive-1").sub, "King of Tone");
         assert_eq!(cell("drive-1").keys[0], "drive:king of tone");
         assert!(!cell("chorus").lit);
-        assert!(!cell("slot:Rotary").lit);
-        assert!(cell("slot:Drive 3").empty);
-        assert!(cell("slot:Amp R").empty);
+        assert!(!cell("slot:Motion/Rotary").lit);
+        assert!(cell("slot:Drive/Drive 3").empty);
+        assert!(cell("slot:Amp/Amp R").empty);
     }
 
     #[test]

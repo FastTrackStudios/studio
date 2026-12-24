@@ -6,6 +6,7 @@
 //! key-bindings profile) replace a command's defaults ([`bindings`]).
 //! [`hint`] is a command's keys as a tooltip says them.
 
+use super::block_menu::Act;
 use action_call::Call;
 use key_bindings::{Binding, Chord, Context, KeyBindings, Keys, Lookup, Modifiers, Profile};
 
@@ -32,12 +33,14 @@ pub enum Command {
     Arrangement,
     /// The rig's changes saved in the library.
     Save,
+    /// To the block picked in the chain.
+    Block(Act),
     /// The progress bar shown or put away.
     ProgressBar,
 }
 
 /// Each command, its call's name, what it's called, and its default keys.
-const COMMANDS: [(Command, &str, &str, &[&str]); 13] = [
+const COMMANDS: [(Command, &str, &str, &[&str]); 20] = [
     (Command::Undo, "signal.undo", "Undo", &["<C-z>", "<D-z>"]),
     (Command::Save, "signal.save", "Save", &["<C-s>", "<D-s>"]),
     (Command::Redo, "signal.redo", "Redo", &["<C-S-z>", "<D-S-z>", "<C-y>"]),
@@ -50,6 +53,13 @@ const COMMANDS: [(Command, &str, &str, &[&str]); 13] = [
     (Command::Routing, "signal.view_routing", "Routing", &["<A-4>"]),
     (Command::Browser, "signal.view_browser", "Browser", &["<A-5>", "<C-b>", "<D-b>"]),
     (Command::Arrangement, "signal.view_arrangement", "Arrangement", &["<A-6>"]),
+    (Command::Block(Act::Bypass), "signal.block_bypass", "Bypass block", &["<A-b>"]),
+    (Command::Block(Act::Copy), "signal.block_copy", "Copy block", &["<C-c>", "<D-c>"]),
+    (Command::Block(Act::Cut), "signal.block_cut", "Cut block", &["<C-x>", "<D-x>"]),
+    (Command::Block(Act::Paste), "signal.block_paste", "Paste block", &["<C-v>", "<D-v>"]),
+    (Command::Block(Act::Delete), "signal.block_delete", "Delete block", &["<C-BS>", "<D-BS>"]),
+    (Command::Block(Act::Earlier), "signal.block_earlier", "Move block earlier", &["<A-Left>"]),
+    (Command::Block(Act::Later), "signal.block_later", "Move block later", &["<A-Right>"]),
     (Command::ProgressBar, "signal.progress_bar", "Progress bar", &["<C-p>", "<D-p>"]),
 ];
 

@@ -1,0 +1,298 @@
+//! Building a patch's chain: its blocks added, moved, copied, replaced and
+//! deleted, one [`BlockEdit`] at a time ([`edit_blocks`]). A block's id is
+//! what macros, switches and the rig address, so an edit keeps the ids of
+//! the blocks it isn't about; a macro lets go of a block that's gone.
+
+use alloc::{format, string::{String, ToString}, vec::Vec};
+
+use serde::{Deserialize, Serialize};
+use signal::{Block, Chain, Layer};
+
+use crate::{guitar::profile, presets::rank};
+
+/// One change to a chain's blocks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "block_edit")]
+pub enum BlockEdit {
+    /// `block`, just after block `after` and in its module; none: first.
+    Add { block: Block, after: Option<String> },
+    /// Block `block` just after block `after` (none: first), in the module
+    /// it lands in.
+    Move { block: String, after: Option<String> },
+    /// A copy of `block` just after it: a second drive into the first.
+    Stack { block: String },
+    /// `with` where `block` is, under its id: what it was set to goes, and
+    /// what macros moved on it, unless they are of one kind.
+    Replace { block: String, with: Block },
+    Delete { block: String },
+}
+
+/// Why an edit of a chain's blocks was refused.
+#[derive(Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+pub enum BlockError {
+    #[error("no block {0}")]
+    NoBlock(String),
+    #[error("the patch has no layer")]
+    NoLayer,
+}
+
+/// Does `edit` to `chain`: the id of the block it's about (a deleted one's
+/// neighbour, for the screen to pick; none when it was the only one).
+///
+/// # Errors
+///
+/// It names a block the chain hasn't ([`BlockError`]); the chain is
+/// unchanged.
+pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>, BlockError> {
+    match edit {
+        BlockEdit::Add { mut block, after } => {
+            let (lane, at) = place(chain, after.as_deref())?;
+            let layer = &mut chain.lanes[lane];
+            block.id = free_id(layer, &block.id);
+            let id = block.id.clone();
+            join(layer, at, block);
+            Ok(Some(id))
+        }
+        BlockEdit::Move { block, after } => {
+            if after.as_deref() == Some(block.as_str()) {
+                find(chain, &block)?;
+                return Ok(Some(block));
+            }
+            let (from, at) = find(chain, &block)?;
+            // Refused before anything moves.
+            place(chain, after.as_deref())?;
+            let mut moved = chain.lanes[from].blocks.remove(at);
+            let (lane, to) = place(chain, after.as_deref())?;
+            if lane != from {
+                let id = free_id(&chain.lanes[lane], &moved.id);
+                let (was, now) = (chain.lanes[from].name.clone(), chain.lanes[lane].name.clone());
+                for target in chain.macros.iter_mut().flat_map(|knob| &mut knob.targets) {
+                    if target.lane == was && target.block == moved.id {
+                        target.lane.clone_from(&now);
+                        target.block.clone_from(&id);
+                    }
+                }
+                moved.id = id;
+            }
+            let id = moved.id.clone();
+            join(&mut chain.lanes[lane], to, moved);
+            Ok(Some(id))
+        }
+        BlockEdit::Stack { block } => {
+            let (lane, at) = find(chain, &block)?;
+            let layer = &mut chain.lanes[lane];
+            let mut copy = layer.blocks[at].clone();
+            copy.id = free_id(layer, &copy.id);
+            let id = copy.id.clone();
+            layer.blocks.insert(at + 1, copy);
+            Ok(Some(id))
+        }
+        BlockEdit::Replace { block, mut with } => {
+            let (lane, at) = find(chain, &block)?;
+            let layer = &mut chain.lanes[lane];
+            let was = &layer.blocks[at];
+            let same_kind = was.kind == with.kind && was.algorithm == with.algorithm;
+            with.id.clone_from(&was.id);
+            with.module.clone_from(&was.module);
+            with.phase = was.phase;
+            layer.blocks[at] = with;
+            let name = layer.name.clone();
+            if !same_kind {
+                let_go(chain, &name, &block);
+            }
+            Ok(Some(block))
+        }
+        BlockEdit::Delete { block } => {
+            let (lane, at) = find(chain, &block)?;
+            let layer = &mut chain.lanes[lane];
+            layer.blocks.remove(at);
+            let next = layer.blocks.get(at).or(layer.blocks.last()).map(|block| block.id.clone());
+            let name = layer.name.clone();
+            let_go(chain, &name, &block);
+            Ok(next)
+        }
+    }
+}
+
+/// What a slot of `kind` ([`crate::layout::Slot`]) starts with, as block
+/// `id` called `name`: heard at once and gently, a delay on the tempo at an
+/// eighth note. None: a kind that needs a file (a capture's), or that
+/// nothing plays.
+#[must_use]
+pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
+    /// The contract's note values: 1/8.
+    const EIGHTH: f64 = 9.0;
+    let (processor, values): (&str, &[(&str, f64)]) = match kind {
+        "compressor" => ("comp", &[("threshold", -24.0), ("ratio", 3.0)]),
+        "gate" => ("gate", &[("threshold", -60.0)]),
+        "limiter" => ("limiter", &[]),
+        "eq" | "volume" => ("eq", &[("output_gain", 0.0)]),
+        "pitch" => ("pitch", &[("semitones", 12.0), ("algo", profile::PITCH_POLY_OCTAVE), ("mix", 0.4)]),
+        "drive" | "boost" => ("saturation", &[("profile", profile::SAT_TRANSISTOR), ("drive", 0.45)]),
+        "chorus" => ("modulation", &[("profile", profile::MOD_CE2), ("mix", 0.5)]),
+        "flanger" => ("modulation", &[("profile", profile::MOD_FLANGER), ("mix", 0.5)]),
+        "vibrato" => ("modulation", &[("profile", profile::MOD_VIBRATO)]),
+        "trem" => ("modulation", &[("profile", profile::MOD_OPTO), ("depth", 0.5)]),
+        "delay" => (
+            "delay",
+            &[("profile", profile::DELAY_DIGITAL), ("mix", 0.3), ("feedback", 0.35), ("link", 1.0), ("time_sync", 1.0), ("div_l", EIGHTH), ("div_r", EIGHTH)],
+        ),
+        "reverb" => ("reverb", &[("profile", profile::VERB_PLATE), ("mix", 0.25), ("decay", 0.4), ("width", 1.0)]),
+        _ => return None,
+    };
+    let params = values.iter().map(|(key, value)| ((*key).to_string(), *value)).collect();
+    Some(Block { name: name.to_string(), params, ..Block::signal(id, processor) })
+}
+
+/// The block a new block `id` goes after in `chain`: the last one that
+/// comes before it in a guitar rig's order. None: first.
+#[must_use]
+pub fn comes_after(chain: &Chain, id: &str) -> Option<String> {
+    let new = rank(id);
+    let blocks = chain.lanes.first().map(|lane| lane.blocks.as_slice()).unwrap_or_default();
+    blocks.iter().rev().find(|block| rank(&block.id) <= new).map(|block| block.id.clone())
+}
+
+/// Where block `id` is: its layer and its place there.
+fn find(chain: &Chain, id: &str) -> Result<(usize, usize), BlockError> {
+    chain
+        .lanes
+        .iter()
+        .enumerate()
+        .find_map(|(lane, layer)| Some((lane, layer.blocks.iter().position(|block| block.id == id)?)))
+        .ok_or_else(|| BlockError::NoBlock(id.to_string()))
+}
+
+/// Where a block put after `after` goes (none: first of the first layer).
+fn place(chain: &Chain, after: Option<&str>) -> Result<(usize, usize), BlockError> {
+    match after {
+        Some(after) => find(chain, after).map(|(lane, at)| (lane, at + 1)),
+        None if chain.lanes.is_empty() => Err(BlockError::NoLayer),
+        None => Ok((0, 0)),
+    }
+}
+
+/// `block` in `layer` at `at`, in the module of the one before it (the one
+/// after, when it's first).
+fn join(layer: &mut Layer, at: usize, mut block: Block) {
+    let beside = at.checked_sub(1).and_then(|before| layer.blocks.get(before)).or(layer.blocks.get(at));
+    if let Some(beside) = beside {
+        block.module.clone_from(&beside.module);
+        block.phase = beside.phase;
+    }
+    layer.blocks.insert(at, block);
+}
+
+/// No macro moves block `block` of layer `lane` any more.
+fn let_go(chain: &mut Chain, lane: &str, block: &str) {
+    for knob in &mut chain.macros {
+        knob.targets.retain(|target| target.lane != lane || target.block != block);
+    }
+}
+
+/// `base` when no block of `layer` has it, else `base-2`, `base-3`…
+/// (counting on from a base that ends so).
+fn free_id(layer: &Layer, base: &str) -> String {
+    let taken = |id: &str| layer.blocks.iter().any(|block| block.id == id);
+    if !taken(base) {
+        return base.to_string();
+    }
+    let stem = match base.rsplit_once('-') {
+        Some((stem, number)) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => stem,
+        _ => base,
+    };
+    (2..).map(|n| format!("{stem}-{n}")).find(|id| !taken(id)).unwrap_or_default()
+}
+
+/// The blocks of `chain`, by id, in order.
+#[cfg(test)]
+fn ids(chain: &Chain) -> Vec<&str> {
+    chain.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.id.as_str()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use signal::{Macro, MacroTarget};
+
+    fn chain() -> Chain {
+        let mut chain = Chain::serial("Lead", ["drive-1", "amp", "verb"].map(|id| Block::signal(id, id)).into());
+        chain.lanes[0].blocks[1].module = Some("amp".into());
+        let lane = chain.lanes[0].name.clone();
+        let target = |block: &str| MacroTarget { lane: lane.clone(), block: block.into(), param: "mix".into(), ..MacroTarget::default() };
+        chain.macros = alloc::vec![Macro { name: "Space".into(), targets: alloc::vec![target("verb"), target("amp")], ..Macro::default() }];
+        chain
+    }
+
+    #[test]
+    fn a_block_is_added_after_another_in_its_module() {
+        let mut chain = chain();
+        let id = edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("amp", "nam"), after: Some("amp".into()) }).expect("added");
+        assert_eq!(id.as_deref(), Some("amp-2"), "an id of its own");
+        assert_eq!(ids(&chain), ["drive-1", "amp", "amp-2", "verb"]);
+        assert_eq!(chain.lanes[0].blocks[2].module.as_deref(), Some("amp"));
+        edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("comp", "comp"), after: None }).expect("added");
+        assert_eq!(ids(&chain)[0], "comp");
+    }
+
+    #[test]
+    fn a_new_delay_is_on_the_tempo_at_an_eighth_and_goes_where_a_delay_goes() {
+        let delay = starting("delay", "delay", "DLY 1").expect("a delay");
+        assert_eq!((delay.params["time_sync"], delay.params["div_l"], delay.params["div_r"]), (1.0, 9.0, 9.0));
+        let chain = chain();
+        assert_eq!(comes_after(&chain, "delay").as_deref(), Some("verb"));
+        assert_eq!(comes_after(&chain, "drive-2").as_deref(), Some("drive-1"));
+        assert_eq!(comes_after(&chain, "gate"), None, "first");
+        assert_eq!(starting("amp", "amp", "Amp L"), None, "a capture is picked, not made up");
+    }
+
+    #[test]
+    fn a_block_moves_either_way_and_onto_itself_stays() {
+        let mut chain = chain();
+        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: Some("verb".into()) }).expect("moved");
+        assert_eq!(ids(&chain), ["amp", "verb", "drive-1"]);
+        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: None }).expect("moved");
+        assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
+        edit_blocks(&mut chain, BlockEdit::Move { block: "amp".into(), after: Some("amp".into()) }).expect("stays");
+        assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
+    }
+
+    #[test]
+    fn a_stacked_copy_counts_on() {
+        let mut chain = chain();
+        assert_eq!(edit_blocks(&mut chain, BlockEdit::Stack { block: "drive-1".into() }), Ok(Some("drive-2".into())));
+        assert_eq!(ids(&chain), ["drive-1", "drive-2", "amp", "verb"]);
+    }
+
+    #[test]
+    fn a_replaced_block_keeps_its_place_and_macros_only_of_its_kind() {
+        let mut chain = chain();
+        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "verb") }).expect("replaced");
+        assert_eq!(chain.macros[0].targets.len(), 2, "one of its kind keeps its macros");
+        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "delay") }).expect("replaced");
+        assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
+        assert_eq!(chain.macros[0].targets.len(), 1);
+    }
+
+    #[test]
+    fn a_deleted_block_leaves_its_macros_and_picks_a_neighbour() {
+        let mut chain = chain();
+        assert_eq!(edit_blocks(&mut chain, BlockEdit::Delete { block: "verb".into() }), Ok(Some("amp".into())));
+        assert_eq!(chain.macros[0].targets.len(), 1);
+    }
+
+    #[test]
+    fn a_block_that_isnt_there_is_refused_and_nothing_changes() {
+        let mut chain = chain();
+        let before = chain.clone();
+        for edit in [
+            BlockEdit::Move { block: "amp".into(), after: Some("gone".into()) },
+            BlockEdit::Move { block: "gone".into(), after: None },
+            BlockEdit::Stack { block: "gone".into() },
+            BlockEdit::Delete { block: "gone".into() },
+        ] {
+            assert_eq!(edit_blocks(&mut chain, edit), Err(BlockError::NoBlock("gone".into())));
+        }
+        assert_eq!(chain, before);
+    }
+}

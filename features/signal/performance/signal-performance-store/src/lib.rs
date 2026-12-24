@@ -153,8 +153,28 @@ pub fn compose_links(profile: &mut Profile, modules: &Path) {
     }
 }
 
+/// Each patch of `profile` let go of the linked module presets it no longer
+/// plays as (a knob turned, a block gone): laid on it when it's next read,
+/// they would undo that. `profile`'s files are named as the presets' are.
+fn let_go_of_links(profile: &mut Profile, modules: &Path) {
+    let find = |module: &str, preset: &str| presets::read::<signal_performance::presets::ModulePreset>(modules, module, preset).ok();
+    for patch in profile.stacks.iter_mut().flat_map(|stack| &mut stack.patches) {
+        let chain = &patch.chain;
+        let plays_as = |links: &[signal_performance::presets::ModuleLink]| {
+            let mut laid = chain.clone();
+            signal_performance::presets::compose(&mut laid, links, &find);
+            laid == *chain
+        };
+        // Together first: one may lie over a part of another.
+        if !patch.modules.is_empty() && !plays_as(&patch.modules) {
+            patch.modules.retain(|link| plays_as(std::slice::from_ref(link)));
+        }
+    }
+}
+
 /// Writes `profile` as pretty JSON to `path` atomically, its files named
-/// relative to its home ([`Places::portable`]).
+/// relative to its home ([`Places::portable`]), without the module links it
+/// no longer plays as.
 ///
 /// # Errors
 ///
@@ -164,6 +184,7 @@ pub fn save_profile(path: impl AsRef<Path>, profile: &Profile) -> Result<(), Fil
     let Some(places) = places_of(path) else { return write_json(path, profile) };
     let mut portable = profile.clone();
     places.map_profile(&mut portable, Places::portable);
+    let_go_of_links(&mut portable, &places.home.join("presets").join("modules"));
     write_json(path, &portable)
 }
 

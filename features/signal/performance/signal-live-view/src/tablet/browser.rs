@@ -314,14 +314,6 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
     }
 }
 
-/// Whether a tap on one of `kind`'s things does anything now.
-fn applies(kind: &Kind, rig: &Rig) -> bool {
-    match kind {
-        Kind::Patches | Kind::Profiles | Kind::Module(_) | Kind::Block(_) => true,
-        Kind::Captures(m) => target_block(rig, m).is_some(),
-    }
-}
-
 /// Profile `name`'s patches in a menu at `(x, y)`; one picked, where it
 /// goes in the profile loaded, then it taken there (played at once).
 fn take_from(rig: &Rig, host: Option<signal_widgets::PopupHost>, name: &str, x: f64, y: f64) {
@@ -372,14 +364,17 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
         }
         Kind::Module(m) => rig.apply_module_preset(m, &t.id),
         Kind::Block(b) => rig.apply_block_preset_to_patch(b, &t.id),
-        Kind::Captures(m) => match target_block(rig, m) {
+        Kind::Captures(m) => match target_block(rig, m).filter(|_| rig.filling.peek().is_none()) {
             Some(block) => {
                 if let Err(why) = rig.set_capture(&block, Path::new(&t.id)) {
                     tracing::warn!(%why, "the capture wasn't swapped in");
                     rig.say(format!("Not swapped: {why}"));
                 }
             }
-            None => rig.say(format!("No {m} block in this patch")),
+            None => {
+                let id = signal_performance::presets::module_blocks(m).first().copied().unwrap_or("amp");
+                rig.fill_with_capture(id, &t.id);
+            }
         },
     }
 }
@@ -429,6 +424,15 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
             kind_id.set(kind.id());
         }
     }
+    // A slot waits for a capture: its folders.
+    let mut waited = use_signal(|| false);
+    let waits = rig.filling.read().is_some();
+    if *waited.peek() != waits {
+        waited.set(waits);
+        if waits {
+            kind_id.set(Kind::Captures("Amp".into()).id());
+        }
+    }
     let mut query = use_signal(String::new);
     let mut searching = use_signal(|| false);
     let kind = all.iter().find(|k| k.id() == kind_id()).cloned().unwrap_or(Kind::Patches);
@@ -462,7 +466,6 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
         }
     };
     let items = things(&kind, &rig, &disk);
-    let can = applies(&kind, &rig);
     let columns = matches!(kind, Kind::Module(_));
     rsx! {
         div {
@@ -518,9 +521,9 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
                     if !q.is_empty() {
                         SearchResults { disk: disk.clone(), kinds: all.clone(), q: q.clone(), raw: raw.clone() }
                     } else if columns {
-                        PresetColumns { kind: kind.clone(), items, applies: can }
+                        PresetColumns { kind: kind.clone(), items }
                     } else {
-                        ThingList { kind: kind.clone(), items, applies: can }
+                        ThingList { kind: kind.clone(), items }
                     }
                 }
             }
@@ -573,7 +576,7 @@ fn KindRow(kind: Kind, on: bool, items: Vec<Thing>, onclick: EventHandler<MouseE
 /// A kind's things as rows, under their group's heading (a patch's stack,
 /// a capture's folder).
 #[component]
-fn ThingList(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
+fn ThingList(kind: Kind, items: Vec<Thing>) -> Element {
     let mut last = String::new();
     let rows: Vec<(Option<String>, Thing)> = items
         .into_iter()
@@ -599,7 +602,7 @@ fn ThingList(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
                             span { style: "font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_2};", "{h}" }
                         }
                     }
-                    Row { kind: kind.clone(), item: i.clone(), sub: i.from.clone(), applies }
+                    Row { kind: kind.clone(), item: i.clone(), sub: i.from.clone() }
                 }
             }
         }
@@ -608,7 +611,7 @@ fn ThingList(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
 
 /// One thing: its mark, its name, where it's used, its state.
 #[component]
-fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
+fn Row(kind: Kind, item: Thing, sub: String) -> Element {
     let rig = use_context::<Rig>();
     let host = signal_widgets::PopupHost::try_use();
     let on = item.state.is_some();
@@ -625,7 +628,6 @@ fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
     let (k2, i2) = (kind.clone(), item.clone());
     rsx! {
         button {
-            disabled: !applies,
             "data-browser-thing": "{thing}",
             "data-browser-playing": if on { "true" } else { "" },
             style: "position: relative; width: 100%; box-sizing: border-box; min-height: 56px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 6px 16px; border: none; text-align: left; background: {pick(on, \"rgba(255,255,255,0.06)\", CLEAR)}; color: {INK}; font-family: {FONT}; cursor: {pick(applies, \"pointer\", \"default\")};",
@@ -666,7 +668,7 @@ fn Row(kind: Kind, item: Thing, sub: String, applies: bool) -> Element {
 /// A module's presets on the left; the picked one's variations on the
 /// right (old Signal's preset columns). Narrow, the two are steps.
 #[component]
-fn PresetColumns(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
+fn PresetColumns(kind: Kind, items: Vec<Thing>) -> Element {
     let mut groups: Vec<(String, String, Vec<Thing>)> = Vec::new();
     for i in items {
         match groups.last_mut() {
@@ -743,7 +745,7 @@ fn PresetColumns(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
                             span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{name}" }
                         }
                         for v in vars.into_iter() {
-                            Variation { key: "{v.id}", kind: kind.clone(), item: v.clone(), colour: colour.clone(), applies }
+                            Variation { key: "{v.id}", kind: kind.clone(), item: v.clone(), colour: colour.clone() }
                         }
                     }
                 }
@@ -755,7 +757,7 @@ fn PresetColumns(kind: Kind, items: Vec<Thing>, applies: bool) -> Element {
 /// One variation: a state glyph and its name. The one in use sits lifted,
 /// a bar down its edge.
 #[component]
-fn Variation(kind: Kind, item: Thing, colour: String, applies: bool) -> Element {
+fn Variation(kind: Kind, item: Thing, colour: String) -> Element {
     let rig = use_context::<Rig>();
     let on = item.state.is_some();
     let bg = if on { UP.to_string() } else { CLEAR.to_string() };
@@ -763,7 +765,6 @@ fn Variation(kind: Kind, item: Thing, colour: String, applies: bool) -> Element 
     let (k2, i2) = (kind.clone(), item.clone());
     rsx! {
         button {
-            disabled: !applies,
             "data-browser-thing": "{thing}",
             "data-browser-playing": if on { "true" } else { "" },
             style: "position: relative; width: 100%; display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 12px 16px; border: none; border-bottom: 1px solid {RULE}; text-align: left; background: {bg}; color: {INK}; font-family: {FONT}; cursor: {pick(applies, \"pointer\", \"default\")};",
@@ -812,8 +813,7 @@ fn SearchResults(disk: Disk, kinds: Vec<Kind>, q: String, raw: String) -> Elemen
                     (_, true) => k.label(),
                     (_, false) => format!("{} · {}", k.label(), i.from),
                 };
-                let can = applies(&k, &rig);
-                rsx! { Row { key: "{n}", kind: k.clone(), item: i.clone(), sub, applies: can } }
+                rsx! { Row { key: "{n}", kind: k.clone(), item: i.clone(), sub } }
             }
         }
     }

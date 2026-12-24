@@ -1,0 +1,182 @@
+//! What can be done to a block of the chain: copied, pasted after, doubled,
+//! moved along the chain, deleted. One menu, from the block's name over its
+//! controls; the same by keys ([`run`]).
+
+use dioxus::prelude::*;
+use signal::{Block, Chain};
+use signal_performance::blocks::BlockEdit;
+use signal_widgets::PopupHost;
+
+use super::menu::{Item, Picked, open_menu_by};
+use super::tokens::*;
+use crate::{adapter::Rig, rig};
+
+const BYPASS: &str = "bypass";
+const COPY: &str = "copy";
+const CUT: &str = "cut";
+const PASTE: &str = "paste";
+const DOUBLE: &str = "double";
+const EARLIER: &str = "earlier";
+const LATER: &str = "later";
+const DELETE: &str = "delete";
+
+/// The block last copied, for any rig open.
+static COPIED: GlobalSignal<Option<Block>> = Signal::global(|| None);
+
+/// What the keys and the menu do to the block picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Act {
+    Bypass,
+    Copy,
+    Cut,
+    Paste,
+    Double,
+    Earlier,
+    Later,
+    Delete,
+}
+
+impl Act {
+    fn named(id: &str) -> Option<Act> {
+        Some(match id {
+            BYPASS => Act::Bypass,
+            COPY => Act::Copy,
+            CUT => Act::Cut,
+            PASTE => Act::Paste,
+            DOUBLE => Act::Double,
+            EARLIER => Act::Earlier,
+            LATER => Act::Later,
+            DELETE => Act::Delete,
+            _ => return None,
+        })
+    }
+}
+
+/// The blocks beside `id` in its lane: the one before it and the one after.
+fn beside<'a>(chain: &'a Chain, id: &str) -> (Option<&'a Block>, Option<&'a Block>) {
+    let Some((lane, at)) = chain.lanes.iter().find_map(|lane| Some((lane, lane.blocks.iter().position(|block| block.id == id)?))) else {
+        return (None, None);
+    };
+    (at.checked_sub(1).and_then(|before| lane.blocks.get(before)), lane.blocks.get(at + 1))
+}
+
+/// `id` one place along its lane, `later` or earlier; none at its end.
+fn moved(chain: &Chain, id: &str, later: bool) -> Option<BlockEdit> {
+    let (before, after) = beside(chain, id);
+    let after = if later {
+        Some(after?.id.clone())
+    } else {
+        // After the one before the one before (none: first).
+        beside(chain, &before?.id).0.map(|block| block.id.clone())
+    };
+    Some(BlockEdit::Move { block: id.to_owned(), after })
+}
+
+/// `act` done to block `id` of the playing patch.
+pub(super) fn run(rig: &Rig, id: &str, act: Act) {
+    let chain = rig.profile.peek().playing_patch().chain.clone();
+    let block = id.to_owned();
+    let copy = || {
+        if let Some(found) = chain.lanes.iter().flat_map(|lane| &lane.blocks).find(|block| block.id == id) {
+            *COPIED.write() = Some(found.clone());
+        }
+    };
+    let edit = match act {
+        Act::Bypass => return rig.set_bypass(id, None),
+        Act::Copy => return copy(),
+        Act::Cut => {
+            copy();
+            Some(BlockEdit::Delete { block })
+        }
+        Act::Paste => COPIED.peek().clone().map(|copied| BlockEdit::Add { block: copied, after: Some(block) }),
+        Act::Double => Some(BlockEdit::Stack { block }),
+        Act::Earlier => moved(&chain, id, false),
+        Act::Later => moved(&chain, id, true),
+        Act::Delete => Some(BlockEdit::Delete { block }),
+    };
+    if let Some(edit) = edit {
+        rig.edit_blocks(edit);
+    }
+}
+
+/// The menu of block `block` in `chain`; `copied`: what Paste would add.
+fn items(chain: &Chain, block: &Block, copied: Option<&Block>) -> Vec<Item> {
+    let (before, after) = beside(chain, &block.id);
+    let none = |found: bool, why: &str| (!found).then(|| why.to_owned());
+    let past = |beside: Option<&Block>| beside.map(rig::block_name).unwrap_or_default();
+    vec![
+        Item::head(rig::block_name(block)),
+        Item::run(BYPASS, "Bypass").checked(block.bypass),
+        Item::Sep,
+        Item::run(COPY, "Copy"),
+        Item::run(CUT, "Cut"),
+        Item::run(PASTE, "Paste after").detail(copied.map(rig::block_name).unwrap_or_default()).unless(none(copied.is_some(), "Nothing copied")),
+        Item::run(DOUBLE, "Duplicate"),
+        Item::Sep,
+        Item::run(EARLIER, "Move earlier").detail(past(before)).unless(none(before.is_some(), "First in the chain")),
+        Item::run(LATER, "Move later").detail(past(after)).unless(none(after.is_some(), "Last in the chain")),
+        Item::Sep,
+        Item::delete(DELETE, "Delete"),
+    ]
+}
+
+/// Block `block`'s name over its controls, `words` of it: its menu.
+#[component]
+pub(super) fn BlockButton(block: Block, words: String) -> Element {
+    let rig = use_context::<Rig>();
+    let host = PopupHost::try_use();
+    rsx! {
+        button {
+            "data-block-menu": "{block.id}",
+            "aria-label": "{words} actions",
+            style: "height: {HIT}px; min-width: 0; flex-shrink: 2; display: flex; align-items: center; gap: 8px; overflow: hidden; padding: 0 10px; border: none; border-radius: {R}; background: transparent; color: {INK_2}; font-family: {FONT}; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: pointer;",
+            onclick: move |e: MouseEvent| {
+                e.stop_propagation();
+                let (at, within) = (e.client_coordinates(), e.element_coordinates());
+                let (left, top) = (at.x - within.x, at.y - within.y);
+                let items = items(&rig.profile.peek().playing_patch().chain, &block, COPIED.peek().as_ref());
+                let (rig, id) = (rig.clone(), block.id.clone());
+                let on_pick = EventHandler::new(move |picked: Picked| {
+                    if let Some(act) = Act::named(&picked.id) {
+                        run(&rig, &id, act);
+                    }
+                });
+                open_menu_by(host, left, top + f64::from(HIT) + 4.0, top, items, on_pick);
+            },
+            "{words}"
+            svg { width: "8", height: "5", view_box: "0 0 8 5", style: "display: block; flex-shrink: 0;",
+                path { d: "M1 1l3 3 3-3", fill: "none", stroke: INK_3, stroke_width: "1.5", stroke_linecap: "round" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chain() -> Chain {
+        Chain::serial("Lead", ["drive", "amp", "verb"].map(|id| Block::signal(id, id)).into())
+    }
+
+    #[test]
+    fn a_block_moves_one_place_and_not_past_an_end() {
+        let chain = chain();
+        let to = |after: Option<&str>| Some(BlockEdit::Move { block: "amp".into(), after: after.map(Into::into) });
+        assert_eq!(moved(&chain, "amp", true), to(Some("verb")));
+        assert_eq!(moved(&chain, "amp", false), to(None), "first");
+        assert_eq!(moved(&chain, "drive", false), None);
+        assert_eq!(moved(&chain, "verb", true), None);
+        assert_eq!(moved(&chain, "gone", true), None);
+    }
+
+    #[test]
+    fn every_item_of_the_menu_does_something() {
+        let chain = chain();
+        for item in items(&chain, &chain.lanes[0].blocks[1], None) {
+            if let Item::Run { id, .. } | Item::Delete { id, .. } = item {
+                assert!(Act::named(&id).is_some(), "{id}");
+            }
+        }
+    }
+}

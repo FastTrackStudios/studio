@@ -20,7 +20,10 @@ use parameters::{Normalized, Parameter};
 use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId};
 use tuner_dsp::{self as pitch, TunerReading};
 
-use crate::logic;
+use signal_performance::blocks::{BlockEdit, comes_after, starting};
+use signal_performance::layout::Slot;
+
+use crate::{follow, logic};
 
 /// What the screen plays and edits, handed over by the app: the rig, its
 /// files and the foot controller (each a contract's service, wired by an
@@ -215,6 +218,8 @@ pub struct Rig {
     pub profile: Signal<Profile>,
     /// The block picked in the chain (the old routing selection).
     pub selected: Signal<Option<String>>,
+    /// The slot tapped that a capture is being picked for.
+    pub filling: Signal<Option<Slot>>,
     pub health: Signal<Health>,
     pub toast: Signal<Option<(String, Instant)>>,
     pub pressed: Signal<Option<Press>>,
@@ -333,6 +338,7 @@ impl Rig {
             pressed: Signal::new(None),
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
+            filling: Signal::new(None),
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
             program: Signal::new(false),
@@ -472,8 +478,11 @@ impl Rig {
 
     /// Pick a block in the chain (`None`: let it go).
     pub fn select(&self, block: Option<String>) {
-        let mut selected = self.selected;
+        let (mut selected, mut filling) = (self.selected, self.filling);
         selected.set(block);
+        if filling.peek().is_some() {
+            filling.set(None);
+        }
     }
 
     /// Does `action` on the profile, and what it says on the rig.
@@ -535,32 +544,22 @@ impl Rig {
     /// profile edited (the engine builds the patch again and swaps it in
     /// with the switch's fade).
     pub fn set_capture(&self, block: &str, path: &std::path::Path) -> Result<(), String> {
-        let (id, mut chain) = {
-            let profile = self.profile.peek();
-            (profile.playing_id(), profile.playing_patch().chain.clone())
-        };
-        let found = chain
-            .lanes
-            .iter_mut()
-            .flat_map(|lane| lane.blocks.iter_mut())
-            .find(|b| b.id == block)
-            .ok_or_else(|| format!("no block {block} in the playing patch"))?;
-        found.state = Some(path.display().to_string());
-        let mut signal = self.profile;
-        if let Some(patch) = signal.write().playing_patch_mut() {
-            patch.chain = chain;
-        }
-        tracing::info!(%id, %block, capture = %path.display(), "capture swapped");
-        self.edit()
+        let path = path.display().to_string();
+        tracing::info!(%block, capture = %path, "capture swapped");
+        if self.change_block(block, |found| found.state = Some(path)) { Ok(()) } else { Err(format!("no block {block} in the playing patch")) }
     }
 
     /// Turn macro `name` of the playing patch to `value` (0 to 1): every
     /// parameter it moves, in the profile (the engine sets them).
     pub fn set_macro(&self, name: &str, value: f64) {
+        let was = self.profile.peek().clone();
         let mut signal = self.profile;
         let moved = signal.write().set_macro(name, value);
         match moved {
-            Ok(moved) => self.send_moved(&moved),
+            Ok(moved) => {
+                self.turned(&format!("macro {name}"), || was);
+                self.send_moved(&moved);
+            }
             Err(why) => tracing::warn!(%why, %name, "macro not turned"),
         }
     }
@@ -602,10 +601,17 @@ impl Rig {
                 return;
             }
         };
-        for (key, value) in &preset.params {
-            self.set_parameter(block, key, *value);
+        if self.override_scope().is_some() {
+            for (key, value) in &preset.params {
+                self.set_parameter(block, key, *value);
+            }
+            self.set_bypass(block, Some(preset.bypass));
+        } else {
+            self.change_block(block, |found| {
+                found.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
+                found.bypass = preset.bypass;
+            });
         }
-        self.set_bypass(block, Some(preset.bypass));
         let mut applied = self.applied;
         applied.write().insert(block.to_owned(), (name.to_owned(), preset));
     }
@@ -649,27 +655,79 @@ impl Rig {
     /// through the document), and on the rig (`replace_patch`, its blocks
     /// rebuilt). What `change` says, or why it was refused (said too).
     fn change_playing<T>(&self, change: impl FnOnce(&mut signal::Chain) -> Result<T, String>) -> Result<T, ()> {
-        let (id, mut chain) = {
-            let profile = self.profile.peek();
-            (profile.playing_id(), profile.playing_patch().chain.clone())
-        };
-        let out = match change(&mut chain) {
-            Ok(out) => out,
-            Err(why) => {
-                self.say(why);
-                return Err(());
-            }
-        };
-        let mut signal = self.profile;
-        if let Some(patch) = signal.write().playing_patch_mut() {
-            patch.chain = chain.clone();
-        }
-        if let Err(why) = self.live.rig.replace_patch(&id, &chain) {
-            tracing::warn!(%why, %id, "the rig didn't take the patch");
-            self.say(format!("Not on the rig: {why}"));
-        }
-        self.say_refused(self.edit());
+        let mut next = self.profile.peek().clone();
+        let Some(patch) = next.playing_patch_mut() else { return Err(()) };
+        let out = change(&mut patch.chain).map_err(|why| self.say(why))?;
+        self.change(next);
         Ok(out)
+    }
+
+    /// Block `block` of the playing patch changed by `change`: heard, kept
+    /// and undoable. False: no such block.
+    fn change_block(&self, block: &str, change: impl FnOnce(&mut signal::Block)) -> bool {
+        let mut next = self.profile.peek().clone();
+        let Some(found) = next.block_mut(block) else { return false };
+        change(found);
+        self.change(next);
+        true
+    }
+
+    /// The profile edited, as `next`: heard, kept and undoable.
+    fn change(&self, next: Profile) {
+        let was = self.profile.peek().clone();
+        if was == next {
+            return;
+        }
+        self.did(Step::Profile(was));
+        self.put_profile(next);
+    }
+
+    /// `change` made to the playing patch's blocks, and the block it's about
+    /// picked: that one (none: refused, or no block is left).
+    pub fn edit_blocks(&self, change: BlockEdit) -> Option<String> {
+        let Playing { stack, patch } = self.profile.peek().playing.clone();
+        let made = self.edit_profile(signal_performance::ProfileEdit::Blocks { stack, patch, change }).ok()?;
+        self.select(made.block.clone());
+        made.block
+    }
+
+    /// `block` added to the playing patch, where one of its id goes in a rig.
+    pub fn add_block(&self, block: signal::Block) -> Option<String> {
+        let after = comes_after(&self.profile.peek().playing_patch().chain, &block.id);
+        self.edit_blocks(BlockEdit::Add { block, after })
+    }
+
+    /// `slot`, which nothing fills, tapped: what one of its kind starts with
+    /// is put in it. A capture's waits for the one picked in the browser
+    /// ([`Rig::fill_with_capture`]).
+    pub fn fill_slot(&self, slot: &Slot) {
+        let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
+        if let Some(block) = starting(&slot.kind, id, &slot.name) {
+            self.add_block(block);
+        } else if slot.kind == "amp" {
+            self.select(None);
+            let mut filling = self.filling;
+            filling.set(Some(slot.clone()));
+        } else {
+            self.say(format!("No {} to add", slot.name));
+        }
+    }
+
+    /// Capture `path` in a new block: the slot waiting for it, else `id`'s.
+    pub fn fill_with_capture(&self, id: &str, path: &str) -> Option<String> {
+        let slot = self.filling.peek().clone();
+        let id = slot.as_ref().and_then(|slot| slot.blocks.first()).map_or(id, String::as_str);
+        let name = std::path::Path::new(path).parent().and_then(|folder| folder.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let block = signal::Block { name: name.unwrap_or_default(), state: Some(path.to_owned()), ..signal::Block::signal(id, "nam") };
+        self.add_block(block)
+    }
+
+    /// Knob `knob` turned, from the profile `was`: undoable, a turn a step.
+    fn turned(&self, knob: &str, was: impl FnOnce() -> Profile) {
+        let knob = format!("{} {knob}", self.profile.peek().playing_id());
+        if self.live.history.borrow_mut().turned(&knob, Instant::now(), was) {
+            self.history_changed();
+        }
     }
 
     /// The playing patch's block `block` as a preset: its values and on/off.
@@ -748,23 +806,9 @@ impl Rig {
             self.live.rig.bypass(&self.profile.peek().playing_id(), block, now);
             return;
         }
-        let mut signal = self.profile;
-        let mut profile = signal.write();
-        let Some(found) = profile.block_mut(block) else {
+        if !self.change_block(block, |found| found.bypass = bypass.unwrap_or(!found.bypass)) {
             tracing::warn!(%block, "no such block in the playing patch");
-            return;
-        };
-        found.bypass = bypass.unwrap_or(!found.bypass);
-        let now = found.bypass;
-        let id = profile.playing_id();
-        drop(profile);
-        // On the rig playing too: a document only saves, and a desktop rig
-        // hears only what it's sent (the owner bypassed every block and
-        // heard no change).
-        if !self.live.rig.bypass(&id, block, now) {
-            tracing::warn!(%id, %block, "the rig has no such block to bypass");
         }
-        self.say_refused(self.edit());
     }
 
     /// Set parameter `key` of block `block` of the playing patch, in the
@@ -783,6 +827,10 @@ impl Rig {
             self.live.rig.set(&self.profile.peek().playing_id(), block, key, value);
             return;
         }
+        if !self.profile.peek().playing_patch().chain.lanes.iter().any(|lane| lane.blocks.iter().any(|each| each.id == block)) {
+            return;
+        }
+        self.turned(&format!("{block} {key}"), || self.profile.peek().clone());
         let mut signal = self.profile;
         let mut profile = signal.write();
         let Some(found) = profile.block_mut(block) else { return };
@@ -799,32 +847,17 @@ impl Rig {
     /// Show block `block` through face package `face`, or its Pro (`None`):
     /// the view only (a face's algorithm comes with it as parameters).
     pub fn set_face(&self, block: &str, face: Option<String>) {
-        let mut signal = self.profile;
-        let mut profile = signal.write();
-        let Some(found) = profile.block_mut(block) else { return };
-        found.face = face;
-        drop(profile);
-        self.say_refused(self.edit());
+        self.change_block(block, |found| found.face = face);
     }
 
     /// Block `block`'s file (a capture, an impulse response) at `path`, or none.
     pub fn set_asset(&self, block: &str, path: Option<String>) {
-        let mut signal = self.profile;
-        let mut profile = signal.write();
-        let Some(found) = profile.block_mut(block) else { return };
-        found.asset = path.map(signal::AssetRef::path);
-        drop(profile);
-        self.say_refused(self.edit());
+        self.change_block(block, |found| found.asset = path.map(signal::AssetRef::path));
     }
 
     /// Block `block`'s state (an amp simulator's files, as JSON).
     pub fn set_state(&self, block: &str, state: Option<String>) {
-        let mut signal = self.profile;
-        let mut profile = signal.write();
-        let Some(found) = profile.block_mut(block) else { return };
-        found.state = state;
-        drop(profile);
-        self.say_refused(self.edit());
+        self.change_block(block, |found| found.state = state);
     }
 
     /// Move parameter `key` of `block` by `delta` of its range (a stepped one a step).
@@ -842,11 +875,9 @@ impl Rig {
     ///
     /// The edit's rule refused it.
     pub fn edit_profile(&self, edit: signal_performance::ProfileEdit) -> Result<signal_performance::Edited, signal_performance::EditError> {
-        let before = self.profile.peek().clone();
-        let mut next = before.clone();
+        let mut next = self.profile.peek().clone();
         let made = next.edit(edit).inspect_err(|why| self.say(format!("Not changed: {why}")))?;
-        self.did(Step::Profile(before));
-        self.put_profile(next);
+        self.change(next);
         Ok(made)
     }
 
@@ -880,8 +911,10 @@ impl Rig {
     /// `step` put back: the step that undoes that (none: the files refused).
     fn revert(&self, step: Step) -> Option<Step> {
         match step {
-            Step::Profile(back) => {
+            Step::Profile(mut back) => {
                 let now = self.profile.peek().clone();
+                // The tempo is played, not edited.
+                back.tempo_bpm = now.tempo_bpm;
                 self.put_profile(back);
                 Some(Step::Profile(now))
             }
@@ -976,11 +1009,18 @@ impl Rig {
         true
     }
 
-    /// `profile` as the one now: shown, kept, and its playing patch played
-    /// if that changed (a patch new to the rig plays once the rig reloads).
+    /// `profile` as the one now: heard, shown, kept, and its playing patch
+    /// played if that changed (a patch new to the rig plays once the rig
+    /// reloads).
     fn put_profile(&self, profile: Profile) {
         let was = self.profile.peek().playing_id();
         let now = profile.playing_id();
+        let rig = &*self.live.rig;
+        let tells = follow::changes(&self.profile.peek(), &profile, &|block, key| follow::rest_of(rig, block, key));
+        if let Err(why) = follow::tell(rig, tells) {
+            tracing::warn!(%why, "the rig didn't take the edit");
+            self.say(format!("Not on the rig: {why}"));
+        }
         let mut signal = self.profile;
         signal.set(profile);
         self.say_refused(self.edit());
@@ -1362,6 +1402,58 @@ mod tests {
         assert_eq!(shown.stacks[0].name, "Glass", "the redo stands");
         assert_eq!(document.profile(), Some(shown), "each step kept");
         assert_eq!(document.edits().len(), 3, "the edit, its undo and its redo");
+    }
+
+    #[test]
+    fn undo_puts_the_sound_back_on_the_rig_too() {
+        let (document, rig, shown) = after_on(guitar, |rig, _| {
+            let id = rig.profile.peek().playing_id();
+            let was = rig.live.rig.bypassed(&id, "delay").expect("a delay");
+            for turn in 1..=5 {
+                rig.set_parameter("delay", "mix", f64::from(turn) / 10.0);
+            }
+            rig.set_bypass("delay", Some(!was));
+            assert!(rig.undo(), "the bypass undone");
+            assert_eq!(rig.live.rig.bypassed(&id, "delay"), Some(was), "on the rig too");
+            assert!(rig.undo(), "the whole turn undone, as one");
+            assert_eq!(rig.can_undo_redo(), (false, true));
+        });
+        let (on_rig, saved) = delay(&rig, &shown);
+        assert_eq!(on_rig["mix"], saved["mix"], "heard as it's kept");
+        assert_eq!(shown.stacks, guitar().stacks, "as it was");
+        assert_eq!(document.profile(), Some(shown));
+    }
+
+    #[test]
+    fn an_empty_slot_tapped_is_filled_heard_and_undone() {
+        after_on(guitar, |rig, _| {
+            let id = rig.profile.peek().playing_id();
+            let slot = |name: &str| signal_performance::layout::guitar().into_iter().flat_map(|module| module.slots).find(|slot| slot.name == name).expect("a slot");
+            rig.fill_slot(&slot("DLY 2"));
+            assert_eq!(rig.selected.peek().as_deref(), Some("delay2"), "picked, its controls at hand");
+            assert_eq!(rig.live.rig.bypassed(&id, "delay2"), Some(false), "on the rig");
+            assert!(rig.undo());
+            assert_eq!(rig.live.rig.bypassed(&id, "delay2"), None, "and off it");
+
+            rig.fill_slot(&slot("Amp R"));
+            assert!(rig.filling.peek().is_some() && !rig.can_undo_redo().0, "waits for its capture");
+            assert_eq!(rig.fill_with_capture("amp", "/c/AC30/clean.nam").as_deref(), Some("amp-r"));
+            assert!(rig.filling.peek().is_none());
+            let block = rig.profile.peek().blocks().into_iter().find(|block| block.id == "amp-r").expect("the amp");
+            assert_eq!((block.name.as_str(), block.state.as_deref()), ("AC30", Some("/c/AC30/clean.nam")));
+        });
+    }
+
+    #[test]
+    fn a_capture_swapped_is_heard_and_undone() {
+        after_on(guitar, |rig, _| {
+            rig.set_capture("delay", std::path::Path::new("/made/up/other.nam")).expect("swapped");
+            assert!(rig.can_undo_redo().0);
+            assert!(rig.undo());
+            assert_eq!(rig.profile.peek().stacks, guitar().stacks);
+            assert!(rig.set_capture("no-such", std::path::Path::new("/x")).is_err());
+            assert!(!rig.can_undo_redo().0, "nothing done, nothing to undo");
+        });
     }
 
     /// The delay's values as the rig has them, and as the profile does.

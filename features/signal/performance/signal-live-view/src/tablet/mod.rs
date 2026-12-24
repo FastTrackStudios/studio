@@ -11,6 +11,7 @@
 //! its stored mode, the FX row's preset bar.
 
 pub mod audio;
+mod block_menu;
 mod browser;
 mod build;
 #[allow(dead_code)]
@@ -505,6 +506,13 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
     // The rig's routing first (the owner's, 2026-12-16); the chart is a press away.
     let mut middle = use_signal(|| MainView::Routing);
+    // A slot tapped that takes a capture: the browser, to pick one.
+    let filling = rig.filling;
+    use_effect(move || {
+        if filling.read().is_some() {
+            middle.set(MainView::Browser);
+        }
+    });
     let (chart_view, chart_tools) = match chart {
         Some((view, tools)) => (Some(view), Some(tools)),
         None => (None, None),
@@ -528,6 +536,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
                     let Some(chord) = key_bindings::Chord::from_key(&e.key().to_string(), modifiers) else { return };
                     let Some(command) = keys::command(&key_map.0.peek(), chord) else { return };
+                    // Elsewhere text may be copied.
+                    if matches!(command, keys::Command::Block(_)) && (building() || middle() != MainView::Routing) {
+                        return;
+                    }
                     e.prevent_default();
                     let mut view = |to: MainView| {
                         building.set(false);
@@ -538,6 +550,12 @@ fn TabletRemote(around: Option<Around>) -> Element {
                             rig.undo();
                         }
                         keys::Command::Save => rig.save_to_library(),
+                        keys::Command::Block(act) => {
+                            let picked = rig.selected.peek().clone();
+                            if let Some(id) = picked {
+                                block_menu::run(&rig, &id, act);
+                            }
+                        }
                         keys::Command::Redo => {
                             rig.redo();
                         }

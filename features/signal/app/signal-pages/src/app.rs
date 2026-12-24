@@ -523,7 +523,11 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             Ok(())
         }
     });
-    let strip_now = Strip { rigs: tabs, on_home, ask };
+    let one = use_memo(move || match rig() {
+        RigNow::Playing { profile, .. } | RigNow::Loading { profile } if !profile.is_empty() => profile,
+        _ => "Rig".to_owned(),
+    });
+    let strip_now = Strip { rigs: tabs, on_home, opens: host.0.opens_rigs(), one, ask };
     // What the window is on: Home, or the rig's screen.
     let centre = if on_home() {
         rsx! { Home { host: host.clone(), open: tabs, onopen: open_rig, onnew: move |template: Template| naming.set(Some(template)) } }
