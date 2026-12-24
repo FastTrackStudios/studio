@@ -1114,7 +1114,8 @@ fn start(output: Output, send_dmx: bool, interface: Option<&signal_performance::
         prepare_set: crate::PREPARE_SET,
         // Every channel the input device has, to the recorder's most: a
         // track records from any of them (a device with fewer opens its own).
-        inputs: RECORDING_INPUTS,
+        // Ignition records nothing: the recorder's room for 64 is 117 MB.
+        inputs: if product() == Product::Ignition { Config::default().inputs } else { RECORDING_INPUTS },
         ..Config::default()
     };
     // Ignition plays the reference on whatever the computer plays on: the
