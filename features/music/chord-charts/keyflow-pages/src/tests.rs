@@ -1385,8 +1385,10 @@ mod palette {
     use crate::actions::Mark;
     use crate::palette::{lit, matching, needs_selection, sections, tooltip};
     use chart::{BarMark, Navigation, Push};
-    use keyflow_lang::edit::InputState;
     use crate::theory::Key;
+    use keyflow_lang::edit::Value;
+    use keyflow_lang::edit::notes::Common;
+    use notation_view::PageState;
 
     #[test]
     fn every_word_in_the_gallery_fits_its_square() {
@@ -1460,8 +1462,20 @@ mod palette {
     }
 
     #[test]
+    fn what_the_notes_selected_have_in_common_is_lit() {
+        let page = PageState { notes: Some(Common { value: Some(Value::Quarter), accidental: Some(1), tied: true, ..Common::default() }), ..PageState::default() };
+        for on in [Action::Note(Value::Quarter), Action::Accidental(1), Action::Tie] {
+            assert!(lit(on, &page, &[]), "{on:?}");
+            assert!(!lit(on, &PageState::default(), &[]), "{on:?} with nothing selected");
+        }
+        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Triplet] {
+            assert!(!lit(off, &page, &[]), "{off:?}");
+        }
+    }
+
+    #[test]
     fn a_mark_the_selected_bar_has_is_lit() {
-        let input = InputState::default();
+        let input = PageState::default();
         let marks = [BarMark::Dynamic { level: "mf".into(), beat: 1 }, BarMark::Tempo { bpm: 90 }, BarMark::RepeatEnd { times: 3 }];
         let mf = chart::DYNAMICS.iter().position(|d| *d == "mf").expect("mf") as u8;
         assert!(lit(Action::Mark(Mark::Dynamic(mf)), &input, &marks));

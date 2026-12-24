@@ -184,6 +184,8 @@ pub struct PageState {
     pub input: keyflow_lang::edit::InputState,
     /// Normal mode's selection.
     pub selected: gesture::Selected,
+    /// What the notes and rests selected have in common, when some are.
+    pub notes: Option<keyflow_lang::edit::notes::Common>,
     /// What the status line says.
     pub status: String,
     /// What the pointer is over on the chart.
@@ -470,6 +472,7 @@ pub fn EngravedPage(
     let state = PageState {
         input: tools.context.borrow().input.state.clone(),
         selected,
+        notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
     };

@@ -494,6 +494,9 @@ impl Event {
 pub struct Bar {
     /// Its length in ticks (its time signature's).
     pub length: u32,
+    /// Its beat in ticks (its time signature's lower number): with the
+    /// length, how its rests are grouped.
+    pub beat: u32,
     pub events: Vec<Event>,
     /// Whether the chart wrote a melody in it (`m{ }`): a bar without one
     /// is all rest here, and gets a melody when a note is entered.
@@ -509,9 +512,11 @@ impl Bar {
     #[must_use]
     pub fn empty(time: (u8, u8)) -> Self {
         let length = bar_ticks(time);
+        let beat = TICKS_PER_WHOLE / u32::from(time.1.max(1));
         Self {
             length,
-            events: Duration::split(length).into_iter().map(Event::rest).collect(),
+            beat,
+            events: rests(0, length, beat, length),
             written: false,
             locked: None,
         }
@@ -551,7 +556,7 @@ impl Bar {
             return bar;
         }
         // A line shorter than its bar ends in rest.
-        events.extend(Duration::split(bar.length - filled).into_iter().map(Event::rest));
+        events.extend(rests(filled, bar.length - filled, bar.beat, bar.length));
         bar.events = events;
         bar
     }
@@ -647,48 +652,30 @@ impl Bar {
         self.written = true;
     }
 
-    /// Each run of rests rewritten as the beat groups it (MuseScore's rests
-    /// after an edit): from where it starts, the longest rest value that
-    /// starts on a multiple of its own length and fits, so a run from beat 2
-    /// to the end of a 4/4 bar is `r4 r2`, not `r2 r4`, and one from the
-    /// and of 1 is `r8 r4 r2`.
+    /// Each run of rests rewritten as the meter groups it, MuseScore's
+    /// rests after an edit ([`Duration::split_from`]): from beat 2 to the
+    /// end of a 4/4 bar `r4 r2`, from the and of 1 `r8 r4 r2`, and in 6/8
+    /// after the first eighth `r4 r4.`.
     pub fn regroup_rests(&mut self) {
         let mut out: Vec<Event> = Vec::new();
         let mut tick = 0;
-        let mut run: Option<(u32, u32, u8)> = None; // start, end, marks
-        let flush = |out: &mut Vec<Event>, run: &mut Option<(u32, u32, u8)>| {
-            let Some((mut at, end, _)) = run.take() else {
-                return;
-            };
-            while at < end {
-                let fit = Value::ALL
-                    .iter()
-                    .rev()
-                    .map(|v| v.ticks())
-                    .find(|&t| at % t == 0 && at + t <= end)
-                    .unwrap_or(end - at);
-                let d = Duration::split(fit);
-                for d in d {
-                    out.push(Event::rest(d));
-                    at += d.ticks();
-                }
-            }
-        };
-        for e in &self.events {
-            let len = e.duration.ticks();
+        // Where the run of rests being read started.
+        let mut run: Option<u32> = None;
+        for event in &self.events {
             // A triplet group's rests stay as the group has them.
-            if e.kind == EventKind::Rest && e.marks == 0 && !e.duration.triplet {
-                run = Some(match run {
-                    Some((s, _, m)) => (s, tick + len, m),
-                    None => (tick, tick + len, 0),
-                });
+            if event.kind == EventKind::Rest && event.marks == 0 && !event.duration.triplet {
+                run.get_or_insert(tick);
             } else {
-                flush(&mut out, &mut run);
-                out.push(*e);
+                if let Some(from) = run.take() {
+                    out.extend(rests(from, tick - from, self.beat, self.length));
+                }
+                out.push(*event);
             }
-            tick += len;
+            tick += event.duration.ticks();
         }
-        flush(&mut out, &mut run);
+        if let Some(from) = run {
+            out.extend(rests(from, tick - from, self.beat, self.length));
+        }
         self.events = out;
     }
 
@@ -699,6 +686,16 @@ impl Bar {
         let notes: Vec<String> = self.events.iter().map(note_text).collect();
         format!("m{{ {} }}", notes.join(" "))
     }
+}
+
+/// `ticks` of silence from `at` in a bar `length` long of `beat`s, as its
+/// meter groups it; what no plain values add up to (part of a triplet), as
+/// near as it is written.
+fn rests(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Event> {
+    let grouped = Duration::split_from(at, ticks, beat, length);
+    let whole = grouped.iter().map(|d| d.ticks()).sum::<u32>() == ticks;
+    let durations = if whole { grouped } else { Duration::split_any(ticks) };
+    durations.into_iter().map(Event::rest).collect()
 }
 
 /// The new event `kind` over `len` ticks: one value if one fits, else

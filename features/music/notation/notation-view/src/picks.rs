@@ -133,6 +133,13 @@ impl Context {
         self.input.state.picks = picks;
     }
 
+    /// What the notes selected have in common; none in note input, which
+    /// shows the next note's.
+    pub fn in_common(&self) -> Option<notes::Common> {
+        let model = self.model.as_deref().filter(|_| !self.input.mode().is_input())?;
+        notes::common(&model.score, &self.input.state.picks)
+    }
+
     /// The notes of the bars selected, picked: what the note keys do then is
     /// done to all of them. Anything else selected has none.
     pub fn pick_bars(&mut self) {

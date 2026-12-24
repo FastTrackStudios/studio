@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::edit::commit::write_bars;
-use crate::edit::notes::{beside, between, change, describe, in_bars, settle, toggle, within};
+use crate::edit::notes::{beside, between, change, common, describe, in_bars, settle, toggle, within};
 use crate::edit::{Bar, Change, Pick, Pos, Score, Value};
 use crate::text::chart::parse_chart;
 
@@ -203,4 +203,38 @@ fn selections_are_ranges_bars_and_single_things() {
     assert_eq!(describe(&read, &[head(1, 0, 1)]).unwrap(), "Note E4 of a chord · quarter · voice 1 · bar 2, beat 1");
     assert_eq!(describe(&read, &in_bars(&read, 0, 1)).unwrap(), "6 notes and 1 rest · bars 1–2");
     assert_eq!(head(1, 0, 1).pos(), Pos { bar: 1, tick: 0 });
+}
+
+#[test]
+fn what_the_selection_has_in_common_is_told() {
+    let text = chart("D", &["<< D ; m{ F#:44. F:48 r2 } >>", "<< D ; m{ G#:44 A:44~ A:42 } >>"]);
+    let score = score(&text);
+    let of = |picks: &[Pick]| common(&score, picks);
+    assert_eq!(of(&[]), None);
+    let first = of(&[pick(0, 0)]).unwrap();
+    assert_eq!((first.value, first.dotted, first.accidental), (Some(Value::Quarter), true, None), "the key's own sharp is no accidental");
+    let two = of(&[pick(0, 0), pick(0, 144)]).unwrap();
+    assert_eq!((two.value, two.dotted), (None, false), "a quarter and an eighth");
+    assert_eq!(of(&[pick(0, 144)]).unwrap().accidental, Some(0), "F natural in D");
+    assert_eq!(of(&[pick(1, 0)]).unwrap().accidental, Some(1));
+    assert!(of(&[pick(1, 96)]).unwrap().tied);
+    let rest = of(&[pick(0, 192)]).unwrap();
+    assert!(rest.rests && !rest.tied && rest.marks == 0);
+}
+
+#[test]
+fn rests_left_are_grouped_by_the_meter() {
+    // `bar` in `meter`, the note at `tick` made a rest or an eighth.
+    let after = |meter: &str, bar: &str, tick: u32, what: Change| {
+        let text = format!("Test\n120bpm {meter} #C\n\nvs 1\n| << C ; m{{ {bar} }} >> |\n");
+        let (text, _) = done(&text, &[pick(0, tick)], what).unwrap();
+        shown(&score(&text).bars[0])
+    };
+    assert_eq!(after("6/8", "C:44. D:44.", 144, Change::Delete), "C:44. r4.");
+    assert_eq!(after("6/8", "C:42.", 0, Change::Length(Value::Eighth)), "C:48 r4 r4.");
+    assert_eq!(after("6/8", "C:42.", 0, Change::Delete), "r2.");
+    assert_eq!(after("3/4", "C:42.", 0, Change::Length(Value::Quarter)), "C:44 r2");
+    assert_eq!(after("3/4", "C:42.", 0, Change::Length(Value::Eighth)), "C:48 r8 r2");
+    assert_eq!(after("4/4", "C:44 D:42.", 96, Change::Delete), "C:44 r4 r2");
+    assert_eq!(after("5/4", "C:44 D:41", 96, Change::Delete), "C:44 r2 r2");
 }

@@ -391,6 +391,45 @@ pub fn picked_notes(score: &Score, picks: &[Pick]) -> Vec<Pitch> {
         .collect()
 }
 
+/// What everything selected has in common: what a toolbar lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Common {
+    /// Their length, when it is the same.
+    pub value: Option<Value>,
+    /// All dotted.
+    pub dotted: bool,
+    pub triplet: bool,
+    /// All rests.
+    pub rests: bool,
+    /// All tied into the next note.
+    pub tied: bool,
+    /// The accidental they all have against the key signature.
+    pub accidental: Option<i8>,
+    /// The articulations all have ([`MARKS`], a bit each).
+    pub marks: u8,
+}
+
+/// What `picks` have in common: `None` with nothing selected.
+#[must_use]
+pub fn common(score: &Score, picks: &[Pick]) -> Option<Common> {
+    let events: Vec<Event> = picks.iter().filter_map(|pick| event_of(score, *pick)).collect();
+    let first = events.first()?;
+    let all = |has: fn(&Event) -> bool| events.iter().all(has);
+    let sounding = || events.iter().filter(|event| event.kind != EventKind::Rest);
+    let against = |pitch: &Pitch| (pitch.alter != score.key_alter(pitch.letter)).then_some(pitch.alter);
+    let pitches = picked_notes(score, picks);
+    let accidental = pitches.first().and_then(against);
+    Some(Common {
+        value: Some(first.duration.value).filter(|value| events.iter().all(|event| event.duration.value == *value)),
+        dotted: all(|event| event.duration.dots > 0),
+        triplet: all(|event| event.duration.triplet),
+        rests: all(|event| event.kind == EventKind::Rest),
+        tied: sounding().next().is_some() && sounding().all(|event| event.tie),
+        accidental: accidental.filter(|_| pitches.iter().all(|pitch| against(pitch) == accidental)),
+        marks: sounding().map(|event| event.marks).reduce(|a, b| a & b).unwrap_or(0),
+    })
+}
+
 /// The event after `at` in its voice (or before it), over barlines.
 fn neighbour(score: &Score, (voice, bar, i): Address, forward: bool) -> Option<Address> {
     let bars = score.voice_bars(voice);
