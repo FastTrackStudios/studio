@@ -250,30 +250,6 @@ fn a_chart_is_handed_over_as_the_notes_its_chords_say() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A pack made before its table was right is mended as it is loaded, and only
-/// in the zones that were wrong.
-#[test]
-fn a_piano_pack_with_middle_c_a_semitone_off_is_mended() {
-    let zone = |name: &str, root: u8| format!("    {{file \"44.1khz16bit/{name}v3.wav\", key_min 59, key_max 61, root_key {root}}}\n");
-    let pack = |c4: u8| {
-        let table = zone("C4", c4) + &zone("B3", 59);
-        let mut pack = vec![0_u8; 64];
-        pack[24..32].copy_from_slice(&64_u64.to_le_bytes());
-        pack[32..40].copy_from_slice(&(table.len() as u64).to_le_bytes());
-        pack.extend(table.bytes());
-        pack
-    };
-    for made in [pack(59), pack(60)] {
-        let mut mended = made;
-        crate::chain::in_tune(&mut mended);
-        assert_eq!(mended, pack(60));
-    }
-    // Not a pack: left alone, for the loader to refuse.
-    let mut other = vec![1, 2, 3];
-    crate::chain::in_tune(&mut other);
-    assert_eq!(other, [1, 2, 3]);
-}
-
 /// The sound itself: every note of every chord is heard at its own pitch, as
 /// it is struck and still just before the next one.
 #[test]

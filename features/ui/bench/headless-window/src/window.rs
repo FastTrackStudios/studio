@@ -185,6 +185,8 @@ pub struct Headless {
     ran: bool,
     /// The key being sent is one held ([`Headless::key_repeat`]).
     repeating: bool,
+    /// Presses are a finger's ([`Headless::by_finger`]).
+    finger: bool,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -230,6 +232,7 @@ impl Headless {
             now_ms,
             ran: false,
             repeating: false,
+            finger: false,
         };
         headless.settle(now_ms);
         headless
@@ -237,6 +240,11 @@ impl Headless {
 
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// The presses after are a finger's on a touch screen, or (false) the mouse's.
+    pub fn by_finger(&mut self, finger: bool) {
+        self.finger = finger;
     }
 
     /// The window made `size` layout pixels, and laid out again.
@@ -323,7 +331,11 @@ impl Headless {
 
     fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
-            id: BlitzPointerId::Mouse,
+            id: if self.finger {
+                BlitzPointerId::Finger(1)
+            } else {
+                BlitzPointerId::Mouse
+            },
             is_primary: true,
             coords: PointerCoords {
                 page_x: at.0,
@@ -834,10 +846,15 @@ fn stuck_to_top(node: &Node) -> bool {
 
 /// Where the headers stuck to the top of scroller `node` end, down the
 /// window: the lowest bottom among them (none when it has none). Not
-/// looked for inside another scroller or a header.
+/// looked for inside another scroller or a header; a panel stuck beside
+/// the rows (an inspector) covers none of them.
 fn headers_bottom(doc: &BaseDocument, node: &Node) -> Option<f32> {
     let mut bottom: Option<f32> = None;
+    let across = node.final_layout().size.width / 2.0;
     let look = |found: &Node, bottom: &mut Option<f32>| {
+        if found.final_layout().size.width < across {
+            return;
+        }
         let at = found.absolute_position(0.0, 0.0);
         let end = at.y + found.final_layout().size.height;
         *bottom = Some(bottom.map_or(end, |b: f32| b.max(end)));

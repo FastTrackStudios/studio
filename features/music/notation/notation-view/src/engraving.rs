@@ -50,6 +50,15 @@ pub const A4_WIDTH: f64 = 595.0;
 /// print-sized header and symbols wouldn't fit; it is fitted down instead.
 pub const READING_WIDTH: f64 = 460.0;
 
+/// How narrow a phone's column is laid out, points, where the music leaves
+/// room for it: narrower is a larger staff. The first at which every line
+/// still starts at the bar it starts at in [`READING_WIDTH`].
+const CLOSE_WIDTHS: [f64; 2] = [360.0, 410.0];
+
+/// How far past its column a line may hang, for the whole to be made that
+/// much smaller: a long word at an end.
+const OVERHANG: f64 = 1.03;
+
 /// The smallest a printed page is shown before the chart is laid out at
 /// the room's own width instead (a phone, a tablet in portrait).
 pub const SMALLEST_PAGE: f64 = 0.75;
@@ -76,10 +85,10 @@ pub enum Room {
     /// The printed page (A4), shown at `zoom`: print equals screen.
     Page { zoom: f64 },
     /// The room's width, `width` points: the master rhythm chart laid out
-    /// again as one column (no page breaks), at least [`READING_WIDTH`]
-    /// points wide and four bars a line as printed, then fitted to the
-    /// room, so a phone reads the same chart as the page, its print sizes
-    /// shrunk only as far as the width needs.
+    /// again as one column (no page breaks), four bars a line as printed,
+    /// as narrow as they stand in ([`READING_WIDTH`] at most, or the
+    /// room), then fitted to the room, so a phone reads the same chart as
+    /// the page, its print sizes shrunk only as far as the width needs.
     Reflow { width: f64 },
     /// The same column in pages: `width` by `height` points of the room, as
     /// [`Room::Reflow`]'s width is, broken between lines.
@@ -259,6 +268,66 @@ pub struct Word {
     pub rect: Rect,
 }
 
+/// What a chart opens with, each pressed on the page to be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    Title,
+    Tempo,
+    /// The key signature; a key with none, the clef where it would be.
+    Key,
+    Meter,
+}
+
+impl Opening {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Opening::Title => "title",
+            Opening::Tempo => "tempo",
+            Opening::Key => "key",
+            Opening::Meter => "meter",
+        }
+    }
+}
+
+/// Where `geometry`'s first page has what the chart opens with: the header's
+/// (its title's place is there with no title in it), and the first line's
+/// clef, key and meter.
+fn openings(layout: &ChartLayoutResult, geometry: &Geometry, placing: &Placing<'_>) -> Vec<(Opening, Rect)> {
+    let written = |key: &str| {
+        fn find<'a>(node: &'a engraver::scene::SceneNode, key: &str) -> Option<&'a String> {
+            node.metadata
+                .get(key)
+                .or_else(|| node.children.iter().find_map(|child| find(child, key)))
+        }
+        let at = find(&layout.scene, key)?;
+        let at: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(at).ok()?;
+        Some(placing.rect(x0, y0, x1, y1))
+    };
+    let Some(first) = geometry.of_kind("bar").find(|bar| bar.num("number") == 1.0).map(|bar| bar.rect) else {
+        return Vec::new();
+    };
+    // On bar 1's staff, before its first beat.
+    let music = geometry
+        .of_kind("beat")
+        .find(|beat| beat.num("bar") == 1.0)
+        .map_or(first.x + first.w, |beat| beat.rect.x);
+    let sign = |kind: &str| {
+        geometry
+            .of_kind(kind)
+            .map(|anchor| anchor.rect)
+            .find(|rect| rect.x < music && rect.y < first.y + first.h && rect.y + rect.h > first.y)
+    };
+    let spots = [
+        (Opening::Title, written(metadata_keys::HEADER_TITLE)),
+        (Opening::Tempo, written(metadata_keys::HEADER_TEMPO)),
+        (Opening::Key, sign("key").or_else(|| sign("clef"))),
+        (Opening::Meter, sign("time")),
+    ];
+    spots.into_iter().filter_map(|(what, rect)| Some((what, rect?))).collect()
+}
+
 /// A chart engraved: its pages and their geometry.
 #[derive(Clone)]
 pub struct Engraved {
@@ -278,6 +347,8 @@ pub struct Engraved {
     pub paths: std::sync::Arc<std::collections::HashMap<String, Vec<usize>>>,
     /// The words of its lyrics, for lighting the one being sung.
     pub words: std::sync::Arc<[Word]>,
+    /// What the chart opens with, where it is on the first page.
+    pub openings: std::sync::Arc<[(Opening, Rect)]>,
     /// How long the layout and export took, milliseconds.
     pub millis: f64,
 }
@@ -331,24 +402,6 @@ pub fn last_took() -> std::time::Duration {
 ///
 /// The text doesn't read as a chart, or the fonts didn't load.
 pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String> {
-    let (mode, config, scale) = match room {
-        Room::Page { zoom } => (
-            LayoutMode::paginated_a4(),
-            ChartLayoutConfig::master_rhythm().with_page_offsets(true),
-            SCALE * zoom,
-        ),
-        Room::Reflow { width } | Room::Paged { width, .. } => {
-            let laid = laid_width(room, width);
-            let config = ChartLayoutConfig::phone_column(column_page(room));
-            // Placed below, fitted to the room's width.
-            (LayoutMode::ContinuousScroll { width: laid }, config, 0.0)
-        }
-        Room::Snippet { width } => (
-            LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT)),
-            ChartLayoutConfig::snippet().with_page_offsets(true),
-            SCALE,
-        ),
-    };
     let started = Instant::now();
     let mut chart = keyflow_lang::text::chart::read_document(text)?;
     if let Room::Snippet { .. } = room {
@@ -361,7 +414,23 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         // Its tempo is the chart's it came from, not a mark to engrave.
         chart.tempo = None;
     }
-    let layout = engine()?.layout_chart_with_config(&chart, &mode, &config);
+    let engine = engine()?;
+    let (layout, scale) = match room {
+        Room::Page { zoom } => {
+            let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
+            (
+                engine.layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &config),
+                SCALE * zoom,
+            )
+        }
+        // Placed below, fitted to the room's width.
+        Room::Reflow { width } | Room::Paged { width, .. } => (column(engine, &chart, room, width), 0.0),
+        Room::Snippet { width } => {
+            let mode = LayoutMode::snippet(width.max(LayoutMode::MIN_DIMENSION_PT));
+            let config = ChartLayoutConfig::snippet().with_page_offsets(true);
+            (engine.layout_chart_with_config(&chart, &mode, &config), SCALE)
+        }
+    };
     let mut pages = Vec::new();
     let mut top = 0.0;
     let fonts = ChartFontBundle::shared()?;
@@ -429,6 +498,15 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
             scale,
         },
     );
+    let openings = openings(
+        &layout,
+        &geometry,
+        &Placing {
+            sheets: self::sheets(&layout, room),
+            pages: &pages,
+            scale,
+        },
+    );
     // The same layout, painted by the paint tier (a page a theme draws holds
     // it in its slot). Without the fonts it isn't painted; the SVG still is.
     #[cfg(not(target_arch = "wasm32"))]
@@ -444,6 +522,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         scene: std::sync::Arc::new(layout.scene),
         paths: std::sync::Arc::new(paths),
         words: words.into(),
+        openings: openings.into(),
         millis: took.as_secs_f64() * 1_000.0,
     })
 }
@@ -548,21 +627,66 @@ struct Sheet {
     height: f64,
 }
 
-/// How tall a paged column's page is in the points it is laid out in (the
+/// How tall a paged column's page is in the points it is `laid` out in (the
 /// room's, as much bigger as the column is laid out wider than the room).
-fn column_page(room: Room) -> Option<f64> {
+fn column_page(room: Room, laid: f64) -> Option<f64> {
     let Room::Paged { width, height } = room else { return None };
-    Some(height * laid_width(room, width) / width)
+    Some(height * laid / width)
 }
 
-/// The width a column `width` points of `room` is laid out at, points.
-fn laid_width(room: Room, width: f64) -> f64 {
-    let least = width.max(READING_WIDTH);
+/// What a paged column's view holds past a page (the gap and the start of
+/// the next), of the page's height.
+fn past_the_page(room: Room) -> f64 {
+    let Room::Paged { height, .. } = room else { return 0.0 };
+    (COLUMN_GAP + NEXT_PAGE_SHOWS) / SCALE / height
+}
+
+/// The width a column `width` points of `room` is laid out at, points, from
+/// `least`.
+fn laid_width(room: Room, width: f64, least: f64) -> f64 {
+    let least = width.max(least);
     if let Room::Paged { height, .. } = room {
         least.max(width * PAGE_HOLDS / height)
     } else {
         least
     }
+}
+
+/// `chart` in a column for `room`, its staff as large as its lines let it be.
+fn column(engine: &ChartLayoutEngine, chart: &chord_chart::Chart, room: Room, width: f64) -> ChartLayoutResult {
+    let lay = |least: f64| {
+        let laid = laid_width(room, width, least);
+        let config = ChartLayoutConfig::phone_column(column_page(room, laid));
+        engine.layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width: laid }, &config)
+    };
+    if laid_width(room, width, CLOSE_WIDTHS[0]) >= READING_WIDTH {
+        return lay(READING_WIDTH);
+    }
+    let fits = |layout: &ChartLayoutResult| layout.content_bounds().is_none_or(|ink| ink.x1 <= layout.total_width * OVERHANG);
+    let first = lay(CLOSE_WIDTHS[0]);
+    // No more lines than its sections need: none broke for want of room.
+    let needed: usize = chart.sections.iter().map(|section| section.measures().len().div_ceil(4)).sum();
+    if fits(&first) && line_starts(&first).len() <= needed {
+        return first;
+    }
+    let printed = lay(READING_WIDTH);
+    let starts = line_starts(&printed);
+    std::iter::once(first)
+        .chain(CLOSE_WIDTHS[1..].iter().map(|least| lay(*least)))
+        .find(|layout| fits(layout) && line_starts(layout) == starts)
+        .unwrap_or(printed)
+}
+
+/// The bar each line of a column starts at.
+fn line_starts(layout: &ChartLayoutResult) -> Vec<usize> {
+    let mut starts = std::collections::BTreeMap::<i64, usize>::new();
+    #[expect(clippy::cast_possible_truncation, reason = "a height on the page")]
+    // The count-in, in the header, comes before the first bar.
+    for beat in layout.beat_positions.iter().filter(|beat| beat.absolute_tick >= 0) {
+        let line = starts.entry((beat.staff_y * 10.0) as i64).or_insert(beat.measure);
+        *line = beat.measure.min(*line);
+    }
+    starts.into_values().collect()
 }
 
 /// The layout's pages, or for a continuous layout (no pages) one sheet as
@@ -585,17 +709,19 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
         let bounds = layout.content_bounds();
         let width = bounds.map_or(layout.total_width, |b| b.x1.max(layout.total_width));
         let height = bounds.map_or(layout.total_height, |b| b.y1.max(layout.total_height));
-        if let Some(page) = column_page(room) {
+        if let Some(page) = column_page(room, layout.total_width) {
             // As many as the music reaches down, each as tall as the others.
             let ink = bounds.map_or(height, |b| b.y1);
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a page count, at least one")]
             let count = (ink / page).ceil().max(1.0) as u32;
+            let rest = page * past_the_page(room);
             return (0..count)
                 .map(|n| Sheet {
                     x_offset: 0.0,
                     y_offset: f64::from(n) * page,
                     width,
-                    height: page,
+                    // The last has no page after it to show: it goes down to the view's end.
+                    height: if n + 1 == count { page + rest } else { page },
                 })
                 .collect();
         }
@@ -1130,9 +1256,9 @@ fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     anchors
         .iter()
-        .filter(|a| (a.rect.y - 64.0..a.rect.y + a.rect.h + 40.0).contains(&cy) && a.rect.x + 1.0 >= cx - rect.w && a.kind == "bar")
+        .filter(|a| (a.rect.y - 72.0..a.rect.y + a.rect.h + 40.0).contains(&cy) && a.rect.x + 1.0 >= cx - rect.w && a.kind == "bar")
         .min_by(|a, b| {
-            let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs() + if r.y + r.h < rect.y { 60.0 } else { 0.0 };
+            let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs() + if r.y + r.h < rect.y { 120.0 } else { 0.0 };
             away(&a.rect).total_cmp(&away(&b.rect))
         })
         .map(|a| a.num("number") as usize)

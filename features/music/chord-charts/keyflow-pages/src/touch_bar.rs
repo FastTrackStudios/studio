@@ -7,7 +7,7 @@ use chart::{Articulation, BarMark, ChartViewAction as V, Feel, NoteMark, Swell};
 use dioxus::prelude::*;
 use keyflow_lang::edit::Target;
 
-use crate::actions::{Action, Mark, NOTE_VALUES, value_name};
+use crate::actions::{Action, Mark, NOTE_VALUES, SectionKind, value_name};
 use crate::chord_pad::ChordPad;
 use crate::navigation;
 use crate::parts::{ACCENT, Glyph};
@@ -15,8 +15,12 @@ use crate::piano::Piano;
 use crate::state::Keyflow;
 use crate::touch_edit::{Choices, Pane};
 
-/// A key's height, and the least its width is: Apple's touch target.
-const SIDE: f64 = 44.0;
+/// A key's height, and the least its width is on a phone's side: over
+/// Apple's touch target, 44.
+pub(crate) const SIDE: f64 = 46.0;
+/// The bar's own height, held upright: its line, three rows of keys and the
+/// modes, the same in every one of them.
+pub(crate) const TALL: f64 = 5.0 * SIDE + 3.0;
 
 const COPY: Icon = Icon(&["M8 8h12v12H8z", "M16 8V4H4v12h4"]);
 const CUT: Icon = Icon(&[
@@ -53,13 +57,23 @@ pub(crate) const EDIT: Icon = Icon(&[
     "M19 5v6",
 ]);
 
+/// How long a key that repeats is held before it does, and how often then,
+/// milliseconds.
+const HELD: u64 = 380;
+const AGAIN: u64 = 110;
+
 /// One key.
 #[component]
 pub(crate) fn Key(
+    /// What scripts find it by.
+    #[props(into)]
     mark: String,
     #[props(into)] says: String,
     lit: bool,
     onpress: EventHandler<()>,
+    /// Smaller, under what it says.
+    #[props(default, into)]
+    under: String,
     /// A picture in place of the words, which then name it.
     #[props(default)]
     icon: Option<Icon>,
@@ -67,17 +81,43 @@ pub(crate) fn Key(
     /// Said large: a root.
     #[props(default)]
     strong: bool,
+    /// Nothing here for it to do: said, and faint.
+    #[props(default)]
+    off: bool,
+    /// Held, it goes on.
+    #[props(default)]
+    repeats: bool,
+    /// On the bar itself, with no ground of its own.
+    #[props(default)]
+    plain: bool,
     #[props(default)] wide: f64,
 ) -> Element {
-    let (ground, ink) = if lit {
-        (ACCENT, "#ffffff")
-    } else {
-        ("rgba(255,255,255,0.07)", "#EDEDEF")
+    let (ground, ink) = match (lit, off, plain) {
+        (true, ..) => (ACCENT, "#ffffff"),
+        (_, true, _) => ("rgba(255,255,255,0.03)", "rgba(237,237,239,0.34)"),
+        (_, _, true) => ("transparent", "#EDEDEF"),
+        _ if strong => ("rgba(255,255,255,0.13)", "#ffffff"),
+        _ => ("rgba(255,255,255,0.07)", "#EDEDEF"),
     };
-    let font = if strong { 18 } else { 15 };
+    // A long word is smaller, to stay in its key.
+    let font = match says.chars().count() {
+        _ if wide > 1.0 => 15,
+        0..=3 if strong => 18,
+        0..=4 => 15,
+        5 => 13,
+        _ => 11,
+    };
     let grows = if wide == 0.0 { 1.0 } else { wide };
     let keyflow: Keyflow = use_context();
     let least = if keyflow.sideways() { SIDE * grows } else { 0.0 };
+    // Held: which press it is, and whether that one has gone on by itself
+    // (its click is then not one more).
+    let mut turn = use_signal(|| 0_u32);
+    let mut went_on = use_signal(|| false);
+    let mut let_go = move || {
+        let next = turn.peek().wrapping_add(1);
+        turn.set(next);
+    };
     rsx! {
         div {
             "data-touch-key": "{mark}",
@@ -86,16 +126,43 @@ pub(crate) fn Key(
             role: "button",
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
-            style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
-            onclick: move |_| onpress.call(()),
+            "aria-disabled": "{off}",
+            style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
+            onpointerdown: move |_| {
+                if !repeats {
+                    return;
+                }
+                let_go();
+                went_on.set(false);
+                let mine = *turn.peek();
+                spawn(async move {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(HELD)).await;
+                    while *turn.peek() == mine {
+                        went_on.set(true);
+                        onpress.call(());
+                        futures_timer::Delay::new(std::time::Duration::from_millis(AGAIN)).await;
+                    }
+                });
+            },
+            onpointerup: move |_| let_go(),
+            onpointercancel: move |_| let_go(),
+            onpointerleave: move |_| let_go(),
+            onclick: move |_| {
+                if !std::mem::take(&mut *went_on.write()) && !off {
+                    onpress.call(());
+                }
+            },
             // The target is the whole cell; the face leaves a gap.
-            div { style: "width:calc(100% - 4px); height:{SIDE - 4.0}px; display:flex; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; font-weight:600; white-space:nowrap;",
+            div { style: "width:calc(100% - 5px); height:{SIDE - 5.0}px; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; line-height:1.1; font-weight:600; white-space:nowrap;",
                 if let Some(icon) = icon {
                     IconView { icon, size: 20.0 }
                 } else if let Some(glyph) = glyph {
                     div { style: "transform:scale(1.3);", {glyph.drawn(ink)} }
                 } else {
                     "{says}"
+                }
+                if !under.is_empty() {
+                    div { style: "margin-top:2px; font-size:11px; font-weight:500; opacity:0.72;", "{under}" }
                 }
             }
         }
@@ -124,14 +191,96 @@ pub fn OverBar(children: Element) -> Element {
         let page = keyflow.page.read();
         page.typing.clone().filter(|_| keyflow.phone() || page.touched)
     });
+    // A phone being edited has no bar at its top: the chart goes up to the
+    // screen's own edge, clear of a notch.
+    let top = if keyflow.phone() && pane().is_some() {
+        "padding-top:env(safe-area-inset-top, 0px);"
+    } else {
+        ""
+    };
     rsx! {
-        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0;",
+        div { style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0; box-sizing:border-box; {top}",
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
             // A phone's keyboard takes half the window: the keys give way to it.
             if let Some(typing) = typing() {
+                // Why what was typed isn't taken: the keys' own line says it otherwise.
+                if keyflow.phone() && pane().is_some() {
+                    crate::phone::Said {}
+                }
                 crate::typing_line::TypingLine { typing }
             } else if let Some(pane) = pane() {
                 TouchBar { pane }
+            }
+        }
+    }
+}
+
+/// What the line over the keys says: where the editing is and what's there,
+/// then what goes with it; and whether it is why something wasn't done.
+fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
+    if let Some(why) = keyflow.said.read().clone() {
+        return (why, String::new(), true);
+    }
+    if pane == Pane::Chords {
+        let (main, sub) = crate::chord_pad::told(
+            &keyflow.last_page.read(),
+            keyflow.chord_at(),
+            keyflow.wrote(),
+            (keyflow.touch)().bass,
+        );
+        return (main, sub, false);
+    }
+    let status = keyflow.page.read().status.clone();
+    let (main, sub) = placed(&notation_view::touch::without_keys(&status));
+    // The note just put in, by its name: its length is the key that's lit.
+    let input = &keyflow.page.read().input;
+    let put = input.mode.is_input() && input.selected.is_some_and(|at| at != input.cursor);
+    if pane == Pane::Notes && put && !input.rest {
+        return (main, format!("{} put", crate::piano::named(input.pitch.midi())), false);
+    }
+    (main, sub, false)
+}
+
+/// The page's own word (`Notes · Quarter note · bar 1, beat 2`) with its
+/// place first and the rest under it.
+fn placed(status: &str) -> (String, String) {
+    let mut words: Vec<&str> = status.split(" \u{b7} ").filter(|word| *word != "Notes").collect();
+    let Some(at) = words.iter().position(|word| word.to_lowercase().starts_with("bar")) else {
+        return (words.join(", "), String::new());
+    };
+    let place = words.remove(at);
+    let mut letters = place.chars();
+    let main = letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default();
+    (main, words.join(", "))
+}
+
+/// Where the editing is, between the keys that move it.
+#[component]
+fn Told(pane: Pane) -> Element {
+    let keyflow: Keyflow = use_context();
+    let (main, sub, wrong) = told(keyflow, pane);
+    let lost = matches!(*keyflow.saving.read(), crate::supply::Saving::Failed(_));
+    let ink = if wrong { "#FD7273" } else { "#EDEDEF" };
+    let size = if wrong { 13 } else { 15 };
+    // Why it wasn't done has both lines.
+    let wraps = if wrong { "normal" } else { "nowrap" };
+    let least = if keyflow.sideways() { SIDE * 3.6 } else { 0.0 };
+    rsx! {
+        div {
+            "data-touch-told": if wrong { "wrong" } else { "here" },
+            role: "status",
+            style: "flex:3.6 1 {least}px; min-width:0; height:{SIDE}px; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; line-height:1.2; text-align:center;",
+            div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:{wraps}; color:{ink}; font-size:{size}px; font-weight:650;", "{main}" }
+            if !sub.is_empty() || lost {
+                div { style: "max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:rgba(237,237,239,0.66);",
+                    "{sub}"
+                    if lost {
+                        span { style: "color:#FD7273;", if sub.is_empty() { "Not saved" } else { " \u{b7} Not saved" } }
+                    }
+                }
             }
         }
     }
@@ -156,56 +305,68 @@ fn TouchBar(pane: Pane) -> Element {
         }
     });
     let sideways = keyflow.sideways();
-    let panes = if sideways { 4.1 * SIDE } else { 0.0 };
     let now = touch();
+    // An upright phone's piano stands in the keys' own place.
+    let in_frame = phone && !sideways;
     let step = move |by: i32| {
         move |()| {
             touch.write().bass = false;
             keyflow.touch_does(V::StepChart { by });
         }
     };
+    let panes = rsx! {
+        for each in Pane::ALL {
+            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, plain: true, wide: 1.6, onpress: move |()| keyflow.choose_pane(each) }
+        }
+        match pane {
+            Pane::Chords => rsx! {
+                Key { mark: "rest", says: "More keys", lit: now.rest, plain: true, icon: MORE, onpress: move |()| touch.with_mut(|touch| touch.rest = !touch.rest) }
+            },
+            Pane::Notes => rsx! {
+                if now.piano && in_frame {
+                    Key { mark: "joins", says: "Add", lit: now.joins, plain: true, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
+                Key { mark: "piano", says: "Piano", lit: now.piano, plain: true, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
+            },
+            Pane::Select => rsx! {
+                Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), plain: true, icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
+            },
+        }
+    };
     rsx! {
-        style { ".kf-touch:active {{ filter:brightness(1.5); }} .kf-touch[data-key]:active {{ filter:brightness(0.8); }}" }
+        style { ".kf-touch > div {{ transition:background-color 120ms ease-out; }} .kf-touch:active > div {{ transition:none; filter:brightness(1.7); }} .kf-touch[data-key]:active {{ filter:brightness(0.8); }}" }
         div {
             "data-touch-bar": "{pane.name()}",
+            // A touch heard here has the keys' pressed look drawn at once.
+            ontouchstart: move |_| {},
             style: "position:relative; flex:none; z-index:3; background:#1b1c20; border-top:1px solid rgba(255,255,255,0.12); color:#EDEDEF; padding-bottom:env(safe-area-inset-bottom, 0px);",
-            if phone {
-                crate::phone::Said {}
-            }
-            div { style: if sideways { "display:flex; flex-wrap:wrap; padding:4px 0; box-sizing:border-box;" } else { "width:100%; max-width:760px; margin:0 auto; padding:4px 0; box-sizing:border-box;" },
+            div { style: if sideways { "display:flex; flex-wrap:wrap; padding:2px 0; box-sizing:border-box;" } else { "width:100%; max-width:760px; margin:0 auto; padding:2px 2px 0; box-sizing:border-box;" },
                 Line {
-                    div { style: "flex:4.1 1 {panes}px; display:flex; height:{SIDE}px;",
-                        for each in Pane::ALL {
-                            Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, onpress: move |()| keyflow.choose_pane(each) }
+                    Key { mark: "back", says: "Back", lit: false, plain: true, repeats: true, icon: BACK, onpress: step(-1) }
+                    Told { pane }
+                    Key { mark: "on", says: "On", lit: false, plain: true, repeats: true, icon: ON, onpress: step(1) }
+                    Key { mark: "erase", says: "Delete", lit: false, plain: true, repeats: true, icon: ERASE, onpress: move |()| {
+                        if pane == Pane::Chords {
+                            keyflow.take_chord();
+                        } else {
+                            keyflow.touch_does(V::ChartDelete);
                         }
-                    }
-                    // On a phone Redo is at the top, and three fingers.
-                    Key { mark: "undo", says: "Undo", lit: false, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
+                    } }
+                    Key { mark: "undo", says: "Undo", lit: false, plain: true, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
+                    // On a phone three fingers do.
                     if !phone {
-                        Key { mark: "redo", says: "Redo", lit: false, icon: navigation::REDO, onpress: move |()| keyflow.run(Action::Redo) }
+                        Key { mark: "redo", says: "Redo", lit: false, plain: true, icon: navigation::REDO, onpress: move |()| keyflow.run(Action::Redo) }
                     }
-                    Key { mark: "back", says: "Back", lit: false, icon: BACK, onpress: step(-1) }
-                    Key { mark: "on", says: "On", lit: false, icon: ON, onpress: step(1) }
-                    match pane {
-                        Pane::Notes => rsx! {
-                            Key { mark: "piano", says: "Piano", lit: now.piano, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
-                        },
-                        Pane::Select => rsx! {
-                            Key { mark: "extend", says: "Select to a tap", lit: now.extends, icon: EXTEND, onpress: move |()| touch.with_mut(|touch| touch.extends = !touch.extends) }
-                        },
-                        Pane::Chords => rsx! {
-                            Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
-                        },
-                    }
-                    Key { mark: "done", says: "Done", lit: false, icon: WRITE, onpress: move |()| keyflow.touch_done() }
+                    Key { mark: "done", says: "Done", lit: false, plain: true, icon: WRITE, onpress: move |()| keyflow.touch_done() }
                 }
                 match pane {
                     Pane::Notes => rsx! { NoteKeys {} },
                     Pane::Select => rsx! { SelectionKeys {} },
                     Pane::Chords => rsx! { ChordPad {} },
                 }
+                Line { {panes} }
             }
-            if pane == Pane::Notes && now.piano {
+            if pane == Pane::Notes && now.piano && !in_frame {
                 Piano {}
             }
         }
@@ -233,11 +394,11 @@ fn Does(
 
 /// A key that opens its choices in the row's place.
 #[component]
-fn Opens(choices: Choices, #[props(into)] says: String, lit: bool) -> Element {
+fn Opens(choices: Choices, #[props(into)] says: String, lit: bool, #[props(default)] wide: f64) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     rsx! {
-        Key { mark: "open-{says}", says, lit, onpress: move |()| touch.write().choices = Some(choices) }
+        Key { mark: "open-{says}", says, lit, wide, onpress: move |()| touch.write().choices = Some(choices) }
     }
 }
 
@@ -252,14 +413,25 @@ const BAR_MARKS: [(Mark, &str, f64); 7] = [
     (Mark::RepeatBar, "%", 1.0),
 ];
 
+/// The sections put in after the one the editing is in.
+const SECTIONS: [(SectionKind, &str); 7] = [
+    (SectionKind::Intro, "In"),
+    (SectionKind::Verse, "Vs"),
+    (SectionKind::PreChorus, "Pre"),
+    (SectionKind::Chorus, "Ch"),
+    (SectionKind::Bridge, "Br"),
+    (SectionKind::Solo, "Solo"),
+    (SectionKind::Outro, "Out"),
+];
+
 /// The choices opened, and the way back.
 #[component]
-fn ChoiceRow(choices: Choices) -> Element {
+pub(crate) fn ChoiceRow(choices: Choices) -> Element {
     let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     let marks = match choices {
         Choices::Dynamics | Choices::Bar => crate::palette::marks_selected(&keyflow.chart.read().text, &keyflow.page.read()),
-        Choices::Tuplets | Choices::Articulations | Choices::Ornaments => Vec::new(),
+        Choices::Tuplets | Choices::Articulations | Choices::Ornaments | Choices::Section => Vec::new(),
     };
     let dynamics = ["pp", "p", "mp", "mf", "f", "ff"].into_iter().filter_map(|level| {
         chart::DYNAMICS
@@ -301,6 +473,11 @@ fn ChoiceRow(choices: Choices) -> Element {
                     Does { action: Action::Mark(Mark::Hairpin(Swell::Crescendo)), says: "Crescendo", glyph: Glyph::Hairpin(Swell::Crescendo), marks: marks.clone() }
                     Does { action: Action::Mark(Mark::Hairpin(Swell::Diminuendo)), says: "Diminuendo", glyph: Glyph::Hairpin(Swell::Diminuendo), marks: marks.clone() }
                 },
+                Choices::Section => rsx! {
+                    for (kind, says) in SECTIONS {
+                        Key { key: "{says}", mark: "section-{says}", says, lit: false, onpress: move |()| keyflow.put_section(kind) }
+                    }
+                },
                 Choices::Bar => rsx! {
                     for (mark, says, wide) in BAR_MARKS {
                         Does { key: "{says}", action: Action::Mark(mark), says, wide, marks: marks.clone() }
@@ -315,36 +492,61 @@ fn ChoiceRow(choices: Choices) -> Element {
 #[component]
 fn NoteKeys() -> Element {
     let keyflow: Keyflow = use_context();
+    let now = (keyflow.touch)();
+    let long = NOTE_VALUES.split_at(5).0;
+    rsx! {
+        Line {
+            for each in long.iter().copied() {
+                Does { key: "{value_name(each).0}", action: Action::Note(each), says: value_name(each).0, glyph: Glyph::Note(each) }
+            }
+            Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
+            Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
+        }
+        if now.piano && keyflow.phone() && !keyflow.sideways() {
+            Piano { rows: 2.0 }
+        } else {
+            MoreNoteKeys {}
+        }
+    }
+}
+
+/// The note input's other two rows.
+#[component]
+fn MoreNoteKeys() -> Element {
+    let keyflow: Keyflow = use_context();
     let mut touch = keyflow.touch;
     let voice = keyflow.page.read().input.voice;
     let tuplet = keyflow.page.read().input.duration.tuplet.map(|ratio| ratio.numerator);
     let now = touch();
+    let short = NOTE_VALUES.split_at(5).1;
     rsx! {
         Line {
-            for value in NOTE_VALUES {
-                Does { key: "{value_name(value).0}", action: Action::Note(value), says: value_name(value).0, glyph: Glyph::Note(value) }
-            }
-            Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
-            Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
+            Does { action: Action::Accidental(-1), says: "♭" }
+            Does { action: Action::Accidental(0), says: "♮" }
+            Does { action: Action::Accidental(1), says: "♯" }
             Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie }
+            Opens { choices: Choices::Tuplets, says: tuplet.map_or_else(|| "3:2".to_owned(), |notes| format!("{notes}:")), lit: tuplet.is_some() }
+            Key { mark: "up", says: "Up", lit: false, repeats: true, icon: UP, onpress: move |()| keyflow.touch_does(V::StepPitch { up: true }) }
+            Key { mark: "down", says: "Down", lit: false, repeats: true, icon: DOWN, onpress: move |()| keyflow.touch_does(V::StepPitch { up: false }) }
         }
         if let Some(choices) = now.choices {
             ChoiceRow { choices }
         } else {
             Line {
-                Does { action: Action::Accidental(-1), says: "♭" }
-                Does { action: Action::Accidental(0), says: "♮" }
-                Does { action: Action::Accidental(1), says: "♯" }
-                Opens { choices: Choices::Tuplets, says: tuplet.map_or_else(|| "3:2".to_owned(), |notes| format!("{notes}:")), lit: tuplet.is_some() }
-                Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
-                if now.piano {
-                    Key { mark: "joins", says: "Add", lit: now.joins, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
-                } else {
-                    Key { mark: "octave", says: "8va", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: true }) }
+                for each in short.iter().copied() {
+                    Does { key: "{value_name(each).0}", action: Action::Note(each), says: value_name(each).0, glyph: Glyph::Note(each) }
                 }
-                Key { mark: "up", says: "Up", lit: false, icon: UP, onpress: move |()| keyflow.touch_does(V::StepPitch { up: true }) }
-                Key { mark: "down", says: "Down", lit: false, icon: DOWN, onpress: move |()| keyflow.touch_does(V::StepPitch { up: false }) }
-                Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
+                Does { action: Action::Slur, says: "Slur", glyph: Glyph::Slur }
+                Opens { choices: Choices::Articulations, says: "> •", lit: false }
+                Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
+                Key { mark: "octave", says: "8va", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: true }) }
+                Key { mark: "octave-down", says: "8vb", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: false }) }
+                // An upright phone's piano has it beside itself.
+                if keyflow.phone() && !keyflow.sideways() {
+                    Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
+                } else {
+                    Key { mark: "joins", says: "Add", lit: now.joins, off: !now.piano, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
             }
         }
     }
@@ -354,7 +556,8 @@ fn NoteKeys() -> Element {
 #[component]
 fn SelectionKeys() -> Element {
     let keyflow: Keyflow = use_context();
-    let now = (keyflow.touch)();
+    let mut touch = keyflow.touch;
+    let now = touch();
     let marks = keyflow.page.read().notes.is_some_and(|notes| notes.marks != 0);
     let marked = keyflow
         .page
@@ -368,11 +571,18 @@ fn SelectionKeys() -> Element {
             Does { action: Action::CutNotes, says: "Cut", icon: CUT }
             Does { action: Action::PasteBars, says: "Paste", icon: PASTE }
             Does { action: Action::Repeat, says: "Repeat", icon: navigation::ROUND }
+            Key { mark: "extend", says: "Select to a tap", lit: now.extends, icon: EXTEND, onpress: move |()| touch.with_mut(|touch| touch.extends = !touch.extends) }
             Does { action: Action::Transpose(1), says: "Up", icon: UP }
             Does { action: Action::Transpose(-1), says: "Down", icon: DOWN }
-            Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
-            Opens { choices: Choices::Bar, says: "Bar", lit: now.choices == Some(Choices::Bar) }
-            Key { mark: "more", says: "More", lit: (keyflow.menu)().is_some(), icon: MORE, onpress: move |()| crate::menu::open(keyflow, (0.0, 0.0)) }
+        }
+        Line {
+            Does { action: Action::Words, says: "Words", wide: 1.2 }
+            Opens { choices: Choices::Section, says: "Section", lit: false, wide: 1.4 }
+            Does { action: Action::AddBar, says: "+ Bar", wide: 1.1 }
+            Opens { choices: Choices::Bar, says: "Bar", lit: false }
+            Opens { choices: Choices::Dynamics, says: "mf", lit: false }
+            Opens { choices: Choices::Articulations, says: "> •", lit: marks }
+            Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
         }
         if let Some(choices) = now.choices {
             ChoiceRow { choices }
@@ -382,22 +592,34 @@ fn SelectionKeys() -> Element {
                     Key { mark: "mark-change", says: "Change", lit: false, onpress: move |()| keyflow.touch_does(V::RenameSection) }
                 }
                 if marked.stretches() {
-                    Key { mark: "mark-shorter", says: "Shorter", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: -1 }) }
-                    Key { mark: "mark-longer", says: "Longer", lit: false, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: 1 }) }
+                    Key { mark: "mark-shorter", says: "Shorter", lit: false, repeats: true, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: -1 }) }
+                    Key { mark: "mark-longer", says: "Longer", lit: false, repeats: true, onpress: move |()| keyflow.touch_does(V::ExtendChartSelection { by: 1 }) }
                 }
             }
         } else {
             Line {
                 Does { action: Action::Slur, says: "Slur", glyph: Glyph::Slur }
                 Does { action: Action::Tie, says: "Tie", glyph: Glyph::Tie }
-                Opens { choices: Choices::Articulations, says: "> •", lit: marks }
-                Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
-                Opens { choices: Choices::Dynamics, says: "mf", lit: false }
                 Does { action: Action::Accidental(-1), says: "♭" }
                 Does { action: Action::Accidental(0), says: "♮" }
                 Does { action: Action::Accidental(1), says: "♯" }
                 Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
+                Does { action: Action::Articulate(Articulation::Fermata), says: "Fermata", glyph: Glyph::Fermata }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::placed;
+
+    #[test]
+    fn the_line_over_the_keys_has_the_place_first() {
+        let say = |main: &str, sub: &str| (main.to_owned(), sub.to_owned());
+        assert_eq!(placed("Notes · Quarter note · bar 1, beat 2"), say("Bar 1, beat 2", "Quarter note"));
+        assert_eq!(placed("Bars 3 to 4"), say("Bars 3 to 4", ""));
+        assert_eq!(placed("Rehearsal mark"), say("Rehearsal mark", ""));
+        assert_eq!(placed(""), say("", ""));
     }
 }

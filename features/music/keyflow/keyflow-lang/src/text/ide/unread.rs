@@ -22,7 +22,11 @@ pub(super) fn warn(text: &str, unread: &[Unread], diagnostics: &mut Vec<Diagnost
                 let word = &text[range.start..range.start + len];
                 diagnostics.push(Diagnostic::warning(
                     "kf002-unread-word",
-                    format!("\u{201c}{word}\u{201d} doesn't read: it isn't on the page"),
+                    if run_together(word) {
+                        format!("\u{201c}{word}\u{201d} is chords run together: only the first is on the page")
+                    } else {
+                        format!("\u{201c}{word}\u{201d} doesn't read: it isn't on the page")
+                    },
                     range,
                 ));
                 at = range.start + len;
@@ -30,6 +34,23 @@ pub(super) fn warn(text: &str, unread: &[Unread], diagnostics: &mut Vec<Diagnost
         }
         from = end;
     }
+}
+
+/// Whether another root stands after a chord's own with no space between
+/// (`DmEm`): the first is read and the rest is not. A bass (`C/E`) is the
+/// chord's own, and `MAJ`, `ADD`, `DIM` and `AUG` are qualities.
+pub(crate) fn run_together(word: &str) -> bool {
+    let word = word.split('_').next().unwrap_or_default().trim_start_matches(['>', '.', '\'']);
+    let mut plain = word.to_owned();
+    for quality in ["MAJ", "MA", "ADD", "Add", "ALT", "Alt", "DIM", "Dim", "AUG", "Aug"] {
+        plain = plain.replace(quality, "");
+    }
+    plain.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/'))
+        && plain.starts_with(|c: char| matches!(c, 'A'..='G' | '1'..='7'))
+        && plain
+            .char_indices()
+            .skip(1)
+            .any(|(at, c)| matches!(c, 'A'..='G') && !plain[..at].ends_with('/'))
 }
 
 /// Where `word` stands on its own in `line`, and how long it is there: a
@@ -69,6 +90,13 @@ mod tests {
     }
 
     #[test]
+    fn chords_run_together_are_said() {
+        assert_eq!(unread("Dm / DmEm / G CDm7 | 1Dm"), ["DmEm", "CDm7", "1Dm"]);
+        let text = "Song\n#C 120bpm 4/4\n\nVS\nDmEm G\n";
+        assert!(analyze(text).diagnostics[0].message.contains("run together"));
+    }
+
+    #[test]
     fn what_reads_is_not_said() {
         for body in [
             "G D/F# Em7 Cadd9",
@@ -80,6 +108,7 @@ mod tests {
             "G \\fermata D >C 'G",
             "m{ c4 d e f }",
             "1 4 5sus 6m7",
+            "CMaj7 CM7 GMAJ7 F#Add9 C#m7/G# DmMaj7 BbDim7",
         ] {
             assert_eq!(unread(body), Vec::<String>::new(), "{body}");
         }

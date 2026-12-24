@@ -955,7 +955,8 @@ fn read_header(text: &str) -> Header {
     if let Some(first) = lines.next() {
         if first.starts_with('\\') {
             header.settings.push(setting(first));
-        } else {
+        // A chart nobody has named begins with its key line. A key alone (`A`) is a title.
+        } else if !(first.split_whitespace().any(says_more_than_a_key) && read_key_line(first, &mut header)) {
             read_title(first, &mut header);
         }
     }
@@ -968,6 +969,12 @@ fn read_header(text: &str) -> Header {
         }
     }
     header
+}
+
+/// Whether `word`, in a key line, is one no title is: `#C`, `120bpm`, `4/4`
+/// (`24/7` is one).
+fn says_more_than_a_key(word: &str) -> bool {
+    word.starts_with('#') || word.ends_with("bpm") || fraction(word).is_some_and(|(_, value)| value.is_power_of_two())
 }
 
 fn read_title(line: &str, header: &mut Header) {

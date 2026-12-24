@@ -336,7 +336,12 @@ fn field_key(context: &mut Context, key: &str) -> Option<ChartAction> {
         && key == "Enter"
         && let Some(model) = context.model.clone()
     {
-        let step = modes::retype(&model, &context.input, typing.text.trim());
+        let chord = typing.text.trim();
+        if !chord.is_empty() && !chart::is_chord(chord) {
+            context.said = Some(chart::ChartRefusal::NotAChord { chord: chord.to_owned() }.to_string());
+            return None;
+        }
+        let step = modes::retype(&model, &context.input, chord);
         context.editing.typing = None;
         return context.take(step);
     }

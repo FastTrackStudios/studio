@@ -7,6 +7,7 @@
 use app_frame::look::{INK, RIM};
 use dioxus::prelude::*;
 
+use crate::actions::{Action, SpaceId};
 use crate::state::{Entry, Keyflow};
 use crate::theory::Key;
 
@@ -170,6 +171,7 @@ pub fn PhoneHome() -> Element {
     let query = use_signal(String::new);
     let (snippets, charts, all) = listed(&keyflow.library.read(), &query.read());
     let empty = nothing(all, &query.read(), "No charts yet: New chart makes one");
+    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
     let first = charts.first().cloned();
     rsx! {
         div {
@@ -177,15 +179,26 @@ pub fn PhoneHome() -> Element {
             // Files dropped here are Import's, as on a desktop's Home.
             ondragover: move |event: DragEvent| crate::import::over(&event),
             ondrop: move |event: DragEvent| crate::import::dropped(keyflow, &event),
-            style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:0 env(safe-area-inset-right) 12px env(safe-area-inset-left); \
+            style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:0 0 12px; \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
-            style { ".kf-home-said {{ display:flex; flex-direction:column; gap:8px; padding:8px 12px 0; }} .kf-home-said:empty {{ display:none; }}" }
+            style { ".kf-home-said {{ position:sticky; top:0; z-index:1; background:var(--as-bg); display:flex; flex-direction:column; gap:8px; padding:8px 12px; }} .kf-home-said:empty {{ display:none; }}" }
+            // Said over the list, however far down it is.
             div { class: "kf-home-said", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
+            if has_sets {
+                button {
+                    "data-phone-setlists": "",
+                    style: "width:100%; min-height:60px; display:flex; align-items:center; gap:12px; padding:0 16px; box-sizing:border-box; border:0; border-bottom:1px solid var(--as-border); background:none; color:var(--as-text); font-size:17px; font-weight:700; text-align:left; cursor:pointer; touch-action:manipulation;",
+                    onclick: move |_| keyflow.run(Action::Space(SpaceId::Setlists)),
+                    span { style: "flex:none; display:flex; color:var(--as-muted);", launcher_view::Icon { name: launcher_view::I::Setlist, size: 20 } }
+                    span { style: "flex:1 1 0;", "Setlists" }
+                    span { style: "flex:none; display:flex; color:var(--as-muted);", launcher_view::Icon { name: launcher_view::I::ChevRight, size: 18 } }
+                }
+            }
             if all >= SEARCHED_FROM {
                 div { style: "padding:8px 12px 0;", Search { query, all, first } }
             }
             // The one list needs no name.
-            Group { name: (!snippets.is_empty()).then_some("Charts"), empty, entries: charts }
+            Group { name: (has_sets || !snippets.is_empty()).then_some("Charts"), empty, entries: charts }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
@@ -279,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_row_says_the_key_the_tempo_the_meter_and_the_bars() {
-        let text = crate::state::new_chart_text("Steady Ground");
+        let text = format!("Steady Ground\n{}", crate::state::new_chart_text());
         let summary = Summary::of(&entry(&text)).expect("a new chart reads");
         assert_eq!(summary.meter, (4, 4));
         assert!(summary.bars > 0, "{summary:?}");

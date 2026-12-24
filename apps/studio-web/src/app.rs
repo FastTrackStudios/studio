@@ -297,8 +297,6 @@ pub fn Studio(ready: Ready) -> Element {
     } = ready;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
-    #[cfg(not(feature = "session-pages"))]
-    let _ = writes; // Only the Session views edit: nothing else writes.
     // In the demo the transport is shared with everyone in the sandbox.
     let player: Rc<dyn ShowPlayer> = match &shared {
         Some(shared) => shared.clone(),
@@ -468,6 +466,24 @@ pub fn Studio(ready: Ready) -> Element {
             }
         }
     };
+    // The setlists changed on their pages, where Drive takes what's written.
+    {
+        let told = {
+            let (refresh, runtime) = (refresh.clone(), runtime.clone());
+            move |wrong: Option<String>| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                let mut said = said;
+                said.set(wrong);
+                refresh();
+            }
+        };
+        let mut go = go.clone();
+        let made = move |set: setlist::SetlistId| {
+            let next = at.peek().push(launcher_model::navigation::Opened::Setlist(set));
+            go(next);
+        };
+        crate::set_editing::use_editing(&library, writes, listed, told, made);
+    }
     let _watching = use_hook({
         let (library, refresh) = (library.clone(), refresh.clone());
         move || Rc::new(library::watch(&library, refresh))
@@ -687,7 +703,8 @@ pub fn Studio(ready: Ready) -> Element {
                         "Making and editing projects is a desktop Studio's for now: this page reads the set.".to_owned(),
                     ));
                 }
-                Does::Nothing => {}
+                // Keyflow's own, in its own window.
+                Does::OpenSong { .. } | Does::Nothing => {}
             }
         }
     };
