@@ -10,6 +10,9 @@ description = "Keyflow's sound on a computer: the chart played on a piano throug
 kind = "assembly"
 
 [dependencies]
+# The setlists, in their folders.
+setlist.workspace = true
+setlist-files.workspace = true
 # The window's side: what it plays and how it asks.
 keyflow-pages.workspace = true
 # The transport, the chart's MIDI to the frame, the piano.
