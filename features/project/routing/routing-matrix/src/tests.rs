@@ -269,8 +269,8 @@ fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
     let on = format!("[data-routing-cell={}:{}]", key_of(SNARE.into()), key_of(VERB.into()));
     let from = window.middle(&on).expect("the snare's send");
     window.down(from, 100.0);
-    window.moved((from.0, from.1 - 20.0), 120.0);
-    window.moved((from.0, from.1 - 30.0), 140.0);
+    window.move_to((from.0, from.1 - 20.0), true, 120.0);
+    window.move_to((from.0, from.1 - 30.0), true, 140.0);
     window.settle(150.0);
     assert!(sent.0.borrow().is_empty(), "drawn as it's dragged, written as it's let go");
     window.up((from.0, from.1 - 30.0), 160.0);
