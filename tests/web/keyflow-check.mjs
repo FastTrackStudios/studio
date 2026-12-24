@@ -1797,6 +1797,14 @@ async function written(origin) {
     check(at("Ctrl+End goes to the end of the text"), (await text()) === `${chart} Hm7`, JSON.stringify(await text()));
     check(at("a word that doesn't read is said"), await ann.until(`document.querySelector("[data-text-problems]")?.textContent.includes("Hm7")`, 4000));
     await ann.shot("unread");
+    await write("Marked\n#F 240bpm 4/4\nCH 2\nDmEm F");
+    check(at("chords run together are said"), await ann.until(`document.querySelector("[data-text-problems]")?.textContent.includes("run together")`, 4000));
+    // Two bars at 240 are two seconds: playing ends with them, and Play starts from the top again.
+    await write("Marked\n#F 240bpm 4/4\nCH 2\nDm F");
+    await ann.key("Escape");
+    await ann.click('[data-title-button="play"]');
+    check(at("a short chart plays"), await ann.until(`globalThis.keyflowEngine?.position() > 0.1`, 30000));
+    check(at("and stops at its end"), await ann.until(`document.querySelector('[data-title-transport="stopped"]')`, 9000));
     await write(chart);
     await ann.key("Escape");
     const chords = () => ann.evaluate(`[...document.querySelectorAll('[data-anchor][data-kind="chord"]')].map((e) => e.dataset.bar).join()`);
