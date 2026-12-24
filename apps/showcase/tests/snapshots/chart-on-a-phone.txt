@@ -358,4 +358,5 @@
                     div [data-anchor=measure-number:7 data-kind=measure-number data-bar=25 data-beat= data-section= data-name=] @11,549 7x5
                     div [data-anchor=measure-number:8 data-kind=measure-number data-bar=29 data-beat= data-section= data-name=] @11,614 7x5
                     div [data-engraved-press=] @4,28 382x664
+                    svg [data-overlay=ink data-marks=0] @4,28 382x664
           div [] @0,823 390x21 "chart · measuring…"
