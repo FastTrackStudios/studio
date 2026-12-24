@@ -350,8 +350,8 @@ fn held_long(held: std::time::Duration) -> bool {
 fn layout_items(collapsed: bool) -> Vec<menu::Item> {
     vec![
         menu::Item::head("Switches"),
-        menu::Item::run(COLLAPSED, "Collapsed").detail("Two short rows, more room above").checked(collapsed),
-        menu::Item::run(NORMAL, "Normal").detail("Full-height switches").checked(!collapsed),
+        menu::Item::run(COLLAPSED, "Collapsed").checked(collapsed),
+        menu::Item::run(NORMAL, "Normal").checked(!collapsed),
     ]
 }
 

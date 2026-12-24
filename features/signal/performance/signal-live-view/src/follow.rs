@@ -59,7 +59,8 @@ pub fn tell(rig: &dyn LiveRig, tells: Vec<Tell>) -> Result<(), RigError> {
     refused
 }
 
-fn chains(profile: &Profile) -> impl Iterator<Item = (String, &Chain)> {
+/// Every patch's chain in `profile`, by the rig's id for it.
+pub(crate) fn chains(profile: &Profile) -> impl Iterator<Item = (String, &Chain)> {
     profile
         .stacks
         .iter()
