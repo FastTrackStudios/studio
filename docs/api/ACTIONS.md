@@ -1,4 +1,4 @@
-# Every action, version 1.1
+# Every action, version 1.3
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -36,6 +36,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `split_at_cursor` | The selected items under the edit cursor split there (40757). | changes |  | 1.0 |
 | `swap_comp_area` | Quick-swap: on each selected track, the area of its comp under the edit cursor taken from the next lane down (or, `back`, up). | changes | `back`? | 1.0 |
 | `flatten_comp` | On each selected track, the comp that plays made into plain items on a lane of its own, which plays then; the comp and its takes stay. | changes |  | 1.0 |
+| `rate_take` | The selected takes, or the ones playing under the edit cursor on the selected tracks, rated 1 to 5 stars; 0 takes their rating away. | changes | `stars` | 1.0 |
 | `mute_selected_items` | The selected items muted, or unmuted when all are (40719). | changes |  | 1.0 |
 | `solo_selected_tracks` | The selected tracks soloed, or unsoloed when all are (40280). | changes |  | 1.0 |
 | `mute_selected_tracks` | The selected tracks muted, or unmuted when all are (40281). | changes |  | 1.0 |
@@ -536,7 +537,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
-| `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `request` | 1.0 |
+| `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
 
@@ -601,6 +602,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `scroll_mixer` | The strips scrolled `by` pixels (left below zero): the wheel. | changes | `by` | 1.0 |
 | `scroll_mixer_to` | The strips scrolled so `x` is at the left edge. | changes | `x` | 1.0 |
+| `reset_loudness` | The master's loudness (integrated, true peak, its history) measured afresh from now on. | changes |  | 1.0 |
 
 ## stage_camera
 
@@ -622,6 +624,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
 | `step_chart_bar` | By bar (Ctrl+→, Ctrl+←). | changes | `by` | 1.0 |
 | `extend_chart_selection` | The selection reaching `by` bars further (Shift+→, Shift+←); in note input, as [`ChartViewAction::StepChart`]. | changes | `by` | 1.0 |
+| `extend_chart_selection_bar` | The notes selected reaching to the end of the bar, then of the one after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars selected, by one more; in note input, as [`ChartViewAction::StepChartBar`]. | changes | `by` | 1.2 |
+| `extend_chart_to_first` | The selection reaching back to the chart's start (Ctrl+Shift+Home). | changes |  | 1.2 |
+| `extend_chart_to_last` | The selection reaching on to the chart's end (Ctrl+Shift+End). | changes |  | 1.2 |
+| `select_whole_chart` | Every bar of the chart selected (Ctrl+A). | changes |  | 1.2 |
 | `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
 | `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
@@ -636,7 +642,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
 | `chart_cut` | The notes selected kept to paste, and made rests (Ctrl+X). | changes |  | 1.0 |
 | `chart_paste` | The notes kept written from the note or beat selected (Ctrl+V). | changes |  | 1.0 |
+| `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
+| `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
+| `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
+| `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
@@ -1434,6 +1444,59 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_page` | Frame a page, or stop paging. | changes | `page`? | 1.0 |
 | `arm_tool` | The arrangement's pointer is tool `tool` (`fts.zoom`, `fts.arrange`, a tool of yours, by id) until another is armed: what a held key arms (`z`, the zoom tool), and lets go of. | changes | `tool` | 1.0 |
 
+## audio_editor
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `zoom_in` | Closer, about the playhead or the middle. | changes |  | 1.0 |
+| `zoom_out` | Further out. | changes |  | 1.0 |
+| `lanes_taller` | Every mic's lane taller. | changes |  | 1.0 |
+| `lanes_shorter` | Every mic's lane shorter. | changes |  | 1.0 |
+| `waves_taller` | The waves drawn taller in their lanes. | changes |  | 1.0 |
+| `waves_shorter` | The waves drawn shorter in their lanes. | changes |  | 1.0 |
+| `fit_all` | All of it on show. | changes |  | 1.0 |
+| `fit_selection` | The picked slices on show. | changes |  | 1.0 |
+| `switch_sides` | The edit heard and shown, or the recording under it. | changes |  | 1.0 |
+| `find_hits` | The hits of every drum, found. | changes |  | 1.0 |
+| `next_hit` | The hit after picked, and gone to. | changes |  | 1.0 |
+| `previous_hit` | The hit before picked, and gone to. | changes |  | 1.0 |
+| `pick_all_hits` | Every hit picked. | changes |  | 1.0 |
+| `pick_none` | Nothing picked. | changes |  | 1.0 |
+| `delete_hits` | The picked hits' markers taken away; their sound stays. | destroys |  | 1.0 |
+| `lock_hits` | Kept by every search from now on; or, all of them kept already, not. | changes |  | 1.0 |
+| `nudge_earlier` | The picked hits' markers 1 ms earlier. | changes |  | 1.0 |
+| `nudge_later` | The picked hits' markers 1 ms later. | changes |  | 1.0 |
+| `nudge_far_earlier` | The picked hits' markers 10 ms earlier. | changes |  | 1.0 |
+| `nudge_far_later` | The picked hits' markers 10 ms later. | changes |  | 1.0 |
+| `tool_pointer` | The pointer in hand: picks, and moves hits, edges and fades. | changes |  | 1.0 |
+| `tool_slice` | The slicing tool in hand. | changes |  | 1.0 |
+| `tool_slip` | The slipping tool in hand. | changes |  | 1.0 |
+| `tool_trim` | The trimming tool in hand. | changes |  | 1.0 |
+| `tool_fade` | The fading tool in hand. | changes |  | 1.0 |
+| `slice_here` | Every mic cut at the picked hits, else at the playhead. | changes |  | 1.0 |
+| `fill_shown_gaps` | The gaps between the shown slices filled. | changes |  | 1.0 |
+| `quantise_bar` | The quantise bar, opened or put away. | changes |  | 1.0 |
+| `quantise` | What the quantise bar says, done. | changes |  | 1.0 |
+| `judge_list` | The list of places worth a listen, opened or put away. | changes |  | 1.0 |
+| `next_place` | The next of those places, heard. | changes |  | 1.0 |
+| `previous_place` | The one before, heard. | changes |  | 1.0 |
+| `accept_place` | The place heard kept as it is. | changes |  | 1.0 |
+| `put_back_place` | The place heard put back as recorded. | changes |  | 1.0 |
+| `other_line` | The hit heard sent to the other line it could belong on. | changes |  | 1.0 |
+
+## audio_editor_view
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
+| `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
+| `set_track_alone` | Edit a track on its own, or with its group again. | changes | `alone`, `track` | 1.0 |
+| `set_quantise` | What the quantise bar is set to; its preview follows. | changes | `quantise` | 1.0 |
+| `show_quantise` | The quantise bar open, its moves drawn, or put away. | changes | `on` | 1.0 |
+| `show_judge` | The list of places worth a listen open, or put away. | changes | `on` | 1.0 |
+| `set_audition_loop` | Whether a place heard plays round until stopped. | changes | `on` | 1.0 |
+| `set_view_follow` | Whether the view turns its page with the playhead. | changes | `on` | 1.0 |
+
 ## midi_editor
 
 | action | does | effect | takes | since |
@@ -1536,6 +1599,22 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `end_touch` | The hand lets go. | changes | `at`?, `touch` | 1.0 |
 | `punch_preview` | Latch-preview: write what's previewed on a parameter, from `at`. | changes | `address`, `at`? | 1.0 |
 | `set_mode_override` | This person's override of every track's mode (REAPER's global override), or none: not saved with the song. | changes | `mode`? | 1.0 |
+
+## reference
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `hear_reference` | Hear the reference (`true`) or the mix, from where the song is. | changes | `reference` | 1.0 |
+| `swap` | Hear the other one. | changes |  | 1.0 |
+| `set_level` | Move the reference by `db`, by hand. | changes | `db` | 1.0 |
+| `choose` | Compare with `track`; left out, with the song's own reference tracks. | changes | `track`? | 1.0 |
+| `match` | Bring the reference to the mix's loudness: both measured from `from` to `to` seconds (left out, the whole song). | changes | `from`?, `mix_lufs`?, `to`? | 1.0 |
+
+## gain_staging
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `match_loudness` | Measure `tracks` over `span` and bring each to `target` on `control`, as one undo step; `dry_run` answers the moves and makes none. | changes |  | 1.0 |
 
 ## hand
 
@@ -1645,6 +1724,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
+| `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
+| `get_items` | The items sounding from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
 | `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |

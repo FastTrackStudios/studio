@@ -744,7 +744,12 @@ impl Editor for EditingEngine {
                 };
                 Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
             }
-            EditQuery::Preview { request, items, limit } => {
+            EditQuery::Preview {
+                request,
+                items,
+                limit,
+                moves,
+            } => {
                 let outcome = self.edit(song.clone(), (*request).clone())?;
                 let group = group(request.group())?;
                 let (place, patch) = judge::terms(&request);
@@ -755,7 +760,9 @@ impl Editor for EditingEngine {
                     settings: &settings,
                     lines: &lines,
                 };
-                Ok(EditAnswer::Preview(judge::preview(&song, &group, outcome, &against, items, limit)?))
+                Ok(EditAnswer::Preview(judge::preview(
+                    &song, &group, outcome, &against, items, limit, moves,
+                )?))
             }
             EditQuery::Review {
                 group: id,

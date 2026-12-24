@@ -249,6 +249,7 @@ dependencies = [
  "account",
  "action-call",
  "audio-device",
+ "audio-editor",
  "audio-item",
  "automation",
  "automation-writing",
@@ -1792,6 +1793,7 @@ version = "26.12.3"
 dependencies = [
  "schemars",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "track",
 ]
@@ -8843,7 +8845,6 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
- "audio-editor",
  "key-bindings",
  "key-profiles",
  "tuning-editor",
@@ -19413,6 +19414,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "routing-matrix"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "mixer-view",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "track",
+]
+
+[[package]]
 name = "rowan"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22648,6 +22664,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "desk-items",
  "desk-view",
  "deterministic",
  "device-link",
@@ -22752,6 +22769,7 @@ dependencies = [
  "render-ahead",
  "render-view",
  "rmcp",
+ "routing-matrix",
  "rpp",
  "screen-surface",
  "screen-surface-view",

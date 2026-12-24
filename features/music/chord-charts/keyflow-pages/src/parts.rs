@@ -107,14 +107,17 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, 
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
-    let title = action.tip(&action.label());
+    let needs = crate::palette::needs_first(action, &keyflow.page.read());
+    let opacity = if needs.is_some() { "0.45" } else { "1" };
+    let name = action.tip(&action.label());
+    let title = needs.map_or_else(|| name.clone(), |first| format!("{name} — {first}"));
     rsx! {
         div {
             "data-tool": "{action.id()}",
             "data-lit": "{lit}",
             title: "{title}",
             style: "flex:none; min-width:{width}; height:24px; box-sizing:border-box; padding:0 8px; display:flex; align-items:center; justify-content:center; \
-                    border-radius:999px; background:{bg}; color:{ink}; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;",
+                    border-radius:999px; background:{bg}; color:{ink}; opacity:{opacity}; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;",
             onclick: move |_| keyflow.run(action),
             if let Some(glyph) = glyph {
                 {glyph.drawn(ink)}

@@ -1,5 +1,5 @@
 {
-"version": "1.1",
+"version": "1.3",
 "contracts": {
 "account": {
  "actions": {
@@ -32,6 +32,64 @@
  "definitions": {
   "ItemStyle": {"oneOf":[{"const":"outlined","type":"string"},{"const":"filled","type":"string"}]},
   "Page": {"properties":{"bars":{"format":"uint32","minimum":0,"type":"integer"},"first_bar":{"format":"int32","type":"integer"},"tracks":{"default":[],"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["first_bar","bars"],"type":"object"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
+ }
+},
+"audio_editor": {
+ "actions": {
+  "accept_place": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "delete_hits": {"effect":"destroys","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "fill_shown_gaps": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "find_hits": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "fit_all": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "fit_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "judge_list": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "lanes_shorter": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "lanes_taller": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "lock_hits": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "next_hit": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "next_place": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "nudge_earlier": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "nudge_far_earlier": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "nudge_far_later": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "nudge_later": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "other_line": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "pick_all_hits": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "pick_none": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "previous_hit": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "previous_place": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "put_back_place": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "quantise": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "quantise_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "slice_here": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "switch_sides": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "tool_fade": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "tool_pointer": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "tool_slice": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "tool_slip": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "tool_trim": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "waves_shorter": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "waves_taller": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "zoom_in": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "zoom_out": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"}
+ },
+ "definitions": {}
+},
+"audio_editor_view": {
+ "actions": {
+  "open_folder": {"effect":"changes","input":{"properties":{"folder":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.0"},
+  "set_audition_loop": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "set_edit_tool": {"effect":"changes","input":{"properties":{"tool":{"$ref":"#/$defs/EditTool"}},"required":["tool"],"type":"object"},"since":"1.0"},
+  "set_quantise": {"effect":"changes","input":{"properties":{"quantise":{"$ref":"#/$defs/Quantise"}},"required":["quantise"],"type":"object"},"since":"1.0"},
+  "set_track_alone": {"effect":"changes","input":{"properties":{"alone":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","alone"],"type":"object"},"since":"1.0"},
+  "set_view_follow": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "show_judge": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "show_quantise": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"}
+ },
+ "definitions": {
+  "EditTool": {"oneOf":[{"const":"pointer","type":"string"},{"const":"slice","type":"string"},{"const":"slip","type":"string"},{"const":"trim","type":"string"},{"const":"fade","type":"string"}]},
+  "Method": {"oneOf":[{"const":"slice","type":"string"},{"const":"stretch","type":"string"}]},
+  "Quantise": {"properties":{"grid":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"groove":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null},"leave_ms":{"default":3.0,"format":"double","type":"number"},"method":{"$ref":"#/$defs/Method","default":"slice"},"strength":{"default":100.0,"format":"double","type":"number"},"swing":{"default":0.0,"format":"double","type":"number"}},"type":"object"},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
@@ -223,13 +281,19 @@
   "chart_digit": {"effect":"changes","input":{"properties":{"digit":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["digit"],"type":"object"},"since":"1.0"},
   "chart_letter": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.0"},
   "chart_paste": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "chart_paste_double": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
+  "chart_paste_half": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
   "chart_remove_bar": {"effect":"destroys","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "chart_swap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
   "chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "double_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "enter_rest": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "enter_space": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "extend_chart_selection": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
+  "extend_chart_selection_bar": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.2"},
+  "extend_chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
+  "extend_chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "halve_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "leave_chart_input": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -241,6 +305,7 @@
   "rename_section": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "repeat_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "respell_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "select_whole_chart": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "set_accidental": {"effect":"changes","input":{"properties":{"by":{"format":"int8","maximum":127,"minimum":-128,"type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
   "set_voice": {"effect":"changes","input":{"properties":{"voice":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["voice"],"type":"object"},"since":"1.0"},
   "shorten_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -251,6 +316,7 @@
   "step_pitch": {"effect":"changes","input":{"properties":{"up":{"type":"boolean"}},"required":["up"],"type":"object"},"since":"1.0"},
   "step_quality": {"effect":"changes","input":{"properties":{"up":{"type":"boolean"}},"required":["up"],"type":"object"},"since":"1.0"},
   "switch_note_target": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_beam": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_chord_mark": {"effect":"changes","input":{"properties":{"articulation":{"$ref":"#/$defs/Articulation"}},"required":["articulation"],"type":"object"},"since":"1.0"},
   "toggle_dot": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_push": {"effect":"changes","input":{"properties":{"by":{"$ref":"#/$defs/Push","default":"eighth"}},"required":[],"type":"object"},"since":"1.0"},
@@ -305,6 +371,7 @@
   "play": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "play_pause": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "play_stop": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "rate_take": {"effect":"changes","input":{"properties":{"stars":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["stars"],"type":"object"},"since":"1.0"},
   "recall_screenset": {"effect":"changes","input":{"properties":{"slot":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"since":"1.0"},
   "redo": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "select_all_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -620,7 +687,7 @@
   "judge": {"effect":"reads","input":{"properties":{"group":{"$ref":"#/$defs/EditGroupId"},"kinds":{"default":[],"items":{"$ref":"#/$defs/SpotKind"},"type":"array"},"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"settings":{"$ref":"#/$defs/Patch","default":{"fills":null,"grid":null,"grid_scan":null,"grid_tolerance_ms":null,"groove":null,"lead":null,"lead_ms":null,"method":null,"strength":null,"stretch_gaps_ms":null,"sure_ms":null,"swing":null,"target":null,"tolerance_ms":null,"window_ms":null,"xfade_ms":null}},"where":{"$ref":"#/$defs/Where","default":{"sections":[],"spans":[]}}},"required":["group"],"type":"object"},"since":"1.0"},
   "note_map": {"effect":"reads","input":{"properties":{"group":{"$ref":"#/$defs/EditGroupId"}},"required":["group"],"type":"object"},"since":"1.0"},
   "notes_in_step": {"effect":"reads","input":{"properties":{"group":{"$ref":"#/$defs/EditGroupId"},"span":{"anyOf":[{"$ref":"#/$defs/Span"},{"type":"null"}],"default":null},"track":{"$ref":"#/$defs/TrackId"}},"required":["group","track"],"type":"object"},"since":"1.0"},
-  "preview": {"effect":"reads","input":{"properties":{"items":{"default":false,"type":"boolean"},"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"request":{"$ref":"#/$defs/EditRequest"}},"required":["request"],"type":"object"},"since":"1.0"},
+  "preview": {"effect":"reads","input":{"properties":{"items":{"default":false,"type":"boolean"},"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"moves":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"request":{"$ref":"#/$defs/EditRequest"}},"required":["request"],"type":"object"},"since":"1.0"},
   "review": {"effect":"reads","input":{"properties":{"fills":{"default":false,"type":"boolean"},"group":{"$ref":"#/$defs/EditGroupId"},"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"where":{"$ref":"#/$defs/Where","default":{"sections":[],"spans":[]}}},"required":["group"],"type":"object"},"since":"1.0"},
   "scope": {"effect":"reads","input":{"properties":{"scope":{"$ref":"#/$defs/Scope"}},"required":["scope"],"type":"object"},"since":"1.0"},
   "settings": {"effect":"reads","input":{"properties":{"group":{"$ref":"#/$defs/EditGroupId"}},"required":["group"],"type":"object"},"since":"1.0"},
@@ -871,6 +938,18 @@
   "WheelSlot": {"properties":{"colour":{"type":"string"},"name":{"type":"string"},"value":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["name","value"],"type":"object"}
  }
 },
+"gain_staging": {
+ "actions": {
+  "match_loudness": {"effect":"changes","input":{"$ref":"#/$defs/MatchLoudness","properties":{},"required":[],"type":"object"},"since":"1.0"}
+ },
+ "definitions": {
+  "MatchLoudness": {"properties":{"control":{"$ref":"#/$defs/Where","default":"trim"},"dry_run":{"default":false,"type":"boolean"},"span":{"anyOf":[{"$ref":"#/$defs/Span"},{"type":"null"}],"default":null},"target":{"$ref":"#/$defs/Target","default":{"lufs":-23.0,"max_true_peak":-6.0}},"together":{"default":false,"type":"boolean"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["tracks"],"type":"object"},
+  "Span": {"properties":{"from":{"format":"double","type":"number"},"to":{"format":"double","type":"number"}},"required":["from","to"],"type":"object"},
+  "Target": {"properties":{"lufs":{"default":-23.0,"format":"double","type":"number"},"max_true_peak":{"default":-6.0,"format":"double","type":"number"}},"type":"object"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
+  "Where": {"oneOf":[{"const":"trim","type":"string"},{"const":"fader","type":"string"}]}
+ }
+},
 "group": {
  "actions": {
   "add_member": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/GroupId"},"role":{"$ref":"#/$defs/Role"},"track":{"$ref":"#/$defs/TrackId"}},"required":["id","track","role"],"type":"object"},"needs":"edit","since":"1.0"},
@@ -892,7 +971,7 @@
   "Group": {"properties":{"enabled":{"default":true,"type":"boolean"},"linked":{"default":["volume","pan","width","mute","solo","record_arm","polarity","automation_mode","media_edit"],"items":{"$ref":"#/$defs/Family"},"type":"array","uniqueItems":true},"members":{"additionalProperties":false,"default":{},"patternProperties":{"^\\d+$":{"$ref":"#/$defs/Member"}},"type":"object"},"name":{"default":"","type":"string"}},"type":"object"},
   "GroupId": {"format":"uint32","minimum":0,"type":"integer"},
   "Member": {"properties":{"except":{"additionalProperties":{"anyOf":[{"$ref":"#/$defs/Role"},{"type":"null"}]},"default":{},"type":"object"},"modifiers":{"default":[],"items":{"$ref":"#/$defs/Modifier"},"type":"array","uniqueItems":true},"role":{"$ref":"#/$defs/Role"}},"required":["role"],"type":"object"},
-  "Modifier": {"oneOf":[{"const":"volume_reverse","type":"string"},{"const":"pan_reverse","type":"string"},{"const":"width_reverse","type":"string"},{"const":"no_lead_when_follow","type":"string"},{"const":"vca_pre_fx","type":"string"}]},
+  "Modifier": {"oneOf":[{"const":"volume_reverse","type":"string"},{"const":"pan_reverse","type":"string"},{"const":"width_reverse","type":"string"},{"const":"no_lead_when_follow","type":"string"},{"const":"vca_pre_fx","type":"string"},{"const":"volume_balance","type":"string"}]},
   "Role": {"oneOf":[{"const":"lead","type":"string"},{"const":"follow","type":"string"},{"const":"both","type":"string"}]},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
@@ -1501,6 +1580,7 @@
 },
 "mixer_view": {
  "actions": {
+  "reset_loudness": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "scroll_mixer": {"effect":"changes","input":{"properties":{"by":{"format":"double","type":"number"}},"required":["by"],"type":"object"},"since":"1.0"},
   "scroll_mixer_to": {"effect":"changes","input":{"properties":{"x":{"format":"double","type":"number"}},"required":["x"],"type":"object"},"since":"1.0"}
  },
@@ -1770,6 +1850,7 @@
   "get_event_report": {"effect":"reads","input":{"properties":{"event":{"$ref":"#/$defs/EventId"},"report":{"$ref":"#/$defs/EventReport"}},"required":["event","report"],"type":"object"},"since":"1.0"},
   "get_followed_song": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_following": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "get_items": {"effect":"reads","input":{"properties":{"from":{"default":null,"format":"double","type":["number","null"]},"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"to":{"default":null,"format":"double","type":["number","null"]},"tracks":{"default":[],"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":[],"type":"object"},"since":"1.0"},
   "get_library": {"effect":"reads","input":{"properties":{"query":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"since":"1.0"},
   "get_load": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_performance": {"effect":"reads","input":{"properties":{"limit":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"sort":{"$ref":"#/$defs/TrackSort","default":"song"}},"required":[],"type":"object"},"since":"1.0"},
@@ -1782,6 +1863,7 @@
   "get_setlist_changes": {"effect":"reads","input":{"properties":{"from":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"setlist":{"$ref":"#/$defs/SetlistId"},"to":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]}},"required":["setlist"],"type":"object"},"since":"1.0"},
   "get_setlist_problems": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_setlists": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "get_tracks": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_transport": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "list_actions": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "resolve_span": {"effect":"reads","input":{"properties":{"ask":{"$ref":"#/$defs/SpanAsk"},"tracks":{"default":[],"items":{"type":"string"},"type":"array"}},"required":["ask"],"type":"object"},"since":"1.0"}
@@ -1792,6 +1874,7 @@
   "PersonKey": {"type":"string"},
   "SetlistId": {"type":"string"},
   "SpanAsk": {"oneOf":[{"additionalProperties":false,"properties":{"seconds":{"properties":{"from":{"format":"double","type":"number"},"to":{"format":"double","type":"number"}},"required":["from","to"],"type":"object"}},"required":["seconds"],"type":"object"},{"additionalProperties":false,"properties":{"bars":{"properties":{"first":{"format":"int32","type":"integer"},"last":{"format":"int32","type":"integer"}},"required":["first","last"],"type":"object"}},"required":["bars"],"type":"object"},{"additionalProperties":false,"properties":{"section":{"properties":{"name":{"type":"string"},"nth":{"format":"uint32","minimum":0,"type":"integer"}},"required":["name","nth"],"type":"object"}},"required":["section"],"type":"object"}]},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
   "TrackSort": {"oneOf":[{"const":"song","type":"string"},{"const":"fx","type":"string"},{"const":"media","type":"string"},{"const":"cpu","type":"string"}]}
  }
 },
@@ -1819,6 +1902,18 @@
  "definitions": {
   "LanePolicy": {"oneOf":[{"const":"lowest_free","type":"string"},{"const":"always_new","type":"string"}]},
   "RecordMode": {"oneOf":[{"properties":{"mode":{"const":"normal","type":"string"}},"required":["mode"],"type":"object"},{"properties":{"end":{"format":"double","type":"number"},"mode":{"const":"punch","type":"string"},"start":{"format":"double","type":"number"}},"required":["mode","start","end"],"type":"object"},{"properties":{"end":{"format":"double","type":"number"},"mode":{"const":"loop","type":"string"},"start":{"format":"double","type":"number"}},"required":["mode","start","end"],"type":"object"}]}
+ }
+},
+"reference": {
+ "actions": {
+  "choose": {"effect":"changes","input":{"properties":{"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.0"},
+  "hear_reference": {"effect":"changes","input":{"properties":{"reference":{"type":"boolean"}},"required":["reference"],"type":"object"},"since":"1.0"},
+  "match": {"effect":"changes","input":{"properties":{"from":{"default":null,"format":"double","type":["number","null"]},"mix_lufs":{"default":null,"format":"double","type":["number","null"]},"to":{"default":null,"format":"double","type":["number","null"]}},"required":[],"type":"object"},"since":"1.0"},
+  "set_level": {"effect":"changes","input":{"properties":{"db":{"format":"double","type":"number"}},"required":["db"],"type":"object"},"since":"1.0"},
+  "swap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"}
+ },
+ "definitions": {
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
 "render_ahead": {

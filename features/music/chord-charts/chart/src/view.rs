@@ -134,6 +134,9 @@ pub enum ChartViewAction {
         #[serde(default)]
         add: bool,
     },
+    /// In note input, a note `letter` (A to G) put in before what is at the
+    /// cursor, the later notes of its voice moved on (Ctrl+Shift+A to G).
+    InsertNote { letter: char },
     /// Note input onto notes instead of chord symbols, or back (Y).
     SwitchNoteTarget,
     /// A chord symbol typed on the selected beat (Ctrl+K).
