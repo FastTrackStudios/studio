@@ -222,6 +222,8 @@ desk-view.workspace = true
 screen-surface.workspace = true
 screen-surface-view.workspace = true
 patch.workspace = true
+# Undo for the looks and the colour presets.
+desk-items.workspace = true
 playback.workspace = true
 # The fixture tester's model (a fixture of the rig read for testing).
 fixture-test.workspace = true
@@ -251,6 +253,7 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+routing-matrix.workspace = true
 action-list.workspace = true
 mixer-view.workspace = true
 mixer-canvas.workspace = true

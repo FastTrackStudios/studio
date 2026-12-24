@@ -78,6 +78,25 @@ pub mod read {
         /// strip, every item, the tempo map, marks, sends, effects and
         /// envelopes (`project::ProjectState`).
         GetProject,
+        /// The song's tracks, a line each (`project::TrackLine`): id, name,
+        /// folder, how many items and from where to where. Read this first:
+        /// `get_project` is the whole song, millions of characters once its
+        /// drums are cut.
+        GetTracks,
+        /// The items sounding from `from` to `to` (seconds) on `tracks`
+        /// (every one when none are named), the earliest first, at most
+        /// `limit` (100 when none), and how many there are
+        /// (`project::ItemsBetween`).
+        GetItems {
+            #[serde(default)]
+            tracks: alloc::vec::Vec<track::TrackId>,
+            #[serde(default)]
+            from: Option<f64>,
+            #[serde(default)]
+            to: Option<f64>,
+            #[serde(default)]
+            limit: Option<u32>,
+        },
         /// The transport: playing or not, where, the tempo, the loop, the
         /// metronome (`transport::TransportState`).
         GetTransport,
@@ -397,6 +416,8 @@ impl Action {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::AudioEditor(_)
+            | Action::AudioEditorView(_)
             | Action::MidiEditor(_)
             | Action::CompAnalysis(_)
             | Action::ProjectHistory(_)
@@ -760,6 +781,8 @@ pub enum Refusal {
     #[error(transparent)]
     Arrangement(timeline::ArrangementError),
     #[error(transparent)]
+    AudioEditor(audio_editor::AudioEditorError),
+    #[error(transparent)]
     MidiEditor(midi_editor::MidiEditorError),
     #[error(transparent)]
     CompAnalysis(comping::CompAnalysisError),
@@ -881,6 +904,7 @@ from_errors!(
     Dock(workspace::DockError),
     Windows(workspace::WindowsError),
     Arrangement(timeline::ArrangementError),
+    AudioEditor(audio_editor::AudioEditorError),
     MidiEditor(midi_editor::MidiEditorError),
     CompAnalysis(comping::CompAnalysisError),
     ProjectHistory(history::HistoryError),
@@ -1129,6 +1153,7 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
         OpenRender "open_render" Changes,
@@ -1635,6 +1660,7 @@ actions! {
         ChartPasteDouble "chart_paste_double" Changes,
         ChartSwap "chart_swap" Changes,
         EnterPitch "enter_pitch" Changes,
+        InsertNote "insert_note" Changes,
         ToggleSlur "toggle_slur" Changes,
         ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
@@ -2280,6 +2306,56 @@ actions! {
         SetPage "set_page" Changes,
         ArmTool "arm_tool" Changes,
     }
+    // The audio editor shown (`audio_editor::AudioKey`): what a key bound in
+    // the keymap's `audio_editor` context does, on a track or a whole kit.
+    AudioEditor("audio_editor", audio_editor::AudioKey, audio_editor::AudioKey) {
+        ZoomIn "zoom_in" Changes,
+        ZoomOut "zoom_out" Changes,
+        LanesTaller "lanes_taller" Changes,
+        LanesShorter "lanes_shorter" Changes,
+        WavesTaller "waves_taller" Changes,
+        WavesShorter "waves_shorter" Changes,
+        FitAll "fit_all" Changes,
+        FitSelection "fit_selection" Changes,
+        SwitchSides "switch_sides" Changes,
+        FindHits "find_hits" Changes,
+        NextHit "next_hit" Changes,
+        PreviousHit "previous_hit" Changes,
+        PickAllHits "pick_all_hits" Changes,
+        PickNone "pick_none" Changes,
+        DeleteHits "delete_hits" Destroys,
+        LockHits "lock_hits" Changes,
+        NudgeEarlier "nudge_earlier" Changes,
+        NudgeLater "nudge_later" Changes,
+        NudgeFarEarlier "nudge_far_earlier" Changes,
+        NudgeFarLater "nudge_far_later" Changes,
+        ToolPointer "tool_pointer" Changes,
+        ToolSlice "tool_slice" Changes,
+        ToolSlip "tool_slip" Changes,
+        ToolTrim "tool_trim" Changes,
+        ToolFade "tool_fade" Changes,
+        SliceHere "slice_here" Changes,
+        FillShownGaps "fill_shown_gaps" Changes,
+        QuantiseBar "quantise_bar" Changes,
+        Quantise "quantise" Changes,
+        JudgeList "judge_list" Changes,
+        NextPlace "next_place" Changes,
+        PreviousPlace "previous_place" Changes,
+        AcceptPlace "accept_place" Changes,
+        PutBackPlace "put_back_place" Changes,
+        OtherLine "other_line" Changes,
+    }
+    // What it shows: its tool, its folder, its quantise bar's settings.
+    AudioEditorView("audio_editor_view", audio_editor::AudioEditorAction, audio_editor::AudioEditorAction) {
+        SetEditTool "set_edit_tool" Changes,
+        OpenFolder "open_folder" Changes,
+        SetTrackAlone "set_track_alone" Changes,
+        SetQuantise "set_quantise" Changes,
+        ShowQuantise "show_quantise" Changes,
+        ShowJudge "show_judge" Changes,
+        SetAuditionLoop "set_audition_loop" Changes,
+        SetViewFollow "set_view_follow" Changes,
+    }
     // What a window's MIDI editor shows: its grid, snap, lane and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
         SetMidiGrid "set_midi_grid" Changes,
@@ -2433,6 +2509,8 @@ actions! {
     }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,
+        GetTracks "get_tracks" Reads,
+        GetItems "get_items" Reads,
         GetTransport "get_transport" Reads,
         GetSession "get_session" Reads,
         ListActions "list_actions" Reads,

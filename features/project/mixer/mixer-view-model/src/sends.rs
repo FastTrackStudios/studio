@@ -79,6 +79,12 @@ pub fn out_of(project: &ProjectState, track: TrackId) -> Vec<SendRow> {
         .collect()
 }
 
+/// Send `id` as the strip it leaves shows it; none when there's no such send.
+#[must_use]
+pub fn row_of(project: &ProjectState, id: SendId) -> Option<SendRow> {
+    project.routing.send(id).map(|send| row(project, send, send.to_track_id()))
+}
+
 /// The sends into `track`: its receives, by where each comes from.
 #[must_use]
 pub fn into(project: &ProjectState, track: TrackId) -> Vec<SendRow> {
@@ -250,7 +256,8 @@ fn pans(row: &SendRow) -> Vec<Row> {
 
 /// One send's rows: its mute, what its sound has (level, pan, tap), and
 /// taking it off.
-fn send_rows(row: &SendRow) -> Vec<Row> {
+#[must_use]
+pub fn send_rows(row: &SendRow) -> Vec<Row> {
     let mut rows = vec![Row::Pick {
         label: "Muted".into(),
         checked: row.muted,
