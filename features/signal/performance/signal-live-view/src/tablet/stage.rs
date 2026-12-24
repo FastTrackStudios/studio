@@ -5,12 +5,14 @@
 use dioxus::prelude::*;
 use signal_performance::{PatchId, Profile, StackId};
 
-use super::switches::{TouchSwitches, ink_on};
+use super::switches::{PhoneSwitches, TouchSwitches, ink_on};
 use super::tokens::*;
 use crate::adapter::Rig;
 
 /// Under this width the patches go two to a row, and the name is smaller.
 const NARROW: f64 = 700.0;
+/// Under this height the name, the patches and the switches are cut down.
+const SHORT: f64 = 500.0;
 
 /// A patch by where it is, with its name.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,24 +47,99 @@ fn go(rig: &Rig, by: isize) {
     }
 }
 
+/// A button of the Stage's head, `height` pt high.
+fn button(height: u32) -> String {
+    format!("height: {height}px; padding: 0 16px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-family: {FONT}; font-size: 17px; font-weight: 650; white-space: nowrap; cursor: pointer;")
+}
+
+/// The patch playing, its name `name_px` high, between the arrows to the
+/// ones beside it (`arrow` wide); a swipe across it does the same.
+/// `alone`: without its stack's name over it, where there's no room.
+#[component]
+fn Name(name_px: u32, arrow: u32, alone: bool) -> Element {
+    let rig = use_context::<Rig>();
+    let profile = rig.profile.read().clone();
+    let mut from = use_signal(|| None::<(f64, f64)>);
+    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack) else { return rsx! {} };
+    let (before, next) = (along(&profile, -1), along(&profile, 1));
+    let step = format!("flex: 0 0 auto; width: {arrow}px; align-self: stretch; box-sizing: border-box; padding: 0; border: none; border-radius: {R_MD}; background: {FILL}; cursor: pointer; display: flex; align-items: center; justify-content: center;");
+    let small = if alone { 15 } else { 20 };
+    let (swipes, back, on) = (rig.clone(), rig.clone(), rig.clone());
+    rsx! {
+        button { "data-stage": "before", "aria-label": "The patch before", disabled: before.is_none(), style: "{step} opacity: {pick(before.is_some(), 1.0, 0.3)};", onclick: move |_| go(&back, -1), super::preset_bar::Chevron { left: true } }
+        div {
+            style: "flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: {pick(alone, 0, 6)}px; overflow: hidden; border-radius: {R_MD}; background: {stack.colour}; color: {ink_on(&stack.colour)}; text-align: center; touch-action: none;",
+            onpointerdown: move |e: PointerEvent| from.set(Some((e.client_coordinates().x, e.client_coordinates().y))),
+            onpointerup: move |e: PointerEvent| {
+                let up = e.client_coordinates();
+                if let Some(by) = from.take().and_then(|(x, y)| swiped(up.x - x, up.y - y)) {
+                    go(&swipes, by);
+                }
+            },
+            onpointerleave: move |_| from.set(None),
+            if !alone {
+                span { style: "flex-shrink: 0; font-size: 20px; font-weight: 650; opacity: 0.75;", "{stack.name}" }
+            }
+            span { style: "flex-shrink: 0; max-width: 100%; overflow: hidden; white-space: nowrap; font-size: {name_px}px; font-weight: 800; line-height: 1.05;", "{profile.playing_patch().name}" }
+            if let Some(next) = &next {
+                span { "data-stage-next": "{next.name}", style: "flex-shrink: 0; font-size: {small}px; opacity: 0.75;", "{next.name}" }
+            }
+        }
+        button { "data-stage": "next", "aria-label": "The next patch", disabled: next.is_none(), style: "{step} opacity: {pick(next.is_some(), 1.0, 0.3)};", onclick: move |_| go(&on, 1), super::preset_bar::Chevron { left: false } }
+    }
+}
+
+/// Tap tempo, the tuner and Panic, `height` pt high; `wide`: sharing the
+/// whole width.
+#[component]
+fn Tools(height: u32, wide: bool) -> Element {
+    let rig = use_context::<Rig>();
+    let bpm = rig.profile.read().tempo_bpm.round();
+    let each = format!("{} {}", button(height), if wide { "flex: 1; min-width: 0;" } else { "flex-shrink: 0;" });
+    let (tuner, tap, panic) = (rig.clone(), rig.clone(), rig.clone());
+    rsx! {
+        button { "data-stage": "tap", "aria-label": "Tap the tempo", style: "{each}", onpointerdown: move |_| tap.tap_tempo(), "{bpm} BPM" }
+        button { "data-stage": "tuner", style: "{each}", onclick: move |_| tuner.show_tuner(true), "Tuner" }
+        button { "data-stage": "panic", style: "{each} background: {VOID}; color: {DANGER_INK};", onpointerdown: move |_| super::panic_all(&panic), "Panic" }
+    }
+}
+
+/// The Stage on a phone held upright: what plays, the tempo, the tuner and
+/// Panic over its ten switches.
+#[component]
+pub(super) fn PhoneStage() -> Element {
+    let rig = use_context::<Rig>();
+    let playing = rig.profile.read().playing_patch().name.clone();
+    rsx! {
+        div { "data-signal-stage": "{playing}",
+            style: "position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; color: {INK}; font-family: {FONT};",
+            div { style: "flex-shrink: 0; height: 84px; display: flex; gap: 8px;", Name { name_px: 34, arrow: 56, alone: true } }
+            div { style: "flex-shrink: 0; display: flex; gap: 8px;", Tools { height: 48, wide: true } }
+            div { style: "flex: 1; min-height: 0; display: flex;", PhoneSwitches {} }
+            if rig.tuner.read().shown {
+                super::tuner::TunerOverlay {}
+            }
+        }
+    }
+}
+
 #[component]
 pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
-    let narrow = try_consume_context::<super::shell::WindowSize>().is_some_and(|size| size.0.read().0 < NARROW);
-    let stack = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack).cloned();
-    let Some(stack) = stack else { return rsx! {} };
+    let (width, height) = try_consume_context::<super::shell::WindowSize>().map_or((f64::MAX, f64::MAX), |size| *size.0.read());
+    // A phone on its side; a window not measured yet (0) is a whole one.
+    let short = height > 0.0 && height < SHORT;
+    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack).cloned() else { return rsx! {} };
     let playing = profile.playing_patch().name.clone();
-    let (before, next) = (along(&profile, -1), along(&profile, 1));
-    let mut from = use_signal(|| None::<(f64, f64)>);
-    let (name_px, columns) = if narrow { (44, 2) } else { (84, stack.patches.len().clamp(1, 6)) };
-    let button = format!("height: 56px; padding: 0 20px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-family: {FONT}; font-size: 17px; font-weight: 650; cursor: pointer;");
-    let step = format!("flex: 0 0 auto; width: {}px; align-self: stretch; border: none; border-radius: {R_MD}; background: {FILL}; cursor: pointer; display: flex; align-items: center; justify-content: center;", if narrow { 48 } else { 88 });
-    let (swipes, back, on, tuner, tap, panic) = (rig.clone(), rig.clone(), rig.clone(), rig.clone(), rig.clone(), rig.clone());
+    let columns = if width < NARROW { 2 } else { stack.patches.len().clamp(1, 6) };
+    let (gap, head, patch_h) = if short { (6, 44, 44) } else { (10, 56, 64) };
+    let name_px = if short { 38 } else if width < NARROW { 44 } else { 84 };
+    let button = button(head);
     rsx! {
         div { "data-signal-stage": "{playing}",
-            style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; padding: 10px; background: {DESK}; color: {INK}; font-family: {FONT};",
-            div { style: "flex-shrink: 0; display: flex; align-items: center; gap: 10px;",
+            style: "position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: {gap}px; box-sizing: border-box; padding: {gap}px; background: {DESK}; color: {INK}; font-family: {FONT};",
+            div { style: "flex-shrink: 0; display: flex; align-items: center; gap: {gap}px;",
                 button { "data-stage": "close", style: "{button}", onclick: move |_| on_close.call(()), "Edit" }
                 div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px;",
                     if let Some(song) = super::song_now() {
@@ -70,32 +147,11 @@ pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
                         button { "data-stage": "next-song", "aria-label": "The next song", style: "{button}", onclick: move |_| song.next.call(()), super::preset_bar::Chevron { left: false } }
                     }
                 }
-                button { "data-stage": "tap", "aria-label": "Tap the tempo", style: "{button} min-width: 128px;", onpointerdown: move |_| tap.tap_tempo(), "{profile.tempo_bpm.round()} BPM" }
-                button { "data-stage": "tuner", style: "{button}", onclick: move |_| tuner.show_tuner(true), "Tuner" }
-                button { "data-stage": "panic", style: "{button} background: {VOID}; color: {DANGER_INK};", onpointerdown: move |_| super::panic_all(&panic), "Panic" }
+                Tools { height: head, wide: false }
             }
-            div { style: "flex: 1 1 0; min-height: 0; display: flex; gap: 10px;",
-                button { "data-stage": "before", "aria-label": "The patch before", disabled: before.is_none(), style: "{step} opacity: {pick(before.is_some(), 1.0, 0.3)};", onclick: move |_| go(&back, -1), super::preset_bar::Chevron { left: true } }
-                div {
-                    style: "flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; overflow: hidden; border-radius: {R_MD}; background: {stack.colour}; color: {ink_on(&stack.colour)}; text-align: center; touch-action: none;",
-                    onpointerdown: move |e: PointerEvent| from.set(Some((e.client_coordinates().x, e.client_coordinates().y))),
-                    onpointerup: move |e: PointerEvent| {
-                        let up = e.client_coordinates();
-                        if let Some(by) = from.take().and_then(|(x, y)| swiped(up.x - x, up.y - y)) {
-                            go(&swipes, by);
-                        }
-                    },
-                    onpointerleave: move |_| from.set(None),
-                    span { style: "font-size: 20px; font-weight: 650; opacity: 0.75;", "{stack.name}" }
-                    span { style: "max-width: 100%; overflow: hidden; font-size: {name_px}px; font-weight: 800; line-height: 1.05;", "{playing}" }
-                    if let Some(next) = &next {
-                        span { "data-stage-next": "{next.name}", style: "font-size: 20px; opacity: 0.75;", "{next.name}" }
-                    }
-                }
-                button { "data-stage": "next", "aria-label": "The next patch", disabled: next.is_none(), style: "{step} opacity: {pick(next.is_some(), 1.0, 0.3)};", onclick: move |_| go(&on, 1), super::preset_bar::Chevron { left: false } }
-            }
+            div { style: "flex: {pick(short, 2, 1)} 1 0; min-height: 0; display: flex; gap: {gap}px;", Name { name_px, arrow: if width < NARROW { 48 } else { 88 }, alone: short } }
             if stack.patches.len() > 1 {
-                div { style: "flex-shrink: 0; display: grid; grid-template-columns: repeat({columns}, minmax(0, 1fr)); gap: 8px;",
+                div { style: "flex-shrink: 0; display: grid; grid-template-columns: repeat({columns}, minmax(0, 1fr)); gap: {gap}px;",
                     for patch in stack.patches.clone() {
                         {
                             let on = patch.id == profile.playing.patch;
@@ -103,7 +159,7 @@ pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
                             let id = patch.id.clone();
                             rsx! {
                                 button { key: "{patch.id.0}", "data-stage-patch": "{patch.name}", "aria-pressed": "{on}",
-                                    style: "min-width: 0; height: 64px; overflow: hidden; padding: 0 10px; border: none; border-radius: {R_MD}; background: {pick(on, INK, FILL_ON)}; color: {pick(on, DESK, INK)}; font-family: {FONT}; font-size: 18px; font-weight: 700; cursor: pointer;",
+                                    style: "min-width: 0; height: {patch_h}px; overflow: hidden; padding: 0 10px; border: none; border-radius: {R_MD}; background: {pick(on, INK, FILL_ON)}; color: {pick(on, DESK, INK)}; font-family: {FONT}; font-size: 18px; font-weight: 700; cursor: pointer;",
                                     onclick: move |_| rig.play_patch(&stack, &id),
                                     "{patch.name}"
                                 }
@@ -112,7 +168,7 @@ pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
                     }
                 }
             }
-            div { style: "flex: 1 1 0; min-height: 0; display: flex; overflow: hidden; border-radius: {R_MD};", TouchSwitches { fill: true } }
+            div { style: "flex: {pick(short, 3, 1)} 1 0; min-height: 0; display: flex; overflow: hidden; border-radius: {R_MD};", TouchSwitches { fill: true, compact: short } }
             if rig.tuner.read().shown {
                 super::tuner::TunerOverlay {}
             }

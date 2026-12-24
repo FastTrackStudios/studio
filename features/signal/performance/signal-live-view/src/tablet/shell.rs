@@ -510,7 +510,7 @@ pub fn SetupButton(on: bool, onclick: EventHandler<MouseEvent>) -> Element {
 #[component]
 pub fn Group(children: Element) -> Element {
     rsx! {
-        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 5px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
+        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 3px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
     }
 }
 

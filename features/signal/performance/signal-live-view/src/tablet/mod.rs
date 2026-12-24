@@ -287,12 +287,13 @@ pub fn SignalLive(live: LiveRef, #[props(default)] around: Option<Around>) -> El
     }
 }
 
-/// The rig's switches alone, for a phone held upright
-/// ([`switches::PhoneSwitches`]), filling what they're put in.
+/// The rig as it's played, for a phone held upright: what plays, the
+/// tempo, the tuner, Panic and the switches ([`stage::PhoneStage`]),
+/// filling what it's put in.
 #[component]
 pub fn SignalSwitches(live: LiveRef) -> Element {
     rsx! {
-        PhoneRig { live, switches::PhoneSwitches {} }
+        PhoneRig { live, stage::PhoneStage {} }
     }
 }
 

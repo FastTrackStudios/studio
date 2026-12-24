@@ -37,8 +37,13 @@ fn the_bars_and_the_stage_fit_a_finger_at_every_size() {
         run.until("no loading screen", Duration::from_secs(20), |run| !run.has("[data-signal-loading]"));
         picture(&mut run, name);
         wrong.extend(missed(&run, "data-foot").into_iter().map(|each| format!("{name}: foot {each}")));
-        let now = run.now();
-        run.window.press("alt+7", now);
+        // A phone upright has it as a page of its own.
+        if name == "phone" {
+            run.tap("[data-home-tab=Switches]");
+        } else {
+            let now = run.now();
+            run.window.press("alt+7", now);
+        }
         run.frame();
         if run.has("[data-signal-stage]") {
             picture(&mut run, &format!("{name}-stage"));
