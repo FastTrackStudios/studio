@@ -1105,11 +1105,12 @@ impl Screen {
         Ok(key.edits().then(|| serde_json::json!({ "did": did })))
     }
 
-    /// What the audio editor shows, changed by name: an editor's that's
-    /// there, on tracks that are.
+    /// What the audio editor shows, changed by name: of one that's shown,
+    /// on tracks there are.
     fn run_audio_view(&self, asked: &audio_editor::AudioEditorAction) -> Result<(), actions::Refusal> {
         use audio_editor::AudioEditorAction as Asked;
-        if !self.audio_remote.shown() {
+        // A folder opened is what shows it.
+        if !self.audio_remote.shown() && !matches!(asked, Asked::OpenFolder { .. }) {
             return Err(actions::Refusal::AudioEditor(audio_editor::AudioEditorError::NotShown));
         }
         let track = match asked {
