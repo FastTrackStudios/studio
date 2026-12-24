@@ -95,6 +95,8 @@ pub struct Keyflow {
     pub player: Signal<Option<crate::playback::Player>>,
     /// Where the playhead is, seconds, while playing; -1 stopped.
     pub playhead: Signal<f64>,
+    /// Whose playhead it is, joined to a song someone plays.
+    pub follows: Signal<crate::live::Follows>,
     /// Where playing starts again, seconds: where it last stopped, or a
     /// bar pressed while stopped.
     pub resume: Signal<f64>,
@@ -287,6 +289,7 @@ impl Keyflow {
             note: Signal::new(None),
             player: Signal::new(player),
             playhead: Signal::new(-1.0),
+            follows: Signal::default(),
             resume: Signal::new(0.0),
             mix: Signal::new(0.5),
             marking: Signal::default(),
@@ -751,12 +754,12 @@ impl Keyflow {
     /// playing, stop (the playhead stays). Why it can't be heard (no sound
     /// card, the piano still loading) is a note: it plays all the same.
     fn play(self) -> Option<String> {
-        let Some(player) = self.player.peek().clone() else {
-            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
-        };
         if *self.playhead.peek() >= 0.0 {
             return self.stop();
         }
+        let Some(player) = self.player.peek().clone() else {
+            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
+        };
         let from = self
             .selected_bars()
             // The chart alone shows no selection: it plays from its progress bar's place.
@@ -771,6 +774,27 @@ impl Keyflow {
         // Playing all the same (the page follows): news, not a refusal.
         note.set(player.0.silent());
         None
+    }
+
+    /// The page at the playhead of who plays the song it's joined to, while
+    /// nothing plays here. Whether it is. Called at the screen's pace.
+    pub(crate) fn follow_joined(self) -> bool {
+        use crate::live::Follows;
+        let theirs = self.live.peek().as_ref().and_then(crate::live::Live::playing);
+        let (mut follows, mut playhead, mut resume) = (self.follows, self.playhead, self.resume);
+        let was = *follows.peek();
+        let now = crate::live::follow(was, theirs.is_some(), *playhead.peek() >= 0.0);
+        if now != was {
+            follows.set(now);
+            if was == Follows::Theirs {
+                resume.set(*playhead.peek());
+                playhead.set(-1.0);
+            }
+        }
+        if let (Follows::Theirs, Some(at)) = (now, theirs) {
+            playhead.set(at);
+        }
+        now == Follows::Theirs
     }
 
     /// The chart changed: the player is told it when it settles.
@@ -817,8 +841,12 @@ impl Keyflow {
 
     /// Stop; the playhead stays where it stopped, to play on from there.
     pub(crate) fn stop(self) -> Option<String> {
-        let player = self.player.peek().clone()?;
-        player.0.stop();
+        if *self.follows.peek() == crate::live::Follows::Theirs {
+            let mut follows = self.follows;
+            follows.set(crate::live::Follows::Apart);
+        } else {
+            self.player.peek().clone()?.0.stop();
+        }
         let (mut playhead, mut resume) = (self.playhead, self.resume);
         let at = *playhead.peek();
         if at >= 0.0 {
@@ -851,6 +879,7 @@ impl Keyflow {
         let mut resume = self.resume;
         resume.set(seconds);
         if *self.playhead.peek() >= 0.0
+            && *self.follows.peek() != crate::live::Follows::Theirs
             && let Some(player) = self.player.peek().clone()
         {
             player.0.play(self.practice_now().to_player(seconds));

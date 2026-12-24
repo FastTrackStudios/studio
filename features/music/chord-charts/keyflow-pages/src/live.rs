@@ -89,11 +89,54 @@ impl Live {
             .collect()
     }
 
+    /// Where the song is, seconds, while someone it's joined to plays it:
+    /// the one who leads, else the first who plays.
+    #[must_use]
+    pub fn playing(&self) -> Option<f64> {
+        self.joined.as_ref()?;
+        played(&self.host.session(), self.me, (self.clock)())
+    }
+
     /// Our own colour, as everyone else sees it.
     #[must_use]
     pub fn my_hue(&self) -> Option<u16> {
         let session = self.host.session();
         session.person(self.me.person).map(|person| clear_of_selection(session.hue_of(person.id)))
+    }
+}
+
+/// Where someone other than `me` in `session` plays, at `now_ms`.
+fn played(session: &session::Session, me: session::Author, now_ms: f64) -> Option<f64> {
+    let leader = session.leader();
+    session
+        .devices()
+        .iter()
+        .filter(|device| device.author != me)
+        .filter_map(|device| Some((device.author.person, device.presence.playhead.filter(|playhead| playhead.playing)?)))
+        .min_by_key(|(person, _)| Some(*person) != leader)
+        .map(|(_, playhead)| playhead.seconds_at(now_ms).max(0.0))
+}
+
+/// Whose playhead the page shows, when a joined song is played there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Follows {
+    /// Our own.
+    #[default]
+    Ours,
+    /// Theirs, while they play.
+    Theirs,
+    /// Ours: stopped here while they played, until they stop.
+    Apart,
+}
+
+/// The next of [`Follows`], where they are (`theirs`, playing) and whether
+/// we play ourselves: whoever starts here is left to it.
+#[must_use]
+pub fn follow(now: Follows, theirs: bool, playing_here: bool) -> Follows {
+    match now {
+        _ if !theirs => Follows::Ours,
+        Follows::Ours if !playing_here => Follows::Theirs,
+        now => now,
     }
 }
 
@@ -234,4 +277,46 @@ pub(crate) fn splice<'a>(from: &str, to: &'a str) -> (usize, usize, &'a str) {
         same += a.len_utf8();
     }
     (at, from.len() - same, &to[at..to.len() - same])
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use session::{Author, DeviceId, DeviceKind, PersonId, PersonKind, Playhead, Presence, Role, Session, SessionAction};
+
+    use super::{Follows, follow, played};
+
+    fn author(person: u64) -> Author {
+        Author { person: PersonId(person), device: DeviceId(person) }
+    }
+
+    /// Everyone here, the first leading, each with a playhead: whether it plays, and where.
+    fn session(playheads: &[(bool, f64)]) -> Session {
+        (1..).zip(playheads).fold(Session::default(), |session, (person, &(playing, seconds))| {
+            let role = if person == 1 { Role::Leader } else { Role::Member };
+            let join = SessionAction::Join { name: format!("Person {person}"), kind: PersonKind::Human, role, device: DeviceKind::Desktop, at_ms: 0.0 };
+            let presence = Presence { playhead: Some(Playhead { playing, seconds, at_ms: 1_000.0, rate: 1.0 }), ..Presence::default() };
+            let session = session.apply(author(person), &join).expect("joins");
+            session.apply(author(person), &SessionAction::SetPresence { presence, at_ms: 1_000.0 }).expect("says where they are")
+        })
+    }
+
+    #[test]
+    fn a_joined_song_is_where_it_is_played() {
+        let at = |playheads: &[(bool, f64)], me| played(&session(playheads), author(me), 3_000.0);
+        assert_eq!(at(&[(true, 8.0), (false, 0.0)], 2), Some(10.0), "worked out between sends");
+        assert_eq!(at(&[(false, 8.0), (false, 0.0)], 2), None);
+        assert_eq!(at(&[(true, 8.0)], 1), None, "never our own");
+        assert_eq!(at(&[(true, 8.0), (true, 40.0), (false, 0.0)], 3), Some(10.0), "the leader's first");
+        assert_eq!(at(&[(false, 8.0), (true, 40.0), (false, 0.0)], 3), Some(42.0));
+    }
+
+    #[test]
+    fn the_page_follows_until_it_is_stopped_here() {
+        assert_eq!(follow(Follows::Ours, true, false), Follows::Theirs);
+        assert_eq!(follow(Follows::Ours, true, true), Follows::Ours, "playing here already");
+        assert_eq!(follow(Follows::Theirs, true, true), Follows::Theirs);
+        assert_eq!(follow(Follows::Apart, true, false), Follows::Apart);
+        assert_eq!(follow(Follows::Apart, false, false), Follows::Ours, "followed again the next time");
+        assert_eq!(follow(Follows::Theirs, false, true), Follows::Ours);
+    }
 }

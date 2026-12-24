@@ -246,7 +246,8 @@ pub struct Presence {
     pub timeline: timeline::Presence,
     #[serde(default)]
     pub pointer: Option<Pointer>,
-    /// Their own playhead, when they play apart from everyone.
+    /// Their playhead, playing or where it stands: the song's, in seconds.
+    /// Who has only the song's chart open follows it.
     #[serde(default)]
     pub playhead: Option<Playhead>,
     /// What they're in the middle of in the arrangement (a marquee, an item

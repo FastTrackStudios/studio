@@ -27,6 +27,10 @@ use sync::{SharedDocument as _, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
+/// How far our playhead is from where the others work it out to be before
+/// it's sent again, in seconds.
+const PLAYHEAD_OFF: f64 = 0.05;
+
 /// One person in the session, on one device.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Who {
@@ -171,6 +175,9 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// Our playhead as it was last sent: who has our song's chart open
+    /// follows it, and works out where it is between sends.
+    playhead: Option<session::Playhead>,
     /// The folders the template shows shut on open that this window has
     /// seen: each is shut the first time it's here, then left as you leave it.
     shut_once: std::collections::HashSet<track::TrackId>,
@@ -421,6 +428,7 @@ impl Studio {
             midi_view: midi_editor::MidiView::default(),
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
+            playhead: None,
             shut_once: std::collections::HashSet::new(),
             shut_looked: None,
             prune_behind: false,
@@ -632,7 +640,7 @@ impl Studio {
         Presence {
             timeline: self.timeline.presence.clone(),
             pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
-            playhead: None,
+            playhead: self.playhead,
             gesture: self.gesture.clone(),
             midi: self.midi_selection.clone(),
             // Studio has no chart page of its own: Keyflow's are theirs.
@@ -920,11 +928,25 @@ impl Studio {
     /// Send our presence if it changed. Called at a steady rate (30 times a
     /// second), however often the pointer moves.
     pub fn send_presence(&mut self, now_ms: f64) {
+        self.look_at_playhead(now_ms);
         if !self.presence_changed {
             return;
         }
         self.presence_changed = false;
         self.host.set_presence(self.presence(), now_ms);
+    }
+
+    /// Our playhead, sent when it isn't where everyone works it out to be:
+    /// started, stopped, moved, or at another speed.
+    fn look_at_playhead(&mut self, now_ms: f64) {
+        let state = self.transport.state();
+        let time::Seconds(seconds) = state.rate.seconds(state.position_at(self.transport.now()));
+        let here = session::Playhead { playing: state.playing, seconds, at_ms: now_ms, rate: state.play_rate };
+        let expected = self.playhead.unwrap_or(session::Playhead { playing: false, seconds: 0.0, at_ms: now_ms, rate: here.rate });
+        if here.playing != expected.playing || here.rate != expected.rate || (here.seconds - expected.seconds_at(now_ms)).abs() > PLAYHEAD_OFF {
+            self.playhead = Some(here);
+            self.presence_changed = true;
+        }
     }
 
     /// Now and then (every two seconds): say who we are and what we have,

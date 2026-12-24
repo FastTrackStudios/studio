@@ -104,6 +104,9 @@ pub fn KeyflowWindow(
         let mut playing = false;
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+            if keyflow.follow_joined() {
+                continue;
+            }
             let Some(player) = keyflow.player.peek().clone() else { continue };
             let mut playhead = keyflow.playhead;
             let mut note = keyflow.note;
