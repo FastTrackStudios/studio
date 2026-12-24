@@ -248,7 +248,7 @@ fn a_cell_pressed_sends_and_a_sends_list_sets_its_level_or_takes_it_off() {
         window.up(at, now + 10.0);
         window.settle(now + 30.0);
     };
-    let cell = |(from, to): (StripId, StripId)| format!("[data-routing-cell={}:{}]", key_of(from), key_of(to));
+    let cell = |(from, to): (StripId, StripId)| format!("[data-routing-cell=\"{}:{}\"]", key_of(from), key_of(to));
     click(&mut window, &cell(at(KICK, VERB)));
     assert_eq!(sent.0.take(), [done(&project(), KICK, VERB)]);
     click(&mut window, &cell(at(SNARE, VERB)));
@@ -266,7 +266,7 @@ fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
     let sent = Sent::default();
     let mut window = Headless::new(VirtualDom::new_with_props(Bench, BenchProps { sent: sent.clone() }), (900, 500), 0.0);
     window.settle(0.0);
-    let on = format!("[data-routing-cell={}:{}]", key_of(SNARE.into()), key_of(VERB.into()));
+    let on = format!("[data-routing-cell=\"{}:{}\"]", key_of(SNARE.into()), key_of(VERB.into()));
     let from = window.middle(&on).expect("the snare's send");
     window.down(from, 100.0);
     window.move_to((from.0, from.1 - 20.0), true, 120.0);

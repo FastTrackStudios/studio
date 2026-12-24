@@ -276,7 +276,7 @@ fn the_routing_matrix_sends_from_a_cell() {
     let send = mixer_view_model::sends::out_of(&cody.borrow().project(), SNARE)[0].id;
     window.in_runtime(|| screen.run(mixer_view_model::sends::set_level(send, 0.5).into()));
     settle(&mut window, 100.0);
-    let cell = format!("[data-routing-cell={}:{}]", KICK.0, VERB.0);
+    let cell = format!("[data-routing-cell=\"{}:{}\"]", KICK.0, VERB.0);
     click(&mut window, &cell, 200.0);
     settle(&mut window, 300.0);
     picture(&mut window, "routing-matrix.png");

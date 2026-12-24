@@ -23,7 +23,6 @@ use std::rc::Rc;
 
 use actions::Action;
 use dioxus::prelude::*;
-use mixer::StripId;
 use mixer_view::components::strip_list::AskList;
 use mixer_view_model::{inserts::Ask, sends};
 use project::ProjectState;
@@ -82,10 +81,13 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     let count = format!("{} sends", project.routing.sends().len());
     let under = cursor().filter(|(column, row)| *column < table.columns.len() && *row < table.rows.len());
 
-    let mut place = move || {
+    let place = move || {
         spawn(async move {
             let Some(mounted) = panel.peek().clone() else { return };
-            if let Ok(rect) = mounted.get_client_rect().await {
+            // Nothing wide: not laid out yet, and said again when it is.
+            if let Ok(rect) = mounted.get_client_rect().await
+                && rect.size.width > 0.0
+            {
                 origin.set((rect.origin.x, rect.origin.y));
                 let room = ((rect.size.width - NAMES).max(CELL.0), (rect.size.height - 34.0 - HEADER).max(CELL.1));
                 if view.peek().room != room {

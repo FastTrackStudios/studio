@@ -112,7 +112,7 @@ pub fn cell(project: &ProjectState, from: StripId, to: StripId) -> Cell {
 pub fn action(edit: Edit) -> Option<Action> {
     match edit {
         Edit::Project(ProjectAction::Routing(action)) => Some(action.into()),
-        Edit::Project(_) | Edit::Timeline(_) => None,
+        Edit::Project(_) | Edit::Together(_) | Edit::Timeline(_) | Edit::Preset(_) => None,
     }
 }
 
