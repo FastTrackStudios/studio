@@ -5,6 +5,8 @@ use alloc::{vec, vec::Vec};
 use item::KindValue;
 use mixer::Input;
 
+use comping::CompId;
+
 use super::*;
 use mixer::Monitoring;
 
@@ -507,9 +509,126 @@ fn touching_spans_do_not_overlap() {
     );
 }
 
+/// Lanes 1 (playing) and 2, as a track with two takes has them.
+fn two_lanes() -> Comping {
+    [
+        CompingAction::AddLane {
+            lane: Lane::new(LaneId(1), "Edit"),
+            at: None,
+        },
+        CompingAction::AddLane {
+            lane: Lane::new(LaneId(2), "1"),
+            at: None,
+        },
+        CompingAction::PlayLane { lane: LaneId(1) },
+    ]
+    .iter()
+    .fold(Comping::default(), |lanes, action| lanes.apply(action).unwrap())
+}
+
+fn on(id: u64, lane: Option<u64>, from: f64, to: f64) -> Item {
+    Item {
+        lane: lane.map(LaneId),
+        ..Item::new(ItemId(id), T1, "audio", from, to - from)
+    }
+}
+
+fn pass(lane: u64, start: f64, end: f64) -> Recorded {
+    Recorded {
+        lane: LaneId(lane),
+        start,
+        end,
+    }
+}
+
+/// What `lanes` plays after `recorded`: the lane and stretch of each part.
+fn played(lanes: &Comping, before: &[Item], recorded: &[Recorded], crossfade: f64) -> Comping {
+    plays_after(lanes, before, recorded, crossfade, || CompId(9))
+        .iter()
+        .fold(lanes.clone(), |lanes, action| lanes.apply(action).expect("every action is taken"))
+}
+
+fn parts(lanes: &Comping) -> Vec<(u64, f64, f64)> {
+    lanes.segments().iter().map(|part| (part.lane.0, part.start, part.end)).collect()
+}
+
+#[test]
+fn a_punch_into_a_song_keeps_what_played_around_it() {
+    let before = [on(1, Some(1), 0.0, 4.0), on(2, Some(1), 4.0, 10.0)];
+    let after = played(&two_lanes(), &before, &[pass(2, 3.0, 5.0)], 0.0);
+    assert_eq!(parts(&after), [(1, 0.0, 3.0), (2, 3.0, 5.0), (1, 5.0, 10.0)]);
+    // A second punch goes into the same comp.
+    let again = played(&after, &before, &[pass(2, 8.0, 9.0)], 0.0);
+    assert_eq!(
+        parts(&again),
+        [(1, 0.0, 3.0), (2, 3.0, 5.0), (1, 5.0, 8.0), (2, 8.0, 9.0), (1, 9.0, 10.0)]
+    );
+    assert_eq!(again.comps().len(), 1);
+}
+
+#[test]
+fn a_punchs_edges_cross_and_the_takes_first_sound_is_whole() {
+    let after = played(&two_lanes(), &[on(1, Some(1), 0.0, 10.0)], &[pass(2, 3.0, 5.0)], 0.01);
+    let [old, new, rest] = after.segments()[..] else {
+        panic!("{after:?}")
+    };
+    assert_eq!((old.fade_out, new.fade_in, new.fade_out, rest.fade_in), (0.01, 0.0, 0.01, 0.01));
+    // What a fade covers reaches half its length past the edge.
+    assert!((old.end + old.fade_out / 2.0 - 3.0).abs() < 1e-9, "silent where the take starts");
+    assert!(new.start < 3.0, "the take is not cut into");
+    assert_eq!(new.end, rest.start);
+    assert!(new.end + new.fade_out / 2.0 < 5.0, "it ends inside what was recorded");
+}
+
+#[test]
+fn a_pass_over_all_there_was_plays_alone() {
+    let before = [on(1, Some(1), 1.0, 4.0)];
+    let recorded = [pass(2, 0.0, 6.0)];
+    let actions = plays_after(&two_lanes(), &before, &recorded, 0.01, || CompId(9));
+    assert_eq!(actions, [CompingAction::PlayLane { lane: LaneId(2) }]);
+    // As does a first take, and one put on the lane that plays.
+    let first = plays_after(&two_lanes(), &[], &recorded, 0.01, || CompId(9));
+    assert_eq!(first, [CompingAction::PlayLane { lane: LaneId(2) }]);
+    let beside = plays_after(&two_lanes(), &before, &[pass(1, 5.0, 6.0)], 0.01, || CompId(9));
+    assert_eq!(beside, [CompingAction::PlayLane { lane: LaneId(1) }]);
+}
+
+#[test]
+fn a_loop_stopped_early_plays_the_pass_before_it_for_the_rest() {
+    let after = played(
+        &two_lanes(),
+        &[on(1, Some(1), 0.0, 10.0)],
+        &[pass(2, 2.0, 6.0), pass(1, 2.0, 3.0), pass(2, 2.0, 2.5)],
+        0.0,
+    );
+    assert_eq!(
+        parts(&after),
+        [(1, 0.0, 2.0), (2, 2.0, 2.5), (1, 2.5, 3.0), (2, 3.0, 6.0), (1, 6.0, 10.0)]
+    );
+}
+
+#[test]
+fn what_is_on_no_lane_is_given_one_only_when_a_take_lies_over_it() {
+    let loose = [on(1, None, 0.0, 4.0), on(2, None, 4.0, 8.0)];
+    let none = laned(&Comping::default(), &loose, &[(9.0, 10.0)], || LaneId(7));
+    assert_eq!(none, Laned::default());
+    let first = laned(&Comping::default(), &loose, &[(3.0, 5.0)], || LaneId(7));
+    assert_eq!(first.lanes.last(), Some(&CompingAction::PlayLane { lane: LaneId(7) }));
+    assert_eq!(first.items.len(), 2, "both go, or the second would sound under a comp");
+    let playing = laned(&two_lanes(), &loose, &[(3.0, 5.0)], || LaneId(7));
+    assert_eq!(playing.lanes, []);
+    assert_eq!(
+        playing.items[0],
+        ItemAction::SetItemLane {
+            id: ItemId(1),
+            lane: Some(LaneId(1))
+        }
+    );
+}
+
 #[test]
 fn comp_and_edit_lanes_are_known_by_name() {
-    for name in ["C1", "c12", "COMP", "EDIT"] {
+    for name in ["C1", "c12", "COMP", "EDIT", "Source", "Takes"] {
         assert!(names_a_comp_or_edit(name), "{name}");
     }
     for name in ["1", "C", "Chorus"] {

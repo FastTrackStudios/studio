@@ -140,6 +140,7 @@ impl Bench {
                 lanes += 1;
                 LaneId(lanes)
             },
+            next_comp: &mut || comping::CompId(1),
             ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
             midi_slot: &|device, _| Some(u16::from(device)),
         })
@@ -397,6 +398,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 lanes += 1;
                 LaneId(lanes + 500)
             },
+            next_comp: &mut || comping::CompId(1),
             ticks: &|_| 0,
             midi_slot: &|_, _| None,
         })
@@ -408,6 +410,50 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
             action: CompingAction::AddLane { .. },
             ..
         }
+    )));
+}
+
+/// An imported recording on no lane, 10 s of it, and a punch in its middle.
+#[test]
+fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
+    let mut bench = Bench::new();
+    bench.start(&RecordingSettings::default(), vec![vocal(0)], seconds(48_000)).unwrap();
+    bench.play(48_000, 40);
+    let imported = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 10.0);
+    let (mut items, mut lanes) = (100, 500);
+    let done = bench
+        .recorder
+        .stop(StopContext {
+            compensation: Compensation::default(),
+            policy: LanePolicy::LowestFree,
+            lanes: &|_| Comping::default(),
+            items: &|_| vec![imported.clone()],
+            next_item: &mut || {
+                items += 1;
+                ItemId(items)
+            },
+            next_lane: &mut || {
+                lanes += 1;
+                LaneId(lanes)
+            },
+            next_comp: &mut || comping::CompId(1),
+            ticks: &|_| 0,
+            midi_slot: &|_, _| None,
+        })
+        .unwrap();
+    let after = done.actions.iter().fold(Comping::default(), |lanes, action| match action {
+        TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
+        TakeAction::Item(_) => lanes,
+    });
+    let heard: Vec<LaneId> = after.segments().iter().map(|part| part.lane).collect();
+    assert_eq!(heard, [LaneId(501), LaneId(502), LaneId(501)]);
+    assert_eq!(items_of(&done), [Some(LaneId(502))]);
+    assert!(done.actions.iter().any(|action| matches!(
+        action,
+        TakeAction::Item(ItemAction::SetItemLane {
+            id: ItemId(1),
+            lane: Some(LaneId(501))
+        })
     )));
 }
 
