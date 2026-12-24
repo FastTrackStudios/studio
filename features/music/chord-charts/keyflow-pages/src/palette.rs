@@ -171,6 +171,15 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::RemoveSection, "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"),
             ],
         },
+        Section {
+            id: "clef",
+            title: "Clef, this section",
+
+            cells: (0_u8..)
+                .zip(["Bass", "Treble", "Alto", "Tenor", "Perc."])
+                .map(|(place, name)| text(Action::Clef(place), name))
+                .collect(),
+        },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
         Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
@@ -270,6 +279,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::SectionEarlier
         | Action::SectionLater
         | Action::UnlinkSection
+        | Action::Clef(_)
         | Action::Mark(_)
         | Action::SaveSnippet
         | Action::InsertSnippet(_) => true,
