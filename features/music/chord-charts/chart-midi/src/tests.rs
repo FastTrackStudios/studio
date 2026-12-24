@@ -452,3 +452,25 @@ fn a_gradual_tempo_comes_back_from_the_midi() {
     assert!(shape::shape(&chart).features().contains(&Feature::Pace));
     assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
 }
+
+/// One chord asked for by its place is what the piano plays of it there: led
+/// to from the chords before it, its slash in the bass, a pushed one found
+/// where it is written.
+#[test]
+fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
+    let chart = parse("Placed - Test\n#C 120bpm 4/4\n\nCount 1\n\nVS 3\nC // Am7 //\nF_2 'G/B_2\nDm7\n\nCH 1\nBb\n");
+    let bars = written_bars(&chart);
+    let heard = piano::piano(&write(&chart, &bars));
+    let mut strokes: BTreeMap<i64, Vec<u8>> = BTreeMap::new();
+    for note in heard.notes.values() {
+        strokes.entry(note.start).or_default().push(note.pitch);
+    }
+    let places = [(1, 0, 0.0), (1, 0, 2.0), (1, 1, 0.0), (1, 1, 2.0), (1, 2, 0.0), (2, 0, 0.0)];
+    let asked: Vec<Vec<u8>> = places
+        .into_iter()
+        .map(|(section, bar, quarters)| chord_heard(&chart, section, bar, quarters))
+        .collect();
+    assert_eq!(asked, strokes.into_values().collect::<Vec<_>>());
+    assert!(chord_heard(&chart, 1, 0, 1.0).is_empty(), "no chord is written there");
+    assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
+}

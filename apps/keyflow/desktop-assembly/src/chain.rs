@@ -11,20 +11,23 @@
 //! - the piano (`sampler-engine`);
 //! - beside it, the reference recordings (`audio-item-player`), the two
 //!   mixed by [`Mix`];
+//! - a note just written or pressed, struck on the same piano for a moment
+//!   ([`Strikes`]), while nothing plays;
 //! - and the count-in's click (`metronome`, kept to the count-in's beats),
 //!   on the piano's side of the mix: the recording alone is the recording.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use audio::Audio;
 use audio_item_player::Clip;
 use item::Item;
 use media::Decoded;
+use midi::{Midi, MidiEvent};
 use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Seconds};
-use transport::TransportAction;
+use transport::{Follow, Timeline, TransportAction};
 use transport_engine::TransportController;
 
 /// The longest block a device may hand (some ignore the size asked for).
@@ -71,6 +74,43 @@ impl Mix {
     }
 }
 
+/// The most notes struck together: a bass and a voicing of seven.
+const STRUCK: usize = 8;
+/// How long they are held, seconds.
+const HELD_FOR: f64 = 0.5;
+/// How hard they are struck: a chord's loudness with no dynamic written.
+const STRUCK_VELOCITY: u8 = 80;
+
+/// Notes asked to be heard for a moment, beside the chart: the latest only,
+/// so no two asked at once pile up. A value, not a command queue: a byte a
+/// note (its pitch, the top bit set), 0 for none.
+#[derive(Default)]
+pub struct Strikes(AtomicU64);
+
+impl Strikes {
+    /// `pitches` (the first eight) struck at the next block, in place of what
+    /// was struck last. Nothing comes of it while the chart plays.
+    pub fn strike(&self, pitches: &[u8]) {
+        let mut notes = [0; STRUCK];
+        for (note, pitch) in notes.iter_mut().zip(pitches.iter().filter(|pitch| **pitch < 128)) {
+            *note = pitch | 0x80;
+        }
+        if notes != [0; STRUCK] {
+            self.0.store(u64::from_le_bytes(notes), Ordering::Release);
+        }
+    }
+
+    /// What was asked since last taken, and nothing asked now.
+    fn take(&self) -> [u8; STRUCK] {
+        self.0.swap(0, Ordering::Acquire).to_le_bytes()
+    }
+}
+
+/// The notes of `struck` as pitches.
+fn pitches(struck: [u8; STRUCK]) -> impl Iterator<Item = u8> {
+    struck.into_iter().filter(|note| *note != 0).map(|note| note & 0x7f)
+}
+
 /// The loudest sample each was heard at since last asked, after
 /// its gain: what a meter reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -90,6 +130,14 @@ pub struct Chain {
     /// The item player's input (the timeline) and output (its MIDI).
     items_in: Vec<PortBuffer>,
     pub(crate) midi: Vec<PortBuffer>,
+    /// The sampler's input: what is struck, then the chart's MIDI.
+    pub(crate) piano_in: Vec<PortBuffer>,
+    strikes: Arc<Strikes>,
+    /// The notes struck and still held, and for how many frames more.
+    struck: [u8; STRUCK],
+    held: u32,
+    /// Whether the chart plays, as the timeline says it.
+    follow: Follow,
     /// The sampler's output (the piano, stereo).
     audio: Vec<PortBuffer>,
     /// The reference recordings, following the same timeline.
@@ -130,6 +178,11 @@ impl Chain {
             timeline: buffers(&transport, false),
             items_in: buffers(&items, true),
             midi: buffers(&items, false),
+            piano_in: buffers(&sampler, true),
+            strikes: Arc::default(),
+            struck: [0; STRUCK],
+            held: 0,
+            follow: Follow::default(),
             audio: buffers(&sampler, false),
             references_in: buffers(&references, true),
             recorded: buffers(&references, false),
@@ -145,6 +198,45 @@ impl Chain {
         }
     }
 
+    /// What notes are struck through, beside the chart.
+    pub fn strikes(&self) -> Arc<Strikes> {
+        self.strikes.clone()
+    }
+
+    /// What is struck in `block`, for the piano: the last let go as another
+    /// is struck, as its moment is over, or as the chart plays.
+    fn strike(&mut self, block: &Block) {
+        let mut playing = false;
+        if let Some(timeline) = self.timeline.first().and_then(PortBuffer::get::<Timeline>) {
+            self.follow.block(timeline, block.frames, |run| playing |= run.playing);
+        }
+        let Some(piano) = self.piano_in.first_mut().and_then(PortBuffer::get_mut::<Midi>) else {
+            return;
+        };
+        let asked = self.strikes.take();
+        let again = asked != [0; STRUCK] && !playing;
+        if playing || again {
+            for pitch in pitches(std::mem::take(&mut self.struck)) {
+                piano.push(MidiEvent::note_off(0, 0, pitch));
+            }
+        }
+        if again {
+            self.struck = asked;
+            self.held = (HELD_FOR * f64::from(block.rate.hz())) as u32;
+            for pitch in pitches(asked) {
+                piano.push(MidiEvent::note_on(0, 0, pitch, STRUCK_VELOCITY));
+            }
+        }
+        if self.held >= block.frames {
+            self.held -= block.frames;
+            return;
+        }
+        for pitch in pitches(std::mem::take(&mut self.struck)) {
+            piano.push(MidiEvent::note_off(self.held, 0, pitch));
+        }
+        self.held = 0;
+    }
+
     /// One block into `left` and `right`. Real-time safe: the buffers are
     /// the chain's own, made before.
     pub fn process(&mut self, block: &Block, left: &mut [f32], right: &mut [f32]) {
@@ -154,6 +246,7 @@ impl Chain {
             .iter_mut()
             .chain(&mut self.items_in)
             .chain(&mut self.midi)
+            .chain(&mut self.piano_in)
             .chain(&mut self.audio);
         let beside = self
             .references_in
@@ -174,8 +267,12 @@ impl Chain {
         }
         self.items
             .process(block, &Inputs::new(&self.items_in), &mut Outputs::new(&mut self.midi));
+        self.strike(block);
+        if let (Some(into), Some(chart)) = (self.piano_in.first_mut(), self.midi.first()) {
+            into.merge_from(chart, frames);
+        }
         self.sampler
-            .process(block, &Inputs::new(&self.midi), &mut Outputs::new(&mut self.audio));
+            .process(block, &Inputs::new(&self.piano_in), &mut Outputs::new(&mut self.audio));
         self.references
             .process(block, &Inputs::new(&self.references_in), &mut Outputs::new(&mut self.recorded));
         self.metronome

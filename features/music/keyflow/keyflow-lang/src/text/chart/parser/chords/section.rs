@@ -93,7 +93,6 @@ impl<'a> ChartParser<'a> {
                                 }
 
                                 self.tag_melody_line(line, &mut melody_measures);
-                                self.tag_melody_line(line, &mut melody_measures);
                                 measures.extend(melody_measures);
                             }
                         }
@@ -168,6 +167,7 @@ impl<'a> ChartParser<'a> {
                                 first.pace.append(&mut pending_pace);
                             }
 
+                            self.tag_melody_line(line, &mut melody_measures);
                             measures.extend(melody_measures);
                         }
                     }
@@ -179,7 +179,8 @@ impl<'a> ChartParser<'a> {
             }
 
             // Check if this is a text cue line
-            if trimmed.starts_with('@') {
+            // (one with chords after its words is read with them).
+            if trimmed.starts_with('@') && trimmed.splitn(3, '"').nth(2).is_none_or(|after| after.trim().is_empty()) {
                 // Parse text cue - always keep it pending for the next chord line
                 match TextCue::parse(line) {
                     Ok(cue) => {
