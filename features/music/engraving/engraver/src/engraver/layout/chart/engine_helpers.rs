@@ -553,6 +553,7 @@ impl ChartLayoutEngine {
             tempo,
             time_signature,
             count_in: count_in_config.as_ref(),
+            compact: self.config.section_labels_over_staff,
         })
     }
 }
