@@ -264,6 +264,9 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// Several edits done as one, undone as one. None: one at a time.
+    #[props(default)]
+    execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
@@ -557,14 +560,11 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
-        let mut why = None;
-        for action in commit {
-            if let Err(refusal) = execute.call(action) {
-                why = Some(refusal);
-                break;
-            }
-        }
-        refused.set(why);
+        let done = match execute_all {
+            Some(all) if commit.len() > 1 => all.call(commit),
+            _ => commit.into_iter().try_for_each(|action| execute.call(action)),
+        };
+        refused.set(done.err());
         *moved.write() += 1;
     };
     // What the window's keymap runs here: one action, then as a key's input.
