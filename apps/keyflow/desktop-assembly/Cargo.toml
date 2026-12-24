@@ -30,6 +30,8 @@ sound-card.workspace = true
 audio-device.workspace = true
 # The MIDI keyboards notes are entered with.
 midi-ports.workspace = true
+# What is struck by itself, sent to the piano.
+midi.workspace = true
 midi-device.workspace = true
 # The values between them.
 audio.workspace = true
@@ -50,7 +52,6 @@ dirs = "7"
 tracing.workspace = true
 
 [dev-dependencies]
-midi.workspace = true
 # A chart alone's document is its text.
 song-chart.workspace = true
 # The chart out loud, written for a listen (`KEYFLOW_WAV`).

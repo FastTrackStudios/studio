@@ -12345,6 +12345,7 @@ dependencies = [
  "keyflow-playback",
  "media",
  "metronome",
+ "midi",
  "midi-item-player",
  "processor",
  "sampler-bank",

@@ -269,6 +269,8 @@ mod window {
     use dioxus::prelude::*;
     use headless_window::Headless;
 
+    use chart::ChartViewAction;
+
     use crate::state::Entry;
     use crate::window::KeyflowWindow;
 
@@ -713,6 +715,101 @@ mod window {
         settled(&mut window, &mut at);
         assert!(text_of(&mut window).contains("\\marcato"), "{}", text_of(&mut window));
         n_is_the_pages(&mut window, &mut at);
+    }
+
+    /// What was struck on a piano that is only told.
+    #[derive(Default)]
+    struct Told {
+        struck: std::cell::RefCell<Vec<Vec<u8>>>,
+        playing: std::cell::Cell<bool>,
+        moved: std::cell::Cell<u32>,
+    }
+
+    impl crate::playback::Playback for Told {
+        fn follow(&self, _: &crate::playback::Heard) {}
+        fn play(&self, _: f64) {
+            self.playing.set(true);
+            self.moved.set(self.moved.get() + 1);
+        }
+        fn stop(&self) {
+            self.playing.set(false);
+        }
+        fn position(&self) -> Option<f64> {
+            self.playing.get().then_some(1.0)
+        }
+        fn silent(&self) -> Option<String> {
+            None
+        }
+        fn mix(&self, _: f32) {}
+        fn strike(&self, pitches: &[u8]) {
+            self.struck.borrow_mut().push(pitches.to_vec());
+        }
+    }
+
+    #[test]
+    fn what_is_pressed_and_written_is_heard_unless_it_plays_or_is_off() {
+        let mut window = window();
+        let told = std::rc::Rc::new(Told::default());
+        let player = crate::playback::Player(told.clone());
+        let entry = Entry {
+            text: "Heard - Keyflow\n#C 92bpm 4/4\n\nVS 2\n<< C ; m{ C:44 D:44 E:44 F:44 } >>\nF // G/B //\n".into(),
+            ..other_chart()
+        };
+        window.in_runtime(|| {
+            let mut slot = state().player;
+            slot.set(Some(player));
+            state().open(&entry);
+        });
+        let mut at = 0.0;
+        // The page is engraved on a thread of its own.
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        quiet(&mut window, &mut at);
+        let struck = || std::mem::take(&mut *told.struck.borrow_mut());
+        assert!(struck().is_empty(), "a chart opened is silent");
+
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[60]], "the notehead pressed");
+        at += 50.0;
+        window.key("ArrowUp", at);
+        quiet(&mut window, &mut at);
+        assert_eq!(struck(), [[61]], "moved: {}", text_of(&mut window));
+
+        // As playback voices it: what the chart's item has at that bar.
+        let voiced = {
+            let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
+            let item = crate::playback::heard(&chart).expect("heard").item;
+            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let bar = 4 * midi_item::TICKS_PER_QUARTER;
+            let at_bar_two = notes.values().filter(|note| note.start == bar && note.channel < chart_midi::MELODY_CHANNEL);
+            at_bar_two.map(|note| note.pitch).collect::<Vec<u8>>()
+        };
+        click(&mut window, "[data-kind=chord][data-bar=2][data-beat=1]", &mut at);
+        assert_eq!(struck(), [voiced], "the chord symbol pressed");
+
+        window.in_runtime(|| state().keys().run(ChartViewAction::StepQuality { up: true }).expect("a chart is shown"));
+        quiet(&mut window, &mut at);
+        let stepped = struck();
+        assert!(matches!(&stepped[..], [chord] if chord[0] % 12 == 5), "F stepped: {stepped:?}");
+
+        window.in_runtime(|| state().run(crate::actions::Action::Degree(5)));
+        quiet(&mut window, &mut at);
+        let written = struck();
+        assert!(matches!(&written[..], [chord] if chord[0] % 12 == 7), "G written: {written:?}");
+        assert_eq!(told.moved.get(), 0, "the playhead was never moved");
+
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "off");
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        window.in_runtime(|| state().run(crate::actions::Action::Play));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "nor while it plays");
+        window.in_runtime(|| state().run(crate::actions::Action::Stop));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[61]], "stopped: heard again");
     }
 
     /// The menu opened by its state: `Headless` has no right button to press.

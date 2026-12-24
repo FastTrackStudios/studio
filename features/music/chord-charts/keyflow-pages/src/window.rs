@@ -576,6 +576,7 @@ fn ChartCentre() -> Element {
                 annotations: keyflow.marking.read().marks.clone(),
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
+                onstrike: move |struck: notation_view::heard::Struck| keyflow.strike(&struck),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

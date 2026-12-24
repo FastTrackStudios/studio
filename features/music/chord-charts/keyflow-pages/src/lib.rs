@@ -42,6 +42,7 @@ pub mod remote;
 pub mod retime;
 pub mod shown;
 pub mod state;
+pub mod strike;
 pub mod supply;
 pub mod tabs;
 pub mod theory;

@@ -114,6 +114,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         cell(Action::Articulate(Articulation::Fermata), Face::Glyph(Glyph::Fermata)),
         text(Action::Articulate(Articulation::Stop), "Stop"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
+        icon(Action::HearNotes, "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
     let hairpins =
@@ -283,6 +284,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::PreviousSection
         | Action::NextSection
         | Action::Hints
+        | Action::HearNotes
         | Action::Mix(_)
         | Action::Speed(_)
         | Action::Loop
@@ -509,7 +511,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked) || (each.action == Action::HearNotes && (keyflow.hear_notes)()), dimmed: nothing && needs_selection(each.action), cell: each }
                                     }
                                 }
                             }
