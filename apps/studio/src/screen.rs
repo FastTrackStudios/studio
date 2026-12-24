@@ -2762,6 +2762,9 @@ pub fn App() -> Element {
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
     screen.open_settings.set(Some(open_settings));
+    // Every press in the window, for an open menu to shut on.
+    let mut presses = use_signal(|| 0_u64);
+    use_context_provider(|| components::WindowPresses(presses));
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -2779,6 +2782,7 @@ pub fn App() -> Element {
                 // A host that can't focus leaves keys to the first click.
                 let _ = evt.set_focus(true).await;
             },
+            onmousedown: move |_| presses += 1,
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
             // taken here; the window's own catch (`Hosted`) is for keys
             // pressed on its bars, outside this body.
