@@ -88,6 +88,7 @@ impl ChartLayoutEngine {
                 width,
                 &engine_helpers::header_metadata(chart),
                 chart.opening_tempo().as_ref(),
+                chart.settings.swings(),
                 count_in_measures,
                 time_signature,
                 has_pushed_first_chord,

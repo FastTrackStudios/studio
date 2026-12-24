@@ -730,3 +730,42 @@ fn bars_under_a_sign_keep_their_music_when_a_bar_they_repeat_changes() {
     };
     assert_eq!([first(0), first(1), first(2), first(3)], ["Dm", "F", "C", "F"], "{changed}");
 }
+
+#[test]
+fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off() {
+    const SONG: &str = "Drive\n#C 120bpm 4/4\n\nVS 2\nC | F\n";
+    let set = |text: &str, field, value: &str| {
+        edited(
+            text,
+            ChartAction::SetHeader {
+                field,
+                value: value.into(),
+            },
+        )
+    };
+    for (field, value, line, shown) in [
+        (HeaderField::Swing, "triplet", "\\swing = triplet\n", "triplet"),
+        (HeaderField::StaffSize, "110", "\\staff_size = 110\n", "110"),
+        (HeaderField::BarsPerLine, "6", "\\bars_per_line = 6\n", "6"),
+        (HeaderField::Paper, "Letter", "\\paper = letter\n", "letter"),
+        (HeaderField::Footer, "Second set", "\\footer = \"Second set\"\n", "Second set"),
+        (HeaderField::Footer, "-", "\\footer = \"\"\n", "-"),
+    ] {
+        let on = set(SONG, field, value);
+        assert_eq!(on, SONG.replace("4/4\n", &format!("4/4\n{line}")), "{field:?}");
+        assert_eq!(crate::setting_of(&on, field), shown);
+        assert_eq!(set(&on, field, ""), SONG, "{field:?} taken off");
+    }
+    // Written by hand another way: changed where it stands.
+    let by_hand = SONG.replace("4/4\n", "4/4\n\\swing 0.6\n");
+    assert_eq!(crate::setting_of(&by_hand, HeaderField::Swing), "0.6");
+    assert_eq!(set(&by_hand, HeaderField::Swing, "straight"), SONG);
+    let refused = edit_text(
+        SONG,
+        &ChartAction::SetHeader {
+            field: HeaderField::StaffSize,
+            value: "9000".into(),
+        },
+    );
+    assert!(matches!(refused, Err(ChartRefusal::NotAMark { .. })), "{refused:?}");
+}
