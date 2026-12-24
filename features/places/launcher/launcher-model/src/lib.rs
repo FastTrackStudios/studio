@@ -18,6 +18,7 @@ pub mod busk;
 pub mod console;
 pub mod desk;
 pub mod device_mode;
+pub mod editing;
 pub mod gesture;
 pub mod ignition;
 pub mod library_looks;
@@ -36,6 +37,8 @@ mod tests;
 mod tests_apps;
 #[cfg(test)]
 mod tests_console;
+#[cfg(test)]
+mod tests_editing;
 #[cfg(test)]
 mod tests_library;
 #[cfg(test)]
@@ -827,7 +830,7 @@ pub fn colour_hue(colour: u32) -> u32 {
     (h * 60.0).round() as u32 % 360
 }
 
-fn item_words(kind: setlist::ItemKind) -> &'static str {
+pub fn item_words(kind: setlist::ItemKind) -> &'static str {
     match kind {
         setlist::ItemKind::Break => "Break",
         setlist::ItemKind::Reading => "Reading",

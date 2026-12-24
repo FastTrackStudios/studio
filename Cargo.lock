@@ -12612,8 +12612,10 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-fake",
  "show-import",
  "signal",
+ "song",
  "song-base",
  "studio-config",
  "tracing",
@@ -12629,6 +12631,7 @@ dependencies = [
  "serde",
  "serde_json",
  "setlist",
+ "setlist-fake",
  "song",
  "song-key",
 ]
@@ -12644,6 +12647,9 @@ dependencies = [
  "launcher-model",
  "playback",
  "setlist",
+ "setlist-fake",
+ "song",
+ "song-key",
  "web-time",
 ]
 

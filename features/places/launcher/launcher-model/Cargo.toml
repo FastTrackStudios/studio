@@ -16,6 +16,8 @@ setlist.workspace = true
 people.workspace = true
 # Each song's artist, from the library, where its entry names none.
 song.workspace = true
+# The key a set plays a song in, picked by name.
+song-key.workspace = true
 # The recent projects' file.
 serde.workspace = true
 serde_json.workspace = true
@@ -24,4 +26,5 @@ serde_json.workspace = true
 ignition-library.workspace = true
 
 [dev-dependencies]
-song-key.workspace = true
+# The store the editing is run on (`tests_editing`).
+setlist-fake.workspace = true

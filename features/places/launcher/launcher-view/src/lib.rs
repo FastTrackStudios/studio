@@ -25,18 +25,23 @@
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_editing;
 
 mod chrome;
+pub mod editing;
 mod icons;
 #[allow(dead_code)]
 mod look;
 mod pages {
     pub mod detail;
+    pub mod every;
     pub mod fixture_test;
     pub mod home;
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod set_sheets;
     pub mod shared;
     pub mod shows;
 }
@@ -235,6 +240,9 @@ pub fn LauncherPage(
     // set is loaded from the foot's button, through the sets sheet.
     let alone = here.app.is_its_view_alone();
     let mut choosing = use_signal(|| false);
+    // The sheet that changes a set, over the page.
+    let sheets = use_signal(|| None::<editing::Sheet>);
+    use_context_provider(|| editing::Sheets(sheets));
     use_context_provider(|| ChoosingSet(choosing));
     use_context_provider(|| InLauncher {
         home,
@@ -295,7 +303,7 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Notes)) => rsx! { NotesView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), Some(Tab::Teams)) => rsx! { pages::detail::TeamsView { order: order(), on_press } },
         (Some(Opened::Setlist(_)), _) => rsx! {
-            pages::set::SetView { order: order(), today: listed.today, phone, lighting: here.app == App::Ignition, rigs: here.app == App::Signal, on_press }
+            pages::set::SetView { order: order(), today: listed.today, phone, wide: !phone && width() >= pages::set::INSPECTOR_FROM, lighting: here.app == App::Ignition, rigs: here.app == App::Signal, on_press }
         },
         (Some(Opened::Session(_)), Some(Tab::Review)) => rsx! {
             ReviewView { title: session.read().as_ref().map(|facts| facts.title.clone()).unwrap_or_default(), on_press }
@@ -365,6 +373,7 @@ pub fn LauncherPage(
             if alone && choosing() {
                 SetsSheet { choices: set_choices(&listed, &here), realtime: matches!(here.top(), Some(Opened::Realtime)), on_press, on_close: move |()| choosing.set(false) }
             }
+            pages::set_sheets::SetSheets { today: listed.today }
             {over}
         }
     }
