@@ -391,6 +391,41 @@ fn a_touch_through_the_engine_is_heard_while_held_and_written_as_one_undo_step()
     assert_eq!(engine.project.state().automation, before, "one undo takes the pass back whole");
 }
 
+/// A track in touch with no envelope: a hand on its fader while it plays
+/// makes one from the fader's own value and writes the pass on it, one
+/// undo step for both. In trim/read, or stopped, a touch makes none.
+#[test]
+fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step() {
+    use automation_writing::WritingAction;
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let run = |engine: &Engine, action: WritingAction| {
+        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::AutomationWriting(action) }).expect("writes")
+    };
+    let ride = |engine: &Engine| {
+        let touch = run(engine, WritingAction::BeginTouch { address: volume.clone(), at: Some(0.2) }).expect("a touch");
+        let touch: automation_writing::Touch = serde_json::from_value(touch).expect("a touch");
+        run(engine, WritingAction::TouchValue { touch, value: 0.25, at: Some(0.3) });
+        run(engine, WritingAction::EndTouch { touch, at: Some(0.4) });
+    };
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }));
+    engine.transport.execute(TransportAction::Play).unwrap();
+    engine.writer_heard(automation_writing::Transport::Play);
+    ride(&engine);
+    assert!(engine.project.state().automation.envelopes().is_empty(), "read writes nothing");
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
+    let before = engine.project.state().automation.clone();
+    ride(&engine);
+    let after = engine.project.state().automation.clone();
+    let written = after.on(&volume).expect("an envelope of its own");
+    assert_eq!(written.value_at(0.1), Some(0.5), "the fader's own value before the hand");
+    assert_eq!(written.value_at(0.3), Some(0.25), "the hand's");
+    assert_eq!(written.value_at(1.0), Some(0.5), "and back after it");
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(engine.project.state().automation, before, "one undo takes both back");
+}
+
 fn super_run(engine: &Engine, action: ProjectAction) {
     run(engine, action);
 }
@@ -485,7 +520,7 @@ fn under_a_vca(dir: &Path, level: f32, lead: &Lead, frames: u64) -> (Vec<f32>, V
     if lead.pre_fx {
         actions.push(ProjectAction::Group(GroupAction::SetModifier { id: group, track: TrackId(1), modifier: Modifier::VcaPreFx, on: true }));
     }
-    actions.extend(lead.gain.map(|gain| ProjectAction::Mixer(MixerAction::SetVolume { id: lead_strip, gain })));
+    actions.extend(lead.gain.map(|gain| ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: lead_strip, gain })));
     actions.extend(lead.pan.map(|pan| ProjectAction::Mixer(MixerAction::SetPan { id: lead_strip, pan })));
     if lead.muted {
         actions.push(ProjectAction::Mixer(MixerAction::SetMute { id: lead_strip, muted: true }));

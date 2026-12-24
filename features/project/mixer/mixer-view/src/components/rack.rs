@@ -1,0 +1,304 @@
+//! The inserts over the strips: every track's effects in chain order, and an
+//! empty slot to add one. One surface over the rows takes every press, as the
+//! strips' does; which row it lands on, and what it asks for, is
+//! `mixer_view_model::rack`'s.
+
+use super::strip_list::AskList;
+use crate::controls::{EmbeddedFx, run, use_embedded_fx_guis, use_execute};
+use crate::prelude::*;
+use effect_chains::{BlockId, Owner};
+use mixer_view_model::inserts::{self, Ask};
+use mixer_view_model::list::Row;
+use mixer_view_model::rack::{self, CONTROLS, Column, Does, Held, ROW, Rack, Spot};
+use project::ProjectState;
+use track::TrackId;
+
+/// What the inserts reach outside the mixer: the presets kept, and an
+/// insert's own window. Without it (a test, a web page) there are no presets
+/// and a press on a name does nothing.
+#[derive(Clone, Copy)]
+pub struct InsertsHost {
+    pub presets: ReadSignal<signal::Presets>,
+    pub open: Callback<BlockId>,
+}
+
+/// The presets kept, and none with no host.
+pub(super) fn presets() -> signal::Presets {
+    try_use_context::<InsertsHost>().map(|host| host.presets.read().clone()).unwrap_or_default()
+}
+
+/// A preset's name being typed: whose chain, which of its blocks (none: the
+/// chain itself), and what's typed so far.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Naming {
+    pub owner: Owner,
+    pub block: Option<BlockId>,
+    pub text: String,
+}
+
+/// What a list over a chain asks for, done.
+pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, host: Option<InsertsHost>, mut open: Signal<Vec<BlockId>>, mut naming: Signal<Option<Naming>>) {
+    match ask {
+        Ask::Edit(edit) => run(execute, "inserts", edit),
+        Ask::Open(block) => {
+            if let Some(host) = host {
+                host.open.call(block);
+            }
+        }
+        Ask::Controls(block) => open.with_mut(|open| {
+            if open.contains(&block) {
+                open.retain(|each| *each != block);
+            } else {
+                open.push(block);
+            }
+        }),
+        Ask::NamePreset(block) => naming.set(Some(Naming { owner, block, text: String::new() })),
+    }
+}
+
+/// The rack over the strips shown (`tracks`, in order), scrolled with them
+/// (`scroll`), in a mixer `room` wide and tall.
+#[component]
+pub(super) fn InsertRack(
+    project: ProjectState,
+    tracks: Vec<TrackId>,
+    picked: Vec<TrackId>,
+    width: f64,
+    scroll: ReadSignal<f64>,
+    room: (f64, f64),
+    /// The inserts with their controls shown in the strip.
+    open: Signal<Vec<BlockId>>,
+    naming: Signal<Option<Naming>>,
+) -> Element {
+    let look = ::theme::current::use_look();
+    let execute = use_execute();
+    let host = try_use_context::<InsertsHost>();
+    let kept = presets();
+    let guis = use_embedded_fx_guis();
+    let mut held = use_signal(|| None::<Held>);
+    let mut list = use_signal(|| None::<(Listed, f64, f64)>);
+    // How far down the rack is scrolled: its lists open outside what scrolls.
+    let mut down = use_signal(|| 0.0);
+    // The strips near the view: a song's hundred others cost nothing here.
+    let at = scroll();
+    let near = |index: usize| {
+        let x = index as f64 * width - at;
+        x + width >= -room.0 && x <= 2.0 * room.0.max(width)
+    };
+    let columns = tracks.iter().map(|track| Owner::Track(*track)).map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) });
+    let rack = std::rc::Rc::new(Rack { columns: columns.collect(), width, open: open() });
+    let height = rack.height();
+    let total = rack.columns.len() as f64 * width;
+    let tall = height.min((room.1 * 0.45).max(3.0 * ROW));
+    let ground = look.mixer.strip.css();
+    let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
+    let rule = "rgba(255,255,255,0.06)";
+
+    // Where a dragged row would land: a line in the gap.
+    let landing = held().filter(|held| held.dragging).and_then(|held| {
+        let (column, place) = rack.gap(held.at.0, held.at.1)?;
+        Some((column as f64 * width, rack.tops(&rack.columns[column]).get(place).copied()?))
+    });
+    let dragged = held().filter(|held| held.dragging).and_then(|held| match held.spot {
+        Spot::Name(insert) => Some(insert),
+        _ => None,
+    });
+    let release = {
+        let (rack, project) = (rack.clone(), project.clone());
+        move |copy: bool, left: f64| {
+            let Some(was) = held.write().take() else { return };
+            match rack::released(&rack, &project, &was, copy) {
+                Some(Does::Edit(edit)) => run(execute, "inserts", edit),
+                Some(Does::Open(insert)) => {
+                    if let Some(host) = host {
+                        host.open.call(insert);
+                    }
+                }
+                Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 - down()))),
+                Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 - down()))),
+                None => {}
+            }
+        }
+    };
+    let (rack_down, rack_menu) = (rack.clone(), rack.clone());
+    let cursor = if dragged.is_some() { "grabbing" } else { "pointer" };
+
+    rsx! {
+        div { "data-inserts": "", style: "position:relative; z-index:4; flex:0 0 {tall}px; height:{tall}px; background:{ground}; border-bottom:1px solid {rule};",
+            div {
+                style: "position:absolute; inset:0; overflow-x:hidden; overflow-y:auto;",
+                onscroll: move |evt| down.set(evt.scroll_top()),
+                div { style: "position:relative; width:{total}px; height:{height}px; margin-left:-{at}px;",
+                    for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
+                        {
+                            let tops = rack.tops(column);
+                            let left = index as f64 * width;
+                            let add = tops[column.rows.len()];
+                            rsx! {
+                                div { key: "{column.owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{height}px; box-sizing:border-box; border-right:1px solid {rule}; pointer-events:none;",
+                                    for (row, top, (lamp, fill, text), opacity) in column.rows.iter().zip(&tops).map(|(row, top)| (row, top, if row.enabled { (&accent, accent.as_str(), &ink) } else { (&faint, "transparent", &faint) }, if dragged == Some(row.slot) { 0.4 } else { 1.0 })) {
+                                        div {
+                                            key: "{row.guid}",
+                                            "data-fx-slot": "{row.guid}",
+                                            "data-fx-slot-named": "{row.name}",
+                                            "data-bypassed": "{!row.enabled}",
+                                            style: "position:absolute; left:0; right:0; top:{top}px; height:{ROW}px; display:flex; align-items:center; border-bottom:1px solid {rule}; font-size:11px; color:{text}; opacity:{opacity};",
+                                            div { style: "flex:0 0 18px; display:flex; justify-content:center;",
+                                                div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }
+                                            }
+                                            div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{row.name}" }
+                                            div { style: "flex:0 0 18px; text-align:center; color:{faint};", "⋮" }
+                                        }
+                                    }
+                                    div { "data-fx-add": "{column.owner:?}", style: "position:absolute; left:0; right:0; top:{add}px; height:{ROW}px; display:flex; align-items:center; justify-content:center; font-size:13px; color:{faint};", "+" }
+                                }
+                            }
+                        }
+                    }
+                    if let Some((left, top)) = landing {
+                        div { "data-landing": "", style: "position:absolute; left:{left}px; top:{top - 1.0}px; width:{width}px; height:2px; background:{accent}; pointer-events:none;" }
+                    }
+                    // The surface: every press on a row lands here.
+                    div {
+                        "data-insert-surface": "",
+                        style: "position:absolute; inset:0; cursor:{cursor};",
+                        onmousedown: move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                            let on = evt.element_coordinates();
+                            let Some(spot) = rack_down.at(on.x, on.y) else { return };
+                            if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
+                                return;
+                            }
+                            held.set(Some(Held::new(spot, (on.x, on.y))));
+                        },
+                        oncontextmenu: move |evt: MouseEvent| {
+                            evt.prevent_default();
+                            evt.stop_propagation();
+                            held.set(None);
+                            let on = evt.element_coordinates();
+                            match rack_menu.at(on.x, on.y) {
+                                Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y - down()))),
+                                Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y - down()))),
+                                None => {}
+                            }
+                        },
+                        onmousemove: move |evt: MouseEvent| {
+                            let Some(now) = *held.peek() else { return };
+                            evt.stop_propagation();
+                            let on = evt.element_coordinates();
+                            let moved = now.moved((on.x, on.y));
+                            if moved != now {
+                                held.set(Some(moved));
+                            }
+                        },
+                        onmouseup: {
+                            let mut release = release.clone();
+                            move |evt: MouseEvent| {
+                                evt.stop_propagation();
+                                let keys = evt.modifiers();
+                                release(keys.ctrl() || keys.alt() || keys.meta(), at);
+                            }
+                        },
+                        onmouseleave: move |_| {
+                            if held.peek().is_some() {
+                                held.set(None);
+                            }
+                        },
+                    }
+                    // An insert's own controls, under its row: over the
+                    // surface, since their presses are theirs.
+                    for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
+                        for (row, top) in column.rows.iter().zip(rack.tops(column)).filter(|(row, _)| rack.open.contains(&row.slot)) {
+                            div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + ROW}px; width:{width}px; height:{CONTROLS}px; overflow:hidden;",
+                                if let Some(draw) = guis.provider_for(&row.plugin_name) {
+                                    {draw(EmbeddedFx { fx: row.clone(), width: width as f32, height: CONTROLS as f32 })}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((which, left, top)) = list() {
+                {
+                    let owner = which.owner(&project);
+                    let rows: Vec<Row<Ask>> = match which {
+                        Listed::Insert(insert) => inserts::menu(&project, insert, open.read().contains(&insert), &picked, &kept),
+                        Listed::Add(owner) => inserts::add_menu(&project, owner, &kept),
+                    };
+                    rsx! {
+                        AskList {
+                            named: "inserts",
+                            rows,
+                            left,
+                            top,
+                            room,
+                            onpick: move |ask: Ask| {
+                                if let Some(owner) = owner {
+                                    done(ask, owner, execute, host, open, naming);
+                                }
+                            },
+                            onchosen: move |()| list.set(None),
+                        }
+                    }
+                }
+            }
+            if let Some(now) = naming() {
+                PresetName { project: project.clone(), now, naming }
+            }
+        }
+    }
+}
+
+/// Which of the rack's lists is open.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Listed {
+    Insert(BlockId),
+    Add(Owner),
+}
+
+impl Listed {
+    fn owner(self, project: &ProjectState) -> Option<Owner> {
+        match self {
+            Listed::Insert(insert) => project.effects.block(insert.0).map(|(owner, ..)| owner),
+            Listed::Add(owner) => Some(owner),
+        }
+    }
+}
+
+/// The field a preset's name is typed in: Enter saves it, Escape leaves it.
+#[component]
+fn PresetName(project: ProjectState, now: Naming, naming: Signal<Option<Naming>>) -> Element {
+    let execute = use_execute();
+    let kept = presets();
+    rsx! {
+        input {
+            "data-preset-name": "",
+            r#type: "text",
+            value: "{now.text}",
+            placeholder: "Preset name",
+            style: "position:absolute; z-index:5; left:8px; top:4px; width:220px; height:28px; box-sizing:border-box; padding:0 8px; font-size:13px; background:#0b0b0d; color:#f4f4f5; border:1px solid #3b82f6; border-radius:6px; outline:none;",
+            onmounted: move |evt: MountedEvent| async move {
+                let _ = evt.set_focus(true).await;
+            },
+            onmousedown: move |evt: MouseEvent| evt.stop_propagation(),
+            oninput: move |evt: FormEvent| naming.with_mut(|now| {
+                if let Some(now) = now {
+                    now.text = evt.value();
+                }
+            }),
+            onkeydown: move |evt: KeyboardEvent| {
+                evt.stop_propagation();
+                match evt.key().to_string().as_str() {
+                    "Escape" => naming.set(None),
+                    "Enter" => {
+                        let Some(now) = naming.peek().clone() else { return };
+                        run(execute, "presets", inserts::save(&project, now.owner, now.block, &now.text, &kept));
+                        naming.set(None);
+                    }
+                    _ => {}
+                }
+            },
+            onblur: move |_| naming.set(None),
+        }
+    }
+}

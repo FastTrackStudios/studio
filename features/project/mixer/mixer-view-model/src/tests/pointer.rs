@@ -8,7 +8,7 @@ use tool::{Held, Input, Out, Point, Tool};
 use track::TrackId;
 
 use crate::Edit;
-use crate::hit::{Control, Drag, Entry};
+use crate::hit::{Control, Drag, Entry, Menu};
 use crate::pointer::{Act, MixerTool, Scene, Spot, spot};
 
 fn scene() -> Rc<RefCell<Scene>> {
@@ -134,8 +134,11 @@ fn a_value_is_typed_by_alt_double_click_the_readout_or_enter() {
 #[test]
 fn a_press_on_the_sends_or_the_groups_opens_the_strips_list() {
     let mut tool = MixerTool::new(scene());
-    assert_eq!(press(&mut tool, "group", 0.0, Held::NONE, 1), Out::Commit(vec![Act::OpenGroups { guid: "1".into() }]));
-    assert_eq!(press(&mut tool, "sends", 0.0, Held::NONE, 1), Out::Commit(vec![Act::OpenSends { guid: "1".into() }]));
+    assert_eq!(press(&mut tool, "group", 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Group }]));
+    assert_eq!(press(&mut tool, "sends", 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Sends }]));
+    for (control, menu) in [("output", Menu::Output), ("pan-mode", Menu::PanMode), ("automation", Menu::Automation), ("fx", Menu::Fx)] {
+        assert_eq!(press(&mut tool, control, 0.0, Held::NONE, 1), Out::Commit(vec![Act::Open { guid: "1".into(), menu }]), "{control}");
+    }
 }
 
 #[test]

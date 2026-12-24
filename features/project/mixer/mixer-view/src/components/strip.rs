@@ -32,11 +32,10 @@ const STRIP: &str = "mcp.strip";
 
 /// The strip's fields no mixer value fills yet: handed missing, so a page
 /// hides what binds them. Each goes when the child of #839 that serves it
-/// lands (the loudness meters #854, automation #907, who holds a control
+/// lands (the loudness meters #854, who holds a control
 /// #930).
 #[cfg(test)]
 pub(crate) const ABSENT: &[&str] = &[
-    "track.automation",
     "track.held_by", "track.held_color", "meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.correlation", "meter.gr",
 ];
 
@@ -46,16 +45,6 @@ pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
         if let Some(draft) = drafts.get(&track.guid, held) {
             *value = draft;
         }
-    }
-}
-
-/// The text a strip's output shows: where its parent send goes, or none.
-fn output_label(track: &Track) -> &'static str {
-    match (track.parent_send, track.parent_guid.is_some(), track.is_track()) {
-        (_, _, false) => "Out",
-        (false, ..) => "None",
-        (true, true, true) => "Parent",
-        (true, false, true) => "Master",
     }
 }
 
@@ -139,7 +128,9 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .flag("track.solo_safe", track.solo_safe)
         .num("track.trim", track.trim)
         .text("track.trim_label", &format!("{:+.1}", track.trim))
-        .text("track.output", output_label(track))
+        .text("track.output", &track.output)
+        // Empty in the mode every track starts in: the button's own mark.
+        .text("track.automation", mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or(""))
         .flag("track.has_notes", track.notes.is_some())
         .text("ui.hover", hover.unwrap_or(""))
         .text("ui.pressed", "");

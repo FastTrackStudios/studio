@@ -38,6 +38,9 @@ pub(crate) struct Writing {
     /// in the document, and when it last did.
     unkept: Mutex<BTreeMap<u64, std::time::Instant>>,
     settings: automation_writing::Writing,
+    /// The envelopes a touch in a writing mode writes that the document
+    /// hasn't: each added with its first pass, as one step.
+    made: Mutex<BTreeMap<automation::EnvelopeId, automation::Envelope>>,
 }
 
 /// How long a window's values with no gesture around them stay quiet
@@ -54,6 +57,7 @@ impl Default for Writing {
             open_editors: Mutex::default(),
             unkept: Mutex::default(),
             settings,
+            made: Mutex::default(),
         }
     }
 }
@@ -159,6 +163,26 @@ fn fader_of(address: &Address) -> Option<(FaderOf, usize)> {
     Some((fader, which))
 }
 
+/// The value a strip's own control holds: what a new envelope on it starts from.
+fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
+    let (fader, which) = fader_of(address)?;
+    let (gain, pan) = match fader {
+        FaderOf::Track(track) => {
+            let strip = state.mixer.strip(track);
+            (strip.gain, strip.pan)
+        }
+        FaderOf::Master => {
+            let master = &state.mixer.master;
+            (master.gain, master.pan)
+        }
+        FaderOf::Send(send) => {
+            let send = state.routing.send(send)?;
+            (send.gain, send.pan)
+        }
+    };
+    Some(if which == 0 { gain } else { pan })
+}
+
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -167,6 +191,7 @@ impl Engine {
         let writer = &self.writing.writer;
         let answer = match action {
             WritingAction::BeginTouch { address, at } => {
+                self.make_ready(address);
                 self.follow_writer();
                 let touch = writer.begin(address.clone(), now(*at))?;
                 Some(serde_json::to_value(touch).expect("our own values serialize"))
@@ -176,6 +201,7 @@ impl Engine {
                 None
             }
             WritingAction::UntouchedValue { address, value, at } => {
+                self.make_ready(address);
                 self.follow_writer();
                 writer.untouched(address.clone(), *value, now(*at))?;
                 None
@@ -278,16 +304,64 @@ impl Engine {
     /// before a pass) and each one's mode in force.
     fn follow_writer(&self) {
         let state = self.project.state();
+        let mut automation = state.automation.clone();
+        for envelope in self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).values() {
+            // Refused when the document has one there by now, which is written instead.
+            if let Ok(with) = automation.apply(&automation::AutomationAction::AddEnvelope { envelope: envelope.clone() }) {
+                automation = with;
+            }
+        }
         let modes: Vec<(Address, automation::Mode)> =
-            state.automation.envelopes().iter().map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target))).collect();
-        self.writing.writer.follow(state.automation.clone(), modes);
+            automation.envelopes().iter().map(|envelope| (envelope.target.clone(), state.mode_for(&envelope.target))).collect();
+        self.writing.writer.follow(automation, modes);
+    }
+
+    /// A strip's volume or pan about to be touched in a writing mode with
+    /// no envelope: one made ready to be written, from the strip's own
+    /// value, as every console and DAW writes a fader never automated.
+    fn make_ready(&self, address: &Address) {
+        let state = self.project.state();
+        let mode = self.writing.writer.overriding().unwrap_or_else(|| state.mode_for(address));
+        if !matches!(mode, automation::Mode::Touch | automation::Mode::Latch | automation::Mode::Write) || state.automation.on(address).is_some() {
+            return;
+        }
+        let Some(value) = own_value(&state, address) else { return };
+        let mut made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner);
+        // One made for a touch that wrote nothing, or whose pass is latched:
+        // the same one, from the value now.
+        if let Some(envelope) = made.values_mut().find(|envelope| envelope.target == *address) {
+            envelope.points = vec![curve::Point::new(0.0, value)];
+            return;
+        }
+        let last = state.automation.envelopes().iter().map(|envelope| envelope.id.0).chain(made.keys().map(|id| id.0)).max().unwrap_or(0);
+        let id = automation::EnvelopeId(last + 1);
+        let envelope = automation::Envelope { points: vec![curve::Point::new(0.0, value)], armed: true, visible: true, ..automation::Envelope::new(id, address.clone()) };
+        made.insert(id, envelope);
+    }
+
+    /// A finished pass, in the document: with the envelope it's the first
+    /// of, when that isn't there yet, as one step.
+    fn keep_pass(&self, action: automation::AutomationAction) -> Result<(), actions::Refusal> {
+        let automation::AutomationAction::WritePoints { id, points } = action else { return Ok(self.project.execute(action.into())?) };
+        let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        let Some(mut envelope) = made else { return Ok(self.project.execute(automation::AutomationAction::WritePoints { id, points }.into())?) };
+        let state = self.project.state();
+        // Someone automated it in the meantime: the pass goes on theirs.
+        if let Some(there) = state.automation.on(&envelope.target) {
+            return Ok(self.project.execute(automation::AutomationAction::WritePoints { id: there.id, points }.into())?);
+        }
+        if state.automation.get(id).is_some() {
+            envelope.id = automation::EnvelopeId(state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1);
+        }
+        let id = envelope.id;
+        Ok(self.project.execute_all(vec![automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()])?)
     }
 
     /// What the writer has for the engine and the document, done.
     fn deliver_writing(&self) -> Result<(), actions::Refusal> {
         for written in self.writing.writer.take() {
             match written {
-                Written::Action(action) => self.project.execute(project::ProjectAction::Automation(action))?,
+                Written::Action(action) => self.keep_pass(action)?,
                 Written::Engine { address, effect } => self.held(&address, effect)?,
             }
         }

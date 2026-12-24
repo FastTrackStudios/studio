@@ -44,7 +44,8 @@
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
         <Frame name="@automation" y=88 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
-          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.automation == \"\"" />
+          <Text name="Mode" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" bind:text="track.automation" bind:fill="track.automation == \"Read\" || track.automation == \"Off\" ? #fafafa : #f58585"></Text>
         </Frame>
         <Frame name="@solo-safe" y=88 w=36 h=20 bind:x="9 + (w - 15) / 2" bind:w="(w - 15) / 2" bind:fill="track.solo_safe ? #3f3f46 : #0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 6 0 L 11 2 L 10 7 L 6 10 L 2 7 L 1 2 Z" stroke-weight=1.2 bind:stroke="track.solo_safe ? #fafafa : #a1a1aa" bind:x="pw / 2 - 6" />
