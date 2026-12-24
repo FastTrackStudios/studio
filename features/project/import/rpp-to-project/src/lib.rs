@@ -104,6 +104,9 @@ pub enum What {
         kept: Option<String>,
         near: Option<String>,
     },
+    /// Envelopes on parameters of one of REAPER's effects that its Studio
+    /// effect has none like: `held` where they start.
+    StockAutomation { slot: u64, name: String, held: Vec<String> },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.
@@ -146,6 +149,8 @@ pub enum What {
     TakePolarity,
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
+    /// Effects on a take (`TAKEFX`): the item plays without them.
+    TakeEffects { names: Vec<String> },
     /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
     TakeColor,
     /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
@@ -202,7 +207,10 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     };
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
-    let mut numbers = carry::Numbers::default();
+    let mut numbers = carry::Numbers {
+        pools: carry::pools(file, carry::tempo(file).bpm),
+        ..carry::Numbers::default()
+    };
     let mut parts = Parts {
         tempo: carry::tempo(file),
         marks: carry::marks(file),
@@ -229,6 +237,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
         carry::Inputs {
             channels: 2,
             key_source: None,
+            fed: false,
         },
         &mut numbers,
         &mut items,
@@ -298,6 +307,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 carry::Inputs {
                     channels: from.channel_count,
                     key_source: None,
+                    fed: false,
                 },
                 &mut numbers,
                 &mut items,
@@ -346,6 +356,10 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 .and_then(|lane| lane_ids.get(lane).copied());
             let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
             let take_count = item.takes.len();
+            let names = take_effects(item);
+            if !names.is_empty() {
+                notes.add(&place, What::TakeEffects { names });
+            }
             if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
                 parts.envelopes.extend(carry::item_envelopes(
                     item.id,
@@ -368,7 +382,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.sends = sends;
     // Automation items, on the pools the project holds (an item whose pool
     // isn't there is left out, and noted).
-    let mut pools = carry::pools(file, carry::tempo(file).bpm);
+    let mut pools = std::mem::take(&mut numbers.pools);
     carry::pools_as_amplitudes(&mut pools, &items, &parts.envelopes);
     let kept = automation::AutomationItems::from_parts(pools, items.iter().copied());
     let lost = items.len() - kept.items().len();
@@ -481,6 +495,27 @@ fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, place: &Place, no
         parent,
         ..Track::new(track_id(n), from.name.clone())
     }
+}
+
+/// The names of the effects on `item`'s takes.
+fn take_effects(item: &rpp::Item) -> Vec<String> {
+    item.takes
+        .iter()
+        .flat_map(|take| &take.extra_blocks)
+        .filter(|block| block.trim_start().starts_with("<TAKEFX"))
+        .flat_map(|block| block.lines().map(str::trim))
+        .filter_map(|line| {
+            let (format, rest) = line.strip_prefix('<')?.split_once(' ')?;
+            if !matches!(format, "VST" | "AU" | "CLAP" | "JS" | "DX" | "LV2" | "VIDEO_EFFECT") {
+                return None;
+            }
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next(),
+                None => rest.split_whitespace().next(),
+            };
+            Some(name.unwrap_or(format).to_owned())
+        })
+        .collect()
 }
 
 /// The item's playing take: the one marked `TAKE SEL`, or the first.

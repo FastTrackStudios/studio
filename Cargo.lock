@@ -19626,6 +19626,7 @@ dependencies = [
  "curve",
  "effect-chains",
  "eq",
+ "gate",
  "eq-dsp",
  "group",
  "hound",

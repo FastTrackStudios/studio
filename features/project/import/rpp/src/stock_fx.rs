@@ -101,14 +101,14 @@ fn build_header_60(magic: [u8; 4], version: u32, param_data_size: u32, flags: u3
     h
 }
 
-/// `size_at`: where the size goes, past the two output pins' masks: byte 64,
-/// where REAPER reads it (a size of 0 there makes it refuse the state).
-fn build_header_76(magic: [u8; 4], param_data_size: u32, size_at: usize) -> Vec<u8> {
+/// The size goes past the two output pins' masks: byte 64, where REAPER
+/// reads it (a size of 0 there makes it refuse the state).
+fn build_header_76(magic: [u8; 4], param_data_size: u32) -> Vec<u8> {
     let mut h = Vec::with_capacity(76);
     h.extend_from_slice(&magic);
     h.extend_from_slice(&HEADER_76_TEMPLATE);
     debug_assert_eq!(h.len(), 76);
-    h[size_at..size_at + 4].copy_from_slice(&param_data_size.to_le_bytes());
+    h[64..68].copy_from_slice(&param_data_size.to_le_bytes());
     h
 }
 
@@ -348,7 +348,7 @@ impl ReaComp {
         let param_bytes: Vec<u8> = params.iter().flat_map(|f| f.to_le_bytes()).collect();
         let param_data_size = (SENTINEL.len() + param_bytes.len()) as u32;
 
-        let mut state = build_header_76(REACOMP_ID.magic, param_data_size, 64);
+        let mut state = build_header_76(REACOMP_ID.magic, param_data_size);
         state.extend_from_slice(&SENTINEL);
         state.extend_from_slice(&param_bytes);
         state.extend_from_slice(&TRAILER);
@@ -668,40 +668,19 @@ impl ReaGate {
     }
 
     fn encode_params(&self) -> Vec<f32> {
-        let thresh_amp = if self.threshold_db <= -150.0 {
-            0.0
-        } else {
-            10.0_f64.powf(self.threshold_db / 20.0) as f32
-        };
-        let attack = (self.attack_ms / 1000.0) as f32;
-        let hold = (self.hold_ms / 1000.0) as f32;
-        let release = (self.release_ms / 1000.0) as f32;
-        let pre_open = (self.pre_open_ms / 1000.0) as f32;
-        let hysteresis = if self.hysteresis_db <= -150.0 {
-            0.0
-        } else {
-            10.0_f64.powf(self.hysteresis_db / 20.0) as f32
-        };
-
-        let mut params = vec![0.0_f32; 22];
-        params[0] = thresh_amp; // threshold
-        params[1] = attack; // attack (seconds)
-        params[2] = hold; // hold (seconds)
-        params[3] = pre_open; // pre-open (seconds)
-        params[4] = 0.0; // unused
-        params[5] = self.wet as f32; // wet
-        params[6] = 0.0; // unused
-        params[7] = 0.0; // unused
-        params[8] = 0.0; // unused
-        params[9] = hysteresis; // hysteresis
-        params[10] = self.wet as f32; // wet (mirror)
-        params[11] = hysteresis; // hysteresis (mirror)
-        params[12] = self.wet as f32; // wet (mirror)
-        params[13] = 0.0; // unused
-        params[14] = 0.0; // unused
-        params[15] = 0.0; // unused
-        params[16] = release; // release (seconds)
-        params
+        let amplitude = |db: f64| if db <= -150.0 { 0.0 } else { 10.0_f64.powf(db / 20.0) };
+        let mut params = [0.0_f64; 21];
+        params[0] = amplitude(self.threshold_db);
+        params[1] = self.attack_ms / 500.0;
+        params[2] = self.release_ms / 5000.0;
+        params[3] = self.pre_open_ms / 250.0;
+        params[4] = self.hold_ms / 1000.0;
+        params[5] = 1.0; // the detector's low-pass, open
+        params[9] = self.dry;
+        params[10] = self.wet;
+        params[12] = amplitude(self.hysteresis_db);
+        params[16] = 69.0 / 127.0; // the note it always had
+        params.map(|value| value as f32).to_vec()
     }
 
     fn encode_state(&self) -> Vec<u8> {
@@ -709,10 +688,7 @@ impl ReaGate {
         let param_bytes: Vec<u8> = params.iter().flat_map(|f| f.to_le_bytes()).collect();
         let param_data_size = (SENTINEL.len() + param_bytes.len()) as u32;
 
-        // Still at byte 60, where REAPER doesn't look, so it plays its
-        // defaults: ReaGate's order isn't measured, and wrong values could
-        // shut the gate.
-        let mut state = build_header_76(REAGATE_ID.magic, param_data_size, 60);
+        let mut state = build_header_76(REAGATE_ID.magic, param_data_size);
         state.extend_from_slice(&SENTINEL);
         state.extend_from_slice(&param_bytes);
         state.extend_from_slice(&TRAILER);
@@ -1749,6 +1725,21 @@ mod tests {
         let b64: String = plugin.state_data.join("");
         let decoded = BASE64.decode(&b64).expect("valid base64");
         assert_eq!(&decoded[0..4], b"tger", "ReaGate magic");
+        // In the order REAPER 7.86 reads them.
+        let floats = floats(&plugin);
+        assert_eq!(floats.len(), 21);
+        for (at, value) in [
+            (0, 0.031_622_8),
+            (1, 0.001),
+            (2, 0.02),
+            (4, 0.05),
+            (5, 1.0),
+            (9, 0.0),
+            (10, 1.0),
+            (12, 1.0),
+        ] {
+            assert!((floats[at] - value).abs() < 1e-6, "{at}: {}", floats[at]);
+        }
     }
 
     #[test]

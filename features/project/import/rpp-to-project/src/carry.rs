@@ -20,6 +20,7 @@ use rpp::{
     plugin_state::SavedState,
     types::{
         envelope::EnvelopePointShape,
+        fx_chain::FxParamEnvelope,
         track::{MonitorMode, TrackSoloState},
     },
 };
@@ -410,6 +411,8 @@ pub(crate) fn parent_send_off(file: &ReaperProject) -> Vec<TrackId> {
 /// Effect ids and envelopes are numbered as they're met.
 #[derive(Default)]
 pub(crate) struct Numbers {
+    /// The project's automation items' pools.
+    pub(crate) pools: Vec<automation::Pool>,
     slot: u64,
     envelope: u64,
     lane: u64,
@@ -489,6 +492,8 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
 pub(crate) struct Inputs {
     pub channels: u32,
     pub key_source: Option<TrackId>,
+    /// Whether anything is sent into its channels 3 and up.
+    pub fed: bool,
 }
 
 impl Inputs {
@@ -500,8 +505,9 @@ impl Inputs {
                 && send.gain > 0.0
                 && matches!(send.to, Destination::Track { track, channels } if track == id && channels.start >= 2)
         });
-        let key_source = sources
-            .next()
+        let first = sources.next();
+        let fed = first.is_some();
+        let key_source = first
             .filter(|send| {
                 matches!(
                     send.to,
@@ -512,7 +518,7 @@ impl Inputs {
                 ) && sources.next().is_none()
             })
             .map(|send| send.from);
-        Self { channels, key_source }
+        Self { channels, key_source, fed }
     }
 }
 
@@ -575,7 +581,26 @@ pub(crate) fn chain(
         let native = values.is_some();
         // REAPER's own effects, which only REAPER loads, as Studio's: always.
         let stock = crate::cockos::Stock::of(plugin).and_then(|stock| {
-            let converted = stock.convert(plugin);
+            let mut converted = stock.convert(plugin, &curves(plugin, &numbers.pools));
+            if let Ok(converted) = &mut converted {
+                if converted.keyed && !(inputs.fed && hears_a_key(plugin, carried)) {
+                    let near = converted.near.get_or_insert_default();
+                    if !near.is_empty() {
+                        near.push_str("; ");
+                    }
+                    near.push_str("nothing is sent to its key input");
+                }
+                if !converted.held.is_empty() {
+                    notes.add(
+                        place,
+                        What::StockAutomation {
+                            slot: id.0,
+                            name: plugin.name.clone(),
+                            held: std::mem::take(&mut converted.held),
+                        },
+                    );
+                }
+            }
             let (kept, near) = match &converted {
                 Ok(converted) => (None, converted.near.clone()),
                 Err(why) => (Some((*why).to_owned()), None),
@@ -593,6 +618,18 @@ pub(crate) fn chain(
             }
             Some((stock, converted.ok()?))
         });
+        if crate::cockos::is_reapers(plugin) {
+            notes.add(
+                place,
+                What::StockEffect {
+                    slot: id.0,
+                    name: plugin.name.clone(),
+                    kept: Some("Studio has none like it".to_owned()),
+                    near: None,
+                },
+            );
+        }
+        let moved = stock.is_some();
         let default_name = match &stock {
             Some((stock, _)) => stock.shown(),
             None if native => "Studio EQ",
@@ -620,9 +657,16 @@ pub(crate) fn chain(
             named.push((id, values));
             (EffectId::new("fts:eq"), None)
         } else if let Some((stock, converted)) = stock {
-            // Converted, it hears no key: one that does stays REAPER's.
-            routed = false;
+            // Its pins are there whether or not its detector hears them.
+            routed &= converted.keyed;
             named.push((id, converted.values));
+            for (index, points) in converted.lanes {
+                envelopes.push(Envelope {
+                    points,
+                    visible: plugin.param_envelopes.iter().any(|from| from.visible),
+                    ..Envelope::new(numbers.envelope(), Target::Parameter { slot: id, index })
+                });
+            }
             (EffectId::new(stock.effect()), Some(converted.state))
         } else {
             (effect, slot_state(plugin))
@@ -670,32 +714,19 @@ pub(crate) fn chain(
             }
         }
         for from in &plugin.param_envelopes {
+            // On an effect of REAPER's they became its Studio effect's above.
+            if moved && !is_bypass(&from.param) {
+                continue;
+            }
             // Its automation items, on it: a pool's points run 0 to 1 along
             // the envelope's range, as ours do.
             let envelope = numbers.envelope();
             carry_items(&from.automation_items, envelope, items);
-            // A parameter's points are in its own units (an Audio Unit's
-            // cutoff in hertz), over the range its header gives: ours run
-            // 0 to 1 over it, and the range is kept to write them back.
-            let range = automation::ParameterRange {
-                minimum: from.minimum,
-                maximum: from.maximum,
-                default: from.default_value,
-            };
             envelopes.push(Envelope {
-                // `PT time value shape [time signature] [selected] [unknown] [tension]`.
-                points: from
-                    .points
-                    .iter()
-                    .map(|point| Point {
-                        shape: Shape::from_reaper(point.flags.first().map_or(0, |shape| *shape as i32)),
-                        tension: point.flags.get(4).copied().unwrap_or(0.0),
-                        ..Point::new(point.time, range.normalize(point.value))
-                    })
-                    .collect(),
+                points: points_of(from),
                 // A `<PARMENV>` keeps no mode (its header's second field is
                 // the range's bottom): the track's is the track's own.
-                range: Some(range),
+                range: Some(range_of(from)),
                 bypassed: !from.active,
                 visible: from.visible,
                 armed: from.armed,
@@ -755,6 +786,68 @@ pub(crate) fn chain(
 /// a parameter of its effect.
 pub(crate) fn is_bypass(param: &rpp::types::fx_chain::FxParamRef) -> bool {
     param.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("bypass"))
+}
+
+/// The range `from`'s points are over: they're in its parameter's own units
+/// (an Audio Unit's cutoff in hertz), over the range its header gives. Ours
+/// run 0 to 1 over it, and the range is kept to write them back.
+fn range_of(from: &FxParamEnvelope) -> automation::ParameterRange {
+    automation::ParameterRange {
+        minimum: from.minimum,
+        maximum: from.maximum,
+        default: from.default_value,
+    }
+}
+
+/// `from`'s points, 0 to 1 over its range:
+/// `PT time value shape [time signature] [selected] [unknown] [tension]`.
+fn points_of(from: &FxParamEnvelope) -> Vec<Point> {
+    let range = range_of(from);
+    from.points
+        .iter()
+        .map(|point| Point {
+            shape: Shape::from_reaper(point.flags.first().map_or(0, |shape| *shape as i32)),
+            tension: point.flags.get(4).copied().unwrap_or(0.0),
+            ..Point::new(point.time, range.normalize(point.value))
+        })
+        .collect()
+}
+
+/// The envelopes that play on `plugin`'s parameters, their automation items
+/// (on the project's `pools`) played into them.
+fn curves(plugin: &FxPlugin, pools: &[automation::Pool]) -> Vec<crate::cockos::Curve> {
+    plugin
+        .param_envelopes
+        .iter()
+        .filter(|from| from.active && !is_bypass(&from.param))
+        .map(|from| {
+            let id = EnvelopeId(1);
+            let target = Target::Parameter {
+                slot: BlockId(1),
+                index: from.param.index,
+            };
+            let mut envelope = Envelope {
+                points: points_of(from),
+                ..Envelope::new(id, target)
+            };
+            if !from.automation_items.is_empty() {
+                let mut items = Vec::new();
+                carry_items(&from.automation_items, id, &mut items);
+                let items = automation::AutomationItems::from_parts(pools.iter().cloned(), items);
+                envelope.points = automation::flatten(&envelope, &items);
+            }
+            crate::cockos::Curve {
+                index: from.param.index,
+                name: from.param.name.as_deref().map_or_else(
+                    || format!("parameter {}", from.param.index),
+                    |name| name.trim_start_matches('_').replace('_', " "),
+                ),
+                envelope,
+                range: range_of(from),
+            }
+        })
+        .filter(|curve| !curve.envelope.points.is_empty())
+        .collect()
 }
 
 /// What a block whose sidechain hears its track's channels 3 and up says

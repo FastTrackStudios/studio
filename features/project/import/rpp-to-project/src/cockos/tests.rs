@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rpp::stock_fx::{ReaComp, ReaEq, ReaVerbate, StockFx};
+use rpp::stock_fx::{ReaComp, ReaEq, ReaGate, ReaVerbate, StockFx};
 
 use super::*;
 
@@ -16,8 +16,13 @@ fn bytes(text: &str) -> Vec<u8> {
 
 fn converted(fx: impl StockFx) -> (BTreeMap<String, f64>, Option<String>) {
     let plugin = fx.into_fx_plugin();
-    let converted = Stock::of(&plugin).expect("one of the three").convert(&plugin).expect("converts");
+    let converted = Stock::of(&plugin).expect("one of them").convert(&plugin, &[]).expect("converts");
     (converted.values.into_iter().collect(), converted.near)
+}
+
+/// What `stock` in `state` plays as.
+fn played(stock: Stock, state: &[u8]) -> Result<Values, &'static str> {
+    Settings::read(stock, state)?.studio(&stock.parameters(), &mut Vec::new())
 }
 
 #[track_caller]
@@ -49,6 +54,7 @@ fn every_value_is_one_of_its_effects_parameters() {
         reverb::parameters(),
         converted(ReaVerbate::new().lowpass_hz(5000.0).highpass_hz(200.0)).0,
     );
+    check(gate::parameters(), converted(ReaGate::new()).0);
 }
 
 #[test]
@@ -101,13 +107,16 @@ fn a_reaeq_shelf_is_the_cookbooks() {
 #[test]
 fn a_reaeq_state_reaper_plays_flat_is_flat_and_what_cannot_be_carried_stays() {
     let flat = |state: &[u8]| {
-        let values: BTreeMap<_, _> = equalizer(state).unwrap().into_iter().collect();
+        let values: BTreeMap<_, _> = played(Stock::Equalizer, state).unwrap().into_iter().collect();
         assert!((1..=24).all(|band| values[&format!("on_{band}")] == 0.0) && values["output_gain"] == 0.0);
     };
     flat(&[]);
     // Three bands said, none there.
     flat(&[0x21, 0, 0, 0, 3, 0, 0, 0, 8, 0, 0, 0]);
-    assert!(equalizer(&[0x20, 0, 0, 0, 0, 0, 0, 0]).is_err(), "a version REAPER 7 is silent on");
+    assert!(
+        played(Stock::Equalizer, &[0x20, 0, 0, 0, 0, 0, 0, 0]).is_err(),
+        "a version REAPER 7 is silent on"
+    );
     let mut two_parallel = vec![0x21, 0, 0, 0, 2, 0, 0, 0];
     for hertz in [200.0_f64, 2000.0] {
         two_parallel.extend([10, 0, 0, 0, 1, 0, 0, 0]);
@@ -116,7 +125,7 @@ fn a_reaeq_state_reaper_plays_flat_is_flat_and_what_cannot_be_carried_stays() {
         }
         two_parallel.push(1);
     }
-    assert!(equalizer(&two_parallel).unwrap_err().contains("add up"));
+    assert!(played(Stock::Equalizer, &two_parallel).unwrap_err().contains("add up"));
 }
 
 #[test]
@@ -171,8 +180,8 @@ fn a_threshold_past_the_compressors_moves_its_detector_and_auto_makeup_is_added(
 
 #[test]
 fn a_state_reaper_refuses_is_its_defaults() {
-    let mut near = Vec::new();
-    let same = |refused: Values, new: Values| {
+    let same = |stock: Stock, refused: &[u8], new: &str| {
+        let [refused, new] = [refused, &bytes(new)].map(|state| played(stock, state).unwrap());
         assert_eq!(refused.len(), new.len());
         // REAPER's own are 32-bit.
         self::near(
@@ -181,14 +190,8 @@ fn a_state_reaper_refuses_is_its_defaults() {
         );
     };
     for refused in [&[][..], &[1; 80]] {
-        same(
-            compressor(refused, &mut near).unwrap(),
-            compressor(&bytes(NEW_COMP), &mut near).unwrap(),
-        );
-        same(
-            reverberation(refused, &mut near).unwrap(),
-            reverberation(&bytes(NEW_VERB), &mut near).unwrap(),
-        );
+        same(Stock::Compressor, refused, NEW_COMP);
+        same(Stock::Reverb, refused, NEW_VERB);
     }
     // As the old builder wrote one: its size where REAPER doesn't look.
     let mut plugin = ReaComp::new().threshold_db(-30.0).ratio(10.0).into_fx_plugin();
@@ -200,7 +203,7 @@ fn a_state_reaper_refuses_is_its_defaults() {
     use base64::Engine as _;
     plugin.state_data[0] = base64::engine::general_purpose::STANDARD.encode(header);
     let values: BTreeMap<_, _> = Stock::Compressor
-        .convert(&plugin)
+        .convert(&plugin, &[])
         .unwrap_or_else(|why| panic!("{why}"))
         .values
         .into_iter()
@@ -217,11 +220,53 @@ fn a_state_reaper_refuses_is_its_defaults() {
     );
 }
 
-#[test]
-fn a_reacomp_hearing_another_input_stays() {
+/// A new ReaComp whose SignIn is `code`: whether it's keyed, its source, and
+/// what isn't followed.
+fn hearing(code: f64) -> (bool, f64, Vec<&'static str>) {
     let mut state = bytes(NEW_COMP);
-    state[8 + 8 * 4..][..4].copy_from_slice(&0.002_f32.to_le_bytes());
-    assert!(compressor(&state, &mut Vec::new()).is_err());
+    state[8 + 8 * 4..][..4].copy_from_slice(&((code / 1084.0) as f32).to_le_bytes());
+    let settings = Settings::read(Stock::Compressor, &state).unwrap();
+    let mut near = Vec::new();
+    let values: BTreeMap<_, _> = settings.studio(&comp::parameters(), &mut near).unwrap().into_iter().collect();
+    (settings.keyed(), values["scsrc"], near)
+}
+
+#[test]
+fn a_detector_on_the_aux_input_hears_the_key() {
+    assert_eq!(hearing(0.0), (false, 0.0, vec![]));
+    assert_eq!(hearing(2.0), (true, 1.0, vec![]));
+    let (keyed, source, near) = hearing(1026.0);
+    assert!(keyed && source == 1.0 && near[0].contains("both sides of its key"));
+    let (keyed, source, near) = hearing(1024.0);
+    assert!(!keyed && source == 0.0 && near[0].contains("both sides of its own input"));
+}
+
+#[test]
+fn reagates_settings_become_the_gates() {
+    let gate = || ReaGate::new().threshold_db(-30.0).attack_ms(4.0).release_ms(100.0).hold_ms(20.0);
+    let (values, said) = converted(gate());
+    near(
+        &values,
+        &[
+            ("style", 0.0),
+            ("key", 0.0),
+            ("threshold", -30.0),
+            ("attack", 2.0),
+            ("release", 80.0),
+            ("hold", 24.0),
+            ("range", 90.0),
+            ("hysteresis", 0.0),
+        ],
+    );
+    assert_eq!(said, None);
+    // Shut, it plays its dry: with a tenth left, 20.8 dB under open.
+    let (values, _) = converted(ReaGate { dry: 0.1, ..gate() });
+    near(&values, &[("range", 20.828)]);
+    let (_, said) = converted(gate().pre_open_ms(5.0));
+    assert!(said.unwrap().contains("pre-open"));
+    // A new one is open whatever it hears.
+    let new: BTreeMap<_, _> = played(Stock::Gate, &[]).unwrap().into_iter().collect();
+    assert_eq!(new["range"], 0.0);
 }
 
 #[test]
@@ -327,15 +372,205 @@ fn an_import_plays_reacomp_as_the_compressor_switched_as_it_was() {
     }
 }
 
+/// A track with `fx` on it and `envelopes` on that, as opened: its lanes on
+/// the effect (by the parameter's id), and what is said.
+fn automated(fx: impl StockFx, envelopes: &str) -> (BTreeMap<String, Vec<curve::Point>>, Vec<String>) {
+    let plugin = fx.into_fx_plugin();
+    let parameters = Stock::of(&plugin).unwrap().parameters();
+    let block = Original::of(&plugin, "", &[]).block("").unwrap().join("\n");
+    let file = rpp::parse_project_text(&format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Vox\n<FXCHAIN\nBYPASS 0 0 0\n{block}\nFLOATPOS 0 0 0 0\n{envelopes}WAK 0 0\n>\n>\n>\n"
+    ))
+    .unwrap();
+    let opened = crate::open(&file);
+    let state = project::ProjectState::default().apply_all(&opened.actions).unwrap();
+    let lanes = state
+        .automation
+        .envelopes()
+        .filter_map(|envelope| match automation::Target::from_address(&envelope.target)? {
+            automation::Target::Parameter { index, .. } => {
+                let name = match &parameters[index as usize].id {
+                    parameters::ParameterId::Name(name) => name.to_string(),
+                    other => format!("{other:?}"),
+                };
+                Some((name, envelope.points.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    (lanes, opened.not_carried.iter().map(ToString::to_string).collect())
+}
+
+/// An envelope on parameter `name` (`0:_Threshold 0 2 1`), its points
+/// `(time, value, shape)`.
+fn envelope(name: &str, points: &[(f64, f64, u32)]) -> String {
+    let points: String = points
+        .iter()
+        .map(|(at, value, shape)| format!("PT {at} {value} {shape}\n"))
+        .collect();
+    format!("<PARMENV {name}\nACT 1 -1\n{points}>\n")
+}
+
+/// What `points` give parameter `id` of `parameters` at `at`, in its units.
+#[track_caller]
+fn plays(parameters: &[parameters::Parameter], lanes: &BTreeMap<String, Vec<curve::Point>>, id: &str, at: f64) -> f64 {
+    let parameter = parameters
+        .iter()
+        .find(|parameter| parameter.id == parameters::ParameterId::name(id))
+        .unwrap();
+    let points = lanes.get(id).unwrap_or_else(|| panic!("no lane for {id}: {:?}", lanes.keys()));
+    parameter.plain(parameters::Normalized::new(curve::value_at(points, at).unwrap()))
+}
+
 #[test]
-fn an_automated_one_stays_reapers_and_says_so() {
-    let envelope = |name: &str| format!("<PARMENV {name} 0 1 0.5\nACT 1 -1\nPT 0 0.5 0\n>\n");
-    let (automated, notes) = block(&project("0 0 0", &envelope("0")));
-    assert_eq!(automated.kind.processor().to_string(), "vst:reacomp.vst.dylib");
-    assert!(
-        notes.iter().any(|note| note.to_string().contains("its parameters are automated")),
-        "{notes:?}"
+fn an_automated_threshold_moves_the_compressors_threshold() {
+    let (lanes, said) = automated(
+        ReaComp::new().threshold_db(-18.0),
+        &envelope("0:_Threshold 0 2 1", &[(0.0, 1.0, 0), (4.0, 0.1, 0)]),
     );
-    let (bypassed, _) = block(&project("0 0 0", &envelope("19:bypass")));
-    assert_eq!(bypassed.kind.processor().to_string(), "fts:comp", "its bypass is the slot's");
+    assert_eq!(lanes.keys().collect::<Vec<_>>(), ["threshold"], "nothing else moves");
+    let all = comp::parameters();
+    for (at, expected) in [
+        (0.0, 0.0),
+        (2.0, decibels(0.55)),
+        (3.5, decibels(0.2125)),
+        (4.0, -20.0),
+        (9.0, -20.0),
+    ] {
+        let value = plays(&all, &lanes, "threshold", at);
+        assert!((value - expected).abs() < 0.2, "{at}: {value} for {expected}");
+    }
+    assert!(lanes["threshold"].len() < 40, "{}", lanes["threshold"].len());
+    assert_eq!(said, [""; 0]);
+}
+
+#[test]
+fn a_reaeq_band_follows_reapers_curves() {
+    let (lanes, _) = automated(
+        ReaEq::new().bell(0, 1000.0, 6.0, 1.0),
+        &[
+            envelope("0:_Freq_Band 0 1 0.5", &[(0.0, 0.25, 0), (1.0, 0.5, 0)]),
+            envelope("1:_Gain_Band 0 1 0.25", &[(0.0, 0.25, 0), (1.0, 0.5, 0)]),
+        ]
+        .concat(),
+    );
+    let all = eq::parameters();
+    for (id, at, expected) in [
+        ("freq_1", 0.0, 228.3),
+        ("freq_1", 1.0, 1160.5),
+        ("gain_1", 0.0, 0.0),
+        ("gain_1", 1.0, 6.02),
+    ] {
+        let value = plays(&all, &lanes, id, at);
+        assert!((value - expected).abs() < 0.005 * expected.max(1.0), "{id}: {value} for {expected}");
+    }
+}
+
+#[test]
+fn a_square_point_stays_square() {
+    let (lanes, _) = automated(
+        ReaComp::new(),
+        &envelope("0:_Threshold 0 2 1", &[(0.0, 1.0, 1), (1.0, 0.1, 1), (2.0, 1.0, 0)]),
+    );
+    let shapes: Vec<_> = lanes["threshold"].iter().map(|point| (point.at, point.shape)).collect();
+    assert_eq!(
+        shapes[..2],
+        [(0.0, curve::Shape::Square), (1.0, curve::Shape::Square)],
+        "{shapes:?}"
+    );
+    assert_eq!(shapes.len(), 3);
+}
+
+#[test]
+fn two_envelopes_on_one_reverb_play_together() {
+    let (lanes, said) = automated(
+        ReaVerbate::new().wet(0.5).dry(0.5),
+        &[
+            envelope("0:_Wet 0 1 0.5", &[(0.0, 0.0, 0), (2.0, 1.0, 0)]),
+            envelope("1:_Dry 0 1 0.5", &[(1.0, 1.0, 0), (2.0, 0.0, 0)]),
+        ]
+        .concat(),
+    );
+    let all = reverb::parameters();
+    // Wet alone at the end, its level what a whole wet's is.
+    assert!((plays(&all, &lanes, "mix", 2.0) - 1.0).abs() < 0.01);
+    assert!((plays(&all, &lanes, "wet_gain", 2.0) + LOUDER_DB).abs() < 0.2);
+    assert!(plays(&all, &lanes, "mix", 1.0) < 0.01);
+    assert_eq!(said, [""; 0]);
+}
+
+#[test]
+fn a_parameter_with_no_counterpart_is_held_and_said() {
+    let (lanes, said) = automated(
+        ReaComp::new().threshold_db(-18.0),
+        &[
+            envelope("21:wet 0 1 0.5", &[(0.0, 0.2, 0), (1.0, 1.0, 0)]),
+            envelope("4:_Pre_comp 0 1 0", &[(0.0, 0.0, 0), (1.0, 0.02, 0)]),
+        ]
+        .concat(),
+    );
+    assert!(lanes.is_empty());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("wet, Pre comp") && said[0].contains("held"), "{said:?}");
+}
+
+#[test]
+fn an_envelope_switched_off_leaves_the_setting_and_a_bypass_is_the_slots() {
+    let off = envelope("0:_Threshold 0 2 1", &[(0.0, 0.1, 0)]).replace("ACT 1", "ACT 0");
+    assert!(automated(ReaComp::new(), &off).0.is_empty());
+    let (bypassed, _) = block(&project("0 0 0", "<PARMENV 19:bypass 0 1 0.5\nACT 1 -1\nPT 0 0.5 0\n>\n"));
+    assert_eq!(bypassed.kind.processor().to_string(), "fts:comp");
+}
+
+/// A compressor keyed by its aux input on a track of four channels, fed by
+/// `receives`.
+fn keyed(receives: &str) -> (signal::Block, Vec<crate::NotCarried>) {
+    use base64::Engine as _;
+    let mut plugin = ReaComp::new().threshold_db(-18.0).into_fx_plugin();
+    let engine = base64::engine::general_purpose::STANDARD;
+    let mut state = engine.decode(plugin.state_data.concat()).unwrap();
+    // SignIn, past the header and the sentinel.
+    state[76 + 8 + 8 * 4..][..4].copy_from_slice(&(2.0_f32 / 1084.0).to_le_bytes());
+    plugin.raw_block.clear();
+    plugin.state_data = vec![engine.encode(state)];
+    let block = Original::of(&plugin, "", &[]).block("").unwrap().join("\n");
+    let file = rpp::parse_project_text(&format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Bass\nNCHAN 4\n{receives}<FXCHAIN\nBYPASS 0 0 0\n{block}\nFLOATPOS 0 0 0 0\nWAK 0 0\n>\n>\n<TRACK\nNAME Kick\n>\n<TRACK\nNAME Kick 2\n>\n>\n"
+    ))
+    .unwrap();
+    self::block(&file)
+}
+
+#[test]
+fn a_reacomp_on_its_aux_input_is_keyed_by_what_is_sent_there() {
+    let receive = |from: u32| format!("AUXRECV {from} 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n");
+    for receives in [receive(1), receive(1) + &receive(2)] {
+        let (block, said) = keyed(&receives);
+        assert_eq!(block.key.as_deref(), Some("sidechain:3-4"));
+        assert_eq!(block.params["scsrc"], 1.0);
+        assert_eq!(said, []);
+    }
+    let (_, said) = keyed("");
+    assert!(
+        said.iter()
+            .any(|note| note.to_string().contains("nothing is sent to its key input")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn one_of_reapers_that_nothing_plays_is_said() {
+    let mut plugin = ReaComp::new().into_fx_plugin();
+    (plugin.name, plugin.file) = ("VST: ReaTune (Cockos)".to_owned(), "reatune.vst.dylib".to_owned());
+    plugin.header_extra.as_mut().unwrap().tail = "1919251566<5653547265746E7265617475> \"\"".to_owned();
+    let block = Original::of(&plugin, "", &[]).block("").unwrap().join("\n");
+    let file = rpp::parse_project_text(&format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Vox\n<FXCHAIN\nBYPASS 0 0 0\n{block}\nFLOATPOS 0 0 0 0\nWAK 0 0\n>\n>\n>\n"
+    ))
+    .unwrap();
+    let (_, said) = self::block(&file);
+    assert!(
+        said.iter().any(|note| note.to_string().contains("Studio has none like it")),
+        "{said:?}"
+    );
 }

@@ -56,6 +56,7 @@ impl fmt::Display for What {
             What::GainClamped { gain } => write!(f, "gain {gain}: held at {}", audio_item::MAX_GAIN),
             What::TakePolarity => write!(f, "a take's flipped polarity: left out (flip its track's instead)"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
+            What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
             What::TakeColor => write!(f, "a take's own colour: left out (the item's colour is kept)"),
             What::PooledMidi => write!(
                 f,
@@ -94,6 +95,11 @@ impl fmt::Display for What {
                 f,
                 "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
                 near.as_deref().unwrap_or("alike")
+            ),
+            What::StockAutomation { slot, name, held } => write!(
+                f,
+                "slot {slot}, \"{name}\", plays as Studio's own, which doesn't follow its {}: held where it starts",
+                held.join(", ")
             ),
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
