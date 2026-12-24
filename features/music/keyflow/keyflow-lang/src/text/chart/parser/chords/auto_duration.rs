@@ -93,7 +93,10 @@ impl<'a> ChartParser<'a> {
         // The repeat signs are markers beside a barline by now
         // (`normalize_repeat_barlines`).
         let only_repeats = segments.windows(2).all(|sides| {
-            let closes = sides[0].split_whitespace().last().is_some_and(|token| token.starts_with("@repeat-end"));
+            let closes = sides[0]
+                .split_whitespace()
+                .last()
+                .is_some_and(|token| token.starts_with("@repeat-end"));
             closes || sides[1].split_whitespace().next() == Some("@repeat-start")
         });
         let mut result = String::new();
