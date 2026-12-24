@@ -489,7 +489,9 @@ impl Highlighter {
         while at < bytes.len() {
             // Any space there is: Option+Space on a Mac types one that isn't ASCII.
             if let Some(space) = line[at..].chars().next().filter(|c| c.is_whitespace()) {
-                at += space.len_utf8();
+                let next = at + space.len_utf8();
+                blanked.replace_range(at..next, &" ".repeat(next - at));
+                at = next;
                 continue;
             }
             // A comment runs to the line's end.
