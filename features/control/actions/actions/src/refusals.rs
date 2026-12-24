@@ -585,7 +585,7 @@ reasons! {
         Failed: PresetFiles;
     }
     project_export::ExportError {
-        Conflict: WouldOverwriteSong;
+        Conflict: WouldOverwriteSong FileExists;
         Refused: NotAFileName NoFile;
         Failed: Unwritable;
     }

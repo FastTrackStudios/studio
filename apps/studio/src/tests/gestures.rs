@@ -220,6 +220,12 @@ fn the_bars_arm_button_arms_the_selected_tracks() {
 struct Ports(mixer::ListedPorts);
 
 impl crate::studio::Recording for Ports {
+    fn work_out(&self, _: project::ProjectState, _: &actions::Action) -> Result<studio_engine::WorkedOut, actions::Refusal> {
+        unreachable!("nothing is worked out here")
+    }
+    fn read_edit(&self, _: project::ProjectState, _: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
+        unreachable!("nothing is read here")
+    }
     fn run(&self, _: recording::RecorderAction, _: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
         unreachable!("nothing records here")
     }

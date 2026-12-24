@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ::media_finding::{Finding, Found, MediaFindingAction, Refused};
 
@@ -62,10 +62,22 @@ impl Engine {
             None => (song.as_path(), true),
         };
         let names: HashSet<String> = missing.iter().map(|path| ::media_finding::name_of(path)).collect();
-        let places = media_store::finding::places(within, beside, &names);
-        Ok(::media_finding::find(missing.iter().map(String::as_str), |name| {
-            places.get(name).cloned().unwrap_or_default()
-        }))
+        let places = media_store::finding::places(within, beside, &names).unwrap_or_else(|media_store::finding::CutShort| {
+            tracing::warn!(folder = %within.display(), "too much to look through for the song's media: choose its folder");
+            HashMap::new()
+        });
+        // What the song plays already: another file found by its name alone
+        // isn't played for it.
+        let state = self.project.state();
+        let playing: HashSet<PathBuf> = audio_item::sources(state.items.all())
+            .filter(|source| !missing.contains(*source))
+            .map(|source| song.join(source))
+            .collect();
+        Ok(::media_finding::find(
+            missing.iter().map(String::as_str),
+            |name| places.get(name).cloned().unwrap_or_default(),
+            |path| playing.contains(Path::new(path)),
+        ))
     }
 
     /// Every item playing a file of `finding`'s plays it where it was found:
