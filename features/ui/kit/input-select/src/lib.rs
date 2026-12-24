@@ -27,32 +27,35 @@
 
 use components::MenuRow;
 use dioxus::prelude::*;
-use mixer::{Input, MixerAction, Monitoring};
+use mixer::{Input, MidiPort, MixerAction, Monitoring};
 use track::TrackId;
 
 /// What there is to choose from: the sound card's open input channels by
 /// name (the first the engine's input 1), the computer's MIDI inputs in
-/// device order (the hardware: the virtual keyboard is always there), and
-/// the devices to record from, each with whether it's the one open.
+/// device order (the hardware: the virtual keyboard is always there), each
+/// with what the track keeps to find it again, and the devices to record
+/// from, each with whether it's the one open.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Offered {
     pub channels: Vec<String>,
-    pub midi: Vec<String>,
+    pub midi: Vec<MidiPort>,
     pub devices: Vec<(String, bool)>,
 }
 
-/// A track's input and monitoring, as they are.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A track's input (and the MIDI port kept beside its number) and
+/// monitoring, as they are.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Current {
     pub input: Option<Input>,
+    pub port: Option<MidiPort>,
     pub monitoring: Monitoring,
 }
 
 /// What a row chooses.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Choice {
-    /// The track's input, or none.
-    Input(Option<Input>),
+    /// The track's input, or none; a MIDI device's with its port.
+    Input(Option<Input>, Option<MidiPort>),
     Monitoring(Monitoring),
     /// The sound card's input device, opened by name.
     Device(String),
@@ -123,7 +126,7 @@ fn pick(label: impl Into<String>, input: Option<Input>, current: &Current) -> En
     Entry::Pick {
         label: label.into(),
         checked: current.input == input,
-        choice: Choice::Input(input),
+        choice: Choice::Input(input, None),
     }
 }
 
@@ -133,6 +136,30 @@ fn channels(device: Option<u8>, current: &Current) -> Vec<Entry> {
     let midi = |channel| Some(Input::Midi { device, channel });
     std::iter::once(pick("All channels", midi(None), current))
         .chain((1..=16).map(|channel| pick(format!("Channel {channel}"), midi(Some(channel)), current)))
+        .collect()
+}
+
+/// The rows of the MIDI device numbered `device`, `port`: its channels,
+/// the track's ticked when it's `here` that the track listens to (its own
+/// port, whatever number it had when it was picked).
+fn device_channels(device: u8, port: &MidiPort, here: bool, current: &Current) -> Vec<Entry> {
+    let on = match current.input {
+        Some(Input::Midi { channel, .. }) if here => Some(channel),
+        _ => None,
+    };
+    let row = |label: String, channel: Option<u8>| Entry::Pick {
+        label,
+        checked: on == Some(channel),
+        choice: Choice::Input(
+            Some(Input::Midi {
+                device: Some(device),
+                channel,
+            }),
+            Some(port.clone()),
+        ),
+    };
+    std::iter::once(row("All channels".into(), None))
+        .chain((1..=16).map(|channel| row(format!("Channel {channel}"), Some(channel))))
         .collect()
 }
 
@@ -178,12 +205,31 @@ fn sub_or(label: &str, entries: Vec<Entry>, none: &str) -> Entry {
 /// what's `offered`.
 #[must_use]
 pub fn menu(offered: &Offered, current: &Current) -> Menu {
-    let devices = offered.midi.iter().enumerate().filter_map(|(n, name)| {
+    // Which device the track listens to: its port where it is now, else
+    // (a track with a number alone) the one at the number.
+    let taken = mixer::input_device(current.input);
+    let here = taken.and_then(|device| match &current.port {
+        Some(port) => port.find(&offered.midi),
+        None => Some(usize::from(device)).filter(|n| *n < offered.midi.len()),
+    });
+    let devices = offered.midi.iter().enumerate().filter_map(|(n, port)| {
         // A device REAPER can number: below the keyboard's own.
         let device = u8::try_from(n).ok().filter(|n| *n < mixer::VIRTUAL_KEYBOARD)?;
-        Some(Entry::Sub(name.clone(), channels(Some(device), current)))
+        Some(Entry::Sub(
+            port.called().to_owned(),
+            device_channels(device, port, here == Some(n), current),
+        ))
+    });
+    // The track's own device, unplugged: said, as nothing else is ticked.
+    let missing = taken.filter(|_| here.is_none()).map(|device| {
+        let name = current
+            .port
+            .as_ref()
+            .map_or_else(|| format!("MIDI {device}"), |port| port.called().to_owned());
+        Entry::Dim(format!("{name}: not connected"))
     });
     let midi: Vec<Entry> = std::iter::once(Entry::Sub("All MIDI inputs".into(), channels(None, current)))
+        .chain(missing)
         .chain(devices)
         .chain(std::iter::once(Entry::Sub(
             "Virtual keyboard".into(),
@@ -238,7 +284,11 @@ pub enum Sent {
 #[must_use]
 pub fn action(track: TrackId, choice: &Choice) -> Sent {
     match choice {
-        Choice::Input(input) => Sent::Mixer(MixerAction::SetInput { id: track, input: *input }),
+        Choice::Input(input, port) => Sent::Mixer(MixerAction::SetInput {
+            id: track,
+            input: *input,
+            port: port.clone(),
+        }),
         Choice::Monitoring(monitoring) => Sent::Mixer(MixerAction::SetMonitoring {
             id: track,
             monitoring: *monitoring,
@@ -264,6 +314,7 @@ pub struct Sources {
 pub fn InputMenu(
     track: TrackId,
     input: Option<Input>,
+    #[props(default)] port: Option<MidiPort>,
     monitoring: Monitoring,
     left: f32,
     top: f32,
@@ -272,7 +323,7 @@ pub fn InputMenu(
 ) -> Element {
     let sources = try_use_context::<Sources>();
     let offered = sources.map(|sources| sources.offered.call(())).unwrap_or_default();
-    let menu = menu(&offered, &Current { input, monitoring });
+    let menu = menu(&offered, &Current { input, port, monitoring });
     let rows = menu.rows.clone();
     rsx! {
         div { "data-input-menu": "{track.0}", style: "display:contents;",

@@ -12,7 +12,7 @@ use group::{Family, Group, GroupId, Groups, Member};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
 use marker::{MarkId, Marker, Region};
 use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, MidiPort, Monitoring, Record, Settings, Strip, TrackPorts};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -306,8 +306,21 @@ impl<'t> Reader<'t> {
 
     // ── each kind of line ───────────────────────────────────────────────
 
-    fn strip(&self, fields: &mut Fields<'_>) -> Result<Strip> {
+    /// The port beside a MIDI device's number: its id, its name, or both;
+    /// none in a text from before they were kept.
+    fn port(&self, fields: &mut Fields<'_>) -> Result<Option<MidiPort>> {
+        let id = fields.take("port").map(|v| self.text(v)).transpose()?;
+        let name = fields.take("name").map(|v| self.text(v)).transpose()?;
+        Ok((id.is_some() || name.is_some()).then(|| MidiPort {
+            id: id.unwrap_or_default(),
+            name: name.unwrap_or_default(),
+        }))
+    }
+
+    /// A strip, and the MIDI ports beside its input and output.
+    fn strip(&self, fields: &mut Fields<'_>) -> Result<(Strip, TrackPorts)> {
         let mut strip = Strip::default();
+        let mut ports = TrackPorts::default();
         if let Some(v) = fields.take("gain") {
             strip.gain = self.gain(v)?;
         }
@@ -345,6 +358,7 @@ impl<'t> Reader<'t> {
                     let mut midi = self.fields(v, WHAT)?;
                     let device = midi.take("device").map(|d| self.whole(d, "a MIDI device")).transpose()?;
                     let channel = midi.take("channel").map(|c| self.whole(c, "a MIDI channel")).transpose()?;
+                    ports.input = self.port(&mut midi)?;
                     self.finish(midi)?;
                     Input::Midi { device, channel }
                 }
@@ -379,13 +393,14 @@ impl<'t> Reader<'t> {
             let mut out = self.fields(v, "a MIDI output ({device 0, channel 1})")?;
             let device = self.whole(self.required(&mut out, "device")?, "a MIDI device")?;
             let channel = out.take("channel").map(|c| self.whole(c, "a MIDI channel")).transpose()?;
+            ports.output = self.port(&mut out)?;
             self.finish(out)?;
             strip.midi_output = Some(MidiOutput { device, channel });
         }
         if let Some(v) = fields.take("parent-offset") {
             strip.parent_offset = self.whole(v, "a channel offset")?;
         }
-        Ok(strip)
+        Ok((strip, ports))
     }
 
     fn track(&mut self, value: &Value, parts: &mut Parts) -> Result<()> {
@@ -396,7 +411,7 @@ impl<'t> Reader<'t> {
             .take("parent")
             .map(|v| self.whole(v, "a track's id").map(TrackId))
             .transpose()?;
-        let strip = self.strip(&mut fields)?;
+        let (strip, ports) = self.strip(&mut fields)?;
         if let Some(v) = fields.take("parent-send")
             && !self.flag(v)?
         {
@@ -423,6 +438,7 @@ impl<'t> Reader<'t> {
             track: Track { id, name, parent, height },
             strip,
             look,
+            ports,
             timebase,
         });
         Ok(())
@@ -2161,7 +2177,11 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     if let Some(master) = root.take("master") {
         out.master = reader.place(master.span);
         let mut fields = reader.fields(master, "the master ({gain 0dB})")?;
-        out.parts.master = reader.strip(&mut fields)?;
+        let (strip, ports) = reader.strip(&mut fields)?;
+        if ports != TrackPorts::default() {
+            return Err(reader.error(fields.span, Problem::UnknownField { name: "port".into() }));
+        }
+        out.parts.master = strip;
         reader.finish(fields)?;
     }
     for track in list(&reader, &mut root, "tracks")? {

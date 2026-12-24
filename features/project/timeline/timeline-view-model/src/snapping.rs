@@ -107,10 +107,22 @@ pub fn label(grid: Grid, ruler: Ruler, pixels_per_second: f64) -> String {
 pub fn pointer(grab: Grab, at: PointerAt, snapping: Snapping) -> PointerAt {
     let seconds = match grab {
         Grab::Move { position, offset, .. } => snapping.place(position, at.seconds - offset) + offset,
-        Grab::Trim { .. } | Grab::Range { .. } | Grab::Swipe { .. } | Grab::Seam { .. } | Grab::Razor { .. } | Grab::MoveRazor { .. } => {
-            snapping.time(at.seconds)
-        }
-        Grab::Marquee { .. } | Grab::Fade { .. } | Grab::Slip { .. } => at.seconds,
+        // An edit point goes to the grid; a crossfade, like a fade, moves freely.
+        Grab::Roll { join, from } if join.touches() => snapping.place(join.start, join.start + at.seconds - from) - join.start + from,
+        Grab::Trim { .. }
+        | Grab::Stretch { .. }
+        | Grab::Range { .. }
+        | Grab::Swipe { .. }
+        | Grab::Seam { .. }
+        | Grab::Razor { .. }
+        | Grab::MoveRazor { .. } => snapping.time(at.seconds),
+        Grab::Marquee { .. }
+        | Grab::Fade { .. }
+        | Grab::Slip { .. }
+        | Grab::FadeCurve { .. }
+        | Grab::NextFadeShape { .. }
+        | Grab::Gain { .. }
+        | Grab::Roll { .. } => at.seconds,
     };
     PointerAt { seconds, ..at }
 }

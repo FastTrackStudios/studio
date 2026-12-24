@@ -87,6 +87,7 @@ fn click_and_mic(engine: &Engine) {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(2),
@@ -380,6 +381,7 @@ fn an_armed_track_monitor_only_is_heard_and_records_nothing() {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(3),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(3),

@@ -132,6 +132,28 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     value.starts_with([' ', '\t']).then(|| value.trim().trim_matches('"'))
 }
 
+/// What the setting `key` is set to, if `line` sets it: `\swing = 0.6` and
+/// `\swing 0.6` are both `0.6`.
+fn setting<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let line = line.trim().strip_prefix('\\')?;
+    let end = line.find(|c: char| c == '=' || c.is_whitespace())?;
+    let (name, value) = line.split_at(end);
+    name.eq_ignore_ascii_case(key)
+        .then(|| value.trim_start().trim_start_matches('=').trim().trim_matches('"'))
+}
+
+/// What the header of `text` sets `field` to, one that is a setting; blank
+/// when it doesn't (and `-` for a footer of nothing).
+#[must_use]
+pub fn setting_of(text: &str, field: HeaderField) -> String {
+    let Some(key) = field.directive() else { return String::new() };
+    let set = text.lines().find_map(|line| setting(line, key));
+    match (field, set) {
+        (HeaderField::Footer, Some("")) => "-".to_owned(),
+        (_, set) => set.unwrap_or_default().to_owned(),
+    }
+}
+
 /// Bar `bar`'s cue set to `cue`, in the place of the one like it there:
 ///
 /// - `Tracks only`: words for the band, under the bar (`"Tracks only" C`);
@@ -140,6 +162,7 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 /// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
 ///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
 ///   alone takes theirs off.
+/// - `""`: the words under the bar gone, and nothing else.
 /// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
     use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
@@ -149,6 +172,7 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
         .strip_prefix('@')
         .map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
     let text = match (instrument, cue.strip_prefix('^')) {
+        _ if cue == "\"\"" => words_cue_replaced(text, start, end, Some(("", false))),
         (Some(_), _) => text.to_owned(),
         (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
         (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),
@@ -376,6 +400,42 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     let at = range(credit.copied().unwrap_or(title)).1;
                     let (top, bottom) = chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator, ts.denominator));
                     Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
+                }
+            }
+        }
+        HeaderField::Swing | HeaderField::StaffSize | HeaderField::BarsPerLine | HeaderField::Paper | HeaderField::Footer => {
+            let key = field.directive().unwrap_or_default();
+            let usual = match field {
+                HeaderField::Swing => value.eq_ignore_ascii_case("straight"),
+                HeaderField::StaffSize => value.trim_end_matches('%').trim() == "100",
+                _ => false,
+            };
+            let new = match field {
+                _ if value.is_empty() || usual => String::new(),
+                HeaderField::Footer => {
+                    let words = if value == "-" { "" } else { value };
+                    format!("\\{key} = \"{}\"\n", words.replace('"', ""))
+                }
+                _ => format!("\\{key} = {}\n", value.to_lowercase()),
+            };
+            if !new.is_empty() {
+                // What it can be is the settings' own to say.
+                chord_chart::chart::settings::ChartSettings::new()
+                    .parse_setting_line(&new)
+                    .map_err(|why| ChartRefusal::NotAMark { why })?;
+            }
+            match head.iter().find(|(_, line)| setting(line, key).is_some()) {
+                Some(line) => Ok(splice(text, vec![(range(line), new)])),
+                None => {
+                    // Under the last line the header has.
+                    let last = head.last().copied().ok_or(ChartRefusal::NoChart)?;
+                    let at = range(last).1;
+                    let new = if text[..at].ends_with('\n') || new.is_empty() {
+                        new
+                    } else {
+                        format!("\n{new}")
+                    };
+                    Ok(splice(text, vec![((at, at), new)]))
                 }
             }
         }

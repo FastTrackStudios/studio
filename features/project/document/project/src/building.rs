@@ -121,9 +121,18 @@ impl ProjectState {
                 .iter()
                 .map(|send| RoutingAction::AddSend { send: send.clone() }.into()),
         );
-        actions.extend(strip_actions(StripId::MASTER, &Strip::default(), &self.mixer.master));
+        let none = TrackPorts::default();
+        actions.extend(strip_actions(
+            StripId::MASTER,
+            (&Strip::default(), &none),
+            (&self.mixer.master, &none),
+        ));
         for (track, strip) in self.mixer.strips() {
-            actions.extend(strip_actions(track.into(), &Strip::default(), strip));
+            actions.extend(strip_actions(
+                track.into(),
+                (&Strip::default(), &none),
+                (strip, self.mixer.ports(track)),
+            ));
         }
         for (id, look) in self.mixer.looks() {
             if look.color.is_some() {
@@ -682,7 +691,12 @@ impl ProjectState {
                 .into(),
             );
         }
-        actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
+        let none = TrackPorts::default();
+        actions.extend(strip_actions(
+            StripId::MASTER,
+            (&self.mixer.master, &none),
+            (&Strip::default(), &none),
+        ));
         actions.extend(
             self.recording
                 .actions_to(&RecordingSettings::default())
@@ -708,8 +722,10 @@ impl ProjectState {
 }
 
 /// The mixer actions that take a strip from `from` to `to`, one per field
-/// that differs. A track's arm, monitoring and input only for a track.
-pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
+/// that differs. A track's arm, monitoring and input only for a track, its
+/// MIDI ports (the second of each pair) with the input and output they're
+/// beside.
+pub fn strip_actions(id: StripId, (from, from_ports): (&Strip, &TrackPorts), (to, to_ports): (&Strip, &TrackPorts)) -> Vec<ProjectAction> {
     let mut actions: Vec<MixerAction> = Vec::new();
     if from.gain != to.gain {
         actions.push(MixerAction::SetVolume { id, gain: to.gain });
@@ -779,16 +795,18 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
                 record: to.record,
             });
         }
-        if from.input != to.input {
+        if from.input != to.input || from_ports.input != to_ports.input {
             actions.push(MixerAction::SetInput {
                 id: track,
                 input: to.input,
+                port: to_ports.input.clone(),
             });
         }
-        if from.midi_output != to.midi_output {
+        if from.midi_output != to.midi_output || from_ports.output != to_ports.output {
             actions.push(MixerAction::SetMidiOutput {
                 id: track,
                 output: to.midi_output,
+                port: to_ports.output.clone(),
             });
         }
     }

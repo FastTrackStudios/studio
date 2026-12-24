@@ -34,6 +34,7 @@ pub mod gesture;
 pub mod heard;
 pub mod ink;
 pub mod keys;
+pub mod marked;
 mod menu;
 pub mod modes;
 pub mod picks;
@@ -241,6 +242,8 @@ pub struct PageState {
     pub selected: gesture::Selected,
     /// What the notes and rests selected have in common, when some are.
     pub notes: Option<keyflow_lang::edit::notes::Common>,
+    /// The field open on the page, and what's in it.
+    pub typing: Option<gesture::Typing>,
     /// What the status line says.
     pub status: String,
     /// What the pointer is over on the chart.
@@ -612,6 +615,7 @@ pub fn EngravedPage(
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),
+        typing: tools.context.borrow().editing.typing.clone(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -746,6 +750,7 @@ pub fn EngravedPage(
             Some(picks::Drag::Notes { by, step }) => f64::from(by) * step,
             _ => 0.0,
         };
+        let marked: Vec<String> = context.marked_at(&geometry).into_iter().map(|(id, _)| id).collect();
         let noted = !whole_pages && (context.has_notes() || up != 0.0);
         let picked = context.model.as_ref().filter(|_| noted).map(|model| {
             picks::drawn(&geometry, &model.score, &context.input.state.picks)
@@ -753,6 +758,8 @@ pub fn EngravedPage(
                 .map(|anchor| anchor.id.to_string())
                 .collect::<Vec<_>>()
         });
+        // A mark selected is drawn itself, not its bar.
+        let picked = picked.or_else(|| (!whole_pages && !marked.is_empty()).then_some(marked));
         (picked, up)
     };
     #[cfg(target_arch = "wasm32")]
