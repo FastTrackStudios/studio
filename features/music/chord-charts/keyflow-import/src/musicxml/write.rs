@@ -264,6 +264,43 @@ fn key_token((fifths, minor): (i8, bool)) -> String {
     format!("#{tonic}{}", if minor { "m" } else { "" })
 }
 
+/// The beams of a voice that a chart wouldn't draw by itself, the first and
+/// last note of each: one that parts the notes of a beat, or joins notes over
+/// the middle of the bar. Whole beats joined two and two are only how another
+/// program beams.
+fn beams_by_hand(voice: &[Note], (beats, value): (u8, u8)) -> Vec<(usize, usize)> {
+    let whole = QUARTER * 4 / i64::from(value.max(1));
+    let beat = if value == 8 && beats % 3 == 0 { whole * 3 } else { QUARTER };
+    let half = if beats == 4 && value == 4 {
+        QUARTER * 2
+    } else {
+        bar_length((beats, value))
+    };
+    let short = |at: usize| {
+        voice
+            .get(at)
+            .filter(|note| matches!(note.head, Head::Pitches(_)) && note.length() < QUARTER)
+    };
+    // Two side by side that stand in one beat.
+    let joined = |at: usize| short(at).zip(short(at + 1)).is_some_and(|(a, b)| a.start / beat == b.start / beat);
+    let mut out = Vec::new();
+    let mut open = None;
+    for (at, note) in voice.iter().enumerate() {
+        open = if note.beam_starts { Some(at) } else { open };
+        if !note.beam_stops {
+            continue;
+        }
+        let Some(first) = open.take().filter(|&first| short(first).is_some() && short(at).is_some()) else {
+            continue;
+        };
+        let parted = first.checked_sub(1).is_some_and(joined) || joined(at);
+        if parted || voice[first].start / half != note.start / half {
+            out.push((first, at));
+        }
+    }
+    out
+}
+
 /// The meter a bar is written in: its own, or one as long as what's in it.
 fn meter_of(bar: &Bar) -> (u8, u8) {
     let rests = bar
@@ -817,13 +854,13 @@ impl Writer<'_, '_> {
             bar.voices
                 .iter()
                 .filter(|voice| voice.iter().any(|note| matches!(note.head, Head::Pitches(_) | Head::Slash)))
-                .map(|voice| self.lane(voice, false))
+                .map(|voice| self.lane(voice, meter_of(bar), false))
                 .collect()
         } else {
             Vec::new()
         };
         let sounds = |voice: &&Vec<Note>| voice.iter().any(|note| matches!(note.head, Head::Pitches(_)));
-        lanes.extend(bar.cues.iter().filter(sounds).map(|voice| self.lane(voice, true)));
+        lanes.extend(bar.cues.iter().filter(sounds).map(|voice| self.lane(voice, meter_of(bar), true)));
         if lanes.is_empty() {
             (format!("{open}{chords}{close}"), signed || marked)
         } else {
@@ -1036,9 +1073,10 @@ impl Writer<'_, '_> {
     }
 
     /// A voice as a melody lane.
-    fn lane(&mut self, voice: &[Note], cue: bool) -> String {
+    fn lane(&mut self, voice: &[Note], meter: (u8, u8), cue: bool) -> String {
         let mut out = String::from(if cue { "m{ cue" } else { "m{" });
-        for note in voice {
+        let by_hand = beams_by_hand(voice, meter);
+        for (at, note) in voice.iter().enumerate() {
             let (name, silent) = match &note.head {
                 Head::Rest => ("r".to_owned(), true),
                 Head::Space => ("s".to_owned(), true),
@@ -1075,6 +1113,12 @@ impl Writer<'_, '_> {
                 }
                 if !silent && nth == 0 && note.slur_starts {
                     out.push('(');
+                }
+                if nth == 0 && by_hand.iter().any(|&(first, _)| first == at) {
+                    out.push('[');
+                }
+                if nth == last && by_hand.iter().any(|&(_, last)| last == at) {
+                    out.push(']');
                 }
             }
         }

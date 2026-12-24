@@ -98,6 +98,8 @@ pub(super) struct Note {
     pub tied: bool,
     pub slur_starts: bool,
     pub slur_stops: bool,
+    pub beam_starts: bool,
+    pub beam_stops: bool,
     pub marks: Vec<&'static str>,
 }
 
@@ -116,6 +118,8 @@ impl Note {
             tied: false,
             slur_starts: false,
             slur_stops: false,
+            beam_starts: false,
+            beam_stops: false,
             marks: Vec::new(),
         }
     }
@@ -418,8 +422,16 @@ impl Reader {
             node.children()
                 .any(|node| node.has_tag_name("tie") && node.attribute("type") == Some(kind))
         };
+        // The eighths' beam is the one that says which notes stand together.
+        let beam = node
+            .children()
+            .find(|node| node.has_tag_name("beam") && node.attribute("number").is_none_or(|number| number == "1"))
+            .and_then(|beam| beam.text())
+            .map(str::trim);
         let mut note = Note {
             head,
+            beam_starts: beam == Some("begin"),
+            beam_stops: beam == Some("end"),
             stemless: text_in(node, "stem") == Some("none"),
             tied_from: tied("stop"),
             tied: tied("start"),
