@@ -8058,6 +8058,7 @@ dependencies = [
  "studio-utils",
  "tracing",
  "uuid",
+ "web-time",
 ]
 
 [[package]]

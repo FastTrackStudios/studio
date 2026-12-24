@@ -98,6 +98,29 @@ fn presence_travels_and_is_never_the_documents() {
     assert_eq!(carter.borrow().project(), song(), "and none of it is in the document");
 }
 
+/// Who has only the song's chart open (Keyflow) follows our playhead: sent
+/// when it starts, moves or stops, and not while it goes on as expected.
+#[test]
+fn the_playhead_is_sent_as_it_starts_and_stops() {
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+    let mut seen = |act: Option<transport::TransportAction>| {
+        if let Some(act) = act {
+            run(&cody, act).expect("the transport does it");
+        }
+        room.engine.render_wav(256).expect("a block");
+        cody.borrow_mut().send_presence(room.now_ms);
+        room.pump();
+        carter.borrow().others()[0].presence.playhead
+    };
+    assert_eq!(seen(None), None, "at the start, stopped");
+    let at = seen(Some(transport::TransportAction::Seek { seconds: 2.0 })).expect("it moved");
+    assert!(!at.playing && (at.seconds - 2.0).abs() < 0.01, "{at:?}");
+    assert!(seen(Some(transport::TransportAction::Play)).expect("still there").playing);
+    assert!(!seen(Some(transport::TransportAction::Stop)).expect("still there").playing);
+}
+
 deterministic::test! {
     iterations = 4;
     /// The testing page's shared-state test, through the app: three people
