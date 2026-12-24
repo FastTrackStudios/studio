@@ -11,7 +11,8 @@
 //!   leader as far from it as it was played.
 //!
 //! A flam between two drums (under [`FLAM_IN_STEPS`] of a sixteenth) sent a
-//! whole sixteenth apart is one gesture too.
+//! whole sixteenth apart is one gesture too: the one on its written note
+//! leads, else the one nearer its line.
 //!
 //! Either way it is a doubt: a person's to hear.
 
@@ -125,7 +126,16 @@ impl Settling<'_> {
                 return true;
             }
         }
-        let (lead, rider) = self.leads(lead_a, lead_b, fate, target);
+        let (lead, rider) = if spread {
+            let off = |i: usize| {
+                let from = self.hits[i].time - (self.lean_at)(self.hits[i].time);
+                (!written(i), target[i].as_ref().map_or(f64::INFINITY, |fit| (fit.line - from).abs()))
+            };
+            let ((note_a, off_a), (note_b, off_b)) = (off(a), off(b));
+            if note_a.cmp(&note_b).then(off_a.total_cmp(&off_b)).is_le() { (a, b) } else { (b, a) }
+        } else {
+            self.leads(lead_a, lead_b, fate, target)
+        };
         fate[rider] = Fate::Rides(lead, Reason::Rides(self.hits[lead].id.clone()));
         target[rider] = None;
         true

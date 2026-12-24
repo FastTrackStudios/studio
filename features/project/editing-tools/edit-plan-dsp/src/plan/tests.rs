@@ -608,7 +608,8 @@ fn a_written_note_past_another_drums_stroke_pulls_nothing() {
 
 #[test]
 fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
-    // A kick 35 ms before a tom, the line before nearest the kick.
+    // A kick 35 ms before a tom, the line before nearest the kick, and the
+    // tom nearer its own.
     for early in [0.045, 0.050] {
         let mut hits = Vec::new();
         (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
@@ -619,5 +620,6 @@ fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
         let plan = plan(&request(hits.clone(), Vec::new()));
         let gap = lands(&plan, &hits, "tom") - lands(&plan, &hits, "kick");
         assert!((gap - 0.035).abs() < 0.001, "{early}: {:.1} ms apart after", gap * 1000.0);
+        assert!((lands(&plan, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom leads");
     }
 }
