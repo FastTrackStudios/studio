@@ -139,6 +139,12 @@ impl Engine {
     /// alone (the module's docs), leaving the open song, the transport and
     /// an outside player as they are.
     pub fn run_on(&self, song: &str, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+        // A track's MIDI device by its number: this computer's, whichever
+        // song it's for (as `run` keeps it).
+        let request = actions::Request {
+            action: self.name_ports(request.action),
+            ..request
+        };
         // The effect library is the app's, the same whichever song is
         // open: a song's document alone has none.
         if matches!(request.action, Action::EffectLibrary(_)) {

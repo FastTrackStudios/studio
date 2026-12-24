@@ -11,6 +11,7 @@
 mod drafts;
 mod folders;
 mod meters;
+mod midi_ports;
 mod reach;
 mod sync;
 mod track_store;
@@ -18,6 +19,7 @@ mod track_store;
 pub use drafts::{Drafts, Held};
 pub use folders::use_folder_state;
 pub use meters::{MeterFeed, Meters, use_meters};
+pub use midi_ports::{MidiPortsHere, use_missing_ports};
 pub use reach::{Execute, run, use_execute};
 pub use sync::{commit, commit_group, written};
 pub use track_store::{TrackStore, use_live_track, use_strips, use_track, use_track_store};

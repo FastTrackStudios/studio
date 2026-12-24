@@ -63,6 +63,7 @@ fn a_tracks_midi_leaves_by_the_output_its_strip_names_on_its_channel() {
                     device: u8::try_from(device).unwrap(),
                     channel: Some(3),
                 }),
+                port: None,
             }),
         ])
         .unwrap();

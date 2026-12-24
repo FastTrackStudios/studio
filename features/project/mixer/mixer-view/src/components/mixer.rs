@@ -79,7 +79,8 @@ pub fn MixerPanel(
 
     // The vector controls read their track from here, reseeded from the
     // view model's rows whenever the project changes.
-    let strips = mixer_view_model::strips(&project, timeline.as_ref());
+    let mut strips = mixer_view_model::strips(&project, timeline.as_ref());
+    mixer_store::use_missing_ports(&mut strips);
     use_strips(use_track_store(), strips.clone());
 
     // Shut folders: the timeline's when there is one, the panel's own when not.

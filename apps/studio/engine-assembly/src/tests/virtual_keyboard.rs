@@ -61,6 +61,7 @@ fn keyboard_track(id: u64, channel: Option<u8>) -> Vec<ProjectAction> {
                 device: Some(mixer::VIRTUAL_KEYBOARD),
                 channel,
             }),
+            port: None,
         }),
         ProjectAction::Mixer(MixerAction::SetMonitoring {
             id: track,

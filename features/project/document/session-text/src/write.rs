@@ -13,7 +13,7 @@ use group::{Family, Group, GroupId, Member};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
 use marker::{Marker, Region};
 use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Record, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, MidiPort, Monitoring, Record, Settings, Strip, TrackPorts};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -175,8 +175,13 @@ pub fn target(address: &parameters::Address) -> String {
 }
 
 /// A strip's fields, at their defaults left out. A track's arm, monitoring,
-/// input and MIDI output only on a track's.
-fn strip(line: &mut Line, strip: &Strip) {
+/// input and MIDI output only on a track's, each with the MIDI port kept
+/// beside its device's number (`ports`).
+fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
+    let TrackPorts {
+        input: input_port,
+        output: output_port,
+    } = ports;
     let Strip {
         gain: level,
         pan,
@@ -210,6 +215,7 @@ fn strip(line: &mut Line, strip: &Strip) {
             Some(Input::Midi { device, channel }) => {
                 let mut midi = Line::new();
                 midi.unless("device", device, None, |device| device.map_or_else(String::new, |d| d.to_string()));
+                port(&mut midi, input_port.as_ref());
                 midi.unless("channel", channel, None, |channel| {
                     channel.map_or_else(String::new, |c| c.to_string())
                 });
@@ -232,11 +238,19 @@ fn strip(line: &mut Line, strip: &Strip) {
             let MidiOutput { device, channel } = output.expect("only written when it isn't the default");
             let mut out = Line::new();
             out.field("device", device.to_string());
+            port(&mut out, output_port.as_ref());
             out.unless("channel", channel, None, |channel| {
                 channel.map_or_else(String::new, |c| c.to_string())
             });
             out.done()
         });
+}
+
+/// The port beside a MIDI device's number: its id and its name.
+fn port(line: &mut Line, port: Option<&MidiPort>) {
+    let Some(MidiPort { id, name }) = port else { return };
+    line.unless("port", id.as_str(), "", quoted)
+        .unless("name", name.as_str(), "", quoted);
 }
 
 // Every value below is taken apart field by field, with no `..`: a field
@@ -255,6 +269,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
                 hidden_in_arrangement,
                 hidden_in_mixer,
             },
+        ports,
         timebase,
     } = entry;
     let mut line = Line::new();
@@ -262,7 +277,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     line.unless("parent", *parent, None, |parent| {
         parent.map_or_else(String::new, |p| p.0.to_string())
     });
-    strip(&mut line, track_strip);
+    strip(&mut line, track_strip, ports);
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
         .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
@@ -1060,7 +1075,7 @@ pub fn to_text(project: &ProjectState) -> String {
     let _ = writeln!(out, "timebase {}", timebase.word());
     let _ = writeln!(out, "recording {}", recording_line(&recording));
     let mut master_line = Line::new();
-    strip(&mut master_line, &master);
+    strip(&mut master_line, &master, &TrackPorts::default());
     let _ = writeln!(out, "master {}", master_line.done());
     let _ = writeln!(out, "mixing {}", mixing_line(&mixing, groups.ganging));
     list(

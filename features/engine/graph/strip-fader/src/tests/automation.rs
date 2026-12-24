@@ -502,6 +502,41 @@ fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocati
     assert!(trimmed.iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "0.5 trimmed by 0.5");
 }
 
+/// The strip's own gain plays under its envelope whatever a hand does: a
+/// release glides back to the two together, no step where it ends, and a
+/// trim is of the two together.
+#[test]
+fn a_release_glides_back_to_the_envelope_through_the_strips_own_gain() {
+    use crate::{Held, Hold};
+    let (size, ret) = (128, 256);
+    let lanes = || Lanes {
+        volume_replaces: false,
+        ..steady(0.8)
+    };
+    let (controller, mut fader, mut rig) = rig(size, 8, lanes());
+    controller.follow(Settings { gain: 0.5, ..unity() });
+    let mut out = Vec::new();
+    let mut at = Block::new(0, size, RATE);
+    for n in 0..8 {
+        let volume = match n {
+            2 | 3 => Held::Value(0.4),
+            6 | 7 => Held::Trim(0.5),
+            _ => Held::Free,
+        };
+        controller.hold(Hold {
+            volume,
+            return_frames: ret,
+            ..Hold::default()
+        });
+        block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
+        at = at.next();
+    }
+    let trimmed = out.split_off(6 * size as usize);
+    // Held at what it plays anyway: nothing moves, held, gliding or let go.
+    assert!(out.iter().all(|v| (*v - LEVEL * 0.4).abs() < 1e-6), "{out:?}");
+    assert!(trimmed.iter().all(|v| (*v - LEVEL * 0.2).abs() < 1e-6), "{trimmed:?}");
+}
+
 /// Stereo pan mixes one side into the other: a left-only signal through a
 /// strip panned right at full width is REAPER's matrix (0.5 left, 0.25 right
 /// at pan 0.5).

@@ -29,6 +29,7 @@
 mod chain;
 mod keyboards;
 pub mod live;
+pub mod memory;
 pub mod paper;
 
 use std::collections::HashMap;

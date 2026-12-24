@@ -4646,7 +4646,7 @@ mod input_menu_tests {
             device: Some(mixer::VIRTUAL_KEYBOARD),
             channel: Some(1),
         });
-        assert_eq!(named(input_select::Choice::Input(keyboard)), "mixer.set_input");
+        assert_eq!(named(input_select::Choice::Input(keyboard, None)), "mixer.set_input");
         assert_eq!(
             named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)),
             "mixer.set_monitoring"
@@ -5554,18 +5554,43 @@ fn ArrangementPanel() -> Element {
     rsx! { ArrangementHere { tcp } }
 }
 
+/// How often a window looks at the MIDI ports there are, ms.
+const MIDI_PORTS_MS: u64 = 1000;
+
 /// What a track's input menu (the track panel's, the mixer strip's)
 /// offers, asked as it opens (the card's open inputs, the computer's MIDI
 /// inputs, the devices to record from), and where each choice's action
 /// runs: this window, as a press runs it.
+///
+/// And the computer's MIDI ports, looked at once a second, so a track
+/// whose port isn't there says so (`mixer_store::MidiPortsHere`): once for
+/// the window, whichever of its panels asks first.
 pub fn use_input_sources(screen: &Screen) {
+    let looking = screen.clone();
+    use_hook(|| {
+        if try_consume_context::<mixer_store::MidiPortsHere>().is_some() {
+            return;
+        }
+        let look = move || looking.platform.studio.borrow().midi_ports(false);
+        let mut listed = Signal::new(look());
+        provide_context(mixer_store::MidiPortsHere(listed));
+        spawn(async move {
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(MIDI_PORTS_MS)).await;
+                let now = look();
+                if *listed.peek() != now {
+                    listed.set(now);
+                }
+            }
+        });
+    });
     let (asking, running) = (screen.clone(), screen.clone());
     use_context_provider(|| input_select::Sources {
         offered: Callback::new(move |()| {
             let studio = asking.platform.studio.borrow();
             input_select::Offered {
                 channels: studio.input_names(),
-                midi: studio.midi_inputs(),
+                midi: studio.midi_ports(true).unwrap_or_default().inputs,
                 devices: studio.input_devices(),
             }
         }),
@@ -5934,7 +5959,12 @@ fn AudioEditorPanel() -> Element {
 /// The faders and pans this window's hand holds while the song plays, each
 /// its touch on the engine's automation writer.
 #[derive(Default)]
-struct FaderTouches(Vec<(parameters::Address, automation_writing::Touch)>);
+struct FaderTouches {
+    open: Vec<(parameters::Address, automation_writing::Touch)>,
+    /// This hand's drag has been written to envelopes: a stop under it
+    /// doesn't make it the strip's own level when it's let go.
+    wrote: bool,
+}
 
 impl FaderTouches {
     /// What the hand did, told to the engine; whether what's held is being
@@ -5944,16 +5974,17 @@ impl FaderTouches {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
-                for (_, touch) in self.0.drain(..) {
+                for (_, touch) in self.open.drain(..) {
                     let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
                 }
-                return false;
+                self.wrote &= !matches!(what, mixer_view::Touching::LetGo);
+                return self.wrote;
             }
         };
         let mut writing = false;
         for (id, drag, value) in held {
             let Some(address) = touched(id, drag) else { continue };
-            let known = self.0.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
+            let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
             let touch = known.or_else(|| {
                 let answer = tell(
                     screen,
@@ -5963,13 +5994,14 @@ impl FaderTouches {
                     },
                 )?;
                 let touch = serde_json::from_value(answer).ok()?;
-                self.0.push((address.clone(), touch));
+                self.open.push((address.clone(), touch));
                 Some(touch)
             });
             let Some(touch) = touch else { continue };
             let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
             writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
         }
+        self.wrote |= writing;
         writing
     }
 }

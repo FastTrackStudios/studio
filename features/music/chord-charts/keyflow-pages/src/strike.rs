@@ -45,8 +45,13 @@ impl Keyflow {
             return;
         }
         let Some(player) = self.player.peek().clone() else { return };
-        let moved = self.shown_for.peek().semitones();
-        let notes = notes(&self.chart.peek().text, moved, struck);
+        let chart = self.chart.peek();
+        // The page's own notes are the part's: as far from the chart's as
+        // that part is.
+        let part = self.shown_for.peek().part(&chart);
+        let moved = part.and_then(Result::ok).map_or(0, |part| part.semitones);
+        let notes = notes(&chart.text, moved, struck);
+        drop(chart);
         if !notes.is_empty() {
             player.0.strike(&notes);
         }

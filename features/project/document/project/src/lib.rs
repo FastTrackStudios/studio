@@ -75,7 +75,7 @@ use marker::{MarkerAction, MarkerError, Marks};
 use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
 use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
-use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
+use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId, TrackPorts};
 use palette::{PaletteAction, PaletteError};
 use patch::{Patch, PatchAction, PatchError};
 use playback::{DeskAction, PlaybackError};
@@ -165,6 +165,9 @@ pub struct TrackEntry {
     pub strip: Strip,
     #[serde(flatten)]
     pub look: Look,
+    /// The MIDI ports its input and output are, beside their numbers.
+    #[serde(flatten)]
+    pub ports: TrackPorts,
     /// Its items' timebase, when it isn't the project's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timebase: Option<Timebase>,
@@ -176,6 +179,7 @@ impl From<Track> for TrackEntry {
             track,
             strip: Strip::default(),
             look: Look::default(),
+            ports: TrackPorts::default(),
             timebase: None,
         }
     }

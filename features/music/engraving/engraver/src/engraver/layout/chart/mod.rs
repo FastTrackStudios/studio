@@ -19,6 +19,7 @@ pub mod count_in_renderer;
 mod cue_notes;
 pub mod cursor;
 pub mod engine_helpers;
+mod fretboards;
 mod grace;
 pub mod layout_state;
 pub mod lyric_lane;
