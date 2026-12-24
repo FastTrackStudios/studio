@@ -595,8 +595,13 @@ pub trait PluginHost {
     /// Every plug-in found so far.
     fn plugins(&self) -> Vec<Descriptor>;
 
-    /// What `id` is.
+    /// What `id` is, or why it isn't one here.
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError>;
+
+    /// What `id` is, if it's here: [`describe`](PluginHost::describe) for
+    /// whoever has an answer for a plug-in that isn't (the graph's plan, asked
+    /// at every edit). Not having one is no error, so it's told as none.
+    fn find(&self, id: PluginId) -> Option<Descriptor>;
 
     /// Make an instance of `id`, inactive. Refused if it's blocked.
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError>;

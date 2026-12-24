@@ -93,6 +93,10 @@ pub fn AudioEditor(
     execute: Callback<Edit>,
     #[props(default)] meter: Option<Meter>,
     #[props(default)] remote: Option<AudioRemote>,
+    /// Shows the notes sung on the track instead: offered for one track on
+    /// its own, never a kit.
+    #[props(default)]
+    onnotes: Option<EventHandler<()>>,
 ) -> Element {
     let look = theme::current::use_look();
     let opened = use_memo(move || shown(&project.read(), &selected.read(), &view.read()));
@@ -1036,6 +1040,11 @@ pub fn AudioEditor(
             div {
                 style: "flex:none; height:{BAR}px; padding:0 8px; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
                 div { "data-audio-name": "{name}", style: "flex:none; padding:0 10px 0 4px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:{chrome.text_bright.css()};", "{name}" }
+                if let Some(onnotes) = onnotes.filter(|_| opened.read().as_ref().is_some_and(|shown| shown.mics.len() == 1)) {
+                    Press { name: "Audio", word: "Audio", on: true, onpress: |()| {} }
+                    Press { name: "Notes", word: "Notes", onpress: move |()| onnotes.call(()) }
+                    Gap {}
+                }
                 for (tool, icon) in [
                     (EditTool::Pointer, icon::POINTER),
                     (EditTool::Slice, icon::SLICE),
@@ -1325,7 +1334,8 @@ fn published(scene: &Scene, shown: Option<&Shown>, (width, height): (f64, f64)) 
     geometry
 }
 
-fn held_of(held: Modifiers) -> tool::Held {
+#[must_use]
+pub fn held_of(held: Modifiers) -> tool::Held {
     tool::Held {
         ctrl: held.ctrl(),
         shift: held.shift(),
@@ -1334,7 +1344,8 @@ fn held_of(held: Modifiers) -> tool::Held {
     }
 }
 
-fn button_of(button: Option<MouseButton>) -> Option<tool::Button> {
+#[must_use]
+pub fn button_of(button: Option<MouseButton>) -> Option<tool::Button> {
     match button? {
         MouseButton::Primary => Some(tool::Button::Left),
         MouseButton::Auxiliary => Some(tool::Button::Middle),
@@ -1345,7 +1356,8 @@ fn button_of(button: Option<MouseButton>) -> Option<tool::Button> {
 
 /// How far the wheel turned, across and down: lines, a trackpad's pixels
 /// as parts of one.
-fn turned(delta: dioxus::html::geometry::WheelDelta) -> (f64, f64) {
+#[must_use]
+pub fn turned(delta: dioxus::html::geometry::WheelDelta) -> (f64, f64) {
     use dioxus::html::geometry::WheelDelta;
     match delta {
         WheelDelta::Lines(by) => (by.x, by.y),

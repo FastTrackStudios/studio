@@ -60,6 +60,24 @@ fn beside<'a>(chain: &'a Chain, id: &str) -> (Option<&'a Block>, Option<&'a Bloc
     (at.checked_sub(1).and_then(|before| lane.blocks.get(before)), lane.blocks.get(at + 1))
 }
 
+/// Block `id` dropped on block `onto` of `chain`: it takes its place, and
+/// `onto` moves up to where it came from.
+fn dropped(chain: &Chain, id: &str, onto: &str) -> Option<BlockEdit> {
+    let lane = chain.lanes.iter().find(|lane| lane.blocks.iter().any(|block| block.id == onto))?;
+    let place = |id: &str| lane.blocks.iter().position(|block| block.id == id);
+    let to = place(onto)?;
+    let after = if place(id).is_some_and(|from| from < to) { Some(to) } else { to.checked_sub(1) };
+    Some(BlockEdit::Move { block: id.to_owned(), after: after.map(|at| lane.blocks[at].id.clone()) })
+}
+
+/// Drop block `id` of the playing patch on block `onto`.
+pub(super) fn drop_on(rig: &Rig, id: &str, onto: &str) {
+    let edit = dropped(&rig.profile.peek().playing_patch().chain, id, onto);
+    if let Some(edit) = edit {
+        rig.edit_blocks(edit);
+    }
+}
+
 /// `id` one place along its lane, `later` or earlier; none at its end.
 fn moved(chain: &Chain, id: &str, later: bool) -> Option<BlockEdit> {
     let (before, after) = beside(chain, id);
@@ -178,6 +196,21 @@ mod tests {
         assert_eq!(moved(&chain, "drive", false), None);
         assert_eq!(moved(&chain, "verb", true), None);
         assert_eq!(moved(&chain, "gone", true), None);
+    }
+
+    #[test]
+    fn a_block_dropped_on_another_takes_its_place() {
+        let order = |id: &str, onto: &str| {
+            let mut chain = chain();
+            let edit = dropped(&chain, id, onto).expect("a move");
+            signal_performance::blocks::edit_blocks(&mut chain, edit).expect("moved");
+            chain.lanes[0].blocks.iter().map(|block| block.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(order("drive", "verb"), ["amp", "verb", "drive"]);
+        assert_eq!(order("drive", "amp"), ["amp", "drive", "verb"]);
+        assert_eq!(order("verb", "drive"), ["verb", "drive", "amp"]);
+        assert_eq!(order("verb", "amp"), ["drive", "verb", "amp"]);
+        assert_eq!(dropped(&chain(), "drive", "gone"), None);
     }
 
     #[test]

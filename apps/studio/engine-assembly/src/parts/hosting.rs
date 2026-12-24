@@ -141,6 +141,31 @@ impl Engine {
         }
     }
 
+    /// Whether `action` sets an effect's parameter to a value within its
+    /// range: one outside would be changed to something else, and said done.
+    /// An effect that isn't one of ours, or that this copy hasn't been told
+    /// of yet, isn't judged; a name the effect hasn't is
+    /// [`check_from_outside`](Self::check_from_outside)'s to refuse.
+    ///
+    /// # Errors
+    /// The range it has.
+    pub fn within_its_range(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
+        let actions::Action::Effects(effect_chains::EffectsAction { owner, action: set }) = action else { return Ok(()) };
+        let signal::ChainAction::SetBlockParameter { block, parameter, value, .. } = set else { return Ok(()) };
+        let state = self.project.state();
+        let known = block.parse().ok().and_then(|id| state.effects.block(id));
+        let Some((_, _, block)) = known.filter(|(of, _, _)| of == owner) else { return Ok(()) };
+        let Some(listed) = effects::parameters_of(block, &self.built_ins()) else { return Ok(()) };
+        // By its name, or its number: its place in the list.
+        let numbered = parameter.parse::<usize>().ok().and_then(|number| listed.get(number));
+        let Some(has) = listed.iter().find(|has| has.id == parameters::ParameterId::name(parameter)).or(numbered) else { return Ok(()) };
+        if *value >= has.min.min(has.max) && *value <= has.min.max(has.max) {
+            return Ok(());
+        }
+        let why = format!("{parameter} of {} goes from {} to {}, not {value}", block.name, has.min, has.max);
+        Err(actions::ActionError::BadArguments { name: action.name().to_string(), why }.into())
+    }
+
     /// Register the app's built-in effects (`fts:reverb`, `fts:sampler`, …)
     /// and its way to host plug-ins: what the app's assembly gives
     /// (`built-in-effects`). Until it's called the engine has none: a slot
@@ -228,7 +253,7 @@ impl Engine {
                     .filter_map(|(place, (chain, layer, block))| {
                         let id = block.id.parse::<u64>().ok()?;
                         let instance = instances.get(&id).copied();
-                        let described = host.describe(block.kind.processor()).ok();
+                        let described = host.find(block.kind.processor());
                         let name = match (block.name.is_empty(), described) {
                             (false, _) => block.name.clone(),
                             (true, Some(described)) => described.name,
@@ -501,6 +526,35 @@ impl Engine {
     pub fn late_answers(&self) -> Option<u64> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.hosting.as_ref()?.late_answers.as_ref().map(|count| count())
+    }
+
+    /// The blocks whose effect isn't running, their sound passing through,
+    /// each with why: neither those waiting on the scan (it may still find
+    /// them) nor whole chains. `None` while the engine is making effects: a
+    /// window asks again rather than wait on them.
+    pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
+        use plugin_host::PluginError;
+        let mix = match self.mix.try_lock() {
+            Ok(mix) => mix,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let mut slots: Vec<(u64, String)> = mix
+            .effects
+            .iter()
+            .filter_map(|(id, node)| match (id, &node.status) {
+                (Effect::Block(slot), EffectStatus::Unavailable { why }) if !why.is_scanning() => Some((
+                    *slot,
+                    match why {
+                        effects::Unmade::Host { error: PluginError::NoSuchPlugin { .. } } => "not on this computer".to_owned(),
+                        why => why.to_string(),
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        slots.sort_unstable();
+        Some(slots)
     }
 
     /// How many effects the engine has made, ever: what a change that

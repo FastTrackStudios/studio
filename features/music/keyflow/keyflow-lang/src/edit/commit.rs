@@ -234,10 +234,21 @@ fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
 /// as `score` says: the message says which and why, and nothing is
 /// written.
 pub fn write_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<String, String> {
+    written_bars(source, chart, score, changed).map(|(text, _)| text)
+}
+
+/// [`write_bars`], and the chart its text reads as.
+///
+/// # Errors
+/// As [`write_bars`].
+pub fn written_bars(source: &str, chart: &Chart, score: &Score, changed: &[usize]) -> Result<(String, Chart), String> {
     // In the bar's own style first: a bar written in beat slashes
     // (`G ////`) is written in them again (`Gmaj7 ////`), else with values.
     drawn_alike(|bars| bars_written(source, chart, score, changed, true, bars)).or_else(|_| drawn_alike(|bars| bars_written(source, chart, score, changed, false, bars)))
 }
+
+/// A text written, and the chart it reads as.
+type Written = (String, Chart);
 
 /// How a changed bar goes back into a line with no barlines (`C F G C`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -251,7 +262,7 @@ enum Between {
 /// `write`'s text with barlines, unless they'd have the line's other bars
 /// drawn another way (a chord alone between barlines is one long note, and
 /// not in a line of chords) and it reads without them.
-fn drawn_alike(write: impl Fn(Between) -> Result<(String, bool), String>) -> Result<String, String> {
+fn drawn_alike(write: impl Fn(Between) -> Result<(Written, bool), String>) -> Result<Written, String> {
     match write(Between::Barlines) {
         Ok((text, true)) => Ok(text),
         Ok((text, false)) => Ok(write(Between::Spaces).map_or(text, |(spaced, _)| spaced)),
@@ -262,10 +273,10 @@ fn drawn_alike(write: impl Fn(Between) -> Result<(String, bool), String>) -> Res
 /// [`write_bars`], the chords of a bar written in beat slashes written in
 /// them again when `slashes`, else with values. And whether the other bars
 /// are drawn as they were.
-fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(String, bool), String> {
+fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], slashes: bool, between: Between) -> Result<(Written, bool), String> {
     let (text, bars) = bars_text_in(source, chart, score, changed, slashes, between)?;
     let measures = measures(chart);
-    let alike = check(&text, &measures, &replays(chart), &bars, |after| {
+    let (reads, alike) = check(&text, &measures, &replays(chart), &bars, |after| {
         for &index in &bars {
             let chords = ChordBar::from_measure(after[index]);
             if chords.folded() != score.chords[index].folded() {
@@ -294,7 +305,7 @@ fn bars_written(source: &str, chart: &Chart, score: &Score, changed: &[usize], s
         }
         Ok(())
     })?;
-    Ok((text, alike))
+    Ok(((text, reads), alike))
 }
 
 /// The text [`write_bars`] would write, not yet checked, and the bars it
@@ -385,12 +396,12 @@ pub fn splice_syntax(source: &str, chart: &Chart, from: usize, typed: &str) -> R
         .collect();
     let prefixes = prefixes(source, chart);
     let written: Vec<usize> = (from..from + cells.len()).collect();
-    let mut text = drawn_alike(|between| {
+    let (mut text, _) = drawn_alike(|between| {
         let mut edits = placed(source, &measures, &prefixes, new.clone(), between)?;
         edits.extend(appended(source, chart, &measures, &cells[fit..]));
         let text = splice(source, edits);
-        let alike = check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
-        Ok((text, alike))
+        let (reads, alike) = check(&text, &measures, &replays(chart), &written, |_| Ok(()))?;
+        Ok(((text, reads), alike))
     })?;
     for rest in long_rests {
         let (first, last) = (from + rest.start, from + rest.end - 1);
@@ -1015,15 +1026,15 @@ fn splice(source: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 /// `text` read back: it parses, it has as many bars as `before`, every
 /// bar but `written` reads as it did, and `more` agrees. `replays` is
 /// `before`'s bars' [`replays`]: a bar that plays a written one follows it.
-/// Whether every bar but `written` is drawn as it was too, its chords'
-/// lengths written out or not as they were.
+/// The chart it reads as, and whether every bar but `written` is drawn as it
+/// was too, its chords' lengths written out or not as they were.
 fn check(
     text: &str,
     before: &[&Measure],
     replays: &[Option<usize>],
     written: &[usize],
     more: impl FnOnce(&[&Measure]) -> Result<(), String>,
-) -> Result<bool, String> {
+) -> Result<(Chart, bool), String> {
     let after = parse_chart(text).map_err(|e| {
         if e.contains("is a bar of its own") {
             "That bar shares its line with a tie or a chord carried over from the bar \
@@ -1069,7 +1080,7 @@ fn check(
         }
     }
     more(&measures)?;
-    Ok(alike)
+    Ok((after, alike))
 }
 
 /// Whether a bar and the one after it, `was` and now `is`, hold the same

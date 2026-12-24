@@ -23,6 +23,8 @@
     <Frame name="Area" w=80 h=35 bind:w="w" bind:h="h">
       <Rectangle name="Fill" w=80 h=35 bind:w="w" bind:h="h" bind:fill="alpha($comp.active, 0.18)" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=79 h=34 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="alpha($comp.active, 0.6)" />
+      <Vector name="Fade in" w=10 h=35 geometry="M0,35 L10,0" bind:geometry="\"M0,\" + fmt(h, 2) + \" L\" + fmt(item.fade_in, 2) + \",0\"" stroke-weight=1 bind:stroke="alpha($comp.active, 0.9)" bind:visible="item.fade_in > 0" />
+      <Vector name="Fade out" x=70 w=10 h=35 geometry="M0,0 L10,35" bind:x="w - item.fade_out" bind:geometry="\"M0,0 L\" + fmt(item.fade_out, 2) + \",\" + fmt(h, 2)" stroke-weight=1 bind:stroke="alpha($comp.active, 0.9)" bind:visible="item.fade_out > 0" />
     </Frame>
   </Page>
   <Page name="grid.bar">

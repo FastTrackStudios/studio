@@ -174,3 +174,34 @@ fn a_patch_value_switches_at_the_frame_it_lands_on() {
     assert!(heard[heard.len() - 1].abs() < 1e-6, "the second patch (silent) after the fade");
     assert!(largest_step(&heard) < 0.01, "no step: {}", largest_step(&heard));
 }
+
+/// Panic fades out at once with no step, stays silent until the patches are
+/// built again, and leaves nothing of what rang, in either patch.
+#[test]
+fn a_panic_cuts_what_rings_and_the_rig_is_heard_again() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0)), ("b/1", at(0.4))], "a/1");
+    let heard = play(&mut rig, 60, |n| {
+        if n == 5 {
+            control.play("b/1");
+        }
+        if n == 6 {
+            control.panic(&[("b/1".into(), at(0.4)), ("a/1".into(), at(1.0))]).expect("built again");
+        }
+    });
+    assert!(largest_step(&heard) < 0.01, "a step of {}", largest_step(&heard));
+    assert!(heard.iter().skip(6 * 128).any(|s| *s == 0.0), "it went silent");
+    assert!((heard[heard.len() - 1] - 0.2).abs() < 1e-6, "and is heard again");
+    assert!(!rig.retired_ringing());
+}
+
+/// A panic that can't build a patch says so, and doesn't leave the rig mute.
+#[test]
+fn a_panic_that_fails_is_still_let_go_of() {
+    let (control, mut rig) = rig(vec![("a/1", at(1.0))], "a/1");
+    let heard = play(&mut rig, 60, |n| {
+        if n == 6 {
+            assert_eq!(control.panic(&[("z/9".into(), at(1.0))]), Err(PatchesError::NoPatch { id: "z/9".into() }));
+        }
+    });
+    assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6);
+}
