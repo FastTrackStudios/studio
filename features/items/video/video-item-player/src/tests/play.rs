@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::{Follower, VideoItemPlayer, VideoItemPlayerProcessor, VideoItems};
 use item::{Item, ItemAction, ItemId, ItemPlayer, Items, Song};
 use processor::{Format, Rig};
 use tempo_map::{TempoMap, TimeSignature};
@@ -21,7 +22,6 @@ use transport::{Timeline, TimelineEvent};
 use video::{FramePool, FrameRate, Video};
 use video_decoder_fake::FakeDecoder;
 use video_item::{VideoInfo, VideoItem};
-use crate::{Follower, VideoItemPlayer, VideoItemPlayerProcessor, VideoItems};
 
 architect::rt::count_allocations!();
 
@@ -109,7 +109,10 @@ impl Player {
         self.rig.run(&mut self.processor, &self.block);
         self.block = self.block.next();
         let out = self.rig.output::<Video>(0).expect("video out");
-        out.as_slice().iter().map(|event| (event.offset, self.pool.index(event.frame).expect("a live frame"))).collect()
+        out.as_slice()
+            .iter()
+            .map(|event| (event.offset, self.pool.index(event.frame).expect("a live frame")))
+            .collect()
     }
 
     /// The block at `at` once the reader has decoded everything it shows: it
@@ -153,7 +156,11 @@ fn the_right_frame_shows_at_the_right_time_and_after_a_seek() {
 fn a_split_item_shows_what_it_showed_whole_and_a_play_rate_runs_faster() {
     let whole = [video(1, 1.0, 4.0, 0.4)];
     let split = Items::from_items(whole.clone())
-        .apply(&ItemAction::SplitItem { id: ItemId(1), at: 2.5, new_id: ItemId(2) })
+        .apply(&ItemAction::SplitItem {
+            id: ItemId(1),
+            at: 2.5,
+            new_id: ItemId(2),
+        })
         .expect("a split")
         .all()
         .to_vec();
@@ -164,7 +171,11 @@ fn a_split_item_shows_what_it_showed_whole_and_a_play_rate_runs_faster() {
     two.follow(&split, &TempoMap::default());
     for seconds in [1.0, 2.0, 2.45, 2.5, 2.52, 3.9] {
         let expected = video_item::timing::source_frame(&whole[0], FrameRate::PAL, 250, seconds).unwrap();
-        assert_eq!(one.settled(at(seconds), expected), two.settled(at(seconds), expected), "at {seconds} s");
+        assert_eq!(
+            one.settled(at(seconds), expected),
+            two.settled(at(seconds), expected),
+            "at {seconds} s"
+        );
     }
     // Twice as fast: at 2 s, 2 s into its content past 0.4: frame 60.
     let mut fast = Player::new(FakeDecoder::new().with("clip.mov", info()));
@@ -180,13 +191,20 @@ fn a_beats_item_follows_a_tempo_change() {
     // and plays at half speed to fill them.
     let mut item = video(1, 1.0, 2.0, 0.0);
     item.timebase = Some(Timebase::Beats);
-    item.beats = Some(BeatPlace { position: 2.0, length: 4.0 });
+    item.beats = Some(BeatPlace {
+        position: 2.0,
+        length: 4.0,
+    });
     let mut player = Player::new(FakeDecoder::new().with("clip.mov", info()));
     player.follow(std::slice::from_ref(&item), &TempoMap::constant(120.0, TimeSignature::COMMON));
     assert_eq!(player.settled(at(2.0), 25)[0], (0, 25), "120 bpm: 1 s in");
     player.follow(&[item], &TempoMap::constant(60.0, TimeSignature::COMMON));
     assert_eq!(player.block(at(1.5)), [(0, BLACK)], "not started yet at 60 bpm");
-    assert_eq!(player.settled(at(3.0), 12)[0], (0, 12), "60 bpm: 1 s in at half speed, 0.5 s of content");
+    assert_eq!(
+        player.settled(at(3.0), 12)[0],
+        (0, 12),
+        "60 bpm: 1 s in at half speed, 0.5 s of content"
+    );
 }
 
 #[test]
@@ -200,18 +218,29 @@ fn a_late_frame_repeats_the_last_is_counted_and_never_waits() {
     let late = player.follower.late();
     let started = Instant::now();
     let shown = player.block(at(8.0));
-    assert!(started.elapsed() < Duration::from_millis(20), "the graph thread waited: {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_millis(20),
+        "the graph thread waited: {:?}",
+        started.elapsed()
+    );
     assert_eq!(shown[0], (0, 26), "the last frame, repeated");
     assert!(player.follower.late() > late, "and counted");
     player.settled(at(8.0), 200);
     // Every frame was decoded on the reader thread.
-    assert!(decoder.reads().iter().all(|(thread, _)| thread == "video reader"), "{:?}", decoder.reads());
+    assert!(
+        decoder.reads().iter().all(|(thread, _)| thread == "video reader"),
+        "{:?}",
+        decoder.reads()
+    );
 }
 
 /// The frame each event of a block at `at` should show, by the timing rule.
 fn due(item: &Item, shown: &[(u32, u64)], start: i64) -> Vec<u64> {
     let seconds = |offset: u32| (start + i64::from(offset)) as f64 / f64::from(HZ);
-    shown.iter().map(|(offset, _)| video_item::timing::source_frame(item, FrameRate::PAL, 250, seconds(*offset)).unwrap()).collect()
+    shown
+        .iter()
+        .map(|(offset, _)| video_item::timing::source_frame(item, FrameRate::PAL, 250, seconds(*offset)).unwrap())
+        .collect()
 }
 
 #[test]
@@ -227,7 +256,11 @@ fn offline_a_block_waits_for_every_frame_it_shows() {
             let start = from + block * i64::from(BLOCK);
             let shown = player.block(start);
             assert!(!shown.is_empty(), "a picture at {start}");
-            assert_eq!(shown.iter().map(|(_, index)| *index).collect::<Vec<_>>(), due(&item, &shown, start), "at {start}");
+            assert_eq!(
+                shown.iter().map(|(_, index)| *index).collect::<Vec<_>>(),
+                due(&item, &shown, start),
+                "at {start}"
+            );
         }
     }
     assert_eq!(player.follower.late(), 0);
@@ -243,7 +276,11 @@ fn offline_a_frame_that_cant_be_decoded_repeats_the_last_and_the_render_goes_on(
     assert_eq!(frames(at(1.0)), [25, 25], "26 is damaged: 25 again");
     assert_eq!(frames(at(1.08)), [27, 28], "and on");
     assert_eq!(player.follower.late(), 1);
-    assert!(started.elapsed() < Duration::from_secs(5), "it isn't waited for: {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "it isn't waited for: {:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -298,7 +335,11 @@ fn the_nearest_clips_ahead_are_decoded_first() {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !(read(0) && read(20)) {
         player.block(0);
-        assert!(Instant::now() < deadline, "the nearest clips weren't read ahead: {:?}", decoder.reads());
+        assert!(
+            Instant::now() < deadline,
+            "the nearest clips weren't read ahead: {:?}",
+            decoder.reads()
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
 }

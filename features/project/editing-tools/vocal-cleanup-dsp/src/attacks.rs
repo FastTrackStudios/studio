@@ -173,7 +173,12 @@ impl Close {
     fn new(rate: f64) -> Self {
         let spectrum = Spectrum::new(((rate * 0.004) as usize).next_power_of_two().max(32));
         let bins = spectrum.bins();
-        Self { spectrum, a: vec![0.0; bins], b: vec![0.0; bins], step: ((rate * 0.001) as usize).max(1) }
+        Self {
+            spectrum,
+            a: vec![0.0; bins],
+            b: vec![0.0; bins],
+            step: ((rate * 0.001) as usize).max(1),
+        }
     }
 
     /// The sample near `at` where what is before differs most from what is after.
@@ -215,6 +220,8 @@ impl Close {
                 *sum += x;
             }
         }
-        usize::try_from(first + (best.0 * self.step) as isize).unwrap_or(0).min(samples.len().saturating_sub(1))
+        usize::try_from(first + (best.0 * self.step) as isize)
+            .unwrap_or(0)
+            .min(samples.len().saturating_sub(1))
     }
 }

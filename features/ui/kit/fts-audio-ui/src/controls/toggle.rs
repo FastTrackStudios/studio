@@ -6,11 +6,7 @@ use crate::theme::*;
 use dioxus::prelude::*;
 
 #[component]
-pub fn Toggle(
-    handle: ParamHandle,
-    #[props(default)] label: Option<String>,
-    #[props(default)] color: Option<String>,
-) -> Element {
+pub fn Toggle(handle: ParamHandle, #[props(default)] label: Option<String>, #[props(default)] color: Option<String>) -> Element {
     let mut bump = use_signal(|| 0u32);
     let _ = *bump.read();
 

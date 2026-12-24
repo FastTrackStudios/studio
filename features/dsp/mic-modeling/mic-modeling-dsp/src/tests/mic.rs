@@ -1,10 +1,10 @@
 //! The mic's convolver against direct-form convolution, and one modelled
 //! mic's output pinned against its reference.
 
-use dsp_core::assert_golden;
-use dsp_core::golden::signal::{noise, widen};
 use crate::conv::Convolver;
 use crate::{MicChain, MicModel, Settings};
+use dsp_core::assert_golden;
+use dsp_core::golden::signal::{noise, widen};
 
 /// A kernel shaped like a mic's: a loud head, then a long decaying tail.
 fn kernel(taps: usize) -> Vec<f64> {
@@ -87,7 +87,8 @@ fn default_model() -> Option<MicModel> {
 #[test]
 #[ignore = "needs the private mic models (mic-models repository; FTS_MIC_MODELS or ~/.local/share/fts/mic-models; assets.txt): run with --ignored where they are"]
 fn ld47k_renders_as_recorded() {
-    let model = default_model().expect("this test needs the mic models: 48000/LD-47K.micm under FTS_MIC_MODELS or ~/.local/share/fts/mic-models (assets.txt)");
+    let model = default_model()
+        .expect("this test needs the mic models: 48000/LD-47K.micm under FTS_MIC_MODELS or ~/.local/share/fts/mic-models (assets.txt)");
     let mut chain = MicChain::new(model);
     chain.apply(
         Settings {

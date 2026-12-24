@@ -18,13 +18,31 @@ pub const SNAP_PX: f64 = 8.0;
 /// [`SNAP_PX`], when that's nearer than where the grid puts it (`gridded`);
 /// else `gridded`. A copy also lands on the edges of what it's copied from.
 #[must_use]
-pub fn pointer(project: &ProjectState, timeline: &Timeline, grab: Grab, (at, gridded): (PointerAt, PointerAt), pixels_per_second: f64, copy: bool) -> PointerAt {
-    let Some((moving, edges)) = dragged(project, timeline, grab, at) else { return gridded };
-    let tracks: HashSet<TrackId> = moving.iter().filter_map(|id| Some(project.items.get(*id)?.track)).take(1).chain(at.track).collect();
+pub fn pointer(
+    project: &ProjectState,
+    timeline: &Timeline,
+    grab: Grab,
+    (at, gridded): (PointerAt, PointerAt),
+    pixels_per_second: f64,
+    copy: bool,
+) -> PointerAt {
+    let Some((moving, edges)) = dragged(project, timeline, grab, at) else {
+        return gridded;
+    };
+    let tracks: HashSet<TrackId> = moving
+        .iter()
+        .filter_map(|id| Some(project.items.get(*id)?.track))
+        .take(1)
+        .chain(at.track)
+        .collect();
     let left_out: HashSet<ItemId> = if copy { HashSet::new() } else { moving.into_iter().collect() };
     let lanes = TakeLanes::of(project, timeline);
     let within = SNAP_PX / pixels_per_second.max(f64::EPSILON);
-    let mut best = within.min(if gridded.seconds == at.seconds { f64::INFINITY } else { (gridded.seconds - at.seconds).abs() });
+    let mut best = within.min(if gridded.seconds == at.seconds {
+        f64::INFINITY
+    } else {
+        (gridded.seconds - at.seconds).abs()
+    });
     let mut by = None;
     let mut near = |target: f64| {
         for edge in &edges {
@@ -35,13 +53,29 @@ pub fn pointer(project: &ProjectState, timeline: &Timeline, grab: Grab, (at, gri
         }
     };
     near(timeline.presence.edit_cursor);
-    for item in project.items.all().iter().filter(|item| tracks.contains(&item.track) && !left_out.contains(&item.id)) {
-        if lanes.shown(item.track) || lanes.plays(item, Range { start: item.position, end: item.end() }) {
+    for item in project
+        .items
+        .all()
+        .iter()
+        .filter(|item| tracks.contains(&item.track) && !left_out.contains(&item.id))
+    {
+        if lanes.shown(item.track)
+            || lanes.plays(
+                item,
+                Range {
+                    start: item.position,
+                    end: item.end(),
+                },
+            )
+        {
             near(item.position);
             near(item.end());
         }
     }
-    by.map_or(gridded, |by| PointerAt { seconds: at.seconds + by, ..at })
+    by.map_or(gridded, |by| PointerAt {
+        seconds: at.seconds + by,
+        ..at
+    })
 }
 
 /// The items `grab` moves, the one held first, and where its edges would be

@@ -6,10 +6,10 @@
 //! stopped, the value at the playhead plays; with no envelope it's the
 //! strip's mix; and nothing is allocated, new envelopes included.
 
+use crate::{Lane, Lanes, Settings, StripFader};
 use audio::Audio;
 use curve::{Point, Shape};
 use processor::{Format, Rig};
-use crate::{Lane, Lanes, Settings, StripFader};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -106,7 +106,10 @@ fn a_fader_scaled_ramp_is_heard_as_reaper_renders_it() {
     for (at, reaper) in [(0.25, 0.728_5), (0.5, 0.522_02), (0.75, 0.366_2)] {
         let gains = lanes.gains(&settings, at, f64::from(crate::BLOCK_FRAMES) / 48_000.0);
         let (left, right) = (gains.ll, gains.rr);
-        assert!((f64::from(left) - reaper).abs() < 2e-4 && left == right, "at {at}: {left} against REAPER's {reaper}");
+        assert!(
+            (f64::from(left) - reaper).abs() < 2e-4 && left == right,
+            "at {at}: {left} against REAPER's {reaper}"
+        );
     }
 }
 
@@ -149,8 +152,14 @@ fn a_step_lands_on_its_frame_at_every_block_size() {
     for size in BLOCKS {
         let [left, _] = play(unity(), lanes.clone(), size, 30_000, None);
         assert!(left[..=23_808].iter().all(|s| *s == LEVEL), "blocks of {size}: full until the ramp");
-        assert!(left[23_809..24_000].windows(2).all(|w| w[1] < w[0]), "blocks of {size}: down through the ramp");
-        assert!(left[24_000..].iter().all(|s| *s == LEVEL * 0.25), "blocks of {size}: a quarter from the frame on");
+        assert!(
+            left[23_809..24_000].windows(2).all(|w| w[1] < w[0]),
+            "blocks of {size}: down through the ramp"
+        );
+        assert!(
+            left[24_000..].iter().all(|s| *s == LEVEL * 0.25),
+            "blocks of {size}: a quarter from the frame on"
+        );
     }
 }
 
@@ -165,9 +174,17 @@ fn a_mute_envelope_mutes_from_its_frame_over_a_4_ms_raised_cosine_and_back() {
     assert!(left[..12_000].iter().all(|s| *s == LEVEL), "full until the mute's point");
     for k in 0..192 {
         let want = (f64::from(LEVEL) * (1.0 - share(k))) as f32;
-        assert!((left[12_000 + k] - want).abs() < 1e-6, "into the mute, frame {k}: {} against {want}", left[12_000 + k]);
+        assert!(
+            (left[12_000 + k] - want).abs() < 1e-6,
+            "into the mute, frame {k}: {} against {want}",
+            left[12_000 + k]
+        );
         let want = (f64::from(LEVEL) * share(k)) as f32;
-        assert!((left[18_000 + k] - want).abs() < 1e-6, "out of it, frame {k}: {} against {want}", left[18_000 + k]);
+        assert!(
+            (left[18_000 + k] - want).abs() < 1e-6,
+            "out of it, frame {k}: {} against {want}",
+            left[18_000 + k]
+        );
     }
     assert!(left[12_192..18_000].iter().all(|s| *s == 0.0), "silent once the ramp is down");
     assert!(left[18_192..].iter().all(|s| *s == LEVEL), "full once it's back");
@@ -238,7 +255,11 @@ fn with_no_envelope_it_is_the_strips_mix() {
 
 /// A fader in a rig for blocks of `size`, room for `events` timeline events a block.
 fn rig(size: u32, events: u32, lanes: Lanes) -> (crate::StripFaderController, crate::StripFaderProcessor, Rig) {
-    let format = Format { max_frames: size, channels: 2, events };
+    let format = Format {
+        max_frames: size,
+        channels: 2,
+        events,
+    };
     let (controller, fader) = StripFader::new(unity(), RATE);
     controller.play(lanes).expect("room for one set");
     let rig = Rig::new(&fader, &format);
@@ -269,7 +290,11 @@ fn block(rig: &mut Rig, fader: &mut crate::StripFaderProcessor, block: &Block, e
 }
 
 fn steady(value: f64) -> Lanes {
-    Lanes { volume: lane(&[(0.0, value, Shape::Linear)]), volume_replaces: true, ..Lanes::default() }
+    Lanes {
+        volume: lane(&[(0.0, value, Shape::Linear)]),
+        volume_replaces: true,
+        ..Lanes::default()
+    }
 }
 
 #[test]
@@ -298,38 +323,60 @@ fn an_edit_during_playback_does_not_step_and_allocates_nothing() {
     assert!(largest <= (from - to) / steps * 1.01, "a step of {largest}");
     assert!((out[6 * size as usize - 1] - from).abs() < 1e-6, "the old level up to the edit");
     let settled = 6 * size as usize + steps as usize;
-    assert!(out[settled..].iter().all(|v| (v - to).abs() < 1e-6), "the new level after the crossfade");
+    assert!(
+        out[settled..].iter().all(|v| (v - to).abs() < 1e-6),
+        "the new level after the crossfade"
+    );
 }
 
 #[test]
 fn a_mute_edit_lands_on_its_frame() {
     let size = 128;
-    let (controller, mut fader, mut rig) = rig(size, 8, Lanes { mute: lane(&[(0.0, 0.0, Shape::Square)]), ..Lanes::default() });
+    let (controller, mut fader, mut rig) = rig(
+        size,
+        8,
+        Lanes {
+            mute: lane(&[(0.0, 0.0, Shape::Square)]),
+            ..Lanes::default()
+        },
+    );
     let mut out = Vec::with_capacity(size as usize * 4);
     let mut at = Block::new(0, size, RATE);
     for n in 0..4 {
         if n == 2 {
-            let _ = controller.play(Lanes { mute: lane(&[(0.0, 1.0, Shape::Square)]), ..Lanes::default() });
+            let _ = controller.play(Lanes {
+                mute: lane(&[(0.0, 1.0, Shape::Square)]),
+                ..Lanes::default()
+            });
         }
         block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out);
         at = at.next();
     }
     assert!(out[..2 * size as usize].iter().all(|v| *v != 0.0));
-    assert!(out[2 * size as usize..].iter().all(|v| *v == 0.0), "muted from the edit's first frame");
+    assert!(
+        out[2 * size as usize..].iter().all(|v| *v == 0.0),
+        "muted from the edit's first frame"
+    );
 }
 
 #[test]
 fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor_without_allocating() {
     let size = 1024;
     let ramp = Lanes {
-        volume: lane(&[(0.0, 0.0, Shape::Linear), (0.01, 1.0, Shape::SlowStartEnd), (0.02, 0.5, Shape::Linear)]),
+        volume: lane(&[
+            (0.0, 0.0, Shape::Linear),
+            (0.01, 1.0, Shape::SlowStartEnd),
+            (0.02, 0.5, Shape::Linear),
+        ]),
         volume_replaces: true,
         ..Lanes::default()
     };
     let (_controller, mut fader, mut rig) = rig(size, 256, ramp.clone());
     // Every 5 frames a run: a loop wrapping back to 0 after 960 frames,
     // and locates back and forth.
-    let events: Vec<(u32, i64)> = (0..200).map(|n| (n * 5, if n % 2 == 0 { i64::from(n) * 5 } else { 960 - i64::from(n) * 3 })).collect();
+    let events: Vec<(u32, i64)> = (0..200)
+        .map(|n| (n * 5, if n % 2 == 0 { i64::from(n) * 5 } else { 960 - i64::from(n) * 3 }))
+        .collect();
     let mut out = Vec::with_capacity(size as usize);
     let at = Block::new(0, size, RATE);
     architect::rt::assert_no_alloc(|| block(&mut rig, &mut fader, &at, &events, &mut out));
@@ -352,8 +399,15 @@ fn two_hundred_runs_in_a_block_all_play_and_a_loop_wrap_restarts_the_cursor_with
 fn cost_per_block() {
     let size: u32 = 256;
     for points in [2_usize, 8, 64, 4_096] {
-        let line: Vec<(f64, f64, Shape)> =
-            (0..points).map(|k| (k as f64 * 10.0 / points as f64, if k % 2 == 0 { 0.2 } else { 0.8 }, Shape::SlowStartEnd)).collect();
+        let line: Vec<(f64, f64, Shape)> = (0..points)
+            .map(|k| {
+                (
+                    k as f64 * 10.0 / points as f64,
+                    if k % 2 == 0 { 0.2 } else { 0.8 },
+                    Shape::SlowStartEnd,
+                )
+            })
+            .collect();
         let lanes = Lanes {
             volume: lane(&line),
             trim: lane(&line),
@@ -377,11 +431,17 @@ fn cost_per_block() {
         let started = std::time::Instant::now();
         let mut sum = 0.0_f32;
         for frame in 0..blocks * size as usize {
-            sum += lanes.gains(&unity(), frame as f64 / 48_000.0, f64::from(crate::BLOCK_FRAMES) / 48_000.0).ll;
+            sum += lanes
+                .gains(&unity(), frame as f64 / 48_000.0, f64::from(crate::BLOCK_FRAMES) / 48_000.0)
+                .ll;
         }
         let search = started.elapsed().as_secs_f64() / blocks as f64;
         std::hint::black_box(sum);
-        println!("{points:>5} points a lane: {:>6.2} µs a block through the processor, {:>6.2} µs searching every frame", cursor * 1e6, search * 1e6);
+        println!(
+            "{points:>5} points a lane: {:>6.2} µs a block through the processor, {:>6.2} µs searching every frame",
+            cursor * 1e6,
+            search * 1e6
+        );
     }
 }
 
@@ -398,8 +458,15 @@ fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocati
     let ret = 256;
     for n in 0..8 {
         match n {
-            2 => controller.hold(Hold { volume: Held::Value(0.25), return_frames: ret, ..Hold::default() }),
-            4 => controller.hold(Hold { return_frames: ret, ..Hold::default() }),
+            2 => controller.hold(Hold {
+                volume: Held::Value(0.25),
+                return_frames: ret,
+                ..Hold::default()
+            }),
+            4 => controller.hold(Hold {
+                return_frames: ret,
+                ..Hold::default()
+            }),
             _ => {}
         }
         architect::rt::assert_no_alloc(|| block(&mut rig, &mut fader, &at, &[(0, at.start as i64)], &mut out));
@@ -408,14 +475,28 @@ fn a_held_value_plays_and_a_release_glides_back_over_the_return_without_allocati
     let size = size as usize;
     let unity = out[0];
     assert!(out[..2 * size].iter().all(|v| *v == unity), "the envelope before");
-    assert!(out[2 * size..4 * size].iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "held from the block it was set");
+    assert!(
+        out[2 * size..4 * size].iter().all(|v| (*v - unity * 0.25).abs() < 1e-7),
+        "held from the block it was set"
+    );
     // Gliding back over 256 frames: never a step, at the envelope after.
     let glide = &out[4 * size..4 * size + ret as usize + 1];
-    assert!(glide.windows(2).all(|pair| (pair[1] - pair[0]).abs() <= unity * 0.75 / ret as f32 * 1.01), "no step");
-    assert!(out[4 * size + ret as usize..].iter().all(|v| (*v - unity).abs() < 1e-7), "back to the envelope");
+    assert!(
+        glide
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).abs() <= unity * 0.75 / ret as f32 * 1.01),
+        "no step"
+    );
+    assert!(
+        out[4 * size + ret as usize..].iter().all(|v| (*v - unity).abs() < 1e-7),
+        "back to the envelope"
+    );
     // Trimmed: the envelope times the trim.
     let (controller, mut fader, mut rig) = crate::tests::automation::rig(size as u32, 8, steady(0.5));
-    controller.hold(Hold { volume: Held::Trim(0.5), ..Hold::default() });
+    controller.hold(Hold {
+        volume: Held::Trim(0.5),
+        ..Hold::default()
+    });
     let mut trimmed = Vec::with_capacity(size);
     block(&mut rig, &mut fader, &Block::new(0, size as u32, RATE), &[(0, 0)], &mut trimmed);
     assert!(trimmed.iter().all(|v| (*v - unity * 0.25).abs() < 1e-7), "0.5 trimmed by 0.5");
@@ -431,7 +512,11 @@ fn stereo_pan_mixes_the_sides_as_reapers_matrix() {
         mode: mixer::PanMode::StereoPan,
         ..Settings::UNITY
     };
-    let format = Format { max_frames: 64, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: 64,
+        channels: 2,
+        events: 8,
+    };
     let (_controller, mut fader) = StripFader::new(settings, RATE);
     let mut rig = Rig::new(&fader, &format);
     rig.clear_inputs(64);
@@ -440,7 +525,12 @@ fn stereo_pan_mixes_the_sides_as_reapers_matrix() {
     input.channel_mut(1).fill(0.0);
     rig.run(&mut fader, &Block::new(0, 64, RATE));
     let out = rig.output::<audio::Audio>(0).unwrap();
-    assert!(out.channel(0).iter().all(|s| *s == 0.5) && out.channel(1).iter().all(|s| *s == 0.25), "{:?} {:?}", &out.channel(0)[..2], &out.channel(1)[..2]);
+    assert!(
+        out.channel(0).iter().all(|s| *s == 0.5) && out.channel(1).iter().all(|s| *s == 0.25),
+        "{:?} {:?}",
+        &out.channel(0)[..2],
+        &out.channel(1)[..2]
+    );
 }
 
 /// A width envelope multiplies the knob's width: at the knob's full width,

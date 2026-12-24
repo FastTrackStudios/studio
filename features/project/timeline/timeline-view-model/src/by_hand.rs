@@ -30,7 +30,14 @@ pub fn on(now: &Now<'_>) -> On {
 #[must_use]
 pub fn chosen(project: &ProjectState, timeline: &timeline::Timeline) -> On {
     let on = selected(project, timeline);
-    if on == On::default() { On { tracks: timeline.presence.tracks.clone(), ..on } } else { on }
+    if on == On::default() {
+        On {
+            tracks: timeline.presence.tracks.clone(),
+            ..on
+        }
+    } else {
+        on
+    }
 }
 
 fn selected(project: &ProjectState, timeline: &timeline::Timeline) -> On {
@@ -38,14 +45,31 @@ fn selected(project: &ProjectState, timeline: &timeline::Timeline) -> On {
     if !presence.razor.is_empty() {
         let from = presence.razor.iter().map(|area| area.range.start).fold(f64::INFINITY, f64::min);
         let to = presence.razor.iter().map(|area| area.range.end).fold(0.0, f64::max);
-        return On { tracks: presence.razor.iter().map(|area| area.track).collect(), from: Some(from), to: Some(to), ..On::default() };
+        return On {
+            tracks: presence.razor.iter().map(|area| area.track).collect(),
+            from: Some(from),
+            to: Some(to),
+            ..On::default()
+        };
     }
     if !presence.items.is_empty() {
         // One of them may just have been removed by somebody else.
-        return On::items(presence.items.iter().copied().filter(|id| project.items.get(*id).is_some()).collect());
+        return On::items(
+            presence
+                .items
+                .iter()
+                .copied()
+                .filter(|id| project.items.get(*id).is_some())
+                .collect(),
+        );
     }
     match presence.time_selection {
-        Some(range) => On { tracks: presence.tracks.clone(), from: Some(range.start), to: Some(range.end), ..On::default() },
+        Some(range) => On {
+            tracks: presence.tracks.clone(),
+            from: Some(range.start),
+            to: Some(range.end),
+            ..On::default()
+        },
         None => On::default(),
     }
 }
@@ -77,19 +101,45 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
             R::SplitItems { on, at }
         }
         // Nothing selected: what plays under the cursor on the selected tracks.
-        Command::SplitAtCursor if on.items.is_empty() => {
-            R::SplitItems { on: On { tracks: now.timeline.presence.tracks.clone(), ..On::default() }, at: vec![cursor] }
-        }
+        Command::SplitAtCursor if on.items.is_empty() => R::SplitItems {
+            on: On {
+                tracks: now.timeline.presence.tracks.clone(),
+                ..On::default()
+            },
+            at: vec![cursor],
+        },
         Command::SplitAtCursor => R::SplitItems { on, at: vec![cursor] },
         Command::CutItems => R::RemoveItems { on, close: false },
         Command::RippleDelete => R::RemoveItems { on, close: true },
-        Command::PasteItems => R::PasteItems { items: now.held.to_vec(), to: cursor, track: onto(now) },
+        Command::PasteItems => R::PasteItems {
+            items: now.held.to_vec(),
+            to: cursor,
+            track: onto(now),
+        },
         Command::DuplicateItems => R::DuplicateItems { on, times: 1 },
-        Command::NudgeItems { by, step } => R::NudgeItems { on, by: far(now, by, step) },
-        Command::SlipItems { by, step } => R::SlipItems { on, by: far(now, by, step) },
-        Command::TrimStartToCursor => R::TrimItems { on, start: Some(cursor), end: None },
-        Command::TrimEndToCursor => R::TrimItems { on, start: None, end: Some(cursor) },
-        Command::CrossfadeItems => R::CrossfadeItems { on, seconds: CROSSFADE, shape: item::FadeShape::EqualPower },
+        Command::NudgeItems { by, step } => R::NudgeItems {
+            on,
+            by: far(now, by, step),
+        },
+        Command::SlipItems { by, step } => R::SlipItems {
+            on,
+            by: far(now, by, step),
+        },
+        Command::TrimStartToCursor => R::TrimItems {
+            on,
+            start: Some(cursor),
+            end: None,
+        },
+        Command::TrimEndToCursor => R::TrimItems {
+            on,
+            start: None,
+            end: Some(cursor),
+        },
+        Command::CrossfadeItems => R::CrossfadeItems {
+            on,
+            seconds: CROSSFADE,
+            shape: item::FadeShape::EqualPower,
+        },
         Command::JoinItems => R::JoinItems { on, across: 0.002 },
         Command::CloseItemGaps => R::CloseGaps { on, gap: 0.0 },
         Command::ChangeItemGain { db } => R::ChangeGain { on, by_db: f64::from(db) },
@@ -110,10 +160,16 @@ fn onto(now: &Now<'_>) -> Option<TrackId> {
 /// A fade from the item's edge to the cursor, on each selected item under it.
 fn fade_to_cursor(now: &Now<'_>, start: bool) -> Vec<Asked> {
     let cursor = now.timeline.presence.edit_cursor;
-    let Ok(items) = item_editing::reached(now.project, &on(now)) else { return Vec::new() };
+    let Ok(items) = item_editing::reached(now.project, &on(now)) else {
+        return Vec::new();
+    };
     let mut edited = item_editing::Edited::new(now.project);
     for item in items.iter().filter(|item| cursor > item.position && cursor < item.end()) {
-        let (end, seconds, was) = if start { (item::FadeEnd::In, cursor - item.position, item.fade_in) } else { (item::FadeEnd::Out, item.end() - cursor, item.fade_out) };
+        let (end, seconds, was) = if start {
+            (item::FadeEnd::In, cursor - item.position, item.fade_in)
+        } else {
+            (item::FadeEnd::Out, item.end() - cursor, item.fade_out)
+        };
         if edited.fade(item.id, end, Fade { seconds, ..was }).is_err() {
             return Vec::new();
         }
@@ -129,7 +185,13 @@ fn done(outcome: item_editing::Outcome, now: &Now<'_>) -> Vec<Asked> {
     let mut asked = vec![Asked::Edit(Edit::Together(outcome.items.into_iter().map(Into::into).collect()))];
     // What was made joins the selection it was made from.
     if !made.is_empty() && !now.timeline.presence.items.is_empty() {
-        asked.push(Asked::Edit(TimelineAction::SelectItems { items: made, how: Pick::Add }.into()));
+        asked.push(Asked::Edit(
+            TimelineAction::SelectItems {
+                items: made,
+                how: Pick::Add,
+            }
+            .into(),
+        ));
     }
     asked
 }
@@ -146,7 +208,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
         }
         Command::NextAttack { back } => {
             let tracks = tracks_heard(now);
-            let ask = EngineAsk::NextAttack { tracks, at: now.timeline.presence.edit_cursor, back };
+            let ask = EngineAsk::NextAttack {
+                tracks,
+                at: now.timeline.presence.edit_cursor,
+                back,
+            };
             return Some(vec![Asked::Edit(Edit::Engine(vec![ask]))]);
         }
         _ => {}
@@ -176,11 +242,19 @@ fn planned(now: &Now<'_>, request: &ArrangeRequest) -> Vec<Asked> {
 /// What was pasted is what's selected, and the cursor is at its end, so the
 /// next paste follows it.
 fn select_only_made(asked: &mut Vec<Asked>, now: &Now<'_>, request: &ArrangeRequest) {
-    let Ok(outcome) = item_editing::plan(now.project, request) else { return };
+    let Ok(outcome) = item_editing::plan(now.project, request) else {
+        return;
+    };
     let end = ends(now.project, &outcome);
     asked.truncate(1);
     if let Some(end) = end {
-        asked.push(Asked::Edit(TimelineAction::SelectItems { items: outcome.report.made, how: Pick::Only }.into()));
+        asked.push(Asked::Edit(
+            TimelineAction::SelectItems {
+                items: outcome.report.made,
+                how: Pick::Only,
+            }
+            .into(),
+        ));
         asked.push(Asked::Edit(TimelineAction::SetEditCursor { at: end }.into()));
     }
 }
@@ -203,7 +277,12 @@ fn tracks_heard(now: &Now<'_>) -> Vec<TrackId> {
     if !presence.tracks.is_empty() {
         return presence.tracks.clone();
     }
-    let mut tracks: Vec<TrackId> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).map(|item| item.track).collect();
+    let mut tracks: Vec<TrackId> = presence
+        .items
+        .iter()
+        .filter_map(|id| now.project.items.get(*id))
+        .map(|item| item.track)
+        .collect();
     tracks.sort_unstable();
     tracks.dedup();
     tracks
@@ -223,13 +302,33 @@ mod tests {
     const DI: TrackId = TrackId(2);
 
     fn song() -> ProjectState {
-        let tracks = [(AMP, "Amp"), (DI, "DI")].map(|(id, name)| ProjectAction::Track(TrackAction::AddTrack { track: Track::new(id, name) }));
-        let items = [(1, AMP), (2, DI)].map(|(id, track)| ProjectAction::Item(item::ItemAction::AddItem { item: Item { offset: 1.0, ..AudioItem::new("a.wav").item(ItemId(id), track, 1.0, 4.0) } }));
+        let tracks = [(AMP, "Amp"), (DI, "DI")].map(|(id, name)| {
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, name),
+            })
+        });
+        let items = [(1, AMP), (2, DI)].map(|(id, track)| {
+            ProjectAction::Item(item::ItemAction::AddItem {
+                item: Item {
+                    offset: 1.0,
+                    ..AudioItem::new("a.wav").item(ItemId(id), track, 1.0, 4.0)
+                },
+            })
+        });
         ProjectState::default().apply_all(&tracks).unwrap().apply_all(&items).unwrap()
     }
 
     fn press(project: &mut ProjectState, timeline: &mut Timeline, held: &[Item], command: Command) {
-        let now = Now { project, timeline, held, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None };
+        let now = Now {
+            project,
+            timeline,
+            held,
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        };
         for asked in resolve(command, &now).expect("one of these") {
             match asked {
                 Asked::Edit(Edit::Together(actions)) => *project = project.apply_all(&actions).unwrap(),
@@ -240,17 +339,37 @@ mod tests {
     }
 
     fn selecting(items: &[u64], cursor: f64) -> Timeline {
-        let select = TimelineAction::SelectItems { items: items.iter().copied().map(ItemId).collect(), how: Pick::Only };
-        Timeline::default().apply(&select).unwrap().apply(&TimelineAction::SetEditCursor { at: cursor }).unwrap()
+        let select = TimelineAction::SelectItems {
+            items: items.iter().copied().map(ItemId).collect(),
+            how: Pick::Only,
+        };
+        Timeline::default()
+            .apply(&select)
+            .unwrap()
+            .apply(&TimelineAction::SetEditCursor { at: cursor })
+            .unwrap()
     }
 
     #[test]
     fn cut_split_and_paste_again_selects_whats_pasted_and_moves_the_cursor_on() {
         let (mut project, mut timeline) = (song(), selecting(&[1, 2], 2.0));
         press(&mut project, &mut timeline, &[], Command::SplitAtCursor);
-        assert_eq!((project.items.all().len(), timeline.presence.items.len()), (4, 4), "both halves of both stay selected");
+        assert_eq!(
+            (project.items.all().len(), timeline.presence.items.len()),
+            (4, 4),
+            "both halves of both stay selected"
+        );
         timeline = selecting(&[1, 2], 10.0);
-        let copied = held(&Now { project: &project, timeline: &timeline, held: &[], playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None });
+        let copied = held(&Now {
+            project: &project,
+            timeline: &timeline,
+            held: &[],
+            playing: false,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        });
         press(&mut project, &mut timeline, &[], Command::CutItems);
         assert_eq!(project.items.all().len(), 2);
         press(&mut project, &mut timeline, &copied, Command::PasteItems);
@@ -264,7 +383,15 @@ mod tests {
     #[test]
     fn nudges_go_by_the_step_and_trims_and_fades_to_the_cursor() {
         let (mut project, mut timeline) = (song(), selecting(&[1], 2.0));
-        press(&mut project, &mut timeline, &[], Command::NudgeItems { by: -2, step: Step::Milliseconds });
+        press(
+            &mut project,
+            &mut timeline,
+            &[],
+            Command::NudgeItems {
+                by: -2,
+                step: Step::Milliseconds,
+            },
+        );
         assert!((project.items.get(ItemId(1)).unwrap().position - 0.998).abs() < 1e-9);
         press(&mut project, &mut timeline, &[], Command::TrimStartToCursor);
         assert_eq!(project.items.get(ItemId(1)).unwrap().position, 2.0);
@@ -275,10 +402,22 @@ mod tests {
 
     #[test]
     fn a_razor_area_is_edited_before_the_selection() {
-        let area = timeline::RazorArea { track: DI, range: timeline::Range { start: 2.0, end: 3.0 } };
-        let mut timeline = selecting(&[1], 0.0).apply(&TimelineAction::SetRazor { areas: vec![area], how: Pick::Only }).unwrap();
+        let area = timeline::RazorArea {
+            track: DI,
+            range: timeline::Range { start: 2.0, end: 3.0 },
+        };
+        let mut timeline = selecting(&[1], 0.0)
+            .apply(&TimelineAction::SetRazor {
+                areas: vec![area],
+                how: Pick::Only,
+            })
+            .unwrap();
         let mut project = song();
         press(&mut project, &mut timeline, &[], Command::DeleteSelectedItems);
-        assert_eq!((project.items.on(AMP).count(), project.items.on(DI).count()), (1, 2), "a second out of the middle of the DI");
+        assert_eq!(
+            (project.items.on(AMP).count(), project.items.on(DI).count()),
+            (1, 2),
+            "a second out of the middle of the DI"
+        );
     }
 }

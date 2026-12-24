@@ -17,13 +17,17 @@ const SAME: f64 = 0.001;
 #[must_use]
 pub fn plays(project: &ProjectState, item: &Item) -> bool {
     let Some(lane) = item.lane else { return true };
-    let Some(comping) = project.compings.get(Owner::Track(item.track)) else { return true };
+    let Some(comping) = project.compings.get(Owner::Track(item.track)) else {
+        return true;
+    };
     match comping.active() {
         None => false,
         Some(Choice::Lane(playing)) => playing == lane,
-        Some(Choice::Comp(id)) => comping
-            .comp(id)
-            .is_some_and(|comp| comp.areas.iter().any(|area| area.lane == lane && area.start < item.end() && area.end > item.position)),
+        Some(Choice::Comp(id)) => comping.comp(id).is_some_and(|comp| {
+            comp.areas
+                .iter()
+                .any(|area| area.lane == lane && area.start < item.end() && area.end > item.position)
+        }),
     }
 }
 
@@ -42,9 +46,21 @@ pub fn reached(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeErro
         return Err(ArrangeError::NoSuchTrack { id: *id });
     }
     let mut ids: BTreeSet<ItemId> = on.items.iter().copied().collect();
-    ids.extend(project.items.all().iter().filter(|item| on.tracks.contains(&item.track) && inside(item) && plays(project, item)).map(|item| item.id));
+    ids.extend(
+        project
+            .items
+            .all()
+            .iter()
+            .filter(|item| on.tracks.contains(&item.track) && inside(item) && plays(project, item))
+            .map(|item| item.id),
+    );
     ids.extend(followers(project, &ids));
-    let mut items: Vec<Item> = ids.iter().filter_map(|id| project.items.get(*id)).filter(|item| !item.locked && inside(item)).cloned().collect();
+    let mut items: Vec<Item> = ids
+        .iter()
+        .filter_map(|id| project.items.get(*id))
+        .filter(|item| !item.locked && inside(item))
+        .cloned()
+        .collect();
     if items.is_empty() {
         return Err(ArrangeError::NothingThere);
     }
@@ -62,15 +78,30 @@ fn followers(project: &ProjectState, ids: &BTreeSet<ItemId>) -> Vec<ItemId> {
         .iter()
         .filter_map(|item| {
             let group = project.editing.group_of(item.track)?;
-            Some((*item, group.tracks.iter().map(|member| member.track).filter(|track| *track != item.track).collect()))
+            Some((
+                *item,
+                group
+                    .tracks
+                    .iter()
+                    .map(|member| member.track)
+                    .filter(|track| *track != item.track)
+                    .collect(),
+            ))
         })
         .collect();
-    let together = |a: &Item, b: &Item| (a.position - b.position).abs() < SAME && (a.end() - b.end()).abs() < SAME && plays(project, a) == plays(project, b);
+    let together = |a: &Item, b: &Item| {
+        (a.position - b.position).abs() < SAME && (a.end() - b.end()).abs() < SAME && plays(project, a) == plays(project, b)
+    };
     project
         .items
         .all()
         .iter()
-        .filter(|item| item.group.is_some_and(|group| groups.contains(&group)) || mates.iter().any(|(named, tracks)| tracks.contains(&item.track) && together(named, item)))
+        .filter(|item| {
+            item.group.is_some_and(|group| groups.contains(&group))
+                || mates
+                    .iter()
+                    .any(|(named, tracks)| tracks.contains(&item.track) && together(named, item))
+        })
         .map(|item| item.id)
         .collect()
 }

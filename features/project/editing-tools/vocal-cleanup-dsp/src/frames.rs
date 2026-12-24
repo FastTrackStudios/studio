@@ -112,7 +112,14 @@ impl Looker {
                 slow.push(y as f32);
             }
         }
-        Self { rate, spectrum, a: vec![0.0; bins], b: vec![0.0; bins], slow, every }
+        Self {
+            rate,
+            spectrum,
+            a: vec![0.0; bins],
+            b: vec![0.0; bins],
+            slow,
+            every,
+        }
     }
 
     /// The looks of `frame` and the one after it.

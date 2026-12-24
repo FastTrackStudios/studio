@@ -33,7 +33,13 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         R::RemoveItems { on, close } => remove(project, to, on, *close)?,
         R::InsertTime { at, seconds, tracks } => insert_time(project, to, *at, *seconds, tracks)?,
         R::CrossfadeItems { on, seconds, shape } => crossfade(project, to, on, *seconds, *shape)?,
-        R::FadeItems { on, fade_in, fade_out, shape, curve } => fade(project, to, on, (*fade_in, *fade_out), *shape, *curve)?,
+        R::FadeItems {
+            on,
+            fade_in,
+            fade_out,
+            shape,
+            curve,
+        } => fade(project, to, on, (*fade_in, *fade_out), *shape, *curve)?,
         R::JoinItems { on, across } => {
             let items = reached(project, on)?;
             if join(to, items.iter().map(|item| item.id), *across)? == 0 {
@@ -45,7 +51,9 @@ pub fn plan(project: &ProjectState, request: &ArrangeRequest) -> Result<Outcome,
         R::SetGain { on, db } => gain(project, to, on, |_| from_db(*db))?,
         R::ReverseItems { on } => reverse(project, to, on)?,
         R::RestoreItems { on, across } => restore(project, to, on, *across)?,
-        R::NormalizeItems { .. } | R::SplitAtAttacks { .. } | R::StripSilence { .. } | R::CleanUp { .. } | R::Tighten { .. } => return Err(ArrangeError::Listens),
+        R::NormalizeItems { .. } | R::SplitAtAttacks { .. } | R::StripSilence { .. } | R::CleanUp { .. } | R::Tighten { .. } => {
+            return Err(ArrangeError::Listens);
+        }
     }
     Ok(edited.outcome())
 }
@@ -55,11 +63,25 @@ fn nothing(why: &str) -> ArrangeError {
 }
 
 fn finite(what: &str, value: f64) -> Result<f64, ArrangeError> {
-    if value.is_finite() { Ok(value) } else { Err(ArrangeError::OutOfRange { what: String::from(what), value }) }
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(ArrangeError::OutOfRange {
+            what: String::from(what),
+            value,
+        })
+    }
 }
 
 fn positive(what: &str, value: f64) -> Result<f64, ArrangeError> {
-    if value > 0.0 { finite(what, value) } else { Err(ArrangeError::OutOfRange { what: String::from(what), value }) }
+    if value > 0.0 {
+        finite(what, value)
+    } else {
+        Err(ArrangeError::OutOfRange {
+            what: String::from(what),
+            value,
+        })
+    }
 }
 
 fn split(project: &ProjectState, to: &mut Edited, on: &On, at: &[f64]) -> Done {
@@ -86,7 +108,10 @@ pub fn cut(to: &mut Edited, items: &[Item], at: &[f64]) -> Result<u32, ArrangeEr
             cuts += 1;
             if let Some(group) = item.group {
                 let group = *groups.entry((group, n)).or_insert_with(|| to.fresh_group());
-                to.make(ItemAction::SetItemGroup { id: later, group: Some(group) })?;
+                to.make(ItemAction::SetItemGroup {
+                    id: later,
+                    group: Some(group),
+                })?;
             }
             piece = later;
         }
@@ -107,7 +132,11 @@ fn trim(project: &ProjectState, to: &mut Edited, on: &On, start: Option<f64>, en
             trimmed += 1;
         }
     }
-    if trimmed == 0 { Err(nothing("no item there can be trimmed to that")) } else { Ok(()) }
+    if trimmed == 0 {
+        Err(nothing("no item there can be trimmed to that"))
+    } else {
+        Ok(())
+    }
 }
 
 fn nudge(project: &ProjectState, to: &mut Edited, on: &On, by: f64) -> Done {
@@ -118,7 +147,11 @@ fn nudge(project: &ProjectState, to: &mut Edited, on: &On, by: f64) -> Done {
         return Err(nothing("they start at the song's start already"));
     }
     for item in items {
-        to.make(ItemAction::MoveItem { id: item.id, track: item.track, position: (item.position + by).max(0.0) })?;
+        to.make(ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position: (item.position + by).max(0.0),
+        })?;
     }
     Ok(())
 }
@@ -155,7 +188,9 @@ pub fn pieces(project: &ProjectState, on: &On) -> Result<Vec<Item>, ArrangeError
 }
 
 fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: Option<TrackId>) -> Done {
-    let Some(first) = items.iter().map(|item| item.position).reduce(f64::min) else { return Err(ArrangeError::NothingThere) };
+    let Some(first) = items.iter().map(|item| item.position).reduce(f64::min) else {
+        return Err(ArrangeError::NothingThere);
+    };
     let by = finite("a place", at)?.max(0.0) - first;
     let order: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
     let row = |id: TrackId| order.iter().position(|other| *other == id);
@@ -168,15 +203,31 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
     };
     let mut groups: BTreeMap<u32, u32> = BTreeMap::new();
     for item in items {
-        let landed = row(item.track).and_then(|row| usize::try_from(row as i64 + down).ok()).and_then(|row| order.get(row)).copied();
+        let landed = row(item.track)
+            .and_then(|row| usize::try_from(row as i64 + down).ok())
+            .and_then(|row| order.get(row))
+            .copied();
         let Some(track) = landed.or(track) else {
             to.leave(item.id, "its track is gone");
             continue;
         };
-        let lane = if track == item.track && has_lane(project, item) { item.lane } else { playing_lane(project, track) };
+        let lane = if track == item.track && has_lane(project, item) {
+            item.lane
+        } else {
+            playing_lane(project, track)
+        };
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
-        let item = Item { id, track, lane, group, position: item.position + by, beats: None, locked: false, ..item.clone() };
+        let item = Item {
+            id,
+            track,
+            lane,
+            group,
+            position: item.position + by,
+            beats: None,
+            locked: false,
+            ..item.clone()
+        };
         to.make(ItemAction::AddItem { item })?;
         to.report.made.push(id);
     }
@@ -184,7 +235,12 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
 }
 
 fn has_lane(project: &ProjectState, item: &Item) -> bool {
-    item.lane.is_none_or(|lane| project.compings.get(Owner::Track(item.track)).is_some_and(|comping| comping.lane(lane).is_some()))
+    item.lane.is_none_or(|lane| {
+        project
+            .compings
+            .get(Owner::Track(item.track))
+            .is_some_and(|comping| comping.lane(lane).is_some())
+    })
 }
 
 /// The lane that plays on a track, for what's put there: none without lanes.
@@ -199,7 +255,10 @@ fn playing_lane(project: &ProjectState, track: TrackId) -> Option<comping::LaneI
 fn duplicate(project: &ProjectState, to: &mut Edited, on: &On, times: u32) -> Done {
     let items = pieces(project, on)?;
     if !(1..=1_000).contains(&times) {
-        return Err(ArrangeError::OutOfRange { what: String::from("how many times"), value: f64::from(times) });
+        return Err(ArrangeError::OutOfRange {
+            what: String::from("how many times"),
+            value: f64::from(times),
+        });
     }
     let start = items.iter().map(|item| item.position).fold(f64::INFINITY, f64::min);
     let end = items.iter().map(Item::end).fold(0.0, f64::max);
@@ -214,9 +273,16 @@ fn duplicate(project: &ProjectState, to: &mut Edited, on: &On, times: u32) -> Do
 
 /// Refused where a comp plays: its areas wouldn't move with the items.
 fn no_comps(project: &ProjectState, tracks: &[TrackId]) -> Done {
-    let comped = tracks.iter().find(|track| project.compings.get(Owner::Track(**track)).is_some_and(|comping| comping.active_comp().is_some()));
+    let comped = tracks.iter().find(|track| {
+        project
+            .compings
+            .get(Owner::Track(**track))
+            .is_some_and(|comping| comping.active_comp().is_some())
+    });
     match comped.and_then(|track| project.tracks.get(*track)) {
-        Some(track) => Err(ArrangeError::NothingToDo { why: format!("a comp plays on {}: flatten it before moving time", track.name) }),
+        Some(track) => Err(ArrangeError::NothingToDo {
+            why: format!("a comp plays on {}: flatten it before moving time", track.name),
+        }),
         None => Ok(()),
     }
 }
@@ -246,13 +312,27 @@ fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done
         to.report.made.retain(|made| *made != item.id);
     }
     if close {
-        let taken = if on.from.is_some() && on.to.is_some() { vec![(from, until)] } else { merged(gone.iter().map(|item| (item.position, item.end())).collect()) };
+        let taken = if on.from.is_some() && on.to.is_some() {
+            vec![(from, until)]
+        } else {
+            merged(gone.iter().map(|item| (item.position, item.end())).collect())
+        };
         let rows: Vec<(TrackId, Option<comping::LaneId>)> = items.iter().map(|item| (item.track, item.lane)).collect();
-        let later: Vec<Item> = to.items.all().iter().filter(|item| rows.contains(&(item.track, item.lane))).cloned().collect();
+        let later: Vec<Item> = to
+            .items
+            .all()
+            .iter()
+            .filter(|item| rows.contains(&(item.track, item.lane)))
+            .cloned()
+            .collect();
         for item in later {
             let by: f64 = taken.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum();
             if by > 0.0 && !item.locked {
-                to.make(ItemAction::MoveItem { id: item.id, track: item.track, position: item.position - by })?;
+                to.make(ItemAction::MoveItem {
+                    id: item.id,
+                    track: item.track,
+                    position: item.position - by,
+                })?;
             }
         }
     }
@@ -274,16 +354,36 @@ pub(crate) fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 
 fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, tracks: &[TrackId]) -> Done {
     let (at, seconds) = (finite("a place", at)?, positive("the room to make", seconds)?);
-    let tracks: Vec<TrackId> = if tracks.is_empty() { project.tracks.all().iter().map(|track| track.id).collect() } else { tracks.to_vec() };
+    let tracks: Vec<TrackId> = if tracks.is_empty() {
+        project.tracks.all().iter().map(|track| track.id).collect()
+    } else {
+        tracks.to_vec()
+    };
     no_comps(project, &tracks)?;
-    let across: Vec<Item> = project.items.all().iter().filter(|item| tracks.contains(&item.track) && item.end() > at && !item.locked).cloned().collect();
+    let across: Vec<Item> = project
+        .items
+        .all()
+        .iter()
+        .filter(|item| tracks.contains(&item.track) && item.end() > at && !item.locked)
+        .cloned()
+        .collect();
     if across.is_empty() {
         return Err(nothing("nothing there or later to move on"));
     }
     cut(to, &across, &[at])?;
-    let later: Vec<Item> = to.items.all().iter().filter(|item| tracks.contains(&item.track) && item.position >= at - SHORTEST && !item.locked).cloned().collect();
+    let later: Vec<Item> = to
+        .items
+        .all()
+        .iter()
+        .filter(|item| tracks.contains(&item.track) && item.position >= at - SHORTEST && !item.locked)
+        .cloned()
+        .collect();
     for item in later {
-        to.make(ItemAction::MoveItem { id: item.id, track: item.track, position: item.position + seconds })?;
+        to.make(ItemAction::MoveItem {
+            id: item.id,
+            track: item.track,
+            position: item.position + seconds,
+        })?;
     }
     Ok(())
 }
@@ -306,9 +406,19 @@ fn crossfade(project: &ProjectState, to: &mut Edited, on: &On, seconds: f64, sha
     if made == 0 { Err(nothing("no two of these meet")) } else { Ok(()) }
 }
 
-fn fade(project: &ProjectState, to: &mut Edited, on: &On, (fade_in, fade_out): (Option<f64>, Option<f64>), shape: Option<FadeShape>, curve: Option<f64>) -> Done {
+fn fade(
+    project: &ProjectState,
+    to: &mut Edited,
+    on: &On,
+    (fade_in, fade_out): (Option<f64>, Option<f64>),
+    shape: Option<FadeShape>,
+    curve: Option<f64>,
+) -> Done {
     if let Some(value) = curve.filter(|curve| !(-1.0..=1.0).contains(curve)) {
-        return Err(ArrangeError::OutOfRange { what: String::from("a fade's curve"), value });
+        return Err(ArrangeError::OutOfRange {
+            what: String::from("a fade's curve"),
+            value,
+        });
     }
     for item in reached(project, on)? {
         for (end, was, seconds) in [(FadeEnd::In, item.fade_in, fade_in), (FadeEnd::Out, item.fade_out, fade_out)] {
@@ -316,7 +426,11 @@ fn fade(project: &ProjectState, to: &mut Edited, on: &On, (fade_in, fade_out): (
             if seconds.is_none() && was.seconds == 0.0 {
                 continue;
             }
-            let fade = Fade { seconds: finite("a fade", seconds.unwrap_or(was.seconds))?.max(0.0), shape: shape.unwrap_or(was.shape), curve: curve.unwrap_or(was.curve) };
+            let fade = Fade {
+                seconds: finite("a fade", seconds.unwrap_or(was.seconds))?.max(0.0),
+                shape: shape.unwrap_or(was.shape),
+                curve: curve.unwrap_or(was.curve),
+            };
             to.fade(item.id, end, fade)?;
         }
     }
@@ -357,7 +471,10 @@ fn join(to: &mut Edited, ids: impl Iterator<Item = ItemId>, across: f64) -> Resu
     for row in to.rows(ids) {
         let mut kept: Option<Item> = None;
         for item in row {
-            let Some(a) = kept.take().filter(|a| item.position - a.end() <= across && goes_on(a, &item) && gain_of(a) == gain_of(&item)) else {
+            let Some(a) = kept
+                .take()
+                .filter(|a| item.position - a.end() <= across && goes_on(a, &item) && gain_of(a) == gain_of(&item))
+            else {
                 kept = Some(item);
                 continue;
             };
@@ -380,14 +497,25 @@ fn close_gaps(project: &ProjectState, to: &mut Edited, on: &On, gap: f64) -> Don
     for row in to.rows(items.iter().map(|item| item.id)) {
         let mut end: Option<f64> = None;
         for item in row {
-            let position = end.map_or(item.position, |end| if item.position > end + gap { end + gap } else { item.position });
+            let position = end.map_or(
+                item.position,
+                |end| if item.position > end + gap { end + gap } else { item.position },
+            );
             if position != item.position {
-                to.make(ItemAction::MoveItem { id: item.id, track: item.track, position })?;
+                to.make(ItemAction::MoveItem {
+                    id: item.id,
+                    track: item.track,
+                    position,
+                })?;
             }
             end = Some(end.unwrap_or(0.0).max(position + item.length));
         }
     }
-    if to.actions.is_empty() { Err(nothing("there are no gaps between them")) } else { Ok(()) }
+    if to.actions.is_empty() {
+        Err(nothing("there are no gaps between them"))
+    } else {
+        Ok(())
+    }
 }
 
 fn is_audio(item: &Item) -> bool {
@@ -400,14 +528,25 @@ fn gain(project: &ProjectState, to: &mut Edited, on: &On, change: impl Fn(f64) -
         finite("a gain", gain)?;
         to.gain(item.id, gain, None)?;
     }
-    if to.actions.is_empty() { Err(nothing("none of these is a recording")) } else { Ok(()) }
+    if to.actions.is_empty() {
+        Err(nothing("none of these is a recording"))
+    } else {
+        Ok(())
+    }
 }
 
 fn reverse(project: &ProjectState, to: &mut Edited, on: &On) -> Done {
     for item in reached(project, on)? {
-        to.make(ItemAction::SetReverse { id: item.id, reversed: !item.reversed })?;
+        to.make(ItemAction::SetReverse {
+            id: item.id,
+            reversed: !item.reversed,
+        })?;
         // Turned round, its start is its end: the fades change places.
-        to.make(ItemAction::SetFades { id: item.id, fade_in: item.fade_out.seconds, fade_out: item.fade_in.seconds })?;
+        to.make(ItemAction::SetFades {
+            id: item.id,
+            fade_in: item.fade_out.seconds,
+            fade_out: item.fade_in.seconds,
+        })?;
         to.fade(item.id, FadeEnd::In, item.fade_out)?;
         to.fade(item.id, FadeEnd::Out, item.fade_in)?;
     }
@@ -428,5 +567,9 @@ fn restore(project: &ProjectState, to: &mut Edited, on: &On, across: f64) -> Don
         }
     }
     join(to, items.iter().map(|item| item.id), across)?;
-    if to.actions.is_empty() { Err(nothing("nothing here was cut or turned down")) } else { Ok(()) }
+    if to.actions.is_empty() {
+        Err(nothing("nothing here was cut or turned down"))
+    } else {
+        Ok(())
+    }
 }

@@ -35,15 +35,7 @@ fn plate(b: &mut Builder<'_>, root: NodeId, h: f64) -> NodeId {
                     h - 10.0,
                     100.0,
                     24.0,
-                    draw::linear(
-                        90.0,
-                        &[
-                            (0.0, "#8a5234"),
-                            (0.3, "#e8a57a"),
-                            (0.55, "#f6c9a4"),
-                            (1.0, "#7a4228"),
-                        ],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#8a5234"), (0.3, "#e8a57a"), (0.55, "#f6c9a4"), (1.0, "#7a4228")]),
                 ),
                 4.0,
             ),
@@ -52,10 +44,7 @@ fn plate(b: &mut Builder<'_>, root: NodeId, h: f64) -> NodeId {
     let mut p = draw::frame("Plate", 0.0, 0.0, W, h);
     p.corner_radii = CornerRadii::uniform(22.0);
     p.stroke = frame::document::proto::Stroke {
-        paints: vec![draw::linear(
-            90.0,
-            &[(0.0, "#b8704e"), (0.5, "#4a3434"), (1.0, "#b8704e")],
-        )],
+        paints: vec![draw::linear(90.0, &[(0.0, "#b8704e"), (0.5, "#4a3434"), (1.0, "#b8704e")])],
         weight: 2.5,
         ..frame::document::proto::Stroke::default()
     };
@@ -75,12 +64,7 @@ fn plate(b: &mut Builder<'_>, root: NodeId, h: f64) -> NodeId {
     for e in light::edge("plate edge", (0.0, 0.0, W, h), 22.0, 5.0, 1.1, true) {
         b.add(p, e);
     }
-    for (x, y) in [
-        (29.0, 29.0),
-        (W - 29.0, 29.0),
-        (29.0, h - 29.0),
-        (W - 29.0, h - 29.0),
-    ] {
+    for (x, y) in [(29.0, 29.0), (W - 29.0, 29.0), (29.0, h - 29.0), (W - 29.0, h - 29.0)] {
         b.add(
             p,
             draw::with_effects(
@@ -124,11 +108,7 @@ fn bypass(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, ty: f64, jy:
 /// A filter's slope glyph (a knee, rising or falling).
 fn slope(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, rising: bool) {
     let s = if rising { 1.0 } else { -1.0 };
-    let pts = vec![
-        (cx - 8.0 * s, cy + 4.0),
-        (cx - 3.0 * s, cy - 3.0),
-        (cx + 8.0 * s, cy - 3.0),
-    ];
+    let pts = vec![(cx - 8.0 * s, cy + 4.0), (cx - 3.0 * s, cy - 3.0), (cx + 8.0 * s, cy - 3.0)];
     b.add(parent, ui::strokes("slope", &[pts], 1.8, draw::solid(INK)));
 }
 
@@ -143,12 +123,7 @@ fn rim(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, d: f64) {
             cx,
             cy + 1.5,
             r * 1.22,
-            draw::radial(&[
-                (0.0, "#2fd8c000"),
-                (0.8, "#2fd8c000"),
-                (0.87, "#2fd8c066"),
-                (1.0, "#2fd8c000"),
-            ]),
+            draw::radial(&[(0.0, "#2fd8c000"), (0.8, "#2fd8c000"), (0.87, "#2fd8c066"), (1.0, "#2fd8c000")]),
         ),
     );
     let ring = draw::stroked(
@@ -208,28 +183,14 @@ pub fn eq() -> Face {
     const H: f64 = 306.0;
     let scene = canvas("Desk EQ", |b, root| {
         let p = plate(b, root, H);
-        for (addr, name, cx, rising) in [
-            ("eq/hpf", "High-pass", 117.0, true),
-            ("eq/lpf", "Low-pass", 1081.0, false),
-        ] {
+        for (addr, name, cx, rising) in [("eq/hpf", "High-pass", 117.0, true), ("eq/lpf", "Low-pass", 1081.0, false)] {
             print(b, p, "OFF", cx, 22.0, 11.0, INK, 500.0, 0.14);
             rim(b, p, cx, 76.0, 66.0);
             knob_scaled(b, p, Cap::DeskKnurl, addr, name, 62.0, cx, 76.0, &[], INK);
             slope(b, p, cx, 136.0, rising);
         }
         for (addr, name, scale, _, _, cx) in FREQS {
-            knob_scaled(
-                b,
-                p,
-                Cap::DeskKnurl,
-                addr,
-                name,
-                58.0,
-                cx,
-                70.0,
-                &scale,
-                INK,
-            );
+            knob_scaled(b, p, Cap::DeskKnurl, addr, name, 58.0, cx, 70.0, &scale, INK);
         }
         for (addr, name, cx) in GAINS {
             knob_scaled(b, p, Cap::DeskKnurl, addr, name, 84.0, cx, 212.0, &DB, INK);
@@ -261,29 +222,14 @@ pub fn eq() -> Face {
         }
     });
     let mut params = vec![
-        ui::param(
-            "eq/hpf",
-            "High-pass",
-            Range::log(20.0, 800.0, Unit::Hz),
-            20.0,
-        ),
-        ui::param(
-            "eq/lpf",
-            "Low-pass",
-            Range::log(2000.0, 20000.0, Unit::Hz),
-            20000.0,
-        ),
+        ui::param("eq/hpf", "High-pass", Range::log(20.0, 800.0, Unit::Hz), 20.0),
+        ui::param("eq/lpf", "Low-pass", Range::log(2000.0, 20000.0, Unit::Hz), 20000.0),
         ui::toggle("eq/on", "EQ", true).featured(),
     ];
     for (addr, name, scale, lo, hi, _) in FREQS {
         // The knob follows its print: evenly spaced marks, uneven hertz.
         let marks: Vec<f64> = scale.iter().map(|s| hz(s)).collect();
-        params.push(ui::param(
-            addr,
-            name,
-            ui::printed(&marks, Unit::Hz),
-            marks[4].clamp(lo, hi),
-        ));
+        params.push(ui::param(addr, name, ui::printed(&marks, Unit::Hz), marks[4].clamp(lo, hi)));
     }
     for (addr, name, _) in GAINS {
         params.push(
@@ -362,17 +308,7 @@ pub fn comp() -> Face {
         }
         // The ladder's figures, printed over its lamps (26 at the left).
         for (i, n) in LADDER.iter().rev().enumerate() {
-            print(
-                b,
-                p,
-                n,
-                62.0 + 23.07 * i as f64,
-                92.0,
-                11.5,
-                INK,
-                500.0,
-                0.0,
-            );
+            print(b, p, n, 62.0 + 23.07 * i as f64, 92.0, 11.5, INK, 500.0, 0.0);
         }
         print(b, p, "GAIN REDUCTION", 247.0, 162.0, 11.5, INK, 600.0, 0.16);
         // The framed box round the two dials, gapped for their names.
@@ -399,21 +335,10 @@ pub fn comp() -> Face {
         ring.push((g2 + 48.0, y1));
         b.add(
             p,
-            ui::strokes(
-                "box",
-                &[ring, vec![(g1 + 48.0, y1), (g2 - 48.0, y1)]],
-                1.6,
-                draw::solid(INK),
-            ),
+            ui::strokes("box", &[ring, vec![(g1 + 48.0, y1), (g2 - 48.0, y1)]], 1.6, draw::solid(INK)),
         );
-        for (addr, name, cx) in [
-            ("comp/input", "INPUT", 714.0),
-            ("comp/output", "OUTPUT", 933.0),
-        ] {
-            b.add(
-                p,
-                draw::rect("tick", cx - 0.8, y0 - 3.0, 1.6, 10.0, draw::solid(INK)),
-            );
+        for (addr, name, cx) in [("comp/input", "INPUT", 714.0), ("comp/output", "OUTPUT", 933.0)] {
+            b.add(p, draw::rect("tick", cx - 0.8, y0 - 3.0, 1.6, 10.0, draw::solid(INK)));
             let k = knob_scaled(
                 b,
                 p,
@@ -439,20 +364,8 @@ pub fn comp() -> Face {
         bypass(b, p, "comp/on", 1081.0, 58.0, 122.0);
     });
     let params = vec![
-        ui::param(
-            "comp/input",
-            "Input",
-            Range::linear(0.0, 10.0, Unit::None),
-            5.0,
-        )
-        .featured(),
-        ui::param(
-            "comp/output",
-            "Output",
-            Range::linear(0.0, 10.0, Unit::None),
-            5.0,
-        )
-        .featured(),
+        ui::param("comp/input", "Input", Range::linear(0.0, 10.0, Unit::None), 5.0).featured(),
+        ui::param("comp/output", "Output", Range::linear(0.0, 10.0, Unit::None), 5.0).featured(),
         ui::toggle("comp/on", "Compressor", true).featured(),
     ];
     let streams = vec![frame::surface::proto::StreamInfo {

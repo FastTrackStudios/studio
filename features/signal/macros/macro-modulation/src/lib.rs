@@ -39,13 +39,13 @@ pub use range::{ParameterRange, Taper, Unit};
 pub use response::ResponseCurve;
 pub use routing::{ModulationRoute, ModulationRouteSet};
 pub use sources::{
-    EnvelopeConfig, EnvelopeMode, FollowerConfig, FollowerInput, LfoConfig, LfoWaveform,
-    ModulationSource, PatternConfig, PatternPoint, RandomConfig, RetriggerMode, TempoDiv,
+    EnvelopeConfig, EnvelopeMode, FollowerConfig, FollowerInput, LfoConfig, LfoWaveform, ModulationSource, PatternConfig, PatternPoint,
+    RandomConfig, RetriggerMode, TempoDiv,
 };
 pub use target::{ModulationTarget, ParamTarget};
 
 // Runtime engine re-exports
 pub use runtime::{
-    EnvelopeStage, EnvelopeState, FollowerState, LfoState, ModulationOutput, ModulationProcessor,
-    RandomState, TickContext, evaluate_waveform,
+    EnvelopeStage, EnvelopeState, FollowerState, LfoState, ModulationOutput, ModulationProcessor, RandomState, TickContext,
+    evaluate_waveform,
 };

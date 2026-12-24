@@ -39,14 +39,32 @@ const COPY: &str = "copy";
 #[must_use]
 pub fn stack_items(profile: &Profile, at: usize) -> Vec<Item> {
     let Some(stack) = profile.stacks.get(at) else { return Vec::new() };
-    let others: Vec<String> = profile.stacks.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, s)| s.name.clone()).collect();
+    let others: Vec<String> = profile
+        .stacks
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != at)
+        .map(|(_, s)| s.name.clone())
+        .collect();
     let patches: Vec<&str> = stack.patches.iter().map(|p| p.name.as_str()).collect();
     let stacks: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
     vec![
         Item::head(stack.name.clone()),
         Item::name(RENAME, "Rename…", stack.name.clone(), "Rename", others),
-        Item::name(NEW_PATCH, "New patch…", free_name("New Patch", &patches), "Make", patches.iter().map(|p| (*p).to_owned()).collect()),
-        Item::name(DUPLICATE, "Duplicate…", free_name(&stack.name, &stacks), "Duplicate", stacks.iter().map(|s| (*s).to_owned()).collect()),
+        Item::name(
+            NEW_PATCH,
+            "New patch…",
+            free_name("New Patch", &patches),
+            "Make",
+            patches.iter().map(|p| (*p).to_owned()).collect(),
+        ),
+        Item::name(
+            DUPLICATE,
+            "Duplicate…",
+            free_name(&stack.name, &stacks),
+            "Duplicate",
+            stacks.iter().map(|s| (*s).to_owned()).collect(),
+        ),
         Item::run(UP, "Move up").unless((at == 0).then(|| "It's first".to_owned())),
         Item::run(DOWN, "Move down").unless((at + 1 == profile.stacks.len()).then(|| "It's last".to_owned())),
         Item::Sep,
@@ -59,10 +77,23 @@ pub fn stack_items(profile: &Profile, at: usize) -> Vec<Item> {
 pub fn stack_picked(profile: &Profile, at: usize, picked: &Picked) -> Option<ProfileEdit> {
     let stack = profile.stacks.get(at)?.id.clone();
     Some(match picked.id.as_str() {
-        RENAME => ProfileEdit::RenameStack { stack, name: picked.text.clone() },
-        NEW_PATCH => ProfileEdit::NewPatch { stack, name: picked.text.clone(), from: PatchFrom::Empty },
-        DUPLICATE => ProfileEdit::DuplicateStack { stack, name: picked.text.clone() },
-        UP => ProfileEdit::MoveStack { stack, to: at.checked_sub(1)? },
+        RENAME => ProfileEdit::RenameStack {
+            stack,
+            name: picked.text.clone(),
+        },
+        NEW_PATCH => ProfileEdit::NewPatch {
+            stack,
+            name: picked.text.clone(),
+            from: PatchFrom::Empty,
+        },
+        DUPLICATE => ProfileEdit::DuplicateStack {
+            stack,
+            name: picked.text.clone(),
+        },
+        UP => ProfileEdit::MoveStack {
+            stack,
+            to: at.checked_sub(1)?,
+        },
         DOWN => ProfileEdit::MoveStack { stack, to: at + 1 },
         DELETE => ProfileEdit::DeleteStack { stack },
         _ => return None,
@@ -74,13 +105,25 @@ pub fn stack_picked(profile: &Profile, at: usize, picked: &Picked) -> Option<Pro
 pub fn patch_items(profile: &Profile, s: usize, p: usize) -> Vec<Item> {
     let Some(stack) = profile.stacks.get(s) else { return Vec::new() };
     let Some(patch) = stack.patches.get(p) else { return Vec::new() };
-    let others: Vec<String> = stack.patches.iter().enumerate().filter(|(i, _)| *i != p).map(|(_, q)| q.name.clone()).collect();
+    let others: Vec<String> = stack
+        .patches
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != p)
+        .map(|(_, q)| q.name.clone())
+        .collect();
     let all: Vec<&str> = stack.patches.iter().map(|q| q.name.as_str()).collect();
     let alone = (stack.patches.len() < 2).then(|| "A stack keeps one patch".to_owned());
     let mut items = vec![
         Item::head(patch.name.clone()),
         Item::name(RENAME, "Rename…", patch.name.clone(), "Rename", others),
-        Item::name(DUPLICATE, "Duplicate…", free_name(&patch.name, &all), "Duplicate", all.iter().map(|q| (*q).to_owned()).collect()),
+        Item::name(
+            DUPLICATE,
+            "Duplicate…",
+            free_name(&patch.name, &all),
+            "Duplicate",
+            all.iter().map(|q| (*q).to_owned()).collect(),
+        ),
         Item::run(OPENS, format!("{} opens on it", stack.name)).checked(stack.playing_patch == p),
         Item::run(UP, "Move up").unless((p == 0).then(|| "It's first".to_owned())),
         Item::run(DOWN, "Move down").unless((p + 1 == stack.patches.len()).then(|| "It's last".to_owned())),
@@ -105,14 +148,46 @@ pub fn patch_picked(profile: &Profile, s: usize, p: usize, picked: &Picked) -> O
     let (stack, patch) = (st.id.clone(), st.patches.get(p)?.id.clone());
     let to_stack = |prefix: &str| picked.id.strip_prefix(prefix).map(|id| signal_performance::StackId(id.to_owned()));
     Some(match picked.id.as_str() {
-        RENAME => ProfileEdit::RenamePatch { stack, patch, name: picked.text.clone() },
-        DUPLICATE => ProfileEdit::NewPatch { stack: stack.clone(), name: picked.text.clone(), from: PatchFrom::Copy { stack, patch } },
+        RENAME => ProfileEdit::RenamePatch {
+            stack,
+            patch,
+            name: picked.text.clone(),
+        },
+        DUPLICATE => ProfileEdit::NewPatch {
+            stack: stack.clone(),
+            name: picked.text.clone(),
+            from: PatchFrom::Copy { stack, patch },
+        },
         OPENS => ProfileEdit::OpensOn { stack, patch },
-        UP => ProfileEdit::MovePatch { stack: stack.clone(), patch, into: stack, to: p.checked_sub(1)?, copy: false },
-        DOWN => ProfileEdit::MovePatch { stack: stack.clone(), patch, into: stack, to: p + 1, copy: false },
+        UP => ProfileEdit::MovePatch {
+            stack: stack.clone(),
+            patch,
+            into: stack,
+            to: p.checked_sub(1)?,
+            copy: false,
+        },
+        DOWN => ProfileEdit::MovePatch {
+            stack: stack.clone(),
+            patch,
+            into: stack,
+            to: p + 1,
+            copy: false,
+        },
         DELETE => ProfileEdit::DeletePatch { stack, patch },
-        id if id.starts_with(MOVE_TO) => ProfileEdit::MovePatch { stack, patch, into: to_stack(MOVE_TO)?, to: usize::MAX, copy: false },
-        id if id.starts_with(COPY_TO) => ProfileEdit::MovePatch { stack, patch, into: to_stack(COPY_TO)?, to: usize::MAX, copy: true },
+        id if id.starts_with(MOVE_TO) => ProfileEdit::MovePatch {
+            stack,
+            patch,
+            into: to_stack(MOVE_TO)?,
+            to: usize::MAX,
+            copy: false,
+        },
+        id if id.starts_with(COPY_TO) => ProfileEdit::MovePatch {
+            stack,
+            patch,
+            into: to_stack(COPY_TO)?,
+            to: usize::MAX,
+            copy: true,
+        },
         _ => return None,
     })
 }
@@ -140,10 +215,17 @@ pub fn new_preset_picked(profile: &Profile, picked: &Picked) -> Option<ProfileEd
     let stack = profile.stacks[s].id.clone();
     let from = match picked.id.as_str() {
         EMPTY => PatchFrom::Empty,
-        COPY => PatchFrom::Copy { stack: stack.clone(), patch: profile.stacks[s].patches[p].id.clone() },
+        COPY => PatchFrom::Copy {
+            stack: stack.clone(),
+            patch: profile.stacks[s].patches[p].id.clone(),
+        },
         _ => return None,
     };
-    Some(ProfileEdit::NewPatch { stack, name: picked.text.clone(), from })
+    Some(ProfileEdit::NewPatch {
+        stack,
+        name: picked.text.clone(),
+        from,
+    })
 }
 
 /// Where the playing patch is: its stack's place and its own.
@@ -177,9 +259,21 @@ pub fn profile_items(name: &str, taken: &[String]) -> Vec<Item> {
         Item::name(RENAME, "Rename profile…", name.to_owned(), "Rename", others),
         Item::Sep,
         Item::head("New profile"),
-        Item::name(NEW_FACTORY, "From the Worship rig…", free_name("New Rig", &names), "Make and load", taken.to_vec()),
+        Item::name(
+            NEW_FACTORY,
+            "From the Worship rig…",
+            free_name("New Rig", &names),
+            "Make and load",
+            taken.to_vec(),
+        ),
         Item::name(NEW_EMPTY, "Empty…", free_name("New Rig", &names), "Make and load", taken.to_vec()),
-        Item::name(NEW_COPY, format!("Copy of {name}…"), free_name(name, &names), "Make and load", taken.to_vec()),
+        Item::name(
+            NEW_COPY,
+            format!("Copy of {name}…"),
+            free_name(name, &names),
+            "Make and load",
+            taken.to_vec(),
+        ),
     ]
 }
 
@@ -202,7 +296,16 @@ pub fn new_empty_patch(rig: &Rig) {
     let profile = rig.profile.peek().clone();
     let Some((s, _)) = playing_at(&profile) else { return };
     let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
-    act(rig, new_preset_picked(&profile, &Picked { id: EMPTY.into(), text: free_name("New Patch", &names) }));
+    act(
+        rig,
+        new_preset_picked(
+            &profile,
+            &Picked {
+                id: EMPTY.into(),
+                text: free_name("New Patch", &names),
+            },
+        ),
+    );
 }
 
 /// The patch playing copied beside it, named apart (⌘D): played at once.
@@ -211,7 +314,16 @@ pub fn duplicate_playing(rig: &Rig) {
     let Some((s, p)) = playing_at(&profile) else { return };
     let names: Vec<&str> = profile.stacks[s].patches.iter().map(|q| q.name.as_str()).collect();
     let name = free_name(&profile.stacks[s].patches[p].name, &names);
-    act(rig, new_preset_picked(&profile, &Picked { id: COPY.into(), text: name }));
+    act(
+        rig,
+        new_preset_picked(
+            &profile,
+            &Picked {
+                id: COPY.into(),
+                text: name,
+            },
+        ),
+    );
 }
 
 /// A new stack, last, named apart, in the next colour (⌥⌘N): its empty
@@ -220,7 +332,14 @@ pub fn new_stack(rig: &Rig) {
     let profile = rig.profile.peek().clone();
     let names: Vec<&str> = profile.stacks.iter().map(|s| s.name.as_str()).collect();
     let colour = STACK_COLOURS[profile.stacks.len() % STACK_COLOURS.len()].to_owned();
-    act(rig, Some(ProfileEdit::NewStack { name: free_name("New Stack", &names), colour, from: PatchFrom::Empty }));
+    act(
+        rig,
+        Some(ProfileEdit::NewStack {
+            name: free_name("New Stack", &names),
+            colour,
+            from: PatchFrom::Empty,
+        }),
+    );
 }
 
 /// The edit `picked` makes (if any) done; a new patch played.
@@ -269,7 +388,16 @@ pub fn BuildSide() -> Element {
                 signal_widgets::PopupHost::try_use(),
                 adding(),
                 Item::name("stack", "New stack", new_name.clone(), "Make", taken.clone()),
-                EventHandler::new(move |picked: Picked| act(&rig, Some(ProfileEdit::NewStack { name: picked.text, colour: next_colour.to_owned(), from: PatchFrom::Empty }))),
+                EventHandler::new(move |picked: Picked| {
+                    act(
+                        &rig,
+                        Some(ProfileEdit::NewStack {
+                            name: picked.text,
+                            colour: next_colour.to_owned(),
+                            from: PatchFrom::Empty,
+                        }),
+                    )
+                }),
             );
         }
     };
@@ -347,7 +475,11 @@ pub fn BuildMain() -> Element {
         return rsx! { div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3};", "No patch is playing." } };
     };
     let (stack, patch) = (&profile.stacks[s], &profile.stacks[s].patches[p]);
-    let modules = if profile.layout.is_empty() { layout::guitar() } else { profile.layout.clone() };
+    let modules = if profile.layout.is_empty() {
+        layout::guitar()
+    } else {
+        profile.layout.clone()
+    };
     let blocks = crate::rig::blocks(&profile);
     let new_preset = {
         let (rig, profile) = (rig.clone(), profile.clone());
@@ -454,10 +586,16 @@ fn ModuleCard(module: layout::Module, blocks: Vec<signal::Block>) -> Element {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModulePick {
     /// Preset `name` of folder `folder` laid on the patch.
-    Load { folder: String, name: String },
+    Load {
+        folder: String,
+        name: String,
+    },
     /// The module as the patch has it kept as a preset of this name.
     Save(String),
-    Rename { from: String, to: String },
+    Rename {
+        from: String,
+        to: String,
+    },
     Delete(String),
 }
 
@@ -471,20 +609,40 @@ const DELETE_PRESET: &str = "delete_preset:";
 /// one it plays (`playing`, when that's one of its own folder's).
 #[must_use]
 pub fn module_items(module: &str, presets: &[(String, String)], playing: Option<&str>) -> Vec<Item> {
-    let own: Vec<String> = presets.iter().filter(|(folder, _)| folder == module).map(|(_, name)| name.clone()).collect();
+    let own: Vec<String> = presets
+        .iter()
+        .filter(|(folder, _)| folder == module)
+        .map(|(_, name)| name.clone())
+        .collect();
     let mut items = vec![Item::head(module.to_owned())];
     let own_names: Vec<&str> = own.iter().map(String::as_str).collect();
-    items.push(Item::name(SAVE, "Save as module preset…", free_name(playing.unwrap_or(module), &own_names), "Save", own.clone()));
+    items.push(Item::name(
+        SAVE,
+        "Save as module preset…",
+        free_name(playing.unwrap_or(module), &own_names),
+        "Save",
+        own.clone(),
+    ));
     if let Some(name) = playing.filter(|name| own.iter().any(|o| o == name)) {
         let others: Vec<String> = own.iter().filter(|o| *o != name).cloned().collect();
-        items.push(Item::name(format!("{RENAME_PRESET}{name}"), format!("Rename {name}…"), name.to_owned(), "Rename", others));
+        items.push(Item::name(
+            format!("{RENAME_PRESET}{name}"),
+            format!("Rename {name}…"),
+            name.to_owned(),
+            "Rename",
+            others,
+        ));
         items.push(Item::delete(format!("{DELETE_PRESET}{name}"), format!("Delete {name}")));
     }
     if !presets.is_empty() {
         items.push(Item::head(format!("Load into {module}")));
     }
     items.extend(presets.iter().map(|(folder, name)| {
-        let label = if folder == module { name.clone() } else { format!("{folder} · {name}") };
+        let label = if folder == module {
+            name.clone()
+        } else {
+            format!("{folder} · {name}")
+        };
         Item::run(format!("{LOAD}{folder}/{name}"), label).checked(folder == module && playing == Some(name.as_str()))
     }));
     items
@@ -495,13 +653,19 @@ pub fn module_items(module: &str, presets: &[(String, String)], playing: Option<
 pub fn module_picked(picked: &Picked) -> Option<ModulePick> {
     let id = picked.id.as_str();
     if let Some((folder, name)) = id.strip_prefix(LOAD).and_then(|rest| rest.split_once('/')) {
-        return Some(ModulePick::Load { folder: folder.to_owned(), name: name.to_owned() });
+        return Some(ModulePick::Load {
+            folder: folder.to_owned(),
+            name: name.to_owned(),
+        });
     }
     if id == SAVE {
         return Some(ModulePick::Save(picked.text.clone()));
     }
     if let Some(from) = id.strip_prefix(RENAME_PRESET) {
-        return Some(ModulePick::Rename { from: from.to_owned(), to: picked.text.clone() });
+        return Some(ModulePick::Rename {
+            from: from.to_owned(),
+            to: picked.text.clone(),
+        });
     }
     id.strip_prefix(DELETE_PRESET).map(|name| ModulePick::Delete(name.to_owned()))
 }
@@ -512,7 +676,10 @@ fn module_presets(rig: &Rig, module: &str) -> Vec<(String, String)> {
     let files = &rig.live.files;
     let mut folders = files.modules();
     folders.sort_by_key(|folder| !folder.eq_ignore_ascii_case(module));
-    folders.into_iter().flat_map(|folder| files.module_presets(&folder).into_iter().map(move |name| (folder.clone(), name))).collect()
+    folders
+        .into_iter()
+        .flat_map(|folder| files.module_presets(&folder).into_iter().map(move |name| (folder.clone(), name)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -526,7 +693,10 @@ mod tests {
     }
 
     fn picked(id: &str, text: &str) -> Picked {
-        Picked { id: id.to_owned(), text: text.to_owned() }
+        Picked {
+            id: id.to_owned(),
+            text: text.to_owned(),
+        }
     }
 
     fn ids(items: &[Item]) -> Vec<String> {
@@ -558,7 +728,11 @@ mod tests {
         assert_eq!(done(&p, stack_picked(&p, 1, &picked(UP, ""))).stacks[0].id, p.stacks[1].id);
         assert_eq!(done(&p, stack_picked(&p, 0, &picked(DELETE, ""))).stacks.len(), p.stacks.len() - 1);
         let twin = done(&p, stack_picked(&p, 0, &picked(DUPLICATE, "Glass")));
-        assert_eq!((twin.stacks[1].name.as_str(), twin.stacks[1].patches.len()), ("Glass", p.stacks[0].patches.len()), "duplicated just after it");
+        assert_eq!(
+            (twin.stacks[1].name.as_str(), twin.stacks[1].patches.len()),
+            ("Glass", p.stacks[0].patches.len()),
+            "duplicated just after it"
+        );
         assert_eq!(stack_picked(&p, 0, &picked(UP, "")), None, "the first stack has no up");
         assert_eq!(stack_picked(&p, 0, &picked("other", "")), None);
     }
@@ -567,19 +741,34 @@ mod tests {
     fn a_patchs_menu_renames_duplicates_opens_moves_copies_and_deletes_it() {
         let p = rig();
         let (s0, s1) = (&p.stacks[0], &p.stacks[1]);
-        assert_eq!(done(&p, patch_picked(&p, 0, 1, &picked(RENAME, "Wide"))).stacks[0].patches[1].name, "Wide");
+        assert_eq!(
+            done(&p, patch_picked(&p, 0, 1, &picked(RENAME, "Wide"))).stacks[0].patches[1].name,
+            "Wide"
+        );
         let dup = done(&p, patch_picked(&p, 0, 0, &picked(DUPLICATE, "Twin")));
-        assert_eq!(dup.stacks[0].patches.last().map(|q| (q.name.as_str(), &q.chain.lanes)), Some(("Twin", &s0.patches[0].chain.lanes)));
+        assert_eq!(
+            dup.stacks[0].patches.last().map(|q| (q.name.as_str(), &q.chain.lanes)),
+            Some(("Twin", &s0.patches[0].chain.lanes))
+        );
         assert_eq!(done(&p, patch_picked(&p, 0, 1, &picked(OPENS, ""))).stacks[0].playing_patch, 1);
         let moved = done(&p, patch_picked(&p, 0, 0, &picked(&format!("{MOVE_TO}{}", s1.id.0), "")));
         assert_eq!(moved.stacks[1].patches.last().map(|q| &q.name), Some(&s0.patches[0].name));
         assert_eq!(moved.stacks[0].patches.len(), s0.patches.len() - 1);
         let copied = done(&p, patch_picked(&p, 0, 0, &picked(&format!("{COPY_TO}{}", s1.id.0), "")));
         assert_eq!(copied.stacks[0].patches.len(), s0.patches.len(), "a copy leaves it");
-        assert_eq!(done(&p, patch_picked(&p, 0, 0, &picked(DOWN, ""))).stacks[0].patches[1].id, s0.patches[0].id);
-        assert_eq!(done(&p, patch_picked(&p, 0, 1, &picked(DELETE, ""))).stacks[0].patches.len(), s0.patches.len() - 1);
+        assert_eq!(
+            done(&p, patch_picked(&p, 0, 0, &picked(DOWN, ""))).stacks[0].patches[1].id,
+            s0.patches[0].id
+        );
+        assert_eq!(
+            done(&p, patch_picked(&p, 0, 1, &picked(DELETE, ""))).stacks[0].patches.len(),
+            s0.patches.len() - 1
+        );
         let menu = ids(&patch_items(&p, 0, 0));
-        assert!(menu.contains(&format!("{MOVE_TO}{}", s1.id.0)) && menu.contains(&format!("{COPY_TO}{}", s1.id.0)), "every other stack offered");
+        assert!(
+            menu.contains(&format!("{MOVE_TO}{}", s1.id.0)) && menu.contains(&format!("{COPY_TO}{}", s1.id.0)),
+            "every other stack offered"
+        );
     }
 
     #[test]
@@ -595,16 +784,40 @@ mod tests {
 
     #[test]
     fn a_modules_menu_loads_saves_and_renames_or_deletes_the_one_it_plays() {
-        let presets = vec![("Time".to_owned(), "Hall".to_owned()), ("Time".to_owned(), "Plate".to_owned()), ("Delay".to_owned(), "Dotted".to_owned())];
+        let presets = vec![
+            ("Time".to_owned(), "Hall".to_owned()),
+            ("Time".to_owned(), "Plate".to_owned()),
+            ("Delay".to_owned(), "Dotted".to_owned()),
+        ];
         let items = module_items("Time", &presets, Some("Hall"));
         let menu = ids(&items);
         assert!(menu.contains(&format!("{LOAD}Time/Hall")) && menu.contains(&format!("{LOAD}Delay/Dotted")));
         assert!(menu.contains(&format!("{RENAME_PRESET}Hall")) && menu.contains(&format!("{DELETE_PRESET}Hall")));
-        assert!(!ids(&module_items("Time", &presets, Some("Dotted"))).iter().any(|id| id.starts_with(DELETE_PRESET)), "another folder's isn't its to delete");
-        assert_eq!(module_picked(&picked(&format!("{LOAD}Delay/Dotted"), "")), Some(ModulePick::Load { folder: "Delay".into(), name: "Dotted".into() }));
+        assert!(
+            !ids(&module_items("Time", &presets, Some("Dotted")))
+                .iter()
+                .any(|id| id.starts_with(DELETE_PRESET)),
+            "another folder's isn't its to delete"
+        );
+        assert_eq!(
+            module_picked(&picked(&format!("{LOAD}Delay/Dotted"), "")),
+            Some(ModulePick::Load {
+                folder: "Delay".into(),
+                name: "Dotted".into()
+            })
+        );
         assert_eq!(module_picked(&picked(SAVE, "Hall 2")), Some(ModulePick::Save("Hall 2".into())));
-        assert_eq!(module_picked(&picked(&format!("{RENAME_PRESET}Hall"), "Big Hall")), Some(ModulePick::Rename { from: "Hall".into(), to: "Big Hall".into() }));
-        assert_eq!(module_picked(&picked(&format!("{DELETE_PRESET}Hall"), "")), Some(ModulePick::Delete("Hall".into())));
+        assert_eq!(
+            module_picked(&picked(&format!("{RENAME_PRESET}Hall"), "Big Hall")),
+            Some(ModulePick::Rename {
+                from: "Hall".into(),
+                to: "Big Hall".into()
+            })
+        );
+        assert_eq!(
+            module_picked(&picked(&format!("{DELETE_PRESET}Hall"), "")),
+            Some(ModulePick::Delete("Hall".into()))
+        );
         let save = items.iter().find_map(|item| match item {
             Item::Name { id, initial, .. } if id == SAVE => Some(initial.clone()),
             _ => None,
@@ -616,10 +829,22 @@ mod tests {
     fn the_profiles_menu_renames_it_or_makes_a_new_one_three_ways() {
         let taken = vec!["Worship".to_owned(), "New Rig".to_owned()];
         assert_eq!(ids(&profile_items("Worship", &taken)), [RENAME, NEW_FACTORY, NEW_EMPTY, NEW_COPY]);
-        assert_eq!(profile_picked(&picked(RENAME, "Sunday")), Some(ProfilePick::Rename("Sunday".into())));
-        assert_eq!(profile_picked(&picked(NEW_FACTORY, "A")), Some(ProfilePick::New(NewProfile::Factory, "A".into())));
-        assert_eq!(profile_picked(&picked(NEW_EMPTY, "B")), Some(ProfilePick::New(NewProfile::Empty, "B".into())));
-        assert_eq!(profile_picked(&picked(NEW_COPY, "C")), Some(ProfilePick::New(NewProfile::Copy, "C".into())));
+        assert_eq!(
+            profile_picked(&picked(RENAME, "Sunday")),
+            Some(ProfilePick::Rename("Sunday".into()))
+        );
+        assert_eq!(
+            profile_picked(&picked(NEW_FACTORY, "A")),
+            Some(ProfilePick::New(NewProfile::Factory, "A".into()))
+        );
+        assert_eq!(
+            profile_picked(&picked(NEW_EMPTY, "B")),
+            Some(ProfilePick::New(NewProfile::Empty, "B".into()))
+        );
+        assert_eq!(
+            profile_picked(&picked(NEW_COPY, "C")),
+            Some(ProfilePick::New(NewProfile::Copy, "C".into()))
+        );
         let first = profile_items("Worship", &taken).into_iter().find_map(|item| match item {
             Item::Name { id, initial, .. } if id == NEW_EMPTY => Some(initial),
             _ => None,
@@ -636,7 +861,10 @@ mod tests {
         assert_eq!(made.name, "Blank");
         assert!(made.chain.lanes.iter().all(|lane| lane.blocks.is_empty()));
         let copy = done(&p, new_preset_picked(&p, &picked(COPY, "Again")));
-        assert_eq!(copy.stacks[s].patches.last().map(|m| &m.chain.lanes), Some(&p.stacks[s].patches[q].chain.lanes));
+        assert_eq!(
+            copy.stacks[s].patches.last().map(|m| &m.chain.lanes),
+            Some(&p.stacks[s].patches[q].chain.lanes)
+        );
         assert_eq!(ids(&new_preset_items(&p)), [EMPTY, COPY]);
     }
 }

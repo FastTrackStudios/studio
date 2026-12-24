@@ -104,12 +104,18 @@ impl Chord {
         let held = |shift| Modifiers { ctrl, alt, shift, meta };
         // F1 to F12, as the profiles write them (`<C-F1>`).
         if key.len() > 1 && key.starts_with('F') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) {
-            return Some(Chord { key: key.into(), modifiers: held(shift) });
+            return Some(Chord {
+                key: key.into(),
+                modifiers: held(shift),
+            });
         }
         if let Some(name) = named {
             // `+` and `-` are symbols the profiles name: their Shift is in them.
             let symbol = matches!(key, "+" | "-");
-            return Some(Chord { key: name.into(), modifiers: held(shift && !symbol) });
+            return Some(Chord {
+                key: name.into(),
+                modifiers: held(shift && !symbol),
+            });
         }
         let mut chars = key.chars();
         let (Some(one), None) = (chars.next(), chars.next()) else {
@@ -119,15 +125,24 @@ impl Chord {
         if one.is_alphabetic() {
             let plain = !(ctrl || alt || meta);
             return Some(if plain {
-                Chord { key: one.to_string(), modifiers: held(false) }
+                Chord {
+                    key: one.to_string(),
+                    modifiers: held(false),
+                }
             } else {
-                Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
+                Chord {
+                    key: one.to_lowercase().to_string(),
+                    modifiers: held(shift),
+                }
             });
         }
         // A digit with Alt is read by its place on the keyboard (Option+3
         // types `£` on a Mac), so Shift isn't in it: `<A-S-3>`.
         let placed = alt && one.is_ascii_digit();
-        Some(Chord { key: one.to_string(), modifiers: held(shift && placed) })
+        Some(Chord {
+            key: one.to_string(),
+            modifiers: held(shift && placed),
+        })
     }
 }
 
@@ -196,9 +211,16 @@ fn chord(inside: &str) -> Option<Chord> {
     let mut letter = key.chars();
     if let (Some(one), None) = (letter.next(), letter.next())
         && one.is_alphabetic()
-        && modifiers == (Modifiers { shift: true, ..Modifiers::default() })
+        && modifiers
+            == (Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            })
     {
-        return Some(Chord { key: one.to_uppercase().collect(), modifiers: Modifiers::default() });
+        return Some(Chord {
+            key: one.to_uppercase().collect(),
+            modifiers: Modifiers::default(),
+        });
     }
     (!key.is_empty()).then_some(Chord { key, modifiers })
 }
@@ -332,9 +354,10 @@ impl Profile {
     /// A held binding ([`Binding::is_held`], `held`) conflicts only with
     /// another held one on the same keys: it takes no key from a sequence.
     pub fn conflict(&self, keys: &Keys, context: &Context, held: bool) -> Option<&Binding> {
-        self.bindings.iter().filter(|binding| binding.context == *context && binding.is_held() == held).find(|binding| {
-            binding.keys == *keys || (!held && (binding.keys.starts(keys) || keys.starts(&binding.keys)))
-        })
+        self.bindings
+            .iter()
+            .filter(|binding| binding.context == *context && binding.is_held() == held)
+            .find(|binding| binding.keys == *keys || (!held && (binding.keys.starts(keys) || keys.starts(&binding.keys))))
     }
 }
 
@@ -377,7 +400,9 @@ fn check_held(binding: &Binding, is_action: &dyn Fn(&str) -> bool) -> Result<(),
         return Err(KeyError::HeldIsOneKey);
     }
     if !is_action(&release.name) && Command::of_call(release).is_none() {
-        return Err(KeyError::UnknownAction { name: release.name.clone() });
+        return Err(KeyError::UnknownAction {
+            name: release.name.clone(),
+        });
     }
     Ok(())
 }
@@ -440,8 +465,15 @@ impl KeyBindings {
     /// menu to show and the Action List to list.
     #[must_use]
     pub fn keys_for(&self, name: &str) -> Vec<&Keys> {
-        let Some(profile) = self.active.as_deref().and_then(|active| self.profile(active)) else { return Vec::new() };
-        profile.bindings.iter().filter(|binding| binding.run.name == name && binding.run.args.is_empty()).map(|binding| &binding.keys).collect()
+        let Some(profile) = self.active.as_deref().and_then(|active| self.profile(active)) else {
+            return Vec::new();
+        };
+        profile
+            .bindings
+            .iter()
+            .filter(|binding| binding.run.name == name && binding.run.args.is_empty())
+            .map(|binding| &binding.keys)
+            .collect()
     }
 
     /// Your changes to the mouse map ([`MouseBinding`]), in the order made.
@@ -460,7 +492,11 @@ impl KeyBindings {
     /// it stands, for the Action List.
     #[must_use]
     pub fn bound(&self) -> &[Binding] {
-        self.active.as_deref().and_then(|name| self.profile(name)).map(|profile| profile.bindings.as_slice()).unwrap_or_default()
+        self.active
+            .as_deref()
+            .and_then(|name| self.profile(name))
+            .map(|profile| profile.bindings.as_slice())
+            .unwrap_or_default()
     }
 
     /// Profiles as their files hold them, and the one in use: what reading
@@ -469,7 +505,11 @@ impl KeyBindings {
     /// binds both a key and a sequence it starts, [`KeyBindings::lookup`]
     /// runs the exact match.
     pub fn from_profiles(profiles: Vec<Profile>, active: Option<String>) -> KeyBindings {
-        KeyBindings { profiles, active, mouse: Vec::new() }
+        KeyBindings {
+            profiles,
+            active,
+            mouse: Vec::new(),
+        }
     }
 
     pub fn profiles(&self) -> &[Profile] {
@@ -483,9 +523,14 @@ impl KeyBindings {
     /// What `keys` pressed in `context` do with the profile in use: the
     /// context's own binding first, then a global one.
     pub fn lookup(&self, context: &Context, keys: &Keys) -> Lookup<'_> {
-        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Lookup::Miss };
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else {
+            return Lookup::Miss;
+        };
         let in_context = |context: &Context| {
-            let bound = profile.bindings.iter().filter(move |binding| binding.context == *context && !binding.is_held());
+            let bound = profile
+                .bindings
+                .iter()
+                .filter(move |binding| binding.context == *context && !binding.is_held());
             let mut found = Lookup::Miss;
             for binding in bound {
                 if binding.keys == *keys {
@@ -510,7 +555,12 @@ impl KeyBindings {
     pub fn held(&self, context: &Context, chord: &Chord) -> Option<&Binding> {
         let profile = self.active.as_deref().and_then(|name| self.profile(name))?;
         let keys = Keys(alloc::vec![chord.clone()]);
-        let in_context = |context: &Context| profile.bindings.iter().find(|binding| binding.is_held() && binding.context == *context && binding.keys == keys);
+        let in_context = |context: &Context| {
+            profile
+                .bindings
+                .iter()
+                .find(|binding| binding.is_held() && binding.context == *context && binding.keys == keys)
+        };
         in_context(context).or_else(|| in_context(&Context::Global))
     }
 
@@ -521,11 +571,17 @@ impl KeyBindings {
     /// chord that both completes a binding and starts longer ones runs the
     /// binding. Empty when nothing follows (or no profile is in use).
     pub fn continuations(&self, context: &Context, keys: &Keys) -> Vec<Continuation<'_>> {
-        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Vec::new() };
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else {
+            return Vec::new();
+        };
         let mut found: Vec<(Continuation<'_>, bool)> = Vec::new();
         let contexts = [Some(context), (*context != Context::Global).then_some(&Context::Global)];
         for (place, own) in contexts.into_iter().flatten().zip([true, false]) {
-            for binding in profile.bindings.iter().filter(|binding| binding.context == *place && !binding.is_held() && keys.starts(&binding.keys)) {
+            for binding in profile
+                .bindings
+                .iter()
+                .filter(|binding| binding.context == *place && !binding.is_held() && keys.starts(&binding.keys))
+            {
                 let chord = binding.keys.0[keys.0.len()].clone();
                 let completes = binding.keys.0.len() == keys.0.len() + 1;
                 let at = found.iter().position(|(held, _)| held.chord == chord);
@@ -540,7 +596,11 @@ impl KeyBindings {
                 }
                 let mut next = keys.0.clone();
                 next.push(chord.clone());
-                let group_label = profile.labels.iter().find(|label| label.keys.0 == next).map(|label| label.label.as_str());
+                let group_label = profile
+                    .labels
+                    .iter()
+                    .find(|label| label.keys.0 == next)
+                    .map(|label| label.label.as_str());
                 let (next, label) = if completes {
                     (Next::Binding(binding), binding.description.as_deref().or(group_label))
                 } else {
@@ -557,14 +617,23 @@ impl KeyBindings {
     /// The name the profile in use gives `keys` as a group (`z`: "Zoom").
     pub fn label(&self, keys: &Keys) -> Option<&str> {
         let profile = self.active.as_deref().and_then(|name| self.profile(name))?;
-        profile.labels.iter().find(|label| label.keys == *keys).map(|label| label.label.as_str())
+        profile
+            .labels
+            .iter()
+            .find(|label| label.keys == *keys)
+            .map(|label| label.label.as_str())
     }
 
     /// The bindings after `action`, or why it's refused. `is_action` says
     /// whether a name is an action (`actions::is_action`).
     pub fn apply(&self, action: &KeyAction, is_action: &dyn Fn(&str) -> bool) -> Result<KeyBindings, KeyError> {
         let mut next = self.clone();
-        let index = |name: &str| self.profiles.iter().position(|profile| profile.name == name).ok_or(KeyError::NoSuchProfile { name: name.to_string() });
+        let index = |name: &str| {
+            self.profiles
+                .iter()
+                .position(|profile| profile.name == name)
+                .ok_or(KeyError::NoSuchProfile { name: name.to_string() })
+        };
         match action {
             KeyAction::AddProfile { name } => {
                 if name.trim().is_empty() {
@@ -616,7 +685,9 @@ impl KeyBindings {
                     return Err(KeyError::NoKeys);
                 }
                 if !is_action(&binding.run.name) && Command::of_call(&binding.run).is_none() {
-                    return Err(KeyError::UnknownAction { name: binding.run.name.clone() });
+                    return Err(KeyError::UnknownAction {
+                        name: binding.run.name.clone(),
+                    });
                 }
                 check_held(binding, is_action)?;
                 next.put_yours(binding.clone());
@@ -625,12 +696,20 @@ impl KeyBindings {
                 if keys.0.is_empty() {
                     return Err(KeyError::NoKeys);
                 }
-                next.put_yours(Binding { keys: keys.clone(), context: context.clone(), run: Call::new(UNBOUND), description: None, release: None });
+                next.put_yours(Binding {
+                    keys: keys.clone(),
+                    context: context.clone(),
+                    run: Call::new(UNBOUND),
+                    description: None,
+                    release: None,
+                });
             }
             KeyAction::Reset { keys, context } => {
                 let yours = next.yours_mut();
                 let before = yours.bindings.len();
-                yours.bindings.retain(|binding| !(binding.keys == *keys && binding.context == *context));
+                yours
+                    .bindings
+                    .retain(|binding| !(binding.keys == *keys && binding.context == *context));
                 if yours.bindings.len() == before {
                     return Err(KeyError::NotBound { keys: keys.to_string() });
                 }
@@ -646,13 +725,19 @@ impl KeyBindings {
                 next.put_mouse(binding.clone());
             }
             KeyAction::UnbindMouse { place, held } => {
-                next.put_mouse(MouseBinding { place: place.clone(), held: *held, does: UNBOUND.into() });
+                next.put_mouse(MouseBinding {
+                    place: place.clone(),
+                    held: *held,
+                    does: UNBOUND.into(),
+                });
             }
             KeyAction::ResetMouse { place, held } => {
                 let before = next.mouse.len();
                 next.mouse.retain(|binding| !(binding.place == *place && binding.held == *held));
                 if next.mouse.len() == before {
-                    return Err(KeyError::NotBound { keys: alloc::format!("{place} {held:?}") });
+                    return Err(KeyError::NotBound {
+                        keys: alloc::format!("{place} {held:?}"),
+                    });
                 }
             }
             // What's bound is read in the window, which holds the keymap as
@@ -674,7 +759,11 @@ impl KeyBindings {
     /// Your changes' profile, made when there's none yet.
     fn yours_mut(&mut self) -> &mut Profile {
         if self.yours().is_none() {
-            self.profiles.push(Profile { name: YOURS.into(), bindings: Vec::new(), labels: Vec::new() });
+            self.profiles.push(Profile {
+                name: YOURS.into(),
+                bindings: Vec::new(),
+                labels: Vec::new(),
+            });
         }
         self.profiles.iter_mut().find(|profile| profile.name == YOURS).expect("made above")
     }
@@ -682,7 +771,8 @@ impl KeyBindings {
     /// `binding` as your mouse change: in place of any of yours on its
     /// place and keys.
     fn put_mouse(&mut self, binding: MouseBinding) {
-        self.mouse.retain(|held| !(held.place == binding.place && held.held == binding.held));
+        self.mouse
+            .retain(|held| !(held.place == binding.place && held.held == binding.held));
         self.mouse.push(binding);
     }
 

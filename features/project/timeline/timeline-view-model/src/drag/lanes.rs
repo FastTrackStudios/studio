@@ -23,11 +23,20 @@ pub struct TakeLanes<'a> {
 impl<'a> TakeLanes<'a> {
     #[must_use]
     pub fn of(project: &'a ProjectState, timeline: &'a Timeline) -> TakeLanes<'a> {
-        TakeLanes { project, timeline, read: RefCell::default() }
+        TakeLanes {
+            project,
+            timeline,
+            read: RefCell::default(),
+        }
     }
 
     fn with<T>(&self, track: TrackId, read: impl FnOnce(&Comping) -> T) -> T {
-        read(self.read.borrow_mut().entry(track).or_insert_with(|| self.project.comping(Owner::Track(track))))
+        read(
+            self.read
+                .borrow_mut()
+                .entry(track)
+                .or_insert_with(|| self.project.comping(Owner::Track(track))),
+        )
     }
 
     /// Whether `item` is heard anywhere in `range`, as its track's lanes play.
@@ -37,7 +46,11 @@ impl<'a> TakeLanes<'a> {
         self.with(item.track, |comping| match comping.active() {
             None => true,
             Some(Choice::Lane(playing)) => playing == lane,
-            Some(Choice::Comp(comp)) => comping.comp(comp).is_some_and(|comp| comp.areas.iter().any(|area| area.lane == lane && area.start < range.end && area.end > range.start)),
+            Some(Choice::Comp(comp)) => comping.comp(comp).is_some_and(|comp| {
+                comp.areas
+                    .iter()
+                    .any(|area| area.lane == lane && area.start < range.end && area.end > range.start)
+            }),
         })
     }
 
@@ -63,11 +76,23 @@ impl<'a> TakeLanes<'a> {
     #[must_use]
     pub fn crossed(&self, item: &Item, rows: (f64, f64), range: Range) -> bool {
         let Some(lane) = item.lane else { return true };
-        let heard = || self.plays(item, Range { start: range.start.max(item.position), end: range.end.min(item.end()) });
+        let heard = || {
+            self.plays(
+                item,
+                Range {
+                    start: range.start.max(item.position),
+                    end: range.end.min(item.end()),
+                },
+            )
+        };
         if !self.shown(item.track) {
             return heard();
         }
-        let Some((count, n)) = self.with(item.track, |comping| Some((comping.lanes().len(), comping.lanes().iter().position(|own| own.id == lane)?))) else { return false };
+        let Some((count, n)) = self.with(item.track, |comping| {
+            Some((comping.lanes().len(), comping.lanes().iter().position(|own| own.id == lane)?))
+        }) else {
+            return false;
+        };
         let (top, height) = lane_band(1.0, count, n);
         (rows.0 < top + height && rows.1 > top) || (rows.0 < lane_stack(1.0, count).0 && heard())
     }

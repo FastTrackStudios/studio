@@ -65,20 +65,36 @@ fn fake_live(socket: &UdpSocket, beats: &AtomicU64, stop: &AtomicBool) {
             if let Some(hello) = osc::parse_hello(&packet[..size]) {
                 told = Some(hello);
             }
-            let pong = osc::Pong { name: "live".into(), version: "Live 12.1.5".into(), sends_to: told.clone(), commands: None, quiet: None };
+            let pong = osc::Pong {
+                name: "live".into(),
+                version: "Live 12.1.5".into(),
+                sends_to: told.clone(),
+                commands: None,
+                quiet: None,
+            };
             let _ = socket.send_to(&osc::encode_pong(&pong), from);
         }
         if let Some((host, port)) = &told {
             let at = f64::from_bits(beats.load(Ordering::Acquire)) + 0.02;
             beats.store(at.to_bits(), Ordering::Release);
-            let transport = osc::Transport { stamp_ms: at * 500.0, beats: at, playing: true, bpm: 120.0, signature: (4, 4) };
+            let transport = osc::Transport {
+                stamp_ms: at * 500.0,
+                beats: at,
+                playing: true,
+                bpm: 120.0,
+                signature: (4, 4),
+            };
             let _ = socket.send_to(&osc::encode(&transport), (host.as_str(), *port));
         }
     }
 }
 
 fn free_tcp() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port").local_addr().expect("bound").port()
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .expect("a port")
+        .local_addr()
+        .expect("bound")
+        .port()
 }
 
 fn recital() -> Option<PathBuf> {
@@ -140,7 +156,12 @@ impl Show {
         let address = format!("127.0.0.1:{show_port}");
         let link = lan_carrier::Link::open(&address, carrier::PeerId(4_242), pass).expect("dialled");
         let carrier: CarrierRef = Arc::new(link);
-        Show { follower: Follower::studio(address, carrier), started: Instant::now(), base, _app: app }
+        Show {
+            follower: Follower::studio(address, carrier),
+            started: Instant::now(),
+            base,
+            _app: app,
+        }
     }
 
     fn now(&self) -> f64 {
@@ -183,7 +204,13 @@ impl Show {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        let first = heard.unwrap_or_else(|| panic!("never heard a song, playing, in a section: {:?}; Ignition said:\n{}", self.follower.followed(self.now()), self.said()));
+        let first = heard.unwrap_or_else(|| {
+            panic!(
+                "never heard a song, playing, in a section: {:?}; Ignition said:\n{}",
+                self.follower.followed(self.now()),
+                self.said()
+            )
+        });
         eprintln!("heard: {first:?}");
         let later = Instant::now() + Duration::from_secs(2);
         while Instant::now() < later {
@@ -243,7 +270,11 @@ fn signals_follower_hears_ignition_on_its_own_clock_and_its_stop_is_done() {
         if show.follower.followed(now).is_some_and(|followed| !followed.playing) {
             break;
         }
-        assert!(Instant::now() < end, "Ignition never stopped for the follower's press; it said:\n{}", show.said());
+        assert!(
+            Instant::now() < end,
+            "Ignition never stopped for the follower's press; it said:\n{}",
+            show.said()
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }

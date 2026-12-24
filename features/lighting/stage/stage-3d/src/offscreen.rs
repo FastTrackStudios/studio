@@ -25,11 +25,11 @@ use bevy::prelude::On;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::Extent3d;
 
+use crate::DmxUniverses;
 use crate::app::{Headless, VizConfig};
 use crate::budget::Spend;
 use crate::controls::{CameraInput, CameraInputs};
 use crate::gdtf_geometry::GdtfLibrary;
-use crate::DmxUniverses;
 
 /// GPU copies are rows of a multiple of 256 bytes: the readback's.
 const ROW_ALIGN: usize = 256;
@@ -77,7 +77,11 @@ impl Steps {
         let n = self.ms.len().max(1);
         #[expect(clippy::cast_precision_loss, reason = "at most WINDOW steps")]
         let mean_ms = self.ms.iter().sum::<f64>() / n as f64;
-        Timing { pictures: self.pictures, mean_ms, worst_ms: self.ms.iter().copied().fold(0.0, f64::max) }
+        Timing {
+            pictures: self.pictures,
+            mean_ms,
+            worst_ms: self.ms.iter().copied().fold(0.0, f64::max),
+        }
     }
 }
 
@@ -92,7 +96,9 @@ pub const SLOTS: usize = 4;
 /// holds. None: every slot is busy (wait).
 #[must_use]
 pub fn next_slot(from: usize, latest: Option<usize>, held: impl Fn(usize) -> bool) -> Option<usize> {
-    (0..SLOTS).map(|n| (from + n) % SLOTS).find(|slot| Some(*slot) != latest && !held(*slot))
+    (0..SLOTS)
+        .map(|n| (from + n) % SLOTS)
+        .find(|slot| Some(*slot) != latest && !held(*slot))
 }
 
 /// A host's hold on a slot's texture: the stage doesn't draw into it again
@@ -208,7 +214,10 @@ impl Offscreen {
     /// `shown` pixels across and down, spending what `spend` says.
     #[must_use]
     pub fn start(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shown: (u32, u32)) -> Offscreen {
-        let shared = Arc::new(Shared { shown: Mutex::new(shown), ..Shared::default() });
+        let shared = Arc::new(Shared {
+            shown: Mutex::new(shown),
+            ..Shared::default()
+        });
         let on_thread = shared.clone();
         let thread = std::thread::Builder::new()
             .name("stage-3d".to_owned())
@@ -221,7 +230,10 @@ impl Offscreen {
     /// ([`Offscreen::latest_gpu`]): no picture leaves the GPU.
     #[must_use]
     pub fn start_textures(config: VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shown: (u32, u32)) -> Offscreen {
-        let shared = Arc::new(Shared { shown: Mutex::new(shown), ..Shared::default() });
+        let shared = Arc::new(Shared {
+            shown: Mutex::new(shown),
+            ..Shared::default()
+        });
         let on_thread = shared.clone();
         let thread = std::thread::Builder::new()
             .name("stage-3d".to_owned())
@@ -236,7 +248,10 @@ impl Offscreen {
         if let Some(held) = self.shared.held.get(slot) {
             held.fetch_add(1, Ordering::AcqRel);
         }
-        SlotHold { shared: self.shared.clone(), slot }
+        SlotHold {
+            shared: self.shared.clone(),
+            slot,
+        }
     }
 
     /// The newest finished frame, for a stage started with
@@ -268,7 +283,10 @@ impl Offscreen {
     /// finished: a host that draws only when woken shows each as it's made.
     #[must_use]
     pub fn next_picture(&self, after: u64) -> NextPicture {
-        NextPicture { shared: self.shared.clone(), after }
+        NextPicture {
+            shared: self.shared.clone(),
+            after,
+        }
     }
 
     /// The host's hand on the camera (a drag orbits, a pinch dollies,
@@ -299,14 +317,22 @@ impl Drop for Offscreen {
 fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shared: &Shared) {
     let shown = *shared.shown.lock().unwrap_or_else(PoisonError::into_inner);
     let mut size = spend.picture_size(shown);
-    let config = VizConfig { width: size.0, height: size.1, quality: spend.quality, ..config.clone() };
+    let config = VizConfig {
+        width: size.0,
+        height: size.1,
+        quality: spend.quality,
+        ..config.clone()
+    };
     let mut headless = Headless::build(config, dmx, gdtf);
     let target = headless.target_image();
     let read: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
     let into = read.clone();
-    headless.world_mut().spawn(Readback::texture(target.clone())).observe(move |done: On<ReadbackComplete>| {
-        *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(done.data.clone());
-    });
+    headless
+        .world_mut()
+        .spawn(Readback::texture(target.clone()))
+        .observe(move |done: On<ReadbackComplete>| {
+            *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(done.data.clone());
+        });
     let span = tracing::info_span!("stage_3d.offscreen", width = size.0, height = size.1, fps = spend.fps).entered();
     let mut last = Instant::now().checked_sub(spend.frame_time()).unwrap_or_else(Instant::now);
     let mut number = 0;
@@ -318,7 +344,11 @@ fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend:
         let wanted = spend.picture_size(*shared.shown.lock().unwrap_or_else(PoisonError::into_inner));
         if wanted != size {
             if let Some(mut image) = headless.world_mut().resource_mut::<Assets<Image>>().get_mut(&target) {
-                image.resize(Extent3d { width: wanted.0, height: wanted.1, depth_or_array_layers: 1 });
+                image.resize(Extent3d {
+                    width: wanted.0,
+                    height: wanted.1,
+                    depth_or_array_layers: 1,
+                });
             }
             size = wanted;
             *read.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -331,17 +361,29 @@ fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend:
         shared.hand_camera(&mut headless);
         headless.step();
         let ms = last.elapsed().as_secs_f64() * 1e3;
-        let Some(padded) = read.lock().unwrap_or_else(PoisonError::into_inner).take() else { continue };
+        let Some(padded) = read.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+            continue;
+        };
         let Some(rgba) = packed(&padded, size) else { continue };
         number += 1;
-        *shared.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Picture { width: size.0, height: size.1, rgba, number }));
+        *shared.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Picture {
+            width: size.0,
+            height: size.1,
+            rgba,
+            number,
+        }));
         shared.publish(number);
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
         if number % 150 == 0 {
             let timing = steps.timing();
-            tracing::info!(pictures = number, mean_ms = timing.mean_ms, worst_ms = timing.worst_ms, "stage-3d: frame time");
+            tracing::info!(
+                pictures = number,
+                mean_ms = timing.mean_ms,
+                worst_ms = timing.worst_ms,
+                "stage-3d: frame time"
+            );
         }
     }
     drop(span);
@@ -354,11 +396,23 @@ fn draw(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend:
 fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary>, spend: Spend, shared: &Shared) {
     let shown = *shared.shown.lock().unwrap_or_else(PoisonError::into_inner);
     let mut size = spend.picture_size(shown);
-    let config = VizConfig { width: size.0, height: size.1, quality: spend.quality, ..config.clone() };
+    let config = VizConfig {
+        width: size.0,
+        height: size.1,
+        quality: spend.quality,
+        ..config.clone()
+    };
     let mut headless = Headless::build_for_views(config, dmx, gdtf);
     let device = headless.render_device();
     let mut slots: Vec<wgpu::Texture> = (0..SLOTS).map(|_| target(&device, size)).collect();
-    let span = tracing::info_span!("stage_3d.offscreen", width = size.0, height = size.1, fps = spend.fps, into = "textures").entered();
+    let span = tracing::info_span!(
+        "stage_3d.offscreen",
+        width = size.0,
+        height = size.1,
+        fps = spend.fps,
+        into = "textures"
+    )
+    .entered();
     let mut last = Instant::now().checked_sub(spend.frame_time()).unwrap_or_else(Instant::now);
     let mut number: u64 = 0;
     while !shared.stop.load(Ordering::Relaxed) {
@@ -378,8 +432,15 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
         last = Instant::now();
         #[expect(clippy::cast_possible_truncation, reason = "a frame's number modulo a few slots")]
         let from = (number % SLOTS as u64) as usize;
-        let latest = shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|picture| picture.slot);
-        let Some(slot) = next_slot(from, latest, |slot| shared.held.get(slot).is_some_and(|held| held.load(Ordering::Acquire) > 0)) else {
+        let latest = shared
+            .latest_gpu
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|picture| picture.slot);
+        let Some(slot) = next_slot(from, latest, |slot| {
+            shared.held.get(slot).is_some_and(|held| held.load(Ordering::Acquire) > 0)
+        }) else {
             // Every slot shown or still on the host's GPU: a moment.
             std::thread::sleep(std::time::Duration::from_millis(1));
             continue;
@@ -391,14 +452,25 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
         headless.step();
         let ms = last.elapsed().as_secs_f64() * 1e3;
         number += 1;
-        *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture { texture, slot, width: size.0, height: size.1, number });
+        *shared.latest_gpu.lock().unwrap_or_else(PoisonError::into_inner) = Some(GpuPicture {
+            texture,
+            slot,
+            width: size.0,
+            height: size.1,
+            number,
+        });
         shared.publish(number);
         let mut steps = shared.steps.lock().unwrap_or_else(PoisonError::into_inner);
         steps.add(ms);
         steps.pictures = number;
         if number.is_multiple_of(150) {
             let timing = steps.timing();
-            tracing::info!(pictures = number, mean_ms = timing.mean_ms, worst_ms = timing.worst_ms, "stage-3d: frame time");
+            tracing::info!(
+                pictures = number,
+                mean_ms = timing.mean_ms,
+                worst_ms = timing.worst_ms,
+                "stage-3d: frame time"
+            );
         }
     }
     drop(span);
@@ -410,7 +482,11 @@ fn draw_textures(config: &VizConfig, dmx: DmxUniverses, gdtf: Option<GdtfLibrary
 fn target(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("stage-3d picture"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -423,7 +499,10 @@ fn target(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
 
 /// The sRGB view the stage draws `texture` through.
 fn view_of(texture: &wgpu::Texture, size: (u32, u32)) -> bevy::render::texture::ManualTextureView {
-    let view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8UnormSrgb), ..wgpu::TextureViewDescriptor::default() });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+        ..wgpu::TextureViewDescriptor::default()
+    });
     bevy::render::texture::ManualTextureView {
         texture_view: view.into(),
         size: bevy::math::UVec2::new(size.0, size.1),
@@ -470,10 +549,19 @@ mod tests {
         let shared = Arc::new(Shared::default());
         let (a, b) = (Arc::new(Count(AtomicUsize::new(0))), Arc::new(Count(AtomicUsize::new(0))));
         let (wa, wb) = (Waker::from(a.clone()), Waker::from(b.clone()));
-        let mut first = Box::pin(NextPicture { shared: shared.clone(), after: 0 });
-        let mut second = Box::pin(NextPicture { shared: shared.clone(), after: 0 });
+        let mut first = Box::pin(NextPicture {
+            shared: shared.clone(),
+            after: 0,
+        });
+        let mut second = Box::pin(NextPicture {
+            shared: shared.clone(),
+            after: 0,
+        });
         assert!(first.as_mut().poll(&mut Context::from_waker(&wa)).is_pending());
-        assert!(first.as_mut().poll(&mut Context::from_waker(&wa)).is_pending(), "asked again, still one waiter");
+        assert!(
+            first.as_mut().poll(&mut Context::from_waker(&wa)).is_pending(),
+            "asked again, still one waiter"
+        );
         assert!(second.as_mut().poll(&mut Context::from_waker(&wb)).is_pending());
         shared.publish(1);
         assert_eq!((a.0.load(Ordering::SeqCst), b.0.load(Ordering::SeqCst)), (1, 1));
@@ -481,6 +569,11 @@ mod tests {
         // Nobody waiting: a picture wakes nobody, and is there when asked.
         shared.publish(2);
         assert_eq!(a.0.load(Ordering::SeqCst), 1);
-        assert_eq!(Box::pin(NextPicture { shared, after: 1 }).as_mut().poll(&mut Context::from_waker(&wa)), Poll::Ready(2));
+        assert_eq!(
+            Box::pin(NextPicture { shared, after: 1 })
+                .as_mut()
+                .poll(&mut Context::from_waker(&wa)),
+            Poll::Ready(2)
+        );
     }
 }

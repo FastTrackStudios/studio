@@ -428,6 +428,9 @@ impl ArrangeRequest {
     #[must_use]
     pub fn listens(&self) -> bool {
         use ArrangeRequest::{CleanUp, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
-        matches!(self, NormalizeItems { .. } | SplitAtAttacks { .. } | StripSilence { .. } | CleanUp { .. } | Tighten { .. })
+        matches!(
+            self,
+            NormalizeItems { .. } | SplitAtAttacks { .. } | StripSilence { .. } | CleanUp { .. } | Tighten { .. }
+        )
     }
 }

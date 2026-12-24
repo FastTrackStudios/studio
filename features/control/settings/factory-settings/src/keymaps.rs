@@ -96,7 +96,12 @@ mod tests {
         let unserved: Vec<String> = profile
             .bindings
             .iter()
-            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name) && audio_editor::AudioKey::named(&binding.run.name).is_none() && tuning_editor::TuningKey::named(&binding.run.name).is_none())
+            .filter(|binding| {
+                Command::of_call(&binding.run).is_none()
+                    && !actions::is_action(&binding.run.name)
+                    && audio_editor::AudioKey::named(&binding.run.name).is_none()
+                    && tuning_editor::TuningKey::named(&binding.run.name).is_none()
+            })
             .map(|binding| format!("{} → {}", binding.keys, binding.run.name))
             .collect();
         assert!(unserved.is_empty(), "keys that run nothing: {unserved:#?}");
@@ -134,7 +139,11 @@ mod tests {
         };
         assert_eq!(run("<C-a>"), Some(Command::MidiSelectAll));
         assert_eq!(run("<D-a>"), Some(Command::MidiSelectAll));
-        assert_eq!(run("<delete>"), Some(Command::MidiDeleteNotes), "in the MIDI editor, not the arrangement's delete");
+        assert_eq!(
+            run("<delete>"),
+            Some(Command::MidiDeleteNotes),
+            "in the MIDI editor, not the arrangement's delete"
+        );
         assert_eq!(run("<S-up>"), Some(Command::MidiTransposeNotes { semitones: 12 }));
         assert_eq!(run("<left>"), Some(Command::MidiNudgeNotes { cells: -1 }));
         assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
@@ -146,7 +155,12 @@ mod tests {
     fn every_key_of_the_note_editor_is_bound_in_its_context() {
         let context = Context::Custom("tuning".into());
         let profile = factory().profile(NAME);
-        let bound: Vec<_> = profile.bindings.iter().filter(|binding| binding.context == context).filter_map(|binding| tuning_editor::TuningKey::named(&binding.run.name)).collect();
+        let bound: Vec<_> = profile
+            .bindings
+            .iter()
+            .filter(|binding| binding.context == context)
+            .filter_map(|binding| tuning_editor::TuningKey::named(&binding.run.name))
+            .collect();
         for key in tuning_editor::TuningKey::ALL {
             assert!(bound.contains(&key), "{} has no key", key.name());
         }
@@ -161,7 +175,11 @@ mod tests {
         };
         assert_eq!(run("f").as_deref(), Some("audio_editor.fit_all"));
         assert_eq!(run("=").as_deref(), Some("audio_editor.zoom_in"));
-        assert_eq!(run("<minus>").as_deref(), Some("audio_editor.zoom_out"), "the editor's, not the arrangement's zoom");
+        assert_eq!(
+            run("<minus>").as_deref(),
+            Some("audio_editor.zoom_out"),
+            "the editor's, not the arrangement's zoom"
+        );
     }
 
     #[test]
@@ -170,13 +188,21 @@ mod tests {
         let chart = Context::Custom("chart".into());
         let in_chart = |keys: &str| {
             let keys = Keys::parse(keys).expect("keys");
-            profile.bindings.iter().find(|binding| binding.keys == keys && binding.context == chart).map(|binding| binding.run.clone())
+            profile
+                .bindings
+                .iter()
+                .find(|binding| binding.keys == keys && binding.context == chart)
+                .map(|binding| binding.run.clone())
         };
         assert_eq!(in_chart("n").map(|run| run.name), Some("chart_view.note_input_by_name".to_owned()));
         assert_eq!(in_chart("<C-k>").map(|run| run.name), Some("chart_view.type_chord".to_owned()));
         let step = in_chart("<left>").expect("← steps back");
         assert_eq!(key_profiles::bridge::said(&step), "chart_view.step_chart by=-1");
-        assert_eq!(bound(&profile, "b").as_deref(), Some("command.toggle_browser"), "b stays the browser outside the chart");
+        assert_eq!(
+            bound(&profile, "b").as_deref(),
+            Some("command.toggle_browser"),
+            "b stays the browser outside the chart"
+        );
         assert!(profile.bindings.iter().filter(|binding| binding.context == chart).count() > 80);
     }
 
@@ -186,7 +212,11 @@ mod tests {
         let stage = Context::Custom("stage".into());
         let in_stage = |keys: &str| {
             let keys = Keys::parse(keys).expect("keys");
-            profile.bindings.iter().find(|binding| binding.keys == keys && binding.context == stage).map(|binding| key_profiles::bridge::said(&binding.run))
+            profile
+                .bindings
+                .iter()
+                .find(|binding| binding.keys == keys && binding.context == stage)
+                .map(|binding| key_profiles::bridge::said(&binding.run))
         };
         assert_eq!(in_stage("<escape>").as_deref(), Some("stage_camera.camera_back"));
         assert_eq!(in_stage("3").as_deref(), Some("stage_camera.recall_camera slot=3"));
@@ -201,8 +231,15 @@ mod tests {
         let z = Keys::parse("z").expect("z").0[0].clone();
         let held = keys.held(&Context::Main, &z).expect("z is held in the arrangement");
         assert_eq!(key_profiles::bridge::said(&held.run), "arrangement.arm_tool tool=fts.zoom");
-        assert_eq!(held.release.as_ref().map(key_profiles::bridge::said).as_deref(), Some("arrangement.arm_tool tool=fts.arrange"));
-        assert_eq!(keys.lookup(&Context::Main, &Keys::parse("z").expect("z")), key_bindings::Lookup::Prefix, "still the zoom group's first key");
+        assert_eq!(
+            held.release.as_ref().map(key_profiles::bridge::said).as_deref(),
+            Some("arrangement.arm_tool tool=fts.arrange")
+        );
+        assert_eq!(
+            keys.lookup(&Context::Main, &Keys::parse("z").expect("z")),
+            key_bindings::Lookup::Prefix,
+            "still the zoom group's first key"
+        );
         assert!(keys.held(&Context::Midi, &z).is_none(), "not in the MIDI editor");
     }
 

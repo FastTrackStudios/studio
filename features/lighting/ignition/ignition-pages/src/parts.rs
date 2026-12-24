@@ -189,7 +189,11 @@ pub fn Fader(
     });
     let shown = value.clamp(0.0, 1.0) * 100.0;
     let paint = fill.map_or_else(String::new, |fill| format!("background:{fill};"));
-    let (grown, thumb) = if upright { (format!("height:{shown:.1}%;"), format!("bottom:{shown:.1}%;")) } else { (format!("width:{shown:.1}%;"), format!("left:{shown:.1}%;")) };
+    let (grown, thumb) = if upright {
+        (format!("height:{shown:.1}%;"), format!("bottom:{shown:.1}%;"))
+    } else {
+        (format!("width:{shown:.1}%;"), format!("left:{shown:.1}%;"))
+    };
     rsx! {
         div { class: if upright { "gn-fader up {class}" } else { "gn-fader {class}" }, "data-fader": "{name}", "data-value": "{shown.round()}", role: "slider", aria_label: "{name}", aria_valuenow: "{shown.round()}",
             onmounted: move |event: MountedEvent| {
@@ -297,7 +301,13 @@ pub fn Guarded(
 
 /// A row of choices, one on: `(what, its word, on)`.
 #[component]
-pub fn Seg<T: Clone + PartialEq + 'static>(options: Vec<(T, String)>, on: T, pick: EventHandler<T>, #[props(default)] mark: &'static str, #[props(default)] class: &'static str) -> Element {
+pub fn Seg<T: Clone + PartialEq + 'static>(
+    options: Vec<(T, String)>,
+    on: T,
+    pick: EventHandler<T>,
+    #[props(default)] mark: &'static str,
+    #[props(default)] class: &'static str,
+) -> Element {
     rsx! {
         div { class: "gn-seg {class}", role: "tablist", "data-seg": "{mark}",
             for (value , word) in options {
@@ -321,7 +331,11 @@ pub fn bands(colours: &[String]) -> String {
         [one] => one.clone(),
         many => {
             let band = 100.0 / many.len() as f64;
-            let stops: Vec<String> = many.iter().enumerate().map(|(n, colour)| format!("{colour} {:.1}% {:.1}%", band * n as f64, band * (n + 1) as f64)).collect();
+            let stops: Vec<String> = many
+                .iter()
+                .enumerate()
+                .map(|(n, colour)| format!("{colour} {:.1}% {:.1}%", band * n as f64, band * (n + 1) as f64))
+                .collect();
             format!("linear-gradient(90deg, {})", stops.join(", "))
         }
     }

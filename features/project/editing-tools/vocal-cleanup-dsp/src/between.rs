@@ -42,10 +42,22 @@ pub fn between_phrases(samples: &[f32], rate: f64, settings: &Settings) -> Vec<F
     let levels = levels(samples, rate);
     let Some(range) = Range::of(&levels, settings.threshold_db) else {
         let end = samples.len() as f64 / rate;
-        let silence = Found { kind: Kind::Silence, start: 0.0, end, peak_db: FLOOR_DB, sure: 1.0 };
+        let silence = Found {
+            kind: Kind::Silence,
+            start: 0.0,
+            end,
+            peak_db: FLOOR_DB,
+            sure: 1.0,
+        };
         return if end >= settings.least_silence { vec![silence] } else { Vec::new() };
     };
-    let part = Part { samples, rate, hop: hop(rate), range, settings };
+    let part = Part {
+        samples,
+        rate,
+        hop: hop(rate),
+        range,
+        settings,
+    };
     let looks = looks(samples, rate, &levels, &range);
     let marks = marks(&levels, &looks, &range);
     let sung = sung(&marks, &levels, &looks);
@@ -121,12 +133,19 @@ fn sung(marks: &[Mark], levels: &[f64], looks: &[Look]) -> Vec<bool> {
     // Consonants, and the ones that hang on those ("sts"): both ways, twice over.
     let sounds = runs(marks, |m| *m != Mark::Quiet);
     for last in [false, false, true] {
-        let left: Vec<_> = sounds.iter().flat_map(|(from, to)| pieces(marks, &sung, levels, *from, *to)).collect();
+        let left: Vec<_> = sounds
+            .iter()
+            .flat_map(|(from, to)| pieces(marks, &sung, levels, *from, *to))
+            .collect();
         for (from, to) in left {
             let long = to - from;
             let (before, after) = touches(&sung, from, to);
             let hiss = marks[from..to].iter().filter(|m| **m == Mark::Hiss).count() * 2 > long;
-            let most = if hiss { frames(0.35) } else { frames(if before { WORD_AIR.1 } else { WORD_AIR.0 }) };
+            let most = if hiss {
+                frames(0.35)
+            } else {
+                frames(if before { WORD_AIR.1 } else { WORD_AIR.0 })
+            };
             // A hum on a word is the word: no breath has so plain a spectrum.
             let hum = looks[from..to].iter().map(|l| l.flat).sum::<f64>() / (long as f64) < 0.06;
             let ends = hum || before && dies_away(&levels[from..to]);
@@ -235,7 +254,13 @@ impl Part<'_> {
 
     fn found(&self, kind: Kind, from: usize, to: usize, sure: f64) -> Found {
         let piece = &self.samples[(from * self.hop).min(self.samples.len())..(to * self.hop).min(self.samples.len())];
-        Found { kind, start: self.seconds(from), end: self.seconds(to), peak_db: peak_db(piece), sure: sure.clamp(0.0, 1.0) }
+        Found {
+            kind,
+            start: self.seconds(from),
+            end: self.seconds(to),
+            peak_db: peak_db(piece),
+            sure: sure.clamp(0.0, 1.0),
+        }
     }
 
     /// Everything in one gap, in order.
@@ -254,7 +279,8 @@ impl Part<'_> {
         for (a, b) in sounds {
             let long = (b - a) as f64 * HOP;
             let kind = if (BREATH.0..=BREATH.1).contains(&long) {
-                self.breath(a, b, levels, looks, marks).map(|sure| self.found(Kind::Breath, a, b, sure))
+                self.breath(a, b, levels, looks, marks)
+                    .map(|sure| self.found(Kind::Breath, a, b, sure))
             } else {
                 None
             };
@@ -334,7 +360,13 @@ impl Part<'_> {
             return None;
         }
         let piece = &self.samples[(low * self.rate) as usize..((high * self.rate) as usize).min(self.samples.len())];
-        Some(Found { kind: Kind::Click, start: low, end: high, peak_db: peak_db(piece), sure: ramp(out_db, least - 6.0, least + 14.0) })
+        Some(Found {
+            kind: Kind::Click,
+            start: low,
+            end: high,
+            peak_db: peak_db(piece),
+            sure: ramp(out_db, least - 6.0, least + 14.0),
+        })
     }
 
     /// What is left between two finds: silence, or a floor loud enough to hear.
@@ -348,7 +380,11 @@ impl Part<'_> {
         let hum = mean > -60.0 && mean > self.range.loud - 45.0;
         let kind = if hum { Kind::Noise } else { Kind::Silence };
         let sure = if hum { 0.6 } else { ramp(self.range.open - mean, 0.0, 9.0) };
-        out.push(Found { start, end, ..self.found(kind, from, to, sure) });
+        out.push(Found {
+            start,
+            end,
+            ..self.found(kind, from, to, sure)
+        });
     }
 }
 

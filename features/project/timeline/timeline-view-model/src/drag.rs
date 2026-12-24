@@ -13,9 +13,9 @@
 //! which tool a press would take up.
 
 use comping::{Area, CompId, CompingAction, Edge, LaneId};
-use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use item::{Item, ItemAction, ItemId};
-use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, RazorArea, Range, Spot, Timeline, TimelineAction, Tool, View};
+use project::{ProjectState, lanes::LaneAction, lanes::Owner};
+use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
 
 use crate::Edit;
@@ -52,19 +52,41 @@ pub enum ItemEdge {
 pub enum Grab {
     /// An item's body: it moves (or, `copy`, a copy goes) with the pointer,
     /// `offset` seconds behind it.
-    Move { item: ItemId, track: TrackId, position: f64, offset: f64, copy: bool },
+    Move {
+        item: ItemId,
+        track: TrackId,
+        position: f64,
+        offset: f64,
+        copy: bool,
+    },
     /// An item's edge: it follows the pointer, the other stays.
-    Trim { item: ItemId, edge: ItemEdge, start: f64, end: f64 },
+    Trim {
+        item: ItemId,
+        edge: ItemEdge,
+        start: f64,
+        end: f64,
+    },
     /// A stretch of time from `from`.
     Range { from: f64 },
     /// A lane of a track whose lanes are shown: an area of `comp` on `lane`
     /// from `from`.
-    Swipe { track: TrackId, comp: CompId, lane: LaneId, from: f64 },
+    Swipe {
+        track: TrackId,
+        comp: CompId,
+        lane: LaneId,
+        from: f64,
+    },
     /// Where `comp` goes from one take to another, or starts or ends: the
     /// `edge` of its area `index`, at `at` seconds. It follows the pointer,
     /// the area on its other side with it; with Ctrl held the pointer pulls
     /// a crossfade out of it.
-    Seam { track: TrackId, comp: CompId, index: u32, edge: Edge, at: f64 },
+    Seam {
+        track: TrackId,
+        comp: CompId,
+        index: u32,
+        edge: Edge,
+        at: f64,
+    },
     /// A rectangle from `from`: the items inside are selected (`add`: as well).
     Marquee { from: PointerAt, add: bool },
     /// A razor area from `from` (`add`: as well as the others).
@@ -82,7 +104,12 @@ pub enum Grab {
     Gain { item: ItemId, from: f64, line: f64 },
     /// An item's fade, held `from` down its box when it bent by `curve` (as
     /// it sounds): the pointer's `across` is down that box.
-    FadeCurve { item: ItemId, edge: ItemEdge, from: f64, curve: f64 },
+    FadeCurve {
+        item: ItemId,
+        edge: ItemEdge,
+        from: f64,
+        curve: f64,
+    },
     /// An item's fade pressed: let go, it's the next shape.
     NextFadeShape { item: ItemId, edge: ItemEdge },
     /// Where two items meet, grabbed at `from` seconds.
@@ -105,7 +132,11 @@ impl Grab {
     #[must_use]
     pub fn held_again(self, across: f64, held: Held) -> Grab {
         match self {
-            Grab::Gain { item, from, line } => Grab::Gain { item, from: across, line: land::gain_line((from, line), across, held) },
+            Grab::Gain { item, from, line } => Grab::Gain {
+                item,
+                from: across,
+                line: land::gain_line((from, line), across, held),
+            },
             other => other,
         }
     }
@@ -162,7 +193,10 @@ impl Under<'_> {
             (Place::Item, on_item && self.edge.is_none()),
             (Place::EmptyLane, !on_item),
         ];
-        places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))
+        places
+            .into_iter()
+            .filter(|(_, here)| *here)
+            .find_map(|(place, _)| bindings.does(place, held))
     }
 }
 
@@ -193,9 +227,21 @@ pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 /// item's edge (within [`EDGE_PX`]) or body (the last drawn, on top, wins),
 /// or empty lane space; the bindings say what a drag from there does.
 /// Nothing over no track, or when nothing is bound.
-pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: Option<LaneId>, pixels_per_second: f64, held: Held, bindings: &Bindings) -> Option<Grab> {
+pub fn press(
+    project: &ProjectState,
+    timeline: &Timeline,
+    at: PointerAt,
+    lane: Option<LaneId>,
+    pixels_per_second: f64,
+    held: Held,
+    bindings: &Bindings,
+) -> Option<Grab> {
     let track = at.track?;
-    let in_razor = timeline.presence.razor.iter().any(|area| area.track == track && area.range.contains(at.seconds));
+    let in_razor = timeline
+        .presence
+        .razor
+        .iter()
+        .any(|area| area.track == track && area.range.contains(at.seconds));
     let near = EDGE_PX / pixels_per_second.max(f64::EPSILON);
     let lanes = TakeLanes::of(project, timeline);
     let hit = project
@@ -204,7 +250,16 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
         .iter()
         .rev()
         .filter(|item| item.track == track && at.seconds >= item.position - near && at.seconds <= item.end() + near)
-        .find(|item| lanes.under(item, lane, Range { start: at.seconds - near, end: at.seconds + near }));
+        .find(|item| {
+            lanes.under(
+                item,
+                lane,
+                Range {
+                    start: at.seconds - near,
+                    end: at.seconds + near,
+                },
+            )
+        });
     let edge = hit.and_then(|item| {
         if (at.seconds - item.position).abs() <= near {
             Some(ItemEdge::Start)
@@ -225,7 +280,11 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             None
         }
     });
-    let on_line = |item: &&Item| edge.is_none() && timeline.presence.items.contains(&item.id) && gain::of(item).is_some_and(|db| (at.across - gain::line(db)).abs() <= GAIN_ACROSS);
+    let on_line = |item: &&Item| {
+        edge.is_none()
+            && timeline.presence.items.contains(&item.id)
+            && gain::of(item).is_some_and(|db| (at.across - gain::line(db)).abs() <= GAIN_ACROSS)
+    };
     let under = Under {
         item: hit,
         edge,
@@ -244,27 +303,60 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
 /// area of the comp starts or ends, that seam.
 #[must_use]
 pub fn on_seam(project: &ProjectState, grab: Grab, near: f64) -> Grab {
-    let Grab::Swipe { track, comp, lane, from } = grab else { return grab };
+    let Grab::Swipe { track, comp, lane, from } = grab else {
+        return grab;
+    };
     let comping = project.comping(Owner::Track(track));
     let Some(made) = comping.comp(comp) else { return grab };
-    let edges = made.areas.iter().zip(0_u32..).flat_map(|(area, index)| [(area, index, Edge::Start, area.start), (area, index, Edge::End, area.end)]);
+    let edges = made
+        .areas
+        .iter()
+        .zip(0_u32..)
+        .flat_map(|(area, index)| [(area, index, Edge::Start, area.start), (area, index, Edge::End, area.end)]);
     // A seam is held from either lane it joins: its own edge, or its neighbour's.
     let nearest = edges
         .filter(|(area, ..)| area.lane == lane)
         .map(|(_, index, edge, at)| (index, edge, at))
         .filter(|(.., at)| (from - at).abs() <= near)
         .min_by(|a, b| (from - a.2).abs().total_cmp(&(from - b.2).abs()));
-    nearest.map_or(grab, |(index, edge, at)| Grab::Seam { track, comp, index, edge, at })
+    nearest.map_or(grab, |(index, edge, at)| Grab::Seam {
+        track,
+        comp,
+        index,
+        edge,
+        at,
+    })
 }
 
 /// Where a seam pulled to `to` seconds lands: neither it nor the area beside
 /// it left shorter than [`SHORTEST`], nor an area it doesn't touch crossed.
 fn seam_to(areas: &[Area], index: u32, edge: Edge, to: f64) -> f64 {
     let Some(area) = areas.get(index as usize) else { return to };
-    let (before, after) = (index.checked_sub(1).and_then(|n| areas.get(n as usize)), areas.get(index as usize + 1));
+    let (before, after) = (
+        index.checked_sub(1).and_then(|n| areas.get(n as usize)),
+        areas.get(index as usize + 1),
+    );
     let (low, high) = match edge {
-        Edge::Start => (before.map_or(0.0, |other| if other.end == area.start { other.start + SHORTEST } else { other.end }), area.end - SHORTEST),
-        Edge::End => (area.start + SHORTEST, after.map_or(f64::INFINITY, |other| if other.start == area.end { other.end - SHORTEST } else { other.start })),
+        Edge::Start => (
+            before.map_or(0.0, |other| {
+                if other.end == area.start {
+                    other.start + SHORTEST
+                } else {
+                    other.end
+                }
+            }),
+            area.end - SHORTEST,
+        ),
+        Edge::End => (
+            area.start + SHORTEST,
+            after.map_or(f64::INFINITY, |other| {
+                if other.start == area.end {
+                    other.end - SHORTEST
+                } else {
+                    other.start
+                }
+            }),
+        ),
     };
     to.min(high).max(low)
 }
@@ -274,7 +366,9 @@ fn seam_to(areas: &[Area], index: u32, edge: Edge, to: f64) -> f64 {
 /// longer than its area has left beside its other fade.
 fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, edge: Edge, length: f64) -> Vec<CompingAction> {
     let comping = project.comping(Owner::Track(track));
-    let Some(areas) = comping.comp(comp).map(|comp| &comp.areas) else { return Vec::new() };
+    let Some(areas) = comping.comp(comp).map(|comp| &comp.areas) else {
+        return Vec::new();
+    };
     let Some(area) = areas.get(index as usize) else { return Vec::new() };
     let (at, beside) = match edge {
         Edge::Start => (area.start, index.checked_sub(1)),
@@ -286,11 +380,23 @@ fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, 
             Edge::Start => (length.min(area.length() - area.fade_out), area.fade_out),
             Edge::End => (area.fade_in, length.min(area.length() - area.fade_in)),
         };
-        ((fade_in, fade_out) != (area.fade_in, area.fade_out)).then_some(CompingAction::SetCompAreaFades { comp, index, fade_in, fade_out })
+        ((fade_in, fade_out) != (area.fade_in, area.fade_out)).then_some(CompingAction::SetCompAreaFades {
+            comp,
+            index,
+            fade_in,
+            fade_out,
+        })
     };
     let other = if edge == Edge::Start { Edge::End } else { Edge::Start };
-    let joined = beside.filter(|beside| areas.get(*beside as usize).is_some_and(|next| if edge == Edge::Start { next.end == at } else { next.start == at }));
-    faded(index, edge).into_iter().chain(joined.and_then(|beside| faded(beside, other))).collect()
+    let joined = beside.filter(|beside| {
+        areas
+            .get(*beside as usize)
+            .is_some_and(|next| if edge == Edge::Start { next.end == at } else { next.start == at })
+    });
+    faded(index, edge)
+        .into_iter()
+        .chain(joined.and_then(|beside| faded(beside, other)))
+        .collect()
 }
 
 /// A click on a take: the comp's area there comes from `lane`; where the
@@ -301,12 +407,33 @@ fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at
     let made = comping.comp(comp);
     let areas = made.map_or(&[][..], |comp| &comp.areas);
     if let Some((area, index)) = areas.iter().zip(0_u32..).find(|(area, _)| (area.start..area.end).contains(&at)) {
-        return if area.lane == lane { Vec::new() } else { vec![CompingAction::SetCompAreaLane { comp, index, lane }] };
+        return if area.lane == lane {
+            Vec::new()
+        } else {
+            vec![CompingAction::SetCompAreaLane { comp, index, lane }]
+        };
     }
-    let Some(item) = project.items.on(track).find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&at)) else { return Vec::new() };
-    let start = areas.iter().map(|area| area.end).filter(|end| *end <= at).fold(item.position, f64::max);
-    let end = areas.iter().map(|area| area.start).filter(|start| *start > at).fold(item.end(), f64::min);
-    let area = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
+    let Some(item) = project
+        .items
+        .on(track)
+        .find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&at))
+    else {
+        return Vec::new();
+    };
+    let start = areas
+        .iter()
+        .map(|area| area.end)
+        .filter(|end| *end <= at)
+        .fold(item.position, f64::max);
+    let end = areas
+        .iter()
+        .map(|area| area.start)
+        .filter(|start| *start > at)
+        .fold(item.end(), f64::min);
+    let area = CompingAction::AddCompArea {
+        comp,
+        area: Area::new(start, end, lane),
+    };
     match made {
         Some(_) => vec![area],
         None => first_comp(comp, area),
@@ -315,7 +442,14 @@ fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at
 
 /// The takes' first comp, made and chosen, then `area` put in it.
 fn first_comp(comp: CompId, area: CompingAction) -> Vec<CompingAction> {
-    vec![CompingAction::CreateComp { id: comp, name: "Comp".into() }, CompingAction::SetActiveComp { id: Some(comp) }, area]
+    vec![
+        CompingAction::CreateComp {
+            id: comp,
+            name: "Comp".into(),
+        },
+        CompingAction::SetActiveComp { id: Some(comp) },
+        area,
+    ]
 }
 
 /// What `does`, started at `at` over `under`, takes hold of. None when what
@@ -328,36 +462,88 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
     // The fade under the pointer, by its handle or anywhere along it.
     let fade = under.fade.or(under.faded);
     Some(match does {
-        Does::Marquee | Does::MarqueeAdd => Grab::Marquee { from: at, add: does == Does::MarqueeAdd },
-        Does::Razor | Does::RazorAdd => Grab::Razor { from: at, add: does == Does::RazorAdd },
+        Does::Marquee | Does::MarqueeAdd => Grab::Marquee {
+            from: at,
+            add: does == Does::MarqueeAdd,
+        },
+        Does::Razor | Does::RazorAdd => Grab::Razor {
+            from: at,
+            add: does == Does::RazorAdd,
+        },
         Does::MoveRazor => Grab::MoveRazor { from: at.seconds },
         Does::SelectTime => Grab::Range { from: at.seconds },
         Does::Swipe => {
             let (track, comp, lane) = under.swipe?;
-            Grab::Swipe { track, comp, lane, from: at.seconds }
+            Grab::Swipe {
+                track,
+                comp,
+                lane,
+                from: at.seconds,
+            }
         }
         Does::MoveItem | Does::CopyItem => {
             let item = hit?;
-            Grab::Move { item: item.id, track: item.track, position: item.position, offset: at.seconds - item.position, copy: does == Does::CopyItem }
+            Grab::Move {
+                item: item.id,
+                track: item.track,
+                position: item.position,
+                offset: at.seconds - item.position,
+                copy: does == Does::CopyItem,
+            }
         }
         Does::Trim => {
             let item = hit?;
-            Grab::Trim { item: item.id, edge: under.edge?, start: item.position, end: item.end() }
+            Grab::Trim {
+                item: item.id,
+                edge: under.edge?,
+                start: item.position,
+                end: item.end(),
+            }
         }
-        Does::Stretch => Grab::Stretch { item: hit?.id, edge: under.edge? },
-        Does::Fade => Grab::Fade { item: hit?.id, edge: under.fade? },
+        Does::Stretch => Grab::Stretch {
+            item: hit?.id,
+            edge: under.edge?,
+        },
+        Does::Fade => Grab::Fade {
+            item: hit?.id,
+            edge: under.fade?,
+        },
         Does::FadeCurve => {
             let (item, edge) = (hit?, fade?);
-            Grab::FadeCurve { item: item.id, edge, from, curve: fades::turned(edge, fades::at(item, edge).curve) }
+            Grab::FadeCurve {
+                item: item.id,
+                edge,
+                from,
+                curve: fades::turned(edge, fades::at(item, edge).curve),
+            }
         }
-        Does::NextFadeShape => Grab::NextFadeShape { item: hit?.id, edge: fade? },
-        Does::Slip => Grab::Slip { item: hit?.id, from: at.seconds },
+        Does::NextFadeShape => Grab::NextFadeShape {
+            item: hit?.id,
+            edge: fade?,
+        },
+        Does::Slip => Grab::Slip {
+            item: hit?.id,
+            from: at.seconds,
+        },
         Does::Gain => {
             let item = hit?;
-            Grab::Gain { item: item.id, from, line: gain::line(gain::of(item)?) }
+            Grab::Gain {
+                item: item.id,
+                from,
+                line: gain::line(gain::of(item)?),
+            }
         }
-        Does::Crossfade => Grab::Roll { join: under.join?, from: at.seconds },
-        Does::Roll => Grab::Roll { join: Join { part: Part::Middle, ..under.join? }, from: at.seconds },
+        Does::Crossfade => Grab::Roll {
+            join: under.join?,
+            from: at.seconds,
+        },
+        Does::Roll => Grab::Roll {
+            join: Join {
+                part: Part::Middle,
+                ..under.join?
+            },
+            from: at.seconds,
+        },
     })
 }
 
@@ -366,10 +552,10 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
 #[must_use]
 pub fn swipe_comp(project: &ProjectState, track: TrackId) -> CompId {
     let comping = project.comping(Owner::Track(track));
-    comping
-        .active_comp()
-        .or_else(|| comping.comps().first())
-        .map_or_else(|| CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1), |comp| comp.id)
+    comping.active_comp().or_else(|| comping.comps().first()).map_or_else(
+        || CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1),
+        |comp| comp.id,
+    )
 }
 
 /// The tool a press that takes hold of `grab` is: what the pointer shows,
@@ -389,7 +575,11 @@ pub fn tool_of(grab: &Grab) -> Tool {
 
 /// Where `at` is, as presence: its time, track and how far down the row.
 pub fn spot(at: PointerAt) -> Spot {
-    Spot { seconds: at.seconds, track: at.track, down: at.across.clamp(0.0, 1.0) }
+    Spot {
+        seconds: at.seconds,
+        track: at.track,
+        down: at.across.clamp(0.0, 1.0),
+    }
 }
 
 /// Where `grab`, dragged to `at` with `held` keys, would land if let go
@@ -399,7 +589,13 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
     match grab {
         Grab::Range { from } => stretch(from, at.seconds).map(|range| Gesture::Time { range }),
         Grab::Swipe { track, from, .. } => stretch(from, at.seconds).map(|range| Gesture::Swipe { track, range }),
-        Grab::Seam { track, comp, index, edge, at: was } => {
+        Grab::Seam {
+            track,
+            comp,
+            index,
+            edge,
+            at: was,
+        } => {
             let comping = project.comping(Owner::Track(track));
             let area = comping.comp(comp)?.areas.get(index as usize)?;
             let range = if held.ctrl {
@@ -415,16 +611,27 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
             };
             stretch(range.0, range.1).map(|range| Gesture::Swipe { track, range })
         }
-        Grab::Marquee { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Marquee { from: spot(from), to: spot(at) }),
-        Grab::Razor { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Razor { from: spot(from), to: spot(at) }),
+        Grab::Marquee { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Marquee {
+            from: spot(from),
+            to: spot(at),
+        }),
+        Grab::Razor { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Razor {
+            from: spot(from),
+            to: spot(at),
+        }),
         Grab::MoveRazor { from } => {
             let by = at.seconds - from;
-            (by != 0.0).then_some(Gesture::MoveRazor { by, copy: bindings.copies(held) })
+            (by != 0.0).then_some(Gesture::MoveRazor {
+                by,
+                copy: bindings.copies(held),
+            })
         }
         // A press alone: nothing on its way.
         Grab::NextFadeShape { .. } => None,
         // The item held; what goes along with it is [`land::land`]'s.
-        _ => land::land(project, &Timeline::default(), grab, at, held, bindings).first().map(land::Landing::gesture),
+        _ => land::land(project, &Timeline::default(), grab, at, held, bindings)
+            .first()
+            .map(land::Landing::gesture),
     }
 }
 
@@ -432,7 +639,15 @@ pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, b
 /// its edit group too ([`ProjectState::comped_across_group`]); where the
 /// group can't follow (a track of it without the take), on the track alone.
 pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, actions: &[CompingAction]) -> Edit {
-    let alone = || actions.iter().map(|action| LaneAction { owner: Owner::Track(track), action: action.clone() }).collect();
+    let alone = || {
+        actions
+            .iter()
+            .map(|action| LaneAction {
+                owner: Owner::Track(track),
+                action: action.clone(),
+            })
+            .collect()
+    };
     let spread: Vec<LaneAction> = project.comped_across_group(track, actions).unwrap_or_else(|_| alone());
     match <[LaneAction; 1]>::try_from(spread) {
         Ok([one]) => Edit::Project(one.into()),
@@ -446,19 +661,41 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
 pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Edit> {
     let one = |edit: Edit| vec![edit];
     match grab {
-        Grab::Range { from } => stretch(from, at.seconds).map_or_else(Vec::new, |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into())),
+        Grab::Range { from } => {
+            stretch(from, at.seconds).map_or_else(
+                Vec::new,
+                |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into()),
+            )
+        }
         Grab::Swipe { track, comp, lane, from } => {
             let actions = match stretch(from, at.seconds) {
                 Some(Range { start, end }) => {
-                    let swiped = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
-                    if project.comping(Owner::Track(track)).comp(comp).is_some() { vec![swiped] } else { first_comp(comp, swiped) }
+                    let swiped = CompingAction::AddCompArea {
+                        comp,
+                        area: Area::new(start, end, lane),
+                    };
+                    if project.comping(Owner::Track(track)).comp(comp).is_some() {
+                        vec![swiped]
+                    } else {
+                        first_comp(comp, swiped)
+                    }
                 }
                 // Not dragged: a click chooses the take there.
                 None => choose(project, track, comp, lane, from),
             };
-            if actions.is_empty() { Vec::new() } else { one(comped_across_group(project, track, &actions)) }
+            if actions.is_empty() {
+                Vec::new()
+            } else {
+                one(comped_across_group(project, track, &actions))
+            }
         }
-        Grab::Seam { track, comp, index, edge, at: was } => {
+        Grab::Seam {
+            track,
+            comp,
+            index,
+            edge,
+            at: was,
+        } => {
             let comping = project.comping(Owner::Track(track));
             let to = seam_to(comping.comp(comp).map_or(&[][..], |comp| &comp.areas), index, edge, at.seconds);
             let actions = if held.ctrl {
@@ -468,17 +705,36 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             } else {
                 vec![CompingAction::MoveCompAreaEdge { comp, index, edge, to }]
             };
-            if actions.is_empty() { Vec::new() } else { one(comped_across_group(project, track, &actions)) }
+            if actions.is_empty() {
+                Vec::new()
+            } else {
+                one(comped_across_group(project, track, &actions))
+            }
         }
         Grab::Marquee { from, add } => {
-            let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
+            let Some(range) = stretch(from.seconds, at.seconds) else {
+                return Vec::new();
+            };
             let items = marqueed(project, timeline, from, at, range);
-            one(TimelineAction::SelectItems { items, how: if add { Pick::Add } else { Pick::Only } }.into())
+            one(TimelineAction::SelectItems {
+                items,
+                how: if add { Pick::Add } else { Pick::Only },
+            }
+            .into())
         }
         Grab::Razor { from, add } => {
-            let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
-            let areas = tracks_between(project, from.track, at.track.or(from.track)).into_iter().map(|track| RazorArea { track, range }).collect();
-            one(TimelineAction::SetRazor { areas, how: if add { Pick::Add } else { Pick::Only } }.into())
+            let Some(range) = stretch(from.seconds, at.seconds) else {
+                return Vec::new();
+            };
+            let areas = tracks_between(project, from.track, at.track.or(from.track))
+                .into_iter()
+                .map(|track| RazorArea { track, range })
+                .collect();
+            one(TimelineAction::SetRazor {
+                areas,
+                how: if add { Pick::Add } else { Pick::Only },
+            }
+            .into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
         _ => land::edit(land::land(project, timeline, grab, at, held, bindings)),
@@ -492,7 +748,11 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     // How far down each track's row it reaches: the first from its corner,
     // the last to its own, those between whole.
     let upward = tracks.first() != from.track.as_ref();
-    let (top, foot) = if upward { (at.across, from.across) } else { (from.across, at.across) };
+    let (top, foot) = if upward {
+        (at.across, from.across)
+    } else {
+        (from.across, at.across)
+    };
     let rows = |n: usize| match (n == 0, n + 1 == tracks.len()) {
         (true, true) => (top.min(foot), top.max(foot)),
         (true, false) => (top, 1.0),
@@ -501,7 +761,9 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     };
     let lanes = TakeLanes::of(project, timeline);
     let crossed = |item: &&Item| {
-        let Some(n) = tracks.iter().position(|track| *track == item.track) else { return false };
+        let Some(n) = tracks.iter().position(|track| *track == item.track) else {
+            return false;
+        };
         item.position < range.end && item.end() > range.start && lanes.crossed(item, rows(n), range)
     };
     let items: Vec<ItemId> = project.items.all().iter().filter(crossed).map(|item| item.id).collect();
@@ -527,7 +789,12 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     let lanes = TakeLanes::of(project, timeline);
     for area in areas {
         let Range { start, end } = area.range;
-        for item in project.items.all().iter().filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range)) {
+        for item in project
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
+        {
             let (from, to) = (item.position.max(start), item.end().min(end));
             if copy {
                 let piece = Item {
@@ -545,24 +812,57 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
             let mut inside = item.id;
             if start > item.position {
                 let id = fresh();
-                actions.push(ItemAction::SplitItem { id: inside, at: start, new_id: id }.into());
+                actions.push(
+                    ItemAction::SplitItem {
+                        id: inside,
+                        at: start,
+                        new_id: id,
+                    }
+                    .into(),
+                );
                 inside = id;
             }
             if end < item.end() {
-                actions.push(ItemAction::SplitItem { id: inside, at: end, new_id: fresh() }.into());
+                actions.push(
+                    ItemAction::SplitItem {
+                        id: inside,
+                        at: end,
+                        new_id: fresh(),
+                    }
+                    .into(),
+                );
             }
-            actions.push(ItemAction::MoveItem { id: inside, track: area.track, position: (from + by).max(0.0) }.into());
+            actions.push(
+                ItemAction::MoveItem {
+                    id: inside,
+                    track: area.track,
+                    position: (from + by).max(0.0),
+                }
+                .into(),
+            );
         }
     }
     let moved: Vec<RazorArea> = areas
         .iter()
-        .map(|area| RazorArea { track: area.track, range: Range { start: (area.range.start + by).max(0.0), end: (area.range.end + by).max(SHORTEST) } })
+        .map(|area| RazorArea {
+            track: area.track,
+            range: Range {
+                start: (area.range.start + by).max(0.0),
+                end: (area.range.end + by).max(SHORTEST),
+            },
+        })
         .collect();
     let mut edits = Vec::new();
     if !actions.is_empty() {
         edits.push(Edit::Together(actions));
     }
-    edits.push(TimelineAction::SetRazor { areas: moved, how: Pick::Only }.into());
+    edits.push(
+        TimelineAction::SetRazor {
+            areas: moved,
+            how: Pick::Only,
+        }
+        .into(),
+    );
     edits
 }
 
@@ -643,7 +943,12 @@ pub fn split_selected(project: &ProjectState, timeline: &Timeline) -> Vec<Edit> 
         .filter(|item| at > item.position && at < item.end())
         .map(|item| {
             next += 1;
-            ItemAction::SplitItem { id: item.id, at, new_id: ItemId(next) }.into_edit()
+            ItemAction::SplitItem {
+                id: item.id,
+                at,
+                new_id: ItemId(next),
+            }
+            .into_edit()
         })
         .collect()
 }
@@ -653,7 +958,11 @@ pub fn split_selected(project: &ProjectState, timeline: &Timeline) -> Vec<Edit> 
 /// edge.
 pub fn zoom_around(view: &View, factor: f64, at: f64) -> Edit {
     let zoom = (view.zoom * factor).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1).clamp(MIN_ZOOM, MAX_ZOOM);
-    TimelineAction::ZoomAround { factor: zoom / view.zoom, at: at.max(0.0) }.into()
+    TimelineAction::ZoomAround {
+        factor: zoom / view.zoom,
+        at: at.max(0.0),
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -675,27 +984,83 @@ mod tests {
     const PPS: f64 = 100.0;
 
     fn project() -> ProjectState {
-        let on_guitar = |action| ProjectAction::from(LaneAction { owner: Owner::Track(GUITAR), action });
+        let on_guitar = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(GUITAR),
+                action,
+            })
+        };
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(),
-            TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
-            ItemAction::AddItem { item: Item::new(RIFF, GUITAR, "audio", 2.0, 4.0) }.into(),
-            on_guitar(CompingAction::AddLane { lane: Lane::new(LaneId(1), "Take 1"), at: None }),
-            on_guitar(CompingAction::AddLane { lane: Lane::new(TAKE_2, "Take 2"), at: None }),
-            on_guitar(CompingAction::CreateComp { id: COMP, name: "Comp".into() }),
+            TrackAction::AddTrack {
+                track: Track::new(GUITAR, "Guitar"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(BASS, "Bass"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: Item::new(RIFF, GUITAR, "audio", 2.0, 4.0),
+            }
+            .into(),
+            on_guitar(CompingAction::AddLane {
+                lane: Lane::new(LaneId(1), "Take 1"),
+                at: None,
+            }),
+            on_guitar(CompingAction::AddLane {
+                lane: Lane::new(TAKE_2, "Take 2"),
+                at: None,
+            }),
+            on_guitar(CompingAction::CreateComp {
+                id: COMP,
+                name: "Comp".into(),
+            }),
         ];
         ProjectState::default().apply_all(&actions).expect("builds")
     }
 
     fn at(seconds: f64, track: TrackId) -> PointerAt {
-        PointerAt { seconds, track: Some(track), across: 0.5 }
+        PointerAt {
+            seconds,
+            track: Some(track),
+            across: 0.5,
+        }
     }
 
     #[test]
     fn a_body_dragged_moves_the_item_keeping_where_it_was_held() {
-        let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(3.0, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
         assert!(matches!(grab, Grab::Move { item: RIFF, .. }));
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(5.5, BASS), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::PlaceItem { id: RIFF, track: BASS, position: 4.5, copy: None }.into_edit()));
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(5.5, BASS),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(
+                ItemAction::PlaceItem {
+                    id: RIFF,
+                    track: BASS,
+                    position: 4.5,
+                    copy: None
+                }
+                .into_edit()
+            )
+        );
     }
 
     // ── a gesture in progress: where it would land, as presence ──────────
@@ -709,15 +1074,38 @@ mod tests {
         let grab = grab_at(at(3.0, GUITAR), Held::NONE);
         assert_eq!(tool_of(&grab), Tool::Move);
         let going = progress(&project(), grab, at(5.5, BASS), Held::NONE, &Bindings::default());
-        assert_eq!(going, Some(Gesture::Item { item: RIFF, how: Reshape::Move, track: BASS, start: 4.5, end: 8.5, fade_in: 0.0, fade_out: 0.0 }));
-        assert_eq!(progress(&project(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()), None, "not moved yet: a click, no gesture");
+        assert_eq!(
+            going,
+            Some(Gesture::Item {
+                item: RIFF,
+                how: Reshape::Move,
+                track: BASS,
+                start: 4.5,
+                end: 8.5,
+                fade_in: 0.0,
+                fade_out: 0.0
+            })
+        );
+        assert_eq!(
+            progress(&project(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()),
+            None,
+            "not moved yet: a click, no gesture"
+        );
     }
 
     #[test]
     fn an_edge_on_its_way_is_the_trimmed_span() {
         let grab = grab_at(at(5.96, GUITAR), Held::NONE);
         assert_eq!(tool_of(&grab), Tool::Trim);
-        assert!(matches!(progress(&project(), grab, at(7.0, GUITAR), Held::NONE, &Bindings::default()), Some(Gesture::Item { how: Reshape::Trim, start: 2.0, end: 7.0, .. })));
+        assert!(matches!(
+            progress(&project(), grab, at(7.0, GUITAR), Held::NONE, &Bindings::default()),
+            Some(Gesture::Item {
+                how: Reshape::Trim,
+                start: 2.0,
+                end: 7.0,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -725,59 +1113,294 @@ mod tests {
         let marquee = grab_at(at(9.0, GUITAR), Held::NONE);
         assert_eq!(tool_of(&marquee), Tool::Marquee);
         assert_eq!(
-            progress(&project(), marquee, PointerAt { seconds: 7.0, track: Some(BASS), across: 0.25 }, Held::NONE, &Bindings::default()),
-            Some(Gesture::Marquee { from: Spot { seconds: 9.0, track: Some(GUITAR), down: 0.5 }, to: Spot { seconds: 7.0, track: Some(BASS), down: 0.25 } })
+            progress(
+                &project(),
+                marquee,
+                PointerAt {
+                    seconds: 7.0,
+                    track: Some(BASS),
+                    across: 0.25
+                },
+                Held::NONE,
+                &Bindings::default()
+            ),
+            Some(Gesture::Marquee {
+                from: Spot {
+                    seconds: 9.0,
+                    track: Some(GUITAR),
+                    down: 0.5
+                },
+                to: Spot {
+                    seconds: 7.0,
+                    track: Some(BASS),
+                    down: 0.25
+                }
+            })
         );
         let razor = grab_at(at(9.0, BASS), Held::CTRL);
         assert_eq!(tool_of(&razor), Tool::Razor);
-        assert!(matches!(progress(&project(), razor, at(11.0, BASS), Held::CTRL, &Bindings::default()), Some(Gesture::Razor { .. })));
+        assert!(matches!(
+            progress(&project(), razor, at(11.0, BASS), Held::CTRL, &Bindings::default()),
+            Some(Gesture::Razor { .. })
+        ));
         let time = grab_at(at(9.0, BASS), Held::ALT);
         assert_eq!(tool_of(&time), Tool::Time);
-        assert_eq!(progress(&project(), time, at(7.0, BASS), Held::ALT, &Bindings::default()), Some(Gesture::Time { range: Range { start: 7.0, end: 9.0 } }));
-        assert_eq!(progress(&project(), time, at(9.0, BASS), Held::ALT, &Bindings::default()), None, "a click selects no time");
+        assert_eq!(
+            progress(&project(), time, at(7.0, BASS), Held::ALT, &Bindings::default()),
+            Some(Gesture::Time {
+                range: Range { start: 7.0, end: 9.0 }
+            })
+        );
+        assert_eq!(
+            progress(&project(), time, at(9.0, BASS), Held::ALT, &Bindings::default()),
+            None,
+            "a click selects no time"
+        );
     }
 
     #[test]
     fn a_body_let_go_where_it_was_asks_for_nothing() {
-        let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), None, "a click: the click selects");
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(3.0, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(3.0, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            None,
+            "a click: the click selects"
+        );
     }
 
     #[test]
     fn an_item_is_never_moved_before_the_start() {
-        let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(0.5, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::PlaceItem { id: RIFF, track: GUITAR, position: 0.0, copy: None }.into_edit()));
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(3.0, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(0.5, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(
+                ItemAction::PlaceItem {
+                    id: RIFF,
+                    track: GUITAR,
+                    position: 0.0,
+                    copy: None
+                }
+                .into_edit()
+            )
+        );
     }
 
     #[test]
     fn an_edge_dragged_trims_that_edge() {
-        let start = press(&project(), &Timeline::default(), at(2.03, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        let start = press(
+            &project(),
+            &Timeline::default(),
+            at(2.03, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
         assert!(matches!(start, Grab::Trim { edge: ItemEdge::Start, .. }));
-        assert_eq!(release(&project(), &Timeline::default(), start, at(2.5, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::TrimItem { id: RIFF, start: 2.5, end: 6.0 }.into_edit()));
-        let end = press(&project(), &Timeline::default(), at(5.96, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(release(&project(), &Timeline::default(), end, at(7.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::TrimItem { id: RIFF, start: 2.0, end: 7.0 }.into_edit()));
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                start,
+                at(2.5, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(
+                ItemAction::TrimItem {
+                    id: RIFF,
+                    start: 2.5,
+                    end: 6.0
+                }
+                .into_edit()
+            )
+        );
+        let end = press(
+            &project(),
+            &Timeline::default(),
+            at(5.96, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                end,
+                at(7.0, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(
+                ItemAction::TrimItem {
+                    id: RIFF,
+                    start: 2.0,
+                    end: 7.0
+                }
+                .into_edit()
+            )
+        );
     }
 
     #[test]
     fn an_edge_is_never_dragged_past_the_other() {
-        let end = press(&project(), &Timeline::default(), at(6.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(release(&project(), &Timeline::default(), end, at(1.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::TrimItem { id: RIFF, start: 2.0, end: 2.0 + SHORTEST }.into_edit()));
+        let end = press(
+            &project(),
+            &Timeline::default(),
+            at(6.0, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                end,
+                at(1.0, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(
+                ItemAction::TrimItem {
+                    id: RIFF,
+                    start: 2.0,
+                    end: 2.0 + SHORTEST
+                }
+                .into_edit()
+            )
+        );
     }
 
     #[test]
     fn empty_lane_alt_dragged_either_way_selects_that_time() {
-        let grab = press(&project(), &Timeline::default(), at(9.0, BASS), None, PPS, Held::ALT, &Bindings::default()).expect("grabs");
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(9.0, BASS),
+            None,
+            PPS,
+            Held::ALT,
+            &Bindings::default(),
+        )
+        .expect("grabs");
         assert_eq!(grab, Grab::Range { from: 9.0 });
-        let wanted: Edit = TimelineAction::SetTimeSelection { range: Some(Range { start: 7.0, end: 9.0 }) }.into();
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(7.0, BASS), Held::ALT, &Bindings::default()).into_iter().next(), Some(wanted));
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(9.0, BASS), Held::ALT, &Bindings::default()).into_iter().next(), None, "a click selects no time");
+        let wanted: Edit = TimelineAction::SetTimeSelection {
+            range: Some(Range { start: 7.0, end: 9.0 }),
+        }
+        .into();
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(7.0, BASS),
+                Held::ALT,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(wanted)
+        );
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(9.0, BASS),
+                Held::ALT,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            None,
+            "a click selects no time"
+        );
     }
 
     #[test]
     fn a_shown_lane_dragged_swipes_an_area_into_the_comp() {
-        let grab = press(&project(), &Timeline::default(), at(1.0, GUITAR), Some(TAKE_2), PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        let action = CompingAction::AddCompArea { comp: COMP, area: Area::new(1.0, 3.0, TAKE_2) };
-        assert_eq!(release(&project(), &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()).into_iter().next(), Some(Edit::Project(LaneAction { owner: Owner::Track(GUITAR), action }.into())));
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(1.0, GUITAR),
+            Some(TAKE_2),
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        let action = CompingAction::AddCompArea {
+            comp: COMP,
+            area: Area::new(1.0, 3.0, TAKE_2),
+        };
+        assert_eq!(
+            release(
+                &project(),
+                &Timeline::default(),
+                grab,
+                at(3.0, GUITAR),
+                Held::NONE,
+                &Bindings::default()
+            )
+            .into_iter()
+            .next(),
+            Some(Edit::Project(
+                LaneAction {
+                    owner: Owner::Track(GUITAR),
+                    action
+                }
+                .into()
+            ))
+        );
     }
 
     /// The guitar's comp after `drags` on its lanes, each from, to, the lane
@@ -785,7 +1408,16 @@ mod tests {
     fn comped(drags: &[(f64, f64, LaneId, Held)]) -> Vec<Area> {
         let mut project = project();
         for &(from, to, lane, held) in drags {
-            let grab = press(&project, &Timeline::default(), at(from, GUITAR), Some(lane), PPS, Held::NONE, &Bindings::default()).expect("grabs");
+            let grab = press(
+                &project,
+                &Timeline::default(),
+                at(from, GUITAR),
+                Some(lane),
+                PPS,
+                Held::NONE,
+                &Bindings::default(),
+            )
+            .expect("grabs");
             for edit in release(&project, &Timeline::default(), grab, at(to, GUITAR), held, &Bindings::default()) {
                 project = match edit {
                     Edit::Project(action) => project.apply(&action),
@@ -806,9 +1438,16 @@ mod tests {
         let two = [swiped[0], (5.0, 3.0, TAKE_2, Held::NONE)];
         let seam = |to, held| comped(&[two[0], two[1], (3.0, to, TAKE_2, held)]);
         assert_eq!(seam(3.5, Held::NONE), [Area::new(1.0, 3.5, one), Area::new(3.5, 5.0, TAKE_2)]);
-        assert_eq!(seam(9.0, Held::NONE)[1].length(), 5.0 - (5.0 - SHORTEST), "stopped before the take it eats is gone");
+        assert_eq!(
+            seam(9.0, Held::NONE)[1].length(),
+            5.0 - (5.0 - SHORTEST),
+            "stopped before the take it eats is gone"
+        );
         let faded = seam(3.1, Held::CTRL);
-        assert!((faded[0].fade_out - 0.1).abs() < 1e-9 && (faded[1].fade_in - 0.1).abs() < 1e-9, "{faded:?}");
+        assert!(
+            (faded[0].fade_out - 0.1).abs() < 1e-9 && (faded[1].fade_in - 0.1).abs() < 1e-9,
+            "{faded:?}"
+        );
         assert_eq!((faded[0].end, faded[1].start), (3.0, 3.0));
     }
 
@@ -822,17 +1461,43 @@ mod tests {
     #[test]
     fn a_swipe_on_a_track_of_an_edit_group_comps_the_group_as_one_step() {
         use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
-        let on_bass = |action| ProjectAction::from(LaneAction { owner: Owner::Track(BASS), action });
+        let on_bass = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(BASS),
+                action,
+            })
+        };
         let mut group = EditGroup::new(EditGroupId(1), "Band", Preset::plain());
         group.tracks = vec![GroupTrack::new(GUITAR, []), GroupTrack::new(BASS, [])];
         let grouped = project()
             .apply_all(&[
-                on_bass(CompingAction::AddLane { lane: Lane::new(LaneId(7), "Take 2"), at: None }),
+                on_bass(CompingAction::AddLane {
+                    lane: Lane::new(LaneId(7), "Take 2"),
+                    at: None,
+                }),
                 EditingAction::AddEditGroup { group }.into(),
             ])
             .expect("builds");
-        let grab = press(&grouped, &Timeline::default(), at(1.0, GUITAR), Some(TAKE_2), PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        let [Edit::Together(actions)] = &release(&grouped, &Timeline::default(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default())[..] else { panic!("one step") };
+        let grab = press(
+            &grouped,
+            &Timeline::default(),
+            at(1.0, GUITAR),
+            Some(TAKE_2),
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        let [Edit::Together(actions)] = &release(
+            &grouped,
+            &Timeline::default(),
+            grab,
+            at(3.0, GUITAR),
+            Held::NONE,
+            &Bindings::default(),
+        )[..] else {
+            panic!("one step")
+        };
         let done = grouped.apply_all(actions).expect("applies");
         let bass = done.comping(Owner::Track(BASS));
         let comp = bass.comps().iter().find(|comp| comp.name == "Comp").expect("the bass has the comp");
@@ -841,13 +1506,37 @@ mod tests {
 
     #[test]
     fn a_take_lane_alt_dragged_selects_time() {
-        let grab = press(&project(), &Timeline::default(), at(9.0, BASS), Some(TAKE_2), PPS, Held::ALT, &Bindings::default()).expect("grabs");
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            at(9.0, BASS),
+            Some(TAKE_2),
+            PPS,
+            Held::ALT,
+            &Bindings::default(),
+        )
+        .expect("grabs");
         assert_eq!(grab, Grab::Range { from: 9.0 });
     }
 
     #[test]
     fn nothing_is_grabbed_over_no_track() {
-        assert_eq!(press(&project(), &Timeline::default(), PointerAt { seconds: 1.0, track: None, across: 0.5 }, None, PPS, Held::NONE, &Bindings::default()), None);
+        assert_eq!(
+            press(
+                &project(),
+                &Timeline::default(),
+                PointerAt {
+                    seconds: 1.0,
+                    track: None,
+                    across: 0.5
+                },
+                None,
+                PPS,
+                Held::NONE,
+                &Bindings::default()
+            ),
+            None
+        );
     }
 
     #[test]
@@ -866,21 +1555,47 @@ mod tests {
 
     #[test]
     fn split_cuts_each_selected_item_under_the_cursor() {
-        let timeline = [TimelineAction::SelectItems { items: vec![RIFF], how: timeline::Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]
-            .iter()
-            .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
-            .expect("selects");
-        assert_eq!(split_selected(&project(), &timeline), [ItemAction::SplitItem { id: RIFF, at: 3.0, new_id: ItemId(11) }.into_edit()]);
+        let timeline = [
+            TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: timeline::Pick::Only,
+            },
+            TimelineAction::SetEditCursor { at: 3.0 },
+        ]
+        .iter()
+        .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
+        .expect("selects");
+        assert_eq!(
+            split_selected(&project(), &timeline),
+            [ItemAction::SplitItem {
+                id: RIFF,
+                at: 3.0,
+                new_id: ItemId(11)
+            }
+            .into_edit()]
+        );
         let outside = timeline.apply(&TimelineAction::SetEditCursor { at: 9.0 }).expect("moves");
         assert!(split_selected(&project(), &outside).is_empty());
     }
 
     #[test]
     fn zoom_about_the_pointer_stays_in_range() {
-        let view = View { zoom: 40.0, ..Timeline::default().view };
-        assert_eq!(zoom_around(&view, 2.0, 5.0), TimelineAction::ZoomAround { factor: 2.0, at: 5.0 }.into());
-        let far = View { zoom: ZOOM_RANGE.1, ..view };
-        assert_eq!(zoom_around(&far, 2.0, 5.0), TimelineAction::ZoomAround { factor: 1.0, at: 5.0 }.into());
+        let view = View {
+            zoom: 40.0,
+            ..Timeline::default().view
+        };
+        assert_eq!(
+            zoom_around(&view, 2.0, 5.0),
+            TimelineAction::ZoomAround { factor: 2.0, at: 5.0 }.into()
+        );
+        let far = View {
+            zoom: ZOOM_RANGE.1,
+            ..view
+        };
+        assert_eq!(
+            zoom_around(&far, 2.0, 5.0),
+            TimelineAction::ZoomAround { factor: 1.0, at: 5.0 }.into()
+        );
     }
 
     fn let_go(timeline: &Timeline, from: PointerAt, to: PointerAt, held: Held) -> Vec<Edit> {
@@ -892,9 +1607,21 @@ mod tests {
     fn a_plain_drag_on_empty_space_selects_the_items_it_crosses() {
         // From empty space on Bass at 9 s up to Guitar at 3 s: the riff (2 s to 6 s on Guitar) is inside.
         let edits = let_go(&Timeline::default(), at(9.0, BASS), at(3.0, GUITAR), Held::NONE);
-        assert_eq!(edits, [Edit::Timeline(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only })]);
+        assert_eq!(
+            edits,
+            [Edit::Timeline(TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: Pick::Only
+            })]
+        );
         let added = let_go(&Timeline::default(), at(9.0, BASS), at(3.0, GUITAR), Held::SHIFT);
-        assert_eq!(added, [Edit::Timeline(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Add })]);
+        assert_eq!(
+            added,
+            [Edit::Timeline(TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: Pick::Add
+            })]
+        );
     }
 
     #[test]
@@ -905,13 +1632,36 @@ mod tests {
         // Guitar comes before Bass in the song.
         let mut wanted = areas.clone();
         wanted.sort_by_key(|area| project().tracks.all().iter().position(|t| t.id == area.track));
-        assert_eq!(made, [Edit::Timeline(TimelineAction::SetRazor { areas: wanted, how: Pick::Only })]);
+        assert_eq!(
+            made,
+            [Edit::Timeline(TimelineAction::SetRazor {
+                areas: wanted,
+                how: Pick::Only
+            })]
+        );
         let added = let_go(&Timeline::default(), at(9.0, BASS), at(8.0, BASS), Held::CTRL_SHIFT);
-        assert_eq!(added, [Edit::Timeline(TimelineAction::SetRazor { areas: vec![RazorArea { track: BASS, range: Range { start: 8.0, end: 9.0 } }], how: Pick::Add })]);
+        assert_eq!(
+            added,
+            [Edit::Timeline(TimelineAction::SetRazor {
+                areas: vec![RazorArea {
+                    track: BASS,
+                    range: Range { start: 8.0, end: 9.0 }
+                }],
+                how: Pick::Add
+            })]
+        );
     }
 
     fn razored(start: f64, end: f64) -> Timeline {
-        Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![RazorArea { track: GUITAR, range: Range { start, end } }], how: Pick::Only }).unwrap()
+        Timeline::default()
+            .apply(&TimelineAction::SetRazor {
+                areas: vec![RazorArea {
+                    track: GUITAR,
+                    range: Range { start, end },
+                }],
+                how: Pick::Only,
+            })
+            .unwrap()
     }
 
     #[test]
@@ -921,12 +1671,32 @@ mod tests {
         let edits = let_go(&timeline, at(4.0, GUITAR), at(8.0, GUITAR), Held::NONE);
         let next = project().items.all().iter().map(|item| item.id.0).max().unwrap() + 1;
         assert_eq!(edits.len(), 2, "the items as one step, then the area: {edits:?}");
-        let Edit::Together(actions) = &edits[0] else { panic!("one step: {edits:?}") };
+        let Edit::Together(actions) = &edits[0] else {
+            panic!("one step: {edits:?}")
+        };
         let applied = project().apply_all(actions).expect("the contracts take it");
-        let riff: Vec<(f64, f64)> = applied.items.all().iter().filter(|item| item.track == GUITAR).map(|item| (item.position, item.end())).collect();
-        assert!(riff.contains(&(2.0, 3.0)) && riff.contains(&(5.0, 6.0)) && riff.contains(&(7.0, 9.0)), "split and the middle moved: {riff:?}");
+        let riff: Vec<(f64, f64)> = applied
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.track == GUITAR)
+            .map(|item| (item.position, item.end()))
+            .collect();
+        assert!(
+            riff.contains(&(2.0, 3.0)) && riff.contains(&(5.0, 6.0)) && riff.contains(&(7.0, 9.0)),
+            "split and the middle moved: {riff:?}"
+        );
         assert!(applied.items.get(ItemId(next)).is_some(), "the middle is a new item");
-        assert_eq!(edits[1], Edit::Timeline(TimelineAction::SetRazor { areas: vec![RazorArea { track: GUITAR, range: Range { start: 7.0, end: 9.0 } }], how: Pick::Only }));
+        assert_eq!(
+            edits[1],
+            Edit::Timeline(TimelineAction::SetRazor {
+                areas: vec![RazorArea {
+                    track: GUITAR,
+                    range: Range { start: 7.0, end: 9.0 }
+                }],
+                how: Pick::Only
+            })
+        );
     }
 
     #[test]
@@ -935,9 +1705,17 @@ mod tests {
         let grab = press(&project(), &timeline, at(4.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
         // Alt pressed while dragging: held when it's let go.
         let edits = release(&project(), &timeline, grab, at(8.0, GUITAR), Held::ALT, &Bindings::default());
-        let Edit::Together(actions) = &edits[0] else { panic!("one step: {edits:?}") };
+        let Edit::Together(actions) = &edits[0] else {
+            panic!("one step: {edits:?}")
+        };
         let applied = project().apply_all(actions).expect("the contracts take it");
-        let riff: Vec<(f64, f64)> = applied.items.all().iter().filter(|item| item.track == GUITAR).map(|item| (item.position, item.end())).collect();
+        let riff: Vec<(f64, f64)> = applied
+            .items
+            .all()
+            .iter()
+            .filter(|item| item.track == GUITAR)
+            .map(|item| (item.position, item.end()))
+            .collect();
         assert!(riff.contains(&(2.0, 6.0)), "the original left whole: {riff:?}");
         assert!(riff.contains(&(7.0, 9.0)), "a copy of the inside: {riff:?}");
     }
@@ -945,33 +1723,113 @@ mod tests {
     #[test]
     fn alt_dragging_an_item_copies_it() {
         let edits = let_go(&Timeline::default(), at(3.0, GUITAR), at(10.0, GUITAR), Held::ALT);
-        let Some(Edit::Project(ProjectAction::Item(ItemAction::PlaceItem { id: RIFF, track: GUITAR, position, copy: Some(copy) }))) = edits.first() else { panic!("a copy: {edits:?}") };
+        let Some(Edit::Project(ProjectAction::Item(ItemAction::PlaceItem {
+            id: RIFF,
+            track: GUITAR,
+            position,
+            copy: Some(copy),
+        }))) = edits.first()
+        else {
+            panic!("a copy: {edits:?}")
+        };
         assert_eq!(*position, 9.0);
         assert_ne!(*copy, RIFF);
-        let Some(Edit::Project(placing)) = edits.first() else { unreachable!("matched above") };
+        let Some(Edit::Project(placing)) = edits.first() else {
+            unreachable!("matched above")
+        };
         let after = project().apply(placing).expect("the contracts take it");
         let item = after.items.get(*copy).expect("the copy is there");
         assert_eq!((item.track, item.position, item.length), (GUITAR, 9.0, 4.0));
         assert_eq!(after.items.get(RIFF).map(|riff| riff.position), Some(2.0), "the original stays");
     }
 
-
     fn top(seconds: f64, track: TrackId) -> PointerAt {
-        PointerAt { seconds, track: Some(track), across: 0.1 }
+        PointerAt {
+            seconds,
+            track: Some(track),
+            across: 0.1,
+        }
     }
 
     #[test]
     fn the_top_corner_of_an_item_is_its_fade_handle() {
         // The riff, 2 s to 6 s, no fades: its fade-in handle is at its start, in the top quarter.
-        let grab = press(&project(), &Timeline::default(), top(2.03, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        assert_eq!(grab, Grab::Fade { item: RIFF, edge: ItemEdge::Start });
-        let edits = release(&project(), &Timeline::default(), grab, top(3.0, GUITAR), Held::NONE, &Bindings::default());
-        assert_eq!(edits, [ItemAction::SetFades { id: RIFF, fade_in: 1.0, fade_out: 0.0 }.into_edit()]);
-        let out = press(&project(), &Timeline::default(), top(5.98, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
-        let edits = release(&project(), &Timeline::default(), out, top(10.0, GUITAR), Held::NONE, &Bindings::default());
-        assert_eq!(edits, [ItemAction::SetFades { id: RIFF, fade_in: 0.0, fade_out: 0.0 }.into_edit()].iter().take(0).cloned().collect::<Vec<_>>(), "past the end: no fade, as it was");
+        let grab = press(
+            &project(),
+            &Timeline::default(),
+            top(2.03, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        assert_eq!(
+            grab,
+            Grab::Fade {
+                item: RIFF,
+                edge: ItemEdge::Start
+            }
+        );
+        let edits = release(
+            &project(),
+            &Timeline::default(),
+            grab,
+            top(3.0, GUITAR),
+            Held::NONE,
+            &Bindings::default(),
+        );
+        assert_eq!(
+            edits,
+            [ItemAction::SetFades {
+                id: RIFF,
+                fade_in: 1.0,
+                fade_out: 0.0
+            }
+            .into_edit()]
+        );
+        let out = press(
+            &project(),
+            &Timeline::default(),
+            top(5.98, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
+        let edits = release(
+            &project(),
+            &Timeline::default(),
+            out,
+            top(10.0, GUITAR),
+            Held::NONE,
+            &Bindings::default(),
+        );
+        assert_eq!(
+            edits,
+            [ItemAction::SetFades {
+                id: RIFF,
+                fade_in: 0.0,
+                fade_out: 0.0
+            }
+            .into_edit()]
+            .iter()
+            .take(0)
+            .cloned()
+            .collect::<Vec<_>>(),
+            "past the end: no fade, as it was"
+        );
         // Lower down, the same place is the edge: a trim.
-        let low = press(&project(), &Timeline::default(), at(2.03, GUITAR), None, PPS, Held::NONE, &Bindings::default());
+        let low = press(
+            &project(),
+            &Timeline::default(),
+            at(2.03, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        );
         assert!(matches!(low, Some(Grab::Trim { .. })), "{low:?}");
     }
 
@@ -979,25 +1837,51 @@ mod tests {
     fn an_item_moved_over_another_crossfades_with_it() {
         // A second item on Guitar, 7 s to 9 s; the riff (2 s to 6 s) dragged 2 s later overlaps it by 1 s.
         let mut song = project();
-        song = song.apply(&ItemAction::AddItem { item: Item::new(ItemId(77), GUITAR, "audio", 7.0, 2.0) }.into()).unwrap();
-        let grab = press(&song, &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        song = song
+            .apply(
+                &ItemAction::AddItem {
+                    item: Item::new(ItemId(77), GUITAR, "audio", 7.0, 2.0),
+                }
+                .into(),
+            )
+            .unwrap();
+        let grab = press(
+            &song,
+            &Timeline::default(),
+            at(3.0, GUITAR),
+            None,
+            PPS,
+            Held::NONE,
+            &Bindings::default(),
+        )
+        .expect("grabs");
         let edits = release(&song, &Timeline::default(), grab, at(5.0, GUITAR), Held::NONE, &Bindings::default());
-        let Some(Edit::Project(placing)) = edits.first() else { panic!("one action: {edits:?}") };
+        let Some(Edit::Project(placing)) = edits.first() else {
+            panic!("one action: {edits:?}")
+        };
         let after = song.apply(placing).expect("the contracts take it");
         let (riff, other) = (after.items.get(RIFF).unwrap(), after.items.get(ItemId(77)).unwrap());
-        assert_eq!((riff.position, riff.fade_out.seconds), (4.0, 1.0), "the earlier fades out across the overlap");
+        assert_eq!(
+            (riff.position, riff.fade_out.seconds),
+            (4.0, 1.0),
+            "the earlier fades out across the overlap"
+        );
         assert_eq!(other.fade_in.seconds, 1.0, "the later fades in");
     }
-
 
     #[test]
     fn ctrl_alt_dragging_an_item_slips_its_content() {
         let edits = let_go(&Timeline::default(), at(3.0, GUITAR), at(3.5, GUITAR), Held::CTRL_ALT);
         assert_eq!(edits, [ItemAction::SlipItem { id: RIFF, by: 0.5 }.into_edit()]);
-        let after = project().apply_all(&[ProjectAction::Item(ItemAction::SlipItem { id: RIFF, by: 0.5 })]).expect("the contract takes it");
-        assert_eq!(after.items.get(RIFF).map(|item| item.position), project().items.get(RIFF).map(|item| item.position), "the item stays");
+        let after = project()
+            .apply_all(&[ProjectAction::Item(ItemAction::SlipItem { id: RIFF, by: 0.5 })])
+            .expect("the contract takes it");
+        assert_eq!(
+            after.items.get(RIFF).map(|item| item.position),
+            project().items.get(RIFF).map(|item| item.position),
+            "the item stays"
+        );
     }
-
 }
 
 #[cfg(test)]

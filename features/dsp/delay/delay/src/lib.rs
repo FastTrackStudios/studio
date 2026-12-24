@@ -147,7 +147,11 @@ pub fn numbered(id: &str, n: usize) -> String {
 /// Stage `stage`'s (0 is the first) id for parameter `id`.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// nice-plug's `skew_factor(-1.6)`, 2^-1.6.
@@ -165,7 +169,15 @@ fn time(id: &str, name: &str) -> Parameter {
 }
 
 fn note(id: &str, name: &str) -> Parameter {
-    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(DEFAULT_NOTE)).with_steps(NOTE_VALUES)
+    Parameter::new(
+        id,
+        name,
+        Unit::Number { decimals: 0 },
+        0.0,
+        f64::from(NOTE_VALUES - 1),
+        f64::from(DEFAULT_NOTE),
+    )
+    .with_steps(NOTE_VALUES)
 }
 
 /// How many parameters one stage has ([`parameters`]' length).
@@ -251,7 +263,11 @@ pub fn parameters() -> Vec<Parameter> {
     for n in 1..=PLACED_TAPS {
         all.extend([
             Parameter::toggle(ParameterId::name(numbered(id::TAP_ON, n)), format!("Tap {n} On"), false),
-            percent(&numbered(id::TAP_TIME, n), &format!("Tap {n} Time"), n as f64 / (PLACED_TAPS + 1) as f64),
+            percent(
+                &numbered(id::TAP_TIME, n),
+                &format!("Tap {n} Time"),
+                n as f64 / (PLACED_TAPS + 1) as f64,
+            ),
             percent(&numbered(id::TAP_LEVEL, n), &format!("Tap {n} Level"), 0.5),
             balance(&numbered(id::TAP_PAN, n), &format!("Tap {n} Pan")),
         ]);
@@ -274,8 +290,15 @@ fn filter(band: usize) -> [Parameter; place::FILTER] {
             default: start.shape.to_index() as f64,
             ..Parameter::choice(id(id::FILTER_SHAPE), format!("Filter {n} Shape"), &filters::Shape::NAMES)
         },
-        Parameter::new(id(id::FILTER_FREQUENCY), format!("Filter {n} Freq"), Unit::Hertz, filters::MIN_HZ, filters::MAX_HZ, start.hz)
-            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(
+            id(id::FILTER_FREQUENCY),
+            format!("Filter {n} Freq"),
+            Unit::Hertz,
+            filters::MIN_HZ,
+            filters::MAX_HZ,
+            start.hz,
+        )
+        .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::new(
             id(id::FILTER_GAIN),
             format!("Filter {n} Gain"),
@@ -284,8 +307,15 @@ fn filter(band: usize) -> [Parameter; place::FILTER] {
             filters::MAX_GAIN_DB,
             start.gain_db,
         ),
-        Parameter::new(id(id::FILTER_Q), format!("Filter {n} Q"), Unit::Number { decimals: 2 }, filters::MIN_Q, filters::MAX_Q, start.q)
-            .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        Parameter::new(
+            id(id::FILTER_Q),
+            format!("Filter {n} Q"),
+            Unit::Number { decimals: 2 },
+            filters::MIN_Q,
+            filters::MAX_Q,
+            start.q,
+        )
+        .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
         Parameter {
             default: start.slope as f64,
             ..Parameter::choice(id(id::FILTER_SLOPE), format!("Filter {n} Slope"), &filters::SLOPE_NAMES)
@@ -362,7 +392,10 @@ mod tests {
 
     #[test]
     fn stages_are_named_as_the_plugin_names_them() {
-        assert_eq!((stage_id(0, id::MIX), stage_id(2, id::MIX)), (String::from("mix"), String::from("s3_mix")));
+        assert_eq!(
+            (stage_id(0, id::MIX), stage_id(2, id::MIX)),
+            (String::from("mix"), String::from("s3_mix"))
+        );
     }
 
     #[test]

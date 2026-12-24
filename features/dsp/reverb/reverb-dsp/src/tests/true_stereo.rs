@@ -1,8 +1,8 @@
 //! True-stereo (4-leg) convolution behavior.
 
-use dsp_core::num;
 use crate::algorithm::ReverbAlgorithm;
 use crate::algorithms::convolution::Convolution;
+use dsp_core::num;
 
 const SR: f64 = 48000.0;
 

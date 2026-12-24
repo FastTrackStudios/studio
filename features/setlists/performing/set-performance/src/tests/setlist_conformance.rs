@@ -6,8 +6,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use project::{ProjectAction, ProjectState};
 use crate::{Engine, Performer};
+use project::{ProjectAction, ProjectState};
 use setlist::{Details, Piece, SetlistAction, SetlistId, SetlistStore};
 use setlist_fake::MemoryStore;
 use song::{LibraryAction, Song, SongId};
@@ -43,12 +43,33 @@ impl Engine for Empty {
 fn sunday() -> Performer<Empty> {
     let store = MemoryStore::new();
     for title in ["One", "Two"] {
-        store.change_library(LibraryAction::PutSong { song: Song::titled(title), folder: None }).unwrap();
+        store
+            .change_library(LibraryAction::PutSong {
+                song: Song::titled(title),
+                folder: None,
+            })
+            .unwrap();
     }
     let id = SetlistId("sunday".into());
-    store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Sunday".into(), details: Details::default() }).unwrap();
-    for piece in [Piece::Section { name: "Top Set".into() }, Piece::song(SongId("one".into()), ""), Piece::song(SongId("two".into()), "")] {
-        store.execute(SetlistAction::AddEntry { setlist: id.clone(), piece, at: None }).unwrap();
+    store
+        .execute(SetlistAction::CreateSetlist {
+            id: id.clone(),
+            name: "Sunday".into(),
+            details: Details::default(),
+        })
+        .unwrap();
+    for piece in [
+        Piece::Section { name: "Top Set".into() },
+        Piece::song(SongId("one".into()), ""),
+        Piece::song(SongId("two".into()), ""),
+    ] {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece,
+                at: None,
+            })
+            .unwrap();
     }
     Performer::new(Empty::default(), Arc::new(store))
 }

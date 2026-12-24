@@ -4,12 +4,18 @@
 
 use std::sync::{Arc, Mutex};
 
-use project::{Project, ProjectAction};
 use crate::{Opened, SessionHistory};
+use project::{Project, ProjectAction};
 use track::{Track, TrackAction, TrackId};
 
 fn add_track(session: &SessionHistory, id: u64, name: &str) {
-    Project::execute(session, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(id), name) })).unwrap();
+    Project::execute(
+        session,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        }),
+    )
+    .unwrap();
 }
 
 fn names(session: &SessionHistory) -> Vec<String> {
@@ -35,7 +41,11 @@ fn a_prepared_song_is_swapped_in_and_the_one_it_replaces_kept_ready() {
     let session = SessionHistory::new(2);
     let told = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
     let keep = told.clone();
-    session.on_change(move |project| keep.lock().unwrap().push(project.tracks.all().iter().map(|t| t.name.clone()).collect()));
+    session.on_change(move |project| {
+        keep.lock()
+            .unwrap()
+            .push(project.tracks.all().iter().map(|t| t.name.clone()).collect())
+    });
     session.open(&a).unwrap();
     session.prepare(&b).unwrap();
     assert_eq!(session.prepared_folders().len(), 1);
@@ -99,8 +109,13 @@ fn a_song_written_while_it_was_read_ahead_opens_with_the_change() {
     // Another length: the stamp tells it from the text before by length alone.
     let text = std::fs::read_to_string(&file).unwrap().replace("B1", "B99");
     std::fs::write(&file, text).unwrap();
-    session.prepared().insert(SessionHistory::key(&b), crate::Prepared::read(inner, state, stamped));
-    assert!(matches!(session.open(&b).unwrap(), Opened::HistoryAndText { .. }), "read again, the copy is stale");
+    session
+        .prepared()
+        .insert(SessionHistory::key(&b), crate::Prepared::read(inner, state, stamped));
+    assert!(
+        matches!(session.open(&b).unwrap(), Opened::HistoryAndText { .. }),
+        "read again, the copy is stale"
+    );
     assert_eq!(names(&session), ["B99"]);
 }
 
@@ -124,13 +139,21 @@ fn a_song_not_open_is_edited_and_saved_in_its_own_copy() {
     assert_eq!(names(&song), ["B1", "B2"]);
     assert_eq!(names(&session), ["A1"], "A is untouched");
     assert_eq!(*told.lock().unwrap(), heard, "the open song's followers hear nothing of B");
-    assert_eq!(session.prepared_state(&b).unwrap().tracks.all().len(), 2, "what's ready is the copy as edited");
+    assert_eq!(
+        session.prepared_state(&b).unwrap().tracks.all().len(),
+        2,
+        "what's ready is the copy as edited"
+    );
 
     // The same copy whichever way it's reached; made ready again, kept.
     add_track(&session.song(&b).unwrap().unwrap(), 3, "B3");
     session.prepare(&b).unwrap();
     session.forget_prepared();
-    assert_eq!(session.songs_edited().len(), 1, "an edited song outlives the setlist's being forgotten");
+    assert_eq!(
+        session.songs_edited().len(),
+        1,
+        "an edited song outlives the setlist's being forgotten"
+    );
 
     // Undo is B's own.
     Project::execute(&song, ProjectAction::History(project::HistoryAction::Undo)).unwrap();

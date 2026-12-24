@@ -46,7 +46,10 @@ impl Edited {
 
     /// Say an item was left as it was.
     pub fn leave(&mut self, item: ItemId, why: &str) {
-        self.report.left.push(Left { item, why: String::from(why) });
+        self.report.left.push(Left {
+            item,
+            why: String::from(why),
+        });
     }
 
     /// The item as it stands.
@@ -92,12 +95,18 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn trim(&mut self, id: ItemId, start: f64, end: f64) -> Result<(), ItemError> {
-        let Some(item) = self.item(id) else { return Err(ItemError::NoSuchItem { id }) };
+        let Some(item) = self.item(id) else {
+            return Err(ItemError::NoSuchItem { id });
+        };
         let length = end - start;
         let (fade_in, fade_out) = (item.fade_in.seconds, item.fade_out.seconds);
         if fade_in + fade_out > length && length > 0.0 {
             let scale = length / (fade_in + fade_out) * 0.999;
-            self.make(ItemAction::SetFades { id, fade_in: fade_in * scale, fade_out: fade_out * scale })?;
+            self.make(ItemAction::SetFades {
+                id,
+                fade_in: fade_in * scale,
+                fade_out: fade_out * scale,
+            })?;
         }
         self.make(ItemAction::TrimItem { id, start, end })
     }
@@ -107,7 +116,9 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn fade(&mut self, id: ItemId, end: FadeEnd, fade: Fade) -> Result<(), ItemError> {
-        let Some(item) = self.item(id) else { return Err(ItemError::NoSuchItem { id }) };
+        let Some(item) = self.item(id) else {
+            return Err(ItemError::NoSuchItem { id });
+        };
         let (was, other) = match end {
             FadeEnd::In => (item.fade_in, item.fade_out.seconds),
             FadeEnd::Out => (item.fade_out, item.fade_in.seconds),
@@ -121,7 +132,12 @@ impl Edited {
             self.make(ItemAction::SetFades { id, fade_in, fade_out })?;
         }
         if (fade.shape, fade.curve) != (was.shape, was.curve) {
-            self.make(ItemAction::SetFadeShape { id, end, shape: fade.shape, curve: fade.curve })?;
+            self.make(ItemAction::SetFadeShape {
+                id,
+                end,
+                shape: fade.shape,
+                curve: fade.curve,
+            })?;
         }
         Ok(())
     }
@@ -132,7 +148,9 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn gain(&mut self, id: ItemId, gain: f64, found: Option<&str>) -> Result<(), ItemError> {
-        let Some(item) = self.item(id) else { return Err(ItemError::NoSuchItem { id }) };
+        let Some(item) = self.item(id) else {
+            return Err(ItemError::NoSuchItem { id });
+        };
         let mut data = item.data.clone();
         if let Some(found) = found {
             data.insert(String::from(crate::FOUND), KindValue::Text(String::from(found)));
@@ -148,7 +166,9 @@ impl Edited {
     /// # Errors
     /// What the item contract refuses.
     pub fn crossfade(&mut self, earlier: ItemId, later: ItemId, at: f64, seconds: f64, shape: FadeShape) -> Result<(), ItemError> {
-        let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else { return Ok(()) };
+        let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else {
+            return Ok(());
+        };
         let back = (seconds / 2.0).min(room_before(&b) + b.position - at).max(0.0);
         let (start, end) = ((at - back).max(0.0), at - back + seconds);
         let (start, end) = (start.max(a.position), end.min(b.end()));
@@ -157,7 +177,11 @@ impl Edited {
         }
         self.trim(earlier, a.position, end)?;
         self.trim(later, start, b.end())?;
-        let fade = Fade { seconds: end - start, shape, curve: 0.0 };
+        let fade = Fade {
+            seconds: end - start,
+            shape,
+            curve: 0.0,
+        };
         self.fade(earlier, FadeEnd::Out, fade)?;
         self.fade(later, FadeEnd::In, fade)
     }
@@ -180,13 +204,26 @@ impl Edited {
     #[must_use]
     pub fn outcome(mut self) -> Outcome {
         let made = &self.report.made;
-        let mut changed: Vec<ItemId> = self.actions.iter().filter_map(ItemAction::moves_or_reshapes).chain(self.actions.iter().filter_map(marked)).filter(|id| !made.contains(id)).collect();
+        let mut changed: Vec<ItemId> = self
+            .actions
+            .iter()
+            .filter_map(ItemAction::moves_or_reshapes)
+            .chain(self.actions.iter().filter_map(marked))
+            .filter(|id| !made.contains(id))
+            .collect();
         changed.sort_unstable();
         changed.dedup();
         self.report.changed = changed.len() as u32;
-        self.report.removed = self.actions.iter().filter(|action| matches!(action, ItemAction::RemoveItem { .. })).count() as u32;
+        self.report.removed = self
+            .actions
+            .iter()
+            .filter(|action| matches!(action, ItemAction::RemoveItem { .. }))
+            .count() as u32;
         self.report.spots.sort_by(|a, b| a.start.total_cmp(&b.start));
-        Outcome { items: self.actions, report: self.report }
+        Outcome {
+            items: self.actions,
+            report: self.report,
+        }
     }
 }
 

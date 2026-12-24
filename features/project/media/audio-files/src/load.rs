@@ -37,11 +37,7 @@ impl LoadedAudio {
 ///
 /// `target_sr = Some(rate)` resamples to `rate` at `quality`; `None` keeps
 /// the file's native rate (`quality` is then unused).
-pub fn load_planar_f32(
-    path: &Path,
-    target_sr: Option<u32>,
-    quality: ResampleQuality,
-) -> Result<LoadedAudio, SamplerError> {
+pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<LoadedAudio, SamplerError> {
     let mut loader = SymphoniumLoader::new();
     let decoded = loader
         .load_f32(path, target_sr, quality, None)
@@ -100,11 +96,7 @@ pub fn decode_bytes_at(
 /// returning the samples and the rate they are at.
 ///
 /// `target_sr` / `quality` as for [`load_planar_f32`].
-pub fn load_mono_f32(
-    path: &Path,
-    target_sr: Option<u32>,
-    quality: ResampleQuality,
-) -> Result<(Vec<f32>, u32), SamplerError> {
+pub fn load_mono_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<(Vec<f32>, u32), SamplerError> {
     let audio = load_planar_f32(path, target_sr, quality)?;
     match audio.channels.len() {
         0 => Ok((Vec::new(), audio.sample_rate)),
@@ -165,20 +157,11 @@ impl AudioData {
 ///
 /// Supports any format Symphonium can decode (WAV, FLAC, MP3, OGG, etc.
 /// depending on enabled features).
-pub fn load_audio(
-    path: &Path,
-    target_sr: f64,
-) -> Result<AudioData, Box<dyn std::error::Error + Send + Sync>> {
+pub fn load_audio(path: &Path, target_sr: f64) -> Result<AudioData, Box<dyn std::error::Error + Send + Sync>> {
     let decoded = load_planar_f32(path, Some(target_sr as u32), ResampleQuality::default())
-        .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-            Box::new(std::io::Error::other(format!("{e}")))
-        })?;
+        .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(std::io::Error::other(format!("{e}"))) })?;
 
-    let name = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("sample")
-        .to_string();
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sample").to_string();
 
     let num_channels = decoded.num_channels();
     if num_channels == 0 {
@@ -189,11 +172,7 @@ pub fn load_audio(
     let mut data = Vec::with_capacity(num_frames);
     for frame in 0..num_frames {
         let l = decoded.channels[0][frame] as f64;
-        let r = if num_channels > 1 {
-            decoded.channels[1][frame] as f64
-        } else {
-            l
-        };
+        let r = if num_channels > 1 { decoded.channels[1][frame] as f64 } else { l };
         data.push([l, r]);
     }
 

@@ -517,13 +517,21 @@ impl Command {
     /// The call a binding holds for it.
     pub fn call(&self) -> Call {
         let call = Call::new(self.name());
-        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        let int = |n: i32| {
+            if n < 0 {
+                Value::Int(i64::from(n))
+            } else {
+                Value::Uint(n.unsigned_abs().into())
+            }
+        };
         match *self {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::SwapCompArea { back } | Command::NextAttack { back } => call.with("back", Value::Bool(back)),
-            Command::NudgeItems { by, step } | Command::SlipItems { by, step } => call.with("by", int(by)).with("step", Value::Text(String::from(step.slug()))),
+            Command::NudgeItems { by, step } | Command::SlipItems { by, step } => {
+                call.with("by", int(by)).with("step", Value::Text(String::from(step.slug())))
+            }
             Command::ChangeItemGain { db } => call.with("db", int(db)),
             Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),

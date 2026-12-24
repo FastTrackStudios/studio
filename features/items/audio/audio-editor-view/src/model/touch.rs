@@ -18,7 +18,10 @@ pub enum Touched {
     /// Rested, then lifted.
     Long(At),
     /// The hit it came down on, carried here from where it started.
-    Carry { from: At, to: At },
+    Carry {
+        from: At,
+        to: At,
+    },
     /// And let go here.
     Drop(At),
     /// And let go of, for a second finger.

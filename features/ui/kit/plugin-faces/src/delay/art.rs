@@ -29,11 +29,7 @@ pub fn circle_d(cx: f64, cy: f64, r: f64, ccw: bool) -> String {
 /// A ring between `r_in` and `r_out`.
 #[must_use]
 pub fn ring_d(cx: f64, cy: f64, r_in: f64, r_out: f64) -> String {
-    format!(
-        "{}{}",
-        circle_d(cx, cy, r_out, false),
-        circle_d(cx, cy, r_in, true)
-    )
+    format!("{}{}", circle_d(cx, cy, r_out, false), circle_d(cx, cy, r_in, true))
 }
 
 /// A closed polygon, optionally wound backwards (a hole).
@@ -52,20 +48,10 @@ pub fn sector_d(cx: f64, cy: f64, r_in: f64, r_out: f64, a0: f64, a1: f64, hole:
     let n = 24;
     let mut pts = Vec::with_capacity(2 * n + 2);
     for i in 0..=n {
-        pts.push(draw::polar(
-            cx,
-            cy,
-            r_out,
-            a0 + (a1 - a0) * i as f64 / n as f64,
-        ));
+        pts.push(draw::polar(cx, cy, r_out, a0 + (a1 - a0) * i as f64 / n as f64));
     }
     for i in (0..=n).rev() {
-        pts.push(draw::polar(
-            cx,
-            cy,
-            r_in,
-            a0 + (a1 - a0) * i as f64 / n as f64,
-        ));
+        pts.push(draw::polar(cx, cy, r_in, a0 + (a1 - a0) * i as f64 / n as f64));
     }
     poly_d(&pts, hole)
 }
@@ -79,21 +65,13 @@ pub fn screw(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, 
         cx,
         cy,
         r,
-        draw::radial_at(
-            0.4,
-            0.35,
-            0.8,
-            &[(0.0, "#f2f2ef"), (0.45, "#a9aaa6"), (1.0, "#4e4f4c")],
-        ),
+        draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#f2f2ef"), (0.45, "#a9aaa6"), (1.0, "#4e4f4c")]),
     );
     b.add(
         parent,
         draw::with_effects(head, vec![draw::drop_shadow("#00000099", 0.0, 0.8, 1.2)]),
     );
-    let slot = [
-        draw::polar(cx, cy, r * 0.72, angle),
-        draw::polar(cx, cy, r * 0.72, angle + 180.0),
-    ];
+    let slot = [draw::polar(cx, cy, r * 0.72, angle), draw::polar(cx, cy, r * 0.72, angle + 180.0)];
     parts::line(b, parent, "screw slot", &slot, r * 0.32, "#2a2a28cc");
 }
 
@@ -112,15 +90,7 @@ pub struct Reel<'a> {
 /// under a flange with three windows cut through it, and the hub and
 /// spindle. Decoration. Returns the frame of the parts that turn (bands,
 /// flange, hub): square and centred on the spindle, for a spin motion.
-pub fn reel(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    r: f64,
-    fill: f64,
-    rot: f64,
-    s: Reel<'_>,
-) -> NodeId {
+pub fn reel(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64, fill: f64, rot: f64, s: Reel<'_>) -> NodeId {
     let side = 2.0 * r + 8.0;
     let (ox, oy) = (cx - side / 2.0, cy - side / 2.0);
     let c = side / 2.0;
@@ -161,15 +131,7 @@ pub fn reel(
         .map(|k| circle_d(c, c, r * 0.26 + (rp - r * 0.26) * f64::from(k) / 6.0, false))
         .collect();
     let mut bands = draw::stroked(
-        draw::path(
-            "pack bands",
-            0.0,
-            0.0,
-            side,
-            side,
-            bands,
-            draw::solid("#000000"),
-        ),
+        draw::path("pack bands", 0.0, 0.0, side, side, bands, draw::solid("#000000")),
         "#000000",
         0.7,
     );
@@ -181,15 +143,7 @@ pub fn reel(
     let mut d = circle_d(c, c, r, false);
     for i in 0..3 {
         let a = rot + 120.0 * f64::from(i);
-        d.push_str(&sector_d(
-            c,
-            c,
-            r * 0.34,
-            r * 0.86,
-            a + 12.0,
-            a + 108.0,
-            true,
-        ));
+        d.push_str(&sector_d(c, c, r * 0.34, r * 0.86, a + 12.0, a + 108.0, true));
     }
     d.push_str(&circle_d(c, c, r * 0.2, true));
     let flange = draw::path(
@@ -216,30 +170,11 @@ pub fn reel(
     let mut rim = ring_d(c, c, r - 1.2, r);
     for i in 0..3 {
         let a = rot + 120.0 * f64::from(i);
-        rim.push_str(&sector_d(
-            c,
-            c,
-            r * 0.34 - 0.8,
-            r * 0.34,
-            a + 12.0,
-            a + 108.0,
-            false,
-        ));
+        rim.push_str(&sector_d(c, c, r * 0.34 - 0.8, r * 0.34, a + 12.0, a + 108.0, false));
     }
     b.add(
         root,
-        draw::with_opacity(
-            draw::path(
-                "flange rim",
-                0.0,
-                0.0,
-                side,
-                side,
-                rim,
-                draw::solid("#ffffff"),
-            ),
-            0.35,
-        ),
+        draw::with_opacity(draw::path("flange rim", 0.0, 0.0, side, side, rim, draw::solid("#ffffff")), 0.35),
     );
     // Hub and spindle: a dark boss with three drive dogs.
     b.add(
@@ -255,16 +190,10 @@ pub fn reel(
     let dogs: Vec<Vec<(f64, f64)>> = (0..3)
         .map(|i| {
             let a = rot + 60.0 + 120.0 * f64::from(i);
-            vec![
-                draw::polar(c, c, r * 0.08, a),
-                draw::polar(c, c, r * 0.17, a),
-            ]
+            vec![draw::polar(c, c, r * 0.08, a), draw::polar(c, c, r * 0.17, a)]
         })
         .collect();
-    b.add(
-        root,
-        parts::lines_node("drive dogs", &dogs, r * 0.05, "#c9cbcf"),
-    );
+    b.add(root, parts::lines_node("drive dogs", &dogs, r * 0.05, "#c9cbcf"));
     b.add(
         root,
         draw::circle(
@@ -272,12 +201,7 @@ pub fn reel(
             c,
             c,
             r * 0.065,
-            draw::radial_at(
-                0.35,
-                0.3,
-                0.8,
-                &[(0.0, "#ffffff"), (0.5, "#b8babd"), (1.0, "#5c5e62")],
-            ),
+            draw::radial_at(0.35, 0.3, 0.8, &[(0.0, "#ffffff"), (0.5, "#b8babd"), (1.0, "#5c5e62")]),
         ),
     );
     root
@@ -290,17 +214,9 @@ pub fn post(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64) {
         cx,
         cy,
         r,
-        draw::radial_at(
-            0.38,
-            0.32,
-            0.85,
-            &[(0.0, "#ffffff"), (0.35, "#c4c6c9"), (1.0, "#46484c")],
-        ),
+        draw::radial_at(0.38, 0.32, 0.85, &[(0.0, "#ffffff"), (0.35, "#c4c6c9"), (1.0, "#46484c")]),
     );
-    b.add(
-        parent,
-        draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.5, 1.5, 2.5)]),
-    );
+    b.add(parent, draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.5, 1.5, 2.5)]));
 }
 
 /// A rubber pinch roller.
@@ -310,17 +226,9 @@ pub fn roller(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), r: f64)
         cx,
         cy,
         r,
-        draw::radial_at(
-            0.4,
-            0.35,
-            0.8,
-            &[(0.0, "#4a4b4e"), (0.7, "#1a1b1d"), (1.0, "#060607")],
-        ),
+        draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#4a4b4e"), (0.7, "#1a1b1d"), (1.0, "#060607")]),
     );
-    b.add(
-        parent,
-        draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.5, 1.5, 3.0)]),
-    );
+    b.add(parent, draw::with_effects(n, vec![draw::drop_shadow("#000000a0", 0.5, 1.5, 3.0)]));
     b.add(
         parent,
         draw::circle(
@@ -350,15 +258,7 @@ pub fn head(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), w: f64, h
             cy - h / 2.0,
             w,
             h,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, "#6d7075"),
-                    (0.3, "#e3e5e8"),
-                    (0.55, "#aeb1b6"),
-                    (1.0, "#55585d"),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, "#6d7075"), (0.3, "#e3e5e8"), (0.55, "#aeb1b6"), (1.0, "#55585d")]),
         ),
         w * 0.22,
     );
@@ -371,14 +271,7 @@ pub fn head(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), w: f64, h
     );
     b.add(
         parent,
-        draw::rect(
-            "head gap",
-            cx - 0.45,
-            cy - h / 2.0 + 2.0,
-            0.9,
-            h - 4.0,
-            draw::solid("#1a1b1d"),
-        ),
+        draw::rect("head gap", cx - 0.45, cy - h / 2.0 + 2.0, 0.9, h - 4.0, draw::solid("#1a1b1d")),
     );
 }
 
@@ -390,26 +283,13 @@ pub fn head(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), w: f64, h
 ///
 /// `hammer` is the hammered finish's (dimple, highlight) opacity — (0, 0)
 /// for a smooth paint; a light paint wants faint dimples.
-pub fn enclosure(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (w, h): (f64, f64),
-    paint: &[(f64, &str)],
-    hammer: (f64, f64),
-) -> NodeId {
+pub fn enclosure(b: &mut Builder<'_>, parent: NodeId, (w, h): (f64, f64), paint: &[(f64, &str)], hammer: (f64, f64)) -> NodeId {
     // Its shadow, then the casting's side wall showing below the lid.
     b.add(
         parent,
         draw::with_effects(
             draw::rounded(
-                draw::rect(
-                    "case shadow",
-                    6.0,
-                    10.0,
-                    w - 12.0,
-                    h - 12.0,
-                    draw::solid("#00000080"),
-                ),
+                draw::rect("case shadow", 6.0, 10.0, w - 12.0, h - 12.0, draw::solid("#00000080")),
                 22.0,
             ),
             vec![draw::drop_shadow("#000000a0", 0.0, 6.0, 12.0)],
@@ -461,41 +341,17 @@ pub fn enclosure(
         }
         b.add(
             lid,
-            draw::with_opacity(
-                draw::path(
-                    "hammer dark",
-                    0.0,
-                    0.0,
-                    lw,
-                    lh,
-                    dark,
-                    draw::solid("#000000"),
-                ),
-                hammer.0,
-            ),
+            draw::with_opacity(draw::path("hammer dark", 0.0, 0.0, lw, lh, dark, draw::solid("#000000")), hammer.0),
         );
         b.add(
             lid,
             draw::with_opacity(
-                draw::path(
-                    "hammer light",
-                    0.0,
-                    0.0,
-                    lw,
-                    lh,
-                    light,
-                    draw::solid("#ffffff"),
-                ),
+                draw::path("hammer light", 0.0, 0.0, lw, lh, light, draw::solid("#ffffff")),
                 hammer.1,
             ),
         );
     }
-    for (x, y) in [
-        (18.0, 16.0),
-        (lw - 18.0, 16.0),
-        (18.0, lh - 16.0),
-        (lw - 18.0, lh - 16.0),
-    ] {
+    for (x, y) in [(18.0, 16.0), (lw - 18.0, 16.0), (18.0, lh - 16.0), (lw - 18.0, lh - 16.0)] {
         screw(b, lid, (x, y), 5.0, 35.0);
     }
     lid
@@ -505,17 +361,8 @@ pub fn enclosure(
 
 /// A preamp valve standing in its socket, `w` wide and `h` tall from the
 /// top of the glass to the socket, its heater glowing `glow` (0..1).
-pub fn valve(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, top): (f64, f64),
-    (w, h): (f64, f64),
-    glow: f64,
-) -> NodeId {
-    let root = b.add(
-        parent,
-        draw::frame("valve", cx - w / 2.0 - 12.0, top - 12.0, w + 24.0, h + 24.0),
-    );
+pub fn valve(b: &mut Builder<'_>, parent: NodeId, (cx, top): (f64, f64), (w, h): (f64, f64), glow: f64) -> NodeId {
+    let root = b.add(parent, draw::frame("valve", cx - w / 2.0 - 12.0, top - 12.0, w + 24.0, h + 24.0));
     let (x0, y0) = (12.0, 12.0);
     let glass_h = h - 16.0;
     // Warm light on whatever is behind it.
@@ -537,14 +384,7 @@ pub fn valve(
     let plate_h = glass_h * 0.46;
     b.add(
         root,
-        draw::rect(
-            "mica top",
-            ix - 2.0,
-            plate_y - 4.0,
-            iw + 4.0,
-            3.0,
-            draw::solid("#d9d4c4c0"),
-        ),
+        draw::rect("mica top", ix - 2.0, plate_y - 4.0, iw + 4.0, 3.0, draw::solid("#d9d4c4c0")),
     );
     b.add(
         root,
@@ -583,10 +423,7 @@ pub fn valve(
             plate_y + plate_h * 0.14,
             w * 0.14,
             plate_h * 0.72,
-            draw::linear(
-                90.0,
-                &[(0.0, "#ff6a1a"), (0.5, "#ffd08a"), (1.0, "#ff6a1a")],
-            ),
+            draw::linear(90.0, &[(0.0, "#ff6a1a"), (0.5, "#ffd08a"), (1.0, "#ff6a1a")]),
         ),
         2.0,
     );
@@ -637,10 +474,7 @@ pub fn valve(
             y0 + 4.0,
             w - 6.0,
             glass_h * 0.16,
-            draw::linear(
-                180.0,
-                &[(0.0, "#c9c6c0d0"), (0.6, "#6b6863b0"), (1.0, "#2e2c2a20")],
-            ),
+            draw::linear(180.0, &[(0.0, "#c9c6c0d0"), (0.6, "#6b6863b0"), (1.0, "#2e2c2a20")]),
         ),
         w * 0.44,
     );
@@ -648,14 +482,7 @@ pub fn valve(
     b.add(
         root,
         draw::rounded(
-            draw::rect(
-                "nipple",
-                x0 + w / 2.0 - 3.0,
-                y0 - 4.0,
-                6.0,
-                6.0,
-                draw::solid("#ffffff40"),
-            ),
+            draw::rect("nipple", x0 + w / 2.0 - 3.0, y0 - 4.0, 6.0, 6.0, draw::solid("#ffffff40")),
             3.0,
         ),
     );
@@ -669,10 +496,7 @@ pub fn valve(
                 y0 + glass_h * 0.12,
                 w * 0.07,
                 glass_h * 0.7,
-                draw::linear(
-                    180.0,
-                    &[(0.0, "#ffffff00"), (0.3, "#ffffff80"), (1.0, "#ffffff00")],
-                ),
+                draw::linear(180.0, &[(0.0, "#ffffff00"), (0.3, "#ffffff80"), (1.0, "#ffffff00")]),
             ),
             2.0,
         ),
@@ -689,10 +513,7 @@ pub fn valve(
         ),
         3.0,
     );
-    b.add(
-        root,
-        draw::with_effects(base, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]),
-    );
+    b.add(root, draw::with_effects(base, vec![draw::drop_shadow("#00000099", 0.0, 2.0, 3.0)]));
     heater
 }
 
@@ -700,27 +521,12 @@ pub fn valve(
 
 /// A transformer face-on: a laminated E-I core with its copper winding
 /// showing in the window, clamped by a steel frame, `w × h` from (`x`, `y`).
-pub fn transformer(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    heat: f64,
-) {
+pub fn transformer(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), heat: f64) {
     let root = b.add(parent, draw::frame("transformer", x, y, w, h));
     b.add(
         root,
         draw::with_effects(
-            draw::rounded(
-                draw::rect(
-                    "shadow",
-                    3.0,
-                    5.0,
-                    w - 2.0,
-                    h - 2.0,
-                    draw::solid("#00000070"),
-                ),
-                3.0,
-            ),
+            draw::rounded(draw::rect("shadow", 3.0, 5.0, w - 2.0, h - 2.0, draw::solid("#00000070")), 3.0),
             vec![draw::drop_shadow("#00000090", 0.0, 4.0, 8.0)],
         ),
     );
@@ -731,10 +537,7 @@ pub fn transformer(
         0.0,
         w,
         h,
-        draw::linear(
-            90.0,
-            &[(0.0, "#3e4247"), (0.5, "#5d6268"), (1.0, "#34373b")],
-        ),
+        draw::linear(90.0, &[(0.0, "#3e4247"), (0.5, "#5d6268"), (1.0, "#34373b")]),
     );
     b.add(root, draw::stroked(core, "#16181a", 1.0));
     let lam: Vec<Vec<(f64, f64)>> = (0..)
@@ -754,15 +557,7 @@ pub fn transformer(
         wy,
         ww,
         wh,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#e0a064"),
-                (0.35, "#b8692f"),
-                (0.7, "#8c4a1e"),
-                (1.0, "#5e2f12"),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, "#e0a064"), (0.35, "#b8692f"), (0.7, "#8c4a1e"), (1.0, "#5e2f12")]),
     );
     b.add(
         root,
@@ -786,10 +581,7 @@ pub fn transformer(
                 wy,
                 w * 0.14,
                 wh,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#3e4247"), (0.5, "#666b71"), (1.0, "#34373b")],
-                ),
+                draw::linear(90.0, &[(0.0, "#3e4247"), (0.5, "#666b71"), (1.0, "#34373b")]),
             ),
             "#16181a",
             0.8,
@@ -813,10 +605,7 @@ pub fn transformer(
             sy,
             w + 12.0,
             8.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#d8dadd"), (0.5, "#8d9095"), (1.0, "#4a4d51")],
-            ),
+            draw::linear(180.0, &[(0.0, "#d8dadd"), (0.5, "#8d9095"), (1.0, "#4a4d51")]),
         );
         b.add(
             root,
@@ -835,15 +624,7 @@ pub fn transformer(
 /// A DIP chip, `pins` a side, `w × h` body centred on (`cx`, `cy`), with
 /// its part number printed on it.
 #[allow(clippy::too_many_arguments)]
-pub fn chip(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (cx, cy): (f64, f64),
-    (w, h): (f64, f64),
-    pins: usize,
-    part: &str,
-    maker: &str,
-) {
+pub fn chip(b: &mut Builder<'_>, parent: NodeId, (cx, cy): (f64, f64), (w, h): (f64, f64), pins: usize, part: &str, maker: &str) {
     let (x0, y0) = (cx - w / 2.0, cy - h / 2.0);
     let pitch = w / pins as f64;
     for i in 0..pins {
@@ -857,23 +638,13 @@ pub fn chip(
                     py,
                     5.0,
                     ph,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#8d9095"), (0.5, "#eef0f2"), (1.0, "#8d9095")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#8d9095"), (0.5, "#eef0f2"), (1.0, "#8d9095")]),
                 ),
             );
         }
     }
     let body = draw::rounded(
-        draw::rect(
-            "package",
-            x0,
-            y0,
-            w,
-            h,
-            draw::linear(180.0, &[(0.0, "#2a2b2d"), (1.0, "#121314")]),
-        ),
+        draw::rect("package", x0, y0, w, h, draw::linear(180.0, &[(0.0, "#2a2b2d"), (1.0, "#121314")])),
         2.5,
     );
     b.add(
@@ -886,44 +657,17 @@ pub fn chip(
             ],
         ),
     );
-    b.add(
-        parent,
-        draw::circle("notch", x0 + 1.0, cy, 4.0, draw::solid("#0b0b0c")),
-    );
-    b.add(
-        parent,
-        draw::circle("pin 1", x0 + 9.0, y0 + h - 8.0, 2.0, draw::solid("#060607")),
-    );
-    parts::silk(
-        b,
-        parent,
-        part,
-        cx,
-        cy - 5.0,
-        Ink::new(10.0, "#c9c6bf").weight(700.0).track(0.12),
-    );
-    parts::silk(
-        b,
-        parent,
-        maker,
-        cx,
-        cy + 9.0,
-        Ink::new(6.0, "#8d8a84").weight(600.0).track(0.2),
-    );
+    b.add(parent, draw::circle("notch", x0 + 1.0, cy, 4.0, draw::solid("#0b0b0c")));
+    b.add(parent, draw::circle("pin 1", x0 + 9.0, y0 + h - 8.0, 2.0, draw::solid("#060607")));
+    parts::silk(b, parent, part, cx, cy - 5.0, Ink::new(10.0, "#c9c6bf").weight(700.0).track(0.12));
+    parts::silk(b, parent, maker, cx, cy + 9.0, Ink::new(6.0, "#8d8a84").weight(600.0).track(0.2));
 }
 
 // ── traces ───────────────────────────────────────────────────────────────
 
 /// A lit trace on a display: the line through `pts` in `color`, `w` wide,
 /// giving off its light.
-pub fn trace(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    pts: &[(f64, f64)],
-    w: f64,
-    color: &str,
-) -> NodeId {
+pub fn trace(b: &mut Builder<'_>, parent: NodeId, name: &str, pts: &[(f64, f64)], w: f64, color: &str) -> NodeId {
     let mut n = parts::lines_node(name, &[pts.to_vec()], w, color);
     // A clear fill keeps the line's geometry in the GPU bloom pass, which
     // drops a stroke-only path's geometry and glows its box instead. An
@@ -934,13 +678,7 @@ pub fn trace(
 
 /// A lit bar on a display (an echo's level, a pattern step).
 #[allow(clippy::too_many_arguments)]
-pub fn bar(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    color: &str,
-    alpha: f64,
-) -> NodeId {
+pub fn bar(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), color: &str, alpha: f64) -> NodeId {
     let n = draw::rounded(
         draw::rect(
             "bar",
@@ -948,10 +686,7 @@ pub fn bar(
             y,
             w,
             h,
-            draw::linear(
-                180.0,
-                &[(0.0, &mixed(color, "#ffffff", 0.35)), (1.0, color)],
-            ),
+            draw::linear(180.0, &[(0.0, &mixed(color, "#ffffff", 0.35)), (1.0, color)]),
         ),
         (w * 0.25).min(2.0),
     );
@@ -960,13 +695,7 @@ pub fn bar(
 }
 
 /// Faint graticule over a display: `nx × ny` cells in `(w, h)`.
-pub fn graticule(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    (nx, ny): (u32, u32),
-    color: &str,
-) {
+pub fn graticule(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), (nx, ny): (u32, u32), color: &str) {
     let mut lines: Vec<Vec<(f64, f64)>> = (0..=nx)
         .map(|i| x + w * f64::from(i) / f64::from(nx))
         .map(|xx| vec![(xx, y), (xx, y + h)])
@@ -982,14 +711,7 @@ pub fn graticule(
 }
 
 /// Tiny lit label on a display.
-pub fn tag(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    (x, cy): (f64, f64),
-    size: f64,
-    color: &str,
-) {
+pub fn tag(b: &mut Builder<'_>, parent: NodeId, s: &str, (x, cy): (f64, f64), size: f64, color: &str) {
     parts::lit(
         b,
         parent,

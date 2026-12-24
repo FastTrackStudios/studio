@@ -40,7 +40,10 @@ impl Template {
             Template::Bass => worship_bass(captures),
             Template::Empty => empty(),
         };
-        Profile { name: name.trim().into(), ..start }
+        Profile {
+            name: name.trim().into(),
+            ..start
+        }
     }
 }
 

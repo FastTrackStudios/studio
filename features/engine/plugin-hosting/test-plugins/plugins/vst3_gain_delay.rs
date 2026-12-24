@@ -102,7 +102,9 @@ unsafe fn read_state(stream: *mut IBStream) -> Option<(f64, f64)> {
 /// As [`read_state`].
 unsafe fn write_state(stream: *mut IBStream, gain: f64, probe: f64) -> tresult {
     // SAFETY: the host gives a live stream for the call (or null).
-    let Some(stream) = (unsafe { ComRef::from_raw(stream) }) else { return kInvalidArgument };
+    let Some(stream) = (unsafe { ComRef::from_raw(stream) }) else {
+        return kInvalidArgument;
+    };
     let mut bytes = state_bytes(gain, probe);
     let mut written = 0;
     // SAFETY: `bytes` is 16 bytes long; `written` is written by the host.
@@ -145,11 +147,15 @@ impl Component {
     /// The block's parameter changes: each one's last point.
     fn take_changes(&self, changes: *mut IParameterChanges) {
         // SAFETY: the host's list for this block, or null.
-        let Some(changes) = (unsafe { ComRef::from_raw(changes) }) else { return };
+        let Some(changes) = (unsafe { ComRef::from_raw(changes) }) else {
+            return;
+        };
         // SAFETY: calls on the host's live list.
         for index in 0..unsafe { changes.getParameterCount() } {
             // SAFETY: `index` is below its count.
-            let Some(queue) = (unsafe { ComRef::from_raw(changes.getParameterData(index)) }) else { continue };
+            let Some(queue) = (unsafe { ComRef::from_raw(changes.getParameterData(index)) }) else {
+                continue;
+            };
             // SAFETY: calls on the host's live queue.
             let (id, points) = unsafe { (queue.getParameterId(), queue.getPointCount()) };
             let (mut offset, mut value) = (0, 0.0);
@@ -253,7 +259,11 @@ impl IAudioProcessorTrait for Component {
     }
 
     unsafe fn canProcessSampleSize(&self, size: i32) -> tresult {
-        if size as SymbolicSampleSizes == SymbolicSampleSizes_::kSample32 { kResultOk } else { kResultFalse }
+        if size as SymbolicSampleSizes == SymbolicSampleSizes_::kSample32 {
+            kResultOk
+        } else {
+            kResultFalse
+        }
     }
 
     unsafe fn getLatencySamples(&self) -> u32 {
@@ -316,7 +326,12 @@ impl IAudioProcessorTrait for Component {
         for (channel, ring) in rings.iter_mut().enumerate().take(inputs.len().min(outputs.len())) {
             // SAFETY: `frames` samples each; each sample is read before its
             // output is written, so a host sharing the buffers is fine.
-            let (input, output) = unsafe { (slice::from_raw_parts(inputs[channel], frames), slice::from_raw_parts_mut(outputs[channel], frames)) };
+            let (input, output) = unsafe {
+                (
+                    slice::from_raw_parts(inputs[channel], frames),
+                    slice::from_raw_parts_mut(outputs[channel], frames),
+                )
+            };
             let mut at = start;
             for (from, to) in input.iter().zip(output.iter_mut()) {
                 let late = ring[at];
@@ -480,7 +495,9 @@ impl IEditControllerTrait for Controller {
     }
 
     unsafe fn createView(&self, _: *const c_char) -> *mut IPlugView {
-        ComWrapper::new(View).to_com_ptr::<IPlugView>().map_or(ptr::null_mut(), |view| view.into_raw())
+        ComWrapper::new(View)
+            .to_com_ptr::<IPlugView>()
+            .map_or(ptr::null_mut(), |view| view.into_raw())
     }
 }
 

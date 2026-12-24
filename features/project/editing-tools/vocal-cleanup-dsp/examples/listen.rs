@@ -30,7 +30,11 @@ fn main() {
         "attacks" => {
             let found = vocal_cleanup_dsp::attacks(&samples, rate, number(5, 0.5));
             println!("{} attacks in {:?}", found.len(), clock.elapsed());
-            let shown: Vec<String> = found.iter().filter(|t| (from..to).contains(*t)).map(|t| format!("{t:.4}")).collect();
+            let shown: Vec<String> = found
+                .iter()
+                .filter(|t| (from..to).contains(*t))
+                .map(|t| format!("{t:.4}"))
+                .collect();
             println!("{}", shown.join(" "));
         }
         _ => {
@@ -44,7 +48,15 @@ fn main() {
             let found = vocal_cleanup_dsp::between_phrases(&samples, rate, &settings);
             println!("\n{} found in {:?}", found.len(), clock.elapsed());
             for f in found.iter().filter(|f| f.end > from && f.start < to) {
-                println!("{:?} {:.3}-{:.3} ({:.0} ms) {:.0} dB sure {:.2}", f.kind, f.start, f.end, (f.end - f.start) * 1e3, f.peak_db, f.sure);
+                println!(
+                    "{:?} {:.3}-{:.3} ({:.0} ms) {:.0} dB sure {:.2}",
+                    f.kind,
+                    f.start,
+                    f.end,
+                    (f.end - f.start) * 1e3,
+                    f.peak_db,
+                    f.sure
+                );
             }
         }
     }

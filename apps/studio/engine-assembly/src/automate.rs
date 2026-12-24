@@ -163,7 +163,9 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
         && let Some(rig) = patch_change_local::LocalRig::on_track(project, track).filter(|rig| rig.block == block)
     {
         for (address, points) in patch_change::points(project.items.on(track), &rig) {
-            let Some(Target::Parameter { index, .. }) = Target::from_address(&address) else { continue };
+            let Some(Target::Parameter { index, .. }) = Target::from_address(&address) else {
+                continue;
+            };
             lanes.retain(|(each, _)| *each != index);
             lanes.push((index, points));
         }
@@ -238,12 +240,22 @@ fn vca(project: &ProjectState, track: TrackId, stage: Stage) -> Option<Vca> {
         return None;
     }
     let rule = project.groups.vca(&project.mixer, track);
-    let envelopes = |target: fn(TrackId) -> Target| -> Vec<Lane> { leads.iter().filter_map(|lead| lane(project, target(*lead))).map(|(lane, _)| lane).collect() };
+    let envelopes = |target: fn(TrackId) -> Target| -> Vec<Lane> {
+        leads
+            .iter()
+            .filter_map(|lead| lane(project, target(*lead)))
+            .map(|(lane, _)| lane)
+            .collect()
+    };
     let volume_here = rule.pre_fx == (stage == Stage::PreFx);
     let vca = Vca {
         gain: if volume_here { rule.gain } else { 1.0 },
         lane: if volume_here { multiplied(envelopes(Target::Volume)) } else { None },
-        mute: if stage == Stage::Fader { any_muting(envelopes(Target::Mute)) } else { None },
+        mute: if stage == Stage::Fader {
+            any_muting(envelopes(Target::Mute))
+        } else {
+            None
+        },
     };
     (vca.gain != 1.0 || vca.lane.is_some() || vca.mute.is_some()).then_some(vca)
 }
@@ -260,9 +272,17 @@ pub(crate) fn any_muting(mut lanes: Vec<Lane>) -> Option<Lane> {
     let mutes = |lane: &Lane, at: f64| curve::value_at(&lane.points, at).is_some_and(|value| lane.scaling.gain(value) > 0.5);
     let points = times
         .into_iter()
-        .map(|at| curve::Point { at, value: if lanes.iter().any(|lane| mutes(lane, at)) { 1.0 } else { 0.0 }, shape: curve::Shape::Square, tension: 0.0 })
+        .map(|at| curve::Point {
+            at,
+            value: if lanes.iter().any(|lane| mutes(lane, at)) { 1.0 } else { 0.0 },
+            shape: curve::Shape::Square,
+            tension: 0.0,
+        })
         .collect();
-    Some(Lane { points, scaling: curve::Scaling::Amplitude })
+    Some(Lane {
+        points,
+        scaling: curve::Scaling::Amplitude,
+    })
 }
 
 /// How far apart [`multiplied`] samples several envelopes' product
@@ -279,15 +299,28 @@ pub(crate) fn multiplied(mut lanes: Vec<Lane>) -> Option<Lane> {
     let mut times: Vec<f64> = lanes.iter().flat_map(|lane| lane.points.iter().map(|point| point.at)).collect();
     times.sort_by(f64::total_cmp);
     times.dedup();
-    let gain_at = |at: f64| -> f64 { lanes.iter().map(|lane| curve::value_at(&lane.points, at).map_or(1.0, |value| lane.scaling.gain(value))).product() };
-    let point = |at: f64| curve::Point { at, value: gain_at(at), shape: curve::Shape::Linear, tension: 0.0 };
+    let gain_at = |at: f64| -> f64 {
+        lanes
+            .iter()
+            .map(|lane| curve::value_at(&lane.points, at).map_or(1.0, |value| lane.scaling.gain(value)))
+            .product()
+    };
+    let point = |at: f64| curve::Point {
+        at,
+        value: gain_at(at),
+        shape: curve::Shape::Linear,
+        tension: 0.0,
+    };
     let between = |(from, to): (f64, f64)| {
         let steps = ((to - from) / PRODUCT_STEP_SECONDS).ceil().max(1.0) as usize;
         (0..steps).map(move |step| from + (to - from) * step as f64 / steps as f64)
     };
     let mut points: Vec<curve::Point> = times.windows(2).flat_map(|pair| between((pair[0], pair[1]))).map(point).collect();
     points.extend(times.last().copied().map(point));
-    Some(Lane { points, scaling: curve::Scaling::Amplitude })
+    Some(Lane {
+        points,
+        scaling: curve::Scaling::Amplitude,
+    })
 }
 
 /// What a track's pre-FX node is set to: unity, centred, its envelopes the
@@ -325,7 +358,15 @@ pub(crate) fn master_settings(project: &ProjectState) -> Settings {
 }
 
 pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
-    lanes(project, Some(Target::MasterVolume), trim(project, Holder::Master), Some(Target::MasterPan), None, None, None)
+    lanes(
+        project,
+        Some(Target::MasterVolume),
+        trim(project, Holder::Master),
+        Some(Target::MasterPan),
+        None,
+        None,
+        None,
+    )
 }
 
 /// A send's level and pan as a fader applies them, by the old engine's
@@ -358,7 +399,6 @@ pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
     )
 }
 
-
 /// Every item's envelopes as its player applies them ([`item::ItemCurves`]):
 /// its volume, pan, mute and pitch envelopes, and each of its takes' volume
 /// envelope over the timeline that take plays (the take's segments of the
@@ -371,13 +411,22 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
         if !plays(project, envelope) {
             continue;
         }
-        let Some(target) = Target::from_address(&envelope.target) else { continue };
+        let Some(target) = Target::from_address(&envelope.target) else {
+            continue;
+        };
         let id = match &target {
-            Target::ItemVolume(id) | Target::ItemPan(id) | Target::ItemMute(id) | Target::ItemPitch(id) | Target::TakeVolume { item: id, .. } => *id,
+            Target::ItemVolume(id)
+            | Target::ItemPan(id)
+            | Target::ItemMute(id)
+            | Target::ItemPitch(id)
+            | Target::TakeVolume { item: id, .. } => *id,
             _ => continue,
         };
         let Some(item) = project.items.get(id) else { continue };
-        let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
+        let curves = out.entry(id).or_insert_with(|| item::ItemCurves {
+            origin: item.position,
+            ..item::ItemCurves::default()
+        });
         let points = played(project, envelope);
         match target {
             Target::ItemVolume(_) => (curves.volume, curves.volume_scaling) = (points, envelope.scaling),
@@ -385,7 +434,9 @@ pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
             Target::ItemMute(_) => curves.mute = points,
             Target::ItemPitch(_) => curves.pitch = points,
             Target::TakeVolume { lane, .. } => {
-                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else { continue };
+                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else {
+                    continue;
+                };
                 for segment in comping.segments().iter().filter(|segment| segment.lane == lane) {
                     let (start, end) = (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0);
                     curves.takes.push(item::TakeCurve {
@@ -416,7 +467,11 @@ mod tests {
         assert_eq!(place_of(&ParameterId::Number(7), &hosted), Some(1));
         // REAPER's files number parameters by place: one no parameter has as an id.
         assert_eq!(place_of(&ParameterId::Number(0), &hosted), Some(0), "a place, as REAPER saves it");
-        assert_eq!(place_of(&ParameterId::Number(5), &hosted), None, "past the end: unresolved, kept, not played");
+        assert_eq!(
+            place_of(&ParameterId::Number(5), &hosted),
+            None,
+            "past the end: unresolved, kept, not played"
+        );
         let built_in = [ParameterId::name("threshold"), ParameterId::name("ratio")];
         assert_eq!(place_of(&ParameterId::name("ratio"), &built_in), Some(1), "a built-in by name");
         assert_eq!(place_of(&ParameterId::name("cutoff"), &built_in), None);

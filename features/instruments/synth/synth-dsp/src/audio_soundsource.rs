@@ -64,14 +64,7 @@ impl Soundsource for AudioSoundsource {
     fn note_on(&mut self, _note: u8, _velocity: u8) {}
     fn note_off(&mut self, _note: u8) {}
 
-    fn render(
-        &mut self,
-        in_l: &[f32],
-        in_r: &[f32],
-        out_l: &mut [f32],
-        out_r: &mut [f32],
-        events: &PluginEvents<'_>,
-    ) {
+    fn render(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32], events: &PluginEvents<'_>) {
         // Honor mod-engine / automation writes to `level` at block start.
         for &(id, value) in events.params {
             if id == PARAM_LEVEL {

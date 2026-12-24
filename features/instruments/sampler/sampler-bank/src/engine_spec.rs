@@ -37,8 +37,8 @@ use std::path::Path;
 
 use facet::Facet;
 
-use sample_stream::SamplerError;
 use crate::block::ParamOverride;
+use sample_stream::SamplerError;
 
 /// Parsed `.signalengine` file.
 ///

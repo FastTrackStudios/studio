@@ -131,8 +131,15 @@ fn onset(part: &Loudness, lead: &Loudness, at: f64, about: f64, window: f64) -> 
         // Alike everywhere is no reason to leave the warp's answer.
         .map(|to| (to, alike(to) - 0.1 * ((to - about) / NEAR).powi(2)))
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
-    let (to, sure) = if best >= ALIKE { (closer, best) } else { (about, 0.8 * best.max(0.0)) };
-    ((to - at).abs() <= window).then_some(Target { at: to, sure: sure.min(1.0) })
+    let (to, sure) = if best >= ALIKE {
+        (closer, best)
+    } else {
+        (about, 0.8 * best.max(0.0))
+    };
+    ((to - at).abs() <= window).then_some(Target {
+        at: to,
+        sure: sure.min(1.0),
+    })
 }
 
 /// A take's loudness in dB, [`FINE`] by [`FINE`].
@@ -188,7 +195,12 @@ impl Loudness {
         let first = ((at - BEFORE) / FINE).round() as i64;
         let count = ((BEFORE + AFTER) / FINE).round() as i64;
         (first..first + count)
-            .map(|i| usize::try_from(i).ok().and_then(|i| self.db.get(i)).map_or(self.silence, |db| db.max(self.silence)))
+            .map(|i| {
+                usize::try_from(i)
+                    .ok()
+                    .and_then(|i| self.db.get(i))
+                    .map_or(self.silence, |db| db.max(self.silence))
+            })
             .collect()
     }
 

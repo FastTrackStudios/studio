@@ -241,10 +241,16 @@ mod tests {
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains("data-plugin-keys"), "{html}");
-        assert!(html.contains("data-face=\"FTS Delay\""), "the face reads the plug-in's bindings: {html}");
+        assert!(
+            html.contains("data-face=\"FTS Delay\""),
+            "the face reads the plug-in's bindings: {html}"
+        );
         assert!(!html.contains("data-plugin-input-list"), "the list waits for `?`");
         let input = plugin_input::PluginInput::factory(plugin_input::Offered::new("FTS Delay"));
-        assert!(input.keys().iter().any(|binding| binding.run.name == plugin_input::SHOW_BINDINGS), "`?` is bound");
+        assert!(
+            input.keys().iter().any(|binding| binding.run.name == plugin_input::SHOW_BINDINGS),
+            "`?` is bound"
+        );
     }
 
     #[test]

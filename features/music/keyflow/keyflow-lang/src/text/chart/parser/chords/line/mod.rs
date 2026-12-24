@@ -119,7 +119,8 @@ impl<'a> ChartParser<'a> {
         // Preprocess: Calculate automatic durations for chords between measure separators
         // If chords are between | separators, split the measure evenly
         // e.g., "| G C |" → "G_2 C_2", "G C | D" → "G_2 C_2 D_1"
-        let line_with_auto_durations = Self::apply_auto_durations_between_separators(&line_to_parse, beats_per_measure, time_sig.denominator);
+        let line_with_auto_durations =
+            Self::apply_auto_durations_between_separators(&line_to_parse, beats_per_measure, time_sig.denominator);
 
         let line_with_auto_token_spans = tokenize_with_spans(&line_with_auto_durations);
         let tokens_str: Vec<&str> = line_with_auto_token_spans

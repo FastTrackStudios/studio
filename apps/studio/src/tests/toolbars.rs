@@ -33,21 +33,40 @@ fn set_mode(window: &mut Window, mode: WindowMode) {
 }
 
 fn names(studio: &Rc<RefCell<Studio>>) -> Vec<String> {
-    studio.borrow().project().tracks.all().iter().map(|track| track.name.clone()).collect()
+    studio
+        .borrow()
+        .project()
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.name.clone())
+        .collect()
 }
 
 #[test]
 fn the_track_templates_show_down_the_left_in_organize_and_record_and_not_in_mix() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody, None, "Session");
-    for (mode, rail) in [(WindowMode::Organize, true), (WindowMode::Mix, false), (WindowMode::Record, true), (WindowMode::Edit, false)] {
+    for (mode, rail) in [
+        (WindowMode::Organize, true),
+        (WindowMode::Mix, false),
+        (WindowMode::Record, true),
+        (WindowMode::Edit, false),
+    ] {
         set_mode(&mut window, mode);
         assert_eq!(window.does(|screen| *screen.mode.peek()), mode, "the window follows the workspace");
         let html = window.html();
         assert_eq!(html.contains("data-left-toolbar=\"Track templates\""), rail, "{mode:?}");
         assert_eq!(html.contains("data-new-tracks=\"drum_kit\""), rail, "{mode:?}");
-        assert!(html.contains(&format!("data-mode=\"{}\"", crate::toolbars::mode_label(mode))), "{mode:?}: the mode on the track toolbar");
-        assert_eq!(html.contains("data-roll=\"pre-roll\""), mode == WindowMode::Record, "{mode:?}: the pre-roll is Record's");
+        assert!(
+            html.contains(&format!("data-mode=\"{}\"", crate::toolbars::mode_label(mode))),
+            "{mode:?}: the mode on the track toolbar"
+        );
+        assert_eq!(
+            html.contains("data-roll=\"pre-roll\""),
+            mode == WindowMode::Record,
+            "{mode:?}: the pre-roll is Record's"
+        );
     }
 }
 
@@ -56,11 +75,29 @@ fn a_template_pressed_adds_its_tracks_at_the_selection_as_one_step() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
     set_mode(&mut window, WindowMode::Organize);
-    window.does(|screen| screen.run_command(Command::CreateNewTracks { tracks: NewTracks::DrumKit }));
+    window.does(|screen| {
+        screen.run_command(Command::CreateNewTracks {
+            tracks: NewTracks::DrumKit,
+        })
+    });
     window.settle();
-    assert_eq!(names(&cody), ["Click", "Drums", "Drum Kit", "Kick", "Snare", "Toms", "Cymbals", "Rooms"]);
-    let kick = cody.borrow().project().tracks.all().iter().find(|track| track.name == "Kick").expect("a kick").id;
-    assert!(cody.borrow().project().mixer.look(kick).color.is_some(), "coloured by the golden template");
+    assert_eq!(
+        names(&cody),
+        ["Click", "Drums", "Drum Kit", "Kick", "Snare", "Toms", "Cymbals", "Rooms"]
+    );
+    let kick = cody
+        .borrow()
+        .project()
+        .tracks
+        .all()
+        .iter()
+        .find(|track| track.name == "Kick")
+        .expect("a kick")
+        .id;
+    assert!(
+        cody.borrow().project().mixer.look(kick).color.is_some(),
+        "coloured by the golden template"
+    );
     // One step: undone once, every track of it goes.
     window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
     window.settle();
@@ -72,12 +109,17 @@ fn a_template_pressed_adds_its_tracks_at_the_selection_as_one_step() {
 fn a_template_is_an_action_by_name_and_the_mode_one_too() {
     let (_room, cody) = person();
     let mut window = Window::open_on(cody.clone(), None, "Session");
-    let call = |json: &str| -> actions::Action { actions::Action::from_value(serde_json::from_str(json).expect("JSON")).expect("an action") };
-    window.does(|screen| screen.run_request(call(r#"{"action": "workspace.set_mode", "mode": "record"}"#))).expect("the mode set");
+    let call =
+        |json: &str| -> actions::Action { actions::Action::from_value(serde_json::from_str(json).expect("JSON")).expect("an action") };
+    window
+        .does(|screen| screen.run_request(call(r#"{"action": "workspace.set_mode", "mode": "record"}"#)))
+        .expect("the mode set");
     window.settle();
     assert_eq!(window.does(|screen| *screen.mode.peek()), WindowMode::Record);
     assert!(window.html().contains("data-left-toolbar"));
-    window.does(|screen| screen.run_request(call(r#"{"action": "command.create_new_tracks", "tracks": "bass_guitar"}"#))).expect("the tracks added");
+    window
+        .does(|screen| screen.run_request(call(r#"{"action": "command.create_new_tracks", "tracks": "bass_guitar"}"#)))
+        .expect("the tracks added");
     window.settle();
     assert_eq!(names(&cody), ["Click", "Bass", "Bass Guitar"]);
 }
@@ -113,7 +155,9 @@ pub(super) mod drawn {
             control: None,
             home: None,
         };
-        let vdom = VirtualDom::new(App).with_root_context(platform).with_root_context(WindowSize(size.0, size.1));
+        let vdom = VirtualDom::new(App)
+            .with_root_context(platform)
+            .with_root_context(WindowSize(size.0, size.1));
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         let _ = window.pixels();
@@ -148,7 +192,10 @@ pub(super) mod drawn {
         assert_eq!(*screen.mode.peek(), WindowMode::Organize);
         let rail = window.find("[data-left-toolbar]").expect("the rail in Organize");
         let tracks = window.find("[data-track-toolbar]").expect("the track toolbar");
-        assert!(rail.0 + rail.2 <= tracks.0 + 0.5, "the rail left of the track panel: {rail:?} {tracks:?}");
+        assert!(
+            rail.0 + rail.2 <= tracks.0 + 0.5,
+            "the rail left of the track panel: {rail:?} {tracks:?}"
+        );
         picture(&mut window, "organize.png");
         click(&mut window, "[data-new-tracks=electric_guitar]", 300.0);
         assert_eq!(names(&cody), ["Click", "Guitars", "Electric Guitar"]);

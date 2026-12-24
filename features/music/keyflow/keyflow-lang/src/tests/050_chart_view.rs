@@ -6,9 +6,9 @@
 //! proto crate's own unit tests can't use the text parser because of the
 //! keyflow-text ↔ keyflow-proto dev-dep cycle).
 
+use crate::parse;
 use chord_chart::transpose::{ChartView, NotationSystem, apply_view};
 use chord_chart::{Chart, Key};
-use crate::parse;
 
 /// Visible chord symbols across a parsed chart, in order.
 fn symbols(chart: &Chart) -> Vec<String> {

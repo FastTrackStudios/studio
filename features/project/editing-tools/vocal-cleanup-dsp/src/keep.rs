@@ -74,7 +74,10 @@ pub fn sounding(samples: &[f32], rate: f64, settings: &Settings) -> Vec<(f64, f6
         if sound < settings.least_sound {
             continue;
         }
-        let (start, end) = ((start - settings.before.max(0.0)).max(0.0), (end + settings.after.max(0.0)).min(long));
+        let (start, end) = (
+            (start - settings.before.max(0.0)).max(0.0),
+            (end + settings.after.max(0.0)).min(long),
+        );
         match out.last_mut() {
             Some(last) if start <= last.1 => last.1 = last.1.max(end),
             _ => out.push((start, end)),

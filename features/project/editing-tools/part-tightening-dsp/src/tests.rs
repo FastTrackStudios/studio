@@ -19,7 +19,15 @@ fn hit_plan(played: &[f64], hits: &[f64]) -> Vec<Move> {
 }
 
 fn moved(pairs: &[(f64, f64)]) -> Vec<Move> {
-    pairs.iter().map(|&(from, to)| Move { from, to, against: Some(to), sure: 1.0 }).collect()
+    pairs
+        .iter()
+        .map(|&(from, to)| Move {
+            from,
+            to,
+            against: Some(to),
+            sure: 1.0,
+        })
+        .collect()
 }
 
 /// The cut 3 ms before, whatever the sound.
@@ -56,7 +64,10 @@ fn a_note_that_is_close_enough_stays() {
 
 #[test]
 fn half_the_strength_is_half_the_way() {
-    let half = Settings { strength: 0.5, ..Settings::default() };
+    let half = Settings {
+        strength: 0.5,
+        ..Settings::default()
+    };
     let moves = against_hits(&notes(&[1.02]), &notes(&[1.0]), None, &half);
     assert_eq!(to(&moves), [1.01]);
 }
@@ -142,14 +153,21 @@ fn order_is_kept_and_notes_never_meet_whatever_is_played() {
         };
         let (played, hits) = (line(0.15), line(0.25));
         let strength = if round % 2 == 0 { 1.0 } else { 0.6 };
-        let settings = Settings { strength, ..Settings::default() };
+        let settings = Settings {
+            strength,
+            ..Settings::default()
+        };
         let grid: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.1).collect();
         let moves = against_hits(&played, &hits, (round % 3 == 0).then_some(&grid[..]), &settings);
         assert_eq!(moves.len(), played.len());
         for (a, b) in moves.iter().zip(&moves[1..]) {
             assert!(b.to - a.to >= (b.from - a.from).min(0.04) - 1e-9, "{a:?} {b:?}");
         }
-        assert!(moves.iter().all(|m| m.shift().abs() <= settings.window + 1e-9 && (0.0..=1.0).contains(&m.sure)));
+        assert!(
+            moves
+                .iter()
+                .all(|m| m.shift().abs() <= settings.window + 1e-9 && (0.0..=1.0).contains(&m.sure))
+        );
 
         // And whatever the moves are, the slices and the markers keep their promises.
         let span = (0.0, 12.0);
@@ -189,7 +207,9 @@ fn sung(starts: &[f64], long: f64, voice: f64, length: f64) -> Vec<f32> {
             noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let hiss = (f64::from(noise) / f64::from(u32::MAX) - 0.5) * 0.3 * (-t / 0.02).exp();
             let swell = (t / 0.015).min(1.0) * ((long - t) / 0.02).min(1.0);
-            let vowel: f64 = (1..6).map(|h| (std::f64::consts::TAU * hertz * f64::from(h) * t).sin() / f64::from(h)).sum();
+            let vowel: f64 = (1..6)
+                .map(|h| (std::f64::consts::TAU * hertz * f64::from(h) * t).sin() / f64::from(h))
+                .sum();
             if let Some(s) = out.get_mut(first + i) {
                 *s += (hiss + 0.25 * swell * vowel) as f32;
             }
@@ -238,7 +258,15 @@ fn a_word_the_lead_does_not_sing_follows_nothing() {
 #[test]
 fn notes_that_stay_are_one_untouched_piece() {
     let cut = sliced(&[(1.0, 1.0), (2.0, 2.0)], (0.0, 3.0));
-    assert_eq!(cut, [Piece { from: (0.0, 3.0), to: (0.0, 3.0), fade_in: 0.0, fade_out: 0.0 }]);
+    assert_eq!(
+        cut,
+        [Piece {
+            from: (0.0, 3.0),
+            to: (0.0, 3.0),
+            fade_in: 0.0,
+            fade_out: 0.0
+        }]
+    );
 }
 
 #[test]
@@ -352,9 +380,24 @@ fn of_two_notes_too_close_the_surest_has_the_marker() {
 #[test]
 fn tightness_is_the_distance_before_and_after() {
     let moves = [
-        Move { from: 1.02, to: 1.0, against: Some(1.0), sure: 0.9 },
-        Move { from: 1.51, to: 1.505, against: Some(1.5), sure: 0.4 },
-        Move { from: 2.0, to: 2.0, against: None, sure: 0.8 },
+        Move {
+            from: 1.02,
+            to: 1.0,
+            against: Some(1.0),
+            sure: 0.9,
+        },
+        Move {
+            from: 1.51,
+            to: 1.505,
+            against: Some(1.5),
+            sure: 0.4,
+        },
+        Move {
+            from: 2.0,
+            to: 2.0,
+            against: None,
+            sure: 0.8,
+        },
     ];
     let t = tightness(&moves);
     assert_eq!((t.notes, t.moved), (3, 2));

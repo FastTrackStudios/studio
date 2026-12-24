@@ -241,10 +241,17 @@ fn sessions_are_listed_the_latest_saved_first() {
 #[test]
 fn a_recent_project_pressed_with_a_set_loaded_is_only_looked_at() {
     let at = Where::default();
-    let loaded = Launcher { set_loaded: Some(sunday()), ..home() };
+    let loaded = Launcher {
+        set_loaded: Some(sunday()),
+        ..home()
+    };
     let looked = Where::default().push(Opened::Session("/songs/A".into()));
     assert_eq!(press(&loaded, &at, None, Press::Recent(0)), Does::Go(looked.clone()));
-    assert_eq!(press(&loaded, &looked, None, Press::Primary), Does::Open("/songs/A".into()), "Play opens it");
+    assert_eq!(
+        press(&loaded, &looked, None, Press::Primary),
+        Does::Open("/songs/A".into()),
+        "Play opens it"
+    );
 }
 
 #[test]
@@ -271,10 +278,7 @@ fn every_press_at_a_place() {
         Does::Go(Where::default()),
         "back at a place stays"
     );
-    assert_eq!(
-        press(&home(), &at, None, Press::Place(Place::Rig)),
-        Does::Go(Where::at(Place::Rig))
-    );
+    assert_eq!(press(&home(), &at, None, Press::Place(Place::Rig)), Does::Go(Where::at(Place::Rig)));
     assert_eq!(press(&home(), &at, None, Press::Project), Does::Nothing, "no project open");
     let open = Launcher {
         project: Some("Untitled".into()),
@@ -300,14 +304,22 @@ fn every_press_on_a_setlist() {
         then,
     };
     let chart = at.show_tab(Tab::Chart);
-    assert_eq!(does(Press::Song(EntryId(2))), listen(EntryId(2), chart.clone()), "a song: listened to, on its chart");
+    assert_eq!(
+        does(Press::Song(EntryId(2))),
+        listen(EntryId(2), chart.clone()),
+        "a song: listened to, on its chart"
+    );
     assert_eq!(
         does(Press::Song(EntryId(4))),
         Does::Nothing,
         "a song not on this machine doesn't load"
     );
     assert_eq!(does(Press::Song(EntryId(1))), Does::Nothing, "a section isn't played");
-    assert_eq!(does(Press::Primary), listen(EntryId(2), chart.clone()), "Listen: from the first song here");
+    assert_eq!(
+        does(Press::Primary),
+        listen(EntryId(2), chart.clone()),
+        "Listen: from the first song here"
+    );
     assert_eq!(
         does(Press::OpenSet),
         Does::PlaySetlist {
@@ -319,7 +331,11 @@ fn every_press_on_a_setlist() {
         "Open: in full"
     );
     assert_eq!(does(Press::More(More::Mixer)), play(None, Some(More::Mixer)));
-    assert_eq!(does(Press::PlaySong), listen(EntryId(2), at.clone()), "the transport plays the song showing");
+    assert_eq!(
+        does(Press::PlaySong),
+        listen(EntryId(2), at.clone()),
+        "the transport plays the song showing"
+    );
     let second = at.step_song(1, 2);
     assert_eq!(press(&home(), &second, Some(&order), Press::PlaySong), Does::Nothing, "not here");
     assert_eq!(does(Press::Step(1)), Does::Go(Where { song: 1, ..at.clone() }));
@@ -364,12 +380,19 @@ fn each_kind_has_its_tabs_and_its_primary() {
 #[test]
 fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swipe() {
     use crate::navigation::{App, Round, TabSet};
-    let at = Where { app: App::Ignition, ..on_sunday() };
+    let at = Where {
+        app: App::Ignition,
+        ..on_sunday()
+    };
     assert_eq!(at.tab(), Some(Tab::Overview), "a setlist opens on its Overview");
     assert_eq!(at.sets(), [TabSet::Overview], "one set at a time: no dots");
     assert_eq!(at.swipe_set(1), at, "no swipe");
     assert_eq!(at.round(), Some(Round::Open), "the round button opens Ignition");
-    assert_eq!(at.pill(false), [Tab::Overview, Tab::More], "lighting only: no Teams, Chart or Lyrics");
+    assert_eq!(
+        at.pill(false),
+        [Tab::Overview, Tab::More],
+        "lighting only: no Teams, Chart or Lyrics"
+    );
     for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes] {
         assert_eq!(at.show_tab(tab), at, "Ignition hasn't {tab:?}: Session's");
     }
@@ -382,7 +405,11 @@ fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swi
     // Back, from any of its tabs: the Overview.
     assert_eq!(lights.show_tab(Tab::Looks).pop().tab(), Some(Tab::Overview));
     assert_eq!(at.show_tab(Tab::Session), at, "a set the app hasn't changes nothing");
-    assert_eq!(App::Ignition.places(), [Place::Home, Place::Setlists, Place::LightShows], "no sessions, no rigs");
+    assert_eq!(
+        App::Ignition.places(),
+        [Place::Home, Place::Setlists, Place::LightShows],
+        "no sessions, no rigs"
+    );
     assert!(!App::Ignition.makes_projects());
     assert_eq!(App::Studio.places().len(), 5, "Studio keeps every place");
 }
@@ -391,7 +418,10 @@ fn ignition_lands_on_the_overview_and_opening_goes_into_its_own_view_with_no_swi
 fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
     use crate::navigation::App;
     let order = running_order(&resolved(), &library());
-    let at = Where { app: App::Ignition, ..on_sunday() };
+    let at = Where {
+        app: App::Ignition,
+        ..on_sunday()
+    };
     let does = |pressed| press(&home(), &at, Some(&order), pressed);
     match does(Press::Song(EntryId(2))) {
         Does::Go(next) => assert_eq!((next.tab(), next.song), (Some(Tab::Ignition), 0), "opened, not listened to"),
@@ -410,27 +440,54 @@ fn a_song_pressed_in_a_split_app_opens_its_view_on_that_song() {
 #[test]
 fn session_and_signal_open_into_their_own_views_the_same_way() {
     use crate::navigation::{App, TabSet};
-    let session = Where { app: App::Session, ..on_sunday() };
+    let session = Where {
+        app: App::Session,
+        ..on_sunday()
+    };
     assert_eq!(session.sets(), [TabSet::Overview]);
-    assert_eq!(session.open_view().pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]);
-    assert_eq!(App::Session.places(), [Place::Home, Place::Setlists, Place::Sessions], "the rigs are Signal's");
+    assert_eq!(
+        session.open_view().pill(false),
+        [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]
+    );
+    assert_eq!(
+        App::Session.places(),
+        [Place::Home, Place::Setlists, Place::Sessions],
+        "the rigs are Signal's"
+    );
     assert!(App::Session.makes_projects());
-    let signal = Where { app: App::Signal, ..on_sunday() };
-    assert_eq!(signal.open_view().pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]);
+    let signal = Where {
+        app: App::Signal,
+        ..on_sunday()
+    };
+    assert_eq!(
+        signal.open_view().pill(false),
+        [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]
+    );
     assert_eq!(signal.open_view().show_tab(Tab::Ignition), signal.open_view(), "not Ignition's");
 }
 
 #[test]
 fn signal_is_the_rig_only() {
     use crate::navigation::App;
-    let signal = Where { app: App::Signal, ..on_sunday() };
-    assert_eq!(signal.pill(false), [Tab::Overview], "the set's songs and their rigs; no More: none of it is Signal's");
+    let signal = Where {
+        app: App::Signal,
+        ..on_sunday()
+    };
+    assert_eq!(
+        signal.pill(false),
+        [Tab::Overview],
+        "the set's songs and their rigs; no More: none of it is Signal's"
+    );
     for tab in [Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::Notes, Tab::More] {
         assert_eq!(signal.show_tab(tab), signal, "{tab:?} isn't Signal's");
     }
     assert!(App::Signal.more().is_empty());
     assert_eq!(signal.round(), Some(crate::navigation::Round::Open), "the Overview's round is Open");
-    assert_eq!(signal.open_view().round(), None, "no More beside Signal's pill: it would open on nothing");
+    assert_eq!(
+        signal.open_view().round(),
+        None,
+        "no More beside Signal's pill: it would open on nothing"
+    );
 }
 
 #[test]
@@ -439,29 +496,67 @@ fn a_setlists_pill_swipes_through_overview_session_signal_and_ignition() {
     let at = on_sunday();
     let showing = |at: &Where| (at.tab(), at.set());
     assert_eq!(at.set(), Some(TabSet::Overview));
-    assert_eq!(at.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics], "Overview's More is its round button");
+    assert_eq!(
+        at.pill(false),
+        [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics],
+        "Overview's More is its round button"
+    );
     let session = at.swipe_set(1);
-    assert_eq!(showing(&session), (Some(Tab::Session), Some(TabSet::Session)), "the next set, on its main page");
-    assert_eq!(session.pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor], "four tabs: its round button is More");
+    assert_eq!(
+        showing(&session),
+        (Some(Tab::Session), Some(TabSet::Session)),
+        "the next set, on its main page"
+    );
+    assert_eq!(
+        session.pill(false),
+        [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor],
+        "four tabs: its round button is More"
+    );
     let signal = session.swipe_set(1);
-    assert_eq!(signal.pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser], "Signal's More is its round button");
+    assert_eq!(
+        signal.pill(false),
+        [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser],
+        "Signal's More is its round button"
+    );
     let ignition = signal.swipe_set(1);
     assert_eq!(ignition.tab(), Some(Tab::Ignition));
-    assert_eq!(ignition.pill(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More]);
+    assert_eq!(
+        ignition.pill(false),
+        [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More]
+    );
     assert_eq!(ignition.pill(true), ignition.pill(false), "a dedicated show's Cues are in More too");
-    let Does::Go(cues) = press(&home(), &ignition, None, Press::More(More::LightingCues)) else { panic!("goes") };
+    let Does::Go(cues) = press(&home(), &ignition, None, Press::More(More::LightingCues)) else {
+        panic!("goes")
+    };
     assert_eq!(cues.tab(), Some(Tab::Cues), "More's cue list is Ignition's Cues page");
-    let Does::Go(colours) = press(&home(), &ignition, None, Press::More(More::ColourPresets)) else { panic!("goes") };
-    assert_eq!(showing(&colours), (Some(Tab::LightColours), Some(TabSet::Ignition)), "Colour Presets, under the feed");
+    let Does::Go(colours) = press(&home(), &ignition, None, Press::More(More::ColourPresets)) else {
+        panic!("goes")
+    };
+    assert_eq!(
+        showing(&colours),
+        (Some(Tab::LightColours), Some(TabSet::Ignition)),
+        "Colour Presets, under the feed"
+    );
     assert_eq!(ignition.swipe_set(1), ignition, "held at the last");
     assert_eq!(at.swipe_set(-1).tab(), at.tab(), "held at the first");
     assert_eq!(showing(&ignition.swipe_set(-3)), showing(&at), "back to Overview: its first tab");
-    assert_eq!((ignition.pop().stack, ignition.pop().tab()), (at.stack.clone(), at.tab()), "back from a set is the running order");
-    let Does::Go(dot) = press(&home(), &at, None, Press::Set(TabSet::Ignition)) else { panic!("goes") };
+    assert_eq!(
+        (ignition.pop().stack, ignition.pop().tab()),
+        (at.stack.clone(), at.tab()),
+        "back from a set is the running order"
+    );
+    let Does::Go(dot) = press(&home(), &at, None, Press::Set(TabSet::Ignition)) else {
+        panic!("goes")
+    };
     assert_eq!(showing(&dot), showing(&ignition), "a dot goes straight there");
-    let Does::Go(swiped) = press(&home(), &at, None, Press::Swipe(1)) else { panic!("goes") };
+    let Does::Go(swiped) = press(&home(), &at, None, Press::Swipe(1)) else {
+        panic!("goes")
+    };
     assert_eq!(showing(&swiped), showing(&session));
-    assert!(Opened::Session("/a".into()).sets().is_empty(), "a session's tabs are its pill as they are");
+    assert!(
+        Opened::Session("/a".into()).sets().is_empty(),
+        "a session's tabs are its pill as they are"
+    );
     assert_eq!(Where::at(Place::Home).swipe_set(1), Where::at(Place::Home), "no sets at a place");
 }
 
@@ -473,15 +568,30 @@ fn a_set_swiped_back_to_opens_on_the_tab_last_shown_in_it() {
     let mixer = looks.show_set(TabSet::Session).show_tab(Tab::Mixer);
     assert_eq!(mixer.show_set(TabSet::Ignition).tab(), Some(Tab::Looks), "Ignition: Looks again");
     assert_eq!(mixer.swipe_set(1).swipe_set(1).tab(), Some(Tab::Looks), "swiped there too");
-    assert_eq!(mixer.show_set(TabSet::Signal).tab(), Some(Tab::Signal), "a set not shown yet: its main tab");
-    assert_eq!(mixer.show_set(TabSet::Ignition).show_set(TabSet::Session).tab(), Some(Tab::Mixer), "Session: the mixer again");
+    assert_eq!(
+        mixer.show_set(TabSet::Signal).tab(),
+        Some(Tab::Signal),
+        "a set not shown yet: its main tab"
+    );
+    assert_eq!(
+        mixer.show_set(TabSet::Ignition).show_set(TabSet::Session).tab(),
+        Some(Tab::Mixer),
+        "Session: the mixer again"
+    );
     let teams = mixer.show_set(TabSet::Overview);
     assert_eq!(teams.tab(), Some(Tab::Overview));
     let lyrics = teams.show_tab(Tab::Lyrics).show_set(TabSet::Ignition).show_set(TabSet::Overview);
     assert_eq!(lyrics.tab(), Some(Tab::Lyrics), "Overview remembers its tab too");
     let away = mixer.pop().pop().push(Opened::Setlist(sunday()));
-    assert_eq!(away.show_set(TabSet::Ignition).tab(), Some(Tab::Looks), "remembered for the session, across back and open");
-    assert_eq!(press(&home(), &mixer, None, Press::Set(TabSet::Ignition)), Does::Go(mixer.show_set(TabSet::Ignition)));
+    assert_eq!(
+        away.show_set(TabSet::Ignition).tab(),
+        Some(Tab::Looks),
+        "remembered for the session, across back and open"
+    );
+    assert_eq!(
+        press(&home(), &mixer, None, Press::Set(TabSet::Ignition)),
+        Does::Go(mixer.show_set(TabSet::Ignition))
+    );
 }
 
 #[test]
@@ -504,12 +614,41 @@ fn each_tab_has_its_round_button_the_default_more() {
         assert_eq!(round(tab), Some(Round::LightingSettings), "{tab:?}");
     }
     let does = |tab: Tab| press(&home(), &at.show_tab(tab), None, Press::Round);
-    assert_eq!(does(Tab::Overview), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Overview) }), "More: the sheet up");
+    assert_eq!(
+        does(Tab::Overview),
+        Does::Go(Where {
+            sheet: true,
+            ..at.show_tab(Tab::Overview)
+        }),
+        "More: the sheet up"
+    );
     assert_eq!(does(Tab::Chart), Does::Guide);
-    assert_eq!(does(Tab::Editor), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Editor) }), "Session: More");
-    assert_eq!(press(&home(), &album, None, Press::Round), Does::Open("/a".into()), "Play: the latest versions");
-    assert_eq!(does(Tab::Signal), Does::Go(Where { sheet: true, ..at.show_tab(Tab::Signal) }), "Signal: More");
-    assert_eq!(does(Tab::Looks), Does::LightingSettings, "Ignition's pages: Lighting settings, no play");
+    assert_eq!(
+        does(Tab::Editor),
+        Does::Go(Where {
+            sheet: true,
+            ..at.show_tab(Tab::Editor)
+        }),
+        "Session: More"
+    );
+    assert_eq!(
+        press(&home(), &album, None, Press::Round),
+        Does::Open("/a".into()),
+        "Play: the latest versions"
+    );
+    assert_eq!(
+        does(Tab::Signal),
+        Does::Go(Where {
+            sheet: true,
+            ..at.show_tab(Tab::Signal)
+        }),
+        "Signal: More"
+    );
+    assert_eq!(
+        does(Tab::Looks),
+        Does::LightingSettings,
+        "Ignition's pages: Lighting settings, no play"
+    );
     assert!(!TabSet::Overview.has_more() && !TabSet::Signal.has_more() && !TabSet::Session.has_more() && TabSet::Ignition.has_more());
     assert_eq!(Where::at(Place::Home).round(), None, "a place has its own");
     assert_eq!(at.push(Opened::Notes(sunday())).round(), None, "Notes: none");
@@ -528,11 +667,18 @@ fn each_sets_main_tab_leads_in_its_colour_and_each_tab_says_its_set() {
     }
     assert!(!Tab::Mixer.leads() && !Tab::Looks.leads() && !Tab::More.leads());
     assert_eq!((Tab::SessionFx.name(), Tab::LightFx.name()), ("FX", "FX"));
-    assert_eq!((Tab::SessionFx.set(), Tab::LightFx.set()), (Some(TabSet::Session), Some(TabSet::Ignition)));
+    assert_eq!(
+        (Tab::SessionFx.set(), Tab::LightFx.set()),
+        (Some(TabSet::Session), Some(TabSet::Ignition))
+    );
     for tab in [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues] {
         assert!(tab.is_lights(), "{tab:?}");
     }
-    assert_eq!(TabSet::Ignition.tabs(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx], "Cues and Rig in More");
+    assert_eq!(
+        TabSet::Ignition.tabs(false),
+        [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx],
+        "Cues and Rig in More"
+    );
     assert_eq!(Tab::LightMacros.name(), "Macros");
     let at = on_sunday().step_song(2, 3);
     assert_eq!(at.show_tab(Tab::Looks).show_tab(Tab::Chart).song, 2, "the song stays across sets");
@@ -542,16 +688,26 @@ fn each_sets_main_tab_leads_in_its_colour_and_each_tab_says_its_set() {
 fn realtime_opens_from_home_on_ignition_with_no_set() {
     use crate::navigation::TabSet;
     let at = Where::at(Place::Home);
-    let Does::Go(realtime) = press(&home(), &at, None, Press::Realtime) else { panic!("goes") };
+    let Does::Go(realtime) = press(&home(), &at, None, Press::Realtime) else {
+        panic!("goes")
+    };
     assert_eq!(realtime.top(), Some(&Opened::Realtime));
     assert_eq!(realtime.tab(), Some(Tab::Ignition));
     assert_eq!(realtime.set(), Some(TabSet::Ignition));
-    assert_eq!(realtime.pill(false), [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More], "Cues and the Rig in More");
+    assert_eq!(
+        realtime.pill(false),
+        [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::More],
+        "Cues and the Rig in More"
+    );
     assert_eq!(realtime.show_tab(Tab::Rig).tab(), Some(Tab::Rig), "still reachable");
     assert_eq!(realtime.show_set(TabSet::Overview), realtime, "no Overview without a set");
     assert_eq!(realtime.show_tab(Tab::Chart), realtime, "no chart without a set");
     assert_eq!(press(&home(), &realtime, None, Press::Primary), Does::Nothing);
-    assert_eq!(press(&home(), &realtime, None, Press::Round), Does::LightingSettings, "Lighting settings");
+    assert_eq!(
+        press(&home(), &realtime, None, Press::Round),
+        Does::LightingSettings,
+        "Lighting settings"
+    );
     assert_eq!(realtime.pop(), at, "back is Home");
 }
 
@@ -567,7 +723,14 @@ fn tabs_more_and_back() {
     assert!(more.sheet);
     assert_eq!(more.tab(), Some(Tab::Chart), "More is a sheet over the tab, not a tab");
     assert_eq!(more.pop(), chart, "back puts the sheet down");
-    assert_eq!(chart.pop(), Where { last: vec![Tab::Chart], ..at.clone() }, "back from Chart is the running order (Chart remembered)");
+    assert_eq!(
+        chart.pop(),
+        Where {
+            last: vec![Tab::Chart],
+            ..at.clone()
+        },
+        "back from Chart is the running order (Chart remembered)"
+    );
     assert_eq!(at.pop(), Where::at(Place::Setlists), "back from the running order closes it");
     assert_eq!(
         Where::at(Place::Home).show_tab(Tab::Chart),
@@ -762,12 +925,35 @@ fn mine_lists_my_own_and_what_im_in_an_orgs_lists_all_of_it() {
 fn busking_starts_on_the_show_and_a_hold_pressed_again_gives_the_stage_back() {
     use crate::busk::{Busk, BuskPress, Drive, Hold};
     let mut busk = Busk::default();
-    assert!(!busk.auto && !busk.talking && busk.hold.is_none() && busk.focus == 1.0, "no hold by default (the show is seen), AUTO off");
-    assert_eq!(busk.press(BuskPress::Hold(Hold::WalkIn)), vec![Drive::Hold { hold: Hold::WalkIn, fade: 0.0 }]);
+    assert!(
+        !busk.auto && !busk.talking && busk.hold.is_none() && busk.focus == 1.0,
+        "no hold by default (the show is seen), AUTO off"
+    );
+    assert_eq!(
+        busk.press(BuskPress::Hold(Hold::WalkIn)),
+        vec![Drive::Hold {
+            hold: Hold::WalkIn,
+            fade: 0.0
+        }]
+    );
     busk.press(BuskPress::Talking);
     assert!(!busk.auto && busk.talking);
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::WalkIn }, Drive::Hold { hold: Hold::BlueOut, fade: 0.0 }], "one hold at a time");
-    assert_eq!(busk.press(BuskPress::Hold(Hold::BlueOut)), vec![Drive::HoldOff { hold: Hold::BlueOut }], "let go: its columns given back, nothing else");
+    assert_eq!(
+        busk.press(BuskPress::Hold(Hold::BlueOut)),
+        vec![
+            Drive::HoldOff { hold: Hold::WalkIn },
+            Drive::Hold {
+                hold: Hold::BlueOut,
+                fade: 0.0
+            }
+        ],
+        "one hold at a time"
+    );
+    assert_eq!(
+        busk.press(BuskPress::Hold(Hold::BlueOut)),
+        vec![Drive::HoldOff { hold: Hold::BlueOut }],
+        "let go: its columns given back, nothing else"
+    );
     assert_eq!(busk.hold, None);
     busk.press(BuskPress::Section(1));
     busk.press(BuskPress::Section(1));
@@ -803,7 +989,14 @@ fn recital_song(playback: bool) -> crate::ignition::Shows {
     Shows {
         names: vec!["Main".into(), "Acoustic".into()],
         loaded: Some("Main".into()),
-        cues: ["Intro", "Verse", "Chorus"].iter().enumerate().map(|(n, name)| Cue { name: (*name).into(), at: n as f64 * 20.0 }).collect(),
+        cues: ["Intro", "Verse", "Chorus"]
+            .iter()
+            .enumerate()
+            .map(|(n, name)| Cue {
+                name: (*name).into(),
+                at: n as f64 * 20.0,
+            })
+            .collect(),
         playback,
     }
 }
@@ -812,8 +1005,16 @@ fn recital_song(playback: bool) -> crate::ignition::Shows {
 fn ignition_is_one_of_four_ways_by_the_show_playback_and_the_auto_switch() {
     use crate::busk::BuskPress;
     use crate::ignition::{Ignition, IgnitionPress, Mode, Shows};
-    assert_eq!(Ignition::new(recital_song(true)).mode(), Mode::Synced, "a show with playback follows it");
-    assert_eq!(Ignition::new(recital_song(false)).mode(), Mode::Cues, "a show with nothing to follow is stepped");
+    assert_eq!(
+        Ignition::new(recital_song(true)).mode(),
+        Mode::Synced,
+        "a show with playback follows it"
+    );
+    assert_eq!(
+        Ignition::new(recital_song(false)).mode(),
+        Mode::Cues,
+        "a show with nothing to follow is stepped"
+    );
     let mut nothing = Ignition::new(Shows::default());
     assert_eq!(nothing.mode(), Mode::Manual, "nothing planned, AUTO off by default: by hand");
     nothing.press(IgnitionPress::Busk(BuskPress::Auto));
@@ -822,7 +1023,11 @@ fn ignition_is_one_of_four_ways_by_the_show_playback_and_the_auto_switch() {
     show.press(IgnitionPress::Synced(false));
     assert_eq!(show.mode(), Mode::Cues, "unsynced: its cue list");
     show.press(IgnitionPress::TakeOver);
-    assert_eq!(show.mode(), Mode::Manual, "taken over: busking by hand (AUTO off), the show still loaded");
+    assert_eq!(
+        show.mode(),
+        Mode::Manual,
+        "taken over: busking by hand (AUTO off), the show still loaded"
+    );
     assert_eq!(show.shows.loaded.as_deref(), Some("Main"));
     show.press(IgnitionPress::Resume);
     assert_eq!(show.mode(), Mode::Cues, "back to the show where it was");
@@ -841,7 +1046,10 @@ fn go_steps_the_cues_and_loading_asks_the_app() {
     assert_eq!(show.press(IgnitionPress::Cue(0)), Some(Ask::Cue(0.0)));
     assert_eq!(show.cue_at(25.0), Some(1));
     assert_eq!(show.press(IgnitionPress::Load("Main".into())), None, "loaded already");
-    assert_eq!(show.press(IgnitionPress::Load("Acoustic".into())), Some(Ask::Load("Acoustic".into())));
+    assert_eq!(
+        show.press(IgnitionPress::Load("Acoustic".into())),
+        Some(Ask::Load("Acoustic".into()))
+    );
     assert_eq!(show.cue, None, "a show loaded starts before its first cue");
 }
 
@@ -881,7 +1089,10 @@ fn desk_column(id: u32, family: crate::desk::Family, names: &[&str], live: Optio
 fn a_press_on_the_phones_desk_goes_to_every_chosen_group_by_the_palettes_name() {
     use crate::desk::{DeskPress, Family, Hold, PhoneDesk};
     let desk = PhoneDesk::of(vec![
-        (Some("Front".into()), desk_column(1, Family::Colour, &["Red", "Blue", "OFF"], Some("Blue"))),
+        (
+            Some("Front".into()),
+            desk_column(1, Family::Colour, &["Red", "Blue", "OFF"], Some("Blue")),
+        ),
         (Some("Front".into()), desk_column(2, Family::Level, &["Half", "Full"], Some("Full"))),
         (Some("Back".into()), desk_column(3, Family::Colour, &["Blue", "Red", "OFF"], None)),
     ]);
@@ -889,9 +1100,19 @@ fn a_press_on_the_phones_desk_goes_to_every_chosen_group_by_the_palettes_name() 
     assert_eq!(desk.groups[0].colour(), vec!["#111".to_owned()], "Front shows its live colour");
     assert_eq!(desk.groups[0].level(), Some(0.8 * 0.5), "its live level times the master");
     let both = [0, 1];
-    assert_eq!(desk.families(&both, &[Family::Level, Family::Colour, Family::Position]), vec![Family::Level, Family::Colour]);
+    assert_eq!(
+        desk.families(&both, &[Family::Level, Family::Colour, Family::Position]),
+        vec![Family::Level, Family::Colour]
+    );
     let presses = desk.press_entry(&both, Family::Colour, "Red", |column, entry| DeskPress::Select { column, entry });
-    assert_eq!(presses, vec![DeskPress::Select { column: 1, entry: 100 }, DeskPress::Select { column: 3, entry: 301 }], "each column's own Red");
+    assert_eq!(
+        presses,
+        vec![
+            DeskPress::Select { column: 1, entry: 100 },
+            DeskPress::Select { column: 3, entry: 301 }
+        ],
+        "each column's own Red"
+    );
     assert!(!desk.entries(&both, Family::Colour)[1].live, "Blue isn't live on Back");
     assert!(desk.entries(&[0], Family::Colour)[1].live);
     assert_eq!(Hold::of(&desk.columns(&both, Family::Colour)), Hold::Yours);
@@ -901,11 +1122,30 @@ fn a_press_on_the_phones_desk_goes_to_every_chosen_group_by_the_palettes_name() 
 #[test]
 fn groups_gather_under_their_family_with_the_head_on_main() {
     use crate::desk::{Family, PhoneDesk};
-    let names = ["Towers", "Tower 1", "Tower Row 1", "Bars", "Wall Bars", "Key Singer", "Key Band", "Trees", "Tree Left"];
-    let desk = PhoneDesk::of(names.iter().enumerate().map(|(n, name)| (Some((*name).to_owned()), desk_column(n as u32, Family::Level, &["Full"], None))).collect());
+    let names = [
+        "Towers",
+        "Tower 1",
+        "Tower Row 1",
+        "Bars",
+        "Wall Bars",
+        "Key Singer",
+        "Key Band",
+        "Trees",
+        "Tree Left",
+    ];
+    let desk = PhoneDesk::of(
+        names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| (Some((*name).to_owned()), desk_column(n as u32, Family::Level, &["Full"], None)))
+            .collect(),
+    );
     let all: Vec<usize> = (0..names.len()).collect();
     let clusters = desk.clusters(&all);
-    let shown: Vec<(String, Vec<&str>)> = clusters.iter().map(|c| (c.name.clone(), c.members.iter().map(|n| names[*n]).collect())).collect();
+    let shown: Vec<(String, Vec<&str>)> = clusters
+        .iter()
+        .map(|c| (c.name.clone(), c.members.iter().map(|n| names[*n]).collect()))
+        .collect();
     assert_eq!(
         shown,
         vec![
@@ -918,7 +1158,15 @@ fn groups_gather_under_their_family_with_the_head_on_main() {
 }
 
 fn rig_fixture(chan: u32, footprint: u16, at: Option<(u16, u16)>) -> crate::address::PatchedFixture {
-    crate::address::PatchedFixture { chan, name: format!("F{chan}"), kind: "Par · 8ch".into(), footprint, addresses: at.into_iter().collect(), groups: Vec::new(), lamps: Vec::new() }
+    crate::address::PatchedFixture {
+        chan,
+        name: format!("F{chan}"),
+        kind: "Par · 8ch".into(),
+        footprint,
+        addresses: at.into_iter().collect(),
+        groups: Vec::new(),
+        lamps: Vec::new(),
+    }
 }
 
 #[test]
@@ -926,7 +1174,13 @@ fn the_address_page_finds_overlaps_and_the_next_free_channel() {
     use crate::address::{Draft, PhonePatch, Slot};
     let patch = PhonePatch {
         venue: "Room".into(),
-        fixtures: vec![rig_fixture(1, 8, Some((1, 1))), rig_fixture(2, 8, Some((1, 9))), rig_fixture(3, 4, Some((1, 15))), rig_fixture(4, 6, None), rig_fixture(5, 2, Some((2, 1)))],
+        fixtures: vec![
+            rig_fixture(1, 8, Some((1, 1))),
+            rig_fixture(2, 8, Some((1, 9))),
+            rig_fixture(3, 4, Some((1, 15))),
+            rig_fixture(4, 6, None),
+            rig_fixture(5, 2, Some((2, 1))),
+        ],
     };
     assert_eq!(patch.universes(), vec![(1, 3), (2, 1)]);
     assert_eq!(patch.unpatched().len(), 1);
@@ -938,7 +1192,11 @@ fn the_address_page_finds_overlaps_and_the_next_free_channel() {
     assert_eq!(patch.clashes(4, 1, 5), vec![1, 2]);
     assert_eq!(patch.next_free(4, 1), Some(19), "past 3's 15-18");
     assert_eq!(patch.next_free(3, 1), Some(17), "3 itself lifted: 17-20 after 2");
-    assert_eq!(Draft { universe: 1, start: 510 }.start_by(5, 8).start, 505, "a footprint of 8 ends at 512");
+    assert_eq!(
+        Draft { universe: 1, start: 510 }.start_by(5, 8).start,
+        505,
+        "a footprint of 8 ends at 512"
+    );
     assert_eq!(Draft { universe: 1, start: 1 }.universe_by(-1).universe, 1);
 }
 
@@ -950,19 +1208,52 @@ fn teams_are_the_sets_band_then_its_nights_crew_by_name() {
     let mut keys = Position::held("keys", "ana");
     keys.songs = vec![EntryId(2)];
     sunday.details.lineup = Lineup {
-        positions: vec![Position::held("vocals", "ana"), keys, Position { holders: Vec::new(), ..Position::held("drums", "x") }],
-        players: vec![Player { person: people::PersonKey::new("ana"), monitor: "IEM 1".into(), notes: String::new() }],
+        positions: vec![
+            Position::held("vocals", "ana"),
+            keys,
+            Position {
+                holders: Vec::new(),
+                ..Position::held("drums", "x")
+            },
+        ],
+        players: vec![Player {
+            person: people::PersonKey::new("ana"),
+            monitor: "IEM 1".into(),
+            notes: String::new(),
+        }],
     };
     sunday.details.event = Some(EventId("night".into()));
     let mut night = Event::named("night", "Sunday night");
-    night.crew = Lineup { positions: vec![Position::held("foh", "bo")], players: Vec::new() };
+    night.crew = Lineup {
+        positions: vec![Position::held("foh", "bo")],
+        players: Vec::new(),
+    };
     let setlists = Setlists::from_parts([sunday.clone()], [night]).with_people([Person::named("ana", "Ana Ruiz")], []);
     let rows = crate::teams(&sunday, &setlists);
-    let seen: Vec<(&str, &str, Vec<&str>, usize, &str)> = rows.iter().map(|row| (row.group, row.position.as_str(), row.people.iter().map(String::as_str).collect(), row.songs, row.monitor.as_str())).collect();
-    assert_eq!(seen[0], ("Band", "Vocals", vec!["Ana Ruiz"], 0, "IEM 1"), "by name, with their monitor");
+    let seen: Vec<(&str, &str, Vec<&str>, usize, &str)> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.group,
+                row.position.as_str(),
+                row.people.iter().map(String::as_str).collect(),
+                row.songs,
+                row.monitor.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen[0],
+        ("Band", "Vocals", vec!["Ana Ruiz"], 0, "IEM 1"),
+        "by name, with their monitor"
+    );
     assert_eq!((seen[1].1, seen[1].3), ("Keys", 1), "on one song");
     assert!(seen[2].2.is_empty(), "an open seat");
-    assert_eq!((seen[3].0, seen[3].2.clone()), ("Crew", vec!["bo"]), "the night's crew; someone not among the people by their key");
+    assert_eq!(
+        (seen[3].0, seen[3].2.clone()),
+        ("Crew", vec!["bo"]),
+        "the night's crew; someone not among the people by their key"
+    );
     assert_eq!(seen.len(), 4);
 }
 
@@ -976,7 +1267,10 @@ fn overviews_pill_is_overview_teams_chart_and_lyrics_and_nothing_says_setlist() 
 fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
     use crate::navigation::App;
     let order = running_order(&resolved(), &library());
-    let set = Where { app: App::Ignition, ..on_sunday() };
+    let set = Where {
+        app: App::Ignition,
+        ..on_sunday()
+    };
     assert!(!set.shows_transport(), "the Overview: none");
     let lights = set.open_view();
     for tab in [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig] {
@@ -985,14 +1279,21 @@ fn ignitions_tabs_in_a_set_show_the_transport_and_move_the_engines_song() {
         assert_eq!(press(&home(), &on, Some(&order), Press::Step(1)), Does::StepSong(1));
         assert_eq!(press(&home(), &on, Some(&order), Press::Step(-1)), Does::StepSong(-1));
     }
-    let realtime = Where { app: App::Ignition, ..Where::default() }.push(Opened::Realtime);
+    let realtime = Where {
+        app: App::Ignition,
+        ..Where::default()
+    }
+    .push(Opened::Realtime);
     assert!(!realtime.shows_transport(), "Realtime's busk has no song");
     // Studio's Chart: the transport moves the song Home shows, as it did.
     let chart = on_sunday().show_tab(Tab::Chart);
     assert!(chart.shows_transport() && !chart.drives_the_engine());
     assert!(matches!(press(&home(), &chart, Some(&order), Press::Step(1)), Does::Go(_)));
     let studio_lights = on_sunday().show_tab(Tab::Ignition);
-    assert!(!studio_lights.shows_transport(), "the combined Studio's Ignition set stays as it was");
+    assert!(
+        !studio_lights.shows_transport(),
+        "the combined Studio's Ignition set stays as it was"
+    );
 }
 
 #[test]
@@ -1001,13 +1302,23 @@ fn ignitions_more_is_its_lighting_pages_and_sessions_keeps_the_rest() {
     assert_eq!(App::Ignition.more(), [More::LightingCues, More::Rig, More::ColourPresets]);
     assert_eq!(App::Session.more(), MORE);
     let order = running_order(&resolved(), &library());
-    let at = Where { app: App::Ignition, ..on_sunday() };
+    let at = Where {
+        app: App::Ignition,
+        ..on_sunday()
+    };
     for more in [More::Notes, More::Session, More::Mixer, More::LightingVisualizer] {
-        assert_eq!(press(&home(), &at, Some(&order), Press::More(more)), Does::Nothing, "{more:?} isn't Ignition's");
+        assert_eq!(
+            press(&home(), &at, Some(&order), Press::More(more)),
+            Does::Nothing,
+            "{more:?} isn't Ignition's"
+        );
     }
     assert!(matches!(press(&home(), &at, Some(&order), Press::More(More::Rig)), Does::Go(_)));
     // Session keeps Chart, Lyrics and Teams.
-    let session = Where { app: App::Session, ..on_sunday() };
+    let session = Where {
+        app: App::Session,
+        ..on_sunday()
+    };
     assert_eq!(session.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
     assert_eq!(session.show_tab(Tab::Chart).tab(), Some(Tab::Chart));
 }
@@ -1015,7 +1326,13 @@ fn ignitions_more_is_its_lighting_pages_and_sessions_keeps_the_rest() {
 #[test]
 fn a_songs_lighting_in_words() {
     use crate::SongLights;
-    assert_eq!(SongLights::Show { name: "Recital 2026".into() }.words(), "Light show: Recital 2026");
+    assert_eq!(
+        SongLights::Show {
+            name: "Recital 2026".into()
+        }
+        .words(),
+        "Light show: Recital 2026"
+    );
     assert_eq!(SongLights::Missing { name: "Old".into() }.kind(), "missing");
     assert_eq!(SongLights::InTheSession.words(), "Lighting in the session");
     assert_eq!(SongLights::Dark.words(), "No light show");

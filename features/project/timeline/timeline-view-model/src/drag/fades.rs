@@ -60,5 +60,10 @@ pub fn set(item: &Item, edge: ItemEdge, (shape, curve): (FadeShape, f64)) -> Opt
         ItemEdge::Start => FadeEnd::In,
         ItemEdge::End => FadeEnd::Out,
     };
-    ((was.shape, was.curve) != (shape, curve)).then_some(ItemAction::SetFadeShape { id: item.id, end, shape, curve })
+    ((was.shape, was.curve) != (shape, curve)).then_some(ItemAction::SetFadeShape {
+        id: item.id,
+        end,
+        shape,
+        curve,
+    })
 }

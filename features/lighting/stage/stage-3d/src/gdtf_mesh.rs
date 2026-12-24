@@ -56,16 +56,13 @@ impl RawMesh {
         let base = crate::num::u32_of_usize(self.positions.len());
         // Normals are all-or-nothing: if either side lacks them the
         // combined mesh is flat-shaded later, so don't keep a half set.
-        if self.normals.len() == self.positions.len()
-            && other.normals.len() == other.positions.len()
-        {
+        if self.normals.len() == self.positions.len() && other.normals.len() == other.positions.len() {
             self.normals.extend(other.normals);
         } else {
             self.normals.clear();
         }
         self.positions.extend(other.positions);
-        self.indices
-            .extend(other.indices.into_iter().map(|i| i.saturating_add(base)));
+        self.indices.extend(other.indices.into_iter().map(|i| i.saturating_add(base)));
     }
 }
 
@@ -214,9 +211,7 @@ fn u16_at(b: &[u8], at: usize) -> anyhow::Result<u16> {
     let s = end
         .and_then(|end| b.get(at..end))
         .ok_or_else(|| anyhow::anyhow!("3DS: truncated chunk"))?;
-    let bytes: [u8; 2] = s
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("3DS: truncated chunk"))?;
+    let bytes: [u8; 2] = s.try_into().map_err(|_| anyhow::anyhow!("3DS: truncated chunk"))?;
     Ok(u16::from_le_bytes(bytes))
 }
 
@@ -225,9 +220,7 @@ fn u32_at(b: &[u8], at: usize) -> anyhow::Result<u32> {
     let s = end
         .and_then(|end| b.get(at..end))
         .ok_or_else(|| anyhow::anyhow!("3DS: truncated chunk"))?;
-    let bytes: [u8; 4] = s
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("3DS: truncated chunk"))?;
+    let bytes: [u8; 4] = s.try_into().map_err(|_| anyhow::anyhow!("3DS: truncated chunk"))?;
     Ok(u32::from_le_bytes(bytes))
 }
 
@@ -261,10 +254,9 @@ fn f32_at(b: &[u8], at: usize) -> anyhow::Result<f32> {
 pub fn glb_bounds(bytes: &[u8]) -> anyhow::Result<Option<(Vec3, Vec3)>> {
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| anyhow::anyhow!("GLB: {e}"))?;
     let doc = &gltf.document;
-    let roots: Vec<gltf::Node> = doc.default_scene().map_or_else(
-        || doc.scenes().flat_map(|s| s.nodes()).collect(),
-        |scene| scene.nodes().collect(),
-    );
+    let roots: Vec<gltf::Node> = doc
+        .default_scene()
+        .map_or_else(|| doc.scenes().flat_map(|s| s.nodes()).collect(), |scene| scene.nodes().collect());
     let mut acc: Option<(Vec3, Vec3)> = None;
     for node in roots {
         walk_bounds(&node, Mat4::IDENTITY, &mut acc);
@@ -314,10 +306,7 @@ fn walk_bounds(node: &gltf::Node, parent: Mat4, acc: &mut Option<(Vec3, Vec3)>) 
             let Some(positions) = prim.get(&gltf::Semantic::Positions) else {
                 continue;
             };
-            let (Some(lo), Some(hi)) = (
-                positions.min().and_then(|v| vec3_of(&v)),
-                positions.max().and_then(|v| vec3_of(&v)),
-            ) else {
+            let (Some(lo), Some(hi)) = (positions.min().and_then(|v| vec3_of(&v)), positions.max().and_then(|v| vec3_of(&v))) else {
                 continue;
             };
             for corner in [
@@ -355,4 +344,3 @@ fn vec3_of(value: &serde_json::Value) -> Option<Vec3> {
         crate::num::f32_of_f64(third),
     ))
 }
-

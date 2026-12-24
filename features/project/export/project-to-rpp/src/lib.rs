@@ -151,7 +151,12 @@ pub fn write(project: &ProjectState) -> Written {
     // REAPER gives a new project. Without the pair a REAPER render of the
     // written file and of the file it came from differ (a project REAPER
     // saved, rendered by REAPER both ways: exact with them).
-    let _ = writeln!(text, "  PANLAW {}\n  PANMODE {}\n  PANLAWFLAGS 3", project.mixer.pan_law, project.mixer.pan_mode.to_reaper());
+    let _ = writeln!(
+        text,
+        "  PANLAW {}\n  PANMODE {}\n  PANLAWFLAGS 3",
+        project.mixer.pan_law,
+        project.mixer.pan_mode.to_reaper()
+    );
     // The master's level, pan and mute, and its pan mode with its law's
     // flags (as the project's: REAPER reads the one with the other).
     let master = &project.mixer.master;
@@ -246,7 +251,9 @@ fn record_input(input: Option<mixer::Input>) -> i64 {
         None => -1,
         Some(mixer::Input::Audio { channel }) => i64::from(channel & 1023),
         Some(mixer::Input::Stereo { channel }) => i64::from(1024 | (channel & 1023)),
-        Some(mixer::Input::Midi { device, channel }) => i64::from(4096 | u32::from(device.unwrap_or(63)) << 5 | u32::from(channel.unwrap_or(0))),
+        Some(mixer::Input::Midi { device, channel }) => {
+            i64::from(4096 | u32::from(device.unwrap_or(63)) << 5 | u32::from(channel.unwrap_or(0)))
+        }
     }
 }
 
@@ -265,7 +272,11 @@ fn tempo(project: &ProjectState, text: &mut String) {
     let at_start = time::Seconds(0.0);
     let (bpm, signature) = (map.tempo_at(at_start), map.signature_at(at_start));
     let _ = writeln!(text, "  TEMPO {bpm} {} {} 0", signature.numerator, signature.denominator);
-    let start = map.points().first().filter(|first| first.at > 0.0).map(|_| TempoPoint::new(0.0, bpm));
+    let start = map
+        .points()
+        .first()
+        .filter(|first| first.at > 0.0)
+        .map(|_| TempoPoint::new(0.0, bpm));
     let mut envelope = TempoTimeEnvelope::new(bpm, meter_of(signature));
     for point in start.iter().chain(map.points()) {
         envelope.add_point(TempoTimePoint {
@@ -466,9 +477,16 @@ fn write_track(
         mixer::Record::Input => 0,
         mixer::Record::MonitorOnly => 2,
     };
-    let _ = writeln!(text, "    REC {} {} {monitoring} {record} 0 0 0 0", u8::from(strip.armed), record_input(strip.input));
+    let _ = writeln!(
+        text,
+        "    REC {} {} {monitoring} {record} 0 0 0 0",
+        u8::from(strip.armed),
+        record_input(strip.input)
+    );
     // `MIDIOUT`: the device × 32 + its channel (0 each message's own); -1 none.
-    let midi_output = strip.midi_output.map_or(-1, |out| i32::from(out.device) * 32 + i32::from(out.channel.unwrap_or(0)));
+    let midi_output = strip
+        .midi_output
+        .map_or(-1, |out| i32::from(out.device) * 32 + i32::from(out.channel.unwrap_or(0)));
     let _ = writeln!(text, "    MIDIOUT {midi_output} -1");
     text.push_str(&lanes::header(project, track.id));
     let parent_send = !project.routing.parent_send_off().contains(&track.id);
@@ -514,7 +532,11 @@ fn fade(fade: &Fade) -> String {
 
 /// Whether item `id` is written: an audio item on a track.
 fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
-    project.items.all().iter().any(|item| item.id == id && AudioItem::from_data(&item.data).is_some())
+    project
+        .items
+        .all()
+        .iter()
+        .any(|item| item.id == id && AudioItem::from_data(&item.data).is_some())
 }
 
 fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes, instances: &mut i32) {
@@ -563,7 +585,13 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     }
     // `PLAYRATE`: the rate, whether its pitch is kept, the pitch in
     // semitones, then REAPER's defaults (the project's pitch shifter).
-    let _ = writeln!(text, "      PLAYRATE {} {} {} -1 0 0.0025", item.rate, u8::from(item.preserve_pitch), item.pitch);
+    let _ = writeln!(
+        text,
+        "      PLAYRATE {} {} {} -1 0 0.0025",
+        item.rate,
+        u8::from(item.preserve_pitch),
+        item.pitch
+    );
     let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
     // Its envelopes, its playing take's in REAPER, timed from its start.
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));

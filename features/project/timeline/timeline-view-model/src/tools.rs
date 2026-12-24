@@ -63,7 +63,10 @@ pub enum Act {
     Open(Opens),
     /// An action by name, as a tool of yours asks for it (`live`: a
     /// preview's, applied as it comes; else part of a commit).
-    Call { call: action_call::Call, live: bool },
+    Call {
+        call: action_call::Call,
+        live: bool,
+    },
 }
 
 /// What a double-click opens in an editor.
@@ -192,7 +195,10 @@ impl Scene {
     /// is already on the screen: a drag that crosses into them carries on
     /// smoothly rather than jumping by the scroll.
     fn on_screen(&self, at: Point) -> Point {
-        Point { x: if at.x < 0.0 { at.x } else { at.x - self.across }, y: if at.y < 0.0 { at.y } else { at.y - self.down } }
+        Point {
+            x: if at.x < 0.0 { at.x } else { at.x - self.across },
+            y: if at.y < 0.0 { at.y } else { at.y - self.down },
+        }
     }
 
     fn rows(&self) -> f32 {
@@ -206,7 +212,11 @@ pub type SceneRef = Rc<RefCell<Scene>>;
 /// A press's keys, as the bindings read them: Cmd is Ctrl (macOS).
 #[must_use]
 pub fn held(held: tool::Held) -> Held {
-    Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+    Held {
+        ctrl: held.ctrl || held.meta,
+        shift: held.shift,
+        alt: held.alt,
+    }
 }
 
 /// Where `at` is in the lanes: its time, the track whose lane it's over and
@@ -218,7 +228,10 @@ pub fn pointer_at(geometry: &Geometry, at: Point) -> (PointerAt, Option<comping:
     let lane = under.iter().find(|anchor| anchor.kind == "lane");
     let track = lane.map(|lane| TrackId(lane.num("track") as u64));
     let across = lane.map_or(0.0, |lane| ((at.y - lane.rect.y) / lane.rect.h.max(f64::EPSILON)).clamp(0.0, 1.0));
-    let take = under.iter().find(|anchor| anchor.kind == "take-lane").map(|anchor| comping::LaneId(anchor.num("lane") as u64));
+    let take = under
+        .iter()
+        .find(|anchor| anchor.kind == "take-lane")
+        .map(|anchor| comping::LaneId(anchor.num("lane") as u64));
     (PointerAt { seconds, track, across }, take)
 }
 
@@ -261,51 +274,172 @@ pub const DRAG: &str = "fts.drag";
 /// anchor kinds it is, the drag tool, in priority order.
 #[must_use]
 pub fn profile(bindings: &Bindings) -> Profile {
-    let tool_held = |held: Held| tool::Held { ctrl: held.ctrl, shift: held.shift, alt: held.alt, meta: false };
-    let drag_from = |place: Place, held: Held, tool: String| kinds(place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(held)), on: tool::Trigger::press(tool::Button::Left, 1), tool: tool.clone() });
+    let tool_held = |held: Held| tool::Held {
+        ctrl: held.ctrl,
+        shift: held.shift,
+        alt: held.alt,
+        meta: false,
+    };
+    let drag_from = |place: Place, held: Held, tool: String| {
+        kinds(place).iter().map(move |kind| Pick {
+            over: (*kind).to_owned(),
+            held: Some(tool_held(held)),
+            on: tool::Trigger::press(tool::Button::Left, 1),
+            tool: tool.clone(),
+        })
+    };
     let picks = PRIORITY
         .iter()
         .flat_map(|place| {
             // A tool of yours on a place's keys, then the drag's.
-            let yours = bindings.yours.iter().filter(move |(at, ..)| at == place).flat_map(move |(at, held, tool)| drag_from(*at, *held, tool.clone()));
-            let drags = bindings.drags.iter().filter(move |binding| binding.place == *place).flat_map(move |binding| drag_from(binding.place, binding.held, DRAG.to_owned()));
+            let yours = bindings
+                .yours
+                .iter()
+                .filter(move |(at, ..)| at == place)
+                .flat_map(move |(at, held, tool)| drag_from(*at, *held, tool.clone()));
+            let drags = bindings
+                .drags
+                .iter()
+                .filter(move |binding| binding.place == *place)
+                .flat_map(move |binding| drag_from(binding.place, binding.held, DRAG.to_owned()));
             yours.chain(drags)
         })
         // The ruler, an envelope lane's foot and the lane, whatever keys are held.
         .chain([
-            Pick { over: "ruler".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: RULER.to_owned() },
-            Pick { over: "tcp-row@number".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: REORDER.to_owned() },
+            Pick {
+                over: "ruler".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: RULER.to_owned(),
+            },
+            Pick {
+                over: "tcp-row@number".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: REORDER.to_owned(),
+            },
             // The track panel's controls, then its rows; the panel under them.
-            Pick { over: "tcp-row@name".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            Pick {
+                over: "tcp-row@name".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: PANEL.to_owned(),
+            },
         ])
-        .chain(PANEL_CONTROLS.iter().map(|control| Pick { over: format!("tcp-row@{control}"), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() }))
+        .chain(PANEL_CONTROLS.iter().map(|control| Pick {
+            over: format!("tcp-row@{control}"),
+            held: None,
+            on: tool::Trigger::press(tool::Button::Left, 1),
+            tool: PANEL.to_owned(),
+        }))
         // A knob double-clicked: reset (as every value control).
-        .chain(["volume", "pan"].iter().map(|knob| Pick { over: format!("tcp-row@{knob}"), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() }))
+        .chain(["volume", "pan"].iter().map(|knob| Pick {
+            over: format!("tcp-row@{knob}"),
+            held: None,
+            on: tool::Trigger::press(tool::Button::Left, 2),
+            tool: PANEL.to_owned(),
+        }))
         .chain([
-            Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
+            Pick {
+                over: "tcp-row".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: PANEL.to_owned(),
+            },
             // Double-clicked, a folder or an item opens in its editor.
-            Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            Pick {
+                over: "tcp-row".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: PANEL.to_owned(),
+            },
             // The gain line double-clicked: 0 dB, before the item opens.
-            Pick { over: "item@gain".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: DRAG.to_owned() },
-            Pick { over: "item".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
-            Pick { over: "lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
-            Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            Pick {
+                over: "item@gain".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: DRAG.to_owned(),
+            },
+            Pick {
+                over: "item".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: OPEN.to_owned(),
+            },
+            Pick {
+                over: "lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: OPEN.to_owned(),
+            },
+            Pick {
+                over: "tcp-empty".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: PANEL.to_owned(),
+            },
             // The bands under the ruler, a click or a double-click.
-            Pick { over: "band".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Left, clicks: None }, tool: BANDS.to_owned() },
-            Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
-            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
-            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: ENVELOPE.to_owned() },
+            Pick {
+                over: "band".into(),
+                held: None,
+                on: tool::Trigger::Press {
+                    button: tool::Button::Left,
+                    clicks: None,
+                },
+                tool: BANDS.to_owned(),
+            },
+            Pick {
+                over: "envelope-lane@foot".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: LANE_HEIGHT.to_owned(),
+            },
+            Pick {
+                over: "envelope-lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 1),
+                tool: ENVELOPE.to_owned(),
+            },
+            Pick {
+                over: "envelope-lane".into(),
+                held: None,
+                on: tool::Trigger::press(tool::Button::Left, 2),
+                tool: ENVELOPE.to_owned(),
+            },
             // The middle button pans, wherever in the lanes it's pressed.
-            Pick { over: "lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
-            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
+            Pick {
+                over: "lane".into(),
+                held: None,
+                on: tool::Trigger::Press {
+                    button: tool::Button::Middle,
+                    clicks: None,
+                },
+                tool: PAN.to_owned(),
+            },
+            Pick {
+                over: "envelope-lane".into(),
+                held: None,
+                on: tool::Trigger::Press {
+                    button: tool::Button::Middle,
+                    clicks: None,
+                },
+                tool: PAN.to_owned(),
+            },
         ])
         .collect();
-    Profile { name: "default".into(), picks }
+    Profile {
+        name: "default".into(),
+        picks,
+    }
 }
 
 /// The item an item anchor (or one of its hit areas) is of.
 fn item_of_anchor(anchor: &tool::Anchor) -> Option<item::ItemId> {
-    let id = if anchor.kind.contains('@') { anchor.parent.as_deref()? } else { anchor.id.as_str() };
+    let id = if anchor.kind.contains('@') {
+        anchor.parent.as_deref()?
+    } else {
+        anchor.id.as_str()
+    };
     id.strip_prefix("item:").and_then(crate::item_of)
 }
 
@@ -319,7 +453,18 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     let under = geometry.at(at);
     let lanes = drag::lanes::TakeLanes::of(&scene.project, &scene.timeline);
     let near = drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON);
-    let here = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| lanes.under(item, take, timeline::Range { start: pointer.seconds - near, end: pointer.seconds + near }));
+    let here = |item: item::ItemId| {
+        scene.project.items.get(item).is_some_and(|item| {
+            lanes.under(
+                item,
+                take,
+                timeline::Range {
+                    start: pointer.seconds - near,
+                    end: pointer.seconds + near,
+                },
+            )
+        })
+    };
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
         under.iter().find_map(|anchor| {
             let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
@@ -351,8 +496,15 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
 fn item_under<'a>(scene: &Scene, geometry: &'a Geometry, at: Point) -> Option<&'a tool::Anchor> {
     let (pointer, take) = pointer_at(geometry, at);
     let lanes = drag::lanes::TakeLanes::of(&scene.project, &scene.timeline);
-    let here = timeline::Range { start: pointer.seconds - 1e-6, end: pointer.seconds + 1e-6 };
-    let under = |anchor: &&tool::Anchor| item_of_anchor(anchor).and_then(|item| scene.project.items.get(item)).is_none_or(|item| lanes.under(item, take, here));
+    let here = timeline::Range {
+        start: pointer.seconds - 1e-6,
+        end: pointer.seconds + 1e-6,
+    };
+    let under = |anchor: &&tool::Anchor| {
+        item_of_anchor(anchor)
+            .and_then(|item| scene.project.items.get(item))
+            .is_none_or(|item| lanes.under(item, take, here))
+    };
     geometry.at(at).into_iter().filter(|anchor| anchor.kind == "item").find(under)
 }
 
@@ -379,12 +531,26 @@ const CLICK_PX: f64 = 2.0;
 impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
-        Drag { scene, grab: None, still: None, last: None }
+        Drag {
+            scene,
+            grab: None,
+            still: None,
+            last: None,
+        }
     }
 
     fn release_at(&self, at: PointerAt, held: Held) -> Vec<Edit> {
         let scene = self.scene.borrow();
-        self.grab.map_or_else(Vec::new, |grab| drag::release(&scene.project, &scene.timeline, grab, self.snapped(grab, at, held), held, &scene.bindings))
+        self.grab.map_or_else(Vec::new, |grab| {
+            drag::release(
+                &scene.project,
+                &scene.timeline,
+                grab,
+                self.snapped(grab, at, held),
+                held,
+                &scene.bindings,
+            )
+        })
     }
 
     /// The pointer for `grab` on the grid or a neighbour's edge, as the view
@@ -393,7 +559,10 @@ impl Drag {
     fn snapped(&self, grab: Grab, at: PointerAt, held: Held) -> PointerAt {
         let scene = self.scene.borrow();
         let ctrl_is_its_own = matches!(grab, Grab::Razor { .. } | Grab::MoveRazor { .. } | Grab::Roll { .. });
-        let on_items = matches!(grab, Grab::Move { .. } | Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. });
+        let on_items = matches!(
+            grab,
+            Grab::Move { .. } | Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. }
+        );
         let bypass = (held.ctrl && !ctrl_is_its_own) || (held.shift && on_items);
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), bypass);
         let gridded = crate::snapping::pointer(grab, at, snapping);
@@ -408,8 +577,12 @@ impl Drag {
     /// its drag is measured on, wherever it's gone.
     fn pointer(&self, geometry: &Geometry, at: Point) -> PointerAt {
         let (pointer, _) = pointer_at(geometry, at);
-        let Some(item) = self.grab.and_then(|grab| grab.boxed()) else { return pointer };
-        let across = down_box(geometry, item, at).or(self.last.map(|(last, _)| last.across)).unwrap_or(pointer.across);
+        let Some(item) = self.grab.and_then(|grab| grab.boxed()) else {
+            return pointer;
+        };
+        let across = down_box(geometry, item, at)
+            .or(self.last.map(|(last, _)| last.across))
+            .unwrap_or(pointer.across);
         PointerAt { across, ..pointer }
     }
 
@@ -426,14 +599,19 @@ impl Drag {
     /// A double-click on a gain line: 0 dB.
     fn doubled(&self, geometry: &Geometry, at: Point) -> Out<Act> {
         let scene = self.scene.borrow();
-        let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else { return Out::Nothing };
+        let Some(Grab::Gain { item, .. }) = taken(&scene, geometry, at, Held::NONE) else {
+            return Out::Nothing;
+        };
         let edits = drag::land::unity(&scene.project, &scene.timeline, item);
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
     }
 
     fn drag_to(&mut self, geometry: &Geometry, at: Point, keys: Held) -> Out<Act> {
         let Some(grab) = self.grab else { return Out::Nothing };
-        if self.still.is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX) {
+        if self
+            .still
+            .is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX)
+        {
             return Out::Nothing;
         }
         self.still = None;
@@ -453,7 +631,10 @@ impl Drag {
                 _ => drag::land::land(&scene.project, &scene.timeline, grab, snapped, keys, &scene.bindings),
             };
             let going = landings.first().map(drag::land::Landing::gesture);
-            (going.or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)), landings)
+            (
+                going.or_else(|| drag::progress(&scene.project, grab, snapped, keys, &scene.bindings)),
+                landings,
+            )
         };
         let readout = landings.first().and_then(drag::land::Landing::readout);
         let actions = acts(self.release_at(pointer, keys));
@@ -465,12 +646,24 @@ impl Drag {
     fn let_go(&mut self, geometry: &Geometry, at: Point, keys: Held) -> Out<Act> {
         let pressed = self.last;
         // Pressed and let go in one place, it's a click, whatever was held.
-        let clicked_only = self.still.is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
+        let clicked_only = self
+            .still
+            .is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
         let mut edits = match self.grab {
             // A click on a take chooses it, where it was pressed (off the grid).
             Some(grab @ Grab::Swipe { from, .. }) if clicked_only => {
                 let scene = self.scene.borrow();
-                drag::release(&scene.project, &scene.timeline, grab, PointerAt { seconds: from, ..self.pointer(geometry, at) }, keys, &scene.bindings)
+                drag::release(
+                    &scene.project,
+                    &scene.timeline,
+                    grab,
+                    PointerAt {
+                        seconds: from,
+                        ..self.pointer(geometry, at)
+                    },
+                    keys,
+                    &scene.bindings,
+                )
             }
             Some(Grab::NextFadeShape { .. }) => self.release_at(self.pointer(geometry, at), keys),
             _ if clicked_only => Vec::new(),
@@ -539,11 +732,17 @@ impl Tool for Drag {
 /// it was made from (old Studio's); empty lane selects nothing.
 fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
     if let Some(items) = guid.and_then(|guid| crate::folds::items_of(&scene.project, &scene.timeline.view.folded, guid)) {
-        return timeline::TimelineAction::SelectItems { items, how: if add { timeline::Pick::Toggle } else { timeline::Pick::Only } }.into();
+        return timeline::TimelineAction::SelectItems {
+            items,
+            how: if add { timeline::Pick::Toggle } else { timeline::Pick::Only },
+        }
+        .into();
     }
     let item = guid.and_then(crate::item_of);
     // The rest of its group with it: all in, or all out.
-    let items = item.map(|item| drag::along::with_groups(&scene.project, &[item])).unwrap_or_default();
+    let items = item
+        .map(|item| drag::along::with_groups(&scene.project, &[item]))
+        .unwrap_or_default();
     if let (Some(item), true) = (item, items.len() > 1) {
         let how = match (add, scene.timeline.presence.items.contains(&item)) {
             (false, _) => timeline::Pick::Only,
@@ -577,7 +776,8 @@ impl Ruler {
         let scene = self.scene.borrow();
         // The view's grid, as every gesture snaps (`snapping`).
         let grid = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false).step;
-        self.from.map_or_else(Vec::new,|from| crate::gesture::loop_drag(from, to, scene.pixels_per_second, grid))
+        self.from
+            .map_or_else(Vec::new, |from| crate::gesture::loop_drag(from, to, scene.pixels_per_second, grid))
     }
 }
 
@@ -600,7 +800,10 @@ impl Tool for Ruler {
             }
             // The loop range and the selection follow the drag, applied as
             // they come (live, as a view's move is).
-            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().map(Act::View).collect(), readout: None },
+            Input::Move { at, .. } if self.from.is_some() => Out::Preview {
+                actions: self.selects(at.x).into_iter().map(Act::View).collect(),
+                readout: None,
+            },
             Input::Release { at, .. } if self.from.is_some() => {
                 // Let go off the ruler: nothing (its own release, as before).
                 if !geometry.at(*at).iter().any(|anchor| anchor.kind == "ruler") {
@@ -657,8 +860,12 @@ impl Tool for Arrange {
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
         match input {
-            Input::Wheel { at, lines,
-                across, held: keys, } => {
+            Input::Wheel {
+                at,
+                lines,
+                across,
+                held: keys,
+            } => {
                 let view = &scene.timeline.view;
                 let ctrl = keys.ctrl || keys.meta;
                 // (Over the track panel there's no time under the pointer.)
@@ -667,8 +874,11 @@ impl Tool for Arrange {
                 }
                 // The view's scroll as the surface has it (a trackpad's
                 // swipe moves it between edits).
-                    let from = scene.across / view.zoom.max(f64::EPSILON);
-                    let scrolled = timeline::View { scroll: from, ..view.clone() };
+                let from = scene.across / view.zoom.max(f64::EPSILON);
+                let scrolled = timeline::View {
+                    scroll: from,
+                    ..view.clone()
+                };
                 if ctrl && !keys.alt {
                     // About the view's own scroll, not the surface's: a zoom's
                     // scroll reaches the surface a frame later, and a
@@ -676,18 +886,19 @@ impl Tool for Arrange {
                     // surface, each put the view back and the zoom slid off
                     // the pointer).
                     let held_still = match scene.zooming.time {
-                        ZoomCenter::Pointer => geometry.to_unit(Along::X, "seconds", at.x).unwrap_or( 0.0),
+                        ZoomCenter::Pointer => geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0),
                         ZoomCenter::EditCursor => scene.timeline.presence.edit_cursor,
-                        ZoomCenter::ViewCenter => view.scroll + scene.lanes_px / 2.0 / view.zoom.max(f64::EPSILON) };
+                        ZoomCenter::ViewCenter => view.scroll + scene.lanes_px / 2.0 / view.zoom.max(f64::EPSILON),
+                    };
                     // As far as it turned: a mouse's notch 1.25 times, a
                     // trackpad's many small turns (and a pinch, which comes
                     // as one with Ctrl held, as in a browser) a little each.
                     return Out::Commit(acts(vec![drag::zoom_around(view, zoom_factor(1.25, *lines), held_still.max(0.0))]));
                 }
                 if !keys.alt {
-                    return Out::Commit(acts(scrolled_by(&scrolled,(*lines, *across), scene.page_px, keys.shift)));
+                    return Out::Commit(acts(scrolled_by(&scrolled, (*lines, *across), scene.page_px, keys.shift)));
                 }
-                let factor = zoom_factor( 1.1, *lines) as f32;
+                let factor = zoom_factor(1.1, *lines) as f32;
                 let zoom = Act::Edit(crate::gesture::zoom_by(view, f64::from(factor)));
                 Out::Commit(match (ctrl, keys.shift) {
                     (true, _) => vec![zoom, Act::Rows(factor)],
@@ -742,7 +953,10 @@ impl Pan {
         let left = (across - (now.x - from.x)).max(0.0);
         let top = (down - (now.y - from.y)).max(0.0);
         let zoom = scene.timeline.view.zoom.max(f64::EPSILON);
-        vec![Act::View(timeline::TimelineAction::ScrollTo { at: left / zoom }.into()), Act::View(timeline::TimelineAction::ScrollTracks { top }.into())]
+        vec![
+            Act::View(timeline::TimelineAction::ScrollTo { at: left / zoom }.into()),
+            Act::View(timeline::TimelineAction::ScrollTracks { top }.into()),
+        ]
     }
 }
 
@@ -765,7 +979,10 @@ impl Tool for Pan {
                 Out::Cursor("grabbing".into())
             }
             Input::Move { at, .. } => match self.from {
-                Some(from) => Out::Preview { actions: Pan::panned(&scene, from, *at), readout: None },
+                Some(from) => Out::Preview {
+                    actions: Pan::panned(&scene, from, *at),
+                    readout: None,
+                },
                 None => Out::Nothing,
             },
             // Let go: the view where it was let go.
@@ -824,23 +1041,38 @@ impl Zoom {
     fn dragged(scene: &Scene, from: &ZoomFrom, at: Point, fine: bool) -> Vec<Act> {
         let now = scene.on_screen(at);
         let gain = if fine { ZOOM_GAIN_FINE } else { ZOOM_GAIN };
-        Zoom::zoomed(from, (((now.x - from.screen.x) / gain).exp(), ((now.y - from.screen.y) / gain).exp()))
+        Zoom::zoomed(
+            from,
+            (((now.x - from.screen.x) / gain).exp(), ((now.y - from.screen.y) / gain).exp()),
+        )
     }
 
     /// The view `factors` (time, rows) away from `from`, about where it was
     /// pressed.
     fn zoomed(from: &ZoomFrom, factors: (f64, f64)) -> Vec<Act> {
-        let zoom = (from.view.zoom * factors.0).clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
+        let zoom = (from.view.zoom * factors.0)
+            .clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1)
+            .clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
         let mut acts = vec![Act::View(timeline::TimelineAction::SetZoom { zoom }.into())];
         if from.at.x >= 0.0 {
             let seconds = from.at.x / from.view.zoom.max(f64::EPSILON);
-            acts.push(Act::View(timeline::TimelineAction::ScrollTo { at: (seconds - from.screen.x / zoom).max(0.0) }.into()));
+            acts.push(Act::View(
+                timeline::TimelineAction::ScrollTo {
+                    at: (seconds - from.screen.x / zoom).max(0.0),
+                }
+                .into(),
+            ));
         }
         let rows = (from.rows * factors.1 as f32).clamp(ROWS_RANGE.0, ROWS_RANGE.1);
         acts.push(Act::RowsTo(rows));
         if from.at.y >= 0.0 {
             let grown = f64::from(rows / from.rows);
-            acts.push(Act::View(timeline::TimelineAction::ScrollTracks { top: (from.at.y * grown - from.screen.y).max(0.0) }.into()));
+            acts.push(Act::View(
+                timeline::TimelineAction::ScrollTracks {
+                    top: (from.at.y * grown - from.screen.y).max(0.0),
+                }
+                .into(),
+            ));
         }
         acts
     }
@@ -853,7 +1085,9 @@ impl Zoom {
             return None;
         }
         let (fx, fy) = (scene.lanes_px.max(1.0) / w, scene.page_px.max(1.0) / h);
-        let zoom = (from.view.zoom * fx).clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
+        let zoom = (from.view.zoom * fx)
+            .clamp(crate::gesture::ZOOM_RANGE.0, crate::gesture::ZOOM_RANGE.1)
+            .clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
         let left = from.at.x.min(at.x).max(0.0) / from.view.zoom.max(f64::EPSILON);
         let rows = (from.rows * fy as f32).clamp(ROWS_RANGE.0, ROWS_RANGE.1);
         let top = from.at.y.min(at.y).max(0.0) * f64::from(rows / from.rows);
@@ -880,9 +1114,24 @@ impl Tool for Zoom {
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
         match input {
-            Input::Press { at, button: tool::Button::Left, held, .. } => {
-                let view = timeline::View { scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON), top: scene.down, ..scene.timeline.view.clone() };
-                self.from = Some(ZoomFrom { at: *at, screen: scene.on_screen(*at), view, rows: scene.rows(), sweep: held.alt });
+            Input::Press {
+                at,
+                button: tool::Button::Left,
+                held,
+                ..
+            } => {
+                let view = timeline::View {
+                    scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON),
+                    top: scene.down,
+                    ..scene.timeline.view.clone()
+                };
+                self.from = Some(ZoomFrom {
+                    at: *at,
+                    screen: scene.on_screen(*at),
+                    view,
+                    rows: scene.rows(),
+                    sweep: held.alt,
+                });
                 Out::Cursor("zoom-in".into())
             }
             Input::Press { .. } => Out::Pass,
@@ -890,9 +1139,15 @@ impl Tool for Zoom {
             Input::Move { at, held } => match &self.from {
                 Some(from) if from.sweep => {
                     let (w, h) = ((at.x - from.at.x).abs(), (at.y - from.at.y).abs());
-                    Out::Preview { actions: Vec::new(), readout: Some(format!("{w:.0} \u{d7} {h:.0}")) }
+                    Out::Preview {
+                        actions: Vec::new(),
+                        readout: Some(format!("{w:.0} \u{d7} {h:.0}")),
+                    }
                 }
-                Some(from) => Out::Preview { actions: Zoom::dragged(&scene, from, *at, held.shift), readout: None },
+                Some(from) => Out::Preview {
+                    actions: Zoom::dragged(&scene, from, *at, held.shift),
+                    readout: None,
+                },
                 None => Out::Nothing,
             },
             // A sweep frames its box (a click, nothing); a drag leaves the
@@ -910,7 +1165,10 @@ impl Tool for Zoom {
                 if at.x < 0.0 {
                     return Out::Nothing;
                 }
-                let view = timeline::View { scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON), ..scene.timeline.view.clone() };
+                let view = timeline::View {
+                    scroll: scene.across / scene.timeline.view.zoom.max(f64::EPSILON),
+                    ..scene.timeline.view.clone()
+                };
                 let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
                 let mut acts = Vec::new();
                 if (view.scroll - scene.timeline.view.scroll).abs() * view.zoom > 0.5 {
@@ -977,7 +1235,11 @@ pub struct Envelope {
 impl Envelope {
     #[must_use]
     pub fn new(scene: SceneRef) -> Envelope {
-        Envelope { scene, holding: None, made: None }
+        Envelope {
+            scene,
+            holding: None,
+            made: None,
+        }
     }
 
     /// What letting go of `held` at `at` does, and the lane height there.
@@ -988,15 +1250,27 @@ impl Envelope {
         let lane = (held.from.1 - (at.y - held.at.y) / (held.height - 4.0).max(1.0)).clamp(0.0, 1.0);
         let edit = match held.holds {
             Holding::Point(index) => {
-                let point = scene.project.automation.get(held.id).and_then(|envelope| envelope.points.get(index));
+                let point = scene
+                    .project
+                    .automation
+                    .get(held.id)
+                    .and_then(|envelope| envelope.points.get(index));
                 point.and_then(|point| {
                     // Up and down alone, it stays at its own time.
-                    let to = if (at.x - held.at.x).abs() < 1.0 { point.at } else { snapping.place(point.at, point.at + seconds - held.from.0) };
+                    let to = if (at.x - held.at.x).abs() < 1.0 {
+                        point.at
+                    } else {
+                        snapping.place(point.at, point.at + seconds - held.from.0)
+                    };
                     crate::envelope::move_point(&scene.project, held.id, index, to, lane)
                 })
             }
             Holding::New => {
-                let to = if (at.x - held.at.x).abs() < 1.0 { held.from.0 } else { snapping.time(seconds) };
+                let to = if (at.x - held.at.x).abs() < 1.0 {
+                    held.from.0
+                } else {
+                    snapping.time(seconds)
+                };
                 crate::envelope::add_point(&scene.project, held.id, to, lane)
             }
             Holding::Line => crate::envelope::draw_line(&scene.project, held.id, held.from, (seconds, lane)),
@@ -1023,12 +1297,23 @@ impl Tool for Envelope {
             None => Out::Nothing,
         };
         match input {
-            Input::Press { at, held: keys, clicks, .. } => {
+            Input::Press {
+                at, held: keys, clicks, ..
+            } => {
                 let made = self.made.take();
-                let Some((id, lane, value)) = on_lane(geometry, *at) else { return Out::Nothing };
+                let Some((id, lane, value)) = on_lane(geometry, *at) else {
+                    return Out::Nothing;
+                };
                 let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0);
                 let double = *clicks > 1;
-                let point = crate::envelope::point_at(&scene.project, id, seconds, value, scene.pixels_per_second.max(f64::EPSILON), lane.h);
+                let point = crate::envelope::point_at(
+                    &scene.project,
+                    id,
+                    seconds,
+                    value,
+                    scene.pixels_per_second.max(f64::EPSILON),
+                    lane.h,
+                );
                 let holds = match point {
                     _ if keys.ctrl || keys.meta => Holding::Line,
                     Some(_) if double && made == Some(id) => return Out::Nothing,
@@ -1039,14 +1324,23 @@ impl Tool for Envelope {
                     None if crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
                     None => return Out::Nothing,
                 };
-                self.holding = Some(Pressed { id, holds, at: *at, from: (seconds, value), height: lane.h });
+                self.holding = Some(Pressed {
+                    id,
+                    holds,
+                    at: *at,
+                    from: (seconds, value),
+                    height: lane.h,
+                });
                 Out::Nothing
             }
             Input::Move { at, .. } => {
                 let Some(held) = &self.holding else { return Out::Nothing };
                 let (edit, lane) = Envelope::landing(&scene, held, *at);
                 let draft = edit.and_then(|edit| crate::envelope::draft(&scene.project, held.id, &edit, lane));
-                Out::Preview { readout: draft.as_ref().map(|draft| draft.readout.clone()), actions: draft.map(|draft| Act::Draft(Box::new(draft))).into_iter().collect() }
+                Out::Preview {
+                    readout: draft.as_ref().map(|draft| draft.readout.clone()),
+                    actions: draft.map(|draft| Act::Draft(Box::new(draft))).into_iter().collect(),
+                }
             }
             Input::Release { at, .. } => {
                 let Some(held) = self.holding.take() else { return Out::Nothing };
@@ -1107,7 +1401,9 @@ impl Tool for LaneHeight {
                 Out::Nothing
             }
             Input::Release { at, .. } => match self.holding.take() {
-                Some((id, height, from)) if (at.y - from).abs() >= 1.0 => Out::Commit(vec![Act::Edit(crate::gesture::resize_lane(id, (height + at.y - from) as f32))]),
+                Some((id, height, from)) if (at.y - from).abs() >= 1.0 => {
+                    Out::Commit(vec![Act::Edit(crate::gesture::resize_lane(id, (height + at.y - from) as f32))])
+                }
                 _ => Out::Nothing,
             },
             Input::Cancel => {
@@ -1136,7 +1432,11 @@ struct TrackDrag {
 
 impl TrackDrag {
     fn new(grabbed: TrackId, from: Point) -> TrackDrag {
-        TrackDrag { grabbed, from, going: None }
+        TrackDrag {
+            grabbed,
+            from,
+            going: None,
+        }
     }
 
     /// The pointer at `at`: where they'd land now, once it's moved far enough.
@@ -1149,12 +1449,19 @@ impl TrackDrag {
             Some((moving, _)) => moving.clone(),
             None => crate::gesture::tracks_dragged(&scene.project, self.grabbed, &scene.timeline.presence.tracks),
         };
-        let mut rows: Vec<(TrackId, f64, f64)> = geometry.of_kind("lane").map(|lane| (TrackId(lane.num("track") as u64), lane.rect.y, lane.rect.h)).collect();
+        let mut rows: Vec<(TrackId, f64, f64)> = geometry
+            .of_kind("lane")
+            .map(|lane| (TrackId(lane.num("track") as u64), lane.rect.y, lane.rect.h))
+            .collect();
         rows.sort_by(|a, b| a.1.total_cmp(&b.1));
         let panel = geometry.get("tcp").map_or(1.0, |tcp| tcp.rect.w.max(1.0));
         let across = (at.x + panel) / panel;
         let drop = crate::gesture::track_drop(&scene.project, &moving, &rows, at.y, across);
-        scene.gesture = drop.map(|drop| timeline::Gesture::Tracks { tracks: moving.clone(), after: drop.after, parent: drop.parent });
+        scene.gesture = drop.map(|drop| timeline::Gesture::Tracks {
+            tracks: moving.clone(),
+            after: drop.after,
+            parent: drop.parent,
+        });
         self.going = Some((moving, drop));
         true
     }
@@ -1165,12 +1472,20 @@ impl TrackDrag {
         let (moving, drop) = self.going?;
         let mut scene = scene.borrow_mut();
         scene.gesture = None;
-        let moves = drop.map(|drop| crate::gesture::move_tracks(&scene.project, &moving, drop)).unwrap_or_default();
+        let moves = drop
+            .map(|drop| crate::gesture::move_tracks(&scene.project, &moving, drop))
+            .unwrap_or_default();
         if moves.is_empty() {
             return Some(Vec::new());
         }
-        let mut acts: Vec<Act> = moves.into_iter().map(|action| Act::Edit(Edit::Project(project::ProjectAction::Track(action)))).collect();
-        acts.push(Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectTracks { tracks: moving, how: timeline::Pick::Only })));
+        let mut acts: Vec<Act> = moves
+            .into_iter()
+            .map(|action| Act::Edit(Edit::Project(project::ProjectAction::Track(action))))
+            .collect();
+        acts.push(Act::Edit(Edit::Timeline(timeline::TimelineAction::SelectTracks {
+            tracks: moving,
+            how: timeline::Pick::Only,
+        })));
         Some(acts)
     }
 }
@@ -1207,13 +1522,22 @@ impl Tool for Reorder {
         match input {
             Input::Press { at, .. } => {
                 let number = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "tcp-row@number");
-                let grabbed = number.and_then(|number| geometry.get(number.parent.as_deref()?)).map(|row| TrackId(row.num("track") as u64));
+                let grabbed = number
+                    .and_then(|number| geometry.get(number.parent.as_deref()?))
+                    .map(|row| TrackId(row.num("track") as u64));
                 self.dragged = grabbed.map(|grabbed| TrackDrag::new(grabbed, *at));
                 Out::Nothing
             }
             Input::Move { at, .. } => {
                 let scene = self.scene.clone();
-                if self.dragged.as_mut().is_some_and(|dragged| dragged.moved(&scene, geometry, *at)) { Out::Preview { actions: Vec::new(), readout: None } } else { Out::Nothing }
+                if self.dragged.as_mut().is_some_and(|dragged| dragged.moved(&scene, geometry, *at)) {
+                    Out::Preview {
+                        actions: Vec::new(),
+                        readout: None,
+                    }
+                } else {
+                    Out::Nothing
+                }
             }
             Input::Release { at, .. } => match self.dragged.take() {
                 Some(mut dragged) => {
@@ -1241,9 +1565,21 @@ pub const PANEL: &str = "fts.panel";
 /// The track panel's controls the panel tool takes a press on, by the hit
 /// areas the pack's `tcp.row` declares (`@number` is the reorder tool's,
 /// `@name` a double-click's).
-pub const PANEL_CONTROLS: &[&str] = &["volume", "pan", "mute", "solo", "arm",
+pub const PANEL_CONTROLS: &[&str] = &[
+    "volume",
+    "pan",
+    "mute",
+    "solo",
+    "arm",
     "monitor",
-    "input", "phase", "routing", "folder", "envelopes", "hits", "best-comp"];
+    "input",
+    "phase",
+    "routing",
+    "folder",
+    "envelopes",
+    "hits",
+    "best-comp",
+];
 
 /// The track panel, painted with the lanes and pressed through the hit
 /// areas its rows' page declares (`tcp-row@mute`…): a toggle or a button is
@@ -1272,20 +1608,34 @@ pub struct Panel {
 impl Panel {
     #[must_use]
     pub fn new(scene: SceneRef) -> Panel {
-        Panel { scene, knob: None, row: None, select_on_release: None, anchor: None }
+        Panel {
+            scene,
+            knob: None,
+            row: None,
+            select_on_release: None,
+            anchor: None,
+        }
     }
 
     /// What a press at `at` does, `clicks` in a row, with `keys` held.
     fn pressed(&mut self, geometry: &Geometry, at: Point, keys: tool::Held, clicks: u8) -> Out<Act> {
         let under = geometry.at(at);
         if under.iter().any(|anchor| anchor.kind == "tcp-empty") {
-            return if clicks >= 2 { Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))]) } else { Out::Nothing };
+            return if clicks >= 2 {
+                Out::Commit(vec![Act::Edit(crate::gesture::add_track(&self.scene.borrow().project))])
+            } else {
+                Out::Nothing
+            };
         }
-        let Some(row) = under.iter().find(|anchor| anchor.kind == "tcp-row") else { return Out::Nothing };
+        let Some(row) = under.iter().find(|anchor| anchor.kind == "tcp-row") else {
+            return Out::Nothing;
+        };
         let track = TrackId(row.num("track") as u64);
         let control = under.iter().find_map(|anchor| anchor.kind.strip_prefix("tcp-row@"));
         let scene = self.scene.borrow();
-        let strip = mixer_view_model::strips(&scene.project, Some(&scene.timeline)).into_iter().find(|strip| strip.id == mixer::StripId::Track(track));
+        let strip = mixer_view_model::strips(&scene.project, Some(&scene.timeline))
+            .into_iter()
+            .find(|strip| strip.id == mixer::StripId::Track(track));
         let mixed = |edit: Option<mixer_view_model::Edit>| edit.map(Edit::from);
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
@@ -1293,7 +1643,11 @@ impl Panel {
             (None, _) if clicks >= 2 => return opened_folder(&scene.project, track),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
             (Some(knob @ ("volume" | "pan")), Some(strip)) if clicks >= 2 => {
-                let drag = if knob == "volume" { mixer_view_model::hit::Drag::Volume } else { mixer_view_model::hit::Drag::Pan };
+                let drag = if knob == "volume" {
+                    mixer_view_model::hit::Drag::Volume
+                } else {
+                    mixer_view_model::hit::Drag::Pan
+                };
                 mixed(mixer_view_model::gesture::reset(drag, strip))
             }
             // A button's second click was a click of its own.
@@ -1324,7 +1678,10 @@ impl Panel {
             (Some("hits"), _) => Some(crate::editing_ui::hits(&scene.project, track)),
             (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
-            (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes { track, shown: !scene.timeline.view.lanes_shown.contains(&track) })),
+            (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes {
+                track,
+                shown: !scene.timeline.view.lanes_shown.contains(&track),
+            })),
             // Anywhere else on the row: the track selected (one already
             // selected when it's let go undragged: a drag takes them all),
             // and a drag of it begun.
@@ -1342,7 +1699,9 @@ impl Panel {
             }
             _ => None,
         };
-        edit.map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&scene.project, edit, alone))]))
+        edit.map_or(Out::Nothing, |edit| {
+            Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&scene.project, edit, alone))])
+        })
     }
 }
 
@@ -1359,18 +1718,31 @@ impl Tool for Panel {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         match input {
-            Input::Press { at, held: keys, clicks, .. } => {
+            Input::Press {
+                at, held: keys, clicks, ..
+            } => {
                 (self.row, self.select_on_release) = (None, None);
                 self.pressed(geometry, *at, *keys, *clicks)
             }
             Input::Move { at, .. } => {
                 let scene = self.scene.clone();
-                if self.row.as_mut().is_some_and(|row| row.moved(&scene, geometry, *at)) { Out::Preview { actions: Vec::new(), readout: None } } else { Out::Nothing }
+                if self.row.as_mut().is_some_and(|row| row.moved(&scene, geometry, *at)) {
+                    Out::Preview {
+                        actions: Vec::new(),
+                        readout: None,
+                    }
+                } else {
+                    Out::Nothing
+                }
             }
             Input::Release { at, held: keys } => {
                 if let Some((knob, strip, value, grab, alone)) = self.knob.take() {
                     let edit = crate::gesture::knob_release(knob, strip, value, grab as f32, at.y as f32, keys.shift);
-                    return Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(&self.scene.borrow().project, edit, alone))]);
+                    return Out::Commit(vec![Act::Edit(crate::gesture::with_its_group(
+                        &self.scene.borrow().project,
+                        edit,
+                        alone,
+                    ))]);
                 }
                 let dragged = self.row.take().and_then(|mut row| {
                     if row.going.is_some() {
@@ -1389,7 +1761,10 @@ impl Tool for Panel {
                         let (edit, anchor) = crate::gesture::press_track(track, how, self.anchor, &shown);
                         self.anchor = Some(anchor);
                         // Tracks picked last: Delete takes them, not items picked before.
-                        let no_items = Edit::Timeline(timeline::TimelineAction::SelectItems { items: Vec::new(), how: timeline::Pick::Only });
+                        let no_items = Edit::Timeline(timeline::TimelineAction::SelectItems {
+                            items: Vec::new(),
+                            how: timeline::Pick::Only,
+                        });
                         Out::Commit(vec![Act::Edit(no_items), Act::Edit(edit)])
                     }
                     (None, None) => Out::Nothing,
@@ -1407,7 +1782,11 @@ impl Tool for Panel {
 
 /// `track` opened, if it's a folder.
 fn opened_folder(project: &project::ProjectState, track: TrackId) -> Out<Act> {
-    if project.tracks.all().iter().any(|each| each.parent == Some(track)) { Out::Commit(vec![Act::Open(Opens::Folder(track))]) } else { Out::Nothing }
+    if project.tracks.all().iter().any(|each| each.parent == Some(track)) {
+        Out::Commit(vec![Act::Open(Opens::Folder(track))])
+    } else {
+        Out::Nothing
+    }
 }
 
 /// The opening tool's id.
@@ -1441,10 +1820,17 @@ impl Tool for Open {
         match input {
             Input::Press { at, .. } => {
                 let under = geometry.at(*at);
-                if let Some(item) = under.iter().filter(|anchor| anchor.kind == "item").find_map(|anchor| item_of_anchor(anchor)) {
+                if let Some(item) = under
+                    .iter()
+                    .filter(|anchor| anchor.kind == "item")
+                    .find_map(|anchor| item_of_anchor(anchor))
+                {
                     return Out::Commit(vec![Act::Open(Opens::Item(item))]);
                 }
-                pointer_at(geometry, *at).0.track.map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
+                pointer_at(geometry, *at)
+                    .0
+                    .track
+                    .map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
             }
             Input::Cancel => Out::Cancel,
             _ => Out::Nothing,
@@ -1485,23 +1871,51 @@ impl Tool for Bands {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
-        let Input::Press { at, clicks, .. } = input else { return if matches!(input, Input::Cancel) { Out::Cancel } else { Out::Nothing } };
+        let Input::Press { at, clicks, .. } = input else {
+            return if matches!(input, Input::Cancel) {
+                Out::Cancel
+            } else {
+                Out::Nothing
+            };
+        };
         let under = geometry.at(*at);
-        let Some(band) = under.iter().find(|anchor| anchor.kind == "band").map(|anchor| anchor.text("band").to_owned()) else { return Out::Nothing };
+        let Some(band) = under
+            .iter()
+            .find(|anchor| anchor.kind == "band")
+            .map(|anchor| anchor.text("band").to_owned())
+        else {
+            return Out::Nothing;
+        };
         let scene = self.scene.borrow();
         let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
         let ruler = crate::ruler(&scene.project);
         let bar = crate::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
-        let index = |kind: &str| under.iter().find(|anchor| anchor.kind == kind).map(|anchor| usize::try_from(anchor.num("index") as i64).ok());
-        let retype = |what: crate::song_lanes::Retype| Out::Commit(vec![Act::Retype(crate::song_lanes::Retyping { what, typed: String::new(), song: crate::song_lanes::SongHead::of(&scene.project) })]);
+        let index = |kind: &str| {
+            under
+                .iter()
+                .find(|anchor| anchor.kind == kind)
+                .map(|anchor| usize::try_from(anchor.num("index") as i64).ok())
+        };
+        let retype = |what: crate::song_lanes::Retype| {
+            Out::Commit(vec![Act::Retype(crate::song_lanes::Retyping {
+                what,
+                typed: String::new(),
+                song: crate::song_lanes::SongHead::of(&scene.project),
+            })])
+        };
         match (band.as_str(), *clicks) {
             ("regions" | "markers", 1) => Out::Commit(vec![Act::Edit(crate::gesture::seek(at.x as f32, scene.pixels_per_second as f32))]),
             ("tempo", 2) => match (index("band@signature"), index("band@tempo")) {
                 (Some(index), _) => retype(crate::song_lanes::Retype::Signature { index }),
                 (None, Some(index)) => retype(crate::song_lanes::Retype::Tempo { index }),
-                (None, None) => Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(&scene.project, crate::song_lanes::on_bar(seconds, bar)))]),
+                (None, None) => Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(
+                    &scene.project,
+                    crate::song_lanes::on_bar(seconds, bar),
+                ))]),
             },
-            ("key", 2) => retype(crate::song_lanes::Retype::Key { at: crate::song_lanes::on_bar(seconds, bar) }),
+            ("key", 2) => retype(crate::song_lanes::Retype::Key {
+                at: crate::song_lanes::on_bar(seconds, bar),
+            }),
             ("chords", 2) => retype(crate::song_lanes::retype_chords_at(&scene.project, seconds)),
             _ => Out::Nothing,
         }

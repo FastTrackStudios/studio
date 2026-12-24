@@ -39,12 +39,23 @@ fn voice() -> Vec<f32> {
         .map(|n| {
             let t = n as f64 / RATE;
             let sung: f64 = PHRASES.iter().map(|span| shaped(t, *span)).sum();
-            let breath: f64 = BREATHS.iter().map(|(a, b)| if (*a..*b).contains(&t) { ((t - a) / (b - a) * std::f64::consts::PI).sin() } else { 0.0 }).sum();
+            let breath: f64 = BREATHS
+                .iter()
+                .map(|(a, b)| {
+                    if (*a..*b).contains(&t) {
+                        ((t - a) / (b - a) * std::f64::consts::PI).sin()
+                    } else {
+                        0.0
+                    }
+                })
+                .sum();
             // Air, not rumble: the noise's differences.
             let white = noise(&mut state);
             let air = white - last;
             last = white;
-            let tone: f64 = (1..=6).map(|h| (std::f64::consts::TAU * 220.0 * f64::from(h) * t).sin() / f64::from(h)).sum();
+            let tone: f64 = (1..=6)
+                .map(|h| (std::f64::consts::TAU * 220.0 * f64::from(h) * t).sin() / f64::from(h))
+                .sum();
             (sung * tone * 0.25 + breath * air * 0.02 + white * 1e-5) as f32
         })
         .collect()
@@ -66,12 +77,22 @@ fn struck(at: &[f64], hz: f64) -> Vec<f32> {
 
 fn put(engine: &Engine, dir: &Path, id: u64, name: &str, samples: &[f32]) {
     let path = dir.join(format!("{name}.wav"));
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE as u32,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(&path, spec).unwrap();
     samples.iter().for_each(|s| writer.write_sample(*s).unwrap());
     writer.finalize().unwrap();
     let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, LENGTH);
-    for action in [ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }), ProjectAction::Item(ItemAction::AddItem { item })] {
+    for action in [
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        }),
+        ProjectAction::Item(ItemAction::AddItem { item }),
+    ] {
         engine.execute(EngineAction::Project(action)).unwrap();
     }
 }
@@ -82,7 +103,12 @@ fn kicks() -> Vec<f64> {
 }
 
 fn song(dir: &Path) -> Engine {
-    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
     put(&engine, dir, 1, "Voice", &voice());
     put(&engine, dir, 2, "Kick", &struck(&kicks(), 60.0));
     let late: Vec<f64> = kicks().iter().enumerate().map(|(n, at)| at + 0.012 + 0.001 * n as f64).collect();
@@ -93,11 +119,18 @@ fn song(dir: &Path) -> Engine {
 fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> {
     value["action"] = json!(name);
     let action = Action::from_value(serde_json::from_value(value).unwrap()).unwrap();
-    engine.run(Request { by: session::Author::LOCAL, action }).map(Option::unwrap_or_default)
+    engine
+        .run(Request {
+            by: session::Author::LOCAL,
+            action,
+        })
+        .map(Option::unwrap_or_default)
 }
 
 fn undone(engine: &Engine, before: &ProjectState) {
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
     assert!(engine.project.state() == *before, "one undo step puts everything back");
 }
 
@@ -110,7 +143,12 @@ fn silence_is_taken_out_round_the_phrases_and_comes_back() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
     let before = engine.project.state();
-    let shown = run(&engine, "arrange_read.preview_edit", json!({"request": {"action": "strip_silence", "on": on(1), "threshold_db": -40.0}})).unwrap();
+    let shown = run(
+        &engine,
+        "arrange_read.preview_edit",
+        json!({"request": {"action": "strip_silence", "on": on(1), "threshold_db": -40.0}}),
+    )
+    .unwrap();
     assert!(engine.project.state() == before, "a preview changes nothing");
     let said = run(&engine, "arrange.strip_silence", json!({"on": on(1), "threshold_db": -40.0})).unwrap();
     assert_eq!(shown["spots"], said["spots"], "what was shown is what's done");
@@ -119,11 +157,20 @@ fn silence_is_taken_out_round_the_phrases_and_comes_back() {
     kept.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(kept.len(), 3, "{kept:?}");
     for ((start, end), (from, to)) in kept.iter().zip(PHRASES) {
-        assert!(*start <= from && from - start < 0.06 && *end >= to && end - to < 0.12, "{start}..{end} holds {from}..{to}");
+        assert!(
+            *start <= from && from - start < 0.06 && *end >= to && end - to < 0.12,
+            "{start}..{end} holds {from}..{to}"
+        );
     }
     run(&engine, "arrange.restore_items", json!({"on": on(1)})).unwrap();
-    assert_eq!(engine.project.state().items.on(TrackId(1)).count(), 1, "the pieces are one item again");
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    assert_eq!(
+        engine.project.state().items.on(TrackId(1)).count(),
+        1,
+        "the pieces are one item again"
+    );
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
     undone(&engine, &before);
 }
 
@@ -132,19 +179,36 @@ fn breaths_are_found_turned_down_each_by_itself_and_put_back() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
     let before = engine.project.state();
-    let said = run(&engine, "arrange.clean_up", json!({"on": on(1), "breaths": {"lower": 12.0}, "leave": [5.25]})).unwrap();
+    let said = run(
+        &engine,
+        "arrange.clean_up",
+        json!({"on": on(1), "breaths": {"lower": 12.0}, "leave": [5.25]}),
+    )
+    .unwrap();
     let spots = said["spots"].as_array().unwrap();
     assert_eq!(spots.len(), 1, "one breath of two: the other was left: {said}");
     let found = spots[0]["start"].as_f64().unwrap();
     assert!((found - BREATHS[0].0).abs() < 0.08, "{said}");
     let state = engine.project.state();
-    let breath = state.items.on(TrackId(1)).find(|item| item.data.contains_key(item_editing::FOUND)).unwrap().clone();
+    let breath = state
+        .items
+        .on(TrackId(1))
+        .find(|item| item.data.contains_key(item_editing::FOUND))
+        .unwrap()
+        .clone();
     assert!((item_editing::gain_of(&breath) - 0.251).abs() < 0.001);
-    run(&engine, "arrange.restore_items", json!({"on": {"items": state.items.on(TrackId(1)).map(|item| item.id.0).collect::<Vec<_>>()}})).unwrap();
+    run(
+        &engine,
+        "arrange.restore_items",
+        json!({"on": {"items": state.items.on(TrackId(1)).map(|item| item.id.0).collect::<Vec<_>>()}}),
+    )
+    .unwrap();
     let back = engine.project.state();
     let item = back.items.on(TrackId(1)).next().unwrap();
     assert_eq!((back.items.on(TrackId(1)).count(), item.length), (1, LENGTH));
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
     undone(&engine, &before);
 }
 
@@ -154,12 +218,24 @@ fn a_late_bass_is_tightened_to_the_kick_as_one_step() {
     let engine = song(dir.path());
     let before = engine.project.state();
     for method in ["slice", "stretch"] {
-        let said = run(&engine, "arrange.tighten", json!({"on": on(3), "to": {"hits": [2]}, "method": method})).unwrap();
+        let said = run(
+            &engine,
+            "arrange.tighten",
+            json!({"on": on(3), "to": {"hits": [2]}, "method": method}),
+        )
+        .unwrap();
         let tight = &said["tightness"];
         assert_eq!(tight["notes"], json!(12), "{method}: {said}");
-        assert!(tight["before_ms"].as_f64().unwrap() > 10.0 && tight["after_ms"].as_f64().unwrap() < 1.0, "{method}: {tight}");
+        assert!(
+            tight["before_ms"].as_f64().unwrap() > 10.0 && tight["after_ms"].as_f64().unwrap() < 1.0,
+            "{method}: {tight}"
+        );
         // Listened to again, it's on the kick.
-        let again = run(&engine, "arrange_read.preview_edit", json!({"request": {"action": "tighten", "on": on(3), "to": {"hits": [2]}}}));
+        let again = run(
+            &engine,
+            "arrange_read.preview_edit",
+            json!({"request": {"action": "tighten", "on": on(3), "to": {"hits": [2]}}}),
+        );
         if method == "slice" {
             let again = again.unwrap();
             assert!(again["tightness"]["before_ms"].as_f64().unwrap() < 1.5, "{method}: {again}");
@@ -172,7 +248,11 @@ fn a_late_bass_is_tightened_to_the_kick_as_one_step() {
 fn tab_goes_from_note_to_note_both_ways() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
-    let next = |at: f64, back: bool| run(&engine, "arrange_read.next_attack", json!({"tracks": [2], "at": at, "back": back})).unwrap()["at"].as_f64().unwrap();
+    let next = |at: f64, back: bool| {
+        run(&engine, "arrange_read.next_attack", json!({"tracks": [2], "at": at, "back": back})).unwrap()["at"]
+            .as_f64()
+            .unwrap()
+    };
     assert!((next(0.2, false) - 1.0).abs() < 0.003, "{}", next(0.2, false));
     assert!((next(1.0, false) - 1.5).abs() < 0.003);
     assert!((next(1.5, true) - 1.0).abs() < 0.003);

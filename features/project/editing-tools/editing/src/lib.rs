@@ -66,7 +66,9 @@ pub use judge::{Accepted, Judged, Moved, Previewed, Spot, SpotKind, Timing};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use playing::Playing;
 pub use preset::{ClassSpec, Preset};
-pub use request::{ChangeList, EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, ListedEvent, Report, RequestError, Written};
+pub use request::{
+    ChangeList, EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, ListedEvent, Report, RequestError, Written,
+};
 pub use scope::{Scope, ScopeError, Span};
 pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Method, Patch, PlanStep, STRAIGHT, Settings, Target, Trust, Where};
@@ -410,7 +412,12 @@ impl EditGroup {
     /// part is read through.
     #[must_use]
     pub fn written_notes(&self) -> BTreeMap<ClassLabel, u8> {
-        let mut map: BTreeMap<ClassLabel, u8> = self.preset.classes.iter().filter_map(|c| Some((c.label.clone(), c.note?))).collect();
+        let mut map: BTreeMap<ClassLabel, u8> = self
+            .preset
+            .classes
+            .iter()
+            .filter_map(|c| Some((c.label.clone(), c.note?)))
+            .collect();
         for (class, note) in &self.note_map {
             map.retain(|_, n| n != note);
             map.insert(class.clone(), *note);
@@ -476,26 +483,19 @@ impl Shift {
 /// item and comping actions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum EditingAction {
     /// Make an edit group.
-    AddEditGroup {
-        group: EditGroup,
-    },
+    AddEditGroup { group: EditGroup },
     /// Forget an edit group, its events and zones (its tracks and items stay).
-    RemoveEditGroup {
-        id: EditGroupId,
-    },
+    RemoveEditGroup { id: EditGroupId },
     /// Rename an edit group.
-    RenameEditGroup {
-        id: EditGroupId,
-        name: String,
-    },
+    RenameEditGroup { id: EditGroupId, name: String },
     /// Set which tracks the group cuts as one, and each one's part.
-    SetGroupTracks {
-        id: EditGroupId,
-        tracks: Vec<GroupTrack>,
-    },
+    SetGroupTracks { id: EditGroupId, tracks: Vec<GroupTrack> },
     /// Record a track's lanes around an edit, or forget them.
     SetTrackLanes {
         id: EditGroupId,
@@ -517,10 +517,7 @@ pub enum EditingAction {
         slot: Option<u32>,
     },
     /// Edit the group as another material.
-    SetPreset {
-        id: EditGroupId,
-        preset: Preset,
-    },
+    SetPreset { id: EditGroupId, preset: Preset },
     /// Change edit settings (`reset` first goes back to the preset's).
     SetSettings {
         id: EditGroupId,
@@ -551,10 +548,7 @@ pub enum EditingAction {
         clear: bool,
     },
     /// Keep a region plan with the song.
-    SetPlan {
-        id: EditGroupId,
-        steps: Vec<PlanStep>,
-    },
+    SetPlan { id: EditGroupId, steps: Vec<PlanStep> },
     /// Keep places with no hit of their own (a gap, a slice drawn out) as
     /// they are: they aren't listed to be heard again. `again`: list them
     /// after all.
@@ -565,21 +559,11 @@ pub enum EditingAction {
         again: bool,
     },
     /// Add one event (placed by hand: [`Origin::Manual`] unless said).
-    AddEvent {
-        id: EditGroupId,
-        event: Event,
-    },
+    AddEvent { id: EditGroupId, event: Event },
     /// Forget events: their markers go, their sound stays.
-    RemoveEditEvents {
-        id: EditGroupId,
-        ids: Vec<EventId>,
-    },
+    RemoveEditEvents { id: EditGroupId, ids: Vec<EventId> },
     /// Move an event's recorded time; it becomes hand-placed.
-    MoveEvent {
-        id: EditGroupId,
-        event: EventId,
-        to: Shift,
-    },
+    MoveEvent { id: EditGroupId, event: EventId, to: Shift },
     /// Set what is known about some events.
     MarkEvents {
         id: EditGroupId,
@@ -610,21 +594,11 @@ pub enum EditingAction {
         placed: BTreeMap<EventId, Option<f64>>,
     },
     /// Add a zone to an edit group.
-    AddZone {
-        id: EditGroupId,
-        zone: Zone,
-    },
+    AddZone { id: EditGroupId, zone: Zone },
     /// Change one thing of a zone.
-    EditZone {
-        id: EditGroupId,
-        zone: ZoneId,
-        change: ZoneChange,
-    },
+    EditZone { id: EditGroupId, zone: ZoneId, change: ZoneChange },
     /// Take a zone out of an edit group.
-    RemoveZone {
-        id: EditGroupId,
-        zone: ZoneId,
-    },
+    RemoveZone { id: EditGroupId, zone: ZoneId },
     /// What finding found: the [`ZoneOrigin::Auto`] zones of `kind` inside
     /// `span` replaced by `zones`, none laid over a decided zone.
     ReplaceFoundZones {
@@ -880,11 +854,19 @@ impl Editing {
             EditingAction::SetDetectSettings { id, patch, classes, reset } => {
                 let group = next.group_mut(*id)?;
                 if classes.is_empty() {
-                    let from = if *reset { DetectSettings::default().with(&group.preset.detect) } else { group.detect };
+                    let from = if *reset {
+                        DetectSettings::default().with(&group.preset.detect)
+                    } else {
+                        group.detect
+                    };
                     group.detect = from.with(patch);
                 }
                 for class in classes {
-                    let from = if *reset { DetectPatch::default() } else { group.class_detect.get(class).copied().unwrap_or_default() };
+                    let from = if *reset {
+                        DetectPatch::default()
+                    } else {
+                        group.class_detect.get(class).copied().unwrap_or_default()
+                    };
                     let own = from.over(patch);
                     if own == DetectPatch::default() {
                         group.class_detect.remove(class);
@@ -952,7 +934,10 @@ impl Editing {
                     let gone = group.event_mut(event)?;
                     // One a detector heard stays gone when it hears it again.
                     let heard = gone.found_at.or((gone.origin != Origin::Manual).then_some(gone.at));
-                    let refused = heard.map(|at| Refused { class: gone.class.clone(), at });
+                    let refused = heard.map(|at| Refused {
+                        class: gone.class.clone(),
+                        at,
+                    });
                     group.refused.extend(refused);
                 }
                 group.events.retain(|e| !ids.contains(&e.id));
@@ -1048,7 +1033,10 @@ impl Editing {
                         .events
                         .iter()
                         .any(|k| !k.origin.replaceable() && k.is_heard_at(&event.class, event.at));
-                    let refused = group.refused.iter().any(|r| r.class == event.class && (r.at - event.at).abs() < events::SAME_STROKE);
+                    let refused = group
+                        .refused
+                        .iter()
+                        .any(|r| r.class == event.class && (r.at - event.at).abs() < events::SAME_STROKE);
                     if kept || refused {
                         continue;
                     }

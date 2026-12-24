@@ -19,7 +19,11 @@ fn track(project: &Path, text: &str, name: &str, nth: usize) -> Vec<f32> {
     let track = text
         .split("\n  <TRACK")
         .skip(1)
-        .filter(|t| t.lines().find_map(|l| l.trim().strip_prefix("NAME ")).is_some_and(|n| n.trim().trim_matches('"') == name))
+        .filter(|t| {
+            t.lines()
+                .find_map(|l| l.trim().strip_prefix("NAME "))
+                .is_some_and(|n| n.trim().trim_matches('"') == name)
+        })
         .nth(nth)
         .unwrap_or_else(|| panic!("no track {name} {nth}"));
     let number = |item: &str, key: &str, at: usize| -> Option<f64> {
@@ -46,7 +50,12 @@ fn track(project: &Path, text: &str, name: &str, nth: usize) -> Vec<f32> {
         let full = 2.0_f32.powi(i32::from(spec.bits_per_sample) - 1);
         let audio: Vec<f32> = match spec.sample_format {
             hound::SampleFormat::Float => wav.samples::<f32>().take(length).map_while(Result::ok).collect(),
-            hound::SampleFormat::Int => wav.samples::<i32>().take(length).map_while(Result::ok).map(|s| s as f32 / full).collect(),
+            hound::SampleFormat::Int => wav
+                .samples::<i32>()
+                .take(length)
+                .map_while(Result::ok)
+                .map(|s| s as f32 / full)
+                .collect(),
         };
         if out.len() < position + audio.len() {
             out.resize(position + audio.len(), 0.0);
@@ -94,7 +103,9 @@ fn render(audio: &[f32], moves: &[Move], settings: &Settings) -> Vec<f32> {
         let count = ((p.from.1 - p.from.0) * RATE).round() as usize;
         for i in 0..count {
             let t = i as f64 / RATE;
-            let gain = (t / p.fade_in.max(1e-9)).min((p.from.1 - p.from.0 - t) / p.fade_out.max(1e-9)).clamp(0.0, 1.0);
+            let gain = (t / p.fade_in.max(1e-9))
+                .min((p.from.1 - p.from.0 - t) / p.fade_out.max(1e-9))
+                .clamp(0.0, 1.0);
             let at = usize::try_from(place + i as i64).ok().and_then(|at| out.get_mut(at));
             if let (Some(out), Some(s)) = (at, audio.get(source + i)) {
                 *out += s * gain as f32;
@@ -117,7 +128,12 @@ fn measured(part: &[Note], reference: &[Note]) -> String {
     far.sort_by(f64::total_cmp);
     let at = |q: f64| far.get((far.len() as f64 * q) as usize).copied().unwrap_or(0.0);
     let mean = far.iter().sum::<f64>() / far.len().max(1) as f64;
-    format!("{} onsets, average {mean:.1}, median {:.1}, 90% under {:.1} ms", far.len(), at(0.5), at(0.9))
+    format!(
+        "{} onsets, average {mean:.1}, median {:.1}, 90% under {:.1} ms",
+        far.len(),
+        at(0.5),
+        at(0.9)
+    )
 }
 
 fn report(name: &str, audio: &[f32], moves: &[Move], reference: &[Note], detect: (f64, f64), started: Instant) {
@@ -149,7 +165,14 @@ fn main() {
     let sung = (30.0, 0.12);
     let started = Instant::now();
     let moves = against_lead(&double, &voice, RATE, &onsets(&double, sung.0, sung.1), &settings);
-    report("Double against lead vocal", &double, &moves, &onsets(&voice, sung.0, sung.1), sung, started);
+    report(
+        "Double against lead vocal",
+        &double,
+        &moves,
+        &onsets(&voice, sung.0, sung.1),
+        sung,
+        started,
+    );
 
     let struck = (30.0, 0.05);
     let mut drums = onsets(&load("In", 0), 26.0, 0.05);
@@ -161,7 +184,9 @@ fn main() {
     let moves = against_hits(&notes, &drums, None, &settings);
     report("Bass against kick and snare", &bass, &moves, &drums, struck, started);
     let sixteenth = 60.0 / 170.0 / 4.0;
-    let grid: Vec<f64> = (0..(bass.len() as f64 / RATE / sixteenth) as usize).map(|i| i as f64 * sixteenth).collect();
+    let grid: Vec<f64> = (0..(bass.len() as f64 / RATE / sixteenth) as usize)
+        .map(|i| i as f64 * sixteenth)
+        .collect();
     let started = Instant::now();
     let moves = against_hits(&notes, &drums, Some(&grid), &settings);
     report("Bass against kick, snare and sixteenths", &bass, &moves, &drums, struck, started);
@@ -169,5 +194,12 @@ fn main() {
     let (left, right) = (load("DI", 0), load("DI", 1));
     let started = Instant::now();
     let moves = against_lead(&right, &left, RATE, &onsets(&right, struck.0, struck.1), &settings);
-    report("Right guitar against left (DI)", &right, &moves, &onsets(&left, struck.0, struck.1), struck, started);
+    report(
+        "Right guitar against left (DI)",
+        &right,
+        &moves,
+        &onsets(&left, struck.0, struck.1),
+        struck,
+        started,
+    );
 }

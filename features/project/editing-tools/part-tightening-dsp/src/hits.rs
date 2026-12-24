@@ -129,7 +129,10 @@ fn follow_lines(notes: &[Group], lines: &[f64], targets: &mut [Option<Target>], 
             continue;
         }
         let to = (from..notes.len()).find(|&i| targets[i].is_some()).unwrap_or(notes.len());
-        let after = from.checked_sub(1).and_then(|i| targets[i]).map_or(f64::MIN, |t| t.at + settings.least_note);
+        let after = from
+            .checked_sub(1)
+            .and_then(|i| targets[i])
+            .map_or(f64::MIN, |t| t.at + settings.least_note);
         let before = targets.get(to).copied().flatten().map_or(f64::MAX, |t| t.at - settings.least_note);
         let first = lines.partition_point(|&l| l < after);
         let last = lines.partition_point(|&l| l <= before).max(first);

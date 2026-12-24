@@ -47,7 +47,9 @@ impl Options {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--fixture" => {
-                    let name = args.next().ok_or(format!("--fixture takes one of {}", view_fixtures::NAMES.join(", ")))?;
+                    let name = args
+                        .next()
+                        .ok_or(format!("--fixture takes one of {}", view_fixtures::NAMES.join(", ")))?;
                     from = From::Fixture(name.clone());
                 }
                 "--session" => from = From::Session(PathBuf::from(args.next().ok_or("--session takes a folder, a .session or a .rpp")?)),
@@ -70,9 +72,15 @@ impl Options {
 }
 
 /// The desk `from` names. `read` reads a file, `list` a folder.
-pub fn desk(from: &From, read: &dyn Fn(&Path) -> std::io::Result<String>, list: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>) -> Result<Desk, String> {
+pub fn desk(
+    from: &From,
+    read: &dyn Fn(&Path) -> std::io::Result<String>,
+    list: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>,
+) -> Result<Desk, String> {
     let fixture = match from {
-        From::Fixture(name) => view_fixtures::named(name).ok_or(format!("no fixture called {name}: {}", view_fixtures::NAMES.join(", ")))?,
+        From::Fixture(name) => {
+            view_fixtures::named(name).ok_or(format!("no fixture called {name}: {}", view_fixtures::NAMES.join(", ")))?
+        }
         From::Session(path) => session(path, read, list)?,
     };
     Ok(Desk::new(fixture))
@@ -80,7 +88,11 @@ pub fn desk(from: &From, read: &dyn Fn(&Path) -> std::io::Result<String>, list: 
 
 /// A folder's `.session` text, a `.session` file, or a REAPER project, as a fixture.
 #[cfg(feature = "session")]
-fn session(path: &Path, read: &dyn Fn(&Path) -> std::io::Result<String>, list: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>) -> Result<Fixture, String> {
+fn session(
+    path: &Path,
+    read: &dyn Fn(&Path) -> std::io::Result<String>,
+    list: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>,
+) -> Result<Fixture, String> {
     let file = match path.extension().and_then(|ext| ext.to_str()) {
         Some("session" | "rpp" | "RPP") => path.to_path_buf(),
         // A folder: its `.session` text (its history is the engine's to open).
@@ -98,7 +110,9 @@ fn session(path: &Path, read: &dyn Fn(&Path) -> std::io::Result<String>, list: &
     } else {
         session_text::import(&text, &ProjectState::default()).map_err(|why| format!("{}: {why}", file.display()))?
     };
-    let project = ProjectState::default().apply_all(&actions).map_err(|why| format!("{}: {why}", file.display()))?;
+    let project = ProjectState::default()
+        .apply_all(&actions)
+        .map_err(|why| format!("{}: {why}", file.display()))?;
     Ok(Fixture {
         name: "session",
         project,
@@ -108,7 +122,11 @@ fn session(path: &Path, read: &dyn Fn(&Path) -> std::io::Result<String>, list: &
 }
 
 #[cfg(not(feature = "session"))]
-fn session(path: &Path, _: &dyn Fn(&Path) -> std::io::Result<String>, _: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>) -> Result<Fixture, String> {
+fn session(
+    path: &Path,
+    _: &dyn Fn(&Path) -> std::io::Result<String>,
+    _: &dyn Fn(&Path) -> std::io::Result<Vec<PathBuf>>,
+) -> Result<Fixture, String> {
     Err(format!("{}: built without `session`", path.display()))
 }
 
@@ -124,7 +142,11 @@ mod tests {
     fn a_view_and_a_fixture() {
         let options = Options::parse(&args("arrangement --fixture stress")).expect("parses");
         assert_eq!((options.view, options.from), (View::Arrangement, From::Fixture("stress".into())));
-        assert_eq!(Options::parse(&args("mixer")).expect("parses").from, From::Fixture("song".into()), "song unless told");
+        assert_eq!(
+            Options::parse(&args("mixer")).expect("parses").from,
+            From::Fixture("song".into()),
+            "song unless told"
+        );
         assert!(!options.windowed, "the whole screen unless told");
         assert!(Options::parse(&args("arrangement --windowed")).expect("parses").windowed);
     }

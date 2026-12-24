@@ -120,7 +120,11 @@ impl HitType {
     #[must_use]
     pub fn of(hit: &Tagged) -> HitType {
         let tagged = HitType::named(&hit.tags.join(" "));
-        if tagged == HitType::Other { HitType::named(hit.item.name()) } else { tagged }
+        if tagged == HitType::Other {
+            HitType::named(hit.item.name())
+        } else {
+            tagged
+        }
     }
 
     /// The type words say.
@@ -136,7 +140,9 @@ impl HitType {
             HitType::Snap
         } else if has(&["white", "full", "flash", "open"]) {
             HitType::White
-        } else if has(&["red", "blue", "green", "amber", "colour", "color", "bump", "magenta", "cyan", "pink", "purple", "orange", "uv"]) {
+        } else if has(&[
+            "red", "blue", "green", "amber", "colour", "color", "bump", "magenta", "cyan", "pink", "purple", "orange", "uv",
+        ]) {
             HitType::Colour
         } else {
             HitType::Other
@@ -150,7 +156,13 @@ impl HitType {
 pub fn pick(palette: &[Tagged], avoid: &[FxItem], roll: f64, big: bool) -> Option<FxItem> {
     let fresh: Vec<&Tagged> = palette.iter().filter(|each| !avoid.contains(&each.item)).collect();
     let from: Vec<&Tagged> = if fresh.is_empty() { palette.iter().collect() } else { fresh };
-    let weight = |each: &Tagged| if big && each.tags.iter().any(|tag| tag == "big") { 2.0 } else { 1.0 };
+    let weight = |each: &Tagged| {
+        if big && each.tags.iter().any(|tag| tag == "big") {
+            2.0
+        } else {
+            1.0
+        }
+    };
     let total: f64 = from.iter().map(|each| weight(each)).sum();
     let mut left = roll.clamp(0.0, 0.999_999) * total;
     for each in &from {
@@ -207,7 +219,11 @@ impl Hits {
             && let Some((_, kind)) = &last
         {
             let recent: Vec<FxItem> = self.recent.iter().rev().take(2).map(|(_, item, _)| item.clone()).collect();
-            let other: Vec<Tagged> = palette.iter().filter(|each| HitType::of(each) != *kind && !recent.contains(&each.item)).cloned().collect();
+            let other: Vec<Tagged> = palette
+                .iter()
+                .filter(|each| HitType::of(each) != *kind && !recent.contains(&each.item))
+                .cloned()
+                .collect();
             if !other.is_empty() {
                 return pick(&other, &[], roll, big);
             }
@@ -218,7 +234,10 @@ impl Hits {
     /// `item` played at `at`, its type from `palette` (by name when it's
     /// not there).
     pub fn played(&mut self, item: FxItem, at: f64, palette: &[Tagged]) {
-        let kind = palette.iter().find(|each| each.item == item).map_or_else(|| HitType::named(item.name()), HitType::of);
+        let kind = palette
+            .iter()
+            .find(|each| each.item == item)
+            .map_or_else(|| HitType::named(item.name()), HitType::of);
         self.recent.push((at, item, kind));
         if self.recent.len() > KEPT {
             self.recent.remove(0);
@@ -308,7 +327,11 @@ pub enum LightAsk {
 #[must_use]
 pub fn tags_typed(words: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for tag in words.split([',', ' ']).map(|word| word.trim().to_lowercase()).filter(|word| !word.is_empty()) {
+    for tag in words
+        .split([',', ' '])
+        .map(|word| word.trim().to_lowercase())
+        .filter(|word| !word.is_empty())
+    {
         if !out.contains(&tag) {
             out.push(tag);
         }
@@ -355,7 +378,11 @@ pub fn next_fx(busk: &crate::busk::Busk, kind: FxKind, palette: &[Tagged], now: 
 /// The venues Ignition ships with (owner, 2026-12-15), each by the id of
 /// its folder in the lighting data and the name it's shown by. The first is
 /// the one a session with no venue plays on.
-pub const VENUES: [(&str, &str); 3] = [("room138-cbu", "The Lab"), ("riverside", "Gearbox Theater"), ("norco", "Norco Theater")];
+pub const VENUES: [(&str, &str); 3] = [
+    ("room138-cbu", "The Lab"),
+    ("riverside", "Gearbox Theater"),
+    ("norco", "Norco Theater"),
+];
 
 /// The name a default venue is shown by, from its id.
 #[must_use]

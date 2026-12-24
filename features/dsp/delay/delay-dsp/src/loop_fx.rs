@@ -115,7 +115,10 @@ impl Settings {
         self.ping_pong
             || self.cross > 0.0
             || self.invert[0] != self.invert[1]
-            || self.bands.iter().any(|b| b.on && (self.routing == Routing::PerChannel || b.pan != 0.0))
+            || self
+                .bands
+                .iter()
+                .any(|b| b.on && (self.routing == Routing::PerChannel || b.pan != 0.0))
     }
 }
 
@@ -253,7 +256,11 @@ impl Colour {
 /// `now`, one step of `step` nearer `to`.
 #[inline]
 fn toward(now: f64, to: f64, step: f64) -> f64 {
-    if (to - now).abs() <= step { to } else { now + step.copysign(to - now) }
+    if (to - now).abs() <= step {
+        to
+    } else {
+        now + step.copysign(to - now)
+    }
 }
 
 /// Listens for a loop that rings by itself: its input silent, and its peak
@@ -273,7 +280,15 @@ struct Listener {
 
 impl Listener {
     const fn new() -> Listener {
-        Listener { left: 0, quiet: false, peak: 0.0, noise: 0.0, before: 0.0, muted: false, gain: 1.0 }
+        Listener {
+            left: 0,
+            quiet: false,
+            peak: 0.0,
+            noise: 0.0,
+            before: 0.0,
+            muted: false,
+            gain: 1.0,
+        }
     }
 
     /// Hear one sample: the louder side's input, and what came of it. Looks
@@ -302,13 +317,20 @@ impl Listener {
     /// Hear nothing, and start over afterwards.
     #[inline]
     fn rest(&mut self) {
-        *self = Listener { gain: self.gain, ..Listener::new() };
+        *self = Listener {
+            gain: self.gain,
+            ..Listener::new()
+        };
     }
 
     /// One sample nearer shut or open: out over 50 ms, back in 5.
     #[inline]
     fn fade(&mut self, rate: f64) {
-        self.gain = if self.muted { toward(self.gain, 0.0, 1.0 / (0.05 * rate)) } else { toward(self.gain, 1.0, 1.0 / (0.005 * rate)) };
+        self.gain = if self.muted {
+            toward(self.gain, 0.0, 1.0 / (0.05 * rate))
+        } else {
+            toward(self.gain, 1.0, 1.0 / (0.005 * rate))
+        };
     }
 }
 
@@ -416,14 +438,21 @@ impl LoopFx {
             let still = self.cross == 0.0
                 && self.pressed == 0.0
                 && self.listener.gain == 1.0
-                && self.sides.iter().all(|s| !s.filters.active() && !s.colour.active() && s.sign == 1.0);
+                && self
+                    .sides
+                    .iter()
+                    .all(|s| !s.filters.active() && !s.colour.active() && s.sign == 1.0);
             if still {
                 self.active = false;
             }
         }
         if !frozen {
             let colour = &self.sides[0].colour;
-            self.late = if colour.shifting() { dsp_core::num::count_to_f64(colour.latency()) } else { 0.0 };
+            self.late = if colour.shifting() {
+                dsp_core::num::count_to_f64(colour.latency())
+            } else {
+                0.0
+            };
         }
         self.active
     }
@@ -431,7 +460,10 @@ impl LoopFx {
     /// How much the loop smears or shifts (0 to 1).
     #[must_use]
     pub fn coloured(&self) -> f64 {
-        self.sides.iter().map(|s| s.colour.smeared.value().max(s.colour.shifted.value())).fold(0.0, f64::max)
+        self.sides
+            .iter()
+            .map(|s| s.colour.smeared.value().max(s.colour.shifted.value()))
+            .fold(0.0, f64::max)
     }
 
     /// How late the loop makes a repeat, samples: the shifter's frame.
@@ -447,7 +479,11 @@ impl LoopFx {
         let ping_pong = if self.settings.ping_pong { 1.0 } else { 0.0 };
         self.freeze = freeze;
         self.raws = [self.sides[0].raw, self.sides[1].raw];
-        self.cross = toward(self.cross, if self.settings.ping_pong { 1.0 } else { self.settings.cross }, self.step);
+        self.cross = toward(
+            self.cross,
+            if self.settings.ping_pong { 1.0 } else { self.settings.cross },
+            self.step,
+        );
         self.bounce = toward(self.bounce, ping_pong, self.step);
         self.pressed = toward(self.pressed, if self.settings.neutral() { 0.0 } else { 1.0 }, self.step);
         for (side, invert) in self.sides.iter_mut().zip(self.settings.invert) {

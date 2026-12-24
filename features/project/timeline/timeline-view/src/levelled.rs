@@ -13,7 +13,11 @@ struct Levelled {
 
 /// `wave` as loud as `level` plays it.
 pub(crate) fn levelled(wave: Arc<dyn Wave>, level: Level) -> Arc<dyn Wave> {
-    if level.is_plain() { wave } else { Arc::new(Levelled { wave, level }) }
+    if level.is_plain() {
+        wave
+    } else {
+        Arc::new(Levelled { wave, level })
+    }
 }
 
 impl Wave for Levelled {
@@ -62,14 +66,30 @@ mod tests {
 
     #[test]
     fn a_waveform_is_drawn_at_its_gain_and_under_its_fades() {
-        let louder = levelled(Arc::new(Steady), Level { gain: 1.5, ..Level::default() });
-        let faded = levelled(Arc::new(Steady), Level { fade_in: item::Fade::linear(1.0), ..Level::default() });
+        let louder = levelled(
+            Arc::new(Steady),
+            Level {
+                gain: 1.5,
+                ..Level::default()
+            },
+        );
+        let faded = levelled(
+            Arc::new(Steady),
+            Level {
+                fade_in: item::Fade::linear(1.0),
+                ..Level::default()
+            },
+        );
         let mut out = [0.0; 4];
         assert!(louder.columns(0.0, 0.5, &mut out));
         assert_eq!(out, [0.75; 4]);
         assert!(faded.columns(0.0, 0.5, &mut out));
         assert_eq!(out, [0.125, 0.375, 0.5, 0.5]);
         assert_ne!(louder.key(), faded.key(), "drawn again when its level changes");
-        assert_eq!(levelled(Arc::new(Steady), Level::default()).key(), 1, "nothing to do: the wave itself");
+        assert_eq!(
+            levelled(Arc::new(Steady), Level::default()).key(),
+            1,
+            "nothing to do: the wave itself"
+        );
     }
 }

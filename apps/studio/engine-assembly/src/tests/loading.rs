@@ -4,6 +4,7 @@
 //! goes on to the end.
 
 use super::studio_parts;
+use crate::{Config, Engine, Output};
 use audio_item::AudioItem;
 use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
@@ -11,7 +12,6 @@ use loading::{ProblemKind, Stage, StageState};
 use media::MediaStore as _;
 use project::{Project, ProjectAction};
 use signal::{Block, ChainAction, MAIN};
-use crate::{Config, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 
 fn engine() -> Engine {
@@ -188,8 +188,15 @@ fn anyone_reads_the_load_as_an_action() {
     saved_song(&folder);
     let engine = engine();
     let read = |engine: &Engine| {
-        let action: actions::Action = serde_json::from_value(serde_json::json!({"contract": "read", "action": "get_load"})).expect("read.get_load by name");
-        engine.run(actions::Request { by: session::Author::LOCAL, action }).expect("served").expect("answered")
+        let action: actions::Action =
+            serde_json::from_value(serde_json::json!({"contract": "read", "action": "get_load"})).expect("read.get_load by name");
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action,
+            })
+            .expect("served")
+            .expect("answered")
     };
     assert_eq!(read(&engine), serde_json::Value::Null, "nothing opened yet");
     engine.open(&folder).unwrap();

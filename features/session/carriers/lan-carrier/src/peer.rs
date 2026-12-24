@@ -20,7 +20,10 @@ use std::{
 use carrier::{Carrier, CarrierError, Event, PeerId, Refusal, To};
 
 use crate::pass::Pass;
-use crate::wire::{ACCEPT, CHALLENGE, DATA, DOOR, Door, EVERYONE, HELLO, JOINED, LEFT, MAX_MESSAGE, PING, PROVE, REFUSE, Seal, Way, nonce, proves, read_frame, refusal_of, write_frame};
+use crate::wire::{
+    ACCEPT, CHALLENGE, DATA, DOOR, Door, EVERYONE, HELLO, JOINED, LEFT, MAX_MESSAGE, PING, PROVE, REFUSE, Seal, Way, nonce, proves,
+    read_frame, refusal_of, write_frame,
+};
 use crate::{PING_EVERY, SILENCE, Traffic, WRITE_WAIT, guard};
 
 /// How long a relay has to answer at the door.
@@ -132,7 +135,10 @@ pub fn join_with(addr: SocketAddr, me: PeerId, pass: &Pass, traffic: Traffic) ->
                             inbox.peers.remove(&peer);
                             inbox.events.push(Event::Left { peer });
                         }
-                        DATA => inbox.events.push(Event::Received { from: peer, bytes: frame.payload }),
+                        DATA => inbox.events.push(Event::Received {
+                            from: peer,
+                            bytes: frame.payload,
+                        }),
                         _ => {}
                     }
                 }
@@ -158,7 +164,11 @@ pub fn join_with(addr: SocketAddr, me: PeerId, pass: &Pass, traffic: Traffic) ->
             loop {
                 {
                     let shut = guard(&closed.0);
-                    let shut = closed.1.wait_timeout_while(shut, PING_EVERY, |inbox| !inbox.closed).unwrap_or_else(PoisonError::into_inner).0;
+                    let shut = closed
+                        .1
+                        .wait_timeout_while(shut, PING_EVERY, |inbox| !inbox.closed)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
                     if shut.closed || gone.load(Ordering::Acquire) {
                         return;
                     }
@@ -172,7 +182,13 @@ pub fn join_with(addr: SocketAddr, me: PeerId, pass: &Pass, traffic: Traffic) ->
             }
         })
         .map_err(io)?;
-    Ok(LanCarrier { me, stream, inbox, traffic, leaving })
+    Ok(LanCarrier {
+        me,
+        stream,
+        inbox,
+        traffic,
+        leaving,
+    })
 }
 
 impl LanCarrier {
@@ -223,7 +239,10 @@ impl Carrier for LanCarrier {
 
     fn send(&self, to: To, bytes: Vec<u8>) -> Result<(), CarrierError> {
         if bytes.len() > MAX_MESSAGE {
-            return Err(CarrierError::TooLarge { bytes: bytes.len(), max: MAX_MESSAGE });
+            return Err(CarrierError::TooLarge {
+                bytes: bytes.len(),
+                max: MAX_MESSAGE,
+            });
         }
         let to = match to {
             To::Peer(peer) if peer != self.me && guard(&self.inbox.0).peers.contains(&peer) => peer.0,

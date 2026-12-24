@@ -73,12 +73,24 @@ impl Link {
     /// As [`Link::open`].
     pub fn open_with(address: &str, me: PeerId, pass: Pass, traffic: Traffic) -> std::io::Result<Link> {
         let shared = Arc::new((
-            Mutex::new(Shared { carrier: None, state: LinkState::Connecting { failed: 0, why: None }, events: Vec::new(), stop: false, retry: false }),
+            Mutex::new(Shared {
+                carrier: None,
+                state: LinkState::Connecting { failed: 0, why: None },
+                events: Vec::new(),
+                stop: false,
+                retry: false,
+            }),
             Condvar::new(),
         ));
         let (keeping, address) = (shared.clone(), address.to_owned());
-        thread::Builder::new().name("lan link".into()).spawn(move || keep(&keeping, &address, me, &pass, &traffic))?;
-        Ok(Link { me, _last: Arc::new(Leave(shared.clone())), shared })
+        thread::Builder::new()
+            .name("lan link".into())
+            .spawn(move || keep(&keeping, &address, me, &pass, &traffic))?;
+        Ok(Link {
+            me,
+            _last: Arc::new(Leave(shared.clone())),
+            shared,
+        })
     }
 
     /// Where it stands now.
@@ -100,7 +112,10 @@ impl Link {
             let mut events = carrier.receive();
             events.extend(carrier.peers().into_iter().map(|peer| Event::Left { peer }));
             shared.events.extend(events);
-            shared.state = LinkState::Connecting { failed: 0, why: Some("cut".into()) };
+            shared.state = LinkState::Connecting {
+                failed: 0,
+                why: Some("cut".into()),
+            };
         }
         self.shared.1.notify_all();
     }
@@ -108,7 +123,9 @@ impl Link {
 
 /// `address`'s machines, each dialled until one lets this peer in.
 fn dial(address: &str, me: PeerId, pass: &Pass, traffic: &Traffic) -> Result<LanCarrier, JoinError> {
-    let addrs = address.to_socket_addrs().map_err(|why| JoinError::Io(format!("{address}: {why}")))?;
+    let addrs = address
+        .to_socket_addrs()
+        .map_err(|why| JoinError::Io(format!("{address}: {why}")))?;
     let mut last = JoinError::Io(format!("{address}: no address"));
     for addr in addrs {
         match join_with(addr, me, pass, traffic.clone()) {
@@ -131,7 +148,10 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
             if now.carrier.as_ref().is_some_and(LanCarrier::is_closed) {
                 let ended = now.carrier.take().map(|carrier| carrier.receive()).unwrap_or_default();
                 now.events.extend(ended);
-                now.state = LinkState::Connecting { failed: 0, why: Some("the connection ended".into()) };
+                now.state = LinkState::Connecting {
+                    failed: 0,
+                    why: Some("the connection ended".into()),
+                };
             }
             match (&now.state, now.carrier.is_some(), now.retry) {
                 (_, true, _) => Some(WATCH),
@@ -141,7 +161,12 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
         };
         if let Some(wait) = wait {
             let now = guard(lock);
-            drop(wake.wait_timeout_while(now, wait, |now| !now.stop && !now.retry && !now.carrier.as_ref().is_some_and(LanCarrier::is_closed)).unwrap_or_else(PoisonError::into_inner));
+            drop(
+                wake.wait_timeout_while(now, wait, |now| {
+                    !now.stop && !now.retry && !now.carrier.as_ref().is_some_and(LanCarrier::is_closed)
+                })
+                .unwrap_or_else(PoisonError::into_inner),
+            );
             continue;
         }
         let dialled = dial(address, me, pass, traffic);
@@ -169,7 +194,10 @@ fn keep(shared: &Arc<(Mutex<Shared>, Condvar)>, address: &str, me: PeerId, pass:
                 BACKOFF_MS[(failed as usize).saturating_sub(1).min(BACKOFF_MS.len() - 1)]
             }
         };
-        drop(wake.wait_timeout_while(now, Duration::from_millis(backoff), |now| !now.stop && !now.retry).unwrap_or_else(PoisonError::into_inner));
+        drop(
+            wake.wait_timeout_while(now, Duration::from_millis(backoff), |now| !now.stop && !now.retry)
+                .unwrap_or_else(PoisonError::into_inner),
+        );
     }
 }
 

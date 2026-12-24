@@ -135,7 +135,12 @@ impl Settings {
                 sensitivity: self.sensitivity / 100.0,
                 leave: leave.to_vec(),
             },
-            Page::Level => ArrangeRequest::NormalizeItems { on, db: self.level_db, by: self.by, together: self.together },
+            Page::Level => ArrangeRequest::NormalizeItems {
+                on,
+                db: self.level_db,
+                by: self.by,
+                together: self.together,
+            },
         }
     }
 }
@@ -144,7 +149,11 @@ impl Settings {
 /// middle, a note by where it was played.
 #[must_use]
 pub fn place(spot: &Spot) -> f64 {
-    if spot.to.is_some() { spot.start } else { (spot.start + spot.end) / 2.0 }
+    if spot.to.is_some() {
+        spot.start
+    } else {
+        (spot.start + spot.end) / 2.0
+    }
 }
 
 /// Whether `spot` is among those left.
@@ -175,12 +184,23 @@ mod tests {
     use super::*;
 
     fn spot(start: f64, end: f64, to: Option<f64>) -> Spot {
-        Spot { track: TrackId(1), what: "breath".into(), start, end, to, sure: 1.0, db: None }
+        Spot {
+            track: TrackId(1),
+            what: "breath".into(),
+            start,
+            end,
+            to,
+            sure: 1.0,
+            db: None,
+        }
     }
 
     #[test]
     fn a_breath_is_left_turned_down_or_taken_out_by_one_number() {
-        assert_eq!((treat(0.0), treat(-12.0), treat(CUT)), (Treat::Keep, Treat::Lower(12.0), Treat::Cut));
+        assert_eq!(
+            (treat(0.0), treat(-12.0), treat(CUT)),
+            (Treat::Keep, Treat::Lower(12.0), Treat::Cut)
+        );
     }
 
     #[test]

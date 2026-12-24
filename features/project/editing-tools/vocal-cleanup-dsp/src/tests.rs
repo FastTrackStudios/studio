@@ -41,7 +41,9 @@ impl Take {
     fn vowel(&mut self, from: f64, to: f64, db: f64) {
         self.add(from, to, |t, _| {
             let edge = (t / 0.01).min((to - from - t) / 0.01).clamp(0.0, 1.0);
-            let tone: f64 = (1..12).map(|h| (std::f64::consts::TAU * 180.0 * f64::from(h) * t).sin() / f64::from(h * h)).sum();
+            let tone: f64 = (1..12)
+                .map(|h| (std::f64::consts::TAU * 180.0 * f64::from(h) * t).sin() / f64::from(h * h))
+                .sum();
             gain(db) * edge * tone
         });
     }
@@ -94,7 +96,11 @@ fn a_breath_and_a_click_are_found_and_the_s_is_the_words() {
 fn finds_are_in_order_apart_and_inside_the_part() {
     let found = between_phrases(&song().samples, RATE, &Settings::default());
     assert!(found.windows(2).all(|w| w[0].end <= w[1].start), "{found:?}");
-    assert!(found.iter().all(|f| f.start < f.end && f.end <= 6.0 && (0.0..=1.0).contains(&f.sure)));
+    assert!(
+        found
+            .iter()
+            .all(|f| f.start < f.end && f.end <= 6.0 && (0.0..=1.0).contains(&f.sure))
+    );
 }
 
 #[test]
@@ -104,7 +110,10 @@ fn sensitivity_at_nothing_leaves_a_faint_click_alone() {
     take.vowel(2.0, 2.8, -15.0);
     take.add(1.5, 1.502, |t, _| gain(-58.0) * (t * 9_000.0).sin());
     let count = |click_sensitivity| {
-        let settings = Settings { click_sensitivity, ..Settings::default() };
+        let settings = Settings {
+            click_sensitivity,
+            ..Settings::default()
+        };
         of(&between_phrases(&take.samples, RATE, &settings), Kind::Click).len()
     };
     assert_eq!((count(0.0), count(1.0)), (0, 1));
@@ -149,7 +158,10 @@ fn a_threshold_is_obeyed() {
     let mut take = Take::new(3.0);
     take.vowel(0.5, 1.0, -15.0);
     take.vowel(2.0, 2.5, -40.0);
-    let settings = Settings { threshold_db: Some(-30.0), ..Settings::default() };
+    let settings = Settings {
+        threshold_db: Some(-30.0),
+        ..Settings::default()
+    };
     assert_eq!(sounding(&take.samples, RATE, &settings).len(), 1);
     assert_eq!(sounding(&take.samples, RATE, &Settings::default()).len(), 2);
 }
@@ -161,7 +173,9 @@ fn plucks(notes: &[(f64, f64)], drive: f64) -> Vec<f32> {
         let end = notes.get(i + 1).map_or(2.9, |n| n.0);
         take.add(*at, end, |t, dice| {
             let pick = if t < 0.004 { dice.next() * 0.3 } else { 0.0 };
-            let string: f64 = (1..8).map(|h| (std::f64::consts::TAU * hz * f64::from(h) * t).sin() / f64::from(h)).sum();
+            let string: f64 = (1..8)
+                .map(|h| (std::f64::consts::TAU * hz * f64::from(h) * t).sin() / f64::from(h))
+                .sum();
             ((string * (-t * 3.0).exp() + pick) * drive).tanh() * 0.3
         });
     }
@@ -203,7 +217,9 @@ fn a_held_note_with_vibrato_is_one_attack() {
 
 #[test]
 fn a_cut_goes_to_a_crossing_near_by() {
-    let samples: Vec<f32> = (0..4_800).map(|i| (std::f64::consts::TAU * 100.0 * f64::from(i) / RATE).cos() as f32).collect();
+    let samples: Vec<f32> = (0..4_800)
+        .map(|i| (std::f64::consts::TAU * 100.0 * f64::from(i) / RATE).cos() as f32)
+        .collect();
     // A 100 Hz cosine crosses at 2.5 ms, 7.5 ms, 12.5 ms...
     let at = zero_near(&samples, RATE, 0.0115, 0.004);
     assert!(near(at, 0.0125, 0.000_03), "{at}");

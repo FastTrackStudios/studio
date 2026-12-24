@@ -9,9 +9,8 @@
 
 use crate::dmx::DmxUniverses;
 use crate::fixture_profile::{
-    BeamThrow, BodyVisual, MAX_FIELD_HALF_ANGLE_DEG, SHAFT_CANDELA_THRESHOLD,
-    assumed_field_half_angle_deg, beam_half_angle_deg, is_hazer, peak_candela,
-    resolve_fixture,
+    BeamThrow, BodyVisual, MAX_FIELD_HALF_ANGLE_DEG, SHAFT_CANDELA_THRESHOLD, assumed_field_half_angle_deg, beam_half_angle_deg, is_hazer,
+    peak_candela, resolve_fixture,
 };
 use crate::gdtf_geometry::{self, GdtfFixture, GdtfLibrary, PanJoint, TiltJoint};
 use crate::venue::Venue;
@@ -373,10 +372,7 @@ pub const MOTOR_DEG_PER_SEC: f32 = 200.0;
 /// on is only more light on the floor.
 // r[impl viz.body-glow] - the lens carries the light, the housing stays dark
 #[derive(Component)]
-pub struct EmitterLens(
-    pub Handle<StandardMaterial>,
-    pub Option<Handle<StandardMaterial>>,
-);
+pub struct EmitterLens(pub Handle<StandardMaterial>, pub Option<Handle<StandardMaterial>>);
 
 /// A lens's glass mesh (the disc, and a ring-faced lamp's ring): its
 /// material is the emitter's own, which `update_beams` lights, and is
@@ -495,20 +491,14 @@ impl FixtureBody {
     /// Every material a hover or selection tint applies to: the body
     /// material and each non-lens GLB part.
     pub fn tintable(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        std::iter::once(&self.material).chain(
-            self.parts
-                .iter()
-                .filter(|p| !p.is_lens())
-                .map(|p| &p.material),
-        )
+        std::iter::once(&self.material).chain(self.parts.iter().filter(|p| !p.is_lens()).map(|p| &p.material))
     }
 
     /// Whether `handle` is one of this fixture's own — the body material
     /// or a clone — rather than a file material still to be adopted.
     #[must_use]
     pub fn owns(&self, handle: &Handle<StandardMaterial>) -> bool {
-        self.material.id() == handle.id()
-            || self.parts.iter().any(|p| p.material.id() == handle.id())
+        self.material.id() == handle.id() || self.parts.iter().any(|p| p.material.id() == handle.id())
     }
 }
 
@@ -570,10 +560,7 @@ pub fn fixture_photometry(profile: Option<&GdtfFixture>) -> EmitterPhotometry {
 /// 30 degrees and profiled at 30/60 was drawn as a 30-degree hard cone,
 /// which is the "par cones too narrow" report.
 // r[impl viz.profile-optics] - profile first, patch only as the fallback
-pub fn fixture_optics(
-    f: &crate::venue::FixtureRecord,
-    profile: Option<&GdtfFixture>,
-) -> ProfileOptics {
+pub fn fixture_optics(f: &crate::venue::FixtureRecord, profile: Option<&GdtfFixture>) -> ProfileOptics {
     if let Some((beam, field)) = profile.and_then(GdtfFixture::optics) {
         let beam_half = (beam * 0.5).clamp(0.05, MAX_FIELD_HALF_ANGLE_DEG);
         ProfileOptics {
@@ -684,10 +671,7 @@ pub fn bar_strip(beams: &[(Vec3, Quat)]) -> Option<(Vec3, Quat, f32, f32)> {
     // panic.
     let &(first, first_rot) = beams.first()?;
     let aim = (first_rot * Vec3::NEG_Z).normalize_or_zero();
-    if beams
-        .iter()
-        .any(|(_, r)| (r * Vec3::NEG_Z).dot(aim) < 0.999)
-    {
+    if beams.iter().any(|(_, r)| (r * Vec3::NEG_Z).dot(aim) < 0.999) {
         return None;
     }
     // The strip runs from the first cell to the one farthest from it.
@@ -917,19 +901,11 @@ pub fn rig_to_surface(fixture_pos: Vec3, fixture_rot: Quat, surface: &RigSurface
 /// A plain matte surface. `emissive` scales the base colour into an
 /// emissive term, so a fixture's own housing can glow with what it is
 /// putting out while room geometry stays lit only by the rig.
-fn solid(
-    materials: &mut Assets<StandardMaterial>,
-    color: Color,
-    emissive: f32,
-) -> Handle<StandardMaterial> {
+fn solid(materials: &mut Assets<StandardMaterial>, color: Color, emissive: f32) -> Handle<StandardMaterial> {
     let base = LinearRgba::from(color);
     materials.add(StandardMaterial {
         base_color: color,
-        emissive: LinearRgba::rgb(
-            base.red * emissive,
-            base.green * emissive,
-            base.blue * emissive,
-        ),
+        emissive: LinearRgba::rgb(base.red * emissive, base.green * emissive, base.blue * emissive),
         perceptual_roughness: 0.9,
         ..default()
     })
@@ -942,11 +918,7 @@ fn solid(
 /// those reflections march against. On a camera without a deferred
 /// prepass it is drawn forward like everything else.
 // r[impl viz.post-processing] - the deck is the one reflective surface
-fn deck(
-    materials: &mut Assets<StandardMaterial>,
-    color: Color,
-    deferred: bool,
-) -> Handle<StandardMaterial> {
+fn deck(materials: &mut Assets<StandardMaterial>, color: Color, deferred: bool) -> Handle<StandardMaterial> {
     use bevy::material::OpaqueRendererMethod;
     materials.add(StandardMaterial {
         base_color: color,
@@ -970,17 +942,11 @@ pub const DECK_ROUGHNESS: f32 = 0.25;
 /// reflecting the room's light.
 /// A display material lit by `content` — what a screen panel and a
 /// camera quad both wear.
-pub fn display_material(
-    materials: &mut Assets<StandardMaterial>,
-    content: Handle<Image>,
-) -> Handle<StandardMaterial> {
+pub fn display_material(materials: &mut Assets<StandardMaterial>, content: Handle<Image>) -> Handle<StandardMaterial> {
     display(materials, content)
 }
 
-fn display(
-    materials: &mut Assets<StandardMaterial>,
-    content: Handle<Image>,
-) -> Handle<StandardMaterial> {
+fn display(materials: &mut Assets<StandardMaterial>, content: Handle<Image>) -> Handle<StandardMaterial> {
     materials.add(StandardMaterial {
         base_color: Color::BLACK,
         base_color_texture: Some(content.clone()),
@@ -1042,10 +1008,7 @@ pub fn spawn_venue(
 
     // A measured room draws its shell from the environment's model; the
     // boxes stay as what fixtures are rigged to, undrawn.
-    let modelled = venue
-        .environment
-        .as_ref()
-        .is_some_and(crate::environment::Environment::has_model);
+    let modelled = venue.environment.as_ref().is_some_and(crate::environment::Environment::has_model);
     for g in &venue.room {
         if settings.skip(&g.name) {
             continue;
@@ -1160,7 +1123,11 @@ pub fn spawn_venue(
         // drawn as the labelled box every unknown prop is, and said once,
         // not a "Path not found" from the asset server for each.
         let here = |path: &str| std::path::Path::new(&settings.assets_dir).join(path).is_file();
-        let models: Vec<&str> = std::iter::once(crate::props::DRUM_KIT).chain(crate::props::MEN).chain(crate::props::glb_paths()).filter(|path| !here(path)).collect();
+        let models: Vec<&str> = std::iter::once(crate::props::DRUM_KIT)
+            .chain(crate::props::MEN)
+            .chain(crate::props::glb_paths())
+            .filter(|path| !here(path))
+            .collect();
         if !models.is_empty() {
             tracing::debug!(missing = ?models, assets = %settings.assets_dir, "visualizer-3d: props drawn as boxes, their models not in the assets folder");
         }
@@ -1188,14 +1155,7 @@ pub fn spawn_venue(
             } else if g.name.starts_with("Mic") {
                 crate::props::spawn_mic_stand(&mut commands, &mut meshes, &mut standard, g);
             } else if let Some(prop) = crate::props::glb_prop_for(&g.name).filter(|prop| here(prop.path)) {
-                crate::props::spawn_glb_prop(
-                    &mut commands,
-                    &asset_server,
-                    &mut meshes,
-                    &mut standard,
-                    g,
-                    prop,
-                );
+                crate::props::spawn_glb_prop(&mut commands, &asset_server, &mut meshes, &mut standard, g, prop);
             } else {
                 commands.spawn((
                     Mesh3d(unit_cube.clone()),
@@ -1217,22 +1177,17 @@ pub fn spawn_venue(
     // screens each playing their own copy.
     let slices = crate::canvas::slices(&venue.screens);
     let aspects = crate::canvas::canvas_aspects(&venue.screens);
-    let mut canvas_content: std::collections::HashMap<String, Handle<Image>> =
-        std::collections::HashMap::new();
+    let mut canvas_content: std::collections::HashMap<String, Handle<Image>> = std::collections::HashMap::new();
     // Each canvas's source aspect, so a slice can be cover-fitted rather
     // than stretched. A still whose size cannot be read is taken as
     // 16:9, which every clip in the folder is.
-    let mut source_aspect: std::collections::HashMap<String, f32> =
-        std::collections::HashMap::new();
+    let mut source_aspect: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
     for screen in &venue.screens {
         let canvas = screen.canvas_name().to_string();
         if canvas_content.contains_key(&canvas) {
             continue;
         }
-        let path = settings
-            .canvas_content
-            .get(&canvas)
-            .or(settings.screen_content.as_ref());
+        let path = settings.canvas_content.get(&canvas).or(settings.screen_content.as_ref());
         let Some(path) = path else { continue };
         // A camera as the source: the programme's target, or a preset
         // camera's, allocated here and drawn into once the camera is up.
@@ -1240,10 +1195,7 @@ pub fn spawn_venue(
         if let Some(source) = crate::camera::CameraSource::parse(path) {
             let target = camera_sources.target_for(&source, &mut programme_view, &mut images);
             let (w, h) = crate::camera::SOURCE_SIZE;
-            source_aspect.insert(
-                canvas.clone(),
-                crate::num::f32_of_u32(w) / crate::num::f32_of_u32(h),
-            );
+            source_aspect.insert(canvas.clone(), crate::num::f32_of_u32(w) / crate::num::f32_of_u32(h));
             canvas_content.insert(canvas, target);
             continue;
         }
@@ -1251,7 +1203,11 @@ pub fn spawn_venue(
         // were old Studio's screen content (video, `proc:` recipes); a
         // viewer shows the screens' stills only.
         if !is_still(path) {
-            tracing::warn!(canvas, content = path, "visualizer-3d: only still images play on a screen; that screen stays dark");
+            tracing::warn!(
+                canvas,
+                content = path,
+                "visualizer-3d: only still images play on a screen; that screen stays dark"
+            );
             continue;
         }
         let file = std::path::Path::new(&settings.assets_dir).join(path);
@@ -1293,22 +1249,11 @@ pub fn spawn_venue(
             ChildOf(body),
         ));
         // This panel's piece of its canvas, cover-fitted and focused.
-        let slice = slices
-            .get(&g.name)
-            .copied()
-            .unwrap_or(crate::canvas::Slice::FULL)
-            .cover_at(
-                aspects.get(g.canvas_name()).copied().unwrap_or(16.0 / 9.0),
-                source_aspect
-                    .get(g.canvas_name())
-                    .copied()
-                    .unwrap_or(16.0 / 9.0),
-                settings
-                    .canvas_focus
-                    .get(g.canvas_name())
-                    .copied()
-                    .unwrap_or(0.5),
-            );
+        let slice = slices.get(&g.name).copied().unwrap_or(crate::canvas::Slice::FULL).cover_at(
+            aspects.get(g.canvas_name()).copied().unwrap_or(16.0 / 9.0),
+            source_aspect.get(g.canvas_name()).copied().unwrap_or(16.0 / 9.0),
+            settings.canvas_focus.get(g.canvas_name()).copied().unwrap_or(0.5),
+        );
         if let Some(content) = canvas_content.get(g.canvas_name()) {
             // The display itself: a quad just proud of the bezel, lit by
             // its own content rather than by the room.
@@ -1316,10 +1261,7 @@ pub fn spawn_venue(
                 ScreenSurface,
                 crate::camera::CanvasPanel {
                     canvas: g.canvas_name().to_string(),
-                    slice: slices
-                        .get(&g.name)
-                        .copied()
-                        .unwrap_or(crate::canvas::Slice::FULL),
+                    slice: slices.get(&g.name).copied().unwrap_or(crate::canvas::Slice::FULL),
                     size,
                     depth,
                     body,
@@ -1353,10 +1295,7 @@ pub fn spawn_venue(
         let size = (max - min).max(Vec3::splat(4.0)) * 1.3;
         commands.spawn((
             FogVolume {
-                density_factor: haze_density(
-                    settings.haze,
-                    crate::haze::HazeLevel::default().level,
-                ),
+                density_factor: haze_density(settings.haze, crate::haze::HazeLevel::default().level),
                 scattering: HAZE_SCATTERING,
                 absorption: HAZE_ABSORPTION,
                 light_intensity: FOG_LIGHT_GAIN,
@@ -1384,15 +1323,9 @@ pub fn spawn_venue(
             .map(|f| {
                 let manufacturer = f.manufacturer.as_deref().unwrap_or("");
                 let model = f.model.as_deref().unwrap_or("");
-                let profile = gdtf_library
-                    .0
-                    .as_ref()
-                    .and_then(|lib| lib.find(manufacturer, model));
+                let profile = gdtf_library.0.as_ref().and_then(|lib| lib.find(manufacturer, model));
                 let optics = fixture_optics(f, profile);
-                let candela = peak_candela(
-                    crate::fixture_profile::rig_lumens(manufacturer, model),
-                    optics.beam_half_deg,
-                );
+                let candela = peak_candela(crate::fixture_profile::rig_lumens(manufacturer, model), optics.beam_half_deg);
                 crate::budget::ShadowCandidate {
                     candela,
                     cuts_a_shaft: f.patched && candela >= SHAFT_CANDELA_THRESHOLD,
@@ -1409,9 +1342,7 @@ pub fn spawn_venue(
     let mut shared_meshes = gdtf_geometry::SharedMeshes::new(&mut meshes);
     let lens_disc = shared_meshes.assets.add(Mesh::from(Circle::new(1.0)));
     // A ring-faced lamp's colour ring, round its disc (`RING_INNER`).
-    let lens_ring = shared_meshes
-        .assets
-        .add(Mesh::from(Annulus::new(RING_INNER, 1.0)));
+    let lens_ring = shared_meshes.assets.add(Mesh::from(Annulus::new(RING_INNER, 1.0)));
     // Zipped with `shadowed` rather than indexed by `index`: `shadowed` was
     // built one-for-one with `venue.fixtures` just above, and iterating
     // the pair keeps that correspondence in the type instead of relying on
@@ -1446,10 +1377,7 @@ pub fn spawn_venue(
         // real nested geometry with the manufacturer's own dimensions,
         // and joints the file itself identifies rather than a Z-split
         // guessed from a placeholder mesh's vertex histogram.
-        let gdtf = gdtf_library
-            .0
-            .as_ref()
-            .and_then(|lib| lib.find(manufacturer, model));
+        let gdtf = gdtf_library.0.as_ref().and_then(|lib| lib.find(manufacturer, model));
 
         // Rig a fixture to the surface it hangs from, rather than
         // leaving it floating at an absolute height: move the ceiling and
@@ -1464,15 +1392,13 @@ pub fn spawn_venue(
         // x/y, and its height becomes an offset from the ceiling instead
         // of an absolute — clamped so it hangs below the surface rather
         // than through it.
-        let (parent, local_pos, local_rot) =
-            nearest_rig_surface(f.position.to_vec3(), &rig_surfaces).map_or_else(
-                || (None, f.position.to_vec3(), f.orientation()),
-                |surface| {
-                    let (local_pos, local_rot) =
-                        rig_to_surface(f.position.to_vec3(), f.orientation(), &surface);
-                    (Some(surface.entity), local_pos, local_rot)
-                },
-            );
+        let (parent, local_pos, local_rot) = nearest_rig_surface(f.position.to_vec3(), &rig_surfaces).map_or_else(
+            || (None, f.position.to_vec3(), f.orientation()),
+            |surface| {
+                let (local_pos, local_rot) = rig_to_surface(f.position.to_vec3(), f.orientation(), &surface);
+                (Some(surface.entity), local_pos, local_rot)
+            },
+        );
 
         let mut root_cmd = commands.spawn((
             Fixture {
@@ -1569,9 +1495,7 @@ pub fn spawn_venue(
                 const CELLS: usize = 8;
                 let cells: Vec<(Vec3, Quat)> = (0..CELLS)
                     .map(|i| {
-                        let along = (crate::num::f32_of_usize(i) + 0.5)
-                            / crate::num::f32_of_usize(CELLS)
-                            - 0.5;
+                        let along = (crate::num::f32_of_usize(i) + 0.5) / crate::num::f32_of_usize(CELLS) - 0.5;
                         (Vec3::X * along * housing.x * 0.92, Quat::IDENTITY)
                     })
                     .collect();
@@ -1599,15 +1523,7 @@ pub fn spawn_venue(
             // guessed yoke split and mesh correction. Kept only for
             // fixtures the library cannot resolve; a shipped venue
             // resolves every fixture (see `viz.gdtf-aliases`).
-            let visual = resolve_fixture(
-                f.position.to_vec3(),
-                f.orientation(),
-                None,
-                manufacturer,
-                model,
-                None,
-                &throw,
-            );
+            let visual = resolve_fixture(f.position.to_vec3(), f.orientation(), None, manufacturer, model, None, &throw);
             match &visual.body {
                 BodyVisual::Mesh {
                     asset,
@@ -1618,9 +1534,7 @@ pub fn spawn_venue(
                     // With a split, the yoke is drawn on the root and the
                     // head becomes a child that tilts about the split
                     // point. With none, the whole mesh is the body.
-                    let (yoke_split, head_split) = split_z
-                        .as_ref()
-                        .map_or((None, None), |z| (Some((*z, false)), Some((*z, true))));
+                    let (yoke_split, head_split) = split_z.as_ref().map_or((None, None), |z| (Some((*z, false)), Some((*z, true))));
                     // The QLC+ path's anchor correction is a body offset,
                     // not a mount move, so it goes on the drawn mesh
                     // rather than the fixture root — the root stays at
@@ -1634,13 +1548,13 @@ pub fn spawn_venue(
                     // mount: the floor movers are patched with a 180
                     // degree flip, which turned "up" into "down" and sank
                     // them through the stage by twice the correction.
-                    let anchor =
-                        f.orientation().inverse() * (visual.position - f.position.to_vec3());
+                    let anchor = f.orientation().inverse() * (visual.position - f.position.to_vec3());
                     commands.spawn((
-                        Mesh3d(shared_meshes.get_or_add(
-                            (std::ptr::from_ref(asset).addr(), split_key(yoke_split)),
-                            || asset.to_bevy_mesh(yoke_split),
-                        )),
+                        Mesh3d(
+                            shared_meshes.get_or_add((std::ptr::from_ref(asset).addr(), split_key(yoke_split)), || {
+                                asset.to_bevy_mesh(yoke_split)
+                            }),
+                        ),
                         MeshMaterial3d(body_material.clone()),
                         Transform {
                             translation: anchor,
@@ -1682,10 +1596,11 @@ pub fn spawn_venue(
                                 ))
                                 .id();
                             commands.spawn((
-                                Mesh3d(shared_meshes.get_or_add(
-                                    (std::ptr::from_ref(asset).addr(), split_key(head_split)),
-                                    || asset.to_bevy_mesh(head_split),
-                                )),
+                                Mesh3d(
+                                    shared_meshes.get_or_add((std::ptr::from_ref(asset).addr(), split_key(head_split)), || {
+                                        asset.to_bevy_mesh(head_split)
+                                    }),
+                                ),
                                 MeshMaterial3d(body_material.clone()),
                                 Transform {
                                     rotation: *pre_rotate,
@@ -1699,11 +1614,7 @@ pub fn spawn_venue(
                         None => emitters.push(root),
                     }
                 }
-                BodyVisual::Bar {
-                    length,
-                    width,
-                    height,
-                } => {
+                BodyVisual::Bar { length, width, height } => {
                     commands.spawn((
                         Mesh3d(unit_cube.clone()),
                         MeshMaterial3d(body_material.clone()),
@@ -1719,11 +1630,7 @@ pub fn spawn_venue(
                     // any fixture whose model is not in the library) drew
                     // as a dark block whatever the show sent it.
                     let size = f.size.to_vec3();
-                    let size = if size.min_element() > 0.0 {
-                        size
-                    } else {
-                        Vec3::splat(0.15)
-                    };
+                    let size = if size.min_element() > 0.0 { size } else { Vec3::splat(0.15) };
                     commands.spawn((
                         Mesh3d(unit_cube.clone()),
                         MeshMaterial3d(body_material.clone()),
@@ -1740,9 +1647,14 @@ pub fn spawn_venue(
         // the same: a head at the root carries the emitter, and the tilt
         // turns it (#1149: Room 138's heads drew straight up whatever
         // their tilt, the root turning only with pan).
-        let tilts = venue.patch().get(index).is_some_and(|patch| patch.map.offset_of(&fixture::Attribute::Tilt).is_some());
+        let tilts = venue
+            .patch()
+            .get(index)
+            .is_some_and(|patch| patch.map.offset_of(&fixture::Attribute::Tilt).is_some());
         if tilts && emitters == [root] {
-            let head = commands.spawn((FixtureHead, Transform::default(), Visibility::default(), ChildOf(root))).id();
+            let head = commands
+                .spawn((FixtureHead, Transform::default(), Visibility::default(), ChildOf(root)))
+                .id();
             emitters = vec![head];
         }
 
@@ -1752,12 +1664,9 @@ pub fn spawn_venue(
         // of the emitter with an identity local transform: their world
         // pose is the emitter's, by construction.
         for emitter in emitters {
-            commands.entity(emitter).insert((
-                BeamEmitter { fixture: index },
-                EmitterState::default(),
-                optics,
-                photometry,
-            ));
+            commands
+                .entity(emitter)
+                .insert((BeamEmitter { fixture: index }, EmitterState::default(), optics, photometry));
             // A hazer is a fixture with no light of its own: it drives
             // the haze the others show in (see `haze::HazeLevel`), and
             // gets no spill and no place in the fog.
@@ -1799,11 +1708,7 @@ pub fn spawn_venue(
             // out of the front of its body along the record's own aim
             // (its -Z): the generated profile's beam node does not face
             // the room, so glass hung from it was edge-on to the house.
-            let glass_parent = if gdtf.is_some() && !ringed {
-                emitter
-            } else {
-                root
-            };
+            let glass_parent = if gdtf.is_some() && !ringed { emitter } else { root };
             let glass_at = Vec3::NEG_Z
                 * if ringed {
                     // Past the head's face: the generated profile hangs
@@ -1843,9 +1748,7 @@ pub fn spawn_venue(
                 // hangs from the fixture itself so it keeps its size.
                 ChildOf(glass_parent),
             ));
-            commands
-                .entity(emitter)
-                .insert(EmitterLens(lens_material, ring_material));
+            commands.entity(emitter).insert(EmitterLens(lens_material, ring_material));
             let shadows = is_shadowed && !std::env::var("IGNITION_SHADOWS").is_ok_and(|v| v.trim() == "0");
             let mut spill = commands.spawn((
                 FixtureSpill,
@@ -1898,10 +1801,8 @@ pub fn fixture_moves(manufacturer: &str, model: &str, profile: Option<&GdtfFixtu
         node.is_pan || node.is_tilt || node.children.iter().any(any)
     }
     profile.is_some_and(|p| any(&p.root))
-        || crate::channel_map::channel_map_for(manufacturer, model).is_some_and(|map| {
-            map.offset_of(&fixture::Attribute::Pan).is_some()
-                || map.offset_of(&fixture::Attribute::Tilt).is_some()
-        })
+        || crate::channel_map::channel_map_for(manufacturer, model)
+            .is_some_and(|map| map.offset_of(&fixture::Attribute::Pan).is_some() || map.offset_of(&fixture::Attribute::Tilt).is_some())
 }
 
 /// Resolves every patched fixture against the current DMX state and
@@ -1934,28 +1835,13 @@ pub fn update_live_fixtures(
     mut heads: Query<(&ChildOf, &mut Transform), (With<FixtureHead>, Without<Fixture>)>,
     mut pan_joints: Query<
         (&ChildOf, &PanJoint, &mut Transform),
-        (
-            With<PanJoint>,
-            Without<Fixture>,
-            Without<FixtureHead>,
-            Without<TiltJoint>,
-        ),
+        (With<PanJoint>, Without<Fixture>, Without<FixtureHead>, Without<TiltJoint>),
     >,
     mut tilt_joints: Query<
         (&ChildOf, &TiltJoint, &mut Transform),
-        (
-            With<TiltJoint>,
-            Without<Fixture>,
-            Without<FixtureHead>,
-            Without<PanJoint>,
-        ),
+        (With<TiltJoint>, Without<Fixture>, Without<FixtureHead>, Without<PanJoint>),
     >,
-    mut emitters: Query<(
-        &BeamEmitter,
-        &mut EmitterState,
-        &ProfileOptics,
-        Option<&EmitterPhotometry>,
-    )>,
+    mut emitters: Query<(&BeamEmitter, &mut EmitterState, &ProfileOptics, Option<&EmitterPhotometry>)>,
     child_of: Query<&ChildOf>,
     live_dmx: Res<LiveDmx>,
     time: Res<Time>,
@@ -2045,8 +1931,7 @@ pub fn update_live_fixtures(
 
     // Which venue record each fixture root came from, so the joint passes
     // can resolve their own fixture by walking up to it.
-    let mut index_of_root: std::collections::HashMap<Entity, usize> =
-        std::collections::HashMap::new();
+    let mut index_of_root: std::collections::HashMap<Entity, usize> = std::collections::HashMap::new();
     for (entity, fixture, mut transform) in &mut fixtures {
         index_of_root.insert(entity, fixture.index);
         let Some(Some(live)) = resolved.get(fixture.index) else {
@@ -2118,8 +2003,7 @@ pub fn update_live_fixtures(
                 // The emitter's own optics, zoomed by the wire.
                 state.half_angle_deg = zoomed_half_angle_deg(optics.beam_half_deg, live.zoom);
                 state.field_half_angle_deg =
-                    zoomed_half_angle_deg(optics.field_half_deg, live.zoom)
-                        .clamp(state.half_angle_deg, MAX_FIELD_HALF_ANGLE_DEG);
+                    zoomed_half_angle_deg(optics.field_half_deg, live.zoom).clamp(state.half_angle_deg, MAX_FIELD_HALF_ANGLE_DEG);
                 // The profile's measured flux when it states one; the
                 // wattage's guess otherwise.
                 // r[impl viz.exposure] - real lumens in when the profile has them
@@ -2154,9 +2038,7 @@ struct Live {
 /// moves with the wire.
 #[must_use]
 pub fn zoomed_half_angle_deg(nominal_half_deg: f32, zoom: Option<f32>) -> f32 {
-    zoom.map_or(nominal_half_deg, |z| {
-        nominal_half_deg * (0.5 + z.clamp(0.0, 1.0))
-    })
+    zoom.map_or(nominal_half_deg, |z| nominal_half_deg * (0.5 + z.clamp(0.0, 1.0)))
 }
 
 /// What to hand a Bevy `SpotLight` so it throws the fixture's real
@@ -2257,11 +2139,7 @@ pub fn update_beams(
         // r[impl viz.bar-emitters] - every cell face carries the colour
         if let Some(bar) = bar {
             let emissive = state.color.map_or(LinearRgba::BLACK, |c| {
-                LinearRgba::rgb(
-                    c[0] * BAR_FACE_GLOW,
-                    c[1] * BAR_FACE_GLOW,
-                    c[2] * BAR_FACE_GLOW,
-                )
+                LinearRgba::rgb(c[0] * BAR_FACE_GLOW, c[1] * BAR_FACE_GLOW, c[2] * BAR_FACE_GLOW)
             });
             for cell in &bar.cells {
                 let unchanged = standard.get(cell).is_some_and(|m| m.emissive == emissive);
@@ -2274,11 +2152,7 @@ pub fn update_beams(
             }
         }
 
-        let spills = children
-            .iter()
-            .filter(|c| spill_q.contains(*c))
-            .count()
-            .max(1);
+        let spills = children.iter().filter(|c| spill_q.contains(*c)).count().max(1);
         for child in children.iter() {
             if let Ok((mut visibility, mut light)) = spill_q.get_mut(child) {
                 if let Some(color) = state.color {
@@ -2298,10 +2172,7 @@ pub fn update_beams(
                     // r[impl viz.profile-optics] - beam is the inner cone, field the outer
                     let (inner, outer) = bar.map_or_else(
                         || {
-                            let outer = state
-                                .field_half_angle_deg
-                                .to_radians()
-                                .min(core::f32::consts::FRAC_PI_2 - 0.01);
+                            let outer = state.field_half_angle_deg.to_radians().min(core::f32::consts::FRAC_PI_2 - 0.01);
                             (state.half_angle_deg.to_radians().min(outer), outer)
                         },
                         |bar| {
@@ -2330,8 +2201,7 @@ pub fn update_beams(
                     light.inner_angle = inner;
                     light.range = throw.spill_range();
                     light.color = Color::srgb(color[0], color[1], color[2]);
-                    light.intensity =
-                        spot_lumens(state.lumens / crate::num::f32_of_usize(spills), outer);
+                    light.intensity = spot_lumens(state.lumens / crate::num::f32_of_usize(spills), outer);
                 } else {
                     // A light with a shadow map stays in the frame dark
                     // (no light, its map still drawn): hidden, the set of
@@ -2376,18 +2246,14 @@ pub fn update_fixture_bodies(
         // `get_mut` marks the material modified whether or not anything
         // changed, and a modified material is re-uploaded — 69 bodies
         // re-uploaded every frame for a rig sitting still. Look first.
-        let unchanged = materials
-            .get(&body.material)
-            .is_some_and(|m| m.emissive == emissive);
+        let unchanged = materials.get(&body.material).is_some_and(|m| m.emissive == emissive);
         if !unchanged && let Some(mut material) = materials.get_mut(&body.material) {
             material.emissive = emissive;
         }
         // A GLB part glows on top of what its file gave it.
         for part in &body.parts {
             let target = part.base_emissive + emissive;
-            let unchanged = materials
-                .get(&part.material)
-                .is_some_and(|m| m.emissive == target);
+            let unchanged = materials.get(&part.material).is_some_and(|m| m.emissive == target);
             if unchanged {
                 continue;
             }
@@ -2443,13 +2309,12 @@ pub fn resolve_live_dmx(venue: Res<VenueRes>, dmx: Option<Res<DmxRes>>, mut out:
     let venue = &venue.0;
     let patch = venue.patch();
     out.0.clear();
-    out.0
-        .extend(venue.fixtures.iter().enumerate().map(|(index, f)| {
-            if !f.patched {
-                return None;
-            }
-            Some(dmx.0.resolve_patch(patch.get(index)?))
-        }));
+    out.0.extend(venue.fixtures.iter().enumerate().map(|(index, f)| {
+        if !f.patched {
+            return None;
+        }
+        Some(dmx.0.resolve_patch(patch.get(index)?))
+    }));
 }
 
 /// Applies the ambient dial to Bevy's global ambient light.
@@ -2474,9 +2339,6 @@ pub fn apply_ambient(settings: Res<VizSettings>, mut ambient: ResMut<GlobalAmbie
 /// open than that (a stop more since the lights were raised for the
 /// haze: the worklight halved to look as it did).
 pub const AMBIENT_LUX_PER_UNIT: f32 = 200.0 / 24.0;
-
-
-
 
 /// Whether a screen's content is a still image the asset server can load.
 fn is_still(path: &str) -> bool {

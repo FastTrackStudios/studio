@@ -21,7 +21,10 @@ pub const LEAST_PX: (f64, f64) = (40.0, 32.0);
 /// `item`'s own gain in dB, if it's audio.
 #[must_use]
 pub fn of(item: &Item) -> Option<f64> {
-    (item.kind == audio_item::KIND).then(|| AudioItem::from_data(&item.data)).flatten().map(|audio| to_db(audio.gain))
+    (item.kind == audio_item::KIND)
+        .then(|| AudioItem::from_data(&item.data))
+        .flatten()
+        .map(|audio| to_db(audio.gain))
 }
 
 #[must_use]
@@ -71,11 +74,18 @@ pub fn set(project: &ProjectState, item: &Item, db: f64) -> Option<ProjectAction
     if (gain - was).abs() < 1e-9 {
         return None;
     }
-    AudioItemAction::SetItemGain { id: item.id, gain }.to_item_action(&project.items).ok().map(ProjectAction::from)
+    AudioItemAction::SetItemGain { id: item.id, gain }
+        .to_item_action(&project.items)
+        .ok()
+        .map(ProjectAction::from)
 }
 
 /// `db` in words.
 #[must_use]
 pub fn said(db: f64) -> String {
-    if db <= QUIETEST_DB { "-inf dB".into() } else { format!("{:+.1} dB", if db.abs() < 0.05 { 0.0 } else { db }) }
+    if db <= QUIETEST_DB {
+        "-inf dB".into()
+    } else {
+        format!("{:+.1} dB", if db.abs() < 0.05 { 0.0 } else { db })
+    }
 }

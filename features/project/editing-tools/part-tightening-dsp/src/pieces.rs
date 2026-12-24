@@ -1,6 +1,6 @@
 //! The moves as slices.
 
-use super::{Move, Settings, STILL};
+use super::{Move, STILL, Settings};
 
 /// The cut is at the quietest point from this long before the attack, seconds,
 const AHEAD_MOST: f64 = 0.005;
@@ -98,14 +98,24 @@ pub fn pieces(moves: &[Move], span: (f64, f64), quiet: &dyn Fn(f64, f64) -> f64,
             } else {
                 // More hole than tail: all the tail there is, and silence before it.
                 let fade = FADE_LEAST.min((cut - clear) / 2.0);
-                out.push(Piece { from: (from, cut), to: (from + shift, cut + shift), fade_in, fade_out: fade });
+                out.push(Piece {
+                    from: (from, cut),
+                    to: (from + shift, cut + shift),
+                    fade_in,
+                    fade_out: fade,
+                });
                 (from, shift, fade_in, clear) = (clear, own, fade, m.from + ATTACK);
                 continue;
             }
         };
         // Something of the piece before is heard alone, however short it is.
         let fade = fade.min((stop - from) / 2.0);
-        out.push(Piece { from: (from, stop), to: (from + shift, stop + shift), fade_in, fade_out: fade });
+        out.push(Piece {
+            from: (from, stop),
+            to: (from + shift, stop + shift),
+            fade_in,
+            fade_out: fade,
+        });
         from = stop - later - fade;
         shift = own;
         fade_in = fade;
@@ -116,7 +126,12 @@ pub fn pieces(moves: &[Move], span: (f64, f64), quiet: &dyn Fn(f64, f64) -> f64,
     if stop > from {
         let room = (stop - clear).max(0.0);
         let fade_out = if shift.abs() <= STILL { 0.0 } else { FADE.min(room) };
-        out.push(Piece { from: (from, stop), to: (from + shift, stop + shift), fade_in, fade_out });
+        out.push(Piece {
+            from: (from, stop),
+            to: (from + shift, stop + shift),
+            fade_in,
+            fade_out,
+        });
     }
     out
 }

@@ -51,30 +51,51 @@ fn between(a: &Item, b: &Item) -> Option<(ItemId, ItemId, f64, f64)> {
 /// either side of it.
 #[must_use]
 pub fn at(project: &ProjectState, item: &Item, at: f64, near: f64) -> Option<Join> {
-    let others = project.items.on(item.track).filter(|other| other.id != item.id && other.lane == item.lane);
-    others.filter_map(|other| between(item, other)).find(|(_, _, start, end)| at >= start.min(*end) - near && at <= start.max(*end) + near).map(|(before, after, start, end)| {
-        let edge = near.min((end - start) / 4.0);
-        let part = if end - start <= TOUCHING {
-            Part::Middle
-        } else if at <= start + edge {
-            Part::Start
-        } else if at >= end - edge {
-            Part::End
-        } else {
-            Part::Middle
-        };
-        Join { before, after, start, end, part }
-    })
+    let others = project
+        .items
+        .on(item.track)
+        .filter(|other| other.id != item.id && other.lane == item.lane);
+    others
+        .filter_map(|other| between(item, other))
+        .find(|(_, _, start, end)| at >= start.min(*end) - near && at <= start.max(*end) + near)
+        .map(|(before, after, start, end)| {
+            let edge = near.min((end - start) / 4.0);
+            let part = if end - start <= TOUCHING {
+                Part::Middle
+            } else if at <= start + edge {
+                Part::Start
+            } else if at >= end - edge {
+                Part::End
+            } else {
+                Part::Middle
+            };
+            Join {
+                before,
+                after,
+                start,
+                end,
+                part,
+            }
+        })
 }
 
 /// The pair `join` is of, first, and the pairs going with it that meet at
 /// the same place (a drum kit's microphones).
 #[must_use]
 pub fn pairs<'a>(project: &'a ProjectState, timeline: &Timeline, join: &Join) -> Vec<(&'a Item, &'a Item)> {
-    let (Some(before), Some(after)) = (project.items.get(join.before), project.items.get(join.after)) else { return Vec::new() };
+    let (Some(before), Some(after)) = (project.items.get(join.before), project.items.get(join.after)) else {
+        return Vec::new();
+    };
     let same = |a: f64, b: f64| (a - b).abs() < 0.001;
     let earlier = along(project, timeline, join.before);
-    let others = along(project, timeline, join.after).into_iter().filter(|b| b.id != after.id && same(b.position, after.position));
-    let paired = others.filter_map(|b| earlier.iter().find(|a| a.id != before.id && a.id != b.id && (a.track, a.lane) == (b.track, b.lane) && same(a.end(), before.end())).map(|a| (*a, b)));
+    let others = along(project, timeline, join.after)
+        .into_iter()
+        .filter(|b| b.id != after.id && same(b.position, after.position));
+    let paired = others.filter_map(|b| {
+        earlier
+            .iter()
+            .find(|a| a.id != before.id && a.id != b.id && (a.track, a.lane) == (b.track, b.lane) && same(a.end(), before.end()))
+            .map(|a| (*a, b))
+    });
     std::iter::once((before, after)).chain(paired).collect()
 }

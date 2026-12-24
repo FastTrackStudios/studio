@@ -58,13 +58,7 @@ fn label() -> Ink<'static> {
 }
 
 /// A chrome-skirted knob with its shaft at (`x`, `y`), legend over it.
-fn knob(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    addr: &str,
-    legend: &str,
-    (x, y): (f64, f64),
-) -> NodeId {
+fn knob(b: &mut Builder<'_>, panel: NodeId, addr: &str, legend: &str, (x, y): (f64, f64)) -> NodeId {
     let p = Place::new(legend)
         .size(KNOB)
         .legend(legend)
@@ -80,37 +74,17 @@ fn knob(
 fn case(b: &mut Builder<'_>, panel: NodeId) {
     let mut rng: u64 = 0x0201_ec40;
     let mut next = || {
-        rng = rng
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (rng >> 33) as f64 / f64::from(u32::MAX >> 1)
     };
     let (mut lit, mut dark) = (String::new(), String::new());
     for _ in 0..1800 {
         let (x, y, r) = (next() * W, next() * H, 0.5 + next() * 1.1);
         let d = art::circle_d(x, y, r, false);
-        if next() > 0.5 {
-            lit.push_str(&d)
-        } else {
-            dark.push_str(&d)
-        }
+        if next() > 0.5 { lit.push_str(&d) } else { dark.push_str(&d) }
     }
-    b.add(
-        panel,
-        draw::path("pebble", 0.0, 0.0, W, H, lit, draw::solid("#ffffff0d")),
-    );
-    b.add(
-        panel,
-        draw::path(
-            "pebble shade",
-            0.0,
-            0.0,
-            W,
-            H,
-            dark,
-            draw::solid("#0000004d"),
-        ),
-    );
+    b.add(panel, draw::path("pebble", 0.0, 0.0, W, H, lit, draw::solid("#ffffff0d")));
+    b.add(panel, draw::path("pebble shade", 0.0, 0.0, W, H, dark, draw::solid("#0000004d")));
     // The case's rounded edge catching the light along the top.
     b.add(
         panel,
@@ -126,18 +100,8 @@ fn case(b: &mut Builder<'_>, panel: NodeId) {
 }
 
 /// A section field on the plate: a flat colour inside a thin green rule.
-fn field(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-    fill: &str,
-) -> NodeId {
-    let n = draw::stroked(
-        draw::rounded(draw::rect(name, x, y, w, h, draw::solid(fill)), 4.0),
-        RULE,
-        1.2,
-    );
+fn field(b: &mut Builder<'_>, parent: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64), fill: &str) -> NodeId {
+    let n = draw::stroked(draw::rounded(draw::rect(name, x, y, w, h, draw::solid(fill)), 4.0), RULE, 1.2);
     b.add(parent, n)
 }
 
@@ -170,27 +134,19 @@ fn heads(b: &mut Builder<'_>, panel: NodeId) {
             frame::surface::kit::motion::spin("(1.2 + 6*(1 - norm(tape_echo/time)))")
                 .on(frame::surface::kit::motion::Target::DashOffset)
                 .range(0.0, -10.0),
-            frame::surface::kit::motion::Motion::new(frame::surface::kit::motion::Target::Y)
-                .dynamics(frame::surface::kit::motion::Dynamics::Noise {
+            frame::surface::kit::motion::Motion::new(frame::surface::kit::motion::Target::Y).dynamics(
+                frame::surface::kit::motion::Dynamics::Noise {
                     rate: frame::surface::kit::motion::Num::Value(2.5),
-                    amount: frame::surface::kit::motion::Num::Expr(
-                        "0.8*norm(tape_echo/wow)".into(),
-                    ),
-                }),
+                    amount: frame::surface::kit::motion::Num::Expr("0.8*norm(tape_echo/wow)".into()),
+                },
+            ),
         ];
     }
     let head_x = [x0 + 30.0, x0 + 60.0, x0 + 88.0, x0 + 116.0];
     for x in head_x {
         art::head(b, panel, (x, ty + 8.0), 14.0, 16.0);
     }
-    parts::silk(
-        b,
-        panel,
-        "Rec",
-        head_x[0],
-        ty + 28.0,
-        Ink::new(7.0, INK).weight(700.0).track(0.1),
-    );
+    parts::silk(b, panel, "Rec", head_x[0], ty + 28.0, Ink::new(7.0, INK).weight(700.0).track(0.1));
     art::post(b, panel, (lx1, (ty + by) / 2.0), 4.0);
     let engraved = Ink::new(8.0, INK).weight(800.0).track(0.0);
     for (i, x) in head_x.iter().skip(1).enumerate() {
@@ -238,17 +194,7 @@ fn jack_strip(b: &mut Builder<'_>, panel: NodeId) {
     let ink = Ink::new(7.0, "#1c1d1f").weight(800.0).track(0.08);
     for (bx, bw, s) in boxes {
         let r = draw::stroked(
-            draw::rounded(
-                draw::rect(
-                    "jack box",
-                    bx,
-                    y + 6.0,
-                    bw,
-                    h - 12.0,
-                    draw::solid("#00000000"),
-                ),
-                3.0,
-            ),
+            draw::rounded(draw::rect("jack box", bx, y + 6.0, bw, h - 12.0, draw::solid("#00000000")), 3.0),
             "#3f6a3a",
             1.2,
         );
@@ -260,17 +206,9 @@ fn jack_strip(b: &mut Builder<'_>, panel: NodeId) {
             jx,
             jy,
             13.0,
-            draw::radial_at(
-                0.38,
-                0.32,
-                0.85,
-                &[(0.0, "#ffffff"), (0.5, "#b9bbbe"), (1.0, "#55575a")],
-            ),
+            draw::radial_at(0.38, 0.32, 0.85, &[(0.0, "#ffffff"), (0.5, "#b9bbbe"), (1.0, "#55575a")]),
         );
-        b.add(
-            panel,
-            draw::with_effects(ring, vec![draw::drop_shadow("#00000080", 0.0, 1.0, 1.5)]),
-        );
+        b.add(panel, draw::with_effects(ring, vec![draw::drop_shadow("#00000080", 0.0, 1.0, 1.5)]));
         b.add(
             panel,
             draw::circle(
@@ -288,23 +226,12 @@ pub fn face() -> Face {
     let scene = canvas("Tape Echo", |b, root| {
         parts::fit_root(b, root, W, H);
         let panel = parts::panel(b, root, "panel.painted", "black", W, H, "none");
-        parts::repaint(
-            b,
-            panel,
-            &[(0.0, "#232323"), (0.5, "#1a1a1a"), (1.0, "#121212")],
-        );
+        parts::repaint(b, panel, &[(0.0, "#232323"), (0.5, "#1a1a1a"), (1.0, "#121212")]);
         case(b, panel);
 
         // ── the plate and the name strip ──────────────────────────────
         let (px, py, pw, ph) = PLATE;
-        let plate = draw::rect(
-            "Plate",
-            px,
-            py,
-            pw,
-            ph,
-            draw::linear(180.0, &[(0.0, "#1f2320"), (1.0, "#171a18")]),
-        );
+        let plate = draw::rect("Plate", px, py, pw, ph, draw::linear(180.0, &[(0.0, "#1f2320"), (1.0, "#171a18")]));
         b.add(
             panel,
             draw::with_effects(
@@ -317,26 +244,10 @@ pub fn face() -> Face {
             panel,
             "Name strip",
             (px, py, pw, STRIP_H),
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#eceeed"),
-                    (0.35, "#d2d4d3"),
-                    (0.7, "#bfc1c0"),
-                    (1.0, "#a9abaa"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#eceeed"), (0.35, "#d2d4d3"), (0.7, "#bfc1c0"), (1.0, "#a9abaa")]),
             1.0,
         );
-        parts::rule(
-            b,
-            panel,
-            px + 6.0,
-            px + pw - 6.0,
-            py + STRIP_H - 6.0,
-            2.0,
-            "#1a1b1c",
-        );
+        parts::rule(b, panel, px + 6.0, px + pw - 6.0, py + STRIP_H - 6.0, 2.0, "#1a1b1c");
         parts::silk_left(
             b,
             panel,
@@ -381,13 +292,7 @@ pub fn face() -> Face {
         heads(b, panel);
 
         // ── upper field: tone, tape age, the time window ──────────────
-        field(
-            b,
-            panel,
-            "Upper field",
-            (492.0, 126.0, 408.0, 96.0),
-            "#1b1e1c",
-        );
+        field(b, panel, "Upper field", (492.0, 126.0, 408.0, 96.0), "#1b1e1c");
         knob(b, panel, "tone", "Tone", (541.0, 187.0));
         knob(b, panel, "age", "Tape Age", (625.0, 187.0));
         let win = parts::well(
@@ -408,16 +313,7 @@ pub fn face() -> Face {
             TIME_INK,
             TextAlign::Right,
         );
-        parts::note_picker(
-            b,
-            win,
-            "Note",
-            &a("div"),
-            (112.0, 17.0, 76.0),
-            12.0,
-            TIME_INK,
-            "#7a5320",
-        );
+        parts::note_picker(b, win, "Note", &a("div"), (112.0, 17.0, 76.0), 12.0, TIME_INK, "#7a5320");
         parts::silk(b, panel, "Repeat Time", 788.0, 150.0, label());
 
         // ── lower field: repeat rate, intensity, echo volume, sync ────

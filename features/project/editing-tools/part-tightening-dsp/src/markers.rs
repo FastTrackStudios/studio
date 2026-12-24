@@ -51,7 +51,10 @@ pub fn markers(moves: &[Move], span: (f64, f64), settings: &Settings) -> Vec<Mar
         position: start + (f + (end - start - b)) / 2.0,
         source: m.from,
     });
-    std::iter::once(edge(start)).chain(inside).chain(std::iter::once(edge(end))).collect()
+    std::iter::once(edge(start))
+        .chain(inside)
+        .chain(std::iter::once(edge(end)))
+        .collect()
 }
 
 /// Positions as near to the `wanted` (source, position) as the speeds allow,

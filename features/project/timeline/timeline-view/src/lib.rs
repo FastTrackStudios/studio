@@ -20,19 +20,18 @@
 //! (Blitz widget) arrangement's canvas, and `views/arrangement`; see the
 //! port's report.
 
-
 mod agent_pointer;
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
-mod meter;
 mod geometry;
 mod levelled;
+mod meter;
 mod presence;
-mod song_bands;
 mod score;
 mod slots;
 pub mod snap_controls;
+mod song_bands;
 pub mod tcp;
 pub mod toolbars;
 pub mod zoom_sliders;
@@ -41,10 +40,10 @@ mod prelude {
     pub(crate) use dioxus::prelude::*;
 }
 
-pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
-pub use meter::{ArrangementMeter, ArrangementReport};
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
+pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
+pub use meter::{ArrangementMeter, ArrangementReport};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:
@@ -60,17 +59,50 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the arrangement", "[data-lanes]"),
     ("the track panel", "[data-anchor=tcp]"),
     ("the track panel of track {track}", "[data-anchor=tcp-row][data-name={track}]"),
-    ("the envelope button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=envelopes]"),
-    ("the hit analysis button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=hits]"),
-    ("the best comp button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=best-comp]"),
-    ("the number of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=number]"),
-    ("the name of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=name]"),
-    ("the volume knob of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=volume]"),
-    ("the pan knob of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=pan]"),
-    ("the mute button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=mute]"),
-    ("the solo button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=solo]"),
-    ("the record arm of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=arm]"),
-    ("the fx button of track {track}", "[data-anchor=tcp-row][data-name={track}] [data-area=fx]"),
+    (
+        "the envelope button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=envelopes]",
+    ),
+    (
+        "the hit analysis button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=hits]",
+    ),
+    (
+        "the best comp button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=best-comp]",
+    ),
+    (
+        "the number of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=number]",
+    ),
+    (
+        "the name of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=name]",
+    ),
+    (
+        "the volume knob of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=volume]",
+    ),
+    (
+        "the pan knob of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=pan]",
+    ),
+    (
+        "the mute button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=mute]",
+    ),
+    (
+        "the solo button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=solo]",
+    ),
+    (
+        "the record arm of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=arm]",
+    ),
+    (
+        "the fx button of track {track}",
+        "[data-anchor=tcp-row][data-name={track}] [data-area=fx]",
+    ),
     ("the empty track panel", "[data-anchor=tcp-empty] @ 0.5,0.02"),
     ("the ruler", "[data-anchor=ruler]"),
     ("the lane of track {track}", "[data-anchor=lane][data-name={track}]"),
@@ -78,16 +110,40 @@ pub const POINTING: &[(&str, &str)] = &[
     // By what kind it is (`lighting`): an item named by what it plays (a
     // lighting item, `Chorus · Wash +2`) found whatever it plays.
     ("the {kind} item", "[data-anchor=item][data-kind={kind}]"),
-    ("the left edge of the {kind} item", "[data-anchor=item][data-kind={kind}] [data-area=start] @ 0.5,0.6"),
-    ("the left edge of the item {item}", "[data-anchor=item][data-name={item}] [data-area=start] @ 0.5,0.6"),
-    ("the right edge of the item {item}", "[data-anchor=item][data-name={item}] [data-area=end] @ 0.5,0.6"),
-    ("the fade-in handle of the item {item}", "[data-anchor=item][data-name={item}] [data-area=fade-in] @ 0.5,0.5"),
-    ("the fade-out handle of the item {item}", "[data-anchor=item][data-name={item}] [data-area=fade-out] @ 0.5,0.5"),
+    (
+        "the left edge of the {kind} item",
+        "[data-anchor=item][data-kind={kind}] [data-area=start] @ 0.5,0.6",
+    ),
+    (
+        "the left edge of the item {item}",
+        "[data-anchor=item][data-name={item}] [data-area=start] @ 0.5,0.6",
+    ),
+    (
+        "the right edge of the item {item}",
+        "[data-anchor=item][data-name={item}] [data-area=end] @ 0.5,0.6",
+    ),
+    (
+        "the fade-in handle of the item {item}",
+        "[data-anchor=item][data-name={item}] [data-area=fade-in] @ 0.5,0.5",
+    ),
+    (
+        "the fade-out handle of the item {item}",
+        "[data-anchor=item][data-name={item}] [data-area=fade-out] @ 0.5,0.5",
+    ),
     ("the first item of track {track}", "[data-anchor=item][data-track-name={track}]"),
-    ("the selected item {item}", "[data-anchor=item][data-name={item}][data-selected=true]"),
+    (
+        "the selected item {item}",
+        "[data-anchor=item][data-name={item}][data-selected=true]",
+    ),
     ("the time selection", "[data-anchor=time-selection]"),
-    ("the file {name} in the media browser", "[data-media-browser] [data-media-file={name}]"),
-    ("the {name} template in the template browser", "[data-template-browser] [data-template={name}]"),
+    (
+        "the file {name} in the media browser",
+        "[data-media-browser] [data-media-file={name}]",
+    ),
+    (
+        "the {name} template in the template browser",
+        "[data-template-browser] [data-template={name}]",
+    ),
     ("the tempo lane", "[data-anchor=band][data-band=tempo]"),
     ("the tempo of tempo point {n}", "[data-area=tempo][data-number={n}]"),
     ("the meter of tempo point {n}", "[data-area=signature][data-number={n}]"),
@@ -95,12 +151,30 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the marker {name}", "[data-anchor=marker][data-name={name}]"),
     ("the key lane", "[data-anchor=band][data-band=key]"),
     ("the chord lane", "[data-anchor=band][data-band=chords]"),
-    ("the {envelope} lane of track {track}", "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}]"),
-    ("point {n} of the {envelope} lane of track {track}", "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}] [data-area=point][data-index={n}]"),
-    ("the foot of the {envelope} lane of track {track}", "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}] [data-area=foot]"),
-    ("lane {lane} of track {track}", "[data-anchor=lane][data-name={track}] [data-anchor=take-lane][data-number={lane}]"),
-    ("the comp area on lane {lane} of track {track}", "[data-anchor=lane][data-name={track}] [data-anchor=comp-area][data-number={lane}]"),
-    ("the razor area on track {track}", "[data-anchor=lane][data-name={track}] [data-anchor=razor]"),
+    (
+        "the {envelope} lane of track {track}",
+        "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}]",
+    ),
+    (
+        "point {n} of the {envelope} lane of track {track}",
+        "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}] [data-area=point][data-index={n}]",
+    ),
+    (
+        "the foot of the {envelope} lane of track {track}",
+        "[data-anchor=envelope-lane][data-name={envelope}][data-track-name={track}] [data-area=foot]",
+    ),
+    (
+        "lane {lane} of track {track}",
+        "[data-anchor=lane][data-name={track}] [data-anchor=take-lane][data-number={lane}]",
+    ),
+    (
+        "the comp area on lane {lane} of track {track}",
+        "[data-anchor=lane][data-name={track}] [data-anchor=comp-area][data-number={lane}]",
+    ),
+    (
+        "the razor area on track {track}",
+        "[data-anchor=lane][data-name={track}] [data-anchor=razor]",
+    ),
     ("… at bar {bar}", "[data-anchor=ruler] [data-anchor=bar][data-bar={bar}]"),
 ];
 

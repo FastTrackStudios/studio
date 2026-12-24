@@ -671,16 +671,15 @@ where
                     .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
             });
 
-            let measure_data =
-                measure_measure_with_config(
-                    measure,
-                    style,
-                    cache,
-                    has_triplet_push,
-                    spillbacks.get(&measure_idx).map(Vec::as_slice),
-                    is_section_boundary,
-                    symbol_spacing,
-                );
+            let measure_data = measure_measure_with_config(
+                measure,
+                style,
+                cache,
+                has_triplet_push,
+                spillbacks.get(&measure_idx).map(Vec::as_slice),
+                is_section_boundary,
+                symbol_spacing,
+            );
             measurements.push(measure_data);
         }
     }

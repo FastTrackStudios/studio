@@ -125,8 +125,15 @@ pub fn CleanUp(
 /// What the report comes to, in a line.
 fn summed(report: &Report, page: Page, doing: usize) -> String {
     match (&report.tightness, page) {
-        (Some(tight), _) => format!("{doing} of {} notes move · {:.1} ms off now, {:.1} ms after", tight.notes, tight.before_ms, tight.after_ms),
-        (None, Page::Silence) => format!("{} silences, {:.1} s", report.spots.len(), report.spots.iter().map(|spot| spot.end - spot.start).sum::<f64>()),
+        (Some(tight), _) => format!(
+            "{doing} of {} notes move · {:.1} ms off now, {:.1} ms after",
+            tight.notes, tight.before_ms, tight.after_ms
+        ),
+        (None, Page::Silence) => format!(
+            "{} silences, {:.1} s",
+            report.spots.len(),
+            report.spots.iter().map(|spot| spot.end - spot.start).sum::<f64>()
+        ),
         (None, Page::Level) => format!("{} items change", report.changed),
         (None, _) => format!("{doing} of {} found", report.spots.len()),
     }
@@ -134,7 +141,15 @@ fn summed(report: &Report, page: Page, doing: usize) -> String {
 
 /// One place found: press to go there, switch it off to leave it alone.
 #[component]
-fn FoundRow(place: String, track: String, left: bool, choosable: bool, spot: Spot, go: EventHandler<f64>, onswitch: EventHandler<()>) -> Element {
+fn FoundRow(
+    place: String,
+    track: String,
+    left: bool,
+    choosable: bool,
+    spot: Spot,
+    go: EventHandler<f64>,
+    onswitch: EventHandler<()>,
+) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
     let ink = if left { chrome.text_dim.css() } else { chrome.text_bright.css() };
@@ -184,13 +199,14 @@ fn Row(name: &'static str, children: Element) -> Element {
 #[component]
 fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectState) -> Element {
     let now = settings.read().clone();
-    let number = |name: &'static str, value: f64, home: f64, range: (f64, f64), step: f64, unit: &'static str, set: fn(&mut Settings, f64)| {
-        rsx! {
-            Row { name,
-                Number { name: "{name}", value, home, range, per_px: step, step, unit, onset: move |to| set(&mut settings.write(), to) }
+    let number =
+        |name: &'static str, value: f64, home: f64, range: (f64, f64), step: f64, unit: &'static str, set: fn(&mut Settings, f64)| {
+            rsx! {
+                Row { name,
+                    Number { name: "{name}", value, home, range, per_px: step, step, unit, onset: move |to| set(&mut settings.write(), to) }
+                }
             }
-        }
-    };
+        };
     let home = Settings::default();
     match page {
         Page::Silence => rsx! {
@@ -250,7 +266,11 @@ fn Follow(mut settings: Signal<Settings>, project: ProjectState) -> Element {
     let look = theme::current::use_look();
     let parts = parts(&project);
     let now = settings.read().clone();
-    let at = now.follow.first().filter(|_| now.lead).and_then(|lead| parts.iter().position(|(id, _)| id == lead));
+    let at = now
+        .follow
+        .first()
+        .filter(|_| now.lead)
+        .and_then(|lead| parts.iter().position(|(id, _)| id == lead));
     let name = at.map_or_else(|| "Lead part".to_owned(), |at| parts[at].1.clone());
     let tracks: Vec<TrackId> = parts.iter().map(|(id, _)| *id).collect();
     let step = move |by: isize| {
@@ -283,7 +303,12 @@ fn parts(project: &ProjectState) -> Vec<(TrackId, String)> {
         .filter(|track| project.items.on(track.id).any(|item| item.data.contains_key("source")))
         .map(|track| {
             let alone = project.tracks.all().iter().filter(|other| other.name == track.name).count() == 1;
-            let folder = track.parent.filter(|_| !alone).and_then(named).map(|folder| format!("{folder} / ")).unwrap_or_default();
+            let folder = track
+                .parent
+                .filter(|_| !alone)
+                .and_then(named)
+                .map(|folder| format!("{folder} / "))
+                .unwrap_or_default();
             (track.id, format!("{folder}{}", track.name))
         })
         .collect()
@@ -302,12 +327,21 @@ fn kick_and_snare(project: &ProjectState) -> Vec<TrackId> {
             .filter(|track| recorded(track.id))
             .find(|track| {
                 let name = track.name.to_lowercase();
-                let folder = track.parent.and_then(|parent| project.tracks.get(parent)).map(|parent| parent.name.to_lowercase()).unwrap_or_default();
-                mics.iter().any(|mic| name == format!("{drum} {mic}") || (folder == drum && name == *mic)) || name == drum
+                let folder = track
+                    .parent
+                    .and_then(|parent| project.tracks.get(parent))
+                    .map(|parent| parent.name.to_lowercase())
+                    .unwrap_or_default();
+                mics.iter()
+                    .any(|mic| name == format!("{drum} {mic}") || (folder == drum && name == *mic))
+                    || name == drum
             })
             .map(|track| track.id)
     };
-    [of("Kick", ["in", "out"]), of("Snare", ["top", "bottom"])].into_iter().flatten().collect()
+    [of("Kick", ["in", "out"]), of("Snare", ["top", "bottom"])]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 #[cfg(test)]
@@ -318,10 +352,32 @@ mod tests {
 
     #[test]
     fn the_drums_followed_are_the_close_mics_whatever_the_folders_are_called() {
-        let track = |id: u64, name: &str, parent: Option<u64>| ProjectAction::Track(TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(id), name) } });
-        let item = |id: u64| ProjectAction::Item(item::ItemAction::AddItem { item: audio_item::AudioItem::new("a.wav").item(item::ItemId(id), TrackId(id), 0.0, 1.0) });
+        let track = |id: u64, name: &str, parent: Option<u64>| {
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track {
+                    parent: parent.map(TrackId),
+                    ..Track::new(TrackId(id), name)
+                },
+            })
+        };
+        let item = |id: u64| {
+            ProjectAction::Item(item::ItemAction::AddItem {
+                item: audio_item::AudioItem::new("a.wav").item(item::ItemId(id), TrackId(id), 0.0, 1.0),
+            })
+        };
         let project = ProjectState::default()
-            .apply_all(&[track(1, "Kick - Song", None), track(2, "Kick", None), track(3, "In", Some(2)), track(4, "Snare", None), track(5, "Top", Some(4)), track(6, "In", None), item(1), item(3), item(5), item(6)])
+            .apply_all(&[
+                track(1, "Kick - Song", None),
+                track(2, "Kick", None),
+                track(3, "In", Some(2)),
+                track(4, "Snare", None),
+                track(5, "Top", Some(4)),
+                track(6, "In", None),
+                item(1),
+                item(3),
+                item(5),
+                item(6),
+            ])
             .unwrap();
         assert_eq!(kick_and_snare(&project), [TrackId(3), TrackId(5)]);
         assert_eq!(parts(&project)[1].1, "Kick / In");

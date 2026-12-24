@@ -20,12 +20,36 @@ pub struct Held {
 }
 
 impl Held {
-    pub const NONE: Held = Held { ctrl: false, shift: false, alt: false };
-    pub const CTRL: Held = Held { ctrl: true, shift: false, alt: false };
-    pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false };
-    pub const ALT: Held = Held { ctrl: false, shift: false, alt: true };
-    pub const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false };
-    pub const CTRL_ALT: Held = Held { ctrl: true, shift: false, alt: true };
+    pub const NONE: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    pub const CTRL: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: false,
+    };
+    pub const SHIFT: Held = Held {
+        ctrl: false,
+        shift: true,
+        alt: false,
+    };
+    pub const ALT: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: true,
+    };
+    pub const CTRL_SHIFT: Held = Held {
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+    pub const CTRL_ALT: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: true,
+    };
 }
 
 /// Where a drag starts.
@@ -282,13 +306,22 @@ impl Held {
     /// The keys as the key-bindings contract holds them (Cmd is Ctrl here).
     #[must_use]
     pub fn of(held: key_bindings::Modifiers) -> Held {
-        Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+        Held {
+            ctrl: held.ctrl || held.meta,
+            shift: held.shift,
+            alt: held.alt,
+        }
     }
 
     /// As the contract holds them.
     #[must_use]
     pub fn modifiers(self) -> key_bindings::Modifiers {
-        key_bindings::Modifiers { ctrl: self.ctrl, alt: self.alt, shift: self.shift, meta: false }
+        key_bindings::Modifiers {
+            ctrl: self.ctrl,
+            alt: self.alt,
+            shift: self.shift,
+            meta: false,
+        }
     }
 }
 
@@ -315,7 +348,10 @@ impl Bindings {
         let mut unapplied = Vec::new();
         for change in changes {
             let Some(place) = Place::named(&change.place) else {
-                unapplied.push(Unapplied { change: change.clone(), why: "no such place in the arrangement" });
+                unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "no such place in the arrangement",
+                });
                 continue;
             };
             let held = Held::of(change.held);
@@ -330,8 +366,14 @@ impl Bindings {
             }
             match Does::named(&change.does) {
                 Some(does) if place.offers().contains(&does) => self.drags.push(Binding { place, held, does }),
-                Some(_) => unapplied.push(Unapplied { change: change.clone(), why: "a drag from there can't do that" }),
-                None => unapplied.push(Unapplied { change: change.clone(), why: "no such behaviour in the arrangement" }),
+                Some(_) => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "a drag from there can't do that",
+                }),
+                None => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "no such behaviour in the arrangement",
+                }),
             }
         }
         (self, unapplied)
@@ -340,14 +382,25 @@ impl Bindings {
     /// The mouse map as the contract writes it, one row a binding.
     #[must_use]
     pub fn rows(&self) -> Vec<key_bindings::MouseBinding> {
-        let drags = self.drags.iter().map(|binding| key_bindings::MouseBinding { place: binding.place.name().into(), held: binding.held.modifiers(), does: binding.does.name().into() });
-        let yours = self.yours.iter().map(|(place, held, tool)| key_bindings::MouseBinding { place: place.name().into(), held: held.modifiers(), does: tool.clone() });
+        let drags = self.drags.iter().map(|binding| key_bindings::MouseBinding {
+            place: binding.place.name().into(),
+            held: binding.held.modifiers(),
+            does: binding.does.name().into(),
+        });
+        let yours = self.yours.iter().map(|(place, held, tool)| key_bindings::MouseBinding {
+            place: place.name().into(),
+            held: held.modifiers(),
+            does: tool.clone(),
+        });
         drags.chain(yours).collect()
     }
 
     /// What a drag from `place` with `held` does, if anything.
     pub fn does(&self, place: Place, held: Held) -> Option<Does> {
-        self.drags.iter().find(|binding| binding.place == place && binding.held == held).map(|binding| binding.does)
+        self.drags
+            .iter()
+            .find(|binding| binding.place == place && binding.held == held)
+            .map(|binding| binding.does)
     }
 
     /// Whether `held` includes the copy keys (Alt pressed while dragging).
@@ -359,10 +412,17 @@ impl Bindings {
     /// Every binding in words, for the interactions page: (where, keys, what).
     pub fn described(&self) -> Vec<(String, String, String)> {
         let keys = |held: Held| {
-            let words: Vec<&str> = [(held.ctrl, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")].into_iter().filter(|(on, _)| *on).map(|(_, word)| word).collect();
+            let words: Vec<&str> = [(held.ctrl, "Ctrl"), (held.shift, "Shift"), (held.alt, "Alt")]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, word)| word)
+                .collect();
             if words.is_empty() { "none".to_owned() } else { words.join("+") }
         };
-        self.drags.iter().map(|b| (format!("{:?}", b.place), keys(b.held), format!("{:?}", b.does))).collect()
+        self.drags
+            .iter()
+            .map(|b| (format!("{:?}", b.place), keys(b.held), format!("{:?}", b.does)))
+            .collect()
     }
 }
 
@@ -385,14 +445,29 @@ mod tests {
         assert_eq!(bindings.does(Place::FadeHandle, Held::NONE), Some(Does::Fade));
         assert_eq!(bindings.does(Place::Item, Held::CTRL_ALT), Some(Does::Slip));
         for place in [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::RazorArea, Place::TakeLane] {
-            assert_eq!(bindings.does(place, Held::CTRL), Some(Does::Razor), "a razor starts anywhere: {place:?}");
+            assert_eq!(
+                bindings.does(place, Held::CTRL),
+                Some(Does::Razor),
+                "a razor starts anywhere: {place:?}"
+            );
         }
-        assert!(bindings.copies(Held::ALT) && bindings.copies(Held { ctrl: true, shift: false, alt: true }));
+        assert!(
+            bindings.copies(Held::ALT)
+                && bindings.copies(Held {
+                    ctrl: true,
+                    shift: false,
+                    alt: true
+                })
+        );
         assert!(!bindings.copies(Held::NONE));
     }
 
     fn change(place: &str, held: Held, does: &str) -> key_bindings::MouseBinding {
-        key_bindings::MouseBinding { place: place.into(), held: held.modifiers(), does: does.into() }
+        key_bindings::MouseBinding {
+            place: place.into(),
+            held: held.modifiers(),
+            does: does.into(),
+        }
     }
 
     #[test]
@@ -409,9 +484,20 @@ mod tests {
         assert_eq!(bindings.does(Place::EmptyLane, Held::NONE), Some(Does::SelectTime), "rebound");
         assert_eq!(bindings.does(Place::Item, Held::ALT), None, "taken away");
         assert_eq!(bindings.does(Place::Item, Held::SHIFT), Some(Does::CopyItem), "a new one");
-        assert_eq!(bindings.does(Place::RazorArea, Held::NONE), None, "a fade isn't a razor area's: its binding is gone, nothing in its place");
+        assert_eq!(
+            bindings.does(Place::RazorArea, Held::NONE),
+            None,
+            "a fade isn't a razor area's: its binding is gone, nothing in its place"
+        );
         let why: Vec<&str> = unapplied.iter().map(|unapplied| unapplied.why).collect();
-        assert_eq!(why, ["a drag from there can't do that", "no such place in the arrangement", "no such behaviour in the arrangement"]);
+        assert_eq!(
+            why,
+            [
+                "a drag from there can't do that",
+                "no such place in the arrangement",
+                "no such behaviour in the arrangement"
+            ]
+        );
         for place in Place::ALL {
             assert_eq!(Place::named(place.name()), Some(place));
         }
@@ -419,16 +505,29 @@ mod tests {
             assert_eq!(Does::named(does.name()), Some(does));
         }
         let factory = Bindings::default();
-        assert!(factory.drags.iter().all(|binding| binding.place.offers().contains(&binding.does)), "every factory binding is one its place offers");
+        assert!(
+            factory.drags.iter().all(|binding| binding.place.offers().contains(&binding.does)),
+            "every factory binding is one its place offers"
+        );
     }
 
     #[test]
     fn a_binding_changed_as_data_changes_what_a_drag_does() {
         let mut bindings = Bindings::default();
         bindings.drags.retain(|b| b.does != Does::Razor);
-        bindings.drags.push(Binding { place: Place::EmptyLane, held: Held::ALT, does: Does::Razor });
-        assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::SelectTime), "the first binding found wins");
-        bindings.drags.retain(|b| !(b.place == Place::EmptyLane && b.held == Held::ALT && b.does == Does::SelectTime));
+        bindings.drags.push(Binding {
+            place: Place::EmptyLane,
+            held: Held::ALT,
+            does: Does::Razor,
+        });
+        assert_eq!(
+            bindings.does(Place::EmptyLane, Held::ALT),
+            Some(Does::SelectTime),
+            "the first binding found wins"
+        );
+        bindings
+            .drags
+            .retain(|b| !(b.place == Place::EmptyLane && b.held == Held::ALT && b.does == Does::SelectTime));
         assert_eq!(bindings.does(Place::EmptyLane, Held::ALT), Some(Does::Razor));
     }
 }

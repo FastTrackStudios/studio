@@ -21,10 +21,7 @@ fn load_stylus_pack_renders_audio() {
 
     // Header read should be cheap and produce a usable spec.
     let header = read_pack_header(pack).expect("read pack header");
-    assert!(
-        header.sample_count > 0,
-        "expected at least one audio entry in the pack"
-    );
+    assert!(header.sample_count > 0, "expected at least one audio entry in the pack");
     assert!(header.size_bytes > 0);
 
     // Determine which MIDI key plays something. For a groove-style pack,
@@ -34,13 +31,7 @@ fn load_stylus_pack_renders_audio() {
         .spec
         .grooves
         .first()
-        .map(|g| {
-            if g.slice_base_note == 0 {
-                36
-            } else {
-                g.slice_base_note
-            }
-        })
+        .map(|g| if g.slice_base_note == 0 { 36 } else { g.slice_base_note })
         .or_else(|| header.spec.zones.first().map(|z| z.root_key))
         .expect("pack has neither grooves nor zones");
 
@@ -53,12 +44,7 @@ fn load_stylus_pack_renders_audio() {
     let mut out = vec![0.0f32; 1024 * 2];
     bank.render(&mut out);
 
-    let rms = (out
-        .iter()
-        .map(|&s| f64::from(s) * f64::from(s))
-        .sum::<f64>()
-        / out.len() as f64)
-        .sqrt();
+    let rms = (out.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / out.len() as f64).sqrt();
     assert!(
         rms > 1e-5,
         "expected non-zero RMS after note_on; got {rms} (peak={})",

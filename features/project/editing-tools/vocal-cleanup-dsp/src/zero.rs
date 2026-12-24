@@ -34,7 +34,11 @@ pub fn zero_near(samples: &[f32], rate: f64, at: f64, reach: f64) -> f64 {
         .map(|i| {
             // Of the two samples a crossing is between, the one nearer zero.
             let before = i.saturating_sub(1).max(from);
-            if clean(samples[before]).abs() < clean(samples[i]).abs() { before } else { i }
+            if clean(samples[before]).abs() < clean(samples[i]).abs() {
+                before
+            } else {
+                i
+            }
         })
         .min_by(|a, b| weigh(*a).total_cmp(&weigh(*b)));
     let quietest = || (from..=to).min_by(|a, b| clean(samples[*a]).abs().total_cmp(&clean(samples[*b]).abs()));
