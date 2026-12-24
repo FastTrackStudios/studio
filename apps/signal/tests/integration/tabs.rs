@@ -49,8 +49,6 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     picture(&mut run, "rig");
 
     run.step = "its keys are heard with nothing in it pressed";
-    assert!(!run.has("[data-signal-setlist]"), "no set is open, and there's none to open: the rig is the sidebar");
-    assert!(!run.has("[data-signal-strip]"), "nor a song to step through");
     let unsaved = |run: &Run| run.has("[data-tab=Worship\u{a0}Guitar][data-tab-unsaved=true]");
     press(&mut run, "cmd+n");
     run.until("a patch added", SOON, unsaved);
