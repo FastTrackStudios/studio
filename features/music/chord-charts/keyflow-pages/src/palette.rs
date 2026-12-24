@@ -174,7 +174,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
                 .collect(),
         },
-        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
+        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
         Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
@@ -363,7 +363,7 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
 #[must_use]
 pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
     let mut marks = chart_editing::bar_marks(text, bar);
-    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } if u32::from(*on) != beat));
+    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } | BarMark::Gradual { beat: on, .. } | BarMark::ATempo { beat: on } if u32::from(*on) != beat));
     marks
 }
 

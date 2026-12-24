@@ -400,6 +400,25 @@ pub enum BarMark {
         #[serde(default)]
         until: u8,
     },
+    /// The tempo moves little by little over a stretch as a hairpin's, to
+    /// `to` (in the beats the bar's meter counts; none: to about three
+    /// quarters of the tempo, or four thirds for [`Gradual::Accel`]), and
+    /// holds there until a tempo mark or an [`BarMark::ATempo`].
+    Gradual {
+        change: Gradual,
+        bars: u8,
+        #[serde(default = "first_beat")]
+        beat: u8,
+        #[serde(default)]
+        until: u8,
+        #[serde(default)]
+        to: Option<u32>,
+    },
+    /// From beat `beat` on the tempo is what it was before it moved.
+    ATempo {
+        #[serde(default = "first_beat")]
+        beat: u8,
+    },
     /// The bar plays the one before it again, and is drawn as the sign that
     /// says so (`%`). Off: its chords are written out.
     RepeatBar,
@@ -415,6 +434,29 @@ fn first_beat() -> u8 {
 pub enum Swell {
     Crescendo,
     Diminuendo,
+}
+
+/// Which way a [`BarMark::Gradual`] goes, and the word printed for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Gradual {
+    Rit,
+    Rall,
+    Accel,
+}
+
+impl Gradual {
+    pub const ALL: [Gradual; 3] = [Gradual::Rit, Gradual::Rall, Gradual::Accel];
+
+    /// Its word, as a chart writes it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Gradual::Rit => "rit",
+            Gradual::Rall => "rall",
+            Gradual::Accel => "accel",
+        }
+    }
 }
 
 /// What a [`BarMark::Break`] starts with its bar.
@@ -782,6 +824,9 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         BarMark::Ending { number } if !(1..=9).contains(number) => refuse("an ending is numbered 1 to 9"),
         BarMark::Hairpin { bars, .. } if !(1..=64).contains(bars) => refuse("a hairpin is over 1 to 64 bars"),
         BarMark::Hairpin { bars: 1, beat, until, .. } if *until != 0 && until < beat => refuse("a hairpin ends after it starts"),
+        BarMark::Gradual { bars, .. } if !(1..=64).contains(bars) => refuse("a tempo changes over 1 to 64 bars"),
+        BarMark::Gradual { bars: 1, beat, until, .. } if *until != 0 && until < beat => refuse("a tempo change ends after it starts"),
+        BarMark::Gradual { to: Some(to), .. } if !(10..=999).contains(to) => refuse("a tempo is 10 to 999 beats a minute"),
         BarMark::Dynamic { .. }
         | BarMark::Tempo { .. }
         | BarMark::Meter { .. }
@@ -791,6 +836,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Navigation { .. }
         | BarMark::Break { .. }
         | BarMark::Hairpin { .. }
+        | BarMark::Gradual { .. }
+        | BarMark::ATempo { .. }
         | BarMark::RepeatBar => Ok(()),
     }
 }

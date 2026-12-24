@@ -3,6 +3,7 @@
 //! This exporter writes idiomatic `.kf` syntax for imported charts.
 
 use chord_chart::Note;
+use chord_chart::chart::Pace;
 use chord_chart::chart::melody::Melody;
 use chord_chart::chart::notations::{Dynamic, FiguredBass, Hairpin, HairpinKind, Placement, RepeatMark, StaffText};
 use chord_chart::chart::types::{Measure, RhythmElement};
@@ -274,6 +275,7 @@ fn repeat_pass_copy(measure: &Measure) -> Measure {
     measure.dynamics.clear();
     measure.classical_dynamics.clear();
     measure.hairpins.clear();
+    measure.pace.clear();
     measure
 }
 
@@ -355,6 +357,8 @@ fn measure_notation_to_keyflow(measure: &Measure, default_chord_length: Option<&
     for hairpin in &measure.hairpins {
         parts.push(hairpin_to_syntax(hairpin));
     }
+
+    parts.extend(measure.pace.iter().map(Pace::written));
 
     if let Some(run) = measure.rest_run {
         parts.push(rests::rest_run(run.bars, measure.time_signature));

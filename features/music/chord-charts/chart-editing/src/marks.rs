@@ -7,6 +7,7 @@
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
 //! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3`
 //!   (from beat 1 to the end of the third bar on), `hairpin > 3..+0:4` (beats 3 and 4)
+//!   `rit 1..+1`, `accel 3..+0 ->120`, `a tempo`
 //!   (a bar sharing its line is put on a line
 //!   of its own first: a line break ends a bar, so the bars stay as they are);
 //! - in the place of its chords: `%`, the bar before it again.
@@ -14,10 +15,10 @@
 //! Whatever is written, the bars must be the bars they were: an edit that
 //! would add or lose one is refused.
 
-use chart::{BarMark, ChartRefusal, Navigation, Starts, Swell};
+use chart::{BarMark, ChartRefusal, Gradual, Navigation, Starts, Swell};
 use chord_chart::Chart;
 use chord_chart::chart::notations::HairpinKind;
-use chord_chart::chart::{LayoutBreak, Measure, Melody};
+use chord_chart::chart::{GradualKind, LayoutBreak, Measure, Melody, Pace};
 use chord_chart::time::Tempo;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
@@ -60,30 +61,38 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             beat,
             until,
         } => {
-            let beats = |bar: u32| {
-                bars.get(bar.wrapping_sub(1) as usize)
-                    .map_or(u8::MAX, |measure| measure.time_signature.0)
-            };
-            if on && (*beat == 0 || *beat > beats(bar)) {
-                return Err(ChartRefusal::NoSuchBeat { bar, beat: (*beat).into() });
-            }
-            let left = bars_left(chart, bar);
-            if on && usize::from(*over) > left {
-                return Err(ChartRefusal::CannotEdit {
-                    bar,
-                    why: format!("a hairpin stays in its section, and there it has {left} bars to run"),
-                });
-            }
+            let to = stretch(chart, bar, on, "a hairpin", (*over, *beat, *until))?;
             let sign = match swell {
                 Swell::Crescendo => "<",
                 Swell::Diminuendo => ">",
             };
-            let later = over.saturating_sub(1);
-            let whole = *until == 0 || *until >= beats(bar + u32::from(later));
-            let to = if whole { String::new() } else { format!(":{until}") };
             above(
                 &|line| hairpin_from(line) == Some(*beat),
-                on.then(|| format!("{HAIRPIN}{sign} {beat}..+{later}{to}")),
+                on.then(|| format!("{HAIRPIN}{sign} {beat}..{to}")),
+            )?
+        }
+        BarMark::Gradual {
+            change,
+            bars: over,
+            beat,
+            until,
+            to,
+        } => {
+            let end = stretch(chart, bar, on, "a tempo change", (*over, *beat, *until))?;
+            let meter = bars
+                .get(bar.wrapping_sub(1) as usize)
+                .map_or((4, 4), |measure| measure.time_signature);
+            let to = to.map_or_else(String::new, |bpm| format!(" {}", token(&BarMark::Tempo { bpm }, meter)));
+            above(
+                &|line| Pace::of_line(line).is_some_and(|pace| matches!(pace, Pace::Gradual(_)) && pace.beat() == *beat),
+                on.then(|| format!("{} {beat}..{end}{to}", change.word())),
+            )?
+        }
+        BarMark::ATempo { beat } => {
+            stretch(chart, bar, on, "a tempo", (1, *beat, 0))?;
+            above(
+                &|line| Pace::of_line(line) == Some(Pace::ATempo { beat: *beat }),
+                on.then(|| Pace::ATempo { beat: *beat }.written()),
             )?
         }
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
@@ -115,6 +124,31 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         });
     }
     Ok(edited)
+}
+
+/// Where a mark over `bars` bars from beat `beat` of bar `bar` to beat
+/// `until` of the last (0: its end) ends, as it's written (`+1:3`). `Err`:
+/// there is no such beat, or its section (when it's put `on`) ends first.
+fn stretch(chart: &Chart, bar: u32, on: bool, what: &str, (bars, beat, until): (u8, u8, u8)) -> Result<String, ChartRefusal> {
+    let drawn = drawn_bars(chart);
+    let beats = |bar: u32| {
+        drawn
+            .get(bar.wrapping_sub(1) as usize)
+            .map_or(u8::MAX, |measure| measure.time_signature.0)
+    };
+    if on && (beat == 0 || beat > beats(bar)) {
+        return Err(ChartRefusal::NoSuchBeat { bar, beat: beat.into() });
+    }
+    let left = bars_left(chart, bar);
+    if on && usize::from(bars) > left {
+        return Err(ChartRefusal::CannotEdit {
+            bar,
+            why: format!("{what} stays in its section, and there it has {left} bars to run"),
+        });
+    }
+    let later = bars.saturating_sub(1);
+    let whole = until == 0 || until >= beats(bar + u32::from(later));
+    Ok(if whole { format!("+{later}") } else { format!("+{later}:{until}") })
 }
 
 /// What a mark written on a line above bar `bar` needs first.
@@ -161,6 +195,26 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
         bars: u8::try_from(hairpin.end_measure_offset).unwrap_or(u8::MAX).saturating_add(1),
         beat: hairpin.start_beat.max(1),
         until: if hairpin.end_beat == u8::MAX { 0 } else { hairpin.end_beat },
+    }));
+    let bar_of = drawn_bars(&chart).get(bar.wrapping_sub(1) as usize).copied();
+    marks.extend(bar_of.into_iter().flat_map(|measure| {
+        measure.pace.iter().map(|pace| match pace {
+            Pace::ATempo { beat } => BarMark::ATempo { beat: *beat },
+            Pace::Gradual(gradual) => BarMark::Gradual {
+                change: match gradual.kind {
+                    GradualKind::Ritardando => Gradual::Rit,
+                    GradualKind::Rallentando => Gradual::Rall,
+                    GradualKind::Accelerando => Gradual::Accel,
+                },
+                bars: u8::try_from(gradual.end_measure_offset).unwrap_or(u8::MAX).saturating_add(1),
+                beat: gradual.start_beat,
+                until: if gradual.end_beat == u8::MAX { 0 } else { gradual.end_beat },
+                to: gradual.to.map(|to| {
+                    let dotted = Tempo::counts_dotted_quarters(measure.time_signature);
+                    (to.bpm / if dotted { 1.5 } else { 1.0 }).round() as u32
+                }),
+            },
+        })
     }));
     let (before, chords) = text[start..end].split_at(block_opens(&text[start..end]));
     marks.extend(
@@ -228,7 +282,7 @@ fn first_on_line(text: &str, start: usize) -> bool {
 }
 
 /// The lines right above the one starting at `line` that are its first
-/// bar's: its dynamics, hairpins and instruments' cues (`@drums "Fill"`).
+/// bar's: its dynamics, hairpins, tempo changes and instruments' cues (`@drums "Fill"`).
 /// Each one's byte range, its newline included, and its words, from the top.
 pub(crate) fn lines_above(text: &str, line: usize) -> Vec<((usize, usize), &str)> {
     let mut found = Vec::new();
@@ -236,7 +290,7 @@ pub(crate) fn lines_above(text: &str, line: usize) -> Vec<((usize, usize), &str)
     while end > 0 {
         let begin = line_start(text, end - 1);
         let words = text[begin..end].trim();
-        if ![DYNAMIC, HAIRPIN, "@"].iter().any(|kind| words.starts_with(kind)) {
+        if ![DYNAMIC, HAIRPIN, "@"].iter().any(|kind| words.starts_with(kind)) && Pace::of_line(words).is_none() {
             break;
         }
         found.push(((begin, end), words));
@@ -547,7 +601,13 @@ fn token(mark: &BarMark, meter: (u8, u8)) -> String {
             denominator,
             once,
         } => format!("{}T{numerator}/{denominator}", if *once { "!" } else { "" }),
-        BarMark::Dynamic { .. } | BarMark::Hairpin { .. } | BarMark::RepeatStart | BarMark::RepeatEnd { .. } | BarMark::RepeatBar => {
+        BarMark::Dynamic { .. }
+        | BarMark::Hairpin { .. }
+        | BarMark::Gradual { .. }
+        | BarMark::ATempo { .. }
+        | BarMark::RepeatStart
+        | BarMark::RepeatEnd { .. }
+        | BarMark::RepeatBar => {
             unreachable!("written around the bar, not in it")
         }
     }

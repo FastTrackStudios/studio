@@ -199,6 +199,7 @@ impl<'a> ChartParser<'a> {
         copy.dynamics.clear();
         copy.classical_dynamics.clear();
         copy.hairpins.clear();
+        copy.pace.clear();
         copy.volta_start = None;
         copy.starts = None;
         copy.start_repeat = RepeatMark::None;

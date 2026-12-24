@@ -64,6 +64,9 @@ pub mod names {
     pub const SPACE: &str = "keyflow.space";
     /// A hairpin: `<` or `>`, start beat, bars on, end beat, placement.
     pub const HAIRPIN: &str = "keyflow.hairpin";
+    /// A tempo that moves (`rit 1..+2 ->70bpm`) or comes back (`a tempo`), as
+    /// a chart writes it.
+    pub const PACE: &str = "keyflow.pace";
     /// A lyric lane in a section: its name.
     pub const LYRICS: &str = "keyflow.lyrics";
     /// A syllable of a later lane (a second verse): which lane, from 2, and
@@ -785,6 +788,13 @@ fn write_marks(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure
             custom(names::HAIRPIN, values),
         );
     }
+    for pace in &measure.pace {
+        add(
+            item,
+            beat_at(f64::from(pace.beat().max(1) - 1)),
+            custom(names::PACE, [pace.written()]),
+        );
+    }
 }
 
 /// A section's lyric lanes as lyric events: each syllable at its bar and
@@ -988,6 +998,9 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
                                 .entry(v.first().copied().unwrap_or("0").to_string())
                                 .or_default()
                                 .push((*at, v.get(1).copied().unwrap_or("").to_string()));
+                        }
+                        (NotationKind::Custom, names::PACE) => {
+                            before.entry(n).or_default().extend(v.first().map(|words| (*words).to_owned()));
                         }
                         (NotationKind::Custom, names::HAIRPIN) => {
                             let (on, beat) = (v.get(2).copied().unwrap_or("0"), v.get(3).copied().unwrap_or("4"));

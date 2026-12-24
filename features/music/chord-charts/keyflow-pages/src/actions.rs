@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Navigation, NoteMark, Push, Starts, Swell};
+use chart::{Articulation, BarMark, ChartViewAction, Gradual, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -298,6 +298,10 @@ pub enum Mark {
     Break(Starts),
     /// Louder or softer little by little over the selected bars.
     Hairpin(Swell),
+    /// Slower or faster little by little over the selected bars.
+    Gradual(Gradual),
+    /// Back to the tempo before it.
+    ATempo,
 }
 
 /// The meters the palette offers, as MuseScore's does.
@@ -323,6 +327,8 @@ impl Mark {
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
+        all.extend(Gradual::ALL.map(Mark::Gradual));
+        all.push(Mark::ATempo);
         all
     }
 
@@ -348,6 +354,8 @@ impl Mark {
             Mark::Break(Starts::Page) => "break.page".into(),
             Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
             Mark::Hairpin(Swell::Diminuendo) => "hairpin.diminuendo".into(),
+            Mark::Gradual(change) => format!("tempo.{}", change.word()),
+            Mark::ATempo => "tempo.a-tempo".into(),
         }
     }
 
@@ -369,6 +377,10 @@ impl Mark {
             Mark::Break(Starts::Page) => "Start a page here".into(),
             Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
             Mark::Hairpin(Swell::Diminuendo) => "Diminuendo over what is selected".into(),
+            Mark::Gradual(Gradual::Rit) => "Ritardando over what is selected".into(),
+            Mark::Gradual(Gradual::Rall) => "Rallentando over what is selected".into(),
+            Mark::Gradual(Gradual::Accel) => "Accelerando over what is selected".into(),
+            Mark::ATempo => "Back to the tempo before".into(),
         }
     }
 
@@ -389,6 +401,8 @@ impl Mark {
             Mark::Break(Starts::Page) => "New page".into(),
             Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
             Mark::Hairpin(Swell::Diminuendo) => "dim.".into(),
+            Mark::Gradual(change) => format!("{}.", change.word()),
+            Mark::ATempo => "a tempo".into(),
         }
     }
 
@@ -424,6 +438,14 @@ impl Mark {
                 beat: 1,
                 until: 0,
             },
+            Mark::Gradual(change) => BarMark::Gradual {
+                change,
+                bars: 1,
+                beat: 1,
+                until: 0,
+                to: None,
+            },
+            Mark::ATempo => BarMark::ATempo { beat: 1 },
         }
     }
 
@@ -435,6 +457,8 @@ impl Mark {
             (Mark::Tempo, BarMark::Tempo { .. }) => true,
             (Mark::Dynamic(n), BarMark::Dynamic { level, .. }) => Mark::dynamic(n) == level,
             (Mark::Hairpin(swell), BarMark::Hairpin { swell: had, .. }) => swell == *had,
+            (Mark::Gradual(change), BarMark::Gradual { change: had, .. }) => change == *had,
+            (Mark::ATempo, BarMark::ATempo { .. }) => true,
             (mark, had) => mark.bar_mark(0) == *had,
         })
     }

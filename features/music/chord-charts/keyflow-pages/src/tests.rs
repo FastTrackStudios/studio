@@ -2533,3 +2533,20 @@ mod annotating {
         assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
     }
 }
+
+#[test]
+fn a_rit_is_played_slower_and_slower_until_a_tempo() {
+    use tempo_map::Seconds;
+    let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
+    let heard = crate::playback::heard(&chart).expect("it plays");
+    let ends = 2.0 + 8.0 * 60.0 / 90.0;
+    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
+    assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
+    // Each bar's chord is struck where the chart draws its barline.
+    let page = chart.page().expect("a page");
+    for (n, bar) in page.bars().enumerate() {
+        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
+    }
+}

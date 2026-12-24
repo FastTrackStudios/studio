@@ -12,6 +12,7 @@ pub mod measure;
 pub mod melody;
 pub mod memory;
 pub mod notations;
+pub mod pace;
 pub mod position;
 pub mod rhythm;
 pub mod road_signs;
@@ -41,6 +42,7 @@ pub use notations::{
     BarlineStyle, Dynamic, DynamicLevel, FiguredBass, FiguredBassRow, Hairpin, HairpinKind, Placement, RepeatMark, StaffText,
     SuspensionFigure, Volta,
 };
+pub use pace::{GradualKind, GradualTempo, Pace, TempoStretch, bar_tempos};
 pub use position::ChartPosition;
 pub use rhythm::{BeatStructure, ResolvedRhythm, SectionRhythms, Spillback};
 pub use road_signs::{RoadSign, Until};

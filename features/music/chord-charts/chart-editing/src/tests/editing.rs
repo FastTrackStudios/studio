@@ -1173,3 +1173,41 @@ fn a_clef_is_kept_in_the_song() {
     let text = crate::chart_text(&after, "Morning Lantern").expect("its text");
     assert_eq!(crate::header_of(&text).clef, "treble", "{text}");
 }
+
+#[test]
+fn a_rit_runs_over_its_bars_and_a_tempo_ends_it() {
+    use chart::{BarMark, Gradual};
+    let gradual = |change, bars, to| BarMark::Gradual {
+        change,
+        bars,
+        beat: 1,
+        until: 0,
+        to,
+    };
+    let rit = marked(MARKED, 1, gradual(Gradual::Rit, 2, Some(70)), true);
+    assert!(rit.contains("\nrit 1..+1 ->70\nG\n"), "{rit}");
+    assert_eq!(crate::bar_marks(&rit, 1), [gradual(Gradual::Rit, 2, Some(70))]);
+    // Another takes its place; a dynamic stays.
+    let both = marked(
+        &marked(
+            &rit,
+            1,
+            BarMark::Dynamic {
+                level: "p".into(),
+                beat: 1,
+            },
+            true,
+        ),
+        1,
+        gradual(Gradual::Accel, 1, None),
+        true,
+    );
+    assert!(
+        both.contains("accel 1..+0\n") && both.contains("dyn p\n") && !both.contains("rit"),
+        "{both}"
+    );
+    let back = marked(&both, 2, BarMark::ATempo { beat: 1 }, true);
+    assert_eq!(crate::bar_marks(&back, 2), [BarMark::ATempo { beat: 1 }], "{back}");
+    let off = marked(&back, 2, BarMark::ATempo { beat: 1 }, false);
+    assert!(!off.contains("a tempo"), "{off}");
+}

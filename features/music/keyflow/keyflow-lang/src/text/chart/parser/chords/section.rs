@@ -10,7 +10,7 @@ use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
 use crate::text::time::{MusicalDuration, TimeSignature, TimeSignatureExt};
-use chord_chart::chart::{Dynamic, Hairpin, StaffText};
+use chord_chart::chart::{Dynamic, Hairpin, Pace, StaffText};
 
 impl<'a> ChartParser<'a> {
     /// Parse section content lines into measures
@@ -25,6 +25,7 @@ impl<'a> ChartParser<'a> {
         let mut pending_dynamics: Vec<DynamicMarking> = Vec::new();
         let mut pending_classical_dynamics: Vec<Dynamic> = Vec::new();
         let mut pending_hairpins: Vec<Hairpin> = Vec::new();
+        let mut pending_pace: Vec<Pace> = Vec::new();
         let mut pending_staff_text: Vec<StaffText> = Vec::new();
 
         // Seed each section from the chart-wide `\Duration` default (if any).
@@ -87,6 +88,9 @@ impl<'a> ChartParser<'a> {
                                 if !pending_hairpins.is_empty() && !melody_measures.is_empty() {
                                     melody_measures[0].hairpins.append(&mut pending_hairpins);
                                 }
+                                if let Some(first) = melody_measures.first_mut() {
+                                    first.pace.append(&mut pending_pace);
+                                }
 
                                 self.tag_melody_line(line, &mut melody_measures);
                                 self.tag_melody_line(line, &mut melody_measures);
@@ -124,6 +128,11 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            if let Some(pace) = Pace::of_line(trimmed) {
+                pending_pace.push(pace);
+                continue;
+            }
+
             // Check for melody variable definition (e.g., "mainRiff = m{ C_8 D_8 E_4 }")
             if trimmed.contains("= m{") || trimmed.contains("= m {") || trimmed.starts_with("m{") || trimmed.starts_with("m {") {
                 match Melody::parse_block_with_defaults(trimmed, section_melody_duration.as_deref(), section_melody_octave) {
@@ -154,6 +163,9 @@ impl<'a> ChartParser<'a> {
                             }
                             if !pending_hairpins.is_empty() && !melody_measures.is_empty() {
                                 melody_measures[0].hairpins.append(&mut pending_hairpins);
+                            }
+                            if let Some(first) = melody_measures.first_mut() {
+                                first.pace.append(&mut pending_pace);
                             }
 
                             measures.extend(melody_measures);
@@ -236,6 +248,9 @@ impl<'a> ChartParser<'a> {
                 }
                 if !pending_hairpins.is_empty() && !line_measures.is_empty() {
                     line_measures[0].hairpins.append(&mut pending_hairpins);
+                }
+                if let Some(first) = line_measures.first_mut() {
+                    first.pace.append(&mut pending_pace);
                 }
 
                 self.tag_line_spans(line, &mut line_measures);
