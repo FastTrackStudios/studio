@@ -4,8 +4,8 @@
 /// A place or a length in time: [`QUARTER`] to a quarter note.
 pub type Ticks = i64;
 
-/// Ticks in a quarter note: whole down to 128ths, thirds, fifths and sevenths.
-pub const QUARTER: Ticks = 3360;
+/// Ticks in a quarter note: whole down to 128ths, ninths, fifths and sevenths.
+pub const QUARTER: Ticks = 10_080;
 
 /// The shortest plain note written (a 64th).
 const SHORTEST: Ticks = QUARTER / 16;
@@ -133,7 +133,7 @@ fn tuplet_at(left: &[(usize, Ticks, Ticks)], bar: Ticks) -> Option<(Ticks, u8, u
     }
     let bounds: Vec<Ticks> = left.iter().rev().map(|&(_, _, end)| end).collect();
     let lengths = [QUARTER / 4, QUARTER / 2, QUARTER, QUARTER * 2, QUARTER * 4];
-    let kinds = [(3, 2), (6, 4), (5, 4), (7, 4)];
+    let kinds = [(3, 2), (6, 4), (5, 4), (7, 4), (9, 8)];
     let fits = |closed: bool| {
         lengths.iter().find_map(|&length| {
             let until = start + length;

@@ -17,7 +17,7 @@ use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
 use engraver::scene::metadata_keys;
-use keyflow_lang::edit::{ChordBar, Slot};
+use keyflow_lang::edit::{ChordBar, Pos, Slot};
 use engraver::layout::PageMargins;
 use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
 use engraver::style::MStyle;
@@ -812,8 +812,8 @@ fn written_by_chart(lines: &[(ChordBar, usize)], measure: usize, nth: usize) -> 
         Slot::Chord(token) => Some((starts[i], token)),
         _ => None,
     }).nth(nth.checked_sub(*unwritten)?)?;
-    // keyflow's 384 a whole to the engraver's 1920.
-    let tick = i32::try_from(at).ok()? * (TICKS_PER_QUARTER * 4) / keyflow_lang::edit::TICKS_PER_WHOLE as i32;
+    // keyflow's ticks as the engraver's.
+    let tick = crate::modes::place(Pos { bar: measure, tick: at }).1;
     Some((measure + 1, tick, token.trim_start_matches(['>', '.', '!']).starts_with('\'')))
 }
 

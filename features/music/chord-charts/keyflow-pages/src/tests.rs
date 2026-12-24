@@ -1517,7 +1517,7 @@ mod palette {
             assert!(lit(on, &page, &[]), "{on:?}");
             assert!(!lit(on, &PageState::default(), &[]), "{on:?} with nothing selected");
         }
-        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Triplet] {
+        for off in [Action::Note(Value::Eighth), Action::Accidental(-1), Action::Dot, Action::Rest, Action::Tuplet(3)] {
             assert!(!lit(off, &page, &[]), "{off:?}");
         }
     }
@@ -1827,7 +1827,7 @@ mod keys_in_a_browser {
         assert_eq!(Action::for_web_key("KeyT", false, true, true), Some(Action::Input(InputMode::Text)));
         assert_eq!(Action::for_web_key("KeyN", false, true, true), Some(Action::NewChart));
         assert_eq!(Action::for_web_key("Digit1", false, true, true), Some(Action::Space(SpaceId::Home)));
-        assert_eq!(Action::for_web_key("Digit3", false, true, true), Some(Action::Triplet));
+        assert_eq!(Action::for_web_key("Digit3", false, true, true), Some(Action::Tuplet(3)));
         assert_eq!(Action::for_web_key("KeyT", true, true, true), None, "Ctrl too is something else");
         assert_eq!(Action::for_web_key("KeyT", false, false, true), None);
         assert_eq!(Action::for_web_key("KeyQ", false, true, true), None);

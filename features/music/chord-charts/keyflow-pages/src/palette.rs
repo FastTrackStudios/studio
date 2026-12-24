@@ -92,7 +92,6 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         cell(Action::Slur, Face::Glyph(Glyph::Slur)),
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::SilentSpace, "s"),
-        text(Action::Triplet, "3"),
         text(Action::Push(Push::Eighth), "'"),
         text(Action::Push(Push::Sixteenth), "''"),
         text(Action::Push(Push::LateEighth), "Pull"),
@@ -105,10 +104,12 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Articulate(Articulation::Stop), "Stop"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
+    let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
     let hairpins = [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
     vec![
         Section { id: "chords", title: "Chords in the key", cells: chords },
         Section { id: "rhythm", title: "Rhythm", cells: rhythm },
+        Section { id: "tuplets", title: "Tuplets", cells: tuplets },
         Section {
             id: "accidentals",
             title: "Accidentals",
@@ -204,7 +205,7 @@ pub fn matching(sections: Vec<Section>, query: &str) -> Vec<Section> {
 
 /// Whether `action` works on what's selected (dimmed with nothing
 /// selected): what it writes goes at the selection. The note values,
-/// dot, triplet, accidentals and the input mode set how the next note goes
+/// dot, tuplets, accidentals and the input mode set how the next note goes
 /// in, selected or not.
 #[must_use]
 pub fn needs_selection(action: Action) -> bool {
@@ -241,7 +242,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Leave
         | Action::Note(_)
         | Action::Dot
-        | Action::Triplet
+        | Action::Tuplet(_)
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
@@ -271,12 +272,12 @@ pub fn needs_selection(action: Action) -> bool {
     }
 }
 
-/// Bar `bar`'s marks with beat `beat` selected: of its dynamics, that
-/// beat's.
+/// Bar `bar`'s marks with beat `beat` selected: of its dynamics and
+/// hairpins, those from that beat.
 #[must_use]
 pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
     let mut marks = chart_editing::bar_marks(text, bar);
-    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } if u32::from(*on) != beat));
+    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } if u32::from(*on) != beat));
     marks
 }
 
@@ -296,7 +297,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
             Action::Note(value) => input.duration.value == value,
             Action::Dot => input.duration.dots > 0,
             Action::Rest => input.rest,
-            Action::Triplet => input.duration.triplet,
+            Action::Tuplet(n) => input.duration.tuplet.is_some_and(|ratio| ratio.numerator == n),
             Action::Accidental(by) => input.accidental == Some(by),
             _ => false,
         };
@@ -305,7 +306,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Note(value) => notes.value == Some(value),
         Action::Dot => notes.dotted,
         Action::Rest => notes.rests,
-        Action::Triplet => notes.triplet,
+        Action::Tuplet(n) => notes.tuplet.is_some_and(|ratio| ratio.numerator == n),
         Action::Tie => notes.tied,
         Action::Slur => notes.slurred,
         Action::Tenuto => notes.marked("tenuto"),
@@ -346,8 +347,10 @@ pub fn Palette() -> Element {
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range, the
-    // dynamic on the selected beat.
+    // dynamic on the selected beat, or where the notes selected start.
+    let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
     let marked = match state.selected {
+        _ if let Some(notes) = notes => marks_on(&keyflow.chart.read().text, notes.over[0].0, u32::from(notes.over[0].1)),
         Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
         Selected::Section(_) | Selected::Nothing => Vec::new(),

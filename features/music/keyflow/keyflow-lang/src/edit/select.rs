@@ -299,7 +299,7 @@ pub fn beats_of(measure: &Measure) -> Option<Vec<f64>> {
     for c in &measure.chords {
         let sounds = i64::from(chords::ticks_of(&c.position.total_duration, time));
         let shift = c.push_pull.map_or(0, |(push, amount)| {
-            let ticks = (amount.to_beats() * whole as f64 / 4.0).round() as i64;
+            let ticks = i64::from(chords::ticks_near(amount.to_beats() / 4.0));
             if push { ticks } else { -ticks }
         });
         let written = (sounds + shift).rem_euclid(length);

@@ -1546,7 +1546,7 @@ actions! {
         ToggleSlur "toggle_slur" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
         ToggleRepitch "toggle_repitch" Changes,
-        ToggleTriplet "toggle_triplet" Changes,
+        MakeTuplet "make_tuplet" Changes,
         ToggleDot "toggle_dot" Changes,
         DoubleDuration "double_duration" Changes,
         HalveDuration "halve_duration" Changes,

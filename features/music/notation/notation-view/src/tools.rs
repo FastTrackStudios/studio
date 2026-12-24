@@ -343,7 +343,7 @@ impl Tool for ChartTool {
                     let model = context.model.clone();
                     if let (Some(model), Some(anchor)) = (model, place) {
                         let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
-                        if let Some(step) = modes::press(&model, &context.input, modes::pos(bar, anchor.num("tick") as i32)) {
+                        if let Some(step) = modes::press(&model, &context.input, modes::pos(&model.score, bar, anchor.num("tick") as i32)) {
                             context.input = step.input;
                             context.said = step.said;
                             drop(context);
@@ -472,14 +472,14 @@ pub fn held_of(held: tool::Held) -> Held {
 }
 
 /// Where an input mode entered from `selected` starts: its bar (from 1)
-/// and the tick of its beat (keyflow's 384 a whole).
+/// and the tick of its beat (keyflow's).
 fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
     let (bar, beat) = match selected {
         Selected::Nothing | Selected::Section(_) => return None,
         Selected::Beat { bar, beat } => (bar, beat),
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => (bar, 1),
     };
-    let per_beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
+    let per_beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks);
     Some((bar, (beat - 1) * per_beat))
 }
 

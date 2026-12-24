@@ -678,7 +678,11 @@ impl Keyflow {
     fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
         use chart::{BarMark, ChartAction};
         use notation_view::gesture::Selected;
+        // Over the notes selected: from the beat the first starts in to the
+        // one the last ends in.
+        let over = self.page.peek().notes.filter(|_| self.on_notes()).map(|notes| notes.over);
         let (from, to, at) = match self.page.peek().selected {
+            _ if let Some([(from, beat), (to, _)]) = over => (from, to, u32::from(beat)),
             Selected::Beat { bar, beat } => (bar, bar, beat),
             Selected::Bar(bar) => (bar, bar, 1),
             Selected::Bars { from, to } => (from.min(to), from.max(to), 1),
@@ -691,7 +695,12 @@ impl Keyflow {
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
         match &mut written {
-            BarMark::Hairpin { bars, .. } => *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX),
+            BarMark::Hairpin { bars, beat, until, .. } => {
+                *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
+                if let Some([(_, first), (_, last)]) = over {
+                    (*beat, *until) = (first, last);
+                }
+            }
             BarMark::Dynamic { beat, .. } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
             _ => {}
         }

@@ -261,4 +261,10 @@ interactions (
         {at 1.6, does key, key "s", says "a slur over them (S)"}
         {at 2.4, does key, key "shift+V", says "an accent on each (Shift V)"}
     )}
+    {name "divide a note into a tuplet", binding "Ctrl+5 with a note picked", seconds 3.5, fixture paper-boats, steps (
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click a note"}
+        {at 1.0, does key, key "ctrl+5", says "five in its time (Ctrl+5)"}
+        {at 1.8, does click, on "the note on beat 3 of bar 1", says "another"}
+        {at 2.5, does key, key "ctrl+3", says "three in its time (Ctrl+3)"}
+    )}
 )

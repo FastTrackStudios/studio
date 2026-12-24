@@ -534,7 +534,7 @@ fn write_melodies(item: &mut MidiItem, measure: &chord_chart::chart::types::Meas
     for (voice, melody) in measure.melodies.iter().enumerate() {
         let mut beat = 0.0;
         for note in &melody.notes {
-            let length = 4.0 / f64::from(note.duration.max(1)) * if note.dotted { 1.5 } else { 1.0 } * if note.triplet { 2.0 / 3.0 } else { 1.0 };
+            let length = 4.0 / f64::from(note.duration.max(1)) * if note.dotted { 1.5 } else { 1.0 } * note.tuplet.map_or(1.0, |ratio| ratio.as_f64());
             let pitched = note.scale_degree.is_none() && note.extra_pitches.is_empty();
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.
