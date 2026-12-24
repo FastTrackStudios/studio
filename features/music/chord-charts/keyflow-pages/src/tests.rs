@@ -431,9 +431,10 @@ mod window {
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
+        window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
-        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        assert!(window.find(SHADOW).is_none(), "chord symbols (Y) come from the keys");
         at += 20.0;
         window.key("y", at);
         window.settle(at + 10.0);

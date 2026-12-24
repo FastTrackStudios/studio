@@ -215,7 +215,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a semitone up or down", "↑ / ↓ after a note"),
     ("an octave up or down", "Ctrl+↑ / Ctrl+↓ after a note"),
     ("a triplet", "Ctrl+3, then its three"),
-    ("notes instead of chord symbols", "Y in note input"),
+    ("notes instead of chord symbols", "Y in note input: chord symbols, and back"),
     ("add a note to the chord", "Shift+A to G after a note"),
     ("a second voice", "Ctrl+Alt+2, then notes"),
     ("respell a note", "J after a note"),
