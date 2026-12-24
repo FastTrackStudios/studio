@@ -50,14 +50,14 @@ Shifting whole takes by so many cents, median and 95th percentile of the error i
 
 `pitch-correction` can't look ahead further than its delay. It finds the period at 12 kHz every 2.5 ms, then exactly in the samples; picks the note, judging a voice that has settled by its middle over a vibrato's turn, so a wide vibrato doesn't flicker between two notes; and plays one period after another, each taken where the waveform agrees with the last. A grain keeps its shape, so the formants stay.
 
-Measured 2026-12-24 (`cargo run -p pitch-correction-dsp --example measure`, the dev profile, on a busy machine: the share of a core is an upper bound), a made-up voice held 35 cents flat, speed 0, heard by the note editor's detector:
+Measured 2026-12-24 (`cargo run --release -p pitch-correction-dsp --example measure`, on a busy machine), a made-up voice held 35 cents flat, speed 0, heard by the note editor's detector:
 
 | voice | delay, Playback | delay, Live | off after, 95th percentile | of a core |
 |---|---|---|---|---|
-| low male, 98 Hz | 15.9 ms | 0.5 ms | 0.0 cents | 2.5 to 3.9 % |
-| tenor, 220 Hz | 10.5 ms | 0.5 ms | 0.0 cents | 1.4 to 2.1 % |
-| alto, 440 Hz | 10.5 ms | 0.5 ms | 0.1 cents | 1.2 to 1.4 % |
-| soprano, 880 Hz | 6.4 ms | 0.5 ms | 0.3 cents | 1.3 to 1.4 % |
+| low male, 98 Hz | 15.9 ms | 0.5 ms | 0.0 cents | 0.9 to 1.6 % |
+| tenor, 220 Hz | 10.5 ms | 0.5 ms | 0.0 cents | 0.9 to 1.1 % |
+| alto, 440 Hz | 10.5 ms | 0.5 ms | 0.1 cents | 0.8 to 1.4 % |
+| soprano, 880 Hz | 6.4 ms | 0.5 ms | 0.3 cents | 0.9 to 1.0 % |
 
 At a melody's note changes the sharpest corner in the waveform is within 0.5 dB of the voice's own there: no clicks.
 
