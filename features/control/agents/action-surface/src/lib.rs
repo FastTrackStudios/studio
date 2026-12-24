@@ -131,7 +131,7 @@ pub struct ActionSurface<R> {
     renamed: Vec<Op>,
     /// The open group.
     group: Mutex<Option<Group>>,
-    /// The document's edits done while it's open, each once: what a
+    /// What was done while it's open, reads and the transport aside, each once: what a
     /// group that can't be taken back says it left.
     ran: Mutex<Option<Vec<String>>>,
     /// The history step a caller opened itself through this surface
@@ -465,7 +465,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
 
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let found = self.op(op)?;
-        let name = found.name.clone();
+        let (name, reads) = (found.name.clone(), found.effect == Effect::Reads);
         let mut call = match args {
             Value::Null => serde_json::Map::new(),
             Value::Object(fields) => fields,
@@ -485,7 +485,9 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
             actions::Action::ProjectHistory(step) => Some(step.clone()),
             _ => None,
         };
-        let edits = action.is_document_edit();
+        // An edit the engine works out (a tightening) isn't a
+        // `is_document_edit`: rather one named too many than one left unsaid.
+        let edits = !reads && !matches!(action, actions::Action::Transport(_));
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
             Ok(answer) => {
