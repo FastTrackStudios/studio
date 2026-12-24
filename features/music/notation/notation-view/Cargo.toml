@@ -56,3 +56,5 @@ fontique.workspace = true
 # Every tool runs the tool contract's promises.
 tool-conformance.workspace = true
 tempo-map.workspace = true
+# examples/landing_frames.rs writes its frames as JSON.
+serde_json.workspace = true

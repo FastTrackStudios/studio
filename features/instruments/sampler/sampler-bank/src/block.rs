@@ -247,6 +247,12 @@ impl SamplerBlock {
         self.engine.warm_note_samples(n, velocity)
     }
 
+    /// Its samples, to decode from beside it: [`SampleEngine::note_samples`].
+    #[must_use]
+    pub fn note_samples(&self) -> Option<sampler_dsp::engine::NoteSamples> {
+        self.engine.note_samples()
+    }
+
     pub fn note_off(&mut self, note: u8) {
         let n = transposed(note, self.params.transpose);
         self.engine.note_off(n);

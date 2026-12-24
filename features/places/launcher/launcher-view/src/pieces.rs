@@ -68,10 +68,19 @@ pub fn Bar(
 
 /// A round tool button in the bar.
 #[component]
-pub fn Tool(label: String, icon: I, #[props(default)] badge: Option<String>, onclick: EventHandler<MouseEvent>) -> Element {
+pub fn Tool(
+    label: String,
+    icon: I,
+    #[props(default)] badge: Option<String>,
+    /// What it does, by name (`data-home-press`).
+    #[props(default)]
+    press: Option<&'static str>,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
     rsx! {
         button {
             class: "tool",
+            "data-home-press": press,
             aria_label: "{label}",
             title: "{label}",
             onclick: move |e| onclick.call(e),

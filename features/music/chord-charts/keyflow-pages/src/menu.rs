@@ -4,6 +4,7 @@
 //! the selection, by the same action its key runs.
 
 use app_frame::look::{DIM, INK, PILL, RIM};
+use app_shell::ui::FormFactor;
 use chart::{Articulation, ChartViewAction as V, Starts};
 use dioxus::prelude::*;
 use notation_view::PageState;
@@ -11,6 +12,7 @@ use notation_view::gesture::Selected;
 
 use crate::actions::{Action, Mark};
 use crate::state::Keyflow;
+use crate::touch_bar::{SIDE, TALL};
 
 /// What a row runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -213,10 +215,10 @@ const ROW: f64 = 24.0;
 const LINE: f64 = 9.0;
 const EDGE: f64 = 5.0;
 
-/// By finger: a row's height, and what stays clear under the menu (the
-/// chart's own keys, which opened it, and a docked window's status line).
+/// By finger: a row's height, and what stays clear under the menu besides
+/// the chart's own keys, which opened it: a docked window's status line.
 const TOUCH_ROW: f64 = 44.0;
-const FOOT: f64 = 172.0;
+const STATUS: f64 = 32.0;
 
 /// `groups` without what the keys under the menu do, and with the palette,
 /// unless it is there beside the chart (`palette`).
@@ -236,13 +238,13 @@ fn beyond_the_keys(groups: Vec<Vec<Row>>, palette: bool) -> Vec<Vec<Row>> {
         .collect()
 }
 
-/// What stays clear in a window of `room`: a phone on its side has a row of
-/// keys less.
-fn foot(room: (f64, f64)) -> f64 {
-    if room.0 > room.1 && room.1 < 500.0 {
-        FOOT - TOUCH_ROW
-    } else {
-        FOOT
+/// What stays clear in a window of `room`: a phone on its side has two rows
+/// of keys less.
+fn foot((width, height): (f64, f64)) -> f64 {
+    match FormFactor::for_width(width) {
+        FormFactor::Phone => TALL + 2.0,
+        _ if width > height && height < 500.0 => TALL + 2.0 - 2.0 * SIDE,
+        _ => TALL + STATUS,
     }
 }
 

@@ -607,3 +607,21 @@ fn a_chords_shape_is_typed_over_the_one_found_and_written_among_the_charts_own()
     assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
     assert_eq!((field(&context), context.said.as_deref()), (None, Some("Select a chord first")));
 }
+
+#[test]
+fn two_chords_run_together_stay_in_the_field_and_are_said() {
+    let context = shared();
+    let mut context = context.borrow_mut();
+    let field = |text: &str| gesture::Editing {
+        selected: Selected::Beat { bar: 2, beat: 1 },
+        typing: gesture::Typing::new(gesture::Entry::Chord, text),
+    };
+    context.editing = field("CDm");
+    assert_eq!(typed(&mut context, "Enter"), None);
+    assert_eq!(context.editing.typing.as_ref().map(|typing| typing.text.as_str()), Some("CDm"));
+    assert!(
+        context.said.as_deref().is_some_and(|said| said.contains("CDm")),
+        "{:?}",
+        context.said
+    );
+}
