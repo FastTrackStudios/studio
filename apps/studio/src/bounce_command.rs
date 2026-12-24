@@ -1,0 +1,241 @@
+//! `session bounce`: the open song, songs by name or a whole set made into
+//! files from the command line, followed to the end, with what each file
+//! measures. The same bounce as the Render window's and
+//! `listen.start_bounce`.
+//!
+//! ```text
+//! session bounce --stems
+//! session bounce --set "Album" --stems --float --to /bounces/album
+//! session bounce "Song one" "Song two" --rate 44100
+//! ```
+
+use std::{sync::Arc, time::Duration};
+
+use architect_surface::Surface;
+use render::{BounceReport, BounceRequest, BounceSongs, Holds, Sample, clock};
+use serde_json::{Value, json};
+
+use crate::agent::{connect, exit, surface, which};
+
+const USAGE: &str = "\
+session bounce [song]... [options]
+
+  no song named          the song that's open
+  --set [name]           every song of a setlist (the one being played)
+  --stems                a file per bus too
+  --buses Drums,Vox      these buses, by name, as the stems
+  --no-mix               the stems only
+  --float                32-bit float (else 24-bit)
+  --rate <hz>            else the project's own
+  --tail <seconds>       the longest it rings out (10)
+  --to <folder>          else Renders beside the song
+  --json                 the report as JSON
+  --socket, --session    which app, as `session do`";
+
+/// How often its report is read.
+const EVERY: Duration = Duration::from_millis(500);
+
+/// What was asked for.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Ask {
+    request: BounceRequest,
+    json: bool,
+    /// Which app: passed on.
+    app: Vec<String>,
+}
+
+fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
+    let mut ask = Ask::default();
+    let mut names = Vec::new();
+    let mut set = None;
+    let mut rest = args.iter().peekable();
+    while let Some(word) = rest.next() {
+        if word == "--set" {
+            set = Some(rest.next_if(|next| !next.starts_with("--")).cloned());
+            continue;
+        }
+        let mut value = || rest.next().ok_or_else(|| format!("{word} needs a value"));
+        let request = &mut ask.request;
+        match word.as_str() {
+            "--stems" => request.stems = true,
+            "--buses" => {
+                request.stems = true;
+                request.buses = value()?
+                    .split(',')
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty())
+                    .collect();
+            }
+            "--no-mix" => (request.mix, request.stems) = (false, true),
+            "--float" => request.sample = Sample::Float32,
+            "--rate" => request.sample_rate = Some(value()?.parse().map_err(|_| "--rate is in Hz: 48000".to_owned())?),
+            "--tail" => {
+                let seconds: f64 = value()?.parse().map_err(|_| "--tail is in seconds: 10".to_owned())?;
+                request.tail_ms = (seconds.max(0.0) * 1000.0) as u32;
+            }
+            "--to" => request.folder = Some(here.join(value()?).to_string_lossy().into_owned()),
+            "--json" => ask.json = true,
+            "--socket" | "--session" => ask.app.extend([word.clone(), value()?.clone()]),
+            flag if flag.starts_with("--") => return Err(format!("{flag}?\n\n{USAGE}")),
+            _ => names.push(word.clone()),
+        }
+    }
+    ask.request.songs = match (set, names.is_empty()) {
+        (Some(_), false) => return Err("a set, or songs by name: not both".to_owned()),
+        (Some(setlist), true) => BounceSongs::Setlist { setlist },
+        (None, false) => BounceSongs::Named { names },
+        (None, true) => BounceSongs::Open,
+    };
+    ask.request.check().map_err(|why| why.to_string())?;
+    Ok(ask)
+}
+
+/// A row for each file, then what a song hasn't got.
+fn table(report: &BounceReport) -> String {
+    let mut lines = vec![format!(
+        "{:<40} {:>9} {:>8} {:>8} {:>6}",
+        "File", "Length", "LUFS-I", "dBTP", "Clips"
+    )];
+    for song in &report.songs {
+        for file in &song.files {
+            let what = match &file.holds {
+                Holds::Mix => song.title.clone(),
+                Holds::Stem { bus } => format!("  {bus}"),
+            };
+            lines.push(format!(
+                "{what:<40} {:>9} {:>8.1} {:>8.1} {:>6}",
+                clock(file.length_s()),
+                file.loudness.integrated_lufs,
+                file.loudness.true_peak_dbtp,
+                file.clips,
+            ));
+        }
+        if let render::BouncePhase::Failed { why } = &song.phase {
+            lines.push(format!("{}: not made: {why}", song.title));
+        }
+        if !song.silent.is_empty() {
+            lines.push(format!("  silent, no file: {}", song.silent.join(", ")));
+        }
+        if !song.missing.is_empty() {
+            lines.push(format!("  no such bus: {}", song.missing.join(", ")));
+        }
+    }
+    lines.push(report.folder.clone());
+    lines.join("\n")
+}
+
+/// Start it and follow it to its end, each new line of its progress said.
+fn follow(app: &Arc<dyn Surface>, request: &BounceRequest) -> Result<BounceReport, String> {
+    let read = |op: &str, given: Value| -> Result<BounceReport, String> {
+        let answer = app.call(op, given).map_err(|fault| fault.to_string())?;
+        serde_json::from_value(answer).map_err(|why| format!("an answer that isn't a bounce's: {why}"))
+    };
+    let asked = serde_json::to_value(request).map_err(|why| why.to_string())?;
+    let mut report = read("listen.start_bounce", asked)?;
+    let mut said = String::new();
+    while report.running() {
+        let line = report.status();
+        if line != said {
+            eprintln!("{line}");
+            said = line;
+        }
+        std::thread::sleep(EVERY);
+        report = read("listen.read_bounce", json!({ "id": report.id }))?;
+    }
+    Ok(report)
+}
+
+/// `session bounce …`: exit 0 when every file was made.
+pub fn bounce(args: &[String]) -> i32 {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("{USAGE}");
+        return 0;
+    }
+    let asked = std::env::current_dir()
+        .map_err(|why| why.to_string())
+        .and_then(|here| parse(args, &here));
+    let ask = match asked {
+        Ok(ask) => ask,
+        Err(why) => {
+            eprintln!("session bounce: {why}");
+            return exit::REFUSED;
+        }
+    };
+    let app = match connect(&which(&ask.app)) {
+        Ok(client) => surface(client),
+        Err(why) => {
+            eprintln!("session bounce: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    match follow(&app, &ask.request) {
+        Ok(report) => {
+            if ask.json {
+                println!("{}", serde_json::to_value(&report).unwrap_or(Value::Null));
+            } else {
+                println!("{}", table(&report));
+            }
+            eprintln!("{}", report.status());
+            if report.phase == render::BouncePhase::Finished {
+                0
+            } else {
+                exit::REFUSED
+            }
+        }
+        Err(why) => {
+            eprintln!("session bounce: {why}");
+            exit::REFUSED
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn asked(line: &[&str]) -> Result<BounceRequest, String> {
+        let args: Vec<String> = line.iter().map(ToString::to_string).collect();
+        parse(&args, Path::new("/here")).map(|ask| ask.request)
+    }
+
+    #[test]
+    fn a_set_songs_by_name_or_the_open_song_are_asked_for() {
+        assert_eq!(asked(&[]), Ok(BounceRequest::default()));
+        let playing = asked(&["--set", "--stems"]).unwrap();
+        assert_eq!((playing.songs, playing.stems), (BounceSongs::Setlist { setlist: None }, true));
+        let album = asked(&["--set", "Album", "--float", "--to", "out"]).unwrap();
+        assert_eq!(
+            album.songs,
+            BounceSongs::Setlist {
+                setlist: Some("Album".into())
+            }
+        );
+        assert_eq!((album.sample, album.folder), (Sample::Float32, Some("/here/out".into())));
+        let two = asked(&["One", "Two", "--buses", "Drums, Vox", "--no-mix", "--tail", "2.5"]).unwrap();
+        assert_eq!(
+            two.songs,
+            BounceSongs::Named {
+                names: vec!["One".into(), "Two".into()]
+            }
+        );
+        assert_eq!(
+            (two.mix, two.buses, two.tail_ms),
+            (false, vec!["Drums".to_owned(), "Vox".to_owned()], 2_500)
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_made_is_refused_before_anything_starts() {
+        for line in [
+            &["One", "--set"][..],
+            &["--rate", "11025"],
+            &["--rate"],
+            &["--tail", "90"],
+            &["--loud"],
+        ] {
+            assert!(asked(line).is_err(), "{line:?}");
+        }
+    }
+}

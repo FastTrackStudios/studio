@@ -386,9 +386,15 @@ mod tests {
     fn asked_with_nothing_it_is_the_open_songs_mix_in_24_bit_at_its_own_rate() {
         let asked: BounceRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(asked, BounceRequest::default());
-        assert_eq!((asked.format(44_100).sample_rate, asked.format(44_100).sample), (44_100, Sample::Int24));
+        assert_eq!(
+            (asked.format(44_100).sample_rate, asked.format(44_100).sample),
+            (44_100, Sample::Int24)
+        );
         let album: BounceRequest = serde_json::from_str(r#"{"songs": "setlist", "stems": true, "tail_until_db": null}"#).unwrap();
-        assert_eq!((album.songs, album.stems, album.tail_until_db), (BounceSongs::Setlist { setlist: None }, true, None));
+        assert_eq!(
+            (album.songs, album.stems, album.tail_until_db),
+            (BounceSongs::Setlist { setlist: None }, true, None)
+        );
     }
 
     #[test]
@@ -404,9 +410,15 @@ mod tests {
             with(|asked| asked.songs = BounceSongs::Named { names: vec![] }),
             Err(RenderError::NothingToRender)
         );
-        assert_eq!(with(|asked| asked.sample_rate = Some(11_025)), Err(RenderError::SampleRate { rate: 11_025 }));
+        assert_eq!(
+            with(|asked| asked.sample_rate = Some(11_025)),
+            Err(RenderError::SampleRate { rate: 11_025 })
+        );
         assert_eq!(with(|asked| asked.tail_ms = 60_001), Err(RenderError::TailTooLong { ms: 60_001 }));
-        assert_eq!(with(|asked| asked.tail_until_db = Some(3.0)), Err(RenderError::TailLevel { db: 3.0 }));
+        assert_eq!(
+            with(|asked| asked.tail_until_db = Some(3.0)),
+            Err(RenderError::TailLevel { db: 3.0 })
+        );
     }
 
     #[test]

@@ -31,7 +31,10 @@ impl Engine {
             }
             None => self.bounce_folder(&songs, set.as_deref()),
         };
-        let songs = songs.into_iter().map(|(title, found)| self.song_to_bounce(title, found, &request)).collect();
+        let songs = songs
+            .into_iter()
+            .map(|(title, found)| self.song_to_bounce(title, found, &request))
+            .collect();
         self.bounces.start(songs, request, folder).map_err(Refusal::Listen)
     }
 
@@ -45,7 +48,9 @@ impl Engine {
             BounceSongs::Named { names } => {
                 let found = names.iter().map(|name| {
                     let folder = self.find_song(name)?.folder;
-                    let title = folder.file_name().map_or_else(|| name.clone(), |name| name.to_string_lossy().into_owned());
+                    let title = folder
+                        .file_name()
+                        .map_or_else(|| name.clone(), |name| name.to_string_lossy().into_owned());
                     Ok((title, Ok(folder)))
                 });
                 Ok((found.collect::<Result<_, Refusal>>()?, None))

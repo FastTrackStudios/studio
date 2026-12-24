@@ -3,7 +3,8 @@
 
 use dioxus::prelude::*;
 use render::{
-    BouncePhase, BounceReport, BounceSongs, BouncedFile, BouncedSong, Holds, Loudness, FileMark, FileReport, FileStats, Meter, Normalize, Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
+    BouncePhase, BounceReport, BounceSongs, BouncedFile, BouncedSong, FileMark, FileReport, FileStats, Holds, Loudness, Meter, Normalize,
+    Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
 };
 use track::TrackId;
 
@@ -181,14 +182,24 @@ fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
         ..Setup::default()
     };
     let asked = buses.bounce().unwrap();
-    assert_eq!((asked.songs, asked.mix, asked.stems, asked.tail_ms), (BounceSongs::Open, true, true, 0));
+    assert_eq!(
+        (asked.songs, asked.mix, asked.stems, asked.tail_ms),
+        (BounceSongs::Open, true, true, 0)
+    );
     let album = Setup {
         songs: Songs::Set,
         ..Setup::default()
     };
     let asked = album.bounce().unwrap();
-    assert_eq!((asked.songs, asked.mix, asked.stems), (BounceSongs::Setlist { setlist: None }, true, false));
-    assert_eq!((asked.sample, asked.sample_rate), (Sample::Int24, None), "24-bit at the project's rate");
+    assert_eq!(
+        (asked.songs, asked.mix, asked.stems),
+        (BounceSongs::Setlist { setlist: None }, true, false)
+    );
+    assert_eq!(
+        (asked.sample, asked.sample_rate),
+        (Sample::Int24, None),
+        "24-bit at the project's rate"
+    );
 }
 
 #[test]
@@ -212,7 +223,9 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
         clips: 0,
     };
     let report = BounceReport {
-        phase: BouncePhase::Failed { why: "not made: Two".into() },
+        phase: BouncePhase::Failed {
+            why: "not made: Two".into(),
+        },
         songs: vec![
             BouncedSong {
                 title: "One".into(),
@@ -232,7 +245,15 @@ fn a_bounces_files_are_listed_with_their_loudness_and_true_peak() {
     let mut dom = VirtualDom::new_with_props(Host, report);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    for said in ["01 One.wav", "0:02.000", "-14.2", "-1.0", "Silent: Brass", "no media", "Failed: not made: Two"] {
+    for said in [
+        "01 One.wav",
+        "0:02.000",
+        "-14.2",
+        "-1.0",
+        "Silent: Brass",
+        "no media",
+        "Failed: not made: Two",
+    ] {
         assert!(html.contains(said), "{said}: {html}");
     }
 }

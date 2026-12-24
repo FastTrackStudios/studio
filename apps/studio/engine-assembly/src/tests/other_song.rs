@@ -308,10 +308,21 @@ fn a_set_is_bounced_in_its_order_while_a_song_plays() {
     });
     engine.run(request(asked)).expect("it starts");
     engine.bounces.wait();
-    let report: render::BounceReport =
-        serde_json::from_value(engine.run(request(serde_json::json!({ "action": "listen.read_bounce" }))).unwrap().unwrap()).unwrap();
+    let report: render::BounceReport = serde_json::from_value(
+        engine
+            .run(request(serde_json::json!({ "action": "listen.read_bounce" })))
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
 
-    assert_eq!(report.phase, render::BouncePhase::Failed { why: "not made: Lost".into() }, "{report:?}");
+    assert_eq!(
+        report.phase,
+        render::BouncePhase::Failed {
+            why: "not made: Lost".into()
+        },
+        "{report:?}"
+    );
     let level = |song: usize| -> f32 {
         let files = &report.songs[song].files;
         assert_eq!(files.len(), 2, "the mix and its one bus: {:?}", report.songs[song]);

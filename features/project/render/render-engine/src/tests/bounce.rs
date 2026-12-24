@@ -43,7 +43,11 @@ fn asked() -> BounceRequest {
 }
 
 fn samples(path: &str) -> Vec<f32> {
-    hound::WavReader::open(path).unwrap().into_samples::<f32>().map(Result::unwrap).collect()
+    hound::WavReader::open(path)
+        .unwrap()
+        .into_samples::<f32>()
+        .map(Result::unwrap)
+        .collect()
 }
 
 fn names(folder: &Path) -> Vec<String> {
@@ -67,16 +71,16 @@ fn a_songs_stems_are_as_long_as_its_mix_and_add_up_to_it() {
     assert_eq!(made.silent, ["Brass"]);
     assert_eq!(
         made.files.iter().map(|file| file.holds.clone()).collect::<Vec<_>>(),
-        [
-            Holds::Mix,
-            Holds::Stem { bus: "Drums".into() },
-            Holds::Stem { bus: "Keys".into() }
-        ]
+        [Holds::Mix, Holds::Stem { bus: "Drums".into() }, Holds::Stem { bus: "Keys".into() }]
     );
     // The song's 2 s, and the first quiet tenth of a second after it.
     assert!(made.files.iter().all(|file| file.frames == u64::from(RATE) * 21 / 10));
     let [mix, drums, keys] = [0, 1, 2].map(|n| samples(&made.files[n].path));
-    assert!(mix.iter().zip(drums.iter().zip(&keys)).all(|(mix, (a, b))| (mix - (a + b)).abs() < 1e-6));
+    assert!(
+        mix.iter()
+            .zip(drums.iter().zip(&keys))
+            .all(|(mix, (a, b))| (mix - (a + b)).abs() < 1e-6)
+    );
     // Measured as written.
     assert!(made.files[0].loudness.integrated_lufs > -40.0 && made.files[0].loudness.true_peak_dbtp < 0.0);
     assert_eq!(names(dir.path()), ["One - Stems", "One.wav"], "no parts are left");
@@ -96,11 +100,18 @@ fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
         sample_rate: Some(44_100),
         ..BounceRequest::default()
     };
-    bounces.start(vec![song("One"), gone, song("Three")], request, dir.path().to_path_buf()).unwrap();
+    bounces
+        .start(vec![song("One"), gone, song("Three")], request, dir.path().to_path_buf())
+        .unwrap();
     bounces.wait();
     let report = bounces.read(None).unwrap();
     assert_eq!(names(dir.path()), ["01 One.wav", "03 Three.wav"]);
-    assert_eq!(report.phase, BouncePhase::Failed { why: "not made: Two".into() });
+    assert_eq!(
+        report.phase,
+        BouncePhase::Failed {
+            why: "not made: Two".into()
+        }
+    );
     let file = hound::WavReader::open(dir.path().join("03 Three.wav")).unwrap();
     assert_eq!((file.spec().bits_per_sample, file.spec().sample_rate), (24, 44_100));
     assert_eq!(file.duration(), 44_100 * 5 / 2, "2 s and its half-second tail, to the sample");

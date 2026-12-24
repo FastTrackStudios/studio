@@ -8,6 +8,7 @@
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>] [song=<title|entry|folder>]
 //! studio do read.describe_action name=<action>   an action's argument schema
 //! studio script <file.luau | -> [--args '{…}'] [--song <title|entry|folder>]   Luau, one undo step
+//! studio bounce [song]… [--set [name]] [--stems] [--to <folder>]   mixes and stems as files, each measured
 //! studio plan [<plan.json>] [--cues <cues.json>] [--song <title|entry|folder>]   a song's Ignition plan and cues into its session
 //! studio look [--out picture.png] [--window <n>] [--width 1440] [--height 900]
 //! ```

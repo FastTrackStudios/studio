@@ -47,6 +47,8 @@ pub mod bays;
 #[cfg(feature = "showcase")]
 pub mod bench;
 pub mod benchrun;
+/// `session bounce`: a song, songs or a set made into files.
+pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
 pub mod control;

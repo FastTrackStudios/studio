@@ -204,7 +204,11 @@ impl Run {
             return Err(ListenError::Cancelled);
         }
         self.done_s += seconds;
-        let progress = if self.total_s > 0.0 { (self.done_s / self.total_s).min(1.0) } else { 0.0 };
+        let progress = if self.total_s > 0.0 {
+            (self.done_s / self.total_s).min(1.0)
+        } else {
+            0.0
+        };
         let _ = self.bounces.jobs.progress(self.job, (progress * 1_000.0) as u64, 1_000);
         self.tell(|report| {
             report.progress = progress;
@@ -336,7 +340,13 @@ impl Run {
 
     /// The song played through once: its master into `mix.wav` and each bus
     /// into its number, in `parts`. Where the mix can't tap them, once each.
-    fn play(&mut self, mix: &dyn Mixdown, buses: &[(TrackId, String)], request: &BounceRequest, parts: &Path) -> Result<Passed, ListenError> {
+    fn play(
+        &mut self,
+        mix: &dyn Mixdown,
+        buses: &[(TrackId, String)],
+        request: &BounceRequest,
+        parts: &Path,
+    ) -> Result<Passed, ListenError> {
         let rate = mix.rate();
         let (from, to) = span(mix);
         if to <= from {

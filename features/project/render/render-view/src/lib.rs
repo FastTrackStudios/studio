@@ -13,16 +13,16 @@
 //! and stops renders, launches and shows files. What's drawn is
 //! [`geometry`]'s, from the report alone.
 
-pub mod geometry;
 mod bounce;
+pub mod geometry;
 pub mod setup;
 
 use dioxus::prelude::*;
 use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 
-use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
 use crate::bounce::BounceStatus;
+use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
 use crate::setup::{HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.

@@ -1,4 +1,4 @@
-# Rendering: the Render window, and a render's numbers for agents
+# Rendering and bouncing: the Render window, and a render's numbers for agents
 
 Session renders as REAPER does: **File › Render…** (⌘⌥R, Ctrl+Alt+R) opens
 the Render window over the window.
@@ -54,6 +54,45 @@ the file itself is clipped at full scale. Checked against EBU Tech 3341
 and 3342 (`render-engine`'s `stats` tests) and against ffmpeg's `ebur128` on a
 rendered song (LUFS-I −13.1 both, LRA 10.5 against 10.3, LRA low −19.1 both).
 
+## Bouncing a mix with its stems, or the whole set
+
+In the setup, **Songs** picks this song or every song of the set being
+played, and what's heard can be the mix with a stem for each of its buses.
+Either of these is a *bounce*:
+
+- One pass of a song makes its mix and all its stems, so they line up to
+  the sample. Every file of a song starts at the song's start and is as
+  long as the others.
+- A stem is a bus as it goes into the mix, before the master's own effects:
+  the stems add up to what the master is given. A song's buses are its
+  outermost tracks, or, where one mix bus holds everything, what's in it.
+  A bus nothing was heard of gets no file, and is listed.
+- It goes on past the song's end until it has rung out (under −90 dBFS), 10
+  seconds at most.
+- 24-bit or 32-bit float WAV at the project's own rate unless another is
+  picked.
+- A set's songs are numbered in its order (`03 Song.wav`, its stems in
+  `03 Song - Stems/`). Songs that aren't open are read from their folders,
+  and the open one can go on playing. A song that can't be made is said, and
+  the others are still made.
+- Nothing already in the folder is written over: a second bounce is
+  `Song (2).wav`.
+
+Its page has a row for each file: length, integrated loudness (LUFS-I),
+true peak (dBTP) and clips. Cancel stops it; the song under way leaves no
+files, and those already made stay.
+
+From a shell, against the running app:
+
+```sh
+session bounce --stems
+session bounce --set "Album" --stems --float --to ~/Bounces/album
+session bounce "Song one" "Song two" --rate 44100
+```
+
+It follows the bounce to its end, prints the same table (`--json` for the
+report) and exits with 0 only when every song was made.
+
 ## Kept with each render
 
 A finished render's report is written beside its files, its first file's
@@ -70,6 +109,8 @@ The same data, through `session do` or the MCP server's `listen` set
 |---|---|
 | `listen.start_render` (a `render_mix`'s request) | the report as it starts; the render runs on |
 | `listen.read_render [id] [series] [file]` | the report now: `phase` (running with its file, finished, failed, cancelled), `progress` 0 to 1, `elapsed_s`, `rendered_s`, the meter, every file's `stats` once written. `series: true` adds each file's peaks and loudness over time; `file` limits that to one |
+| `listen.start_bounce` (`songs`: `open`, `setlist` with `setlist`, or `named` with `names`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
+| `listen.read_bounce [id]` | the report now: `phase`, `progress`, each song's files with `loudness` (integrated, true peak), `clips`, `silent` and `missing` buses |
 | `listen.cancel_render id` | whether it was running |
 | `listen.list_renders` | this run's renders, newest first, then those kept beside the song (each with `saved`) |
 | `listen.open_render path` | a kept report, as it was |
@@ -84,4 +125,6 @@ caller that wants the files and nothing else.
 ```sh
 session do listen.start_render --json '{"request": {"range": {"range": "each_region"}}}'
 session do listen.read_render
+session do listen.start_bounce --json '{"songs": "setlist", "stems": true}'
+session do listen.read_bounce
 ```

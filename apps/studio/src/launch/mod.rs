@@ -500,6 +500,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // The app on this machine as a device of a relay (docs/mcp/devices.md).
         Some(("link", rest)) => return crate::agent_devices::link(rest),
         Some(("do", rest)) => std::process::exit(crate::agent::act(rest)),
+        // A song, songs or a set made into files, each one measured.
+        Some(("bounce", rest)) => std::process::exit(crate::bounce_command::bounce(rest)),
         // A vocal's notes: an audio item's in the song, or a WAV file's.
         Some(("tune", rest)) => std::process::exit(crate::tune::tune(rest)),
         // `studio connect-ableton <host> [port] [--socket …]`: Studio Ableton

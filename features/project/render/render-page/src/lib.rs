@@ -24,7 +24,17 @@ pub struct Row {
 }
 
 /// The table's heads, in order.
-pub const HEADS: [&str; 9] = ["File", "Length", "Peak", "True peak", "Clips", "Max LUFS-M", "Max LUFS-S", "LUFS-I", "LRA"];
+pub const HEADS: [&str; 9] = [
+    "File",
+    "Length",
+    "Peak",
+    "True peak",
+    "Clips",
+    "Max LUFS-M",
+    "Max LUFS-S",
+    "LUFS-I",
+    "LRA",
+];
 
 impl Row {
     /// The cells, in [`HEADS`]' order.
