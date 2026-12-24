@@ -31,6 +31,7 @@
 //! What it can't work out yet is [`WAITING`], each with what it waits on,
 //! and answers [`RequestError::NotYet`].
 
+mod arrange;
 pub mod audio;
 pub mod comps;
 pub mod cut;

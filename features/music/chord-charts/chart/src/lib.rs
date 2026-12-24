@@ -18,6 +18,7 @@
 
 extern crate alloc;
 
+mod syllables;
 pub mod view;
 
 use alloc::format;
@@ -26,6 +27,7 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use self::syllables::{Sung, Syllable, VERSES};
 pub use self::view::ChartViewAction;
 
 /// Ticks of a whole note: a bar's places are counted in these, a whole
@@ -83,6 +85,9 @@ pub struct PageBar {
     /// is sung from the bar.
     #[serde(default)]
     pub verses: Vec<(u32, String)>,
+    /// Every syllable of it, each verse's, where it's sung.
+    #[serde(default)]
+    pub sung: Vec<Sung>,
     /// When it plays on the song, seconds: once, or once a pass of a repeat.
     #[serde(default)]
     pub plays: Vec<(f64, f64)>,
@@ -160,17 +165,30 @@ pub enum ChartAction {
     /// Bar `bar` gone, the bars after it closing up. A section's only bar
     /// stays.
     RemoveBar { bar: u32 },
+    /// Bars `from` to `to` gone, both of them too, the bars after them
+    /// closing up; a section with no bar left goes with them. A key, meter
+    /// or tempo that began in them begins on the bar after instead. The
+    /// chart keeps at least one bar.
+    RemoveBars { from: u32, to: u32 },
+    /// `bars` (as [`ChartAction::WriteBars`] writes them; blank: one empty
+    /// bar) put in before bar `before`, in its section, the bars from there
+    /// on moving along.
+    InsertBars { before: u32, bars: String },
     /// Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a
     /// chart has is written as that kind of section, any other as itself).
     NameSection { section: u32, name: String },
     /// Section `section` moved to be section `to`, the others moving up
     /// or down.
     MoveSection { section: u32, to: u32 },
-    /// The key from bar `bar` on (`A`, `Bb`, `F#m`).
+    /// The key from bar `bar` on (`A`, `Bb`, `F#m`); blank, the change on
+    /// that bar taken off (the chart's own key, on bar 1, stays).
     SetKey { bar: u32, key: String },
     /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
     /// on that beat; `2. ` before it makes them the second verse's.
     SetLyric { bar: u32, words: String },
+    /// Syllables of verse `verse` (from 1), each written at its own place;
+    /// the other words of their bars and the other verses stay as they are.
+    SetSyllables { verse: u32, syllables: Vec<Syllable> },
     /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
     /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
     /// same kind already there is replaced: a bar has one dynamic, one tempo.
@@ -368,6 +386,43 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// Whose part it is, in the page's corner: `\part "Alto sax"` (blank:
+    /// the master rhythm, or a lead sheet).
+    Part,
+    /// How it swings: `triplet`, or the share of the beat its first eighth
+    /// takes (`0.6`); blank or `straight` for none.
+    Swing,
+    /// How big the printed staff is, percent of the usual (blank: 100).
+    StaffSize,
+    /// The most bars a printed line holds (blank: the page's own).
+    BarsPerLine,
+    /// The paper it is printed on, `a4` or `letter` (blank: A4).
+    Paper,
+    /// What stands at the foot of every page (blank: the app's own; `-`
+    /// for nothing).
+    Footer,
+    /// Whose fretboard diagrams stand under the title, `guitar` or
+    /// `ukulele` (blank: none).
+    Fretboards,
+    /// Shapes of its own: `C x32010, G 320033` (blank: those found).
+    Frets,
+}
+
+impl HeaderField {
+    /// The chart's directive that says it, for one that is a setting.
+    #[must_use]
+    pub const fn directive(self) -> Option<&'static str> {
+        match self {
+            Self::Swing => Some("swing"),
+            Self::StaffSize => Some("staff_size"),
+            Self::BarsPerLine => Some("bars_per_line"),
+            Self::Paper => Some("paper"),
+            Self::Footer => Some("footer"),
+            Self::Fretboards => Some("fretboards"),
+            Self::Frets => Some("frets"),
+            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,
+        }
+    }
 }
 
 /// The clefs a chart's header can name.
@@ -681,6 +736,18 @@ impl ChartPage {
                 }
                 Ok(())
             }
+            ChartAction::RemoveBars { from, to } => {
+                bar(*from)?;
+                bar(*to)?;
+                if from.abs_diff(*to) as usize + 1 >= self.bars().count() {
+                    return Err(ChartRefusal::CannotEdit {
+                        bar: *from,
+                        why: String::from("a chart keeps at least one bar"),
+                    });
+                }
+                Ok(())
+            }
+            ChartAction::InsertBars { before, .. } => bar(*before).map(|_| ()),
             ChartAction::NameSection { section: number, name } => {
                 section(*number)?;
                 if name.trim().is_empty() || name.contains(['[', ']', '\n']) {
@@ -694,12 +761,13 @@ impl ChartPage {
             }
             ChartAction::SetKey { bar: number, key } => {
                 bar(*number)?;
-                if !is_key(key) {
+                if !is_key(key) && !(key.trim().is_empty() && *number > 1) {
                     return Err(ChartRefusal::NotAKey { key: key.clone() });
                 }
                 Ok(())
             }
             ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+            ChartAction::SetSyllables { verse, syllables } => self.check_syllables(*verse, syllables),
             ChartAction::SetBarMark { bar: number, mark, .. } => {
                 bar(*number)?;
                 check_mark(mark)
@@ -714,7 +782,8 @@ impl ChartPage {
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
             ChartAction::SetCue { bar: number, cue } => {
                 bar(*number)?;
-                if cue.contains(['\n', '"', ';']) {
+                // `""` takes off only the words under the bar.
+                if cue != "\"\"" && cue.contains(['\n', '"', ';']) {
                     return Err(ChartRefusal::NotAMark {
                         why: String::from("a cue is one line, with no quote or ;"),
                     });

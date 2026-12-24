@@ -5,7 +5,7 @@
 #![cfg(feature = "paint")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::golden::{assert_golden, page_one, phone_page};
+use super::golden::{assert_golden, page_of, page_one, phone_page};
 use crate::renderer::ChartView;
 
 fn picture(name: &str, part: f64, source: &str) {
@@ -23,6 +23,18 @@ fn ties_and_slurs_cross_barlines() {
         "Ties - Test\n#C 96bpm 4/4 treble\n\nVS 5\n\
          << C ; m{ E:42 G:42~ } >>\n<< F ; m{ G:44 (A:44 C:54 B:44 } >>\n<< G ; m{ A:44 G:44) F:42 } >>\n\
          << C ; m{ E:42. D:44~ } >>\n<< G ; m{ D:41 } >>\n",
+    );
+}
+
+/// A slur inside another keeps its own two ends, and the outer arches over
+/// it: in one bar, and with both begun in the bar before.
+#[test]
+fn a_slur_inside_another_is_two_arcs() {
+    picture(
+        "slurs-inside-slurs",
+        0.3,
+        "Slurs - Test\n#C 96bpm 4/4 treble\n\nVS 3\n\
+         << C ; m{ (C:54 (D:54 E:54) F:54) } >>\n<< F ; m{ (A:44 C:54 (D:54 C:54 } >>\n<< G ; m{ B:44) A:44 G:42) } >>\n",
     );
 }
 
@@ -204,4 +216,67 @@ fn a_push_spills_into_plain_beats() {
         0.55,
         "Spills - Test\n#C 96bpm 4/4\n\nVS 12\nA | >'G | C | 'F\nA //// | >'G //// | C //// | 'F ////\nA D | 'G | C_2 E_4 F_4 | 'F\n",
     );
+}
+
+/// Two pages of a chart that swings, set as `setting` says.
+fn two_pages(setting: &str) -> chord_chart::Chart {
+    let bars = ["C // F /", "G", "Am", "F"].repeat(20).join("\n");
+    let text = format!("Long Way Down - Test\n#C 96bpm 4/4\n{setting}\nCount 2\n\nVS 80\n{bars}\n");
+    keyflow_lang::text::chart::parse_chart(&text).expect("the chart parses")
+}
+
+/// A page after the first says whose it is and which; the chart's own footer
+/// stands where the app's does; "Swing" is beside the tempo, clear of the
+/// count-in.
+#[test]
+fn a_second_page_has_the_title_and_its_number() {
+    let mut view = ChartView::new().expect("view");
+    let chart = two_pages("\\swing = triplet\n\\footer = \"Second set\"\n");
+    assert_golden("engraving/swing-header", &page_one(&mut view, &chart, 1, 1.5, 0.25));
+    assert_golden("engraving/second-page", &page_of(&mut view, &chart, 2, 1, 1.0, 1.0));
+}
+
+/// A chart's staff size, bars a line and paper are its printed page's, and a
+/// phone's column is the same without them.
+#[test]
+fn a_chart_sets_its_printed_page() {
+    use crate::api::pipeline::ChartPipeline;
+    use crate::engraver::layout::chart::{ChartLayoutConfig, LayoutMode};
+    let pipeline = ChartPipeline::shared().expect("the pipeline builds");
+    let laid = |setting: &str, mode: &LayoutMode, config: &ChartLayoutConfig| {
+        let layout = pipeline.layout_with_config(&two_pages(setting), mode, config);
+        let lines: usize = layout.pages.iter().map(|page| page.systems.len()).sum();
+        let width = layout.pages.first().map_or(0.0, |page| page.width.round());
+        (lines, layout.pages.len(), width)
+    };
+    let a4 = LayoutMode::paginated_a4();
+    let page = |setting: &str| laid(setting, &a4, &ChartLayoutConfig::master_rhythm());
+    let usual = page("");
+    assert_eq!((usual.0, usual.2), (20, 595.0));
+    assert_eq!(page("\\bars_per_line = 2\n").0, 40);
+    assert_eq!(page("\\bars_per_line = 8\n\\staff_size = 60\n").0, 10);
+    assert!(page("\\staff_size = 200\n").1 > usual.1, "bigger music, more pages");
+    assert_eq!(page("\\paper = letter\n").2, 612.0);
+    let phone = |setting: &str| {
+        let mode = LayoutMode::ContinuousScroll { width: 390.0 };
+        let layout = pipeline.layout_with_config(&two_pages(setting), &mode, &ChartLayoutConfig::phone_column(None));
+        let beats = layout.beat_positions.iter();
+        beats
+            .map(|beat| (beat.measure_x0.round(), beat.staff_y.round()))
+            .collect::<Vec<_>>()
+    };
+    let column = phone("");
+    assert!(column.len() > 80);
+    assert_eq!(phone("\\staff_size = 140\n\\bars_per_line = 2\n\\paper = letter\n"), column);
+}
+
+/// How each chord is held, under the title: open strings, a barre, a shape
+/// up the neck, and one of the chart's own; more rows on a phone.
+#[test]
+fn fretboard_diagrams_stand_under_the_title() {
+    let text = "Slow River - Test\n#G 96bpm 4/4\n\\fretboards = guitar\n\\frets = \"G 320033\"\n\nVS 8\nG | Bm7 | Cmaj7 | D/F#\nEm7 | F | C#m7b5 | Eb9\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the chart parses");
+    let mut view = ChartView::new().expect("view");
+    assert_golden("engraving/fretboards", &page_one(&mut view, &chart, 1, 1.5, 0.4));
+    assert_golden("engraving/fretboards-phone", &phone_page(&chart, 0, (390.0, 700.0), 1.8));
 }

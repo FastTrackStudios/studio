@@ -649,6 +649,18 @@ impl Host {
     }
 }
 
+/// Whether the engine listens to the song (or searches the disk) before
+/// `action` is done: asked on the asker's thread, never the window's, which
+/// would stand still until then. The window follows what it changes.
+fn waits_on_the_song(action: &actions::Action) -> bool {
+    use actions::Action;
+    use reference_compare::ReferenceAction;
+    matches!(
+        action,
+        Action::GainStaging(_) | Action::MediaFinding(_) | Action::Reference(ReferenceAction::Match { .. })
+    )
+}
+
 impl agent_socket::Host for Host {
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         // An effect or a parameter nothing here has, refused before a window takes it.
@@ -668,6 +680,9 @@ impl agent_socket::Host for Host {
             }
         }
         self.engine.within_its_range(&request.action)?;
+        if waits_on_the_song(&request.action) {
+            return self.engine.run(request);
+        }
         let unanswered = || {
             Err(Refusal::Action(ActionError::BadArguments {
                 name: request.action.name().to_string(),
@@ -679,7 +694,12 @@ impl agent_socket::Host for Host {
         // read is of the same copy, so it sees the edit before it. What
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
-        if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Listen(_) = &request.action {
+        if let actions::Action::Edit(_)
+        | actions::Action::EditRead(_)
+        | actions::Action::Arrange(_)
+        | actions::Action::ArrangeRead(_)
+        | actions::Action::Listen(_) = &request.action
+        {
             let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else {
                 return unanswered();
             };

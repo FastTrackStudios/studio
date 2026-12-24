@@ -304,7 +304,9 @@ impl ChartLayoutEngine {
     /// note in the bar; one crossing a barline is left for the line to draw.
     /// It goes on the notehead side —
     /// below when every stem under it goes up, above otherwise (stems down,
-    /// or mixed: Gould) — and arches over the notes inside it.
+    /// or mixed: Gould) — and arches over the notes inside it. One slur may
+    /// hold others: an end closes the slur begun last, and the outer arches
+    /// over the inner.
     pub(super) fn add_melody_slurs(
         &self,
         measure_result: &mut MeasureScene,
@@ -340,25 +342,23 @@ impl ChartLayoutEngine {
 
         // (first, last, opens_before_bar, runs_past_bar) for each slur here.
         let mut spans: Vec<(usize, usize, bool, bool)> = Vec::new();
-        let mut open: Option<usize> = None;
+        let mut open: Vec<usize> = Vec::new();
         for (i, seg) in segs.iter().enumerate() {
             if seg.is_rest {
                 continue;
             }
             if seg.slur_stop {
-                match open.take() {
+                match open.pop() {
                     Some(start) => spans.push((start, i, false, false)),
                     None => spans.push((0, i, true, false)),
                 }
             }
             if seg.slur_start {
-                open = Some(i);
+                open.push(i);
             }
         }
-        if let Some(start) = open {
-            let last = segs.iter().rposition(|s| !s.is_rest).unwrap_or(start);
-            spans.push((start, last, false, true));
-        }
+        let last = segs.iter().rposition(|s| !s.is_rest);
+        spans.extend(open.into_iter().map(|start| (start, last.unwrap_or(start), false, true)));
 
         let stems = measure_result.entry_stem_up.clone();
         let stem_of = |i: usize| stems.get(i).copied().flatten();
@@ -382,6 +382,8 @@ impl ChartLayoutEngine {
             };
             Some(kurbo::Rect::new(x - 0.6 * spatium, y0, x + 0.6 * spatium, y1))
         };
+        // The slurs drawn, inner before outer: their notes, side and ink.
+        let mut drawn: Vec<(usize, usize, bool, kurbo::Rect)> = Vec::new();
         for (k, (a, b, from_start, to_end)) in spans.into_iter().enumerate() {
             let stems: Vec<bool> = (a..=b).filter_map(stem_of).collect();
             // Over a barline each half sees only its own bar's stems, and the
@@ -427,16 +429,20 @@ impl ChartLayoutEngine {
             if crosses {
                 // To the bar's end, or from its start: the line joins them.
                 let end = |x, y, notes: std::ops::Range<usize>| {
-                    Some(SlurEnd {
+                    let inner = drawn
+                        .iter()
+                        .filter(|(from, to, below, _)| !below && notes.start <= from + 1 && *to <= notes.end);
+                    let inner: Vec<_> = inner.map(|(.., ink)| *ink).collect();
+                    SlurEnd {
                         x,
                         y,
-                        under: notes.filter_map(|i| note_ink(i, false)).collect(),
-                    })
+                        under: notes.filter_map(|i| note_ink(i, false)).chain(inner).collect(),
+                    }
                 };
                 if from_start {
-                    measure_result.open_arcs.slur_in = end(xb, yb, 0..b);
+                    measure_result.open_arcs.slurs_in.push(end(xb, yb, 0..b));
                 } else {
-                    measure_result.open_arcs.slur_out = end(xa, ya, a + 1..segs.len());
+                    measure_result.open_arcs.slurs_out.push(end(xa, ya, a + 1..segs.len()));
                 }
                 continue;
             }
@@ -450,9 +456,16 @@ impl ChartLayoutEngine {
                 y: yb,
                 stem_up: !below,
             };
-            let obstacles: Vec<SlurObstacle> = (a + 1..b).filter_map(|i| note_ink(i, below)).map(SlurObstacle::note).collect();
+            let inner = drawn.iter().filter(|(from, to, side, _)| *side == below && a <= *from && *to <= b);
+            let inner: Vec<_> = inner.map(|(.., ink)| *ink).collect();
+            let obstacles: Vec<SlurObstacle> = (a + 1..b)
+                .filter_map(|i| note_ink(i, below))
+                .chain(inner)
+                .map(SlurObstacle::note)
+                .collect();
             let direction = if below { SlurDirection::Down } else { SlurDirection::Up };
             let layout = layout_slur_with_obstacles(&start, &end, direction, &obstacles, 3000 + k as u64, spatium, &config);
+            drawn.push((a, b, below, layout.bbox));
             measure_result.scene.add_child(SceneNode::anonymous_leaf(layout.commands));
         }
         measure_result.open_arcs.notes = (0..segs.len()).filter_map(|i| note_ink(i, false)).collect();

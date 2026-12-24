@@ -201,15 +201,15 @@ impl Engine {
             }
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
-            Action::Edit(edit) => {
-                let worked = self.work_out(self.project.state(), edit)?;
+            Action::Edit(_) | Action::Arrange(_) => {
+                let worked = self.work_out(self.project.state(), &action)?;
                 if !worked.actions.is_empty() {
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
                 Ok(Some(worked.answer))
             }
-            Action::EditRead(query) => self.read_edit(self.project.state(), query).map(Some),
+            Action::EditRead(_) | Action::ArrangeRead(_) => self.read_edit(self.project.state(), &action).map(Some),
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
             // What some actions would do, tried on a copy (`parts::preview`).
@@ -258,6 +258,7 @@ impl Engine {
         let mut all: Vec<ProjectAction> = Vec::new();
         let refused = |step: usize, why: Refusal| BatchError::Refused { step, why: Box::new(why) };
         for (step, action) in batch.actions.iter().enumerate() {
+            let action = &self.name_ports(action.clone());
             let engine_action = engine_action_of(action).ok_or(BatchError::NotADocumentEdit {
                 step,
                 name: action.name().to_string(),
@@ -314,15 +315,36 @@ impl Engine {
         revision
     }
 
+    /// What works out an edit of items that listens to them.
+    fn arranger(&self) -> editing_engine::EditingEngine {
+        editing_engine::EditingEngine::new(self.media.clone()).with_jobs(self.jobs.clone())
+    }
+
     /// What a computed edit comes to for `project`, with nothing changed:
     /// for whoever holds that copy to make as one step of their own (an
     /// undo belongs to the copy the step was made on).
     ///
     /// # Errors
     /// What the editing engine refuses, or hasn't built.
-    pub fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<WorkedOut, actions::Refusal> {
+    pub fn work_out(&self, project: ProjectState, action: &actions::Action) -> Result<WorkedOut, actions::Refusal> {
         use editing::Editor as _;
-        served_here(&actions::Action::Edit(edit.clone()))?;
+        let edit = match action {
+            actions::Action::Arrange(request) => {
+                let outcome = self.arranger().arrange(&project, request).map_err(actions::Refusal::Arrange)?;
+                return Ok(WorkedOut {
+                    answer: serde_json::to_value(outcome.report).expect("our own values serialize"),
+                    actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
+                });
+            }
+            actions::Action::Edit(edit) => edit,
+            other => {
+                return Err(actions::ActionError::NotServed {
+                    name: other.name().to_string(),
+                }
+                .into());
+            }
+        };
+        served_here(action)?;
         let song = song_of(project.clone());
         let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
@@ -337,9 +359,19 @@ impl Engine {
     ///
     /// # Errors
     /// What the editing engine refuses, or hasn't built.
-    pub fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<serde_json::Value, actions::Refusal> {
+    pub fn read_edit(&self, project: ProjectState, action: &actions::Action) -> Result<serde_json::Value, actions::Refusal> {
         use editing::Editor as _;
-        served_here(&actions::Action::EditRead(query.clone()))?;
+        let query = match action {
+            actions::Action::ArrangeRead(query) => return self.arranger().arrange_read(&project, query).map_err(actions::Refusal::Arrange),
+            actions::Action::EditRead(query) => query,
+            other => {
+                return Err(actions::ActionError::NotServed {
+                    name: other.name().to_string(),
+                }
+                .into());
+            }
+        };
+        served_here(action)?;
         let answered = self.editor.read(song_of(project), query.clone()).map_err(actions::Refusal::Edit)?;
         Ok(serde_json::to_value(answered).expect("our own values serialize"))
     }

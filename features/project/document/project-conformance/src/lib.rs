@@ -396,6 +396,7 @@ fn mixing_actions() -> Vec<ProjectAction> {
                 device: 3,
                 channel: Some(10),
             }),
+            port: Some(mixer::MidiPort::new("out:Synth", "Synth")),
         }
         .into(),
         MixerAction::SetNotes {

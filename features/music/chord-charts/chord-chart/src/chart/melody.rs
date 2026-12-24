@@ -557,6 +557,7 @@ impl MelodyNote {
     fn parse_duration_part(duration_part: &str) -> Result<(u8, bool, Option<TupletRatio>), String> {
         let mut digits = String::new();
         let mut dotted = false;
+        let mut triplet = false;
         let plain = without_tuplet(duration_part);
         let mut tuplet = duration_part
             .strip_prefix(plain)
@@ -566,9 +567,13 @@ impl MelodyNote {
 
         for c in plain.chars() {
             match c {
-                '0'..='9' => digits.push(c),
+                // `C48t5` is no length: digits after the `t` belong to nothing.
+                '0'..='9' if !triplet => digits.push(c),
                 '.' if !dotted => dotted = true,
-                't' if tuplet.is_none() => tuplet = Some(TupletRatio::TRIPLET),
+                't' if tuplet.is_none() => {
+                    triplet = true;
+                    tuplet = Some(TupletRatio::TRIPLET);
+                }
                 _ => return Err(format!("Invalid duration: {}", duration_part)),
             }
         }

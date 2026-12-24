@@ -79,7 +79,8 @@ pub fn MixerPanel(
 
     // The vector controls read their track from here, reseeded from the
     // view model's rows whenever the project changes.
-    let strips = mixer_view_model::strips(&project, timeline.as_ref());
+    let mut strips = mixer_view_model::strips(&project, timeline.as_ref());
+    mixer_store::use_missing_ports(&mut strips);
     use_strips(use_track_store(), strips.clone());
 
     // Shut folders: the timeline's when there is one, the panel's own when not.
@@ -509,8 +510,11 @@ pub fn MixerPanel(
     };
     let (mut follow_move, mut follow_up, mut follow_leave) = (follow.clone(), follow.clone(), follow);
 
+    // The master's panel is one strip wide: its lists open over the tracks'.
+    let (cut, aside) = if master { ("visible", 600.0) } else { ("hidden", 0.0) };
+
     rsx! {
-        div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:hidden; background:{look.mixer.strip.css()};",
+        div { "data-mixer": "", style: "height:100%; width:100%; display:flex; flex-direction:column; overflow:{cut}; background:{look.mixer.strip.css()};",
             onmousemove: move |evt: MouseEvent| follow_move(evt, false),
             onmouseup: move |evt: MouseEvent| follow_up(evt, true),
             onmouseleave: move |evt: MouseEvent| follow_leave(evt, true),
@@ -532,6 +536,7 @@ pub fn MixerPanel(
                 width: f64::from(width),
                 scroll: scrolled,
                 room: (view_w.get(), f64::from(height)),
+                aside,
                 open: inserts_open,
                 naming,
             }
@@ -539,7 +544,7 @@ pub fn MixerPanel(
             // The strips: one painted widget, and one surface over it that
             // takes every press, move and wheel.
             div {
-                style: "position:relative; flex:1 1 0; min-height:0; overflow:hidden;",
+                style: "position:relative; flex:1 1 0; min-height:0; overflow:{cut};",
                 onresize: move |evt| {
                     if let Ok(size_box) = evt.get_content_box_size()
                         && size_box.height > 0.0
@@ -667,6 +672,7 @@ pub fn MixerPanel(
                         left,
                         top,
                         room: (view_w.get(), f64::from(strip_h)),
+                        aside,
                         onpick: move |ask: Ask| super::rack::done(ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
                         onchosen: move |()| list_open.set(None),
                     }

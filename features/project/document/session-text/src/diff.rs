@@ -24,7 +24,7 @@ use marker::{MarkId, PointOfInterestAction, TrackMarkAction};
 use marker::{Marker, MarkerAction, Region};
 use mix_snapshot::{Snapshot, SnapshotAction};
 use mix_variants::MixVariantAction;
-use mixer::{MixerAction, StripId};
+use mixer::{MixerAction, StripId, TrackPorts};
 use patch::{PatchAction, Patched};
 use project::CompHoldsAction;
 use project::{
@@ -370,12 +370,14 @@ impl Plan {
             self.push(action);
         }
         for track in to.tracks.all() {
-            let actions = strip_actions(track.id.into(), &self.state.mixer.strip(track.id), &to.mixer.strip(track.id));
+            let now = (&self.state.mixer.strip(track.id), self.state.mixer.ports(track.id));
+            let actions = strip_actions(track.id.into(), now, (&to.mixer.strip(track.id), to.mixer.ports(track.id)));
             for action in actions {
                 self.push(action);
             }
         }
-        for action in strip_actions(StripId::MASTER, &self.state.mixer.master, &to.mixer.master) {
+        let none = TrackPorts::default();
+        for action in strip_actions(StripId::MASTER, (&self.state.mixer.master, &none), (&to.mixer.master, &none)) {
             self.push(action);
         }
         for action in later {

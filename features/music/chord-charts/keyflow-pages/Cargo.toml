@@ -36,6 +36,7 @@ keyflow-import.workspace = true
 # The chart saved for other programs: MusicXML and MIDI.
 keyflow-export.workspace = true
 tempo-map.workspace = true
+time.workspace = true
 chord-chart.workspace = true
 # A song's chart: opened from its session as typed data, edited there.
 project.workspace = true
@@ -66,6 +67,10 @@ track.workspace = true
 # The playhead read at the screen's pace while the chart plays.
 futures-timer.workspace = true
 tracing.workspace = true
+
+# Words copied elsewhere, pasted under the notes.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+arboard.workspace = true
 
 [dev-dependencies]
 # The Text panel as the window draws it (without this the editor waits for a

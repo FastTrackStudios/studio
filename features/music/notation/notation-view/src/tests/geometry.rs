@@ -439,7 +439,10 @@ fn a_bars_selection_takes_in_only_what_is_drawn_in_that_bar() {
             let taken = elements_of(geometry, Selected::Bar(number));
             for id in &taken {
                 let element = geometry.get(id).expect("an anchor");
-                let middle = (element.rect.x + element.rect.w / 2.0, element.rect.y + element.rect.h / 2.0);
+                // A hairpin or an ending is its first bar's, however far it runs.
+                let runs = ["hairpin", "volta"].contains(&element.kind.as_ref());
+                let across = if runs { 2.0 } else { element.rect.w / 2.0 };
+                let middle = (element.rect.x + across, element.rect.y + element.rect.h / 2.0);
                 // A chord pushed over the barline is drawn in the bar before:
                 // its bar is the chart's (counted below).
                 if element.kind.as_ref() == "chord" {

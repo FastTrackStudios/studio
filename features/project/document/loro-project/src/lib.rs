@@ -14,7 +14,8 @@
 //! track's strip and parent send are fields of the track; an item kind's
 //! own fields are under `data`), and the track order and each chain's
 //! effect order are movable lists, so two people reordering at once never
-//! duplicate one. A track's look is fields of the track too; groups and
+//! duplicate one. A track's look is fields of the track too, and its MIDI
+//! ports are inside the input and output they're beside; groups and
 //! mix snapshots are maps by id (a group's members, and a snapshot's
 //! contents, one value each: two people editing one group's members at
 //! once keep the later edit whole), the snapshots' order a movable list;
@@ -47,7 +48,7 @@ use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
-use mixer::{Look, Strip};
+use mixer::{Look, MidiPort, Strip, TrackPorts};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -794,6 +795,37 @@ fn yes() -> bool {
     true
 }
 
+/// Where in a track's record its two MIDI ports are kept: each inside the
+/// value that has its device's number, so the two are one fact. A merge of
+/// two people's picks, or an older Studio writing a number alone, leaves a
+/// whole pick, never one device's number with another's port.
+const INPUT_PORT: &str = "/input/midi/port";
+const OUTPUT_PORT: &str = "/midi_output/port";
+
+/// The MIDI ports in a track's record; none in one from before they were
+/// kept.
+fn read_ports(record: &serde_json::Value) -> TrackPorts {
+    let port = |at: &str| MidiPort::deserialize(record.pointer(at)?).ok();
+    TrackPorts {
+        input: port(INPUT_PORT),
+        output: port(OUTPUT_PORT),
+    }
+}
+
+/// A track's record with its MIDI ports put where [`read_ports`] reads them.
+fn with_ports(record: &TrackRecord, ports: &TrackPorts) -> serde_json::Value {
+    let mut record = serde_json::to_value(record).expect("our own values serialize");
+    for (at, port) in [(INPUT_PORT, &ports.input), (OUTPUT_PORT, &ports.output)] {
+        let device = at
+            .strip_suffix("/port")
+            .and_then(|device| record.pointer_mut(device)?.as_object_mut());
+        if let (Some(port), Some(device)) = (port, device) {
+            device.insert("port".into(), serde_json::to_value(port).expect("our own values serialize"));
+        }
+    }
+    record
+}
+
 /// An effect as the document keeps it: the slot and the chain it's in.
 #[derive(Serialize, Deserialize)]
 struct EffectRecord {
@@ -838,18 +870,24 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
 /// The document's parts as they're stored, items already read.
 fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
     let _span = tracing::info_span!("project.parts").entered();
-    let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
-    let tracks: Vec<(TrackId, TrackRecord)> = in_order(
+    let tracks: Vec<(TrackId, TrackRecord, TrackPorts)> = in_order(
         &read_list(doc, ORDER),
-        tracks
+        read_records::<serde_json::Value>(doc, TRACKS)
             .into_iter()
-            .filter_map(|(key, record)| Some((key.clone(), (TrackId(key.parse().ok()?), record))))
+            .filter_map(|(key, value)| {
+                let (id, ports) = (TrackId(key.parse().ok()?), read_ports(&value));
+                Some((key, (id, serde_json::from_value(value).ok()?, ports)))
+            })
             .collect(),
     );
-    let parent_send_off = tracks.iter().filter(|(_, record)| !record.parent_send).map(|(id, _)| *id).collect();
+    let parent_send_off = tracks
+        .iter()
+        .filter(|(_, record, _)| !record.parent_send)
+        .map(|(id, ..)| *id)
+        .collect();
     let tracks = tracks
         .into_iter()
-        .map(|(id, record)| TrackEntry {
+        .map(|(id, record, ports)| TrackEntry {
             track: Track {
                 id,
                 name: record.name,
@@ -858,6 +896,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             },
             strip: record.strip,
             look: record.look,
+            ports,
             timebase: record.timebase,
         })
         .collect();
@@ -2100,7 +2139,13 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 timebase: project.timebases.track(track.id),
                 height: track.height,
             };
-            (track.id.0.to_string(), fields_of(&record))
+            let ports = project.mixer.ports(track.id);
+            let fields = if *ports == TrackPorts::default() {
+                fields_of(&record)
+            } else {
+                fields_of(&with_ports(&record, ports))
+            };
+            (track.id.0.to_string(), fields)
         })
         .collect()
 }

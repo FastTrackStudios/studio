@@ -115,6 +115,7 @@ fn a_take_recorded_in_one_studio_appears_in_the_other() {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(1),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(1),
