@@ -14,7 +14,7 @@ The fast checks are what a pull request needs: the compile is the check (`cargo 
 --all-targets`), plus fmt on the touched files, clippy on the affected packages, the layout
 gate, `Cargo.lock`'s budget and the gates' own tests (seconds, no build). The apps' tests and
 rt-check are not run on a pull request: run `just pr-verify-full` between
-releases (and `main`'s own run after each merge still runs the full suite).
+releases (a release tag's run on GitHub is the full suite; nothing runs after a merge).
 
 Run it from the devenv shell of any worktree, on any host. The PR must be ready
 (not a draft), into `main`, from this repository (a fork's code isn't run here).
@@ -72,13 +72,13 @@ not `known-failures.txt`, which stays the owner's list.
 difference) is judged on Linux: run `just pr-merge <n>` on battleship, whose result decides. If it is
 green there, the PR merges; the macOS-only failure belongs to the Ignition thread's own work.
 
-## A test binary that hangs (`pr-verify-full`, `just ci-pr`, main's run)
+## A test binary that hangs (`pr-verify-full`, `just ci-pr`, a release's run)
 
 `ci-tests.py` gives each test binary 10 minutes (`--binary-timeout SECONDS` or
 `CI_TEST_BINARY_TIMEOUT`; the slowest binaries take about 90 seconds). Past that it kills the test
 binary (not cargo), prints `ci-tests: TIMED OUT <binary> after <n>s`, and goes on with the next one:
 the run is red and the report names the binary and the tests that had been running over 60 seconds
-and never finished (the suspects). This applies to `just pr-verify`, `just ci-pr` and `main`'s
+and never finished (the suspects). This applies to `just pr-verify`, `just ci-pr` and a release's
 `--workspace` run alike, so a hang costs 10 minutes and a red status, not hours of a runner.
 
 ## Why fmt and clippy look only at the files you touched
@@ -95,19 +95,20 @@ makes every finding red.
 evidence, so it answers "the whole workspace" for every diff; then the affected
 packages are the changed ones and their dependents, read from `cargo metadata`
 (a change to `Cargo.lock`, a root `Cargo.toml` or the toolchain file runs the
-fast set only: the whole suite is `main`'s). The comment says which it used.
-Recording evidence on `main`'s full run (`cargo rail plan evidence`) would let
+fast set only: the whole suite is a release's). The comment says which it used.
+Recording evidence on a full run (`cargo rail plan evidence`) would let
 rail narrow by itself.
 
 ## What CI does with it
 
-`PR checks` (`.github/workflows/ci.yml`) starts with `scripts/local-gate.py`: it reads the
+It is off unless the pull request carries the `ci` label. With it, `PR checks`
+(`.github/workflows/ci.yml`) starts with `scripts/local-gate.py`: it reads the
 statuses on the PR's head commit and, when `local/ci-pr` and every other `local/*` status is
 green and each was posted by `fts-forge[bot]` or the owner, sets `LOCAL_CI_SKIP` and every later
 step does nothing. The job still reports `PR checks`, green, in seconds, so the required status
 and the ruleset are untouched and no hosted minutes go on our own PRs. Anything else runs the
 checks as before: a fork's PR, no statuses, one red or pending, a status from another account,
-the API failing. `main`'s run after the merge (the full suite) is unchanged: the safety net.
+the API failing. The safety net is the full suite on a release tag.
 
 ## Rules
 
