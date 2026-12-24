@@ -7126,7 +7126,7 @@ dependencies = [
 [[package]]
 name = "dioxus-vdom"
 version = "0.8.0-alpha.3"
-source = "git+https://github.com/FastTrackStudios/vendor?tag=v0.7.1#d17f671fbff9bd722e00a6a281b24149d142a849"
+source = "git+https://github.com/FastTrackStudios/vendor?rev=ab4fbe366ecc0a7c78df847f8b320e0216a77616#ab4fbe366ecc0a7c78df847f8b320e0216a77616"
 dependencies = [
  "anyhow",
  "const_format",
@@ -12221,6 +12221,7 @@ dependencies = [
  "rfd",
  "sample-stream",
  "sampler-bank",
+ "sampler-dsp",
  "sampler-engine",
  "session",
  "session-host",
@@ -12387,10 +12388,12 @@ dependencies = [
  "architect",
  "audio-item",
  "chart",
+ "chord-chart-view",
  "dioxus",
  "drive-access",
  "drive-access-fake",
  "futures-util",
+ "headless-window",
  "item",
  "js-sys",
  "kept-drive-access",
@@ -12431,6 +12434,7 @@ dependencies = [
  "media",
  "metronome",
  "midi",
+ "midi-item",
  "midi-item-player",
  "processor",
  "sampler-bank",
@@ -15404,6 +15408,7 @@ dependencies = [
  "keyflow-lang",
  "kurbo 0.13.1",
  "peniko 0.6.1",
+ "serde_json",
  "tempo-map",
  "theme",
  "tool",

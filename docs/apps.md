@@ -434,7 +434,8 @@ that is playing, and read along.
   it plays the song's reference and a click. It edits the same song
   document Session plays (one song document).
 - **Where:** phone, iPad, desktop, and the web at
-  `keyflow.fasttrackstudio.app`. Sign-in is fts-auth; setlists and songs
+  `keyflow.fasttrackstudio.app/editor` (`/` is its landing page, `web/site`;
+  `docs/web/landing.md`). Sign-in is fts-auth; setlists and songs
   come from the account (the VPS vault).
 - **Opens into:** Home (editing together, then the library and its
   snippets, New chart) and Charts; no
@@ -775,13 +776,14 @@ yet: its Session views as a chunk (as Studio's) would bring its first
 download near Studio's split one.
 
 **Deploying** (the owner's decisions, 2026-12-11: each app on a subdomain of
-its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; the app is at
-`/` and everywhere else, with no landing page in front). Each app is
+its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; 2026-12-24:
+`/` is always the app's landing page, `docs/web/landing.md`, and the app is at
+`/home`, Keyflow at `/editor`, and everywhere else). Each app is
 built with no `base_path` (the stage `/stage/`, Signal's rig `/signal/`, the
 engine `/engine/`), so a site is the output folder served as it is:
 
 1. **Every path** that isn't a file is the app's `index.html`, not a redirect
-   (`/`, `/home`, `/setlists/<id>`, `/auth/callback`,
+   (`/home`, `/editor`, `/setlists/<id>`, `/auth/callback`,
    a share link `/s/<org>/<token>`), except under `/assets/`, `/stage/`,
    `/engine/`, `/signal/` and `/_site/`, where a file that isn't there is a 404
    (a missing optional JSON must not come back as HTML). The headers Studio needs

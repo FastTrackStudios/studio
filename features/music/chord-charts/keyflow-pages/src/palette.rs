@@ -302,6 +302,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Accidental(_)
         | Action::Palette
         | Action::NewChart
+        | Action::ChartSetup
         | Action::Print
         | Action::PrintParts
         | Action::ShowLyrics

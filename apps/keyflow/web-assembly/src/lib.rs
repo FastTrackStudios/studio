@@ -9,6 +9,7 @@ pub mod marks;
 pub mod memory;
 pub mod offline;
 pub mod paper;
+pub mod place;
 pub mod playback;
 pub mod site;
 pub mod stopped;
@@ -34,3 +35,5 @@ pub fn made_up() -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk;

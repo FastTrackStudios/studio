@@ -242,3 +242,18 @@ fn a_handle_draws_the_selection_along_and_the_other_end_stays() {
     held.moved(&mut context, &geometry, at(-60.0, 10.0), 1.0);
     assert_eq!(context.editing.selected, Selected::Bars { from: 1, to: 3 });
 }
+
+#[test]
+fn the_page_held_near_goes_along_only_when_the_place_leaves_the_middle() {
+    // A view 390 wide, scrolled to 200: a place well within it stays.
+    assert!((brought_across(340.0, 200.0, 390.0, false, 0.0) - 200.0).abs() < 0.01);
+    // At its right edge: brought a little left of the middle.
+    let to = brought_across(570.0, 200.0, 390.0, false, 0.0);
+    assert!((570.0 - to - 156.0).abs() < 0.01, "{to}");
+    // Just come nearer: there too, wherever it was.
+    assert!((brought_across(340.0, 200.0, 390.0, true, 0.0) - 184.0).abs() < 0.01);
+    assert!(brought_across(30.0, 0.0, 390.0, true, 0.0).abs() < 0.01, "never before the page");
+    // The chord just written, a bar of 190 before the caret, is still seen.
+    let to = brought_across(570.0, 200.0, 390.0, false, 190.0);
+    assert!((570.0 - to - 190.0).abs() < 0.01, "{to}");
+}

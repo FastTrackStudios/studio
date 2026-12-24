@@ -266,7 +266,8 @@ pub fn picked(geometry: &Geometry, under: &[&str]) -> Selected {
         .iter()
         .find_map(|id| geometry.get(id))
         .map(|anchor| match anchor.kind.as_str() {
-            "chord" | "beat" | "note" | "rest" => Selected::Beat {
+            // The count-in's are in no bar: nothing to select.
+            "chord" | "beat" | "note" | "rest" if anchor.num("bar") > 0.0 => Selected::Beat {
                 bar: anchor.num("bar") as u32,
                 beat: (anchor.num("beat").floor() as u32).max(1),
             },
@@ -469,14 +470,14 @@ pub(crate) fn numbers(page: &ChartPage) -> Vec<u32> {
     page.bars().map(|bar| bar.number).collect()
 }
 
-/// The bar `by` bars from `bar` (clamped to the chart).
+/// The bar `by` bars from `bar` (clamped to the chart; `bar` itself in a chart of none).
 pub(crate) fn bar_from(page: &ChartPage, bar: u32, by: i32) -> u32 {
     let numbers = numbers(page);
-    let at = numbers.iter().position(|n| *n == bar).unwrap_or(0) as i32;
-    numbers
-        .get((at + by).clamp(0, numbers.len() as i32 - 1) as usize)
-        .copied()
-        .unwrap_or(bar)
+    let at = numbers.iter().position(|n| *n == bar).unwrap_or(0);
+    // None on a chart whose every bar was taken out.
+    let last = numbers.len().saturating_sub(1);
+    let to = at.saturating_add_signed(by as isize).min(last);
+    numbers.get(to).copied().unwrap_or(bar)
 }
 
 /// The number of the first bar of section `n`, counted from 1.

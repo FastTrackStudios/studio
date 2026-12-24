@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_row_says_the_key_the_tempo_the_meter_and_the_bars() {
-        let text = crate::state::new_chart_text("Steady Ground");
+        let text = format!("Steady Ground\n{}", crate::state::new_chart_text());
         let summary = Summary::of(&entry(&text)).expect("a new chart reads");
         assert_eq!(summary.meter, (4, 4));
         assert!(summary.bars > 0, "{summary:?}");
