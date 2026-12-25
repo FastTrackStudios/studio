@@ -223,14 +223,16 @@ async function walk(origin, size) {
       for (const end = Date.now() + 15000; !there(tops) && Date.now() < end; tops = await pageTops()) await wait(100);
       return tops;
     };
-    const words = () => evaluate(`document.querySelector("[data-phone=transport-row]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+    const words = () => evaluate(`document.querySelector("[data-phone=practising]")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
     const { innerWidth: iw, innerHeight: ih } = await evaluate("({ innerWidth, innerHeight })");
     check(at("a chart opens alone: no bar and no foot of the window's"), (await alone()) && !(await present(".as-topbar")) && !(await present(".as-pill")));
     const progress = await rect("[data-progress-song]");
     const sections = await evaluate(`document.querySelectorAll("[data-progress-section]").length`);
     check(at("Session's progress bar is over it, with the song's sections"), !!progress && progress.y >= 0 && progress.w >= iw * 0.9 && sections >= 3, JSON.stringify({ progress, sections }));
     const buttons = await evaluate(`[...document.querySelectorAll("[data-phone=transport-row] [role=button]")].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.phone, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })`);
-    check(at("the transport is under it: practise, previous, Play, next, edit, the pen, and everything"), buttons.map((b) => b.name).join(",") === "practising,previous,play,next,edit,pen,bars" && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
+    const upright = ih > iw, topped = await evaluate(`[...document.querySelectorAll("[data-phone=chart-top] [role=button]")].map((e) => e.dataset.phone).join(",")`);
+    check(at("over it back, where it is and the pencil; on its side they're in the transport"), topped === (upright ? "back,practising,edit" : ""), topped);
+    check(at("the transport is under it: previous, Play, next, the pen, and everything"), buttons.map((b) => b.name).join(",") === (upright ? "previous,play,next,pen,bars" : "practising,previous,play,next,edit,pen,bars") && buttons.every((b) => b.w >= TOUCH - 0.5 && b.h >= TOUCH - 0.5 && b.right <= iw && b.bottom <= ih), JSON.stringify(buttons));
     const { view } = await chartAt();
     const tops = await pageTops();
     check(at("a page is whole on the screen, with the start of the next under it"), tops.length >= 2 && tops[0].y >= view.y - 1 && tops[0].bottom < view.bottom && tops[1].y < view.bottom - 20 && tops[1].bottom > view.bottom, JSON.stringify({ view, tops: tops.slice(0, 3) }));
@@ -268,7 +270,7 @@ async function walk(origin, size) {
     await wait(700);
     const home = await pageTops();
     await tap(centre);
-    check(at("a tap in the middle shows everything"), !(await alone()) && (await present(".as-topbar")) && (await present(".as-pill")) && !(await present("[data-phone=progress]")));
+    check(at("a tap in the middle shows everything"), !(await alone()) && (await present(".as-topbar")) && (await present(".as-pill")) && (await present("[data-phone=progress]")) === upright);
     check(at("and the music stays where it was"), Math.abs((await pageTops())[0].y - home[0].y) <= 3 && (await pageTops()).length === home.length, `${home[0].y} → ${(await pageTops())[0].y}`);
     const full = (await chartAt()).view;
     await tap({ x: full.x + full.w / 2, y: full.y + full.h / 2 });

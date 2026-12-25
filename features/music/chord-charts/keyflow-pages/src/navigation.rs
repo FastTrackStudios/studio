@@ -193,6 +193,8 @@ pub fn title(space: SpaceId, chart: &str) -> String {
 /// Where the playhead is in the chart: the transport over the pill says it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Position {
+    /// Before the first bar.
+    pub counting_in: bool,
     /// The bar it's in, as the chart numbers them; none before bar 1 (the
     /// count-in) and after the last.
     pub bar: Option<u32>,
@@ -255,6 +257,7 @@ pub fn position(page: &ChartPage, seconds: f64) -> Position {
         .find(|(_, (start, end))| (*start..*end).contains(&seconds))
         .map(|(number, _)| number);
     Position {
+        counting_in: bar.is_none() && plays().next().is_some_and(|(_, (first, _))| seconds < first),
         bar,
         at: clock(seconds),
         of: clock(length),
@@ -288,6 +291,8 @@ pub const PEN: Icon = Icon(&[
     "M4 20l1.2-5L16.5 3.7a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L9 18.8z",
     "M14.5 5.7l3.8 3.8",
 ]);
+/// Drawing on the page by hand, beside the pencil that edits it.
+pub const SCRIBBLE: Icon = Icon(&["M3 16C6 7 9 4 11 6s-5 11-2 11 5-7 7-7-2 7 1 7 3-2 4-4"]);
 /// The top bar's Redo.
 pub const REDO: Icon = Icon(&["m15 14 5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"]);
 
