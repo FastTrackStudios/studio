@@ -338,6 +338,12 @@ fn words_are_on_the_notes_they_are_sung_on() {
 }
 
 #[test]
+fn a_hyphen_inside_a_syllable_is_a_plain_one() {
+    let out = xml("Sung - Nobody\n#C 100bpm 4/4\n\nVS\n<< C ; m{ E:41 } >>\n[lyrics lrc]\n@1 twenty\u{2011}one\n");
+    assert!(out.contains("<text>twenty-one</text>"), "{out}");
+}
+
+#[test]
 fn what_the_score_can_t_hold_is_said() {
     let said = |text: &str| export(&chart(text), Format::MusicXml).losses;
     assert_eq!(

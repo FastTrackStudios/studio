@@ -747,6 +747,96 @@ fn melodies(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// `text` with its notes by number written by letter, in the octave they
+/// sound in; none when it has none, or can't be written so.
+pub(crate) fn lettered(text: &str, chart: &Chart) -> Option<String> {
+    let keys = Keys::of(text, chart, 0, None);
+    let places: Vec<(usize, usize)> = melodies(text)
+        .into_iter()
+        .filter(|&(from, to)| {
+            Melody::parse(&text[from..to]).is_ok_and(|melody| melody.notes.iter().any(|note| note.scale_degree.is_some()))
+        })
+        .collect();
+    if places.is_empty() {
+        return None;
+    }
+    let sounds = heard(chart);
+    let same = |edits: &[((usize, usize), String)]| {
+        let made = splice(text, edits.to_vec());
+        read_document(&made).is_ok_and(|after| heard(&after) == sounds).then_some(made)
+    };
+    let of = |&(from, to): &(usize, usize), octave: u8| letters_of(&text[from..to], from, &keys.at(from).from, octave);
+    // An octave said before a tune (`\octave 5`) is where it starts; without one it's 4.
+    let octaves = [4, 5, 3, 6, 2];
+    let alike = octaves.iter().find_map(|&octave| {
+        let edits: Option<Vec<_>> = places.iter().map(|place| of(place, octave)).collect();
+        same(&edits?.concat())
+    });
+    if alike.is_some() {
+        return alike;
+    }
+    // Else each its own, from the last back: a tune may start where the one before ended.
+    let mut edits = Vec::new();
+    let mut made = None;
+    let mut last = 4;
+    for place in places.iter().rev() {
+        let (octave, more, text) = std::iter::once(last).chain(octaves).find_map(|octave| {
+            let more = [of(place, octave)?, edits.clone()].concat();
+            same(&more).map(|made| (octave, more, made))
+        })?;
+        (last, edits, made) = (octave, more, Some(text));
+    }
+    made
+}
+
+/// The notes by number of the tune `content`, which is at `from`, by letter
+/// in `key`, its first note nearest `octave`'s C.
+fn letters_of(content: &str, from: usize, key: &Key, octave: u8) -> Option<Vec<((usize, usize), String)>> {
+    let mut melody = Melody::parse(content).ok()?;
+    melody.resolve_absolute_octaves_from(0, octave);
+    let mut notes = melody.notes.iter().map(|note| note.sounded_in(key));
+    // The notes of the stack being read that have no word yet.
+    let mut left: Vec<(String, Option<u8>)> = Vec::new();
+    let mut edits = Vec::new();
+    for word in content.split_whitespace().filter(|word| *word != "|") {
+        if left.is_empty() {
+            let note = notes.next()?;
+            left = std::iter::once((note.pitch, note.octave)).chain(note.extra_pitches).collect();
+        }
+        let (name, octave) = left.remove(0);
+        let bare = word.trim_start_matches(['!', '~', '(', '[', '\'', ',', '<']);
+        if bare.starts_with('.') {
+            left.clear();
+            continue;
+        }
+        if !bare.starts_with(|c| matches!(c, '1'..='7')) {
+            continue;
+        }
+        let rest = bare[1..].trim_start_matches(['#', 'b', 'n', '\'', ',']);
+        let rest = match rest.as_bytes() {
+            [b':', digit, ..] if digit.is_ascii_digit() => &rest[2..],
+            [digit, b'_', ..] if digit.is_ascii_digit() => &rest[1..],
+            _ => rest,
+        };
+        let at = from + (bare.as_ptr() as usize - content.as_ptr() as usize);
+        edits.push(((at, at + bare.len() - rest.len()), format!("{name}:{}", octave?)));
+    }
+    Some(edits)
+}
+
+/// Every melody note of a chart as it sounds, its numbers in their keys.
+fn heard(chart: &Chart) -> Vec<Vec<i16>> {
+    let mut out = Vec::new();
+    for (at, section) in chart.sections.iter().enumerate() {
+        for (bar, measure) in section.measures().iter().enumerate() {
+            let key = crate::spelled::key_of(chart, at, bar);
+            let notes = measure.melodies.iter().flat_map(|melody| &melody.notes);
+            out.extend(notes.map(|note| key.map_or_else(|| sounding(note), |key| sounding(&note.sounded_in(key)))));
+        }
+    }
+    out
+}
+
 /// A melody's notes moved, each octave the one it sounds in: a note that
 /// names none (`C'_8`, the nearest to the last) is given one only where
 /// the nearest would no longer be the right one.

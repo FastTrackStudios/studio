@@ -363,6 +363,16 @@ fn verses_come_in_as_lanes_with_their_hyphens() {
 }
 
 #[test]
+fn words_in_two_voices_come_in_once_and_keep_their_inner_hyphen() {
+    let sung = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration>VOICE<type>whole</type>\
+                <lyric number=\"1\"><syllabic>single</syllabic><text>twenty-one</text></lyric></note>";
+    let (one, two) = (sung.replace("VOICE", "<voice>1</voice>"), sung.replace("VOICE", "<voice>2</voice>"));
+    let bar = format!("{C}{one}<backup><duration>16</duration></backup>{two}");
+    let done = imported("voices.musicxml", &score(&[&bar]));
+    assert_eq!(done.text.matches("twenty\u{2011}one").count(), 1, "{}", done.text);
+}
+
+#[test]
 fn a_score_with_nonsense_in_it_never_panics() {
     let note = |inside: &str| format!("{C}<note><pitch><step>C</step><octave>4</octave></pitch>{inside}</note>");
     for bars in [

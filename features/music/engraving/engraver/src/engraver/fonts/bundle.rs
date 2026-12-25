@@ -472,7 +472,7 @@ impl ChartFontBundle {
 }
 /// `text`'s characters from left to right as they are drawn: Hebrew and
 /// Arabic run the other way, the numbers and Latin in them don't.
-fn in_drawn_order(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn in_drawn_order(text: &str) -> std::borrow::Cow<'_, str> {
     if text.is_ascii() {
         return text.into();
     }

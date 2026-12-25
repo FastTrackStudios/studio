@@ -136,21 +136,29 @@ impl Waiting {
     /// Made beside what `store` has, for [`Waiting::again`]: a set or a show
     /// whose id is taken there gets one of its own, and people and teams
     /// there already stay as they are there.
-    /// Each chart is a song of its own with the project `project` makes of it.
-    pub(crate) fn beside<S: InMemory + SetlistStore>(&mut self, store: &S, project: &dyn Fn(&str) -> String) {
+    /// Each chart is a song of its own with the project `project` makes of it:
+    /// where that is, by the chart's key.
+    pub(crate) fn beside<S: InMemory + SetlistStore>(&mut self, store: &S, project: &dyn Fn(&str) -> String) -> Vec<(String, PathBuf)> {
         let there = store.setlists();
         let mut ids = Ids::default();
+        let mut went = Vec::new();
         for chart in std::mem::take(&mut self.charts) {
             let title = free_title(store, &chart.title);
             let text = project(&chart.key);
             let file = project_file(&title);
             put(store, &file, &text);
+            went.push((chart.key, file.clone()));
             self.projects.insert(file, text);
             if let Some(song) = song_called(store, &title) {
                 ids.songs.insert(chart.song.0, song.0);
             }
         }
-        self.made.retain_mut(|made| ids.renamed(&there, &mut made.action));
+        self.made.retain_mut(|made| {
+            // The song its entry plays is called as the entry has it.
+            made.about.iter_mut().for_each(|about| *about = called(&ids.songs, about));
+            ids.renamed(&there, &mut made.action)
+        });
+        went
     }
 
     /// Every file something waits to be written to.

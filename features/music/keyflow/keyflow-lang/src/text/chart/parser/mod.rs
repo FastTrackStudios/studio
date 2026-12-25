@@ -197,7 +197,23 @@ impl<'a> ChartParser<'a> {
         let bytes = input.as_bytes();
         let mut tokens: Vec<(usize, &str)> = Vec::new();
         let mut i = 0;
+        // The words of a lyric lane aren't chords, whatever they spell.
+        let mut sung = false;
         while i < bytes.len() {
+            if i == 0 || bytes[i - 1] == b'\n' {
+                let end = input[i..].find('\n').map_or(input.len(), |end| i + end);
+                let line = &input[i..end];
+                let line = line[..comment_start(line).unwrap_or(line.len())].trim();
+                if crate::text::sections::SectionType::parse_with_measure_count(sections::split_heading(line).0).is_some() {
+                    sung = false;
+                } else if let Some((track, ..)) = Self::parse_track_marker(line) {
+                    sung = track == crate::text::chart::TrackType::Lyrics;
+                }
+                if sung {
+                    i = end + 1;
+                    continue;
+                }
+            }
             if bytes[i].is_ascii_whitespace() || bytes[i] == b'|' {
                 i += 1;
                 continue;

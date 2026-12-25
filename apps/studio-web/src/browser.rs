@@ -245,3 +245,25 @@ mod tests {
         assert_eq!(home_for("/studio"), "/studio/");
     }
 }
+
+/// The browser asks before the page is closed or left while `unsaved`: for
+/// the page's life. Nowhere but a browser: nothing.
+pub fn warn_while(unsaved: impl Fn() -> bool + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast as _;
+        let warn =
+            wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::BeforeUnloadEvent)>::new(move |event: web_sys::BeforeUnloadEvent| {
+                if unsaved() {
+                    event.prevent_default();
+                    event.set_return_value("");
+                }
+            });
+        if let Some(window) = web_sys::window() {
+            window.set_onbeforeunload(Some(warn.as_ref().unchecked_ref()));
+        }
+        warn.forget();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    drop(unsaved);
+}

@@ -200,7 +200,7 @@ fn same_sound(a: &ChordInstance, b: &ChordInstance) -> bool {
 }
 
 /// The key of bar `bar` of section `section`.
-fn key_of(chart: &Chart, section: usize, bar: usize) -> Option<&Key> {
+pub(crate) fn key_of(chart: &Chart, section: usize, bar: usize) -> Option<&Key> {
     let at = |change: &chord_chart::chart::types::KeyChange| {
         let bar = usize::try_from(change.position.total_duration.measure).unwrap_or(0);
         (change.section_index, bar)

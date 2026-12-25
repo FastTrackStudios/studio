@@ -543,6 +543,24 @@ fn a_write_that_failed_waits_again_unless_the_song_changed_since() {
     assert_eq!(debounce.waiting("a copy"), Some("newer"));
 }
 
+#[test]
+fn a_refused_write_stays_the_latest_and_waits_for_nothing() {
+    let debounce = Debounce::default();
+    debounce.changed("a", "refused");
+    debounce.changed("b", "b");
+    assert_eq!(debounce.begin(), Some(("a".to_owned(), "refused")));
+    assert_eq!(debounce.refuse(), Some(("b".to_owned(), "b")), "the next goes on");
+    assert_eq!(debounce.done(), None);
+    assert!(debounce.settled() && !debounce.writing("a"));
+    assert_eq!(debounce.latest("a"), Some("refused"), "it is there still");
+    // Changed again, it's written again; and refused for good, let go of.
+    debounce.changed("a", "newer");
+    assert_eq!(debounce.begin(), Some(("a".to_owned(), "newer")));
+    assert_eq!(debounce.refuse(), None);
+    debounce.forget_refused();
+    assert_eq!(debounce.latest("a"), None);
+}
+
 // ---- a chart brought in from a file is kept as written ----
 
 const FIXTURES: [(&str, &str); 4] = [

@@ -407,6 +407,9 @@ impl Reader {
                     };
                     self.clef = clef.or(self.clef);
                 }
+                "staff-details" if number_in::<u8>(child, "capo").is_some_and(|fret| fret > 0) => {
+                    self.lose("Capos (the chords are kept as written)");
+                }
                 "measure-style" => {
                     if let Some(bars) = number_in::<usize>(child, "multiple-rest") {
                         bar.long_rest = bars;

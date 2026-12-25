@@ -69,19 +69,61 @@ pub fn watch(library: &Library, changed: impl Fn() + 'static) -> Vec<Subscriptio
     setlist_drive::watch(library, crate::demo::resetting, changed)
 }
 
+/// What was changed in the session `file` from `was` to `now` made in its
+/// text, and in the light show's it names; saved with the next save. Whether
+/// the file has something more than `now`: another device's change.
+pub fn keep_session(library: &Library, file: &Path, was: &ProjectState, now: &ProjectState) -> bool {
+    use session_text::{light_show, to_text, together};
+    let files = library.store.files();
+    let there = files.read(file).unwrap_or_else(|_| to_text(was));
+    let show = light_show::chosen(&there)
+        .0
+        .map(|name| light_show::file(file.parent().unwrap_or(Path::new("")), &name));
+    let (text, certain) = together::texts(Some(&to_text(was)), &to_text(now), &there);
+    if !certain {
+        library.keep_beside(file, &there);
+    }
+    let more = session_text::from_text(&light_show::chosen(&text).1)
+        .is_ok_and(|kept| kept != if show.is_some() { light_show::split(now).0 } else { now.clone() });
+    files.fill(file, text);
+    if let Some(show) = show {
+        let (was, now) = (light_show::split(was).1, light_show::split(now).1);
+        if was != now {
+            let there = files.read(&show).unwrap_or_else(|_| to_text(&was));
+            let (text, certain) = together::texts(Some(&to_text(&was)), &to_text(&now), &there);
+            if !certain {
+                library.keep_beside(&show, &there);
+            }
+            files.fill(&show, text);
+        }
+    }
+    more
+}
+
 /// What the page opens on kept in this browser too, ahead of its being opened
 /// (each song's session, and its light show); and, while Drive can't be
-/// reached, asked for again until it is, what changed meanwhile then `changed`.
+/// reached or an older copy came in place of its newer one, asked for again
+/// until it is, what changed meanwhile then `changed`. Never done.
 pub async fn keep_up(library: Library, changed: impl Fn() + Clone + 'static) {
     let AnyDrive::Kept(drive) = &library.drive else { return };
-    while library.drive.away() {
-        crate::browser::sleep(AGAIN_AFTER_MS).await;
-        // Refused, or still not there: asked again.
-        let _ = setlist_drive::catch_up(&library, changed.clone()).await;
-    }
+    catch_up(&library, &changed).await;
     crate::browser::sleep(KEEP_AFTER_MS).await;
     let ahead = opened_later(&library.hashes.borrow());
     studio_web_assembly::keep_ahead(drive, &library.org, ahead).await;
+    // From then on too: a file told of can come late, on a slow network.
+    loop {
+        catch_up(&library, &changed).await;
+        crate::browser::sleep(AGAIN_AFTER_MS).await;
+    }
+}
+
+/// What changed on Drive asked for until it's all here.
+async fn catch_up(library: &Library, changed: &(impl Fn() + Clone + 'static)) {
+    while library.is_behind() {
+        crate::browser::sleep(AGAIN_AFTER_MS).await;
+        // Refused, or still not there: asked again.
+        let _ = setlist_drive::catch_up(library, changed.clone()).await;
+    }
 }
 
 /// Before the songs are kept ahead: what's opened first is read first.

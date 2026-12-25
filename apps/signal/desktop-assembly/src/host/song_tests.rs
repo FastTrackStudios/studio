@@ -8,7 +8,7 @@ use signal_performance::{FootController as _, PerformAction};
 use song_base::{Section, SongBase};
 use tempo_map::{TempoMap, TimeSignature};
 
-use super::{Desktop, Heard, save_sheet, sheet_to_edit};
+use super::{Desktop, Heard, remembered_rig, save_sheet, sheet_to_edit};
 use crate::tests::tabs::{BASS, GUITAR, both, plays, until};
 
 fn cue(section: &str, patch: &str) -> Cue {
@@ -197,4 +197,83 @@ fn a_song_picked_by_hand_beside_the_show_plays_its_patch_on_its_rig() {
     assert_eq!(state.place, Some(Place { song: 1, cue: 0 }));
     drop(state);
     assert_eq!(told(&desktop), [on_bass]);
+}
+
+/// A song's own rig, made for it, is on: the next start opens the library's
+/// rig the player was on, which that one has no place in.
+#[test]
+fn a_songs_own_rig_is_not_what_the_next_start_opens() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    let last = || remembered_rig(&desktop.home);
+    assert_eq!(last().as_deref(), Some(BASS));
+    let mut brought = desktop.state.borrow().tabs.get(bass).expect("its tab").copy.now();
+    brought.name = "One's own".into();
+    desktop.play_brought(&mut desktop.state.borrow_mut(), brought);
+    until(&desktop, "the song's rig", || plays(&desktop, "One's own"));
+    assert_eq!(last().as_deref(), Some(BASS), "still the library's");
+}
+
+/// A rig a song opened, then opened by the player as well: the next song's
+/// goes in a tab of its own.
+#[test]
+fn a_songs_rig_the_player_opens_is_theirs() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, _bench, _, bass) = both(home.path());
+    let mut brought = desktop.state.borrow().tabs.get(bass).expect("its tab").copy.now();
+    brought.name = "Two's own".into();
+    desktop.save_rig(bass).expect("saved");
+    desktop.close_rig(bass);
+    desktop.tick();
+    let songs = desktop.state.borrow_mut().tabs.library(BASS, true);
+    desktop.load_rig(BASS);
+    until(&desktop, "the bass", || plays(&desktop, BASS));
+    let next = desktop.state.borrow_mut().tabs.song(brought.clone());
+    assert_ne!(next, songs);
+    assert_eq!(desktop.open_rigs().named(BASS), Some(songs), "the player's stays");
+    brought.name = "Three's own".into();
+    assert_eq!(desktop.state.borrow_mut().tabs.song(brought), next, "a song's goes for the next");
+}
+
+/// A block the song sets, set in the rig too while the song is on: the rig
+/// goes on with the song's value, and has its own back after the song.
+#[test]
+fn an_edit_under_a_song_leaves_the_songs_value_sounding() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (desktop, bench, guitar, _) = both(home.path());
+    desktop.show_rig(guitar);
+    set(&desktop, &["One", "Two"]);
+    desktop.tick();
+    let mix = |value| signal_cues::OverrideEdit::Set {
+        scope: signal_cues::Scope::Song,
+        block: "delay".into(),
+        param: "mix".into(),
+        value,
+    };
+    desktop.edit_song_overrides("One", &mix(0.77)).expect("set");
+    let live = desktop.live();
+    let was = live.document.profile().expect("its profile");
+    let playing = bench.rig(GUITAR).told().playing;
+    // What sounds: the chain as built, then what was set on it since.
+    let heard = || {
+        let told = bench.rig(GUITAR).told();
+        let set = told
+            .values
+            .get(&(playing.clone(), "delay".into()))
+            .and_then(|all| all.get("mix").copied());
+        let built = told.patches.iter().find(|(id, _)| *id == playing).and_then(|(_, chain)| {
+            let blocks = chain.lanes.iter().flat_map(|lane| &lane.blocks);
+            blocks.clone().find(|block| block.id == "delay")?.params.get("mix").copied()
+        });
+        set.or(built)
+    };
+    assert_eq!(heard(), Some(0.77), "the song's");
+    // As the page does it: the rig told, the document edited.
+    let mut now = was.clone();
+    now.block_mut("delay").expect("a delay").params.insert("mix".into(), 0.12);
+    signal_live_view::follow::tell(&*bench.rig(GUITAR), signal_live_view::follow::changes(&was, &now, &|_, _| None)).expect("told");
+    live.document.edit(&now).expect("edited");
+    assert_eq!(heard(), Some(0.12));
+    desktop.tick();
+    assert_eq!(heard(), Some(0.77), "the song's again");
 }
