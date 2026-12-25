@@ -36,3 +36,34 @@ fn a_recipe_carries_its_tricks_and_they_survive_a_file() {
     let back: Recipe = serde_json::from_str(&json).expect("and parses back");
     assert_eq!(back.tricks, recipe.tricks, "the tricks did not travel with the recipe");
 }
+
+/// A gobo, a colour wheel and a shutter change once in a fade, half way: the
+/// slots and strobe ranges between the two aren't gone through.
+#[test]
+fn a_fade_changes_a_wheel_once() {
+    use crate::{Cue, CuePlayer, CueValue, Show};
+    use fixture::Attribute;
+
+    let wheel = Attribute::GoboWheel { slot: 0 };
+    let cue = |gobo: f32, dimmer: f32| Cue {
+        fade_secs: 4.0,
+        values: [(wheel.clone(), gobo), (Attribute::Strobe, 1.0 - gobo), (Attribute::Dimmer, dimmer)]
+            .map(|(attr, value)| CueValue { chan: 1, attr, value })
+            .to_vec(),
+        ..Cue::default()
+    };
+    let show = Show::new(&[], &light_patch::selection::EMPTY_RIG);
+    let mut player = CuePlayer::new(vec![cue(0.0, 1.0), cue(0.5, 0.5)]);
+    player.go(&show);
+    player.tick(5.0);
+    player.pin();
+    player.go(&show);
+    for (tenths, gobo) in [(5_u8, 0.0), (15, 0.0), (25, 0.5), (35, 0.5), (45, 0.5)] {
+        player.set_elapsed(f32::from(tenths) / 10.0);
+        let out = player.output(&show);
+        assert_eq!(out[&(1, wheel.clone())], gobo, "{tenths} tenths in");
+        assert_eq!(out[&(1, Attribute::Strobe)], 1.0 - gobo, "{tenths} tenths in");
+        let dimmer = 1.0 - 0.5 * (f32::from(tenths) / 40.0).min(1.0);
+        assert!((out[&(1, Attribute::Dimmer)] - dimmer).abs() < 0.01, "the dimmer fades");
+    }
+}

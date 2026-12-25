@@ -230,6 +230,27 @@ fn the_rule_changed_while_stopped_takes_effect_on_the_next_block() {
     assert_eq!(outlet.block(false, None), 200, "held again: the frame at the stop");
 }
 
+/// A lit fixture given another address while stopped: dark at the old one, lit
+/// at the new, and what the show sends long after waits for play as before.
+#[test]
+fn a_patch_while_stopped_moves_the_frame_held() {
+    let mut outlet = Outlet::new(OnStop::Hold);
+    outlet.block(true, Some(200));
+    assert_eq!(outlet.stopped_for(10), 200);
+    outlet.controller.set_repatched(1);
+    assert_eq!(outlet.block(false, None), 200, "till the show is built for it");
+    outlet.block_with(false, &[(0, 0), (2, 200)]);
+    assert_eq!(outlet.sent(), [0, 0, 200]);
+    outlet.stopped_for(400);
+    outlet.block_with(false, &[(2, 10)]);
+    assert_eq!(outlet.sent(), [0, 0, 200], "held");
+    // Played on, patched while it plays, stopped: held as ever.
+    outlet.block(true, Some(50));
+    outlet.controller.set_repatched(2);
+    outlet.block(true, None);
+    assert_eq!(outlet.block(false, Some(0)), 50);
+}
+
 #[test]
 fn an_outlet_with_no_timeline_holds() {
     // Not connected to a transport (a graph with no lighting player has
@@ -379,4 +400,29 @@ fn a_black_out_goes_out_while_the_wire_is_parked() {
     source.set_hands(false, 0);
     outlet.block(false, Some(90));
     assert_eq!(sent(3.0), 200);
+}
+
+/// A seek that pre-rolls stops the transport to play on in a moment: no
+/// on-stop for it; a stop pressed meanwhile is one, from there.
+#[test]
+fn a_seeks_pre_roll_isnt_a_stop() {
+    for on_stop in [OnStop::Black, OnStop::FadeToBlack { seconds: 1.0 }] {
+        let mut outlet = Outlet::new(on_stop);
+        assert_eq!(outlet.block(true, Some(200)), 200);
+        outlet.controller.set_moving(1);
+        assert_eq!(outlet.stopped_for(15), 200, "held while it moves");
+        assert_eq!(outlet.block(true, Some(120)), 120, "and on at the new place");
+        assert_eq!(outlet.block(true, None), 120);
+        let _ = outlet.stopped_for(1);
+        assert_eq!(outlet.stopped_for(110), 0, "a stop once it plays on is a stop");
+        assert_eq!(outlet.block(true, Some(120)), 120);
+        outlet.controller.set_moving(2);
+        assert_eq!(outlet.stopped_for(15), 120);
+        outlet.controller.set_moving(0);
+        let first = outlet.block(false, None);
+        assert_eq!(outlet.stopped_for(110), 0, "a stop during a move goes dark");
+        if on_stop != OnStop::Black {
+            assert!(first > 100, "fading from its beginning: {first}");
+        }
+    }
 }

@@ -547,7 +547,7 @@ reasons! {
     }
     show::HandError {
         NotFound: NoSuchCue;
-        Refused: NoCues AtTheEnd AtTheStart;
+        Refused: NoCues AtTheEnd AtTheStart SongComing;
     }
     automation_writing::Refused {
         NotFound: Unresolved NoSuchTouch;

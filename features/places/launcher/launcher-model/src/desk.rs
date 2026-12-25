@@ -191,6 +191,9 @@ pub struct PhoneDesk {
     pub can_undo: bool,
     #[serde(default)]
     pub can_redo: bool,
+    /// There's a show to go back to: the song has lighting of its own.
+    #[serde(default)]
+    pub show: bool,
 }
 
 /// A position entry's point on the stage, metres.
@@ -697,7 +700,7 @@ impl PhoneDesk {
     /// - blue out: the washes in their bluest colour, dim, the rest out;
     /// - black out: every group's level column out.
     ///
-    /// `fade`: seconds each select fades in over.
+    /// `fade`: seconds each select fades in over, 0 a cut.
     #[must_use]
     pub fn hold_presses(&self, hold: crate::busk::Hold, fade: f32) -> Vec<DeskPress> {
         use crate::busk::Hold;
@@ -749,24 +752,24 @@ impl PhoneDesk {
                 }),
             }
         }
-        if fade > 0.0 {
-            let selected: Vec<u32> = out
-                .iter()
-                .filter_map(|press| {
-                    if let DeskPress::Select { column, .. } = press {
-                        Some(*column)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let fades = selected.into_iter().map(|column| DeskPress::Param {
-                column,
-                param: DeskParam::Fade,
-                value: fade,
-            });
-            out = fades.chain(out).collect();
-        }
+        // Always said, a cut too: a column keeps the fade its last look came
+        // in over, and a black out would take as long.
+        let selected: Vec<u32> = out
+            .iter()
+            .filter_map(|press| {
+                if let DeskPress::Select { column, .. } = press {
+                    Some(*column)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let fades = selected.into_iter().map(|column| DeskPress::Param {
+            column,
+            param: DeskParam::Fade,
+            value: fade,
+        });
+        out = fades.chain(out).collect();
         out
     }
 
@@ -1109,18 +1112,29 @@ impl PhoneDesk {
             .collect()
     }
 
-    /// Every running effect's speed times `by` (half or double time),
-    /// within the desk's range.
+    /// Every effect column's speed times `by` (half or double time), within
+    /// the desk's range: one that runs nothing now too, or its next effect
+    /// would run at the time it was left at.
     #[must_use]
     pub fn speed_presses(&self, by: f32) -> Vec<DeskPress> {
-        self.running()
-            .into_iter()
-            .map(|running| DeskPress::Param {
-                column: running.column,
-                param: DeskParam::Rate,
-                value: (running.rate * by).clamp(0.125, 8.0),
-            })
-            .collect()
+        let columns = self.groups.iter().filter_map(|group| group.column(Family::Fx));
+        columns.map(|column| speed_press(column.id, column.rate * by)).collect()
+    }
+
+    /// The running effects' speed times `by`: those a look just recalled set
+    /// to its own.
+    #[must_use]
+    pub fn running_speed_presses(&self, by: f32) -> Vec<DeskPress> {
+        let running = self.running().into_iter();
+        running.map(|running| speed_press(running.column, running.rate * by)).collect()
+    }
+}
+
+fn speed_press(column: u32, rate: f32) -> DeskPress {
+    DeskPress::Param {
+        column,
+        param: DeskParam::Rate,
+        value: rate.clamp(0.125, 8.0),
     }
 }
 

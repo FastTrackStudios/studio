@@ -28,7 +28,6 @@ struct State {
 
 /// The real DMX sender, as the service.
 pub struct ArtnetOut {
-    source: String,
     addrs: BindAddrs,
     /// The clock a frame's `at` counts from.
     start: Instant,
@@ -105,7 +104,6 @@ impl ArtnetOut {
         let usb = UsbPorts::new(ports);
         let sender = Self::bind(&outputs, source, addrs, &sent, usb.offering());
         ArtnetOut {
-            source: source.to_string(),
             addrs,
             start: Instant::now(),
             sent,
@@ -124,6 +122,8 @@ impl ArtnetOut {
 
     fn bind(outputs: &Outputs, source: &str, addrs: BindAddrs, sent: &Sent, usb: Offering) -> Sender {
         let counts = Arc::clone(sent);
+        // Its loopback offers to whatever USB ports run, so it outlives a
+        // change of outputs.
         let sender = Sender::bind_at(config_of(outputs), source, addrs).with_sink(Box::new(move |universe: u16, data: &[u8; 512]| {
             usb.offer(universe, data);
             let mut counts = lock(&counts);
@@ -145,10 +145,14 @@ impl DmxOut for ArtnetOut {
         }
         self.usb.follow(&next);
         if let OutputAction::SetEnabled { enabled } = action {
-            state.sender.set_enabled(enabled);
+            // Off, every node is told, and lets go at once.
+            if enabled {
+                state.sender.restart();
+            } else {
+                state.sender.stop();
+            }
         } else {
-            state.sender.stop();
-            state.sender = Self::bind(&next, &self.source, self.addrs, &self.sent, self.usb.offering());
+            state.sender.reconfigure(config_of(&next), self.addrs);
             // A universe that's gone or changed starts its count afresh.
             lock(&self.sent).retain(|universe, _| next.get(*universe) == state.outputs.get(*universe));
         }

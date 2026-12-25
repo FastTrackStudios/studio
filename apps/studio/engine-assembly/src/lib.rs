@@ -439,10 +439,21 @@ pub struct Engine {
     /// The fixtures under test (`playback.test_fixture`): held above the
     /// show, as bytes laid over the outlet's frame, until released.
     fixture_tests: Mutex<playback::Tests>,
+    /// One desk press at a time: each is laid over what the one before left.
+    pressing: Mutex<()>,
+    /// One cue by hand at a time: its own, so a black out never waits for the
+    /// show a GO has built.
+    going: Mutex<()>,
+    /// Held while the outlet is told what hands have on the lights, so the last
+    /// told is what they have now.
+    telling: Mutex<()>,
     /// The stage frozen (`playback.freeze`): every fixture's bytes as they
     /// were when it froze and the level its intensity is held at, laid
     /// over the outlet's frame under the fixtures under test.
     frozen: Mutex<Option<(Vec<parts::lighting::Frozen>, f32)>>,
+    /// The song on its way lets go of the freeze when it lands: till then the
+    /// stage is the song's it was pressed in.
+    freeze_lands: std::sync::atomic::AtomicBool,
     /// What a desk press reads of the project (the desk, the lighting
     /// items' press starts, the tempo), kept while a batch of presses is
     /// held (`hold_lighting_builds`): read once for the batch, not cloned
@@ -873,6 +884,9 @@ fn start_shared(
         swapped: std::collections::BTreeSet::new(),
         switching: false,
         lit_from: None,
+        repatched: false,
+        repatching: false,
+        repatched_at: None,
         effect_library: None,
         effects_changed: 0,
         cooked_ahead: None,
@@ -964,7 +978,7 @@ fn start_shared(
     let dmx = dmx_outlet::Target::default();
     if config.dmx == DmxOutput::Sender {
         let sender: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new(
-            "Studio",
+            &source_name(std::env::current_exe().ok().as_deref()),
             dmx_artnet::BindAddrs::default(),
         )));
         dmx.set(Some(sender));
@@ -1113,6 +1127,7 @@ fn start_shared(
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),
             heard: BTreeMap::new(),
+            looked_us: 0,
         }),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),
@@ -1126,7 +1141,11 @@ fn start_shared(
         paired: Mutex::new(None),
         drums_moved: Mutex::new(None),
         fixture_tests: Mutex::default(),
+        pressing: Mutex::default(),
+        going: Mutex::default(),
+        telling: Mutex::default(),
         frozen: Mutex::new(None),
+        freeze_lands: std::sync::atomic::AtomicBool::new(false),
         press_reads: std::sync::Arc::default(),
         played_when_looked: std::sync::atomic::AtomicBool::new(false),
         venue_steps: Mutex::default(),
@@ -1317,7 +1336,14 @@ impl Engine {
         };
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);
-            self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
+            // A panic is no step of the document's either: counted as one,
+            // the next undo would pass over a venue's edit before it.
+            if !matches!(
+                action,
+                Action::LightSafety(light_safety::SafetyAction::Panic | light_safety::SafetyAction::ClearPanic)
+            ) {
+                self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
+            }
         }
         // A song switched to by whatever ran (a setlist's perform, a file
         // opened): its on-open steps, once. Not while a load goes on: the
@@ -1349,6 +1375,16 @@ pub fn catalog() -> serde_json::Value {
 }
 
 /// Seconds since 1970, for the history's steps and the song's files.
+/// What the app at `program` is called on an sACN network. A receiver knows a
+/// source by its name's identifier: two apps on one machine under one name
+/// would be one source with two minds, and either ending would end both.
+fn source_name(program: Option<&std::path::Path>) -> String {
+    match program.and_then(|program| program.file_stem()) {
+        Some(name) => format!("Studio ({})", name.to_string_lossy()),
+        None => "Studio".to_owned(),
+    }
+}
+
 fn now_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -134,3 +134,70 @@ fn the_last_good_frame_is_kept_across_rebuilds() {
         "the frame before the error, across the rebuild"
     );
 }
+
+/// `clip`'s values at `secs`, from a player made now.
+fn values_at(library: &Library, last_good: &crate::show::LastGood, clip: &PerFrameClip, secs: f32) -> Vec<(u32, f32)> {
+    let mut out = Vec::new();
+    let at = PerFrameAt {
+        secs,
+        ..PerFrameAt::default()
+    };
+    per_frame(library, last_good)
+        .player(&[Arc::new(clip.clone())])
+        .frame(clip, at, &mut out);
+    out.iter().map(|v| (v.chan, v.value)).collect()
+}
+
+/// A module saved broken while an effect that uses it plays: the effect plays
+/// on with the module it had, in lights built after too.
+#[test]
+fn an_effect_plays_on_with_the_module_it_had_when_a_new_one_is_broken() {
+    let mut library = roomy();
+    library.set_module("level", "return { of = function() return 0.25 end }");
+    let effect = "local level = use(\"level\")\nreturn {\n\tabout = \"a module's level\",\n\tframe = function(ctx, fixture, params) return { Dimmer = level.of() } end,\n}\n";
+    assert_eq!(library.load("levelled", effect), Loaded::Ok);
+    let clip = PerFrameClip {
+        effect: "levelled".into(),
+        ..clip(None, None)
+    };
+    let last_good = crate::show::LastGood::default();
+    let good = values_at(&library, &last_good, &clip, 0.5);
+    assert_eq!(good.len(), 4);
+    library.set_module("level", "return { of = function( }");
+    assert!(!library.reload_all().is_empty());
+    assert_eq!(values_at(&library, &crate::show::LastGood::default(), &clip, 0.5), good);
+}
+
+/// Two clips of an effect on fixtures of their own: one failing gets its own
+/// last good frame, not the other's.
+#[test]
+fn a_clips_last_good_frame_is_its_own() {
+    let mut library = roomy();
+    assert_eq!(library.load("breaks", BREAKS), Loaded::Ok);
+    let first = PerFrameClip {
+        effect: "breaks".into(),
+        ..clip(None, None)
+    };
+    let mut second = first.clone();
+    for fixture in &mut second.fixtures {
+        fixture.chan += 10;
+    }
+    let last_good = crate::show::LastGood::default();
+    let good = [&first, &second].map(|clip| values_at(&library, &last_good, clip, 0.5));
+    assert_eq!([&first, &second].map(|clip| values_at(&library, &last_good, clip, 2.0)), good);
+}
+
+/// A frame that divides nought by nought gives the last good one.
+#[test]
+fn a_value_that_is_no_number_is_a_frame_that_failed() {
+    let mut library = roomy();
+    let effect = "return {\n\tabout = \"no number after a second\",\n\tframe = function(ctx, fixture, params) return { Dimmer = ctx.secs > 1 and 0/0 or 0.5 } end,\n}\n";
+    assert_eq!(library.load("nought", effect), Loaded::Ok);
+    let clip = PerFrameClip {
+        effect: "nought".into(),
+        ..clip(None, None)
+    };
+    let last_good = crate::show::LastGood::default();
+    let good = values_at(&library, &last_good, &clip, 0.5);
+    assert_eq!(values_at(&library, &last_good, &clip, 2.0), good);
+}

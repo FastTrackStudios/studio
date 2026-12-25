@@ -520,7 +520,18 @@ impl Live {
     /// taken by `by` from `since`; a column or entry gone since it was
     /// recorded, or a pin column the automation can't take, left out.
     pub(crate) fn recall(&mut self, desk: &Desk, cell: &LookCell, by: &crate::Owner, since: Option<f64>, keep: &[crate::ColumnId]) {
+        // A hit held down is the hand's until it's let go, whatever look is
+        // taken meanwhile.
+        let held = self.columns.iter().filter(|(_, state)| !state.held.is_empty());
+        let held: Vec<_> = held
+            .map(|(id, state)| (*id, state.held.clone(), state.owner.clone(), state.since))
+            .collect();
+        let mut left: alloc::collections::BTreeMap<_, _> = self.columns.iter().map(|(id, state)| (*id, state.left(since))).collect();
         self.release_all_but(desk, keep);
+        for (column, held, owner, since) in held {
+            let state = self.columns.entry(column).or_default();
+            (state.held, state.owner, state.since) = (held, owner, since);
+        }
         for each in &cell.columns {
             let Some(column) = desk.column(each.column) else { continue };
             if *by == crate::Owner::Auto && column.tier == crate::Tier::Pin {
@@ -538,6 +549,7 @@ impl Live {
             state.params = each.params;
             state.owner = by.clone();
             state.since = since;
+            (state.leaving, state.arrived) = (left.remove(&column.id).unwrap_or_default(), false);
         }
     }
 }

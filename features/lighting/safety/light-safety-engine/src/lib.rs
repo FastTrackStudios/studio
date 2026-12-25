@@ -40,11 +40,15 @@
 //! the new one what the old one remembers ([`SafetyState::carry_from`]), or
 //! every edit would let a second's flashes through again.
 //!
-//! [`clamp_dimmer_bytes`] is the strobe rule (and panic) over encoded DMX
+//! [`wire`] is the ceiling again on the bytes as they go out, after all that
+//! can change them once a frame is made.
+//!
+//! [`clamp_dimmer_bytes`] is the strobe rule over encoded DMX
 //! bytes, for proving it on recorded frames.
 
 pub mod movement;
 pub mod strobe;
+pub mod wire;
 
 use fixture::{Attribute, ChanId};
 use light_arena::Map;
@@ -85,13 +89,20 @@ struct Memory {
     shutter: Shutter,
     /// What this frame asks of it, under a ceiling.
     asked: Asked,
+    /// Its shutter is sent closed (0, where that isn't open), under a ceiling:
+    /// opening again is a flash.
+    shut: bool,
+    /// It was in the last frame.
+    was_shut: bool,
     /// Its movement limits keep it dark this frame.
     dark: bool,
     /// Its light's flashes.
     flashes: Flashes,
     /// Its shutter's, while it strobes.
     turns: Flashes,
-    /// How far its shutter is to its next, 0 to 1; `None`: it doesn't strobe.
+    /// How far its shutter is to its next, 0 to 1 (on the wire, at the end of
+    /// the frame; past 1 for a frame, one just made in the dark); `None`: it
+    /// doesn't strobe.
     turn: Option<f64>,
 }
 
@@ -109,6 +120,8 @@ impl Memory {
                 dims: false,
             },
             asked: Asked::Still,
+            shut: false,
+            was_shut: false,
             dark: false,
             flashes: Flashes::NONE,
             turns: Flashes::NONE,
@@ -129,18 +142,31 @@ impl Memory {
         let room = if limited { 0 } else { frame.allowed.saturating_sub(lights) };
         // Its next flash is seen, and has to fit too.
         let sent = self.shutter.under(self.asked, room).and_then(|(value, hz)| {
-            let turned = self.turn.map_or(1.0, |was| f64::from(hz).mul_add(frame.seconds, was));
-            let seen = turned >= 1.0 && self.level >= FALL;
-            (!seen || self.flashed(frame) < frame.allowed).then_some((value, turned, seen))
+            let step = f64::from(hz) * frame.seconds;
+            let (seen, left) = if frame.on_wire {
+                // One comes as it starts, then while a frame is out, by that
+                // frame's light: told by the next's, one behind a light just
+                // gone out was never counted. In the dark, it's still this
+                // one if the light is there a frame later (a fixture is late).
+                let was = self.turn.unwrap_or(0.0);
+                let turned = was + step;
+                let seen = (self.turn.is_none() || turned >= 1.0) && self.level >= wire::SWING;
+                let late = !seen && turned >= 1.0 && was < 1.0;
+                (seen, if late { turned } else { turned.fract() })
+            } else {
+                let turned = self.turn.map_or(1.0, |was| was + step);
+                (turned >= 1.0 && self.level >= FALL, turned.fract())
+            };
+            (!seen || self.flashed(frame) < frame.allowed).then_some((value, left, seen))
         });
-        let Some((value, turned, seen)) = sent else {
+        let Some((value, left, seen)) = sent else {
             self.turn = None;
             return self.shutter.open;
         };
         if seen {
             self.turns.add(frame.now);
         }
-        self.turn = Some(turned.fract());
+        self.turn = Some(left);
         value
     }
 
@@ -149,6 +175,7 @@ impl Memory {
         Went {
             low: self.low,
             level: self.level,
+            shut: self.was_shut,
             flashes: self.flashes.next,
             turns: self.turns.next,
             turn: self.turn,
@@ -161,6 +188,7 @@ impl Memory {
 struct Went {
     low: f32,
     level: f32,
+    shut: bool,
     flashes: usize,
     turns: usize,
     turn: Option<f64>,
@@ -196,6 +224,8 @@ pub struct SafetyState {
     movers: Vec<Mover>,
     /// The wire holds the frame of a stop: no head turns.
     held: bool,
+    /// It's [`wire`]'s, which counts the light's flashes itself.
+    on_wire: bool,
     /// What the last frames left, a ring: the next goes at `next`. Empty
     /// without [`taking_back`](Self::taking_back).
     past: Vec<After>,
@@ -224,6 +254,7 @@ impl SafetyState {
             beat: Beat::default(),
             movers: Vec::new(),
             held: false,
+            on_wire: false,
             past: Vec::new(),
             next: 0,
         }
@@ -297,6 +328,7 @@ impl SafetyState {
             for (memory, was) in fixtures.iter_mut().zip(&after.fixtures) {
                 (memory.low, memory.level, memory.turn) = (was.low, was.level, was.turn);
                 (memory.flashes.next, memory.turns.next) = (was.flashes, was.turns);
+                memory.was_shut = was.shut;
             }
             // Held, a head is where the wire has it.
             for (mover, was) in movers.iter_mut().zip(&after.movers).filter(|_| !*held) {
@@ -445,12 +477,15 @@ impl SafetyState {
                 colour: _,
                 shutter: _,
                 asked: _,
+                shut: _,
+                was_shut,
                 dark: _,
                 flashes,
                 turns,
                 turn,
             } = &older.fixtures[old];
             (memory.low, memory.level, memory.turn) = (*low, *level, *turn);
+            memory.was_shut = *was_shut;
             memory.flashes.clone_from(flashes);
             memory.turns.clone_from(turns);
             for (after, was) in self.past.iter_mut().zip(&older.past).filter(|_| taken) {
@@ -510,16 +545,28 @@ struct Frame {
     seconds: f64,
     allowed: usize,
     panic: bool,
+    on_wire: bool,
 }
+
+/// Half a frame at the slowest DMX is sent, seconds.
+const MOST_SLACK: f64 = 0.02;
 
 impl Frame {
     fn advance(rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> Frame {
         let step = f64::from(frame_seconds.max(0.0));
         state.now += step;
+        Frame {
+            on_wire: state.on_wire,
+            ..Frame::at(rules, state.now, step)
+        }
+    }
+
+    /// The frame at `now`, `step` after the last.
+    fn at(rules: &SafetyRules, now: f64, step: f64) -> Frame {
         // A second's frames back, as `light_frames::flashing` counts them:
         // a flash exactly a second ago is out (half a frame of slack for
-        // the clock's rounding).
-        let window = step.mul_add(-0.5, 1.0);
+        // the clock's rounding; no more after a frame that came late).
+        let window = 1.0 - (step * 0.5).min(MOST_SLACK);
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -527,11 +574,12 @@ impl Frame {
         )]
         let allowed = (rules.strobe.max_hz.min(rules.venue_ceiling_hz).max(0.0).floor() as usize).min(FLASH_MEMORY);
         Frame {
-            now: state.now,
-            since: state.now - window,
+            now,
+            since: now - window,
             seconds: step,
             allowed,
             panic: rules.panic,
+            on_wire: false,
         }
     }
 }
@@ -548,7 +596,13 @@ enum Outcome {
 /// What flashes is its light: `level` in its colour.
 fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
     let mut outcome = Outcome::Passed;
+    // As it's sent: past full is full, whatever adds up to it.
+    let level = level.clamp(0.0, 1.0);
     let mut out = level;
+    if std::mem::replace(&mut memory.was_shut, memory.shut) && !memory.shut {
+        // Dark till now, whatever its dimmer said.
+        (memory.low, memory.level) = (0.0, 0.0);
+    }
     let colour = memory.colour.unwrap_or(1.0).clamp(0.0, 1.0);
     let mut flash = false;
     if memory.dark || (frame.panic && !memory.guard.is_some_and(|g| g.survives_blackout)) {
@@ -561,7 +615,7 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
             }
         }
         let light = out * colour;
-        if light >= RISE && (memory.low < FALL || light - memory.low >= RISE) {
+        if !frame.on_wire && light >= RISE && (memory.low < FALL || light - memory.low >= RISE) {
             if memory.flashed(frame) >= frame.allowed {
                 // The light it had, in this colour. A protected range still
                 // holds over a held level.
@@ -589,13 +643,13 @@ fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut Safety
         let (pan, tilt) = ((mover.chan, Attribute::Pan), (mover.chan, Attribute::Tilt));
         let asked = (values.get(&pan).copied().unwrap_or(0.0), values.get(&tilt).copied().unwrap_or(0.0));
         let turned = mover.turn(asked, seconds, *held);
-        if !mover.limited {
-            continue;
-        }
         for (key, deg) in [(pan, turned.aim.0), (tilt, turned.aim.1)] {
             if let Some(value) = values.get_mut(&key) {
                 *value = deg;
             }
+        }
+        if !mover.limited {
+            continue;
         }
         reading.stopped += u32::from(turned.stopped);
         reading.darkened += u32::from(turned.dark);
@@ -644,15 +698,26 @@ pub fn clamp_colours(
     let ceiling = rules.strobe.max_hz.min(rules.venue_ceiling_hz) < DMX_MAX_FLASH_HZ;
     turn_heads(values, state, frame_seconds, &mut reading);
     for memory in &mut state.fixtures {
-        (memory.colour, memory.asked) = (None, Asked::Still);
+        (memory.colour, memory.asked, memory.shut) = (None, Asked::Still, false);
     }
     for ((chan, attribute), value) in values.iter_mut() {
         match attribute {
             Attribute::Strobe => {
-                if rules.panic || !rules.strobe.enabled {
+                if rules.panic && !state.guard(*chan).is_some_and(|g| g.survives_blackout) {
                     *value = 0.0;
+                } else if !rules.strobe.enabled {
+                    // Not strobing: open, or shut where it was asked to be.
+                    // Opened and shut it flashes all the same.
+                    let memory = state.find(*chan);
+                    if *value != 0.0 {
+                        *value = memory.as_ref().map_or(0.0, |memory| memory.shutter.open);
+                    }
+                    if let Some(memory) = memory {
+                        memory.shut = *value == 0.0 && memory.shutter.open > 0.0;
+                    }
                 } else if ceiling && let Some(memory) = state.find(*chan) {
                     memory.asked = memory.shutter.asked(*value);
+                    memory.shut = *value == 0.0 && memory.shutter.open > 0.0;
                 } else if ceiling {
                     *value = 0.0;
                 }
@@ -724,7 +789,8 @@ pub fn clamp_colours(
     reading
 }
 
-/// The strobe ceiling and panic over encoded bytes: `dimmers` are the
+/// The strobe ceiling over encoded bytes (a panic is [`clamp`]'s, which
+/// knows the lights that stay lit through one): `dimmers` are the
 /// offsets of dimmer channels in `levels`, and memory `i` of `state`
 /// ([`SafetyState::for_channels`]) is `dimmers[i]`'s. Allocates nothing.
 pub fn clamp_dimmer_bytes(
@@ -734,7 +800,10 @@ pub fn clamp_dimmer_bytes(
     state: &mut SafetyState,
     frame_seconds: f32,
 ) -> SafetyReading {
-    let frame = Frame::advance(rules, state, frame_seconds);
+    let frame = Frame {
+        panic: false,
+        ..Frame::advance(rules, state, frame_seconds)
+    };
     let mut reading = SafetyReading {
         panic: rules.panic,
         ..SafetyReading::default()

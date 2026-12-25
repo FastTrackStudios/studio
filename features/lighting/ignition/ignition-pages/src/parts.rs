@@ -42,6 +42,13 @@ impl Grab {
         all.push((pointer, held));
     }
 
+    /// `held` is drawn no more: what its finger does now isn't its.
+    pub fn forget(mut self, held: Held) {
+        if let Ok(mut all) = self.0.try_write() {
+            all.retain(|(_, each)| *each != held);
+        }
+    }
+
     fn moved(self, pointer: i32, at: (f64, f64)) {
         let held = self.0.peek().iter().find(|(each, _)| *each == pointer).map(|(_, held)| *held);
         if let Some(held) = held {

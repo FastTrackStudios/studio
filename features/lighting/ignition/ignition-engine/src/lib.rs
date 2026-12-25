@@ -85,7 +85,7 @@ pub struct Ignition {
     /// runs its clock.
     paged: bool,
     /// The hits and fills down since when, and the releases waiting for
-    /// theirs to play out ([`HIT_PLAYS_FOR`]), milliseconds.
+    /// theirs to play out ([`launcher_model::busk::HIT_PLAYS_FOR_MS`]), milliseconds.
     down: Vec<(FxItem, f64)>,
     later: Vec<(f64, FxItem, Drive)>,
     history: desk_items::look_history::LookHistory,
@@ -94,10 +94,6 @@ pub struct Ignition {
     /// Counted up by each change of the desk, its palettes or what's live.
     changes: u64,
 }
-
-/// How long a hit or fill plays at least, milliseconds: a tap's release
-/// waits this long after its press.
-const HIT_PLAYS_FOR: f64 = 600.0;
 
 /// What of the lights is made again: the desk's part over the show, or all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -265,6 +261,14 @@ impl Ignition {
 
     /// A press on the busk's controls, done.
     pub fn busk_press(&mut self, press: BuskPress) {
+        // A master moved elsewhere (an agent, another window) isn't put back
+        // by moving another.
+        let now = self.live.masters;
+        self.busk.masters = launcher_model::busk::Masters {
+            intensity: now.intensity,
+            fx_size: now.fx_size,
+            fx_speed: now.fx_speed,
+        };
         let drives = self.busk.press(press);
         self.drive(drives);
     }
@@ -417,6 +421,10 @@ impl Ignition {
 
     fn lock(&mut self, cues: playback::SongCues) {
         for lock in self.live.locks_for(&self.desk, cues) {
+            // What a hold took is its own until it's let go.
+            if self.busk.hold.is_some() && matches!(lock, PlaybackAction::LockColumn { on: false, .. }) {
+                continue;
+            }
             self.quietly(&lock);
         }
     }
@@ -434,6 +442,15 @@ impl Ignition {
             fade: (fade > 0.0).then_some(fade),
             keep: Vec::new(),
         });
+        // Its effects run at their own speed: at half or double time, as the
+        // pad says (`Drive::Speed` only comes as it's pressed).
+        if self.busk.time != launcher_model::busk::TimeScale::Normal {
+            // A protected column kept its own through the recall.
+            let kept: Vec<u32> = self.desk.columns.iter().filter(|c| c.protected).map(|c| c.id.0).collect();
+            let mut presses = self.phone_desk().running_speed_presses(self.busk.time.factor());
+            presses.retain(|one| !matches!(one, DeskPress::Param { column, .. } if kept.contains(column)));
+            self.desk_presses(presses);
+        }
     }
 
     fn drive_one(&mut self, drive: Drive) {
@@ -472,7 +489,13 @@ impl Ignition {
                 }
                 self.desk_presses(desk.strength_presses(&item, strength));
             }
-            Drive::BuildEnd { item } => self.run_fx(self.phone_desk().item_presses(&item, false)),
+            Drive::BuildEnd { item } => {
+                let desk = self.phone_desk();
+                self.run_fx(desk.item_presses(&item, false));
+                // As strong as it was let go at, its columns would play every
+                // hit after it that faint.
+                self.desk_presses(desk.strength_presses(&item, 1.0));
+            }
             Drive::Speed(by) => self.desk_presses(self.phone_desk().speed_presses(by)),
             Drive::Desk(presses) => self.desk_presses(presses),
             Drive::Masters(m) => self.quietly(&PlaybackAction::SetMasters {
@@ -509,7 +532,12 @@ impl Ignition {
             self.down.push((item.clone(), self.last));
             return true;
         }
-        let Some(at) = self.down.iter().find(|(was, _)| was == item).map(|(_, at)| at + HIT_PLAYS_FOR) else {
+        let Some(at) = self
+            .down
+            .iter()
+            .find(|(was, _)| was == item)
+            .map(|(_, at)| at + launcher_model::busk::HIT_PLAYS_FOR_MS)
+        else {
             return true;
         };
         if self.last < at {

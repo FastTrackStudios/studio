@@ -151,9 +151,18 @@ pub fn tags(desk: &Desk, item: FxItem, tags: Vec<String>) -> Vec<DeskAction> {
         .collect()
 }
 
+/// The number of `column`'s next entry: none it has, nor one a saved look
+/// still asks for (its entry removed), or that look would play the new one.
+fn next_entry(desk: &Desk, column: &playback::Column) -> u32 {
+    let cells = desk.looks.iter().flat_map(|look| &look.cells).flat_map(|cell| &cell.columns);
+    let asked = cells.filter(|cell| cell.column == column.id).flat_map(|cell| &cell.live);
+    let had = column.entries.iter().map(|entry| &entry.id);
+    had.chain(asked).map(|id| id.0).max().map_or(1, |most| most + 1)
+}
+
 /// `palette` as a new entry `name`, the last of its column.
-fn entry(column: &playback::Column, name: String, kind: PaletteKind, palette: String) -> (u32, DeskAction) {
-    let id = column.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
+fn entry(desk: &Desk, column: &playback::Column, name: String, kind: PaletteKind, palette: String) -> (u32, DeskAction) {
+    let id = next_entry(desk, column);
     let entry = Entry {
         id: EntryId(id),
         name,
@@ -187,7 +196,7 @@ pub fn gel(desk: &Desk, palettes: &Palettes, name: &str, css: &str, columns: &[u
         .iter()
         .filter_map(|id| desk.column(ColumnId(*id)))
         .filter(|column| column.entries.iter().all(|entry| entry.name != name))
-        .map(|column| entry(column, name.to_owned(), PaletteKind::Colour, name.to_owned()).1)
+        .map(|column| entry(desk, column, name.to_owned(), PaletteKind::Colour, name.to_owned()).1)
         .collect();
     edits
 }
@@ -223,9 +232,9 @@ pub fn effect(desk: &Desk, palettes: &Palettes, column: u32, effect: &str) -> Op
             |p| p.name.clone(),
         );
     let taken = into.entries.iter().any(|e| e.name == effect);
-    let next = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
+    let next = next_entry(desk, into);
     let name = if taken { format!("{effect} {next}") } else { effect.to_owned() };
-    let (id, add) = entry(into, name, PaletteKind::Fx, palette);
+    let (id, add) = entry(desk, into, name, PaletteKind::Fx, palette);
     edits.desk.push(add);
     Some((edits, id))
 }
@@ -269,7 +278,12 @@ fn into_live(palettes: &Palettes, base: &Scheme, slots: Vec<(String, String)>) -
             },
         });
     }
-    steps.extend(slots.into_iter().map(|(slot, colour)| PaletteAction::SetSchemeSlot {
+    // What it has already is no edit.
+    let live = palettes.scheme_named(LIVE_SCHEME);
+    let changed = slots
+        .into_iter()
+        .filter(|(slot, colour)| live.and_then(|live| live.slots.get(slot)) != Some(colour));
+    steps.extend(changed.map(|(slot, colour)| PaletteAction::SetSchemeSlot {
         scheme: LIVE_SCHEME.to_owned(),
         slot,
         colour: Some(colour),

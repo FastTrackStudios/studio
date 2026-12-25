@@ -145,6 +145,19 @@ pub fn released(key: &str) -> Option<String> {
     chord(key, false, false, false, false).map(|chord| chord.key)
 }
 
+/// The key a key-up lets go, of those `held` (by the name each went down
+/// with): the one it names, else the one where it is on the keyboard, as
+/// [`under_alt`] named it with Option (Alt) held. macOS makes a symbol of
+/// one, and either can be let go first.
+pub fn let_go(key: &str, code: &str, alt: bool, held: impl Fn(&str) -> bool) -> Option<String> {
+    let named = released(key);
+    let placed = under_alt(code);
+    if named.as_deref().is_some_and(&held) {
+        return named;
+    }
+    placed.filter(|placed| alt || held(placed)).or(named)
+}
+
 /// The actions a Studio command in `run` asks for now, in order; `None`
 /// when `run` names no command (a named action, run as it is, or an id
 /// not served).
@@ -229,6 +242,17 @@ mod tests {
         assert!(chord("Shift", false, false, true, false).is_none(), "a modifier alone is no key");
         assert_eq!(released("ArrowLeft").as_deref(), Some("left"));
         assert_eq!(released("z").as_deref(), Some("z"));
+        let v = |held: &str| held == "v";
+        assert_eq!(let_go("√", "KeyV", true, v).as_deref(), Some("v"), "Option+V let go on a Mac");
+        assert_eq!(let_go("v", "KeyV", false, v).as_deref(), Some("v"));
+        assert_eq!(let_go("ArrowLeft", "ArrowLeft", true, |_| false).as_deref(), Some("left"));
+        // A French keyboard's A is where an American one's Q is.
+        assert_eq!(let_go("a", "KeyQ", true, |held| held == "a").as_deref(), Some("a"));
+        assert_eq!(
+            let_go("a", "KeyQ", false, |held| held == "q").as_deref(),
+            Some("q"),
+            "Alt let go first"
+        );
     }
 
     /// The window's chords are the keymap's, on ⌘ and on Ctrl alike, so

@@ -156,7 +156,7 @@ fn a_plan_of_library_looks_lights_the_rig() {
                 beat,
                 bar: beat / 4.0 + 1.0,
                 beats_per_bar: 4.0,
-                sections: Vec::new(),
+                ..Clock::default()
             },
             at,
         );
@@ -342,6 +342,24 @@ fn a_tapped_hit_plays_out() {
     assert!(!flashed(&ignition), "let go");
 }
 
+/// A build of a library effect let go at a third leaves its columns at full:
+/// the next hit isn't that faint.
+#[test]
+fn a_build_let_go_leaves_the_next_hit_at_full() {
+    let mut ignition = room();
+    let _ = frames(&mut ignition, 1, 4);
+    let item = FxItem::Effect("flash".to_owned());
+    let build = |strength| Drive::Build {
+        item: item.clone(),
+        strength,
+    };
+    ignition.ask(LightAsk::Drives(vec![build(0.0), build(0.3)]));
+    let levels = |ignition: &Ignition| ignition.live().columns.values().map(|c| c.params.level).fold(1.0, f32::min);
+    assert!((levels(&ignition) - 0.3).abs() < 0.01, "built to a third");
+    ignition.ask(LightAsk::Drives(vec![Drive::BuildEnd { item: item.clone() }]));
+    assert!((levels(&ignition) - 1.0).abs() < 0.01, "let go: {}", levels(&ignition));
+}
+
 /// A cue taken while the song is stopped shows the stage there, and holds it.
 #[test]
 fn a_stopped_song_moved_shows_the_show_there() {
@@ -395,5 +413,46 @@ fn a_look_taken_before_the_first_cue_lights_the_stage() {
         ignition.ask(LightAsk::Look(LookPress::New(name.to_owned())));
         let still = run(&mut ignition, from, 40, &stopped(1.5));
         assert!(still > dark, "{name} made: {still} over {dark}");
+    }
+}
+
+/// At half time a look taken runs its effects at half their speed too.
+#[test]
+fn a_look_taken_at_half_time_runs_at_half() {
+    let rates = |half: bool| {
+        let mut ignition = room();
+        if half {
+            ignition.busk_press(BuskPress::Time(launcher_model::busk::TimeScale::Half));
+        }
+        for energy in [0.6, 0.8] {
+            ignition.busk_press(BuskPress::Change {
+                change: Change::Look(Some("Groove Drive".to_owned())),
+                at: 100.0,
+            });
+            ignition.busk_press(BuskPress::Change {
+                change: Change::Energy(energy),
+                at: 200.0,
+            });
+        }
+        let running = ignition.phone_desk().running();
+        running.into_iter().map(|each| each.rate).collect::<Vec<f32>>()
+    };
+    let (own, half) = (rates(false), rates(true));
+    assert!(!own.is_empty(), "the look runs an effect");
+    let halved: Vec<f32> = own.iter().map(|rate| (rate * 0.5).clamp(0.125, 8.0)).collect();
+    assert_eq!(half, halved);
+}
+
+/// Song cues switched while a hold is up: what the hold took stays its own.
+#[test]
+fn song_cues_switched_in_a_hold_leave_it_locked() {
+    let mut ignition = room();
+    ignition.busk_press(BuskPress::Hold(Hold::WalkIn));
+    let locked = |ignition: &Ignition| ignition.live().columns.values().filter(|c| c.locked).count();
+    let held = locked(&ignition);
+    assert!(held > 0, "the hold locks what it takes");
+    for cues in [launcher_model::busk::SongCues::Off, launcher_model::busk::SongCues::All] {
+        ignition.busk_press(BuskPress::SongCues(cues));
+        assert_eq!(locked(&ignition), held, "{cues:?}");
     }
 }

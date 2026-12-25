@@ -1154,3 +1154,140 @@ fn every_mover_reaches_the_audience_from_front_to_back() {
         }
     }
 }
+
+/// The towers' level over `beats` at 120 bpm, 20 frames a beat: `clips` on
+/// lane 1 (the wall bars' colour), 2 (the towers' colour) and 3 (their
+/// level).
+fn tower_levels(room: &project::ProjectState, clips: &[Clip], beats: u64) -> Vec<f32> {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON);
+    let lamps = &room.patch.groups().iter().find(|g| g.name == "Tower Lamps").unwrap().chans;
+    let mut item = LightingItem::default();
+    for (n, name) in ["Wall Bars colour", "Tower Lamps colour", "Towers level"].into_iter().enumerate() {
+        item.lanes.push(Lane {
+            column: Some(column(room, name)),
+            ..Lane::new(LaneId(u32::try_from(n + 1).unwrap()), format!("lane {n}"))
+        });
+    }
+    item.clips.extend(clips.iter().cloned().map(|clip| (clip.id, clip)));
+    let items = [item.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0)];
+    let played = desk_items::played(
+        &items,
+        &room.show.desk,
+        &playback::Live::default(),
+        &room.show.palettes,
+        &tempo,
+        DESK,
+    );
+    let mut lights = ItemLights::build(&PlayingItems {
+        stage: Arc::new(Stage::from_project(&room.patch, &room.fixtures, &room.show)),
+        lists: &show_cook::items::Lists::default(),
+        items: &played,
+        tempo: &tempo,
+        rate: SampleRate::constant(48_000),
+        hz: 40,
+        hand: None,
+    });
+    (0..beats * 20)
+        .map(|k| {
+            let frame = lights.evaluate_at(k, time::Seconds(k as f64 / 40.0), 0.0);
+            let read = stage_picture::readings(&room.patch, &room.fixtures, |u| frame.universe(u));
+            let of = read.iter().filter(|r| lamps.contains(&r.fixture.chan)).map(|r| r.fixture.intensity);
+            of.sum::<f32>() / lamps.len() as f32
+        })
+        .collect()
+}
+
+/// A press of `entry` on `lane` from `start` for `length` beats, coming in
+/// over `fade_in`.
+fn faded(id: u32, lane: u32, start: f64, length: f64, entry: &str, fade_in: f64) -> Clip {
+    Clip {
+        fade_in,
+        ..Clip::new(ClipId(id), LaneId(lane), start, length, ClipContent::Press { entry: entry.into() })
+    }
+}
+
+fn assert_alike(beside: &[f32], alone: &[f32]) {
+    for (k, (alone, beside)) in alone.iter().zip(beside).enumerate() {
+        assert!((alone - beside).abs() < 0.03, "frame {k}: {beside}, alone {alone}");
+    }
+}
+
+/// The towers come up over 8 beats; at beat 3 the wall bars change on their
+/// own lane, and at beat 5 again: the towers go on as if nothing had. The
+/// same where the change tracks.
+#[test]
+fn a_slow_fade_goes_on_while_another_lane_changes() {
+    let room = room();
+    let towers = [faded(1, 2, 0.0, 16.0, "Red", 0.0), faded(2, 3, 0.0, 16.0, "Full", 8.0)];
+    let alone = tower_levels(&room, &towers, 10);
+    assert!(
+        alone[70] < alone[190] * 0.7,
+        "still coming up at beat 3.5: {} of {}",
+        alone[70],
+        alone[190]
+    );
+    for tracks in [false, true] {
+        let mut clips = towers.to_vec();
+        clips.push(Clip {
+            tracks,
+            ..faded(3, 1, 3.0, 2.0, "Blue", 0.0)
+        });
+        clips.push(faded(4, 1, 5.0, 11.0, "Red", 0.0));
+        assert_alike(&tower_levels(&room, &clips, 10), &alone);
+    }
+}
+
+/// The towers go out over the 8 beats the wall bars take to change; the
+/// towers' colour is pressed again at every half beat of it, and they go out
+/// as if it hadn't been.
+#[test]
+fn what_is_going_out_goes_on_going_out_while_another_lane_changes() {
+    let room = room();
+    let level = [faded(1, 3, 0.0, 8.0, "Full", 0.0), faded(2, 1, 8.0, 12.0, "Blue", 8.0)];
+    let with = |colours: Vec<Clip>| tower_levels(&room, &level.iter().cloned().chain(colours).collect::<Vec<_>>(), 18);
+    let alone = with(vec![faded(3, 2, 0.0, 20.0, "Red", 0.0)]);
+    assert!(
+        alone[240] < alone[150] * 0.8 && alone[240] > alone[150] * 0.2,
+        "half out at beat 12: {} of {}",
+        alone[240],
+        alone[150]
+    );
+    let mut again = vec![faded(3, 2, 0.0, 8.5, "Red", 0.0)];
+    again.extend((0..15_u32).map(|n| faded(4 + n, 2, 8.5 + 0.5 * f64::from(n), 0.5, "Red", 0.0)));
+    again.push(faded(30, 2, 16.0, 4.0, "Red", 0.0));
+    assert_alike(&with(again), &alone);
+}
+
+/// A clip that fades in where another that faded in ends starts from what
+/// that one had come to, not from its own start.
+#[test]
+fn a_fade_after_a_fade_starts_from_where_the_first_arrived() {
+    let room = room();
+    let clips = [
+        faded(1, 2, 0.0, 16.0, "Red", 0.0),
+        faded(2, 3, 0.0, 8.0, "Full", 4.0),
+        faded(3, 3, 8.0, 8.0, "Full", 4.0),
+    ];
+    let levels = tower_levels(&room, &clips, 14);
+    let full = levels[150];
+    assert!(full > 0.1);
+    assert!(
+        levels[100..].iter().all(|level| (level - full).abs() < 0.03),
+        "{:?}",
+        &levels[150..200]
+    );
+}
+
+/// Two clips a hundredth of a beat apart, less than a frame: the second
+/// fades in from the dark between them, not from the show's first clip.
+#[test]
+fn a_gap_shorter_than_a_frame_is_still_what_the_next_fades_from() {
+    let room = room();
+    let clips = [
+        faded(1, 3, 0.0, 3.99, "Full", 0.0),
+        faded(2, 3, 4.0, 12.0, "Full", 4.0),
+        faded(3, 2, 0.0, 16.0, "Red", 0.0),
+    ];
+    let levels = tower_levels(&room, &clips, 10);
+    assert!(levels[90] < levels[190] * 0.3, "beat 4.5: {} of {}", levels[90], levels[190]);
+}

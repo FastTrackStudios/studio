@@ -290,7 +290,7 @@ impl Lights {
         // values (old Studio's viz `playback.rs`, the recital show,
         // voyager f2941105).
         for (chan, attr) in ringing.keys() {
-            if matches!(attr, Attribute::ColorAdd { .. }) {
+            if matches!(attr, Attribute::ColorAdd { .. }) && state.stage.mixes(*chan) {
                 intents.remove(chan);
             }
         }

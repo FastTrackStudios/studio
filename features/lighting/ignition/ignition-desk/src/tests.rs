@@ -55,6 +55,29 @@ fn an_effect_is_entered_with_its_palette_and_a_second_one_is_told_apart() {
     assert!(edits::effect(&desk, &palettes, 9, "flash").is_none());
 }
 
+/// An entry removed that a saved look still asks for: the next one added
+/// isn't given its number, or the look would play that.
+#[test]
+fn a_removed_entrys_number_stays_the_saved_looks() {
+    let palettes = Palettes::default();
+    let (first, one) = edits::effect(&desk(), &palettes, 3, "flash").expect("a column");
+    let mut desk = apply(&desk(), &first.desk);
+    let mut look = playback::Look::new(playback::LookId(1), "Drop");
+    look.cells.push(playback::LookCell {
+        energy: 0,
+        focus: playback::Focus::All,
+        columns: vec![playback::CellColumn {
+            column: ColumnId(3),
+            live: vec![playback::EntryId(one)],
+            params: playback::Params::default(),
+        }],
+    });
+    desk.looks.push(look);
+    desk.columns[2].entries.clear();
+    let (_, next) = edits::effect(&desk, &palettes, 3, "rise").expect("a column");
+    assert_ne!(next, one);
+}
+
 #[test]
 fn a_colour_preset_plays_from_the_live_scheme_and_leaves_the_songs() {
     let mut palettes = Palettes::default();

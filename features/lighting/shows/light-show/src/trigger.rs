@@ -60,6 +60,13 @@ pub struct Trigger {
     // r[impl triggers.hold]
     #[serde(default)]
     pub hold: bool,
+    /// How strong it is, 0 to 1: what it adds, times this.
+    #[serde(default = "full")]
+    pub strength: f32,
+}
+
+const fn full() -> f32 {
+    1.0
 }
 
 impl Trigger {
@@ -94,6 +101,8 @@ struct Live {
     /// Show time it fired, so its envelope runs from its own start.
     // r[impl triggers.own-clock]
     started: f32,
+    /// The song's beat then, where the caller says ([`TriggerBus::at_beat`]).
+    beat: Option<f64>,
 }
 
 /// The charted triggers for a song, and whichever are ringing.
@@ -110,6 +119,11 @@ pub struct TriggerBus {
     /// a trigger exactly there fires on the first move forward.
     // r[impl triggers.locate-plays-its-point]
     located: bool,
+    /// The song's beat now ([`at_beat`](Self::at_beat)).
+    beat: Option<f64>,
+    /// When each trigger is, in seconds, by index, where the caller has said
+    /// ([`time`](Self::time)).
+    seconds: Vec<f64>,
     /// Each trigger's recipe's time-free expansion (`prepare`), by index.
     plans: Vec<Option<std::sync::Arc<crate::recipe::RecipePlan>>>,
 }
@@ -135,6 +149,8 @@ impl TriggerBus {
             live,
             last: None,
             located: false,
+            beat: None,
+            seconds: Vec::new(),
             plans: Vec::new(),
         }
     }
@@ -161,6 +177,91 @@ impl TriggerBus {
         self.last = Some(position);
         self.live.clear();
         self.located = true;
+    }
+
+    /// The song's beat now, said before the playhead moves there
+    /// ([`advance`](Self::advance)) and before each reading: an envelope at the
+    /// song's tempo is then as far on as the beats played since its hit,
+    /// whatever tempo they were played at. Unsaid, its age in seconds at the
+    /// tempo now.
+    pub const fn at_beat(&mut self, beat: f64) {
+        self.beat = Some(beat);
+    }
+
+    /// How old a ringing trigger is at `clock`, seconds at the tempo now.
+    fn age(live: &Live, trigger: &Trigger, beat: Option<f64>, show: &Show<'_>, clock: f32) -> f32 {
+        let age = clock - live.started;
+        let song = match &trigger.recipe.timing.speed {
+            crate::Speed::Master(name) | crate::Speed::Scaled { master: name, .. } => name == "Song",
+            _ => false,
+        };
+        let bpm = show.speeds.get("Song").copied().filter(|bpm| *bpm > 0.0);
+        match (bpm, live.beat, beat) {
+            (Some(bpm), Some(was), Some(now)) if song && age >= 0.0 => {
+                #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+                let beats = (now - was) as f32;
+                beats.max(0.0) * 60.0 / bpm
+            }
+            _ => age,
+        }
+    }
+
+    /// When each trigger is, by its bar: what lets
+    /// [`ring_from_before`](Self::ring_from_before) know how far one has got.
+    pub fn time(&mut self, seconds: impl Fn(Bars) -> f64) {
+        self.seconds = self
+            .triggers
+            .iter()
+            .map(|trigger| trigger.bars().map_or(f64::INFINITY, &seconds))
+            .collect();
+    }
+
+    /// After a [`locate`](Self::locate): the triggers before it whose
+    /// envelopes haven't finished at `clock`, each rung from its own start
+    /// (`started`, of its second; `beat_at`, the song's beat at a clock). A
+    /// riser four bars long is still rising wherever in it the playhead is
+    /// put. Allocates nothing.
+    pub fn ring_from_before(&mut self, show: &Show<'_>, clock: f32, started: impl Fn(f64) -> f32, beat_at: impl Fn(f32) -> f64) {
+        let Some(here) = self.last else { return };
+        let now = Some(beat_at(clock));
+        self.beat = now;
+        for (index, (trigger, seconds)) in self.triggers.iter().zip(&self.seconds).enumerate() {
+            if trigger.hold || trigger.bars().is_none_or(|at| at >= here) {
+                continue;
+            }
+            let started = started(*seconds);
+            let live = Live {
+                trigger: index,
+                started,
+                beat: Some(beat_at(started)),
+            };
+            let age = Self::age(&live, trigger, now, show, clock);
+            if trigger.recipe.timing.cycles(age, show.speeds) < 1.0 {
+                if self.live.len() == MAX_LIVE {
+                    self.live.remove(0);
+                }
+                self.live.push(live);
+            }
+        }
+    }
+
+    /// After a [`locate`](Self::locate): the held triggers of the last moment
+    /// before it that no trigger since has let go of, ringing from `clock`.
+    pub fn hold_from_before(&mut self, clock: f32) {
+        let Some(here) = self.last else { return };
+        let past = |trigger: &Trigger| trigger.bars().filter(|at| *at < here);
+        let Some(latest) = self.triggers.iter().filter_map(past).next_back() else {
+            return;
+        };
+        for (index, trigger) in self.triggers.iter().enumerate() {
+            if trigger.hold && past(trigger) == Some(latest) && self.live.len() < MAX_LIVE {
+                self.live.push(Live {
+                    trigger: index,
+                    started: clock,
+                    beat: self.beat,
+                });
+            }
+        }
     }
 
     /// Advances the playhead, firing whatever it passes.
@@ -211,6 +312,7 @@ impl TriggerBus {
                 self.live.push(Live {
                     trigger: index,
                     started: clock,
+                    beat: self.beat,
                 });
             }
         }
@@ -301,7 +403,11 @@ impl TriggerBus {
             let Some(trigger) = self.triggers.get(live.trigger) else {
                 continue;
             };
-            let age = clock - live.started;
+            // At no strength it touches nothing (nor lets a colour go for it).
+            if trigger.strength <= 0.0 {
+                continue;
+            }
+            let age = Self::age(live, trigger, self.beat, show, clock);
             if age < 0.0 {
                 // The clock has been moved behind this hit's start — a
                 // locate that arrived through the wrong door. Nothing
@@ -314,7 +420,7 @@ impl TriggerBus {
                 if !relative {
                     continue;
                 }
-                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value;
+                *out.entry((value.chan, value.attr)).or_insert(0.0) += value.value * trigger.strength;
             }
         }
         out
@@ -327,14 +433,13 @@ impl TriggerBus {
     /// same frame twice without changing it.
     // r[impl triggers.retire]
     pub fn retire(&mut self, show: &Show<'_>, clock: f32) {
-        let triggers = &self.triggers;
+        let (triggers, beat) = (&self.triggers, self.beat);
         self.live.retain(|live| {
-            let age = clock - live.started;
-            age >= 0.0
-                && triggers
-                    .get(live.trigger)
-                    // A held trigger is released, never retired.
-                    .is_some_and(|t| t.hold || t.recipe.timing.cycles(age, show.speeds) < 1.0)
+            triggers.get(live.trigger).is_some_and(|t| {
+                let age = Self::age(live, t, beat, show, clock);
+                // A held trigger is released, never retired.
+                age >= 0.0 && (t.hold || t.recipe.timing.cycles(age, show.speeds) < 1.0)
+            })
         });
     }
 
@@ -346,6 +451,7 @@ impl TriggerBus {
     pub fn carry_from(&mut self, older: &TriggerBus) {
         self.last = older.last;
         self.located = older.located;
+        self.beat = older.beat;
         self.live.clear();
         let room = self.live.capacity();
         self.live
@@ -379,7 +485,7 @@ mod tests {
     use crate::num::float_of;
     use crate::recipe::RecipeApply;
     use crate::selection::{EMPTY_RIG, Selection};
-    use crate::step::{Speed, Step, Timing};
+    use crate::step::{Speed, SpeedMasters, Step, Timing};
 
     fn pars() -> Vec<Group> {
         vec![Group {
@@ -414,6 +520,7 @@ mod tests {
             recipe: bump(level),
             name: format!("hit {bar}.{beat}"),
             hold: false,
+            strength: 1.0,
         }
     }
 
@@ -446,6 +553,39 @@ mod tests {
         let next = bus.output(&show, 10.01)[&(1, Attribute::Dimmer)];
         assert!((next - 0.3).abs() < 0.05, "previous hold not released: {next}");
         assert_eq!(bus.live_count(), 1);
+    }
+
+    /// A hit eight beats long at the song's tempo, which halves after four:
+    /// it's halfway just before and just after, and over at its eighth beat.
+    #[test]
+    fn a_long_hit_goes_on_from_where_it_was_as_the_tempo_changes() {
+        let groups = pars();
+        let mut long = trigger(1, 2.0, 1.0);
+        long.recipe.steps = [0.0, 0.25, 0.5, 0.75]
+            .map(|level| Step::new(vec![RecipeApply::Delta(vec![(Attribute::Dimmer, level)])]))
+            .into();
+        (long.recipe.timing.speed, long.recipe.timing.measure) = (Speed::Master("Song".into()), 8.0);
+        let mut bus = TriggerBus::new(vec![long]);
+        bus.locate(Bars::bar(1));
+        bus.at_beat(1.0);
+        bus.advance(Bars::new(1, 2.0), 0.5);
+        // Beats played since, seconds since, the tempo now.
+        let mut at = |beats: f64, seconds: f32, bpm: f32| {
+            let speeds = SpeedMasters::from_iter([("Song".to_owned(), bpm)]);
+            let show = Show {
+                speeds: &speeds,
+                ..Show::new(&groups, &EMPTY_RIG)
+            };
+            bus.at_beat(1.0 + beats);
+            let level = bus.output(&show, 0.5 + seconds).get(&(1, Attribute::Dimmer)).copied();
+            bus.retire(&show, 0.5 + seconds);
+            (level, bus.live_count())
+        };
+        let before = at(4.5, 2.25, 120.0);
+        assert_eq!(before.0, Some(0.5));
+        assert_eq!(at(4.5, 2.25, 60.0), before, "slower from here");
+        assert_eq!(at(7.9, 5.65, 60.0), (Some(0.75), 1));
+        assert_eq!(at(8.1, 5.85, 60.0).1, 0, "over at its eighth beat");
     }
 
     /// Played from a section's downbeat, the hit on that downbeat plays:

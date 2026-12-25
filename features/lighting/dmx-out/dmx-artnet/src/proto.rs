@@ -158,6 +158,38 @@ impl UniverseOutput {
 }
 
 impl OutputConfig {
+    pub(crate) fn wants_sacn(&self) -> bool {
+        self.universes.values().any(|output| output.sacn.is_some())
+    }
+
+    pub(crate) fn wants_artnet(&self) -> bool {
+        self.universes.values().any(|output| output.artnet.is_some())
+    }
+
+    /// Where `universe`'s Art-Net goes, less where one before it in `sent`
+    /// goes with the same address (a node would show the two in turn), and
+    /// that universe, if there's one.
+    pub(crate) fn artnet_free(&self, universe: u16, sent: impl Fn(u16) -> bool) -> Option<(ArtnetOutput, Option<u16>)> {
+        let mut mine = self.universes.get(&universe)?.artnet.clone()?;
+        let mut taken = None;
+        for (number, output) in self.universes.range(..universe) {
+            let Some(other) = output.artnet.as_ref().filter(|_| output.enabled && sent(*number)) else {
+                continue;
+            };
+            if (mine.net, mine.subnet, mine.universe) != (other.net, other.subnet, other.universe) {
+                continue;
+            }
+            let everyone = mine.broadcast && other.broadcast && mine.broadcast_addr == other.broadcast_addr;
+            let nodes = mine.unicast.len();
+            mine.broadcast &= !everyone;
+            mine.unicast.retain(|node| !other.unicast.contains(node));
+            if everyone || mine.unicast.len() < nodes {
+                taken = Some(*number);
+            }
+        }
+        Some((mine, taken))
+    }
+
     /// The key this config lives under in a venue manifest.
     pub const VENUE_KEY: &'static str = "dmx";
 

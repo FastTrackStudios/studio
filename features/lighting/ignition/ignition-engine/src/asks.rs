@@ -53,7 +53,7 @@ impl Ignition {
                     self.library_preset(preset);
                 }
             }
-            LightAsk::Venue(_) | LightAsk::AutoGo | LightAsk::Reroll | LightAsk::Open(_) => {}
+            LightAsk::Venue(_) | LightAsk::AutoGo | LightAsk::Reroll | LightAsk::Manual(_) | LightAsk::Open(_) => {}
         }
     }
 

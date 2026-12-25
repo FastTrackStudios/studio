@@ -211,8 +211,55 @@ impl Engine {
             }
             let (to, heard) = std::sync::mpsc::channel();
             if ports.listen(&midi_device::PortId(input.clone()), to).is_ok() {
+                // Plugged in (again): it shows nothing it was sent before.
+                hosted.host.refresh(&surface.id);
                 hosted.heard.insert(surface.id.clone(), heard);
             }
+        }
+    }
+
+    /// How often a surface's port is looked for.
+    const SURFACES_LOOK_US: u64 = 2_000_000;
+
+    /// The surfaces' ports looked for again, every [`SURFACES_LOOK_US`]: one
+    /// gone lets go of what its buttons held (no letting go comes from it),
+    /// and one back is heard again.
+    ///
+    /// [`SURFACES_LOOK_US`]: Self::SURFACES_LOOK_US
+    fn look_for_surfaces(&self, now_us: u64) {
+        {
+            let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            let any = hosted.host.surfaces().all().iter().any(|surface| surface.input.is_some());
+            if !any || now_us.abs_diff(hosted.looked_us) < Self::SURFACES_LOOK_US {
+                return;
+            }
+            hosted.looked_us = now_us;
+        }
+        let Some(ports) = self.midi_ports() else { return };
+        let there = self.midi_state().ports;
+        let (gone, missing) = {
+            let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut gone = Vec::new();
+            let mut missing = false;
+            for surface in hosted.host.surfaces().all().to_vec() {
+                let Some(input) = surface.input.map(midi_device::PortId) else {
+                    continue;
+                };
+                let listed = there.iter().any(|port| port.id == input);
+                if listed {
+                    missing |= !hosted.heard.contains_key(&surface.id);
+                } else if hosted.heard.remove(&surface.id).is_some() {
+                    ports.unlisten(&input);
+                    gone.extend(hosted.host.gone(&surface.id));
+                }
+            }
+            (gone, missing)
+        };
+        for refused in self.surface_calls(gone) {
+            tracing::debug!(%refused, "letting go of what a surface held was refused");
+        }
+        if missing {
+            self.listen_surfaces();
         }
     }
 
@@ -226,6 +273,11 @@ impl Engine {
             .unwrap_or_else(PoisonError::into_inner)
             .host
             .input(surface, bytes, &state);
+        self.surface_calls(calls)
+    }
+
+    /// `calls` a surface makes, run. The refusals, if any.
+    fn surface_calls(&self, calls: Vec<action_call::Call>) -> Vec<actions::Refusal> {
         calls
             .into_iter()
             .filter_map(|call| {
@@ -290,6 +342,7 @@ impl Engine {
             }
         }
         let Some(ports) = self.midi_ports() else { return };
+        self.look_for_surfaces(ports.clock().now_us());
         let outputs: Vec<(String, String)> = {
             let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
             hosted

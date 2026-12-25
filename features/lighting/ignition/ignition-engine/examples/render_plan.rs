@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             beat,
             bar: beat / bpb + 1.0,
             beats_per_bar: bpb,
-            sections: Vec::new(),
+            ..Clock::default()
         };
         ignition.play_plan(&mut player, &clock, at);
         let frame = ignition.frame(at);

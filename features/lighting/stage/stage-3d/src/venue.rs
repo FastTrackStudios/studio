@@ -84,6 +84,10 @@ pub struct FixtureRecord {
     // r[impl files.venue.multipatch] - the extra addresses of a multipatched fixture
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<patch::DmxAddress>,
+    /// The mode it's in, where the venue says; else its model and the room
+    /// it has on the wire do.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
     /// The operator's own word for this fixture — "SL truss 3", "the one
     /// behind the drum riser". Distinct from `name`, which is the
     /// venue's. Has been in these files since they were written; the
@@ -584,30 +588,36 @@ pub struct PatchTable {
 /// mode anyway: a rig patched at 1, 8, 15 is saying those fixtures are
 /// seven channels wide. This is that fact, read back out — for each
 /// patched fixture, the distance to the next distinct address above it
-/// in the same universe, or `None` for the last one in its universe.
+/// in the same universe (a mirror's too), or to the universe's end for the
+/// last one; `None` for one with no address.
 ///
 /// Two fixtures on the *same* address are multipatch
 /// (`r[files.venue.multipatch]`), not a spacing claim, so an equal
 /// address is skipped rather than reported as a gap of zero.
 fn address_gaps(venue: &Venue) -> Vec<Option<u16>> {
-    // Addresses per universe, sorted and deduplicated, so "the next one
-    // above" is a scan of a short sorted list rather than of the rig.
+    let at = |f: &FixtureRecord| -> Vec<patch::DmxAddress> {
+        let Some(address) = f.dmx_address() else { return Vec::new() };
+        std::iter::once(address).chain(f.mirrors.iter().copied()).collect()
+    };
     let mut by_universe: std::collections::HashMap<u16, Vec<u16>> = std::collections::HashMap::new();
-    for address in venue.fixtures.iter().filter_map(FixtureRecord::dmx_address) {
+    for address in venue.fixtures.iter().flat_map(at) {
         by_universe.entry(address.universe).or_default().push(address.start_channel);
-    }
-    for addresses in by_universe.values_mut() {
-        addresses.sort_unstable();
-        addresses.dedup();
     }
     venue
         .fixtures
         .iter()
         .map(|f| {
-            let address = f.dmx_address()?;
-            let addresses = by_universe.get(&address.universe)?;
-            let next = addresses.iter().copied().find(|a| *a > address.start_channel)?;
-            Some(next.saturating_sub(address.start_channel))
+            at(f)
+                .iter()
+                .map(|address| {
+                    let next = by_universe[&address.universe]
+                        .iter()
+                        .copied()
+                        .filter(|a| *a > address.start_channel)
+                        .min();
+                    next.unwrap_or(513).saturating_sub(address.start_channel)
+                })
+                .min()
         })
         .collect()
 }
@@ -704,9 +714,9 @@ impl PatchTable {
                 let address = f.dmx_address()?;
                 let gap = gaps.get(index).copied().flatten();
                 let mut found = if f.wired_as.is_empty() {
-                    crate::fixture_library::profile_for(manufacturer, model, gap)?
+                    crate::fixture_library::profile_for(manufacturer, model, &f.mode, gap)?
                 } else {
-                    crate::fixture_library::profile_for("", &f.wired_as, gap)?
+                    crate::fixture_library::profile_for("", &f.wired_as, &f.mode, gap)?
                 };
                 let wide = f.cell.filter(|cell| *cell > 0).map(|_| wide_colour(&found.profile.map));
                 let cell = f.cell.map(|cell| (cell, keep_cell(&mut found.profile.map, cell)));

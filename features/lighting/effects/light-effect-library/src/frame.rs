@@ -28,6 +28,9 @@ pub struct Hit<'a> {
     pub level: f32,
     /// Beats since the last hit (infinite before the first).
     pub since: f32,
+    /// Where the last hit is, in beats of the song (0 before the first): the
+    /// same for as long as it rings, so what an effect picks by it stays.
+    pub at: f32,
     /// The last hit's strength, 0 to 1 (0 before the first).
     pub strength: f32,
     /// Beats to the next hit (infinite after the last).

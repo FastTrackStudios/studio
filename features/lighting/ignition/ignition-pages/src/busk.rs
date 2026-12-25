@@ -761,6 +761,14 @@ fn Pad(here: Here, action: Action, down: Signal<Vec<Down>>) -> Element {
             here.stop(action);
         }
     });
+    // Another page shown with a finger on the pad: let go, as lifting it does.
+    use_drop(move || {
+        grab.forget(Held { moved, done });
+        let held = down.try_peek().is_ok_and(|down| down.iter().any(|each| each.action == action));
+        if held && !ui.peek().latch.contains(&action) && action.running(&here.busk.peek()) {
+            here.stop(action);
+        }
+    });
     let (latched, locked, open) = kept();
     let sliding = toward();
     let class = format!(

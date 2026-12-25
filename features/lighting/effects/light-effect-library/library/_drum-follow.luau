@@ -29,16 +29,16 @@ return function(o: any)
 			tint = { default = o.tint or 0, min = 0, max = 1 },
 		},
 		frame = function(ctx, f, p)
-			local level, since = 0, 99
+			local level, since, landed = 0, 99, nil
 			local hits = ctx.hits
-			if hits then
+			if hits and next(hits) then
 				for i, name in PIECES do
 					local h = hits[name]
 					if type(h) == "table" and (p.piece == 0 or p.piece == i) and (h.level or 0) > 0 then
 						-- every hit to full, falling over a beat
 						local s = h.since or 99
 						local v = math.clamp(1 - s, 0, 1) ^ 1.5
-						if v > level then level, since = v, s end
+						if v > level then level, since, landed = v, s, h.at end
 					end
 				end
 			else
@@ -46,7 +46,7 @@ return function(o: any)
 				level = (1 - ctx.beat_phase) ^ 2
 			end
 			if p.spread >= 0.5 and f.height >= 0.2 and f.columns > 1 then
-				local at = math.round((ctx.beats - since) * 4)
+				local at = math.round((landed or ctx.beats - since) * 4)
 				if math.floor(hash(at) * f.columns) ~= f.column then level = 0 end
 			end
 			local v = p.floor + (1 - p.floor) * level

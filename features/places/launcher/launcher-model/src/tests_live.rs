@@ -313,15 +313,15 @@ fn stop_plays_its_effect_then_settles_low_until_let_go() {
         }]
     );
     assert_eq!(
-        busk.tick(500.0),
+        busk.tick(600.0),
         vec![Drive::Hit {
             item: item.clone(),
             down: false
         }],
-        "a beat at 120"
+        "a beat at 120, and no less than a hit plays for"
     );
     assert_eq!(
-        busk.tick(620.0),
+        busk.tick(720.0),
         vec![Drive::Freeze(Some(STOP_LOW))],
         "low, once the look is back under it"
     );
@@ -462,10 +462,11 @@ fn an_ending_held_swells_crashes_and_goes_on_until_let_go() {
             final_hit: Some(crash.clone()),
             at: 0.0
         }),
-        vec![Drive::Build {
+        [0.0, 0.5].map(|strength| Drive::Build {
             item: swell.clone(),
-            strength: 0.5
-        }]
+            strength
+        }),
+        "started, then brought up"
     );
     assert!(busk.ending_on());
     assert_eq!(
@@ -931,10 +932,19 @@ fn rig() -> PhoneDesk {
 fn walk_in_is_made_from_the_desks_warm_colour_a_low_level_and_a_breathing_effect() {
     let desk = rig();
     assert_eq!(desk.wash_groups(), vec![0], "the wash, not the movers");
+    // Each at once, whatever its column's last look came in over.
+    let cut = |column: u32| DeskPress::Param {
+        column,
+        param: DeskParam::Fade,
+        value: 0.0,
+    };
     let walk_in = desk.hold_presses(Hold::WalkIn, 0.0);
     assert_eq!(
         walk_in,
         vec![
+            cut(2),
+            cut(1),
+            cut(3),
             DeskPress::Select { column: 2, entry: 201 },
             DeskPress::Select { column: 1, entry: 100 },
             DeskPress::Param {
@@ -961,6 +971,7 @@ fn walk_in_is_made_from_the_desks_warm_colour_a_low_level_and_a_breathing_effect
     assert_eq!(
         black,
         vec![
+            cut(1),
             DeskPress::Select { column: 1, entry: 102 },
             DeskPress::Param {
                 column: 5,
@@ -1111,6 +1122,19 @@ fn half_time_scales_every_running_effect() {
             value: 1.0
         }]
     );
+    // An effect started and let go of under the pad leaves the column at the
+    // pad's time: it's given its own back with the pad.
+    desk.groups[0].columns[2].entries[0].live = false;
+    desk.groups[0].columns[2].rate = 0.5;
+    assert_eq!(
+        desk.speed_presses(2.0),
+        vec![DeskPress::Param {
+            column: 3,
+            param: DeskParam::Rate,
+            value: 1.0
+        }]
+    );
+    assert!(desk.running_speed_presses(2.0).is_empty());
     let mut busk = Busk::default();
     assert_eq!(busk.press(BuskPress::Time(TimeScale::Double)), vec![Drive::Speed(2.0)]);
     assert_eq!(
@@ -1199,6 +1223,7 @@ mod auto {
             now,
             beat: Some(0.0),
             bpm: 120.0,
+            beats_a_bar: 4.0,
             section,
             look: Some("Verse"),
             energy: 0.3,
@@ -1340,4 +1365,308 @@ fn a_library_look_is_taken_up_as_a_press_would() {
     assert!(!busk.ticking());
     busk.auto = true;
     assert!(busk.ticking());
+}
+
+/// An ending tapped, and before the walk-in is up the next song's look, a hold
+/// or Play: none of the rest of the ending comes over it, and the black out it
+/// laid is let go.
+#[test]
+fn an_ending_is_over_once_something_else_is_up() {
+    let ended = || {
+        let mut busk = playing("Verse");
+        busk.press(BuskPress::EndingDown {
+            swell: None,
+            final_hit: None,
+            at: 0.0,
+        });
+        busk.press(BuskPress::EndingUp {
+            final_hit: None,
+            at: 100.0,
+        });
+        busk
+    };
+    let next = |at: f64| BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at,
+    };
+    // Before the dark, and in it.
+    for (at, dark) in [(500.0, false), (1_500.0, true)] {
+        let mut busk = ended();
+        busk.tick(at);
+        assert_eq!(busk.hold, dark.then_some(Hold::BlackOut));
+        let drives = busk.press(next(at));
+        assert_eq!(drives.contains(&Drive::HoldOff { hold: Hold::BlackOut }), dark, "{drives:?}");
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], None));
+
+        let mut busk = ended();
+        busk.tick(at);
+        let drives = busk.transport_started();
+        assert_eq!(drives.contains(&Drive::HoldOff { hold: Hold::BlackOut }), dark, "{drives:?}");
+        let look = |drive: &Drive| matches!(drive, Drive::Look { look, .. } if look == "Verse");
+        assert_eq!(drives.iter().any(look), dark, "the look is back up: {drives:?}");
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], None));
+
+        let mut busk = ended();
+        busk.tick(at);
+        busk.press(BuskPress::Hold(Hold::BlackOut));
+        let held = busk.hold;
+        assert_eq!((busk.tick(60_000.0), busk.hold), (vec![], held));
+        assert_eq!(held, (!dark).then_some(Hold::BlackOut), "pressed off, or on for good");
+    }
+}
+
+/// STOP on a fast song: the stage frozen after the effect has let go, not the
+/// one it cut.
+#[test]
+fn a_stop_on_a_fast_song_freezes_after_its_effect() {
+    let mut busk = playing("Verse");
+    busk.bpm = 180.0;
+    busk.press(BuskPress::Stop {
+        item: Some(tagged("Halt", &["stop"])),
+        at: 0.0,
+    });
+    assert_eq!(busk.tick(crate::busk::HIT_PLAYS_FOR_MS - 1.0), vec![]);
+    assert_eq!(busk.tick(crate::busk::HIT_PLAYS_FOR_MS).len(), 1, "the effect let go");
+    assert_eq!(busk.tick(2_000.0), vec![Drive::Freeze(Some(STOP_LOW))]);
+}
+
+/// The ending tapped, then the mind changed: no black out and no walk-in come
+/// after, and nothing held stays on.
+#[test]
+fn back_to_the_song_calls_off_the_ending_and_lets_go_of_what_is_held() {
+    for press in [BuskPress::BackToSong, BuskPress::LetGo] {
+        let mut busk = playing("Verse");
+        let last = tagged("Big white", &["final"]);
+        busk.press(BuskPress::EndingDown {
+            swell: Some(FxItem::Entry("Swell".into())),
+            final_hit: None,
+            at: 0.0,
+        });
+        busk.press(BuskPress::EndingUp {
+            final_hit: Some(last.clone()),
+            at: 100.0,
+        });
+        busk.press(BuskPress::Groove { down: true, at: 200.0 });
+        let held = tagged("Blinder", &["hit"]);
+        busk.press(BuskPress::Hit {
+            item: Some(held.clone()),
+            at: 300.0,
+        });
+        let drives = busk.press(press);
+        assert!(drives.contains(&Drive::Freeze(None)));
+        for item in [last.item, held.item] {
+            assert!(drives.contains(&Drive::Hit { item, down: false }), "{drives:?}");
+        }
+        assert_eq!(busk.tick(60_000.0), vec![], "nothing left to come");
+        assert!(!busk.ending_on() && !busk.freezing());
+    }
+}
+
+/// AUTO over what a person does: an ending on its way ends the stage, a
+/// queued look stays queued, the build's length stays theirs, and its own
+/// hit is held long enough to be seen.
+#[test]
+fn auto_leaves_a_persons_ending_queue_and_length() {
+    use crate::auto::{Act, BARS_A_LOOK};
+    use crate::live_play::AutoAsk;
+    let desk = PhoneDesk {
+        looks: ["Verse", "Chorus", "Bridge"]
+            .iter()
+            .map(|name| crate::looks::PhoneLook {
+                name: (*name).into(),
+                ..crate::looks::PhoneLook::default()
+            })
+            .collect(),
+        ..PhoneDesk::default()
+    };
+    let bar = 2_000.0;
+    let mark = f64::from(BARS_A_LOOK) * bar;
+    let playing = || {
+        let mut busk = Busk::default();
+        busk.auto = true;
+        busk.beat = Some(0.0);
+        busk.auto_play(&desk, AutoAsk::Think, 0.0, None);
+        busk
+    };
+
+    let mut busk = playing();
+    busk.press(BuskPress::EndingDown {
+        swell: None,
+        final_hit: None,
+        at: mark - 500.0,
+    });
+    busk.press(BuskPress::EndingUp {
+        final_hit: None,
+        at: mark - 450.0,
+    });
+    assert!(busk.ending_due());
+    let acts = busk.auto_play(&desk, AutoAsk::Think, mark + 10.0, None);
+    assert!(acts.is_empty() && busk.ending_due(), "{acts:?}");
+    let mut drives = Vec::new();
+    for ms in 0..200 {
+        drives.extend(busk.tick(mark + f64::from(ms) * 40.0));
+    }
+    let dark = |drive: &Drive| matches!(drive, Drive::Hold { hold: Hold::BlackOut, .. });
+    assert!(drives.iter().any(dark), "{drives:?}");
+
+    let mut busk = playing();
+    let strobe = FxItem::Entry("Strobe".into());
+    busk.build_length = Some(8.0);
+    busk.go = GoMode::Queued;
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 100.0,
+    });
+    busk.fill = Some(strobe.clone());
+    let tagged = Tagged {
+        item: strobe.clone(),
+        tags: Vec::new(),
+    };
+    let drives = busk.act(
+        vec![
+            Act::Fill {
+                item: strobe.clone(),
+                down: false,
+            },
+            Act::Build {
+                item: strobe.clone(),
+                bars: 1.0,
+            },
+            Act::Hit(tagged),
+        ],
+        200.0,
+    );
+    assert_eq!(busk.pending.look, Some(Some("Chorus".into())));
+    assert_eq!(busk.build_length, Some(8.0));
+    assert_eq!(busk.build.as_ref().and_then(|build| build.length), Some(1.0));
+    let up = Drive::Hit { item: strobe, down: false };
+    assert!(!drives.contains(&up) && !busk.tick(300.0).contains(&up), "held yet");
+    assert!(busk.tick(500.0).contains(&up));
+    busk.tick(2_300.0);
+    assert!(busk.build.is_none(), "over");
+    assert_eq!(busk.pending.look, Some(Some("Chorus".into())), "queued still");
+
+    // A stop over AUTO's last beat: its fill goes.
+    let desk = PhoneDesk {
+        library: vec![("strobe fill".into(), vec!["fill".into()])],
+        ..desk.clone()
+    };
+    let mut busk = playing();
+    let fill = busk.auto_play(&desk, AutoAsk::Think, mark - 400.0, None);
+    assert!(fill.iter().any(|drive| matches!(drive, Drive::Fill { down: true, .. })), "{fill:?}");
+    busk.press(BuskPress::Groove {
+        down: true,
+        at: mark - 300.0,
+    });
+    let gone = busk.auto_play(&desk, AutoAsk::Think, mark - 200.0, None);
+    assert!(matches!(gone.as_slice(), [Drive::Fill { down: false, .. }]), "{gone:?}");
+}
+
+/// Tapped again, AUTO is as far into its look as it was; another tempo
+/// goes on from there.
+#[test]
+fn auto_counts_on_through_a_tap() {
+    use crate::auto::{Act, Auto, BARS_A_LOOK, Heard};
+    let looks = vec!["Verse".to_owned(), "Chorus".to_owned()];
+    let heard = |now: f64, beat: f64, bpm: f64| Heard {
+        now,
+        beat: Some(beat),
+        bpm,
+        beats_a_bar: 4.0,
+        section: None,
+        look: Some("Verse"),
+        energy: 0.3,
+        looks: &looks,
+        hits: &[],
+        builds: &[],
+        fills: &[],
+    };
+    let fires = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Fire { .. }));
+    let mut auto = Auto::default();
+    // Five bars in at 120, tapped at 60: the rest at four seconds a bar.
+    for bar in 0..=5 {
+        assert!(!fires(&auto.tick(&heard(f64::from(bar) * 2_000.0, 0.0, 120.0), 0.9)));
+    }
+    let left = BARS_A_LOOK as i32 - 5;
+    for bar in 0..left {
+        assert!(
+            !fires(&auto.tick(&heard(10_010.0 + f64::from(bar) * 4_000.0, 10_000.0, 60.0), 0.9)),
+            "{bar}"
+        );
+    }
+    assert!(fires(&auto.tick(&heard(10_010.0 + f64::from(left) * 4_000.0, 10_000.0, 60.0), 0.9)));
+}
+
+/// A build half way goes on from half way at a tempo changed under it.
+#[test]
+fn a_build_goes_on_from_where_it_is_at_another_tempo() {
+    let mut busk = Busk::default();
+    busk.build_length = Some(8.0);
+    busk.press(BuskPress::Build {
+        item: FxItem::Effect("riser".into()),
+        at: 0.0,
+    });
+    busk.tick(8_000.0);
+    let strength = |busk: &Busk| busk.build.as_ref().map_or(0.0, |build| build.strength);
+    assert!((strength(&busk) - 0.5).abs() < 0.01);
+    busk.press(BuskPress::Double);
+    busk.tick(8_040.0);
+    assert!((strength(&busk) - 0.5).abs() < 0.02, "{}", strength(&busk));
+    busk.tick(10_040.0);
+    assert!((strength(&busk) - 0.75).abs() < 0.02, "{}", strength(&busk));
+}
+
+/// A black out pressed while the stage is frozen: the freeze goes, or the
+/// stage would stay as it was held, and nothing freezes it again.
+#[test]
+fn a_black_out_shows_through_a_held_stop() {
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::Groove { down: true, at: 0.0 });
+    let drives = busk.press(BuskPress::Hold(Hold::BlackOut));
+    let at = |wanted: &dyn Fn(&Drive) -> bool| drives.iter().position(wanted);
+    let thawed = at(&|drive| *drive == Drive::Freeze(None)).expect("let go");
+    assert!(thawed < at(&|drive| matches!(drive, Drive::Hold { .. })).unwrap());
+    assert!(!busk.tick(500.0).iter().any(|drive| matches!(drive, Drive::Freeze(_))));
+}
+
+/// A look waiting for the downbeat doesn't take off a black out pressed
+/// meanwhile, and lands when it's asked for.
+#[test]
+fn a_look_on_its_way_leaves_a_black_out_on() {
+    let mut busk = playing("Verse");
+    for tap in 0..4 {
+        busk.press(BuskPress::Tap(f64::from(tap) * 500.0));
+    }
+    busk.go = GoMode::NextBeat;
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 1_600.0,
+    });
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    for at in [2_000.0, 4_000.0, 8_000.0] {
+        assert!(!busk.tick(at).iter().any(|drive| matches!(drive, Drive::HoldOff { .. })));
+    }
+    assert_eq!(busk.hold, Some(Hold::BlackOut));
+    assert_eq!(busk.look.as_deref(), Some("Verse"));
+}
+
+/// What's queued waits under a black out: a fill let go doesn't land it.
+#[test]
+fn a_fill_let_go_leaves_a_black_out_on() {
+    let mut busk = playing("Verse");
+    busk.press(BuskPress::SetGoMode(GoMode::Queued));
+    busk.press(BuskPress::Change {
+        change: Change::Look(Some("Chorus".into())),
+        at: 0.0,
+    });
+    busk.press(BuskPress::Fill(Some(tagged("Roll", &["fill"]).item)));
+    busk.press(BuskPress::Hold(Hold::BlackOut));
+    let drives = busk.press(BuskPress::Fill(None));
+    assert_eq!(busk.hold, Some(Hold::BlackOut));
+    assert!(
+        !drives
+            .iter()
+            .any(|drive| matches!(drive, Drive::HoldOff { .. } | Drive::Look { .. })),
+        "{drives:?}"
+    );
 }

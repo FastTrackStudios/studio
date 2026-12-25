@@ -5,7 +5,7 @@
 
 use crate::{METER_EVERY_US, SurfaceHost, mackie_control_profile};
 use action_call::{Call, Value};
-use control_surface::SurfaceAction;
+use control_surface::{Mapping, SurfaceAction, Target};
 use mackie_control::{mcu, taper};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
@@ -166,6 +166,65 @@ fn a_mute_button_flips_what_it_shows_and_lights_as_the_track_is() {
         &Value::Bool(false),
         "pressed again: unmute"
     );
+}
+
+/// A button mapped to flash a look: down while it's held, let go with it,
+/// though its bank or its page is another by then.
+#[test]
+fn a_flash_on_a_button_is_let_go_with_it() {
+    let mut host = host();
+    let project = song();
+    let flash = |down: bool| {
+        Call::new("playback.flash_entry")
+            .with("column", Value::Uint(1))
+            .with("entry", Value::Uint(2))
+            .with("down", Value::Bool(down))
+    };
+    let button = host
+        .surfaces()
+        .surface("desk")
+        .and_then(|desk| {
+            desk.controls
+                .iter()
+                .find(|control| control.id.eq_ignore_ascii_case("rewind"))
+                .map(|control| control.id.clone())
+        })
+        .expect("a rewind button");
+    let was = host
+        .surfaces()
+        .surface("desk")
+        .is_some_and(|desk| desk.target(&button, &[]).is_some());
+    if was {
+        host.apply(&SurfaceAction::UnmapControl {
+            surface: "desk".into(),
+            control: button.clone(),
+            zone: "home".into(),
+            modifiers: Vec::new(),
+        })
+        .unwrap();
+    }
+    host.apply(&SurfaceAction::MapControl {
+        surface: "desk".into(),
+        mapping: Mapping {
+            control: button,
+            zone: "home".into(),
+            modifiers: Vec::new(),
+            target: Target::Run { call: flash(true) },
+        },
+    })
+    .unwrap();
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x7f], &project), [flash(true)]);
+    host.apply(&SurfaceAction::BankSurface {
+        surface: "desk".into(),
+        by: 1,
+    })
+    .unwrap();
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x00], &project), [flash(false)]);
+    assert!(host.input("desk", &[0x90, 0x5b, 0x00], &project).is_empty(), "once");
+    // Its cable pulled while it's held: let go, once.
+    assert_eq!(host.input("desk", &[0x90, 0x5b, 0x7f], &project), [flash(true)]);
+    assert_eq!(host.gone("desk"), [flash(false)]);
+    assert!(host.gone("desk").is_empty() && host.input("desk", &[0x90, 0x5b, 0x00], &project).is_empty());
 }
 
 #[test]

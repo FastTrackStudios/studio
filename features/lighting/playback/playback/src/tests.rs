@@ -874,6 +874,27 @@ fn recalling_a_look_releases_the_rest_and_plays_its_cell() {
         },
     );
     assert_eq!(kept.columns[&LOOKS].live, vec![EntryId(1)], "kept as it was");
+    // A hit held down through it is still held, until it's let go.
+    let flash = |live: &Live, down| {
+        let flash = PlaybackAction::FlashEntry {
+            column: HITS,
+            entry: EntryId(1),
+            down,
+        };
+        pressed(live, flash)
+    };
+    let through = pressed(
+        &flash(&walk_in, true),
+        PlaybackAction::RecallLook {
+            look: SET,
+            energy: 0.00,
+            focus: Focus::Lead.at(),
+            fade: None,
+            keep: Vec::new(),
+        },
+    );
+    assert_eq!(through.columns[&HITS].held, vec![EntryId(1)]);
+    assert!(flash(&through, false).columns.get(&HITS).is_none_or(|state| state.held.is_empty()));
     assert_eq!(kept.columns[&WASH].live, vec![EntryId(2)], "the look's cell plays all the same");
     assert_eq!(recalled.columns[&ZONES].live, vec![EntryId(1)], "a protected column stays");
     let wash = &recalled.columns[&WASH];
@@ -1501,4 +1522,92 @@ fn below_the_first_step_the_look_fades_to_dark() {
         )
         .unwrap();
     assert_eq!(live.columns[&ColumnId(9)].params.level, 0.0);
+}
+
+/// Everything let go is the library's hits too: a strobe held on a pad ends
+/// with BACK TO SONG and with a blackout that releases all.
+#[test]
+fn everything_let_go_ends_a_hit_that_is_held() {
+    let hand = Owner::Hand { by: "JT".into() };
+    let down = PlaybackAction::FlashEffect {
+        column: HITS,
+        effect: "strobe".into(),
+        down: true,
+    };
+    let blackout = PlaybackAction::SelectEntry {
+        column: LOOKS,
+        entry: EntryId(2),
+    };
+    for press in [PlaybackAction::ReleaseAll, blackout] {
+        let held = Live::default().apply(&desk(), &down, &hand, 1.0).unwrap();
+        assert_eq!(held.columns[&HITS].effects.len(), 1);
+        let after = held.apply(&desk(), &press, &hand, 2.0).unwrap();
+        assert!(after.columns[&HITS].effects.is_empty(), "{press:?}");
+        assert_eq!(after.columns[&HITS].released.len(), 1, "let go as a finger does: {press:?}");
+    }
+}
+
+/// The next song's desk has other numbers: what's pressed stays pressed by
+/// name, and what isn't there isn't something else.
+#[test]
+fn presses_go_onto_another_desk_by_name() {
+    let mut black = Column::new(ColumnId(1), "Level", None, Family::Look);
+    black.entries = vec![entry(5, "Glow", Content::Nothing), entry(6, "OFF", Content::Off)];
+    let (mut moved, mut without) = (black.clone(), black.clone());
+    moved.id = ColumnId(4);
+    moved.entries = vec![entry(5, "OFF", Content::Off), entry(6, "Glow", Content::Nothing)];
+    without.entries = vec![entry(6, "Full", Content::Nothing)];
+    let desk = |column: &Column| Desk {
+        columns: vec![column.clone()],
+        ..Desk::default()
+    };
+    let mut live = Live {
+        over_show: true,
+        ..Live::default()
+    };
+    let state = ColumnState {
+        live: vec![EntryId(6)],
+        locked: true,
+        since: Some(3.0),
+        owner: hand(),
+        ..ColumnState::default()
+    };
+    live.columns.insert(ColumnId(1), state.clone());
+
+    let there = live.onto(&desk(&black), &desk(&moved));
+    let as_it_was = ColumnState {
+        live: vec![EntryId(5)],
+        ..state
+    };
+    assert_eq!(there.columns, [(ColumnId(4), as_it_was)].into());
+    assert!(there.over_show, "the hold is the room's");
+
+    let gone = live.onto(&desk(&black), &desk(&without));
+    let left = &gone.columns[&ColumnId(1)];
+    assert!(left.live.is_empty() && !left.locked && left.owner == Owner::default(), "{left:?}");
+    assert_eq!(live.onto(&desk(&black), &desk(&black)), live, "the same desk changes nothing");
+
+    // Two groups' columns, alike but for their names, the other way round.
+    let level = |id: u32, name: &str| Column {
+        id: ColumnId(id),
+        name: name.into(),
+        ..black.clone()
+    };
+    let two = |columns: Vec<Column>| Desk {
+        columns,
+        ..Desk::default()
+    };
+    let swapped = live.onto(
+        &two(vec![level(1, "Front"), level(7, "Back")]),
+        &two(vec![level(1, "Back"), level(7, "Front")]),
+    );
+    assert_eq!(
+        swapped.columns.keys().copied().collect::<Vec<_>>(),
+        [ColumnId(7)],
+        "still the front"
+    );
+
+    let mut renamed = black.clone();
+    renamed.entries[1].name = "Dark".into();
+    assert_eq!(live.onto(&desk(&black), &desk(&renamed)), live, "renamed while it's held");
 }

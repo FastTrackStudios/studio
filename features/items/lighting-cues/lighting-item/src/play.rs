@@ -25,6 +25,11 @@ pub struct Contribution {
     /// Where in its content it is, in beats of content (after offset,
     /// speed and loop).
     pub at: f64,
+    /// How long its clip has played, in the song's beats.
+    pub played: f64,
+    /// How fast its content goes by: its clip's speed, every enclosing
+    /// clip's and the item's rate, multiplied.
+    pub speed: f64,
     /// Where a looping effect starts in its cycle, 0 to 1.
     pub phase: f64,
     /// 0 to 1: intensity × fade in × fade out (× the item's and every
@@ -67,6 +72,32 @@ fn envelope(t: f64, length: f64, fade_in: f64, fade_out: f64) -> f64 {
     rising.min(falling)
 }
 
+/// Where `item`'s content starts on the timeline, in seconds: before 0 for one
+/// trimmed at its start and laid at the song's.
+#[must_use]
+pub fn content_start(item: &Item) -> f64 {
+    // Its offset is of the content, which runs at its rate.
+    item.position - item.offset / if item.rate > 0.0 { item.rate } else { 1.0 }
+}
+
+/// `tempo.beats_at`, and before 0 the beats counted back at the tempo there.
+#[must_use]
+pub fn beats_from(tempo: &TempoMap, seconds: f64) -> f64 {
+    if seconds < 0.0 {
+        return seconds * tempo.tempo_at(Seconds(0.0)) / 60.0;
+    }
+    tempo.beats_at(Seconds(seconds)).0
+}
+
+/// [`beats_from`]'s way back.
+#[must_use]
+pub fn seconds_from(tempo: &TempoMap, beats: f64) -> f64 {
+    if beats < 0.0 {
+        return beats * 60.0 / tempo.tempo_at(Seconds(0.0)).max(1.0);
+    }
+    tempo.seconds_at(time::Beats(beats)).0
+}
+
 /// The rest of `x` after whole `period`s, never negative.
 fn wrap(x: f64, period: f64) -> f64 {
     let r = x % period;
@@ -86,6 +117,8 @@ pub struct ContributionRef<'a> {
     /// Who it plays on: the innermost lane's target that's set.
     pub target: Option<&'a Target>,
     pub at: f64,
+    pub played: f64,
+    pub speed: f64,
     pub phase: f64,
     pub level: f64,
     /// The fades alone ([`Contribution::fade`]).
@@ -105,6 +138,8 @@ impl ContributionRef<'_> {
             content: self.content.clone(),
             target: self.target.cloned(),
             at: self.at,
+            played: self.played,
+            speed: self.speed,
             phase: self.phase,
             level: self.level,
             fade: self.fade,
@@ -143,7 +178,7 @@ impl LightingItem {
 
     /// What `item` (this item's place on the timeline) contributes at
     /// `at` seconds, through the project's `tempo` map: its content starts
-    /// at `position − offset` seconds, runs at its `rate`, and the item's
+    /// at `position − offset ÷ rate` seconds, runs at its `rate`, and the item's
     /// mute and fades apply. Outside the item, nothing.
     pub fn contributions(
         &self,
@@ -173,13 +208,15 @@ impl LightingItem {
         if item.muted || t < 0.0 || t >= item.length {
             return;
         }
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = beats_from(tempo, content_start(item));
         let beat = (tempo.beats_at(at).0 - origin) * item.rate;
         let level = envelope(t, item.length, item.fade_in.seconds, item.fade_out.seconds);
         self.visit_at(beat, nested, &mut |c| {
             f(ContributionRef {
                 level: c.level * level,
                 fade: c.fade * level,
+                played: c.played / item.rate.max(f64::MIN_POSITIVE),
+                speed: c.speed * item.rate,
                 ..c
             })
         });
@@ -250,6 +287,7 @@ impl LightingItem {
                                 fade,
                                 target,
                                 visited,
+                                pace: outer.pace * clip.speed.max(f64::MIN_POSITIVE),
                             };
                             inner.walk(at, nested, &context, f);
                         });
@@ -260,6 +298,8 @@ impl LightingItem {
                         content,
                         target,
                         at: at.unwrap_or(0.0),
+                        played: beat.map_or(0.0, |beat| (beat - clip.start) / outer.pace),
+                        speed: outer.pace * clip.speed,
                         phase: clip.phase,
                         level,
                         fade,
@@ -327,7 +367,8 @@ impl LightingItem {
     /// take moves in black. A take wherever such a clip starts or ends,
     /// in time order. One tracks when clips start there, every one of
     /// them tracks, and every clip ending there hands over to one
-    /// starting on its lane: its cue is the clips starting there. Else
+    /// starting on its lane, with none still fading in: its cue is the clips
+    /// starting there. Else
     /// it blocks: its cue is every stacked clip playing from there on,
     /// each that tracks after the clips it follows. A cue's clips are in
     /// the order they were laid down (by start, then by id): a player
@@ -351,7 +392,10 @@ impl LightingItem {
         for at in times {
             let starting: Vec<&Clip> = stacked.iter().copied().filter(|clip| (clip.start - at).abs() < NEAR).collect();
             let handed_over = |ended: &&Clip| starting.iter().any(|clip| clip.lane == ended.lane);
+            // A clip still fading in is stated again, to go on from where it is.
+            let fading = |clip: &&Clip| clip.start < at - NEAR && clip.start + clip.fade_in > at + NEAR && clip.end() > at + NEAR;
             let tracks = !starting.is_empty()
+                && !stacked.iter().any(fading)
                 && starting.iter().all(|clip| clip.tracks)
                 && stacked.iter().filter(|clip| (clip.end() - at).abs() < NEAR).all(handed_over);
             let mut clips = Vec::new();
@@ -408,6 +452,8 @@ struct Context<'t> {
     fade: f64,
     target: Option<&'t Target>,
     visited: [ItemId; MAX_PATH],
+    /// Its beats a beat of the item walked.
+    pace: f64,
 }
 
 impl Context<'_> {
@@ -419,6 +465,7 @@ impl Context<'_> {
             fade: 1.0,
             target: None,
             visited: [ItemId(0); MAX_PATH],
+            pace: 1.0,
         }
     }
 }

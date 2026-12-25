@@ -14,6 +14,8 @@ effect-library.workspace = true
 light-effect-library.workspace = true
 # The library laid over a stage (`show`).
 effect-library-show.workspace = true
+# A file replaced whole or not at all.
+lighting-data.workspace = true
 
 [dev-dependencies]
 # The stage's per-frame hook the tests play through (tests/show.rs, tests/frame_allocations.rs).

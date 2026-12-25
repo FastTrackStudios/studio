@@ -32,6 +32,9 @@ pub struct Setup {
     /// The USB DMX port (`--dmx-usb`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dmx_usb: Option<String>,
+    /// The node universe 1 goes to (`--dmx-to`), on another machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dmx_to: Option<String>,
     /// The Live followed (`--follow-ableton`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_ableton: Option<String>,
@@ -48,9 +51,22 @@ impl Setup {
         let last = |flag: &str| args.iter().rposition(|arg| arg == flag).and_then(|at| args.get(at + 1)).cloned();
         Setup {
             dmx_usb: last("--dmx-usb"),
+            dmx_to: last("--dmx-to").filter(|to| !on_this_machine(to)),
             follow_ableton: if own_clock { None } else { last("--follow-ableton") },
             own_clock,
         }
+    }
+
+    /// This setup, with the node `before` had when universe 1 was `given` to
+    /// a viewer on this machine: looked at here once, the rig's node is
+    /// still what the next plain start sends to.
+    #[must_use]
+    pub fn after(mut self, before: Option<&Setup>, given: &[String]) -> Setup {
+        let viewed = given.iter().rposition(|arg| arg == "--dmx-to").and_then(|at| given.get(at + 1));
+        if viewed.is_some_and(|to| on_this_machine(to)) {
+            self.dmx_to = before.and_then(|before| before.dmx_to.clone());
+        }
+        self
     }
 
     /// For a plain start (`given` names no set or session): the flags of
@@ -64,9 +80,17 @@ impl Setup {
         let has = |flag: &str| given.iter().any(|arg| arg == flag);
         let follows = has("--follow-ableton") || has("--follow-session");
         let own_clock = own_clock || (self.own_clock && !follows);
+        // The rig is the show machine's window's: an agent's copy beside it
+        // would hold its USB port, or send to its node.
+        if helper(given) {
+            return (Vec::new(), own_clock);
+        }
         let mut flags = Vec::new();
         if let Some(port) = self.dmx_usb.as_ref().filter(|_| !has("--dmx-usb")) {
             flags.extend(["--dmx-usb".to_owned(), port.clone()]);
+        }
+        if let Some(node) = self.dmx_to.as_ref().filter(|_| !has("--dmx-to")) {
+            flags.extend(["--dmx-to".to_owned(), node.clone()]);
         }
         // A Live on this machine was every launch's default until Ignition
         // opened on its own clock: never brought back (another machine's is).
@@ -120,6 +144,14 @@ pub fn parse(text: &str) -> Option<LastSet> {
         .filter(|last| !last.setlist.trim().is_empty())
 }
 
+/// Whether `given` is an agent's own Ignition (`ignition mcp --start`,
+/// `--library`): no window and no clock.
+#[must_use]
+pub fn helper(given: &[String]) -> bool {
+    let has = |flag: &str| given.iter().any(|arg| arg == flag);
+    has("--headless") && has("--offline")
+}
+
 /// Whether `given` (the launch's own arguments) is a plain start: no set
 /// and no session or project named.
 #[must_use]
@@ -129,6 +161,11 @@ pub fn bare(given: &[String]) -> bool {
         .any(|arg| arg == "--setlist" || super::is_project_file(Path::new(arg)) || Path::new(arg).is_dir())
 }
 
+/// `--setlist`, for the set remembered: one that doesn't open any more (its
+/// file or its songs gone, the drive not mounted) leaves the app on Home, where
+/// one asked for by name ends the launch.
+pub const AGAIN: &str = "--setlist-again";
+
 /// The launch arguments with the remembered set opened, when `given` is a
 /// plain start and one is remembered; else as they were, and none used.
 #[must_use]
@@ -136,7 +173,7 @@ pub fn opened(args: Vec<String>, given: &[String], last: Option<LastSet>) -> (Ve
     match last.filter(|_| bare(given)) {
         Some(last) => {
             let mut args = args;
-            args.push("--setlist".to_owned());
+            args.push(AGAIN.to_owned());
             args.push(last.setlist.clone());
             (args, Some(last))
         }
@@ -224,6 +261,7 @@ mod tests {
             setup,
             Setup {
                 dmx_usb: Some("/dev/cu.usbserial-B003M6ML".into()),
+                dmx_to: None,
                 follow_ableton: Some("192.168.8.174".into()),
                 own_clock: false
             }
@@ -262,9 +300,15 @@ mod tests {
             (strings(&["--dmx-usb", "/dev/x"]), true),
             "its own clock again, following nothing"
         );
+        let node = Setup::of(&strings(&["--dmx-to", "10.0.0.7", "--own-clock"]), true);
+        assert_eq!(node.restored(&[], false).0, strings(&["--dmx-to", "10.0.0.7"]), "the node again");
+        assert!(node.restored(&strings(&["--dmx-to", "10.0.0.8"]), false).0.is_empty());
+        let viewer = Setup::of(&strings(&["--dmx-to", "127.0.0.1:15568"]), true);
+        assert_eq!(viewer.dmx_to, None, "a viewer here isn't a rig");
         // The old default (a Live on this machine) isn't brought back: Ignition opens on its own clock.
         let here = Setup {
             dmx_usb: None,
+            dmx_to: None,
             follow_ableton: Some("127.0.0.1".into()),
             own_clock: false,
         };
@@ -275,11 +319,34 @@ mod tests {
         );
     }
 
+    /// A look at the lights in a viewer here doesn't forget the rig's node.
+    #[test]
+    fn a_viewer_here_leaves_the_node_remembered() {
+        let before = Setup::of(&strings(&["--dmx-to", "10.0.0.7"]), true);
+        let after = |given: &[&str]| Setup::of(&strings(given), true).after(Some(&before), &strings(given)).dmx_to;
+        assert_eq!(after(&["--dmx-to", "127.0.0.1:15568"]).as_deref(), Some("10.0.0.7"));
+        assert_eq!(after(&["--dmx-to", "10.0.0.8"]).as_deref(), Some("10.0.0.8"));
+        assert_eq!(after(&[]), None);
+    }
+
+    /// An agent's headless Ignition leaves the rig to the one with the window.
+    #[test]
+    fn an_agents_copy_takes_no_output() {
+        let setup = Setup {
+            dmx_usb: Some("/dev/ttyUSB0".into()),
+            dmx_to: Some("10.0.0.7".into()),
+            ..Setup::default()
+        };
+        assert_eq!(setup.restored(&strings(&["--headless", "--keep"]), true).0.len(), 4);
+        let given = strings(&["--headless", "--keep", "--offline"]);
+        assert_eq!(setup.restored(&given, true), (Vec::new(), true));
+    }
+
     #[test]
     fn a_plain_start_opens_the_set_remembered() {
         let given = strings(&["--dmx-usb", "/dev/cu.usbserial-X"]);
         let (args, used) = opened(strings(&["--reference"]), &given, Some(recital()));
-        assert_eq!(args, strings(&["--reference", "--setlist", "recital"]));
+        assert_eq!(args, strings(&["--reference", AGAIN, "recital"]));
         assert_eq!(used, Some(recital()));
     }
 

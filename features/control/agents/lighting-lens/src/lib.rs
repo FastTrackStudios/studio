@@ -1047,7 +1047,7 @@ impl Lens {
         })?;
         let to = match trimmed {
             Some(_) => {
-                let origin = project.tempo.beats_at(Seconds(item.position - item.offset)).0;
+                let origin = lighting_item::beats_from(&project.tempo, lighting_item::content_start(item));
                 project
                     .tempo
                     .seconds_at(Beats(origin + end / if item.rate > 0.0 { item.rate } else { 1.0 }))
@@ -1505,7 +1505,7 @@ const BEAT_GRID: f64 = 1_000_000.0;
 /// snapped, the same time is the same beat, and touching is legal.
 fn beats_in(tempo: &TempoMap, item: &item::Item, at: f64) -> f64 {
     let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-    let beats = (tempo.beats_at(Seconds(at)).0 - tempo.beats_at(Seconds(item.position - item.offset)).0) * rate;
+    let beats = (tempo.beats_at(Seconds(at)).0 - lighting_item::beats_from(tempo, lighting_item::content_start(item))) * rate;
     (beats * BEAT_GRID).round() / BEAT_GRID
 }
 
@@ -2965,8 +2965,8 @@ fn shows(project: &ProjectState) -> Value {
         .filter(|item| item.kind == lighting_item::KIND)
         .map(|item| {
             let lighting = LightingItem::from_data(&item.data).unwrap_or_default();
-            let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
-            let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / if item.rate > 0.0 { item.rate } else { 1.0 })).0;
+            let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
+            let seconds = |beats: f64| lighting_item::seconds_from(tempo, origin + beats / if item.rate > 0.0 { item.rate } else { 1.0 });
             let clips: Vec<Value> = lighting
                 .clips
                 .values()
@@ -3598,9 +3598,9 @@ fn asked(project: &ProjectState, kind: palette::PaletteKind) -> Vec<Asked> {
         let Some(lighting) = LightingItem::from_data(&item.data) else {
             continue;
         };
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
         let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-        let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
+        let seconds = |beats: f64| lighting_item::seconds_from(tempo, origin + beats / rate);
         for clip in lighting.clips.values().filter(|c| !c.muted) {
             let Some(lane) = lighting.lane(clip.lane) else { continue };
             let (name, target) = match &clip.content {

@@ -57,7 +57,7 @@ impl FixtureEmitters {
     /// colour-wheel mover, a hazer).
     #[must_use]
     pub fn from_channel_map(map: &ChannelMap) -> Option<Self> {
-        let channels: Vec<_> = map
+        let mut channels: Vec<_> = map
             .channels
             .iter()
             .filter_map(|(_, attr)| match attr {
@@ -65,6 +65,18 @@ impl FixtureEmitters {
                 _ => None,
             })
             .collect();
+        // More than the solve takes (a bar of many sections, one fixture): each
+        // colour once. A level goes to every channel of its colour anyway.
+        if channels.len() > light_colour::color::MAX_EMITTERS {
+            let mut seen = Vec::new();
+            channels.retain(|(channel, _)| {
+                let first = !seen.contains(channel);
+                if first {
+                    seen.push(*channel);
+                }
+                first
+            });
+        }
         let emitters = channels.iter().map(|(_, e)| e.clone()).collect();
         (!channels.is_empty()).then_some(Self { channels, emitters })
     }

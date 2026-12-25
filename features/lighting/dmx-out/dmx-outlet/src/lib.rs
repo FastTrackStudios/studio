@@ -58,6 +58,12 @@
 //! ([`Source::lights`]), so the wire, the stage's sACN and every read of
 //! the lights agree, the transport playing or stopped. Nothing of it is on
 //! the audio thread or the lighting tick.
+//!
+//! **The strobe ceiling** ([`Source::set_ceiling`]) is held last, on what goes
+//! out ([`Target::kept`]): the show's frames are under it already, and nothing
+//! above (a stop and a hand over it, a panic, the master, a frozen stage,
+//! blind), pressed however fast, makes a strobe of them. A fixture under test
+//! is left out.
 
 pub mod heads;
 
@@ -184,6 +190,26 @@ pub struct DmxOutlet {
     #[value]
     #[init(OnStop::Hold)]
     pub on_stop: OnStop,
+    /// The transport stands still only to move (a seek's pre-roll) and plays
+    /// on by itself: the frame is held meanwhile, no on-stop. Each such move
+    /// has its own number, 0 none.
+    #[value]
+    #[init(0)]
+    pub moving: u32,
+    /// The last of them that played on: a stop since is a stop.
+    #[init(0)]
+    moved: u32,
+    /// How many times the rig was patched another way: one while stopped, and
+    /// the frame at the stop is of addresses that aren't its any more. What
+    /// the players send for the rig as it is now is held in its place.
+    #[value]
+    #[init(0)]
+    pub repatched: u32,
+    #[init(0)]
+    repatched_seen: u32,
+    /// Frames since such a patch, while its frame is waited for.
+    #[init(None)]
+    retake: Option<u64>,
     /// What an on-stop doesn't dim, taken with the frame the wire has when
     /// the transport stops.
     #[value]
@@ -265,6 +291,10 @@ impl Hands {
 /// nothing new (it's already what they sent).
 const HAND_WAITS: u64 = 4;
 
+/// How long after a patch, in seconds, what the players send is that patch's
+/// show, built again.
+const RETAKES: u64 = 3;
+
 impl Processor for DmxOutletProcessor {
     fn name(&self) -> &'static str {
         "lighting outlet"
@@ -281,7 +311,8 @@ impl Processor for DmxOutletProcessor {
         // start's frame with it).
         let dimming = self.follow_transport(block, inputs);
         let changed = self.apply(inputs);
-        let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, *self.on_stop.read());
+        self.retake(block, dimming.is_some(), changed);
+        let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, self.rule());
         if in_hand {
             // The stop's frame until the players send what was pressed: they
             // may have been sending another place's all along.
@@ -359,6 +390,30 @@ impl DmxOutletProcessor {
         true
     }
 
+    /// The rig patched another way while `stopped`: the frame held is the one
+    /// the players send for it (`changed`: they sent something).
+    fn retake(&mut self, block: &Block, stopped: bool, changed: bool) {
+        let patched = *self.repatched.read();
+        if std::mem::replace(&mut self.repatched_seen, patched) != patched {
+            self.retake = Some(0);
+        }
+        let Some(frames) = self.retake.take().filter(|_| stopped) else {
+            return;
+        };
+        if changed {
+            *self.at_stop = *self.held;
+            self.steady_at_stop = *self.steady.read();
+            self.dimmed = None;
+            // Taken under a hold, a panic or a press: it's in that frame, as one
+            // the transport stopped under is.
+            if self.rule() == OnStop::Hold {
+                self.hands_at_stop = *self.hands.read();
+            }
+        }
+        let frames = frames + u64::from(block.frames);
+        self.retake = (frames < RETAKES * u64::from(block.rate.hz())).then_some(frames);
+    }
+
     /// The transport this block (its last word on playing, if it said):
     /// while stopped after playing, the share of the stopped frame to show
     /// (1 for hold).
@@ -368,7 +423,12 @@ impl DmxOutletProcessor {
             .and_then(|timeline| timeline.iter().last())
             .map(|event| event.playing);
         match (playing, self.stopped_for) {
-            (Some(true), _) => self.stopped_for = None,
+            (Some(true), stopped) => {
+                if stopped.is_some() {
+                    self.moved = *self.moving.read();
+                }
+                self.stopped_for = None;
+            }
             (Some(false), None) if self.was_playing => {
                 self.stopped_for = Some(0);
                 *self.at_stop = *self.held;
@@ -381,8 +441,22 @@ impl DmxOutletProcessor {
         if let Some(playing) = playing {
             self.was_playing = playing;
         }
-        let on_stop = *self.on_stop.read();
+        if self.on_its_way() {
+            self.stopped_for = self.stopped_for.map(|_| 0);
+        }
+        let on_stop = self.rule();
         self.stopped_for.map(|frames| gain(on_stop, frames, block.rate.hz()))
+    }
+
+    /// What a stop does now.
+    fn rule(&mut self) -> OnStop {
+        if self.on_its_way() { OnStop::Hold } else { *self.on_stop.read() }
+    }
+
+    /// Whether the stop is a move's, still to play on.
+    fn on_its_way(&mut self) -> bool {
+        let moving = *self.moving.read();
+        moving != 0 && moving != self.moved
     }
 }
 
@@ -393,7 +467,15 @@ pub struct Target(
     Arc<RwLock<Option<DmxOutRef>>>,
     Arc<RwLock<Blinding>>,
     Arc<std::sync::Mutex<heads::Turning>>,
+    Arc<std::sync::Mutex<Limit>>,
 );
+
+/// The strobe ceiling on what goes out, and when it last did.
+#[derive(Debug, Default)]
+struct Limit {
+    wire: light_safety_engine::wire::Wire,
+    last: f64,
+}
 
 /// How long the wire takes back from a blind's parked frame to the live
 /// one, seconds.
@@ -424,6 +506,14 @@ impl Target {
             (None, Some(was)) => blinding.returning = Some((was, None)),
             (None, None) => {}
         }
+    }
+
+    /// What the wire holds now for `live`, a crossfade back from blind part
+    /// way included: what a blind parks.
+    #[must_use]
+    pub fn going_out(&self, live: Option<Lights>) -> Option<Lights> {
+        let last = self.3.lock().unwrap_or_else(PoisonError::into_inner).last;
+        self.wire(live, last, false)
     }
 
     /// The frame parked, while blind.
@@ -464,13 +554,38 @@ impl Target {
     }
 
     /// [`wire`](Self::wire) for `live` of `source`, its moving heads kept
-    /// ([`heads`]): what goes out.
+    /// ([`heads`]), no channel that steps swept, and under the strobe ceiling:
+    /// what goes out.
     #[must_use]
     pub fn kept(&self, source: &Source, live: Option<Lights>, at: f64) -> Option<Lights> {
         let through = source.panicked() || live.as_ref().is_some_and(|live| source.blacked_out(live));
         let parked = !through && self.blinded().is_some();
         let mut lights = self.wire(live, at, through)?;
+        // A universe that doesn't go out is dark there: what comes up when
+        // it's on again is a flash as any is.
+        if let Some(outputs) = self.get().map(|out| out.outputs()) {
+            for number in &mut lights.numbers {
+                if outputs.get(*number).is_none_or(|output| !output.enabled) {
+                    *number = 0;
+                }
+            }
+        }
         let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
+        // Before the heads: one crossing a keep-out may be dark by its shutter.
+        if !held.steps.is_empty()
+            && !parked
+            && let Some(live) = &live
+        {
+            for (universe, channel) in &held.steps {
+                let at = usize::from(*channel);
+                if let (Some(slot), Some(byte)) = (
+                    lights.numbers.iter().position(|n| n == universe && *n != 0),
+                    live.universe(*universe).and_then(|levels| levels.get(at)),
+                ) {
+                    lights.levels[slot][at] = *byte;
+                }
+            }
+        }
         if !held.heads.is_empty() {
             self.2.lock().unwrap_or_else(PoisonError::into_inner).keep(
                 &held.heads,
@@ -480,7 +595,27 @@ impl Target {
                 at,
             );
         }
+        let mut limit = self.3.lock().unwrap_or_else(PoisonError::into_inner);
+        let Limit { wire, last } = &mut *limit;
+        #[expect(clippy::cast_possible_truncation, reason = "seconds between two frames")]
+        let seconds = (at - *last).clamp(0.0, 1.0) as f32;
+        *last = last.max(at);
+        held.under_ceiling(wire);
+        wire.clamp(&lights.numbers, &mut lights.levels, &held.tested, seconds);
         Some(lights)
+    }
+
+    /// Nothing goes out at `at`, output being off: a node told so is dark, so
+    /// what comes up when it's on again is a flash as any is.
+    pub fn off(&self, source: &Source, at: f64) {
+        let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
+        let mut limit = self.3.lock().unwrap_or_else(PoisonError::into_inner);
+        let Limit { wire, last } = &mut *limit;
+        #[expect(clippy::cast_possible_truncation, reason = "seconds between two frames")]
+        let seconds = (at - *last).clamp(0.0, 1.0) as f32;
+        *last = last.max(at);
+        held.under_ceiling(wire);
+        wire.clamp(&[], &mut [], &[], seconds);
     }
 
     /// Send to `out` from now on; `None` sends nowhere.
@@ -504,7 +639,15 @@ pub struct Source(Arc<RwLock<Outlet>>, Arc<RwLock<Held>>);
 #[derive(Default)]
 struct Outlet {
     current: Option<DmxOutletController>,
+    /// What the last one had out when it went (a song with no lights came
+    /// in), while there's none: the rig still has it, and is to go dark.
+    left: Option<Box<Lights>>,
+    /// The current one goes when the song coming in lands ([`Source::leave`]).
+    leaving: bool,
     on_stop: OnStop,
+    /// The move under way ([`DmxOutlet::moving`]), and the last one's number.
+    moving: (u32, u32),
+    repatched: u32,
     steady: Steady,
     hands: Hands,
 }
@@ -520,7 +663,7 @@ impl Outlet {
 /// What's held over the show (a fixture under test), and what the safety
 /// rules let through of it: panic lets none of it through, and with
 /// strobes off its strobe channels are held closed.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Held {
     /// (universe, channel from 0, byte).
     bytes: Vec<(u16, u16, u8)>,
@@ -528,14 +671,83 @@ struct Held {
     /// strobes off.
     strobes: Vec<(u16, u16, u8)>,
     panic: bool,
+    /// Another song is coming in: the rules it's told with keep the panic as
+    /// it is ([`Source::song_coming`]).
+    song_coming: bool,
+    /// The stage frozen, under the grand master and what's in `bytes`.
+    frozen: Vec<(u16, u16, u8)>,
     /// What a panic leaves the rig's lights at, over the show's frame.
     dark: Vec<(u16, u16, u8)>,
+    /// The rig's universes, and those of rigs before it that it hasn't, dark
+    /// ([`Source::set_universes`]).
+    rig: Vec<u16>,
+    behind: Option<Box<Lights>>,
+    /// The show is its rig's song's: nothing it has out is the last one's.
+    landed: bool,
     no_strobes: bool,
-    /// The grand master: these channels (intensities) scaled by the level,
+    /// The grand master, and the channels it scales (the rig's intensities),
     /// under what's held.
-    master: Option<(f32, Vec<(u16, u16)>)>,
+    master: f32,
+    intensities: Vec<(u16, u16)>,
+    /// Those of the song on its way, till it has landed.
+    next_intensities: Option<Vec<(u16, u16)>>,
     /// The rig's moving heads.
     heads: Vec<heads::Head>,
+    /// The rig's channels that step (shutters, wheels).
+    steps: Vec<(u16, u16)>,
+    /// What of `bytes` is a fixture under test.
+    tested: Vec<(u16, u16)>,
+    /// The rig's fixtures, and the flashes a second each may make.
+    lamps: Vec<light_safety_engine::wire::Lamp>,
+    ceiling: f32,
+    /// Those of the song playing that the one on its way hasn't, under its
+    /// ceiling too, till that one lands ([`Source::arriving`]).
+    arriving: bool,
+    /// It's this song's own rig that changes ([`Source::repatching`]).
+    repatching: bool,
+    leaving: Vec<light_safety_engine::wire::Lamp>,
+    leaving_ceiling: f32,
+}
+
+impl Default for Held {
+    fn default() -> Held {
+        Held {
+            bytes: Vec::new(),
+            strobes: Vec::new(),
+            panic: false,
+            song_coming: false,
+            frozen: Vec::new(),
+            dark: Vec::new(),
+            rig: Vec::new(),
+            behind: None,
+            landed: false,
+            no_strobes: false,
+            master: 1.0,
+            intensities: Vec::new(),
+            next_intensities: None,
+            heads: Vec::new(),
+            steps: Vec::new(),
+            tested: Vec::new(),
+            lamps: Vec::new(),
+            ceiling: light_safety::DEFAULT_MAX_HZ,
+            arriving: false,
+            repatching: false,
+            leaving: Vec::new(),
+            leaving_ceiling: f32::INFINITY,
+        }
+    }
+}
+
+impl Held {
+    /// The fixtures `wire` holds to the ceiling now.
+    fn under_ceiling(&self, wire: &mut light_safety_engine::wire::Wire) {
+        if self.leaving.is_empty() {
+            wire.set(&self.lamps, self.ceiling.min(self.leaving_ceiling));
+        } else {
+            let all: Vec<_> = self.lamps.iter().chain(&self.leaving).cloned().collect();
+            wire.set(&all, self.ceiling.min(self.leaving_ceiling));
+        }
+    }
 }
 
 impl Lights {
@@ -578,10 +790,107 @@ impl Source {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(outlet) = &outlet {
             outlet.set_on_stop(source.on_stop);
+            outlet.set_moving(source.moving.0);
             outlet.set_steady(source.steady);
+            outlet.set_repatched(source.repatched);
         }
+        source.left = match (&source.current, &outlet) {
+            (Some(was), None) => Some(Box::new(was.lights())),
+            // For the universes the next rig hasn't ([`Source::set_universes`]).
+            (Some(was), Some(_)) if source.leaving => Some(Box::new(was.lights())),
+            (Some(_), Some(_)) => None,
+            (None, _) => source.left.take(),
+        };
         source.current = outlet;
+        source.leaving = false;
         source.tell_hands();
+    }
+
+    /// The outlet isn't in the graph of the song coming in: it's read till
+    /// that song [`landed`](Self::landed), then none is.
+    pub fn leave(&self) {
+        self.0.write().unwrap_or_else(PoisonError::into_inner).leaving = true;
+    }
+
+    /// A song is on its way while another plays: what's told next is its rig,
+    /// and the fixtures of the one playing are under the strobe ceiling
+    /// ([`set_ceiling`](Self::set_ceiling)) till it has
+    /// [`landed`](Self::landed).
+    pub fn arriving(&self) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).arriving = true;
+    }
+
+    /// The song playing is patched another way: as [`arriving`](Self::arriving),
+    /// and the grand master scales where its lights were and where they'll be
+    /// till a frame of the new rig has [`landed`](Self::landed). Nobody knows
+    /// to the frame when that is, and a rig dimmed doesn't flash.
+    pub fn repatching(&self) {
+        let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        (held.arriving, held.repatching) = (true, true);
+    }
+
+    /// The song coming in has landed: an outlet [`leave`](Self::leave) named
+    /// is gone, and what the show still has out on a universe its rig hasn't
+    /// is the last song's.
+    pub fn landed(&self) {
+        if self.0.read().unwrap_or_else(PoisonError::into_inner).leaving {
+            self.set(None);
+        }
+        let settled = {
+            let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+            held.landed && !held.arriving
+        };
+        if !settled {
+            let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+            (held.landed, held.arriving, held.repatching) = (true, false, false);
+            (held.leaving, held.leaving_ceiling) = (Vec::new(), f32::INFINITY);
+            if let Some(next) = held.next_intensities.take() {
+                held.intensities = next;
+            }
+        }
+    }
+
+    /// The rig's universes from now on, told before its lights are
+    /// ([`set_dark`](Self::set_dark)). One the last rig lit and this one
+    /// hasn't is sent dark once the song has [`landed`](Self::landed) (or the
+    /// show stops sending it): a node keeps the last frame it was sent.
+    pub fn set_universes(&self, rig: Vec<u16>) {
+        if self.1.read().unwrap_or_else(PoisonError::into_inner).rig == rig {
+            return;
+        }
+        let sent = self.lit();
+        let left = self.0.read().unwrap_or_else(PoisonError::into_inner).left.clone();
+        let mut held = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let was = held.behind.take();
+        let mut behind = Lights::default();
+        for number in was.iter().flat_map(|was| was.numbers).chain(held.rig.iter().copied()) {
+            if number == 0 || rig.contains(&number) || behind.numbers.contains(&number) {
+                continue;
+            }
+            // Dark already if it was behind before; else its lights dark, its
+            // heads left where they are.
+            let dark: Vec<_> = held.dark.iter().copied().filter(|(universe, ..)| *universe == number).collect();
+            let levels = match was.as_ref().and_then(|was| was.universe(number)) {
+                Some(levels) => *levels,
+                None if dark.is_empty() => [0; CHANNELS],
+                None => {
+                    let of = |lights: Option<&Lights>| lights.and_then(|lights| lights.universe(number)).copied();
+                    // Never sent: nothing to put out.
+                    let Some(levels) = of(sent.as_ref()).or_else(|| of(left.as_deref())) else {
+                        continue;
+                    };
+                    levels
+                }
+            };
+            behind.hold(&[(number, 0, 0)]);
+            if let Some(slot) = behind.numbers.iter().position(|n| *n == number) {
+                behind.levels[slot] = levels;
+                behind.hold(&dark);
+            }
+        }
+        held.behind = (behind.numbers != [0; MAX_UNIVERSES]).then(|| Box::new(behind));
+        held.rig = rig;
+        held.landed = false;
     }
 
     /// What hands have on the desk now: a hold `over` the show, and what's
@@ -597,6 +906,12 @@ impl Source {
         source.tell_hands();
     }
 
+    /// What a stop does ([`Self::set_on_stop`]).
+    #[must_use]
+    pub fn on_stop(&self) -> OnStop {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).on_stop
+    }
+
     /// What the rig does when the transport stops, from the next block on
     /// (the project's safety rules' on-stop).
     pub fn set_on_stop(&self, on_stop: OnStop) {
@@ -604,6 +919,18 @@ impl Source {
         source.on_stop = on_stop;
         if let Some(outlet) = &source.current {
             outlet.set_on_stop(on_stop);
+        }
+    }
+
+    /// Whether the transport, stopped, is only on its way somewhere and
+    /// plays on by itself (a seek's pre-roll): told before it stops.
+    pub fn set_moving(&self, moving: bool) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let last = source.moving.1;
+        let next = if moving { last.wrapping_add(1).max(1) } else { last };
+        source.moving = (if moving { next } else { 0 }, next);
+        if let Some(outlet) = &source.current {
+            outlet.set_moving(source.moving.0);
         }
     }
 
@@ -621,25 +948,93 @@ impl Source {
         }
     }
 
+    /// The rig is patched another way from the next build on: a frame held
+    /// from a stop is taken again ([`DmxOutlet::repatched`]).
+    pub fn repatched(&self) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        source.repatched = source.repatched.wrapping_add(1);
+        if let Some(outlet) = &source.current {
+            outlet.set_repatched(source.repatched);
+        }
+    }
+
+    /// What the players have, before the grand master and anything held: what
+    /// a freeze keeps.
+    #[must_use]
+    pub fn published(&self) -> Option<Lights> {
+        let source = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let (playing, left) = (source.current.as_ref().map(DmxOutletController::lights), source.left.clone());
+        drop(source);
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        playing.or_else(|| {
+            let mut left = *left?;
+            if held.dark.is_empty() {
+                left.levels = [[0; CHANNELS]; MAX_UNIVERSES];
+            }
+            left.hold(
+                &held
+                    .dark
+                    .iter()
+                    .copied()
+                    .filter(|(n, ..)| left.numbers.contains(n))
+                    .collect::<Vec<_>>(),
+            );
+            Some(left)
+        })
+    }
+
+    /// From now on `frozen` (universe, channel from 0, byte) is the show, the
+    /// grand master over it; empty: not frozen.
+    pub fn freeze(&self, frozen: Vec<(u16, u16, u8)>) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).frozen = frozen;
+    }
+
+    /// Another song is about to be opened over this one: a panic lasts till
+    /// it's cleared, so the rules told next (the song's own) leave it as it is.
+    pub fn song_coming(&self, coming: bool) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).song_coming = coming;
+    }
+
     /// The universes the current outlet last published, with the held
-    /// bytes over them (only those, when no outlet plays).
+    /// bytes over them. With no outlet, the last one's with the rig's lights
+    /// dark ([`Source::set_dark`]; every channel at 0 when nobody said which
+    /// they are).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        let published = self
-            .0
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .current
-            .as_ref()
-            .map(DmxOutletController::lights);
+        let lights = self.lit();
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
-        let published = match (&held.master, published) {
-            (Some((level, channels)), Some(mut lights)) => {
-                lights.scale(channels, *level);
-                Some(lights)
+        let Some(behind) = &held.behind else { return lights };
+        let mut lights = lights.unwrap_or_default();
+        for (number, levels) in behind.numbers.iter().zip(&behind.levels).filter(|(n, _)| **n != 0) {
+            let slot = lights.numbers.iter().position(|n| n == number);
+            if slot.is_some() && !held.landed {
+                continue;
             }
-            (_, published) => published,
+            if let Some(free) = slot.or_else(|| lights.numbers.iter().position(|n| *n == 0)) {
+                lights.numbers[free] = *number;
+                lights.levels[free] = *levels;
+            }
+        }
+        Some(lights)
+    }
+
+    /// [`lights`](Self::lights) of the rig's own universes.
+    fn lit(&self) -> Option<Lights> {
+        let published = self.published();
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let published = if held.frozen.is_empty() || held.panic {
+            published
+        } else {
+            let mut lights = published.unwrap_or_default();
+            lights.hold(&held.frozen);
+            Some(lights)
         };
+        let published = published.map(|mut lights| {
+            if held.master < 1.0 {
+                lights.scale(&held.intensities, held.master);
+            }
+            lights
+        });
         if held.panic {
             let mut lights = published?;
             // Not a universe the show doesn't send: it would be all zeroes.
@@ -667,6 +1062,63 @@ impl Source {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         now.bytes = held;
         now.strobes = strobes;
+        now.tested.clear();
+    }
+
+    /// [`hold`](Self::hold), of which the channels `tested` (universe, channel
+    /// from 0) are fixtures under test: above the strobe ceiling.
+    pub fn hold_tested(&self, held: Vec<(u16, u16, u8)>, strobes: Vec<(u16, u16, u8)>, tested: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        (now.bytes, now.strobes, now.tested) = (held, strobes, tested);
+    }
+
+    /// The rig's fixtures and the flashes a second each may make, whatever
+    /// makes them, from the next frame offered; and its channels that step (a
+    /// shutter, a wheel), never swept on the way back from blind.
+    pub fn set_ceiling(&self, lamps: Vec<light_safety_engine::wire::Lamp>, ceiling: f32, steps: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        if now.arriving {
+            // A fixture the next song's rig has all of is counted there.
+            let next: std::collections::BTreeSet<(u16, u16)> = lamps
+                .iter()
+                .flat_map(|lamp| lamp.channels().map(|channel| (lamp.universe, channel)))
+                .collect();
+            let was = std::mem::take(&mut now.lamps);
+            now.leaving.extend(was);
+            now.leaving.retain(|lamp| {
+                let mut channels = lamp.channels().peekable();
+                channels.peek().is_none() || !channels.all(|channel| next.contains(&(lamp.universe, channel)))
+            });
+            now.leaving_ceiling = now.leaving_ceiling.min(now.ceiling);
+        }
+        (now.lamps, now.ceiling, now.steps) = (lamps, ceiling, steps);
+    }
+
+    /// The channels the grand master scales, from the next frame: the rig
+    /// changed under it. Those of a song on its way
+    /// ([`arriving`](Self::arriving)) once it has landed: till then the lights
+    /// going out are the last one's.
+    pub fn set_intensities(&self, channels: Vec<(u16, u16)>) {
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        if now.arriving {
+            if now.repatching {
+                let new: Vec<_> = channels
+                    .iter()
+                    .filter(|channel| !now.intensities.contains(channel))
+                    .copied()
+                    .collect();
+                now.intensities.extend(new);
+            }
+            now.next_intensities = Some(channels);
+        } else {
+            now.intensities = channels;
+        }
+    }
+
+    /// The grand master at `level`, over the channels it scales already
+    /// ([`set_intensities`](Self::set_intensities)).
+    pub fn set_level(&self, level: f32) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).master = level.clamp(0.0, 1.0);
     }
 
     /// From the next frame, `channels` (universe, channel from 0: the
@@ -675,7 +1127,8 @@ impl Source {
     /// nothing.
     pub fn set_master(&self, level: f32, channels: Vec<(u16, u16)>) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
-        now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
+        now.master = level.clamp(0.0, 1.0);
+        now.intensities = channels;
     }
 
     /// The rig's moving heads, from the next frame offered ([`heads`]).
@@ -713,6 +1166,7 @@ impl Source {
     /// `strobes` off what's held has its strobe channels closed.
     pub fn set_safety(&self, panic: bool, strobes: bool) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        let panic = if std::mem::take(&mut now.song_coming) { now.panic } else { panic };
         now.panic = panic;
         now.no_strobes = !strobes;
         drop(now);
@@ -747,7 +1201,9 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
     let Some(out) = target.get() else { return };
-    if let Some(lights) = target.kept(source, source.lights(), at) {
+    if !out.outputs().enabled {
+        target.off(source, at);
+    } else if let Some(lights) = target.kept(source, source.lights(), at) {
         out.send(lights.frame(at));
     }
 }
@@ -766,6 +1222,15 @@ pub fn period(hz: f32) -> f64 {
 pub fn next_due(due: f64, now: f64, period: f64) -> f64 {
     let next = due + period;
     if now - next > period { now } else { next }
+}
+
+/// When an offer due at `due` and made at `now` goes out: at its deadline, or
+/// `now` when that is more than a period past (the thread was held up). What
+/// plays now goes out then: stamped long before, a flash in it would be
+/// forgotten by the strobe ceiling before its time.
+#[must_use]
+pub fn stamp(due: f64, now: f64, period: f64) -> f64 {
+    if now - due > period { now } else { due }
 }
 
 /// The thread that offers the outlet's universes to the output service.
@@ -799,6 +1264,7 @@ impl Forwarding {
                         thread::park_timeout(Duration::from_secs_f64(due - now));
                         continue;
                     }
+                    due = stamp(due, now, period);
                     forward_once(&source, &target, due);
                     due = next_due(due, now, period);
                 }

@@ -112,8 +112,13 @@ fn the_rate_rule_caps_changes_and_keeps_alive() {
     assert!(!limiter.should_send(&a, 0.01), "unchanged, not due");
     assert!(!limiter.should_send(&b, 0.01), "changed, but too soon");
     assert!(limiter.should_send(&b, 1.0 / 44.0), "changed, the window is open");
+    assert!(!limiter.should_send(&b, 0.03), "the same again, no faster for that");
+    assert!(
+        limiter.should_send(&b, 0.1) && limiter.should_send(&b, 0.2),
+        "twice, in case it was lost"
+    );
     assert!(!limiter.should_send(&b, 0.5));
-    assert!(limiter.should_send(&b, 1.0 / 44.0 + 1.0), "kept alive after a second");
+    assert!(limiter.should_send(&b, 1.2), "kept alive after a second");
 }
 
 /// Moved from `dmx-artnet` (`a_change_that_arrived_too_soon_is_not_lost_when_the_frame_reverts`).

@@ -62,6 +62,69 @@ fn found(variable: Option<PathBuf>, program: Option<&Path>, checkout: &Path) -> 
     bundled.unwrap_or_else(|| checkout.to_path_buf())
 }
 
+/// `path`'s contents made `text`, whole or not at all: written beside it,
+/// synced, then renamed over it, so a full disk, a crash or the power going
+/// mid-write leaves the file as it was. A link is written through, not
+/// replaced.
+///
+/// # Errors
+/// The folder isn't there or can't be written, or the disk is full: `path`
+/// is as it was.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut beside = path.clone().into_os_string();
+    beside.push(".writing");
+    let beside = PathBuf::from(beside);
+    let written = std::fs::File::create(&beside)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&beside, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
+/// `path`'s text, or `None` when there is no such file. One that is there
+/// and can't be read is an error, never "none": an edit that took it for
+/// none would write a new file over it.
+///
+/// # Errors
+/// The file is there and doesn't read.
+pub fn read_if_there(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(why),
+    }
+}
+
+#[cfg(test)]
+mod replace_tests {
+    /// Where the new text can't be put beside it, the old text stays; where
+    /// it can, nothing else is left in the folder.
+    #[test]
+    fn a_file_is_replaced_whole_or_not_at_all() {
+        let dir = std::env::temp_dir().join(format!("lighting-data-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("beams.json");
+        super::replace(&file, "old").unwrap();
+        std::fs::create_dir_all(dir.join("beams.json.writing/in the way")).unwrap();
+        assert!(super::replace(&file, "new").is_err());
+        assert_eq!(super::read_if_there(&file).unwrap().as_deref(), Some("old"));
+        std::fs::remove_dir_all(dir.join("beams.json.writing")).unwrap();
+        super::replace(&file, "new").unwrap();
+        assert_eq!(super::read_if_there(&file).unwrap().as_deref(), Some("new"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(super::read_if_there(&file).unwrap(), None);
+    }
+}
+
 #[cfg(test)]
 mod root_tests {
     use std::path::{Path, PathBuf};

@@ -64,6 +64,8 @@ struct Live {
     touched: [bool; 9],
     /// Modifier buttons held.
     held: BTreeSet<String>,
+    /// What lets go of a flash each button holds, by control.
+    flashing: BTreeMap<String, Call>,
     meters_at: Option<u64>,
 }
 
@@ -125,6 +127,13 @@ impl SurfaceHost {
         Ok(())
     }
 
+    /// Surface `id` is gone (its cable pulled): what lets go of what its
+    /// buttons hold. Back, it's sent everything again.
+    pub fn gone(&mut self, id: &str) -> Vec<Call> {
+        let was = self.live.get_mut(id).map(std::mem::take);
+        was.into_iter().flat_map(|was| was.flashing.into_values()).collect()
+    }
+
     /// The calls a message from surface `id` makes, against `project` as it
     /// is now. Run each through the dispatch.
     pub fn input(&mut self, id: &str, bytes: &[u8], project: &ProjectState) -> Vec<Call> {
@@ -151,7 +160,7 @@ impl SurfaceHost {
                 }
                 return Vec::new();
             }
-            Gesture::Pressed { pressed: false, .. } => return Vec::new(),
+            Gesture::Pressed { control, pressed: false } => return live.flashing.remove(control).into_iter().collect(),
             Gesture::Moved { control, .. } | Gesture::Turned { control, .. } | Gesture::Pressed { control, .. } => control.clone(),
         };
         let held: Vec<String> = live.held.iter().cloned().collect();
@@ -162,6 +171,14 @@ impl SurfaceHost {
         let track = strip.and_then(|strip| surface.track_of(strip, project));
         if strip.is_some() && track.is_none() {
             return Vec::new(); // a strip past the last track
+        }
+        // A flash lasts as long as its button is held, whatever is shown by
+        // the time it's let go.
+        if let (Target::Run { call }, Gesture::Pressed { .. }) = (target, &gesture)
+            && call.name == "playback.flash_entry"
+            && call.args.get("down") == Some(&Value::Bool(true))
+        {
+            live.flashing.insert(control.clone(), call.clone().with("down", Value::Bool(false)));
         }
         let call = match (target, &gesture) {
             (Target::Run { .. }, _) => Surface::call_for(target, track),

@@ -140,10 +140,11 @@ impl PatchTable {
                     library,
                     record.manufacturer.as_deref().unwrap_or(""),
                     record.model.as_deref().unwrap_or(""),
+                    &record.mode,
                     gap,
                 )?
             } else {
-                profile_for(library, "", &record.wired_as, gap)?
+                profile_for(library, "", &record.wired_as, &record.mode, gap)?
             };
             let cell = record.cell.map(|cell| (cell, keep_cell(&mut profile.map, cell)));
             Some((
@@ -220,6 +221,9 @@ pub struct VenueFixture {
     /// The type it is wired as, when the model string is the room's name for it.
     #[serde(default)]
     pub wired_as: String,
+    /// The mode it's set to, when the record says.
+    #[serde(default)]
+    pub mode: String,
     #[serde(default)]
     pub universe: Option<u16>,
     /// The 1-based start channel.
@@ -245,13 +249,23 @@ impl VenueFixture {
 }
 
 /// The output profile for a patched fixture, from its fixture document:
-/// the type the model names, in the mode the room's spacing (`gap`) says.
+/// the type the model names, in the mode `chosen` (one it has), or the one
+/// the room's spacing (`gap`) says.
 /// `None` for a model no document describes, or one whose chart yields
 /// nothing addressable.
 #[must_use]
-pub fn profile_for(library: &light_fixture::Library, manufacturer: &str, model: &str, gap: Option<u16>) -> Option<FixtureProfile> {
+pub fn profile_for(
+    library: &light_fixture::Library,
+    manufacturer: &str,
+    model: &str,
+    chosen: &str,
+    gap: Option<u16>,
+) -> Option<FixtureProfile> {
     let doc = library.find(manufacturer, model)?;
-    let mode = doc.mode_for(model, gap)?;
+    let mode = match doc.modes.get_key_value(chosen) {
+        Some((mode, _)) => mode.as_str(),
+        None => doc.mode_for(model, gap)?,
+    };
     let (map, _complaints) = doc.channel_map(mode);
     if map.footprint == 0 {
         return None;
@@ -274,25 +288,34 @@ pub fn profile_for(library: &light_fixture::Library, manufacturer: &str, model: 
 /// The venue records an address and never a mode, but it recorded the
 /// mode anyway: a rig patched at 1, 8, 15 is saying those fixtures are
 /// seven channels wide. For each patched fixture, the distance to the
-/// next distinct address above it in the same universe, or `None` for the
-/// last one in its universe. Two fixtures on the *same* address are
-/// multipatch, not a spacing claim, so an equal address is skipped.
+/// next distinct address above it in the same universe, a mirror's as any
+/// other's, or to the universe's end for the last one; the least of them
+/// for a fixture with mirrors. `None` for one with no address. Two fixtures
+/// on the *same* address are multipatch, not a spacing claim, so an equal
+/// address is skipped.
 pub fn address_gaps(records: &[VenueFixture]) -> Vec<Option<u16>> {
+    let at = |record: &VenueFixture| -> Vec<DmxAddress> {
+        let Some(address) = record.address() else { return Vec::new() };
+        std::iter::once(address).chain(record.mirrors.iter().copied()).collect()
+    };
     let mut by_universe: HashMap<u16, Vec<u16>> = HashMap::new();
-    for address in records.iter().filter_map(VenueFixture::address) {
+    for address in records.iter().flat_map(at) {
         by_universe.entry(address.universe).or_default().push(address.start_channel);
-    }
-    for addresses in by_universe.values_mut() {
-        addresses.sort_unstable();
-        addresses.dedup();
     }
     records
         .iter()
-        .map(|f| {
-            let address = f.address()?;
-            let addresses = by_universe.get(&address.universe)?;
-            let next = addresses.iter().copied().find(|a| *a > address.start_channel)?;
-            Some(next.saturating_sub(address.start_channel))
+        .map(|record| {
+            at(record)
+                .iter()
+                .map(|address| {
+                    let next = by_universe[&address.universe]
+                        .iter()
+                        .copied()
+                        .filter(|a| *a > address.start_channel)
+                        .min();
+                    next.unwrap_or(513).saturating_sub(address.start_channel)
+                })
+                .min()
         })
         .collect()
 }

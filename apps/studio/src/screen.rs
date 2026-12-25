@@ -178,6 +178,9 @@ pub struct Shown {
     /// (the ruler's band followed `looping` alone, so a range dragged while
     /// looping was drawn only on the next redraw, a range behind).
     pub loop_range: Option<(f64, f64)>,
+    /// The project is the next song's already, the playhead still the last
+    /// one's: it comes in in a moment (a rolling song change).
+    pub song_coming: bool,
 }
 
 impl Default for Shown {
@@ -194,6 +197,7 @@ impl Default for Shown {
             rate: 48_000,
             play_rate: 1.0,
             loop_range: None,
+            song_coming: false,
         }
     }
 }
@@ -3067,6 +3071,7 @@ impl Screen {
             Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(self.now());
+        self.follow_transport();
         self.redraw();
     }
 
@@ -3091,6 +3096,7 @@ impl Screen {
             Err(why) => refused.set(Some(why.to_string())),
         }
         self.follow_sets(now);
+        self.follow_transport();
         self.redraw();
         done
     }
@@ -3746,6 +3752,8 @@ impl Screen {
 
     #[tracing::instrument(skip_all, name = "ui.follow_transport")]
     fn follow_transport(&self) {
+        // Asked first: it lands between the two, and the playhead is its own.
+        let coming = self.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().song_coming());
         let (state, now) = {
             let studio = self.platform.studio.borrow();
             let transport = studio.transport();
@@ -3780,6 +3788,8 @@ impl Screen {
             loop_range: state
                 .loop_range
                 .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            // Or its first block isn't played yet.
+            song_coming: coming || state.locating.is_some_and(|locating| locating.on_block),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
@@ -4323,7 +4333,8 @@ pub(crate) fn key_up(screen: &Screen, e: &KeyboardEvent) {
     if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
         return;
     }
-    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+    let held = |key: &str| screen.held_keys.borrow().iter().any(|(down, _)| down == key);
+    if let Some(key) = crate::keys::let_go(&e.key().to_string(), &e.code().to_string(), e.modifiers().alt(), held) {
         screen.key_up(&key, !e.default_action_enabled());
     }
 }

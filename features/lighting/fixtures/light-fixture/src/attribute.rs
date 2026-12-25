@@ -318,8 +318,9 @@ const FUZZY: &[(&str, Known)] = &[
     ("intensity", Known::Dimmer),
     ("macro", Known::Macro),
     ("program", Known::Program),
-    ("speed", Known::Speed),
+    // Before `speed`: "Strobe Speed" flashes, and is held to the ceiling.
     ("strobe", Known::Strobe),
+    ("speed", Known::Speed),
     ("shutter", Known::Shutter),
     ("control", Known::Control),
     ("function", Known::Control),
@@ -402,6 +403,14 @@ pub fn resolve(name: &str) -> Function {
     let lowered = name.to_ascii_lowercase();
     let stripped = bare(name);
     let stripped_lower = stripped.to_ascii_lowercase();
+    // "Pan (fine)": the aside says it's the other half of the channel, not
+    // the channel again.
+    let fine = lowered.contains("fine");
+    for (needle, known) in [("pan", Known::PanFine), ("tilt", Known::TiltFine)] {
+        if fine && stripped_lower == needle {
+            return Function::Known(known);
+        }
+    }
     for (needle, known) in EXACT {
         if lowered == *needle || stripped_lower == *needle {
             return Function::Known(*known);
@@ -437,6 +446,10 @@ mod tests {
             ("Reserved", Known::Control),
             ("PanFine", Known::PanFine),
             ("ColorMacro", Known::ColorMacro),
+            // As people write them by hand.
+            ("Pan (fine)", Known::PanFine),
+            ("Tilt (Fine)", Known::TiltFine),
+            ("Strobe Speed", Known::Strobe),
         ];
         for (name, want) in cases {
             assert_eq!(resolve(name), Function::Known(want), "resolving {name:?}");

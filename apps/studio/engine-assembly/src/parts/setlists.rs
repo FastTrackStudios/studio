@@ -490,6 +490,23 @@ pub(crate) struct Song {
     project: Arc<ProjectState>,
     /// The library's files it plays, as they were ([`library_stamp`]).
     stamp: u64,
+    /// The rig it was built on: the paired venue's, as it was.
+    rig: Arc<CookedRig>,
+}
+
+struct CookedRig {
+    patch: patch::Patch,
+    fixtures: fixture::FixtureLibrary,
+    show: show::ShowDocument,
+}
+
+impl CookedRig {
+    /// Whether `project` still plays on it: a venue's folder may be edited
+    /// while the song waits.
+    fn is(&self, project: &ProjectState) -> bool {
+        let now = show_import::pairing::rig(project);
+        self.patch == *now.patch && self.fixtures == *now.fixtures && self.show == *now.show
+    }
 }
 
 impl Cooking {
@@ -542,11 +559,21 @@ impl Cooking {
             timeline,
             tempo: &project.tempo,
             safety: &rig.safety,
-            desk: &project.show.desk,
-            palettes: &project.show.palettes,
+            desk: &rig.show.desk,
+            palettes: &rig.show.palettes,
         };
         let cooked = Some(self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ));
-        Some(Song { cooked, project, stamp })
+        let rig = Arc::new(CookedRig {
+            patch: rig.patch.into_owned(),
+            fixtures: rig.fixtures.into_owned(),
+            show: rig.show.into_owned(),
+        });
+        Some(Song {
+            cooked,
+            project,
+            stamp,
+            rig,
+        })
     }
 
     fn library(&self) -> Option<Arc<Traced<effect_library_folder::FolderLibrary>>> {
@@ -583,13 +610,19 @@ impl Cooking {
     /// The song's lights built ahead, taken whole: those for its next
     /// coming in are built again on a thread of their own (off the switch),
     /// so a set holds each song's lights once.
-    fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
+    fn take(&self, folder: &Path, now: Option<ProjectState>) -> Option<lighting_item_player::Cooked> {
         let key = Self::key(folder);
         let mut songs = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
         let song = songs.get_mut(&key)?;
         let taken = song.cooked.take()?;
+        // As it is now: edited since, it's built again from that.
+        if let Some(now) = now.filter(|now| *now != *song.project) {
+            song.project = Arc::new(now);
+        }
         let project = song.project.clone();
+        let rig = song.rig.clone();
         drop(songs);
+        let taken = rig.is(&project).then_some(taken);
         let again = self.clone();
         let spawned = std::thread::Builder::new()
             .name("setlist lights again".into())
@@ -597,7 +630,7 @@ impl Cooking {
         if let Err(why) = spawned {
             tracing::warn!(%why, "no thread to build the song's lights again: its next coming in builds them");
         }
-        Some(taken)
+        taken
     }
 
     fn forget(&self) {
@@ -767,6 +800,10 @@ fn copy_lighting(session: &SessionHistory, source: &ProjectState, open: &Path, s
     serde_json::json!({ "from": open, "songs": songs })
 }
 
+/// The longest a song's lights wait for it to land, seconds: past the 0.75
+/// a rolling set goes to the next song ahead, and its load.
+const LIGHTS_WAIT_SECONDS: u64 = 4;
+
 /// The engine as playing a setlist needs it: handles on its own parts.
 pub(crate) struct SetStage {
     pub(crate) session: SessionHistory,
@@ -817,9 +854,19 @@ impl SetStage {
 
 impl set_performance::Engine for SetStage {
     fn load(&self, folder: &Path) -> Result<(), String> {
+        use transport::Transport as _;
+        // Its lights wait for the song, which `locate` lands; never longer
+        // than this, whatever comes of it.
+        if self.transport.sent().playing {
+            self.lighting
+                .source
+                .land_at(self.transport.now() + u64::from(self.rate) * LIGHTS_WAIT_SECONDS);
+        }
         self.media_moves(folder);
+        // A cue by hand is one of the song before's lists, let go of with it.
+        let hand = self.lighting.source.let_go_of_hand();
         // Its lights built ahead, offered to the build its coming in makes.
-        if let Some(cooked) = self.lighting.take(folder) {
+        if let Some(cooked) = self.lighting.take(folder, self.session.prepared_state(folder)) {
             self.lighting.source.offer(cooked);
         }
         // What's recording is the song's before, till this one lands:
@@ -830,17 +877,29 @@ impl set_performance::Engine for SetStage {
         self.writing
             .end_rides(&self.project, &self.mix, super::transport::playhead_of(&*self.transport));
         // Its players made ready swapped in by the follow its opening makes.
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
-        self.loading
-            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder))
-            .map_err(|why| {
-                // The song open stays, its recordings where they were.
-                self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = None;
-                if let Some(open) = &outgoing {
-                    self.media_moves(open);
-                }
-                why.to_string()
-            })?;
+        {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.coming = Some(Cooking::key(folder));
+            mix.lights.song_coming(outgoing.is_some());
+        }
+        let opened = self
+            .loading
+            .session(folder, loading::Opening::SetlistSong, || self.session.open(folder));
+        self.lighting.source.withdraw();
+        opened.map_err(|why| {
+            // The song open stays, its recordings where they were.
+            self.lighting.source.land_at(0);
+            self.lighting.source.take_back(hand);
+            {
+                let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                mix.coming = None;
+                mix.lights.song_coming(false);
+            }
+            if let Some(open) = &outgoing {
+                self.media_moves(open);
+            }
+            why.to_string()
+        })?;
         if !self.prepare_set {
             // Only the songs in play kept: the files of those left behind
             // (the one before, once its players are gone) let go, and the
@@ -894,6 +953,7 @@ impl set_performance::Engine for SetStage {
                 .map_err(|why| why.to_string())?;
             let at = if mix.graph.is_holding() { from } else { 0 };
             mix.graph.release_at(at);
+            self.lighting.source.land_at(from);
             return Ok(());
         }
         // A song came in while playing: the playhead lands on the block its
@@ -908,11 +968,13 @@ impl set_performance::Engine for SetStage {
                 .execute(TransportAction::LocateOnBlock { seconds, from })
                 .map_err(|why| why.to_string())?;
             mix.graph.release_at(from);
+            self.lighting.source.land_at(from);
             return Ok(());
         }
         // Stopped (or nothing held): there now, the graph from the next block.
         let seconds = outside.unwrap_or(seconds);
         mix.graph.release_at(0);
+        self.lighting.source.land_at(0);
         drop(mix);
         // A hand-over starts the next song on its sample: no declick (its
         // old place is the song before).

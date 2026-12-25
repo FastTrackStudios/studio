@@ -138,6 +138,19 @@ pub struct LightsLink {
 /// of where it was a round trip ago.
 const HOLD_ECHO_MS: f64 = 250.0;
 
+/// [`HOLD_ECHO_MS`] on a link this quick: on a slow one, long enough for the
+/// press to get there and back. Shown sooner, a busk sent before the press got
+/// there says the pad under the finger isn't down, and letting go of it would
+/// never be sent.
+fn echo_waits(status: Status) -> f64 {
+    match status {
+        Status::Up { rtt_ms } => HOLD_ECHO_MS.max(rtt_ms * 2.0),
+        // Nothing heard for a while: what comes first was sent before.
+        Status::Late { quiet_ms } | Status::Lost { quiet_ms } => HOLD_ECHO_MS.max(quiet_ms * 2.0),
+        Status::Waiting => HOLD_ECHO_MS,
+    }
+}
+
 impl LightsLink {
     /// Whether the phone is linked to a lights machine (else Ignition runs
     /// on the phone).
@@ -292,11 +305,14 @@ pub fn use_lights_link(root: PathBuf) -> LightsLink {
                     continue;
                 };
                 let now = here_ms();
+                // As the link was before this came: a stalled one says so.
+                let waits = echo_waits(open.desk.status(now));
                 let changed = open.desk.poll(now);
+                let waits = waits.max(echo_waits(open.desk.status(now)));
                 link.behind.set(link.behind.get() || changed.busk);
                 // Pressed just now: what comes back waits (`HOLD_ECHO_MS`).
                 if link.behind.get()
-                    && now - link.pressed_at.get() >= HOLD_ECHO_MS
+                    && now - link.pressed_at.get() >= waits
                     && let Some(sent) = open.desk.busk()
                 {
                     link.behind.set(false);
@@ -617,5 +633,12 @@ mod tests {
     #[test]
     fn a_phone_is_never_the_lights_machine() {
         assert!((0..100).map(|_| fresh_id()).all(|id| id != ignition_link::DESK.0 && id != 0));
+    }
+
+    #[test]
+    fn a_slow_link_s_echo_waits_for_the_press_to_get_there_and_back() {
+        assert_eq!(echo_waits(Status::Up { rtt_ms: 12.0 }), HOLD_ECHO_MS);
+        assert_eq!(echo_waits(Status::Up { rtt_ms: 400.0 }), 800.0);
+        assert_eq!(echo_waits(Status::Late { quiet_ms: 900.0 }), 1800.0);
     }
 }

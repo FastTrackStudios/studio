@@ -57,6 +57,8 @@ pub struct Venue {
     /// What its `safety.json` says that couldn't be read or isn't allowed,
     /// and what plays instead.
     pub safety_error: Option<String>,
+    /// Why its files don't read now: this is the venue as it last did.
+    pub stale: Option<String>,
     /// The profile's fallback chains: a role it leaves unbound plays as the
     /// first of these it binds (`Towers` → `Back`).
     pub role_fallbacks: BTreeMap<String, Vec<String>>,
@@ -289,18 +291,30 @@ type Cache = Mutex<HashMap<(PathBuf, String), (Vec<(String, Option<SystemTime>, 
 /// # Errors
 /// There's no such venue, or it doesn't read.
 pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
-    // layout:allow(static) — a read of the venue's files keyed by their stamps: the same answer as reading them, only faster
-    static CACHE: OnceLock<Cache> = OnceLock::new();
     let dir = find(venue)?;
     let key = (dir.clone(), profile.to_string());
     let now = stamp(&dir);
-    let cache = CACHE.get_or_init(Cache::default);
+    let cache = cache();
     if let Some((at, read)) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
         && *at == now
     {
         return Ok(read.clone());
     }
-    let read = Arc::new(read_uncached(&dir, profile)?);
+    let last = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .map(|(_, venue)| venue.clone());
+    let read = match (read_uncached(&dir, profile, last.as_deref()), last) {
+        (Ok(read), _) => Arc::new(read),
+        // A file saved with a mistake in it while the venue plays: the rig
+        // stays as it last read, and says so, until the file is put right.
+        (Err(PairError::Unreadable { why, .. }), Some(last)) => Arc::new(Venue {
+            stale: Some(why),
+            ..(*last).clone()
+        }),
+        (Err(why), _) => return Err(why),
+    };
     cache
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -308,7 +322,33 @@ pub fn read(venue: &str, profile: &str) -> Result<Arc<Venue>, PairError> {
     Ok(read)
 }
 
-fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
+fn cache() -> &'static Cache {
+    // layout:allow(static) — a read of the venue's files keyed by their stamps: the same answer as reading them, only faster
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    CACHE.get_or_init(Cache::default)
+}
+
+/// `venue` as it last read, its folder gone (`why`: a disk unplugged, a
+/// folder synced away) while it plays: the rig stays, and says so.
+fn last_read(venue: &str, profile: &str, why: PairError) -> Result<Arc<Venue>, PairError> {
+    if !matches!(why, PairError::NoVenue { .. }) {
+        return Err(why);
+    }
+    let read = cache().lock().unwrap_or_else(PoisonError::into_inner);
+    [PathBuf::from(venue), venues().join(venue)]
+        .into_iter()
+        .find_map(|dir| read.get(&(dir, profile.to_owned())))
+        .map(|(_, last)| {
+            Arc::new(Venue {
+                stale: Some("its folder isn't there".to_owned()),
+                ..(**last).clone()
+            })
+        })
+        .ok_or(why)
+}
+
+/// `last`: the venue as it last read, for what its `safety.json` said.
+fn read_uncached(dir: &Path, profile: &str, last: Option<&Venue>) -> Result<Venue, PairError> {
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let fail = |why: String| PairError::Unreadable { venue: name.clone(), why };
     let text = match std::path::Path::new(profile) {
@@ -333,14 +373,31 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
             palettes.push(Palette::new(beam, Body::Beam(body)));
         }
     }
-    let (safety, safety_error) = match std::fs::read_to_string(dir.join("safety.json")) {
-        Ok(text) => {
-            let read = VenueSafety::read(&text).map_err(|why| fail(format!("safety.json: {why}")))?;
+    let written = lighting_data::read_if_there(&dir.join("safety.json"))
+        .map_err(|why| why.to_string())
+        .and_then(|text| text.map(|text| VenueSafety::read(&text)).transpose());
+    let (safety, safety_error) = match written {
+        Ok(Some(read)) => {
             notes.extend(read.notes);
             notes.extend(read.error.iter().map(|why| format!("safety.json: {why}")));
             (read.safety, read.error)
         }
-        Err(_) => (VenueSafety::default(), None),
+        Ok(None) => (VenueSafety::default(), None),
+        // It has rules and nobody can say which: the fixtures it last
+        // protected still are, and the strobes held to the lowest anyone asks.
+        Err(why) => {
+            let last = last.map(|venue| venue.safety.clone()).unwrap_or_default();
+            let ceiling = last
+                .venue_ceiling_hz
+                .map_or(light_safety::BROADCAST_MAX_HZ, |hz| hz.min(light_safety::BROADCAST_MAX_HZ));
+            (
+                VenueSafety {
+                    venue_ceiling_hz: Some(ceiling),
+                    ..last
+                },
+                Some(why),
+            )
+        }
     };
     let role_fallbacks = role_fallbacks(&text);
     Ok(Venue {
@@ -355,6 +412,7 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
         unknown,
         safety,
         safety_error,
+        stale: None,
         role_fallbacks,
     })
 }
@@ -470,9 +528,18 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
         unmapped: Vec::new(),
     };
     let Some(link) = link(project) else { return own(None) };
-    let venue = match read(link, &project.show.profile) {
+    let venue = match read(link, &project.show.profile).or_else(|why| last_read(link, &project.show.profile, why)) {
         Ok(venue) => venue,
-        Err(why) => return own(Some(why)),
+        // Its ceiling isn't known: held to the lowest anyone asks.
+        Err(why) => {
+            return Rig {
+                safety: Cow::Owned(light_safety::SafetyRules {
+                    venue_ceiling_hz: project.safety.venue_ceiling_hz.min(light_safety::BROADCAST_MAX_HZ),
+                    ..project.safety.clone()
+                }),
+                ..own(Some(why))
+            };
+        }
     };
     let mut show = project.show.clone();
     for palette in &venue.palettes {
@@ -489,7 +556,14 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     if show.library.is_empty() {
         show.library = venue.library.clone();
     }
-    let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
+    let (patch, palettes, unmapped) = fallbacks(
+        &venue.patch,
+        &venue.fixtures,
+        &show,
+        project,
+        &venue.palettes,
+        &venue.role_fallbacks,
+    );
     show.palettes.palettes.extend(palettes);
     // Made what's allowed as the venue was read, so never refused here.
     let safety = venue.safety.over(&project.safety).unwrap_or_else(|_| project.safety.clone());
@@ -497,9 +571,15 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
         .then(|| nobody_held(&venue.safety, &show_cook::Stage::from_project(&patch, &venue.fixtures, &show)))
         .flatten();
     let why: Vec<String> = venue.safety_error.iter().cloned().chain(holds_nobody).collect();
-    let error = (!why.is_empty()).then(|| PairError::Safety {
+    let stale = venue.stale.as_ref().map(|why| PairError::Unreadable {
         venue: venue.name.clone(),
-        why: why.join("; "),
+        why: format!("{why}: it plays as it last read"),
+    });
+    let error = stale.or_else(|| {
+        (!why.is_empty()).then(|| PairError::Safety {
+            venue: venue.name.clone(),
+            why: why.join("; "),
+        })
     });
     Rig {
         patch: Cow::Owned(patch),
@@ -682,6 +762,7 @@ fn names(project: &ProjectState, show: &show::ShowDocument) -> Vec<(&'static str
 /// what stays unmapped.
 fn fallbacks(
     patch: &Patch,
+    fixtures: &FixtureLibrary,
     show: &show::ShowDocument,
     project: &ProjectState,
     offered: &[Palette],
@@ -693,11 +774,17 @@ fn fallbacks(
     let mut palettes: Vec<Palette> = Vec::new();
     let mut bindings = patch.bindings().clone();
     let bound = bindings.roles.clone();
+    // The room, for a role bound to more than a group by name.
+    let room = std::cell::OnceCell::new();
     let chans_of = |selection: &Selection, groups: &[Group]| -> Option<Vec<ChanId>> {
         match selection {
             Selection::Group(name) => groups.iter().find(|g| &g.name == name).map(|g| g.chans.clone()),
             Selection::Chans(chans) => Some(chans.clone()),
-            _ => None,
+            _ => {
+                let room: &show_cook::Stage = room.get_or_init(|| show_cook::Stage::from_project(patch, fixtures, show));
+                let chans = light_patch::selection::resolve_with(selection, &room.groups, &room.rig, &room.roles);
+                (!chans.is_empty()).then_some(chans)
+            }
         }
     };
     for (kind, name, user) in names(project, show) {
@@ -1066,25 +1153,6 @@ pub fn remove_focus_point(venue: &str, name: &str) -> Result<bool, PairError> {
     Ok(found)
 }
 
-/// A venue's file, or `None` when it has none. One that is there and
-/// doesn't read is an error: taken for none, it would be written over.
-fn read_if_there(path: &Path) -> std::io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(why) => Err(why),
-    }
-}
-
-/// `text` written beside `path` then moved over it: a full disk must not
-/// leave the venue's file empty.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    let part = path.with_extension("part");
-    std::fs::write(&part, text)
-        .and_then(|()| std::fs::rename(&part, path))
-        .inspect_err(|_| _ = std::fs::remove_file(&part))
-}
-
 /// `venue`'s `palettes.json` focus points edited by `edit` and written back.
 fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Result<(), PairError>) -> Result<(), PairError> {
     let dir = find(venue)?;
@@ -1093,7 +1161,7 @@ fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Res
         venue: venue.to_string(),
         why,
     };
-    let mut palettes: serde_json::Value = match read_if_there(&path).map_err(|why| fail(format!("palettes.json: {why}")))? {
+    let mut palettes: serde_json::Value = match lighting_data::read_if_there(&path).map_err(|why| fail(format!("palettes.json: {why}")))? {
         Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("palettes.json: {why}")))?,
         None => serde_json::json!({}),
     };
@@ -1106,7 +1174,7 @@ fn edit_focus(venue: &str, edit: impl FnOnce(&mut Vec<serde_json::Value>) -> Res
         .ok_or_else(|| fail("palettes.json's focus isn't a list".into()))?;
     edit(list)?;
     let text = serde_json::to_string_pretty(&palettes).map_err(|why| fail(why.to_string()))?;
-    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    lighting_data::replace(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
 
 /// Venue `venue`'s beam preset `name` set to `values` (its `beams.json`,
@@ -1142,17 +1210,24 @@ fn edit_beams(venue: &str, edit: impl FnOnce(&mut serde_json::Map<String, serde_
         venue: venue.to_string(),
         why,
     };
-    let mut beams: serde_json::Value = match read_if_there(&path).map_err(|why| fail(format!("beams.json: {why}")))? {
+    let mut beams: serde_json::Value = match lighting_data::read_if_there(&path).map_err(|why| fail(format!("beams.json: {why}")))? {
         Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("beams.json: {why}")))?,
         None => serde_json::json!({}),
     };
     edit(beams.as_object_mut().ok_or_else(|| fail("beams.json isn't an object".into()))?);
     let text = serde_json::to_string_pretty(&beams).map_err(|why| fail(why.to_string()))?;
-    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    lighting_data::replace(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }
 
 /// The venue files a rig edit writes ([`write_patch`]): what undo puts back.
-pub const RIG_FILES: [&str; 4] = ["fixtures.json", "groups.json", "palettes.json", TYPES];
+pub const RIG_FILES: [&str; 6] = [
+    "fixtures.json",
+    "groups.json",
+    "palettes.json",
+    "profile.json",
+    "safety.json",
+    TYPES,
+];
 
 /// A venue's own fixture types (`fixture.add_type` and `replace_type` on a
 /// paired session): a list of resolved types, each over the documents'
@@ -1167,26 +1242,30 @@ pub type RigFiles = Vec<(&'static str, Option<String>)>;
 /// back with [`restore`].
 ///
 /// # Errors
-/// The venue isn't there, or a file of it doesn't read.
+/// The venue isn't there, or a file of it is and doesn't read (undo would
+/// take it for one the venue never had, and delete it).
 pub fn snapshot(venue: &str) -> Result<(PathBuf, RigFiles), PairError> {
     let dir = find(venue)?;
-    let files = rig_files(&dir)?;
+    let files = texts(&dir, RIG_FILES)?;
     Ok((dir, files))
 }
 
-/// The rig files in the venue's folder `dir` as they are now.
+/// The files `names` of the venue in `dir`, each one's text (`None`: it has
+/// none).
 ///
 /// # Errors
-/// A file that is there doesn't read.
-pub fn rig_files(dir: &Path) -> Result<RigFiles, PairError> {
-    let text = |name: &'static str| match read_if_there(&dir.join(name)) {
-        Ok(text) => Ok((name, text)),
-        Err(why) => Err(PairError::Unreadable {
-            venue: dir.display().to_string(),
-            why: format!("{name}: {why}"),
-        }),
-    };
-    RIG_FILES.into_iter().map(text).collect()
+/// One is there and doesn't read.
+pub fn texts(dir: &Path, names: impl IntoIterator<Item = &'static str>) -> Result<RigFiles, PairError> {
+    names
+        .into_iter()
+        .map(|name| match lighting_data::read_if_there(&dir.join(name)) {
+            Ok(text) => Ok((name, text)),
+            Err(why) => Err(PairError::Unreadable {
+                venue: dir.display().to_string(),
+                why: format!("{name}: {why}"),
+            }),
+        })
+        .collect()
 }
 
 /// A [`snapshot`]'s files written back (one it had none of, taken out).
@@ -1201,12 +1280,33 @@ pub fn restore(dir: &Path, files: &[(&'static str, Option<String>)]) -> Result<(
     for (name, text) in files {
         let path = dir.join(name);
         match text {
-            Some(text) => write_whole(&path, text).map_err(|why| fail(format!("{}: {why}", path.display())))?,
+            Some(text) => lighting_data::replace(&path, text).map_err(|why| fail(format!("{}: {why}", path.display())))?,
             None if path.is_file() => std::fs::remove_file(&path).map_err(|why| fail(format!("{}: {why}", path.display())))?,
             None => {}
         }
     }
     Ok(())
+}
+
+/// Every selection of the group `from` in `value` made one of `to`; whether
+/// there was any.
+fn rename_group(value: &mut serde_json::Value, from: &str, to: &str) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut any = false;
+            for (key, value) in map.iter_mut() {
+                if key == "Group" && value.as_str().is_some_and(|name| name == from) {
+                    *value = to.into();
+                    any = true;
+                } else {
+                    any |= rename_group(value, from, to);
+                }
+            }
+            any
+        }
+        serde_json::Value::Array(list) => list.iter_mut().fold(false, |any, value| rename_group(value, from, to) || any),
+        _ => false,
+    }
 }
 
 /// Venue `venue`'s files made to hold `after` where it differs from
@@ -1226,14 +1326,14 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
         why,
     };
     let read = |name: &str| -> Result<serde_json::Value, PairError> {
-        match read_if_there(&dir.join(name)).map_err(|why| fail(format!("{name}: {why}")))? {
+        match lighting_data::read_if_there(&dir.join(name)).map_err(|why| fail(format!("{name}: {why}")))? {
             Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{name}: {why}"))),
             None => Ok(serde_json::json!([])),
         }
     };
     let write = |name: &str, value: &serde_json::Value| -> Result<(), PairError> {
         let text = serde_json::to_string_pretty(value).map_err(|why| fail(why.to_string()))?;
-        write_whole(&dir.join(name), &format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
+        lighting_data::replace(&dir.join(name), &format!("{text}\n")).map_err(|why| fail(format!("{name}: {why}")))
     };
     let changed: Vec<&patch::Patched> = after.fixtures().filter(|p| before.get(p.fixture.chan) != Some(*p)).collect();
     let removed: Vec<ChanId> = before
@@ -1262,7 +1362,7 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
                     .is_some_and(|chan| removed.iter().any(|gone| u64::from(*gone) == chan))
             });
         }
-        for patched in changed {
+        for patched in &changed {
             let i = match at(list, patched.fixture.chan) {
                 Some(i) => i,
                 None => {
@@ -1275,25 +1375,91 @@ pub fn write_patch(venue: &str, before: &Patch, after: &Patch) -> Result<(), Pai
                 .ok_or_else(|| fail("a fixtures.json record isn't an object".into()))?;
             fill_record(record, patched, before.get(patched.fixture.chan));
         }
+        // A record that names no mode plays in the widest that fits before
+        // the next address: a neighbour moved or gone would change it, so
+        // each says the mode it has.
+        let spaced = |p: &&patch::Patched| before.get(p.fixture.chan).map(|was| &was.addresses) != Some(&p.addresses);
+        if !removed.is_empty() || changed.iter().any(spaced) {
+            for record in list.iter_mut().filter_map(serde_json::Value::as_object_mut) {
+                let chan = record
+                    .get("chan")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|c| ChanId::try_from(c).ok());
+                let unsaid = record.get("mode").and_then(serde_json::Value::as_str).is_none_or(str::is_empty);
+                if let Some(now) = chan.and_then(|chan| after.get(chan)).filter(|_| unsaid) {
+                    record.insert("mode".into(), serde_json::json!(now.fixture.mode));
+                }
+            }
+        }
         write("fixtures.json", &records)?;
     }
     if before.groups() != after.groups() {
         let old = read("groups.json")?;
-        let groups: Vec<serde_json::Value> = after
+        let old: &[serde_json::Value] = old.as_array().map_or(&[], Vec::as_slice);
+        // A fixture off the wire isn't in the rig: its place in the group
+        // stays, for when it's back.
+        let records = read("fixtures.json")?;
+        let off_the_wire = |chan: &ChanId| {
+            before.get(*chan).is_none()
+                && after.get(*chan).is_none()
+                && records
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|r| r["chan"].as_u64() == Some(u64::from(*chan))))
+        };
+        let recorded = |record: &serde_json::Value| show_cook::stage::chans_of(record["channels"].as_array().map_or(&[], Vec::as_slice));
+        let known = |name: &str, patch: &Patch| patch.groups().iter().any(|group| group.name == name);
+        let mut groups: Vec<serde_json::Value> = Vec::new();
+        for group in after.groups() {
+            let was = before.groups().iter().find(|was| was.name == group.name).or_else(|| {
+                // Renamed: the one with its fixtures that isn't there any more.
+                before
+                    .groups()
+                    .iter()
+                    .find(|was| was.chans == group.chans && !known(&was.name, after))
+            });
+            let record = was.and_then(|was| old.iter().find(|r| r["label"] == was.name.as_str()));
+            let mut now = record.cloned().unwrap_or_else(|| serde_json::json!({}));
+            now["label"] = serde_json::json!(group.name);
+            let held = record.map(recorded).unwrap_or_default();
+            if record.is_none() || !held.iter().filter(|chan| !off_the_wire(*chan)).eq(&group.chans) {
+                let mut chans = group.chans.clone();
+                // After the one it was recorded after: a group's order is data.
+                for (i, chan) in held.iter().enumerate().filter(|(_, chan)| off_the_wire(*chan)) {
+                    if !chans.contains(chan) {
+                        let before = held[..i].iter().rev().find_map(|held| chans.iter().position(|c| c == held));
+                        chans.insert(before.map_or(0, |at| at + 1), *chan);
+                    }
+                }
+                now["channels"] = serde_json::json!(chans.iter().map(ToString::to_string).collect::<Vec<_>>());
+            }
+            groups.push(now);
+        }
+        // The venue's roles and its safety follow a group to its new name.
+        let renamed: Vec<(&str, &str)> = after
             .groups()
             .iter()
-            .map(|group| {
-                let mut record = old
-                    .as_array()
-                    .and_then(|list| list.iter().find(|r| r["label"] == group.name.as_str()))
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!({}));
-                record["label"] = serde_json::json!(group.name);
-                record["channels"] = serde_json::json!(group.chans.iter().map(ToString::to_string).collect::<Vec<_>>());
-                record
+            .filter(|group| !known(&group.name, before))
+            .filter_map(|group| {
+                let was = before
+                    .groups()
+                    .iter()
+                    .find(|was| was.chans == group.chans && !known(&was.name, after))?;
+                Some((was.name.as_str(), group.name.as_str()))
             })
             .collect();
+        // Both read before anything's written: one that doesn't read refuses
+        // the rename whole.
+        let mut following = Vec::new();
+        for file in ["profile.json", "safety.json"].into_iter().filter(|_| !renamed.is_empty()) {
+            let mut value = read(file)?;
+            if renamed.iter().filter(|(from, to)| rename_group(&mut value, from, to)).count() > 0 {
+                following.push((file, value));
+            }
+        }
         write("groups.json", &serde_json::Value::Array(groups))?;
+        for (file, value) in following {
+            write(file, &value)?;
+        }
     }
     for point in after.focus_points().iter().filter(|p| !before.focus_points().contains(p)) {
         set_focus_point(venue, &point.name, point.at)?;
@@ -1408,6 +1574,7 @@ fn local_types(
         return Ok(Vec::new());
     };
     let types: Vec<fixture::FixtureType> = serde_json::from_str(&text).map_err(|why| format!("{TYPES}: {why}"))?;
+    let own: Vec<String> = types.iter().map(|kind| kind.name.clone()).collect();
     let mut notes = Vec::new();
     for fixture_type in types {
         let name = fixture_type.name.clone();
@@ -1424,25 +1591,59 @@ fn local_types(
             Err(why) => notes.push(format!("{TYPES}: {name} left out: {why}")),
         }
     }
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
+    // A record that names one of them plays it, not a shipped type of a name
+    // like it, nor the shipped one it replaces.
+    let room: Vec<dmx_encode::table::VenueFixture> = records
+        .iter()
+        .map(|record| serde_json::from_value(record.clone()).unwrap_or_default())
+        .collect();
+    let gaps = dmx_encode::table::address_gaps(&room);
+    for (record, gap) in records.iter().zip(&gaps) {
+        let playing = record["chan"].as_u64().and_then(|chan| patch.get(ChanId::try_from(chan).ok()?));
+        let Some(made) = patched_of(record, fixtures, playing.map(|now| now.fixture.mode.as_str()), *gap) else {
+            continue;
+        };
+        let (chan, wanted) = (made.fixture.chan, &made.fixture);
+        let said = records
+            .iter()
+            .find(|r| r["chan"].as_u64() == Some(u64::from(chan)))
+            .is_some_and(|r| r["mode"].as_str() == Some(wanted.mode.as_str()));
+        let Some(now) = patch.get(chan).map(|now| &now.fixture) else {
+            continue;
+        };
+        let other = now.fixture_type != wanted.fixture_type;
+        if !own.contains(&wanted.fixture_type) || !(other || said && now.mode != wanted.mode) {
+            continue;
+        }
+        let set = patch::PatchAction::SetType {
+            chan,
+            fixture_type: wanted.fixture_type.clone(),
+            mode: wanted.mode.clone(),
+            force: true,
+        };
+        match patch.apply(fixtures, &set) {
+            Ok(next) => *patch = next,
+            Err(why) => notes.push(format!("fixture {chan} as {}: {why}", wanted.fixture_type)),
+        }
+    }
     if unknown.iter().all(|(_, _, model)| fixtures.get(model).is_none()) {
         return Ok(notes);
     }
-    let records: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("fixtures.json")).unwrap_or_default()).unwrap_or_default();
-    let groups: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("groups.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    // Their groups hold them already, as the venue's file names them.
     let typed: Vec<ChanId> = unknown
         .iter()
         .filter(|(_, _, model)| fixtures.get(model).is_some())
         .map(|(chan, _, _)| *chan)
         .collect();
     for chan in typed {
-        let Some(record) = records.iter().find(|r| r["chan"].as_u64() == Some(u64::from(chan))) else {
+        let Some((record, gap)) = records.iter().zip(&gaps).find(|(r, _)| r["chan"].as_u64() == Some(u64::from(chan))) else {
             continue;
         };
-        let Some(made) = patched_of(record, fixtures) else { continue };
+        let Some(made) = patched_of(record, fixtures, None, *gap) else {
+            continue;
+        };
         let mut next = patch.apply(
             fixtures,
             &patch::PatchAction::AddFixture {
@@ -1477,26 +1678,6 @@ fn local_types(
         ] {
             next = next.and_then(|p| p.apply(fixtures, &edit));
         }
-        for group in &groups {
-            let Some(name) = group["label"].as_str() else { continue };
-            let held = group["channels"].as_array().is_some_and(|list| {
-                list.iter()
-                    .any(|c| c.as_u64().or_else(|| c.as_str().and_then(|t| t.trim().parse().ok())) == Some(u64::from(chan)))
-            });
-            if held && let Some(there) = next.as_ref().ok().and_then(|p| p.groups().iter().find(|g| g.name == name)) {
-                let mut chans = there.chans.clone();
-                chans.push(chan);
-                next = next.and_then(|p| {
-                    p.apply(
-                        fixtures,
-                        &patch::PatchAction::SetFixtureGroup {
-                            name: name.to_string(),
-                            chans,
-                        },
-                    )
-                });
-            }
-        }
         match next {
             Ok(next) => {
                 *patch = next;
@@ -1513,8 +1694,10 @@ fn local_types(
 }
 
 /// A `fixtures.json` record as a patched fixture of a type `fixtures` has
-/// (its `wired_as`, else its `model`; its `mode`, else the type's first).
-fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<patch::Patched> {
+/// (its `wired_as`, else its `model`). In its `mode`; else in the one it's
+/// `playing`, the one its name ends with, the widest that fits in `gap`
+/// channels, or the widest, of those the type has.
+fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary, playing: Option<&str>, gap: Option<u16>) -> Option<patch::Patched> {
     let text = |key: &str| record[key].as_str().unwrap_or_default().to_string();
     let named = if text("wired_as").is_empty() {
         text("model")
@@ -1522,11 +1705,22 @@ fn patched_of(record: &serde_json::Value, fixtures: &FixtureLibrary) -> Option<p
         text("wired_as")
     };
     let kind = fixtures.get(&named)?;
-    let mode = if kind.modes.contains_key(&text("mode")) {
-        text("mode")
-    } else {
-        kind.modes.keys().next()?.clone()
+    let has = |mode: &str| kind.modes.keys().find(|name| *name == mode);
+    let widest = |room: u16| {
+        let fits = kind.modes.iter().filter(|(_, mode)| mode.channels.footprint <= room);
+        fits.max_by_key(|(_, mode)| mode.channels.footprint).map(|(name, _)| name)
     };
+    let mode = has(&text("mode"))
+        .or_else(|| has(playing?))
+        .or_else(|| {
+            let named = named.to_lowercase();
+            kind.modes
+                .keys()
+                .find(|name| !name.is_empty() && named.ends_with(&format!(" {}", name.to_lowercase())))
+        })
+        .or_else(|| widest(gap?))
+        .or_else(|| widest(u16::MAX))?
+        .clone();
     let chan = ChanId::try_from(record["chan"].as_u64()?).ok()?;
     let first = record["universe"].as_u64().zip(record["address"].as_u64()).and_then(|(u, a)| {
         Some(patch::DmxAddress {
@@ -1568,7 +1762,7 @@ pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureT
         venue: venue.to_string(),
         why,
     };
-    let mut types: Vec<fixture::FixtureType> = match read_if_there(&path).map_err(|why| fail(format!("{TYPES}: {why}")))? {
+    let mut types: Vec<fixture::FixtureType> = match lighting_data::read_if_there(&path).map_err(|why| fail(format!("{TYPES}: {why}")))? {
         Some(text) => serde_json::from_str(&text).map_err(|why| fail(format!("{TYPES}: {why}")))?,
         None => Vec::new(),
     };
@@ -1578,5 +1772,5 @@ pub fn write_type(venue: &str, replacing: &str, fixture_type: &fixture::FixtureT
     });
     types.push(fixture_type.clone());
     let text = serde_json::to_string_pretty(&types).map_err(|why| fail(why.to_string()))?;
-    write_whole(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
+    lighting_data::replace(&path, &format!("{text}\n")).map_err(|why| fail(format!("{}: {why}", path.display())))
 }

@@ -97,6 +97,15 @@ fn the_shutter_strobe_is_closed_when_strobes_are_off() {
     assert_eq!(map[&(1, Attribute::Strobe)], 0.0);
     assert_eq!(map[&(2, Attribute::Strobe)], 0.0);
     assert_eq!(map[&(1, Attribute::Dimmer)], 1.0, "the dimmer is the ceiling's, not the switch's");
+    // A shutter shut at 0 is left open, or shut where it's asked to be.
+    let open = Shutter {
+        open: 1.0,
+        ..Shutter::default()
+    };
+    let mut mover = SafetyState::new([1, 2], []).with_shutters([(1, open.clone()), (2, open)]);
+    let mut map = values(&[(1, 1.0), (2, 1.0)], &[(1, 0.4), (2, 0.0)]);
+    clamp(&mut map, &off, &mut mover, FRAME);
+    assert_eq!((map[&(1, Attribute::Strobe)], map[&(2, Attribute::Strobe)]), (1.0, 0.0));
     let mut map = values(&[], &[(1, 0.8)]);
     clamp(&mut map, &SafetyRules::default(), &mut state, FRAME);
     assert_eq!(map[&(1, Attribute::Strobe)], 0.8, "strobes on: the shutter is left alone");
@@ -143,6 +152,23 @@ fn protected_house_lights_hold_through_panic() {
     assert_eq!(map[&(1, Attribute::Dimmer)], 0.0);
     assert_eq!(map[&(2, Attribute::Dimmer)], 0.0);
     assert!(reading.panic);
+}
+
+/// A protected light's shutter stays open in a panic: shut, it's as dark as
+/// the rest.
+#[test]
+fn a_protected_lights_shutter_stays_open_through_panic() {
+    let (rules, mut state) = house();
+    let rules = rules.apply(&SafetyAction::Panic).unwrap();
+    let mut map = values(&[(9, 0.5), (1, 1.0)], &[(9, 1.0), (1, 1.0)]);
+    clamp(&mut map, &rules, &mut state, FRAME);
+    assert_eq!(map[&(1, Attribute::Strobe)], 0.0);
+    assert!(map[&(9, Attribute::Dimmer)] > 0.0);
+    let lit = map[&(9, Attribute::Strobe)];
+    let (free, mut state) = house();
+    let mut map = values(&[(9, 0.5), (1, 1.0)], &[(9, 1.0), (1, 1.0)]);
+    clamp(&mut map, &free, &mut state, FRAME);
+    assert_eq!(lit, map[&(9, Attribute::Strobe)], "as with no panic");
 }
 
 #[test]
@@ -513,4 +539,15 @@ fn frames_taken_back_are_not_counted() {
         let now = state.now;
         assert!((now - (k + 3) as f64 / 48.0).abs() < 0.01, "{now} s after frame {k}");
     }
+}
+
+/// A shutter opened from closed, at full: what it did wasn't counted.
+#[test]
+fn a_shutter_shut_and_opened_flashes_and_a_dimmer_past_full_is_full() {
+    let (sent, _) = strobed(unknown(1.0, true), 3.0, 4, |k| (1.0, if k % 4 < 2 { 1.0 } else { 0.0 }));
+    let light: Vec<f32> = sent.iter().map(|(level, shutter)| level * shutter).collect();
+    assert_eq!(peak_hz(&light, HZ), 3, "twelve a second asked for");
+
+    let out = lights((0..HZ * 4).map(|k| (3.0, if k % 4 < 2 { 1.0 } else { 0.2 })));
+    assert_eq!(peak_hz(&out, HZ), 3, "layers that add up past full");
 }

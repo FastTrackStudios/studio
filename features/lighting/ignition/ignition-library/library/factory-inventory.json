@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.15.3",
+  "version": "2026.12.24.1",
   "items": {
     "action/build": "b0228b62930de67e",
     "action/ending": "ca129a7d19410eae",
@@ -16,7 +16,7 @@
     "effect/ballyhoo": "e996cb976ddaa26b",
     "effect/bar sparkle": "810ae50761ee9fc4",
     "effect/bar tick": "93340458eb1a5252",
-    "effect/bass swell": "4488be6c547a7489",
+    "effect/bass swell": "976b956d127b0bac",
     "effect/beam drift": "3a5fbe817e6ced5f",
     "effect/beam rise": "28a913c1c326a410",
     "effect/beat fall": "afcff2d58798fa92",
@@ -91,7 +91,7 @@
     "effect/fill and hold": "818a5907fbb4014e",
     "effect/fire dragons": "2a5f1d6a9918de6c",
     "effect/fire dying": "37f176f2e1de9eb1",
-    "effect/fire embers": "9af64fbf02bb004e",
+    "effect/fire embers": "88aae640cfc3e22e",
     "effect/fire flames": "7084b5225afe64d5",
     "effect/fire flicker": "f61a375da3b2dec9",
     "effect/fire kick floor": "ebc54e74d99faf2e",
@@ -168,7 +168,7 @@
     "effect/ntml tide": "c03cd79ff0adcf98",
     "effect/ntml wolves": "7b3a724f5b0ecfa1",
     "effect/offset breathe": "715fde53b694bf67",
-    "effect/ootb bass swell": "b75ab03237e21669",
+    "effect/ootb bass swell": "38f919a320699fb0",
     "effect/ootb centre out": "262de8e86a133a56",
     "effect/ootb charge": "40fc2f6a3b5cf590",
     "effect/ootb converge": "247e56142e06ffbc",

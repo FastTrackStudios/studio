@@ -79,13 +79,20 @@ fn library() -> &'static Library {
 /// the last fixture in a universe. See
 /// [`light_fixture::FixtureType::mode_for_gap`].
 ///
+/// `chosen` is the mode the venue says it's in, before any guess; a mode the
+/// type hasn't got (or none) is guessed.
+///
 /// Returns the profile with the type, mode and confidence it resolved
 /// to, so a patch sheet can show what was decided rather than leaving
 /// the operator to guess at it.
 #[must_use]
-pub fn profile_for(manufacturer: &str, model: &str, gap: Option<u16>) -> Option<Resolved> {
+pub fn profile_for(manufacturer: &str, model: &str, chosen: &str, gap: Option<u16>) -> Option<Resolved> {
     if let Some(doc) = library().find(manufacturer, model)
-        && let Some(mode) = doc.mode_for(model, gap)
+        && let Some(mode) = doc
+            .modes
+            .contains_key(chosen)
+            .then_some(chosen)
+            .or_else(|| doc.mode_for(model, gap))
     {
         {
             let (map, complaints) = doc.channel_map(mode);

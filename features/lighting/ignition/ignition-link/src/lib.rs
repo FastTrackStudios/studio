@@ -22,11 +22,11 @@
 //! drops the lights machine goes on as it was; the controller shows Lost
 //! and its presses are refused, never queued to fire late.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use carrier::{Carrier as _, CarrierError, CarrierRef, Event, PeerId, To};
-use launcher_model::busk::{Busk, BuskPress};
-use launcher_model::desk::PhoneDesk;
+use launcher_model::busk::{Busk, BuskPress, Change};
+use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::live_fx::LightAsk;
 use serde::{Deserialize, Serialize};
 
@@ -90,10 +90,95 @@ pub enum Heard {
     Ask { from: PeerId, ask: LightAsk },
 }
 
+/// A key that does what it does while it's held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Finger {
+    Hit,
+    Fill,
+    Stop,
+    Groove,
+    Build,
+    Ending,
+    /// An entry of a desk column flashed.
+    Pad {
+        column: u32,
+        entry: u32,
+    },
+}
+
+impl Finger {
+    /// The key `press` is of, and whether it goes down.
+    fn of(press: &BuskPress) -> Option<(Finger, bool)> {
+        match press {
+            BuskPress::Hit { item, .. } => Some((Finger::Hit, item.is_some())),
+            BuskPress::Fill(item) => Some((Finger::Fill, item.is_some())),
+            BuskPress::Stop { item, .. } => Some((Finger::Stop, item.is_some())),
+            BuskPress::Groove { down, .. } => Some((Finger::Groove, *down)),
+            BuskPress::Build { .. } => Some((Finger::Build, true)),
+            BuskPress::BuildEnd => Some((Finger::Build, false)),
+            BuskPress::EndingDown { .. } => Some((Finger::Ending, true)),
+            BuskPress::EndingUp { .. } => Some((Finger::Ending, false)),
+            BuskPress::Land(changes) => match changes.as_slice() {
+                [Change::Desk(presses)] => match presses.as_slice() {
+                    [DeskPress::Flash { column, entry, down }] => Some((
+                        Finger::Pad {
+                            column: *column,
+                            entry: *entry,
+                        },
+                        *down,
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What `busk` has up for it: its effect, if it has one. `None`: nothing,
+    /// it ended by itself (a build at full, a stop the song's start let go).
+    fn plays(self, busk: &Busk) -> Option<Option<launcher_model::live_fx::FxItem>> {
+        match self {
+            Finger::Hit => busk.hit.clone().map(Some),
+            Finger::Fill => busk.fill.clone().map(Some),
+            Finger::Stop => busk.stop.clone().map(Some),
+            Finger::Build => busk.build.as_ref().map(|build| Some(build.item.clone())),
+            Finger::Groove => busk.groove.map(|_| None),
+            Finger::Ending => busk.ending.as_ref().map(|_| None),
+            // The desk's, not the busk's: held till it's let go.
+            Finger::Pad { .. } => Some(None),
+        }
+    }
+
+    fn up(self, at: f64) -> BuskPress {
+        match self {
+            Finger::Hit => BuskPress::Hit { item: None, at },
+            Finger::Pad { column, entry } => BuskPress::Land(vec![Change::Desk(vec![DeskPress::Flash {
+                column,
+                entry,
+                down: false,
+            }])]),
+            Finger::Fill => BuskPress::Fill(None),
+            Finger::Stop => BuskPress::Stop { item: None, at },
+            Finger::Groove => BuskPress::Groove { down: false, at },
+            Finger::Build => BuskPress::BuildEnd,
+            // Not the end of the song: nobody asked for its black out.
+            Finger::Ending => BuskPress::EndingOff,
+        }
+    }
+}
+
 /// The lights machine's side of the link.
 pub struct DeskHost {
     carrier: CarrierRef,
     controllers: BTreeSet<PeerId>,
+    /// What each has its finger on: let go of for it when it's gone.
+    down: BTreeMap<PeerId, Vec<Finger>>,
+    /// What each has its finger on that another took since: letting go of it
+    /// lets go of nothing.
+    taken: BTreeMap<PeerId, Vec<Finger>>,
+    /// What each finger down put up, once the busk has it.
+    playing: Vec<(Finger, Option<launcher_model::live_fx::FxItem>)>,
     /// Controllers that came since the busk / desk was last sent whole.
     new_busk: BTreeSet<PeerId>,
     new_desk: BTreeSet<PeerId>,
@@ -111,6 +196,9 @@ impl DeskHost {
             new_busk: controllers.clone(),
             new_desk: controllers.clone(),
             controllers,
+            down: BTreeMap::new(),
+            taken: BTreeMap::new(),
+            playing: Vec::new(),
             carrier,
             busk: None,
             busk_at: f64::NEG_INFINITY,
@@ -131,6 +219,52 @@ impl DeskHost {
         !self.new_desk.is_empty()
     }
 
+    /// What's down against what `busk` has up: a finger on what ended by itself
+    /// holds nothing, and one on what the person at the desk put something else
+    /// in place of has been taken from.
+    fn still_down(&mut self, busk: &Busk) {
+        for (peer, fingers) in &mut self.down {
+            fingers.retain(|finger| {
+                // Lifted later, it isn't to end what somebody starts meanwhile.
+                let Some(now) = finger.plays(busk) else {
+                    self.taken.entry(*peer).or_default().push(*finger);
+                    return false;
+                };
+                match self.playing.iter().find(|(had, _)| had == finger) {
+                    Some((_, was)) if *was != now => {
+                        self.taken.entry(*peer).or_default().push(*finger);
+                        false
+                    }
+                    Some(_) => true,
+                    None => {
+                        self.playing.push((*finger, now));
+                        true
+                    }
+                }
+            });
+        }
+        let down = &self.down;
+        self.playing
+            .retain(|(finger, _)| down.values().any(|fingers| fingers.contains(finger)));
+    }
+
+    /// `peer`'s fingers lifted.
+    fn lift(&mut self, peer: PeerId, now: f64) -> Vec<Heard> {
+        self.taken.remove(&peer);
+        let fingers = self.down.remove(&peer).unwrap_or_default();
+        let up = |finger: Finger| Heard::Press {
+            from: peer,
+            press: finger.up(now),
+        };
+        fingers.into_iter().map(up).collect()
+    }
+
+    /// Every controller's fingers lifted: the desk is served no more.
+    pub fn lift_all(&mut self, now: f64) -> Vec<Heard> {
+        let peers: Vec<PeerId> = self.down.keys().copied().collect();
+        peers.into_iter().flat_map(|peer| self.lift(peer, now)).collect()
+    }
+
     /// What arrived since the last poll, oldest first: presses and asks
     /// handed up, pings answered with the desk's clock `now` (ms).
     pub fn poll(&mut self, now: f64) -> Vec<Heard> {
@@ -138,6 +272,9 @@ impl DeskHost {
         for event in self.carrier.receive() {
             match event {
                 Event::Joined { peer } => {
+                    // Back before it was missed: what it held then went
+                    // with it, a release may have been lost between.
+                    heard.extend(self.lift(peer, now));
                     self.controllers.insert(peer);
                     self.new_busk.insert(peer);
                     self.new_desk.insert(peer);
@@ -146,9 +283,44 @@ impl DeskHost {
                     self.controllers.remove(&peer);
                     self.new_busk.remove(&peer);
                     self.new_desk.remove(&peer);
+                    heard.extend(self.lift(peer, now));
                 }
                 Event::Received { from, bytes } => match serde_json::from_slice::<ToDesk>(&bytes) {
-                    Ok(ToDesk::Press(press)) => heard.push(Heard::Press { from, press }),
+                    Ok(ToDesk::Press(press)) => {
+                        if let Some((finger, down)) = Finger::of(&press) {
+                            // Let go by one it was taken from: the other holds
+                            // it still. (One that never held it ends it: a
+                            // latched build tapped on another phone.)
+                            let taken = self.taken.entry(from).or_default();
+                            let was_taken = taken.contains(&finger);
+                            taken.retain(|each| *each != finger);
+                            if !down && was_taken {
+                                continue;
+                            }
+                            self.playing.retain(|(had, _)| *had != finger);
+                            // The busk has one of each: the newest press has it.
+                            for (peer, fingers) in &mut self.down {
+                                let held = fingers.contains(&finger);
+                                fingers.retain(|each| *each != finger);
+                                if held && down && *peer != from {
+                                    self.taken.entry(*peer).or_default().push(finger);
+                                }
+                            }
+                            if !down {
+                                // Ended for everyone: a new press takes it from nobody.
+                                for fingers in self.taken.values_mut() {
+                                    fingers.retain(|each| *each != finger);
+                                }
+                            }
+                            if down {
+                                self.down.entry(from).or_default().push(finger);
+                            }
+                        } else if matches!(press, BuskPress::LetGo | BuskPress::BackToSong) {
+                            self.down.clear();
+                            self.taken.clear();
+                        }
+                        heard.push(Heard::Press { from, press });
+                    }
                     Ok(ToDesk::Ask(ask)) if travels(&ask) => heard.push(Heard::Ask { from, ask }),
                     Ok(ToDesk::Ask(_)) => {}
                     Ok(ToDesk::Ping { sent }) => {
@@ -165,6 +337,7 @@ impl DeskHost {
     /// Send `busk` if it changed (no sooner than [`MIN_GAP_MS`] after the
     /// last), every [`HEARTBEAT_MS`] anyway, and to a controller that came.
     pub fn publish_busk(&mut self, busk: &Busk, now: f64) {
+        self.still_down(busk);
         if self.controllers.is_empty() {
             return;
         }
@@ -291,6 +464,7 @@ pub struct DeskLink {
     samples: Vec<(f64, f64)>,
     heard_at: Option<f64>,
     pinged_at: f64,
+    polled_at: f64,
 }
 
 impl DeskLink {
@@ -304,7 +478,13 @@ impl DeskLink {
             samples: Vec::new(),
             heard_at: None,
             pinged_at: f64::NEG_INFINITY,
+            polled_at: f64::NEG_INFINITY,
         }
+    }
+
+    /// Not heard for [`LOST_MS`] at the last poll.
+    fn stalled(&self) -> bool {
+        self.heard_at.is_some_and(|heard| self.polled_at - heard > LOST_MS)
     }
 
     fn there(&self) -> bool {
@@ -324,8 +504,14 @@ impl DeskLink {
     /// A press, to the lights machine.
     ///
     /// # Errors
-    /// [`LinkError::NotConnected`] while it isn't there.
+    /// [`LinkError::NotConnected`] while it isn't there, or wasn't heard for
+    /// [`LOST_MS`] at the last poll (what waits in a stalled network would
+    /// land seconds after it was meant).
     pub fn press(&self, press: BuskPress) -> Result<(), LinkError> {
+        // A finger lifted goes, however late: what it held mustn't stay on.
+        if self.stalled() && !matches!(Finger::of(&press), Some((_, false))) {
+            return Err(LinkError::NotConnected);
+        }
         self.send(&ToDesk::Press(press))
     }
 
@@ -338,6 +524,9 @@ impl DeskLink {
         if !travels(&ask) {
             return Ok(());
         }
+        if self.stalled() {
+            return Err(LinkError::NotConnected);
+        }
         self.send(&ToDesk::Ask(ask))
     }
 
@@ -345,6 +534,7 @@ impl DeskLink {
     /// device's clock).
     pub fn poll(&mut self, now: f64) -> Changed {
         let mut changed = Changed::default();
+        self.polled_at = now;
         for event in self.carrier.receive() {
             match event {
                 Event::Received { from, bytes } if from == DESK => {

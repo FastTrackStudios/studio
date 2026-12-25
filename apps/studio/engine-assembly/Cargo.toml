@@ -87,6 +87,8 @@ project.workspace = true
 timeline.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
+# A call a control surface makes, before it is an action.
+action-call.workspace = true
 # What the app's import part answers (REAPER projects, old Studio's songs):
 # `studio_assembly::import` for Studio.
 project-import.workspace = true
@@ -140,6 +142,7 @@ drum-hits.workspace = true
 palette.workspace = true
 show-player.workspace = true
 light-show.workspace = true
+light-safety.workspace = true
 # The lighting outlet and where its DMX goes: the output contract, and sACN
 # and Art-Net when the network is the output.
 dmx-outlet.workspace = true
@@ -379,8 +382,6 @@ patch.workspace = true
 fixture.workspace = true
 dmx-encode.workspace = true
 dmx-out-fake.workspace = true
-# A request as a front end sends it.
-action-call.workspace = true
 comping.workspace = true
 # The EQ's parameter numbers (tests/effects.rs).
 # The dynamics' parameter numbers (tests/effects.rs).
@@ -416,7 +417,6 @@ edit-classes-dsp.workspace = true
 # Ignition realtime perf bench and busk-during-playback regression tests.
 flate2 = "1"
 launcher-model.workspace = true
-light-safety.workspace = true
 effect-library-show.workspace = true
 
 [[bench]]

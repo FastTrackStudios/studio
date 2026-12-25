@@ -771,6 +771,8 @@ pub struct EffectReport {
 pub(crate) struct Hosted {
     pub(crate) host: surface_host::SurfaceHost,
     pub(crate) heard: BTreeMap<String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+    /// When their ports were last looked for, on the ports' clock.
+    pub(crate) looked_us: u64,
 }
 
 /// How long a render waits for the plug-ins still being found: a scan of

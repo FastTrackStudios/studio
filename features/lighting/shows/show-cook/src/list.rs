@@ -32,6 +32,17 @@ pub fn bars_at(tempo: &TempoMap, at: Seconds) -> show::Bars {
     }
 }
 
+/// When `bars` is: [`bars_at`] backwards.
+pub fn seconds_of_bars(tempo: &TempoMap, bars: show::Bars) -> Seconds {
+    let beat = bars.beat.floor();
+    tempo.seconds_at_bar(tempo_map::BarPosition {
+        bar: i32::try_from(bars.bar).unwrap_or(i32::MAX),
+        #[expect(clippy::cast_possible_truncation, reason = "a beat's number")]
+        beat: beat as i32,
+        fraction: bars.beat - beat,
+    })
+}
+
 /// The timeline sample DMX frame `k` shows: the last of its span.
 #[must_use]
 pub fn shows(k: u64, rate: SampleRate, hz: u32) -> u64 {
@@ -133,7 +144,7 @@ impl<'a> ListPlayer<'a> {
         // fixture shows while it rings (old viz `playback.rs`, the recital
         // show, voyager f2941105).
         for (chan, attr) in &keys {
-            if matches!(attr, fixture::Attribute::ColorAdd { .. }) {
+            if matches!(attr, fixture::Attribute::ColorAdd { .. }) && stage.mixes(*chan) {
                 intents.remove(chan);
             }
         }

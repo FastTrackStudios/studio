@@ -172,12 +172,13 @@ pub fn frames_are_rate_limited_and_kept_alive<S: DmxOut>(new: impl Fn() -> S) {
     }
     let after_changes = sent(&out, 1);
     assert_eq!(after_changes, 5, "0, 23, 46, 69 and 92 ms");
-    // The last change (99) is still owed and goes at 0.2 s; then the same
-    // level, offered every 0.3 s to 2 s, is kept alive once: at 1.4 s.
+    // The last change (99) is still owed and goes at 0.2 s, and twice more in
+    // case it was lost; then the same level, offered every 0.3 s to 2 s, is
+    // kept alive once: at 2 s.
     for step in 0..7_u32 {
         out.send(frame(0.2 + f64::from(step) * 0.3, &[(1, 99)]));
     }
-    assert_eq!(sent(&out, 1), after_changes + 2);
+    assert_eq!(sent(&out, 1), after_changes + 4);
 }
 
 /// Off at the desk, nothing goes out; back on, every universe goes at once.
@@ -248,7 +249,7 @@ pub fn a_usb_output_shares_the_rate_rule<S: DmxOut>(new: impl Fn() -> S) {
     for step in 0..7_u32 {
         out.send(frame(0.2 + f64::from(step) * 0.3, &[(1, 99)]));
     }
-    assert_eq!(sent(&out, 1), 7);
+    assert_eq!(sent(&out, 1), 9);
     assert_eq!(out.last_sent(1), Some(levels(99)));
 }
 

@@ -100,6 +100,15 @@ pub(crate) struct Mix {
     pub(crate) open_song: Option<std::path::PathBuf>,
     /// What the lighting stage was last made of (patch, fixtures, show).
     pub(crate) lit_from: Option<(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)>,
+    /// The rig was patched another way since the control loop looked: a
+    /// freeze's bytes are of the addresses before.
+    pub(crate) repatched: bool,
+    /// It was the rig of the song playing, edited: `lights` is
+    /// [`repatching`](dmx_outlet::Source::repatching).
+    pub(crate) repatching: bool,
+    /// When the control loop first saw that, and last saw its build not taken
+    /// yet, on the engine's clock.
+    pub(crate) repatched_at: Option<(u64, u64)>,
     /// The effect library the stage lays under the show's own effects
     /// ([`Engine::open_effect_library`]), and how many times it has
     /// changed: the stage is made again when that isn't what it was made at.
@@ -1140,6 +1149,20 @@ impl Mix {
                 }
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
+                // Where each is and what its channels are; not its name, its
+                // place in the room or a focus point.
+                let moved = |(patch, fixtures, _): &(patch::Patch, fixture::FixtureLibrary, show::ShowDocument)| {
+                    let wired = |patch: &patch::Patch| -> Vec<_> {
+                        let each = patch.fixtures();
+                        each.map(|one| (one.fixture.clone(), one.addresses.clone(), one.cell)).collect()
+                    };
+                    *fixtures != *rig.fixtures || wired(patch) != wired(&rig.patch)
+                };
+                if self.lit_from.as_ref().is_some_and(moved) {
+                    self.repatched = true;
+                    self.lights.repatched();
+                    self.lighting.repatched();
+                }
                 self.lighting.set(stage, &rig.show.lists);
                 self.lit_from = Some((
                     rig.patch.clone().into_owned(),
@@ -1159,7 +1182,21 @@ impl Mix {
             let stage = self.lighting.get().stage.clone();
             let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
             self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
+            // Before what's dark: the last rig's, for the universes it leaves.
+            self.lights.set_universes(super::lighting::universes(&rig));
             self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
+            if self.lighting.landing() != 0 {
+                self.lights.arriving();
+            } else if self.repatched {
+                self.repatching = true;
+                self.lights.repatching();
+            }
+            self.lights.set_ceiling(
+                show_cook::live_items::lamps(&stage, &rig.safety),
+                rig.safety.strobe.max_hz.min(rig.safety.venue_ceiling_hz),
+                super::lighting::step_channels(&stage),
+            );
+            self.lights.set_intensities(super::lighting::intensity_channels(&rig));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
@@ -1699,6 +1736,7 @@ impl Mix {
                     refused.get_or_insert(why);
                 }
                 self.parked_lights.insert(track, (node, player));
+                self.lighting.set_parked(track, true);
                 continue;
             }
             if let Some(node) = self.nodes.remove(role)
@@ -1747,6 +1785,9 @@ impl Mix {
                         let _ = hosting.host.release(instance);
                     }
                 }
+                // The song on its way has no lights: the one playing keeps its
+                // own till it lands.
+                Role::LightingOutlet if self.lighting.landing() != 0 => self.lights.leave(),
                 Role::LightingOutlet => self.lights.set(None),
                 Role::Send(send) => {
                     self.sends.remove(&send);
@@ -1852,6 +1893,7 @@ impl Mix {
                 let (node, player) = self.parked_lights.remove(&track).expect("looked for above");
                 self.players.insert((track, kind), player);
                 self.graph.park(node, false)?;
+                self.lighting.set_parked(track, false);
                 Ok(node)
             }
             Role::Player { track, kind } => {

@@ -49,15 +49,17 @@ use lighting_item::{Blend, Clip, ClipContent, ClipId, Lane, LaneId, LightingItem
 use palette::{Body, PaletteKind, Position};
 use playback::{Column, ColumnId, Content, Desk, Entry, Family, HOLD_BARS, Live, Masters, Owner, Params, Tier};
 use tempo_map::TempoMap;
-use time::{Beats, Seconds};
+use time::Seconds;
 
 /// A look column's priority: above every timeline clip (the timeline's
 /// run 2 to 4, Daslight's).
 pub const LOOK_PRIORITY: u8 = 10;
+/// The priorities under a column's own for what it fades from.
+const LEAVING: u8 = playback::LEAVING as u8;
 /// A pin column's.
-pub const PIN_PRIORITY: u8 = 11;
+pub const PIN_PRIORITY: u8 = LOOK_PRIORITY + 1 + LEAVING;
 /// A hit column's: over everything.
-pub const HIT_PRIORITY: u8 = 12;
+pub const HIT_PRIORITY: u8 = PIN_PRIORITY + 1 + LEAVING;
 
 /// How long a desk clip lasts, beats: longer than anything plays.
 pub const FOREVER_BEATS: f64 = 1.0e7;
@@ -182,6 +184,11 @@ fn clip(
 pub struct Hold {
     pub since: f64,
     pub until: f64,
+    /// Seconds it fades in over, from `since`.
+    pub fade: f64,
+    /// Where the timeline's own presses stop: once it has faded in over
+    /// them, or at `since` when it fades in over what a hand had there.
+    pub cut: f64,
 }
 
 /// Every column someone other than the timeline holds, and when.
@@ -198,13 +205,13 @@ struct Place {
 impl Place {
     fn of(item: &item::Item, tempo: &TempoMap) -> Place {
         Place {
-            origin: tempo.beats_at(Seconds(item.position - item.offset)).0,
+            origin: lighting_item::beats_from(tempo, lighting_item::content_start(item)),
             rate: item.rate,
         }
     }
 
     fn seconds(self, beat: f64, tempo: &TempoMap) -> f64 {
-        tempo.seconds_at(Beats(self.origin + beat / self.rate)).0
+        lighting_item::seconds_from(tempo, self.origin + beat / self.rate)
     }
 
     /// Beat of the content at `seconds`; infinite stays infinite.
@@ -274,7 +281,15 @@ pub fn holds(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMa
                         .0
                 }),
             };
-            (*column, Hold { since, until })
+            let fade = if state.arrived {
+                0.0
+            } else {
+                f64::from(state.params.fade).max(0.0)
+            };
+            // Under what was itself still coming in, the song's goes on too.
+            let over_song = state.leaving.first().is_none_or(|first| first.fade > 0.0);
+            let cut = if over_song { (since + fade).min(until) } else { since };
+            (*column, Hold { since, until, fade, cut })
         })
         .collect()
 }
@@ -291,19 +306,46 @@ pub fn expire(live: &Live, items: &[item::Item], tempo: &TempoMap, now: f64) -> 
 
 /// [`expire`], from the items' [`press_starts`] already worked out (a
 /// batch of presses works them out once).
+///
+/// The playhead gone back behind a press still held (a loop, a jump, the next
+/// song) doesn't put it off till that second comes round: it's held from
+/// `now`. A hit let go is over once it's rung out, and doesn't fire again as
+/// its second passes.
 #[must_use]
 pub fn expire_from(live: &Live, starts: &BTreeMap<ColumnId, Vec<f64>>, tempo: &TempoMap, now: f64) -> Live {
-    let ended: Vec<ColumnId> = holds(live, starts, tempo)
-        .into_iter()
+    let held = holds(live, starts, tempo);
+    let ended: Vec<ColumnId> = held
+        .iter()
         .filter(|(_, hold)| hold.until <= now)
-        .map(|(column, _)| column)
+        .map(|(column, _)| *column)
         .collect();
     let mut next = live.clone();
+    let beats = tempo.beats_at(Seconds(now)).0;
+    for (column, state) in &mut next.columns {
+        if held.contains_key(column) && state.since.is_some_and(|since| since > now) {
+            // Come in already: it doesn't fade in again.
+            state.arrive(now);
+        } else if held.contains_key(column) && !state.arrived && state.params.fade > 0.0 && state.is_in(now) {
+            // Nor when the playhead goes back into its fade.
+            state.leaving.clear();
+            state.arrived = true;
+        }
+        if state.flashed.is_some_and(|down| down > now) {
+            state.flashed = Some(now);
+        }
+        for (_, down) in &mut state.downs {
+            *down = down.min(now);
+        }
+        state
+            .released
+            .retain(|(_, at, _)| *at <= now && beats - tempo.beats_at(Seconds(*at)).0 < RELEASED_BEATS);
+    }
     for column in ended {
         if let Some(state) = next.columns.get_mut(&column) {
             state.live.clear();
             state.owner = Owner::Timeline;
             state.since = None;
+            (state.leaving, state.arrived) = (Vec::new(), false);
         }
     }
     next.columns.retain(|_, state| *state != playback::ColumnState::default());
@@ -332,10 +374,20 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             Some(hold) => (beat(hold.since), FOREVER_BEATS),
             None => (0.0, FOREVER_BEATS),
         };
-        let selected = state.live.iter().map(|id| (id, held));
+        // A hand's select fades in from when it was taken, its seconds
+        // made beats there.
+        let fade = match holds.get(&column.id) {
+            Some(hold) if hold.fade > 0.0 => (beat(hold.since + hold.fade) - held.0).min(held.1),
+            _ => 0.0,
+        };
+        let selected = state.live.iter().map(|id| (id, held, fade));
         // Held from when it went down (a one-shot plays from there).
-        let down = state.flashed.map_or(0.0, beat);
-        let flashed = state.held.iter().map(|id| (id, (down, FOREVER_BEATS)));
+        let down = |what: &playback::Flashed| state.down_since(what).map_or(0.0, beat);
+        // At once, whatever the column fades its selects over.
+        let flashed = state
+            .held
+            .iter()
+            .map(|id| (id, (down(&playback::Flashed::Entry(*id)), FOREVER_BEATS), 0.0));
         // Library effects flashed with no entry: each as its own effect clip.
         // Held, it holds at its peak ([`HOLD_PARAM`]: a one-shot's trigger
         // snaps and holds); let go, it fires again from then, which lets the
@@ -346,7 +398,7 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             params: if held {
                 BTreeMap::from([(HOLD_PARAM.to_owned(), 1.0)])
             } else {
-                BTreeMap::new()
+                BTreeMap::from([(LET_GO_PARAM.to_owned(), 1.0)])
             },
             tricks: None,
             trick_preset: None,
@@ -359,18 +411,22 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
                 flash(effect, true),
                 &state.params,
                 &live.masters,
-                (down, FOREVER_BEATS),
+                (down(&playback::Flashed::Effect(effect.clone())), FOREVER_BEATS),
                 0.0,
             );
             clips.insert(made.id, made);
             next += 1;
         }
-        for (effect, at) in &state.released {
+        // Let go as strong as it was held, whatever the column's level is since.
+        for (effect, at, level) in &state.released {
             let made = clip(
                 next,
                 column,
                 flash(effect, false),
-                &state.params,
+                &Params {
+                    level: *level,
+                    ..state.params
+                },
                 &live.masters,
                 (beat(*at), RELEASED_BEATS),
                 0.0,
@@ -378,7 +434,40 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             clips.insert(made.id, made);
             next += 1;
         }
-        for (id, time) in selected.chain(flashed) {
+        // What it had before, under what fades in over it (an effect moves
+        // what's there, so there's no gap to fill).
+        let ends = held.0 + fade;
+        // One that says how bright under one that doesn't lets go of the level
+        // as the other comes in.
+        let levels = |id: &playback::EntryId| {
+            let content = column.entry(*id).and_then(|entry| content(entry, column.family, palettes));
+            !matches!(content, Some(ClipContent::Preset { palettes, .. }) if palettes.level.is_none() && palettes != Palettes::default())
+        };
+        let level_stays = state.live.iter().any(levels);
+        let leaving = state.leaving.iter().filter(|_| fade > 0.0 && column.family != Family::Fx);
+        for (under, left) in (1..=LEAVING)
+            .rev()
+            .skip(usize::from(LEAVING).saturating_sub(state.leaving.len()))
+            .zip(leaving)
+        {
+            let start = beat(left.since);
+            let coming = beat(left.since + left.fade) - start;
+            for id in &left.live {
+                let Some(content) = column.entry(*id).and_then(|entry| content(entry, column.family, palettes)) else {
+                    continue;
+                };
+                let lets_go = levels(id) && !level_stays;
+                let length = if lets_go { ends - start } else { (ends - start).max(coming) };
+                let mut made = clip(next, column, content, &left.params, &live.masters, (start, length), coming);
+                made.priority -= under;
+                if lets_go {
+                    made.fade_out = fade;
+                }
+                clips.insert(made.id, made);
+                next += 1;
+            }
+        }
+        for (id, time, fade) in selected.chain(flashed) {
             let Some(entry) = column.entry(*id) else { continue };
             let Some(content) = content(entry, column.family, palettes) else {
                 continue;
@@ -386,12 +475,6 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
             if time.1 <= 0.0 {
                 continue;
             }
-            // A hand's select fades in from when it was taken, its seconds
-            // made beats there.
-            let fade = match holds.get(&column.id) {
-                Some(hold) if state.params.fade > 0.0 => beat(hold.since + f64::from(state.params.fade)) - beat(hold.since),
-                _ => 0.0,
-            };
             let made = clip(next, column, content, &state.params, &live.masters, time, fade);
             clips.insert(made.id, made);
             next += 1;
@@ -403,6 +486,10 @@ pub fn lights(desk: &Desk, live: &Live, palettes: &palette::Palettes, holds: &Ho
 /// The parameter that holds a flashed one-shot at its peak while a hand
 /// holds it down (show-cook's triggers read it: `light_show::Trigger::hold`).
 pub const HOLD_PARAM: &str = "hold";
+
+/// The parameter of a flashed effect let go: a one-shot plays its fall-away,
+/// one that goes round and round stops there (show-cook leaves it out).
+pub const LET_GO_PARAM: &str = "let-go";
 
 /// How long a let-go effect's clip lasts, in beats: room for its fall-away.
 const RELEASED_BEATS: f64 = 4.0;
@@ -556,7 +643,7 @@ pub fn resolve_item(item: &item::Item, desk: &Desk, palettes: &palette::Palettes
             let held = |column: ColumnId| {
                 holds
                     .get(&column)
-                    .map(|hold| (place.beat(hold.since, tempo), place.beat(hold.until, tempo)))
+                    .map(|hold| (place.beat(hold.cut, tempo), place.beat(hold.until, tempo)))
             };
             item::Item {
                 data: resolve(&lighting, desk, palettes, &held).to_data(),

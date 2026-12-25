@@ -130,6 +130,17 @@ pub fn SurfaceView(
         .map_or_else(|| palette.token("surface.deep"), |ground| palette.css(ground, &all, "surface.deep"));
     let ink = palette.token("text");
     let fire = move |press: Result<Press, screen_surface::SurfaceError>| fire(press, run, variables, refused);
+    // What lets go of the button each finger is on, as it was when it went
+    // down, once: lifted, slid off, or the surface gone from under it.
+    let mut held: Held = use_signal(Vec::new);
+    let let_go = use_callback(move |pointer: i32| {
+        let n = held.peek().iter().position(|(each, _)| *each == pointer);
+        if let Some(n) = n {
+            let (_, up) = held.write().remove(n);
+            up.into_iter().for_each(fire);
+        }
+    });
+    use_drop(move || held.take().into_iter().filter_map(|(_, up)| up).for_each(fire));
     // A fader follows the pointer from its press to its letting go.
     let faders: Vec<Placed> = surface
         .elements
@@ -188,7 +199,7 @@ pub fn SurfaceView(
     let (mut down_moved, mut move_moved) = (moved.clone(), moved);
     let elements = surface.elements.iter().filter(|element| element.visible.as_deref().is_none_or(|visible| holds(visible, &all))).map(|element| {
         let r = cells.rect(element.at);
-        let body = draw(element, &all, &palette, fire, run, refused);
+        let body = draw(element, &all, &palette, fire, (held, let_go), run, refused);
         rsx! {
             div {
                 key: "{element.id}",
@@ -227,7 +238,10 @@ pub fn SurfaceView(
                     move_moved(&fader, point.y - oy);
                 }
             },
-            onpointerup: move |_| dragging.set(None),
+            onpointerup: move |event: PointerEvent| {
+                dragging.set(None);
+                let_go.call(event.pointer_id());
+            },
             {elements}
             if let Some(why) = refused() {
                 div {
@@ -278,12 +292,16 @@ fn fire(
     }
 }
 
+/// The buttons fingers are on (by pointer), and what lets each go.
+type Held = Signal<Vec<(i32, Option<Result<Press, screen_surface::SurfaceError>>)>>;
+
 /// One element's insides.
 fn draw(
     element: &Placed,
     all: &Readings,
     palette: &Palette,
     fire: impl Fn(Result<Press, screen_surface::SurfaceError>) + Copy + 'static,
+    (mut held, let_go): (Held, Callback<i32>),
     run: Callback<Call, Result<(), String>>,
     refused: Signal<Option<String>>,
 ) -> Element {
@@ -350,8 +368,13 @@ fn draw(
                 div {
                     "data-lit": "{lit}",
                     style: "width:100%; height:100%; display:flex; align-items:center; justify-content:center; border:1px solid {rule}; border-radius:6px; cursor:pointer; font-size:{size}px; font-weight:600; box-sizing:border-box; {fill}",
-                    onpointerdown: move |_| if let Some(press) = down.clone() { fire(press) },
-                    onpointerup: move |_| if let Some(press) = up.clone() { fire(press) },
+                    onpointerdown: move |event: PointerEvent| {
+                        held.write().push((event.pointer_id(), up.clone()));
+                        if let Some(press) = down.clone() { fire(press) }
+                    },
+                    onpointerup: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointerleave: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointercancel: move |event: PointerEvent| let_go.call(event.pointer_id()),
                     "{render(label, all)}"
                 }
             }
@@ -499,6 +522,21 @@ fn Looks(
         faint,
         rule,
     } = &colours;
+    // What lets go of the entry each finger is on, once: lifted, or slid off.
+    let mut held = use_signal(Vec::<(i32, Option<Call>)>::new);
+    let let_go = use_callback(move |pointer: i32| {
+        let n = held.peek().iter().position(|(each, _)| *each == pointer);
+        if let Some(n) = n {
+            let (_, up) = held.write().remove(n);
+            hand_over(up, run, refused);
+        }
+    });
+    // Another page shown with a finger on one: let go too.
+    use_drop(move || {
+        for (_, up) in held.take() {
+            hand_over(up, run, refused);
+        }
+    });
     let columns = model::columns(&columns, &entries, &families);
     if columns.is_empty() {
         return rsx! { div { style: "padding:10px; color:{faint}; font-size:12px;", "The show has no desk yet: Lighting ▸ Desk from rig makes one." } };
@@ -522,8 +560,13 @@ fn Looks(
                     "data-entry": "{label}",
                     "data-live": "{on}",
                     style: "display:flex; flex-direction:column; padding:6px 8px; border:1px solid {rule}; border-radius:5px; cursor:pointer; min-width:0; {fill}",
-                    onpointerdown: move |_| hand_over(down.clone(), run, refused),
-                    onpointerup: move |_| hand_over(up.clone(), run, refused),
+                    onpointerdown: move |event: PointerEvent| {
+                        held.write().push((event.pointer_id(), up.clone()));
+                        hand_over(down.clone(), run, refused);
+                    },
+                    onpointerup: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointerleave: move |event: PointerEvent| let_go.call(event.pointer_id()),
+                    onpointercancel: move |event: PointerEvent| let_go.call(event.pointer_id()),
                     span { style: "white-space:nowrap; overflow:hidden; font-weight:600;", "{label}" }
                     span { style: "white-space:nowrap; overflow:hidden; font-size:10px; opacity:0.7;", "{plays}" }
                 }

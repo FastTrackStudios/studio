@@ -19,7 +19,7 @@ use architect_surface::{Class, Fault, Retry, Value};
 use lighting_item::{ClipContent, EffectRef, LightingItem, Palettes, PresetKind};
 use project::ProjectState;
 use serde_json::json;
-use time::{Beats, Seconds};
+use time::Seconds;
 
 use super::{Lens, round, span};
 
@@ -168,9 +168,9 @@ fn placed(project: &ProjectState) -> Vec<Placed<'_>> {
         let Some(lighting) = LightingItem::from_data(&item.data) else {
             continue;
         };
-        let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
+        let origin = lighting_item::beats_from(tempo, lighting_item::content_start(item));
         let rate = if item.rate > 0.0 { item.rate } else { 1.0 };
-        let seconds = |beats: f64| tempo.seconds_at(Beats(origin + beats / rate)).0;
+        let seconds = |beats: f64| lighting_item::seconds_from(tempo, origin + beats / rate);
         let item_end = item.position + item.length;
         for clip in lighting.clips.values() {
             // What sounds: the clip inside its item.
