@@ -41,6 +41,7 @@ pub fn HomePage(
     let shell = use_shell();
     let launcher = try_use_context::<InLauncher>();
     let choosing = try_use_context::<ChoosingSet>();
+    let signed_out = launcher_view::editing::use_sign_in();
     // Whose lights this device plays, and the sheet that picks them.
     let link = try_use_context::<LinkChip>().and_then(|LinkChip(chip, open)| Some((chip.read().clone()?, open?)));
     let (_, set) = launcher.map(InLauncher::names).unwrap_or_default();
@@ -77,6 +78,9 @@ pub fn HomePage(
                     Icon { name: I::Setlist, size: 18 }
                     if set.is_empty() { "Load" } else { "Change" }
                 }
+            }
+            if let Some(sign_in) = signed_out.filter(|_| set.is_empty()) {
+                launcher_view::editing::AskSignIn { sign_in }
             }
             div { class: "gn-songs",
                 for (n , song) in songs.into_iter().enumerate() {

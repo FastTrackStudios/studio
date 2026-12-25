@@ -110,10 +110,10 @@ fn Window(ready: Ready) -> Element {
     });
     let looked = use_memo(move || state().is_some_and(|keyflow| keyflow.space() == SpaceId::Setlists));
     let today = use_hook(keyflow_web_assembly::sets::today);
-    let sets = keyflow_web_assembly::sets::use_setlists(ready.sets.clone(), looked.into(), today, refused);
+    let sets = keyflow_web_assembly::sets::use_setlists(ready.sets.clone(), ready.sign_in.clone(), looked.into(), today, refused);
     // Printing and saving a file are the browser's.
     let supply = use_hook(|| Supply {
-        sets,
+        sets: Some(sets),
         hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
         memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
         new_first: keyflow_web_assembly::place::takes_new(),

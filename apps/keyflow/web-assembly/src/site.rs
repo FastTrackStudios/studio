@@ -42,6 +42,8 @@ pub struct Ready {
     pub media: Option<Resolver>,
     /// The account's setlists, read when they're first looked at; none with nobody signed in.
     pub sets: Option<crate::sets::Reads>,
+    /// Nobody is signed in: how to.
+    pub sign_in: Option<Offer>,
 }
 
 impl PartialEq for Ready {
@@ -51,6 +53,7 @@ impl PartialEq for Ready {
             && self.library == other.library
             && self.media == other.media
             && self.sets == other.sets
+            && self.sign_in == other.sign_in
     }
 }
 
@@ -121,14 +124,14 @@ pub async fn start(base: &str, home: &str) -> Start {
             label: "Sign in".to_owned(),
             press: Rc::new(move || sign_in::begin(&issuer, &callback, &home)),
         });
-        return Start::Ready(
-            kept_here(examples(
-                "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
-                offer,
-                true,
-            ))
-            .await,
-        );
+        let mut ready = kept_here(examples(
+            "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
+            offer.clone(),
+            true,
+        ))
+        .await;
+        ready.sign_in = offer;
+        return Start::Ready(ready);
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
         return Start::Ready(
@@ -215,6 +218,7 @@ fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
         keeps,
         media: None,
         sets: None,
+        sign_in: None,
     })
 }
 
@@ -313,5 +317,6 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         keeps,
         media: Some(media),
         sets: Some(sets),
+        sign_in: None,
     }
 }
