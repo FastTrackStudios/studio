@@ -22,6 +22,7 @@ pub(crate) mod recording;
 pub(crate) mod reference;
 pub(crate) mod registered;
 pub(crate) mod render;
+pub(crate) mod rides;
 pub(crate) mod session;
 pub(crate) mod setlists;
 pub(crate) mod songs;

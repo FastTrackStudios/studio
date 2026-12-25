@@ -26,9 +26,8 @@ use item::{Fade, Item, ItemId};
 
 /// `item` kept from `start` to `end` on the timeline, fading in and out
 /// over `fade_in` and `fade_out` where those ends cut it (its own fades
-/// where they don't), or nothing if it isn't there. What it holds by its
-/// start moves as a trim moves it (`ItemAction::TrimItem`): its content, its
-/// stretch markers, where it snaps.
+/// where they don't), or nothing if it isn't there. Cut as a trim cuts it
+/// ([`Item::cut_to`]).
 fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option<Item> {
     let from = start.max(item.position);
     let to = end.min(item.end());
@@ -36,18 +35,7 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
         return None;
     }
     let mut piece = item.clone();
-    let later = from - item.position;
-    let by = later * item.rate;
-    piece.offset += by;
-    for marker in &mut piece.stretch_markers {
-        marker.position -= by;
-    }
-    for take in &mut piece.takes {
-        take.offset += by;
-    }
-    piece.position = from;
-    piece.length = to - from;
-    piece.snap_offset = (item.snap_offset - later).clamp(0.0, piece.length);
+    piece.cut_to(from, to);
     piece.fade_in = if start > item.position {
         Fade::linear(fade_in)
     } else {
@@ -82,7 +70,14 @@ fn reach(segment: &Segment) -> (f64, f64) {
 /// says, in the item's content seconds. With no comping, the item as it
 /// is; with a comping that chooses nothing, silence.
 pub fn take_pieces(item: &Item, takes: Option<&Comping>) -> Vec<Item> {
-    let Some(takes) = takes else { return alloc::vec![item.clone()] };
+    match takes {
+        None => alloc::vec![item.clone()],
+        Some(takes) => pieces_by_take(item, takes).into_iter().map(|(_, piece)| piece).collect(),
+    }
+}
+
+/// [`take_pieces`], each with the take it plays.
+pub fn pieces_by_take(item: &Item, takes: &Comping) -> Vec<(LaneId, Item)> {
     let mut pieces = Vec::new();
     for segment in takes.segments() {
         let (offset, data) = item.content(segment.lane);
@@ -93,9 +88,16 @@ pub fn take_pieces(item: &Item, takes: Option<&Comping>) -> Vec<Item> {
             ..item.clone()
         };
         let (start, end) = reach(&segment);
-        let (start, end) = (item.timeline_time(start), item.timeline_time(end));
+        let (start, end) = item.timeline_span(start, end);
+        // Backwards, the segment's end is heard first.
+        let (first, last) = if item.backwards() {
+            (segment.fade_out, segment.fade_in)
+        } else {
+            (segment.fade_in, segment.fade_out)
+        };
         let scale = 1.0 / item.rate;
-        pieces.extend(cut(&as_take, start, end, segment.fade_in * scale, segment.fade_out * scale));
+        let piece = cut(&as_take, start, end, first * scale, last * scale);
+        pieces.extend(piece.map(|piece| (segment.lane, piece)));
     }
     pieces
 }
@@ -124,6 +126,22 @@ pub fn pieces<'i, 'c>(
                 _ => pieces.push(piece),
             }
         }
+    }
+    pieces
+}
+
+/// [`pieces`] for a kind with nothing to cross over (notes): cut at each
+/// area's own edge, so none is heard from both sides of one.
+pub fn pieces_uncrossed<'i, 'c>(
+    items: impl IntoIterator<Item = &'i Item>,
+    lanes: Option<&Comping>,
+    takes: impl Fn(ItemId) -> Option<&'c Comping>,
+) -> Vec<Item> {
+    let lanes = lanes.map(Comping::uncrossed);
+    let mut pieces = Vec::new();
+    for item in items {
+        let takes = takes(item.id).map(Comping::uncrossed);
+        pieces.extend(self::pieces([item], lanes.as_ref(), |_| takes.as_ref()));
     }
     pieces
 }
@@ -427,5 +445,57 @@ mod tests {
         let comping = comp();
         let heard = pieces(&items[..2], Some(&comping), none);
         assert_eq!(shape(&flat), shape(&heard), "the same pieces the comp plays");
+    }
+
+    /// A take's piece plays what the whole take would there, backwards too,
+    /// and the takes are the ones chosen for that content.
+    #[test]
+    fn the_takes_of_an_item_that_plays_backwards_are_heard_where_their_content_is() {
+        use crate::warp::Warp;
+        let whole = Item {
+            position: 2.0,
+            offset: 1.0,
+            rate: 2.0,
+            reversed: true,
+            takes: vec![item::Take::new(l(2), 30.0, Default::default())],
+            ..take(1, 1, "a")
+        };
+        // To 9 s of its content its own, then the other take: played last first.
+        let comping = Comping::from_parts(
+            [Lane::new(l(1), "own"), Lane::new(l(2), "other")],
+            None,
+            [Comp {
+                areas: vec![
+                    Area {
+                        fade_out: 0.4,
+                        ..Area::new(0.0, 9.0, l(1))
+                    },
+                    Area {
+                        fade_in: 0.4,
+                        ..Area::new(9.0, 40.0, l(2))
+                    },
+                ],
+                ..Comp::new(CompId(1), "c")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        );
+        let heard = take_pieces(&whole, Some(&comping));
+        assert_eq!(heard.len(), 2);
+        // 10 s of timeline, 4 of them before the change: 21 s down to 9.
+        let join = whole.end() - (9.0 - whole.offset) / whole.rate;
+        for piece in &heard {
+            let other = piece.position < join - 1.0;
+            let as_whole = Item {
+                offset: if other { 30.0 } else { 1.0 },
+                ..whole.clone()
+            };
+            for t in [piece.position, piece.end()] {
+                let (is, was) = (Warp::of(piece).at(t - piece.position), Warp::of(&as_whole).at(t - whole.position));
+                assert!((is - was).abs() < 1e-9, "at {t}: {is}, was {was}");
+            }
+            // The crossfade is at the join, whichever way it's played.
+            let fades = (piece.fade_in.seconds, piece.fade_out.seconds);
+            assert_eq!(fades, if other { (0.0, 0.2) } else { (0.2, 0.0) });
+        }
     }
 }

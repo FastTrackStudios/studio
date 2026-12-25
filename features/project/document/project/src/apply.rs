@@ -218,14 +218,26 @@ impl ProjectState {
             | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };
+        let started = match action {
+            ItemAction::SplitItem { id, .. } | ItemAction::TrimItem { id, .. } => self.items.get(*id).map(|item| item.position),
+            _ => None,
+        };
         self.items.apply_in_place(action)?;
         match action {
             ItemAction::AddItem { item } => self.check_item_lanes(item.id)?,
             ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => self.check_item_lanes(*id)?,
             // The second part has the same takes.
-            ItemAction::SplitItem { new_id, .. } => {
+            ItemAction::SplitItem { id, at, new_id } => {
                 if let Some(takes) = split_takes {
                     self.compings.set(Owner::Item(*new_id), takes);
+                }
+                if let Some(started) = started {
+                    self.rides_go_on(*id, *new_id, at - started)?;
+                }
+            }
+            ItemAction::TrimItem { id, start, .. } => {
+                if let Some(started) = started {
+                    self.rides_stay(*id, start - started)?;
                 }
             }
             _ => {}
@@ -270,6 +282,10 @@ impl ProjectState {
                     }
                 }
                 refused
+            }
+            // One for every slice of a kit that is ridden: each in place.
+            ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) if self.has_target(&envelope.target) => {
+                Ok(self.automation.add(envelope.clone())?)
             }
             _ => {
                 *self = self.apply(action)?;
@@ -364,6 +380,8 @@ impl ProjectState {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
+                next.editing = next.edits_moved(&self.items);
+                next.compings = next.comps_moved(&self.items);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -623,8 +641,11 @@ impl ProjectState {
         actions
             .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
-                [ProjectAction::Item(item)] => project.apply_item(item),
-                [action] => project.apply(action),
+                [action] => {
+                    let mut project = project;
+                    project.apply_mut(action)?;
+                    Ok(project)
+                }
                 _ => project.remove_items(run.iter().filter_map(removes)),
             })
     }

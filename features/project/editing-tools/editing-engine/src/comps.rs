@@ -24,7 +24,7 @@
 //! comp chosen in each laid out first ([`set_up_lanes`]), and which older
 //! item each new one plays on from ([`carried`]).
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use comping::{
     AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit,
@@ -178,6 +178,21 @@ pub fn set_up_lanes(
     Ok(out)
 }
 
+/// `song` with the lanes of `group` set up, for listening to: what a group
+/// with none yet plays is what its lanes would be cut from (the take or
+/// comp chosen, the track's lane that plays), so a hit found before they are
+/// set up is one that is there after. As it is when its lanes are there, or
+/// can't be made.
+#[must_use]
+pub fn as_cut<'s>(song: &'s Song, group: &EditGroup) -> Cow<'s, Song> {
+    if group.tracks.iter().all(|track| track.lanes.is_some()) {
+        return Cow::Borrowed(song);
+    }
+    set_up_lanes(song, &song.takes, group, false, &mut Ids::of(song))
+        .and_then(|made| song.after(&made))
+        .map_or(Cow::Borrowed(song), Cow::Owned)
+}
+
 /// Every item the lanes will be cut from that plays another take than its
 /// own content, or a comp of them, made what it plays: each piece an
 /// ordinary item where it was, the item itself moved to a `Takes` lane, so
@@ -311,6 +326,67 @@ pub fn carried(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, Reque
         .collect())
 }
 
+/// Every slice `outcome` makes, with the slice of `song`'s edit lane that
+/// played most of what it plays: what a hand drew on that one goes with its
+/// sound, as its mute and gain do. One that no slice played half of isn't
+/// named.
+///
+/// # Errors
+///
+/// An action the document refuses.
+pub fn played_before(song: &Song, outcome: &EditOutcome) -> Result<Vec<Carried>, RequestError> {
+    let after = song.after(outcome)?;
+    // Each track's slices as they were, by what of the recording they start with.
+    let mut had: BTreeMap<TrackId, (LaneId, Vec<(f64, f64, &Item)>)> = BTreeMap::new();
+    for track in song.editing.groups().iter().flat_map(|group| &group.tracks) {
+        let Some(lanes) = track.lanes else { continue };
+        let mut slices: Vec<_> = song
+            .items
+            .on(track.track)
+            .filter(|item| item.lane == Some(lanes.edit))
+            .map(|item| (item.content_time(item.position), item.content_time(item.end()), item))
+            .collect();
+        slices.sort_by(|a, b| a.0.total_cmp(&b.0));
+        had.insert(track.track, (lanes.edit, slices));
+    }
+    let made = outcome.items.iter().filter_map(|action| match action {
+        ItemAction::AddItem { item } => after.items.get(item.id),
+        _ => None,
+    });
+    Ok(made
+        .filter_map(|item| {
+            let (edit, slices) = had.get(&item.track)?;
+            if item.lane != Some(*edit) || item.backwards() {
+                return None;
+            }
+            let (from, to) = (item.content_time(item.position), item.content_time(item.end()));
+            // In the order of the recording, one overlaps only its
+            // neighbours: the few that start before this one ends.
+            let near = slices.partition_point(|(start, _, _)| *start < to);
+            let (shared, was) = slices[near.saturating_sub(NEIGHBOURS)..near]
+                .iter()
+                .filter(|(_, _, was)| was.data.get(SOURCE) == item.data.get(SOURCE))
+                .map(|(start, end, was)| (end.min(to) - start.max(from), *was))
+                .max_by(|(a, _), (b, _)| a.total_cmp(b))?;
+            if shared < (to - from) / 2.0 {
+                return None;
+            }
+            let rate = item.rate / was.rate;
+            Some(Carried {
+                from: was.id,
+                to: item.id,
+                starts: was.timeline_time(from) - was.position,
+                lasts: item.length * rate,
+                rate,
+            })
+        })
+        .collect())
+}
+
+/// How many slices, in the order of the recording, may play one moment of
+/// it: a fill copied over another place plays its own twice.
+const NEIGHBOURS: usize = 16;
+
 /// The item of `song` that `piece`, laid out where it was, is a piece of.
 fn older(song: &Song, piece: &Item) -> Option<Carried> {
     let recording = piece.data.get(SOURCE)?;
@@ -339,7 +415,7 @@ impl EditingEngine {
             let mut sounds = false;
             for member in members {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let items = song.on_lane(member.track, Some(*lane));
+                let items = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
                 sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
                 let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
                 hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
@@ -640,8 +716,8 @@ impl EditingEngine {
                         let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else {
                             continue;
                         };
-                        let out = audio::hear(&self.media, &song.on_lane(member.track, Some(*b)), window)?;
-                        let incoming = audio::hear(&self.media, &song.on_lane(member.track, Some(*a)), window)?;
+                        let out = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*b))), window)?;
+                        let incoming = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*a))), window)?;
                         heard_tracks.push((out, incoming));
                     }
                     let sources: Vec<quantize_dsp::seam::Source<'_>> = heard_tracks
@@ -703,7 +779,7 @@ impl EditingEngine {
         for member in members {
             for take in [&before, &after] {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let heard = audio::hear(&self.media, &song.on_lane(member.track, Some(*lane)), window)?;
+                let heard = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*lane))), window)?;
                 for found in gate(&heard.samples, heard.rate, &GATE) {
                     let t = heard.time(found);
                     attack = Some(attack.map_or(t, |a| a.min(t)));

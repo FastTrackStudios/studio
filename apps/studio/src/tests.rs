@@ -24,6 +24,7 @@ mod midi_editor;
 mod midi_point;
 mod missing_media;
 mod mixer_point;
+mod moved_song;
 mod old_live_doc;
 mod old_session_sync;
 #[cfg(feature = "showcase")]
