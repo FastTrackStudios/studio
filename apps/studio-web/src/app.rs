@@ -262,8 +262,7 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     let start = opening.in_app(product.app, setlist);
     // The demo is no device an agent reaches.
     let ours = config.as_ref().and_then(|config| config.devices.clone());
-    let relay = crate::device::Relay::of(opening.device.clone(), ours)
-        .filter(|_| sandbox.is_none() && sign_in.is_none());
+    let relay = crate::device::Relay::of(opening.device.clone(), ours).filter(|_| sandbox.is_none() && sign_in.is_none());
     let shared = sandbox
         .as_ref()
         .map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
