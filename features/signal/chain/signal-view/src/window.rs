@@ -31,10 +31,18 @@ pub fn EffectWindow(
     registry: Registry,
     catalog: Catalog,
     execute: Callback<SignalEdit, Result<(), String>>,
+    /// An edit made on its face: a knob's may be a ride, which the settings
+    /// compared or the bypass over it never are.
+    turn: Callback<SignalEdit, Result<(), String>>,
+    /// The hand took hold of its face, or let go of it.
+    hold: Callback<bool>,
+    /// Where envelopes have its parameters now: what its face shows of them.
+    played: ReadSignal<mixer_view_model::effect_rides::Played>,
     /// Another block of the chain asked for in this window.
     onshow: EventHandler<u64>,
 ) -> Element {
     let focus = use_signal(Focus::default);
+    use_context_provider(|| crate::Holding(hold));
     let mut compare = use_signal(Compare::default);
     let Some((owner, layer, now)) = chains.block(block) else {
         return rsx! { div { "data-effect-gone": "", style: "height:100%; background:#141417;" } };
@@ -65,7 +73,9 @@ pub fn EffectWindow(
         let (layer, now) = (layer.clone(), now.clone());
         move |_| {
             let was = compare.peek().clone();
-            if let Some(then) = &was.other
+            // Another effect in its place since: the first's settings aren't its.
+            let other = was.other.filter(|then| then.kind.processor() == now.kind.processor());
+            if let Some(then) = &other
                 && let Some(back) = edit::restore(owner, &layer, &now, then)
                 && execute.call(back).is_err()
             {
@@ -113,8 +123,30 @@ pub fn EffectWindow(
                 button { "data-effect-bypass": "{bypassed}", style: "{button} {lit(!bypassed)}", onclick: bypass, if bypassed { "Off" } else { "On" } }
             }
             div { style: "flex:1 1 0; min-height:0; overflow:auto; padding:0 8px 8px; opacity:{shade};",
-                BlockFace { key: "{now.id}:{shown.processor}", tapped: false, whose: owner, layer, block: shown, registry, form: FormFactor::Panel, focus, execute }
+                // Listed, for its key to be heeded: another effect's face is made anew.
+                for processor in [shown.processor.clone()] {
+                    MovingFace { key: "{processor}", whose: owner, layer: layer.clone(), block: shown.clone(), registry: registry.clone(), played, focus, execute: turn }
+                }
             }
         }
+    }
+}
+
+/// The effect's face with its knobs where envelopes have them: drawn again
+/// as they move, and nothing around it.
+#[component]
+fn MovingFace(
+    whose: effect_chains::Owner,
+    layer: String,
+    block: signal_view_model::BlockView,
+    registry: Registry,
+    played: ReadSignal<mixer_view_model::effect_rides::Played>,
+    focus: Signal<Focus>,
+    execute: Callback<SignalEdit, Result<(), String>>,
+) -> Element {
+    let mut block = block;
+    mixer_view_model::effect_rides::show(&block.parameters, &mut block.values, &played.read());
+    rsx! {
+        BlockFace { tapped: false, whose, layer, block, registry, form: FormFactor::Panel, focus, execute }
     }
 }

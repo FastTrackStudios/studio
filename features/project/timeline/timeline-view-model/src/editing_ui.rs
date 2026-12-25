@@ -4,7 +4,7 @@
 //! the engine, in order, on its own copy of the project, as
 //! [`Edit::Engine`]; a proposal it answers with is applied as comp areas.
 
-use comping::{AUTO_COMP, Area, BestCompChoice, Choice, CompId, CompingAction};
+use comping::{AUTO_COMP, BestCompChoice, Choice, CompId, CompingAction};
 use editing::{EditGroup, EditGroupId, EditRequest, EditingAction};
 use project::{
     ProjectAction, ProjectState,
@@ -36,6 +36,34 @@ pub enum EngineAsk {
         at: f64,
         back: bool,
     },
+}
+
+impl EngineAsk {
+    /// The edit group it edits, when that's all it does.
+    fn edits(&self) -> Option<EditGroupId> {
+        match self {
+            EngineAsk::Editing(action) => Some(action.group()),
+            EngineAsk::Edit(request) => Some(request.group()),
+            EngineAsk::CompAnalysis { .. } | EngineAsk::Arrange(_) | EngineAsk::NextAttack { .. } => None,
+        }
+    }
+}
+
+/// What of one gesture's asks is one step: a kit's edits together (lanes
+/// set up for the cut that needs them, a drum's sensitivity and its hits
+/// found again), so one refused leaves the other kits' done; the rest each
+/// by itself.
+pub fn steps(asks: Vec<EngineAsk>) -> Vec<Vec<EngineAsk>> {
+    let mut steps: Vec<Vec<EngineAsk>> = Vec::new();
+    for ask in asks {
+        let kit = ask.edits();
+        let its = |step: &&mut Vec<EngineAsk>| kit.is_some() && step.first().and_then(EngineAsk::edits) == kit;
+        match steps.iter_mut().find(its) {
+            Some(step) => step.push(ask),
+            None => steps.push(vec![ask]),
+        }
+    }
+    steps
 }
 
 /// The tracks inside `folder` (its children, deepest first not needed:
@@ -188,7 +216,7 @@ pub fn apply_best_comp(project: &ProjectState, folder: TrackId, choices: &[BestC
             };
             actions.push(lane_comp(CompingAction::AddCompArea {
                 comp,
-                area: Area::new(choice.stretch.start, choice.stretch.end, lane),
+                area: crate::drag::seamed(choice.stretch.start, choice.stretch.end, lane),
             }));
         }
     }
@@ -325,6 +353,9 @@ mod tests {
             })
             .collect();
         assert_eq!(quantised, [1, 2]);
+        // Each kit's a step of its own: one refused leaves the other's done.
+        let steps: Vec<Vec<Option<EditGroupId>>> = steps(asks).iter().map(|step| step.iter().map(EngineAsk::edits).collect()).collect();
+        assert_eq!(steps, [1, 2].map(|kit| vec![Some(EditGroupId(kit)); 3]));
     }
 
     #[test]

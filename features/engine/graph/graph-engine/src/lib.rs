@@ -296,6 +296,8 @@ struct NodeInfo {
     never_ahead: bool,
     /// Parked ([`GraphController::park`]): not run, nor its connections.
     parked: bool,
+    /// Resting ([`GraphController::rest`]): as parked, its latency counted.
+    resting: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -409,6 +411,7 @@ impl GraphController {
                 substitute: false,
                 never_ahead,
                 parked: false,
+                resting: false,
             },
         );
         self.staged.push(node);
@@ -485,6 +488,20 @@ impl GraphController {
         Ok(())
     }
 
+    /// Rest processor `id` (or wake it) from the next commit: as
+    /// [parked](Self::park), but the graph is still aligned as if it ran.
+    /// For an effect nobody hears for now (its track muted): what is heard
+    /// stays where it was when it goes to rest, and when it wakes.
+    pub fn rest(&mut self, id: NodeId, resting: bool) -> Result<(), GraphError> {
+        self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?.resting = resting;
+        Ok(())
+    }
+
+    /// Whether node `id` runs as the next commit will have it.
+    fn runs(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(|info| !info.parked && !info.resting)
+    }
+
     /// Whether node `id` is parked as the next commit will have it.
     pub fn is_parked(&self, id: NodeId) -> bool {
         self.nodes.get(&id).is_some_and(|info| info.parked)
@@ -507,12 +524,8 @@ impl GraphController {
             .collect();
         loop {
             let mut changed = false;
-            // A parked node's connections don't run: they decide nothing.
-            for edge in self
-                .edges
-                .iter()
-                .filter(|edge| !self.nodes[&edge.from].parked && !self.nodes[&edge.to].parked)
-            {
+            // A connection of a node that doesn't run decides nothing.
+            for edge in self.edges.iter().filter(|edge| self.runs(edge.from) && self.runs(edge.to)) {
                 let (from, to) = (ahead[&edge.from], ahead[&edge.to]);
                 if !from && to && !self.nodes[&edge.from].substitute {
                     ahead.insert(edge.to, false);
@@ -647,7 +660,8 @@ impl GraphController {
         self.returns
             .reserve()
             .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
-        // What runs: every node not parked, and the connections between them.
+        // What the graph is aligned by: every node not parked, and the
+        // connections between them. What runs: those not resting.
         let nodes: Vec<compile::Node<NodeId>> = self
             .nodes
             .iter()
@@ -659,14 +673,20 @@ impl GraphController {
             })
             .collect();
         let parked = |id: &NodeId| self.nodes.get(id).is_some_and(|info| info.parked);
-        let edges: Vec<Edge> = self
+        let aligned: Vec<Edge> = self
             .edges
             .iter()
             .filter(|edge| !parked(&edge.from) && !parked(&edge.to))
             .copied()
             .collect();
-        let pairs: Vec<(NodeId, NodeId)> = edges.iter().map(|edge| (edge.from, edge.to)).collect();
-        let plan = compile::plan(&nodes, &pairs);
+        let pairs: Vec<(NodeId, NodeId)> = aligned.iter().map(|edge| (edge.from, edge.to)).collect();
+        let mut plan = compile::plan(&nodes, &pairs);
+        plan.order.retain(|id| self.runs(*id));
+        let (edges, delays): (Vec<Edge>, Vec<u32>) = aligned
+            .into_iter()
+            .zip(plan.delays)
+            .filter(|(edge, _)| self.runs(edge.from) && self.runs(edge.to))
+            .unzip();
 
         let sides = self.sides();
         let mut running = HashMap::new();
@@ -686,7 +706,7 @@ impl GraphController {
                 lanes: Vec::new(),
             };
             for (n, edge) in edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
-                let delay = plan.delays.get(n).copied().unwrap_or(0);
+                let delay = delays.get(n).copied().unwrap_or(0);
                 let from_ahead = sides.get(&edge.from).copied().unwrap_or(false);
                 let fed = from_ahead && !to_ahead;
                 let at = if fed {

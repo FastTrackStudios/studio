@@ -49,3 +49,19 @@ impl Remembers for Browser {
         }
     }
 }
+
+/// As [`Browser`], for whoever came by a link: what they chose is theirs, but
+/// text typed in a chart of their own at the same place isn't this chart's.
+pub struct Visiting;
+
+impl Remembers for Visiting {
+    fn get(&self, what: &str) -> Option<String> {
+        (!keyflow_pages::unread::is_text(what)).then(|| Browser.get(what)).flatten()
+    }
+
+    fn set(&self, what: &str, value: &str) {
+        if !keyflow_pages::unread::is_text(what) {
+            Browser.set(what, value);
+        }
+    }
+}

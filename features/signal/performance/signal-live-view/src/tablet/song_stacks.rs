@@ -144,9 +144,9 @@ fn StackRow(
     let on = view.on;
     let stack = view.stack.clone();
     let n = stack.patches.len();
-    // The section's own patch, while something else plays by hand: home.
+    // The section's own patch, while another stack plays by hand: home.
     let saved = own.as_ref().and_then(|own| patch_of(&rig.profile.read(), &stack, own));
-    let home = live && saved.is_some();
+    let home = !on && live && saved.is_some();
     let by_hand = on && live;
     let pos = if on {
         view.cursor
@@ -156,7 +156,8 @@ fn StackRow(
     let showing = stack.patches.get(pos).cloned();
     let showing_name = showing.as_ref().map(|patch| patch.name.clone()).unwrap_or_default();
     let is_default = saved.is_some_and(|s| s == pos);
-    let next_patch = (n > 1).then(|| stack.patches[(pos + 1) % n].name.clone());
+    let next = stack.patches.get((pos + 1) % n.max(1)).filter(|_| n > 1).cloned();
+    let next_patch = next.as_ref().map(|patch| patch.name.clone());
     let tape = tape_for(&stack.name);
     let in_song = on_section_patch.is_some();
 
@@ -254,11 +255,12 @@ fn StackRow(
                 onclick: {
                     let (rig, back_home) = (rig.clone(), back_home.clone());
                     move |_| {
-                        // Home: back to the section's own patch. Else: play the stack.
-                        if home {
-                            back_home();
-                        } else {
-                            rig.play_stack(&id);
+                        // Home: back to the section's own patch. The stack
+                        // playing: its next patch. Else: play the stack.
+                        match &next {
+                            _ if home => back_home(),
+                            Some(next) if on => rig.play_patch(&id, &next.id),
+                            _ => rig.play_stack(&id),
                         }
                     }
                 },

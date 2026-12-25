@@ -698,18 +698,11 @@ impl Keyflow {
                     self.step_marks(action == Action::Undo);
                     None
                 }
-                Action::Undo | Action::Redo => {
-                    // The chord just written may be what's undone.
-                    let mut touch = self.touch;
-                    if touch.peek().wrote.is_some() {
-                        touch.write().wrote = None;
-                    }
-                    self.history(if action == Action::Undo {
-                        project::HistoryAction::Undo
-                    } else {
-                        project::HistoryAction::Redo
-                    })
-                }
+                Action::Undo | Action::Redo => self.history(if action == Action::Undo {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }),
                 _ => None,
             },
         };
@@ -1560,7 +1553,8 @@ impl Keyflow {
         note.set((!self.phone()).then(|| "New chart".to_owned()));
         // By thumb, its chords are written first.
         if self.phone() {
-            self.edit_by_touch(crate::touch_edit::Pane::Chords);
+            self.enter_kind(keyflow_lang::edit::Kind::Chords);
+            self.edit_by_touch();
         }
         Ok(())
     }
@@ -2203,6 +2197,12 @@ impl Keyflow {
                 } else {
                     self.stop_typing();
                 }
+                if let Some(why) = (live.barred)() {
+                    self.follow(&live);
+                    self.said.set(Some(why));
+                    self.read_page();
+                    return;
+                }
                 let refused = live.project.execute_all(actions).err();
                 // What the document made of it is the chart now (a refusal: as it was).
                 self.follow(&live);
@@ -2318,6 +2318,10 @@ impl Keyflow {
         };
         self.flush_typed();
         self.stop_typing();
+        let barred = (live.barred)();
+        if barred.is_some() {
+            return barred;
+        }
         let before = self.chart.peek().revision;
         let refused = live.project.execute(project::ProjectAction::History(history)).err();
         self.follow(&live);

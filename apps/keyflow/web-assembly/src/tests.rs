@@ -469,8 +469,26 @@ mod account {
 
     #[test]
     fn a_song_open_in_two_pages_is_edited_in_both_and_written_by_one() {
+        two_pages(None);
+    }
+
+    /// As the one who wrote it goes, the version the other opened is put back elsewhere.
+    #[test]
+    fn a_version_put_back_as_the_writer_leaves_is_kept_by_the_next() {
+        two_pages(Some(3));
+    }
+
+    /// The same, and the next one changes a bar that putting it back changed too.
+    #[test]
+    fn a_version_put_back_and_an_edit_of_the_same_bar_are_both_kept() {
+        two_pages(Some(1));
+    }
+
+    /// `put_back`: whether it is, and the bar edited after.
+    fn two_pages(put_back: Option<u32>) {
         let (drive, _, entries) = account();
         let meeting = Meeting::default();
+        let first = stored(&drive, HARBOR);
         in_a_window(entries.clone(), move |keyflow| {
             let mut now = 1_000.0;
             let mut pages: Vec<_> = [1, 2]
@@ -509,17 +527,20 @@ mod account {
                 song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
                     .expect("the song takes it");
             };
-            let written = |page: &Page| {
+            let written_or_copied = |page: &Page| {
                 let (_, together, _, unsaved, keeper, entry) = page;
                 let mut chart = entry.opened();
                 chart.song = Some(Box::new(together.room().song().state()));
                 unsaved.changed(HARBOR, chart);
                 pollster::block_on(keeper.flush());
+            };
+            let written = |page: &Page| {
+                written_or_copied(page);
                 assert_eq!(*keyflow.saving.peek(), Saving::Saved);
             };
             turns(&mut pages, 3_000);
             chord(&pages[0].1, 1, "Am");
-            chord(&pages[1].1, 2, "Em");
+            chord(&pages[1].1, 2, "Bb");
             turns(&mut pages, 400);
             assert_eq!(
                 session_text::to_text(&pages[0].1.room().song().state()),
@@ -529,21 +550,84 @@ mod account {
             assert_eq!(writers, 1, "one writes the file");
             // Heard by whoever writes, and said so.
             turns(&mut pages, 2_500);
-            pages.iter().for_each(&written);
+            // Whoever writes the file first: it isn't saved for the other until then.
+            pages.sort_by_key(|page| !page.1.room().keeps());
+            written(&pages[0]);
+            assert!(!pages[1].1.room().is_handed_over(), "not told yet that it's written");
+            turns(&mut pages, 200);
+            written(&pages[1]);
             let text = text_of(&stored(&drive, HARBOR));
-            assert!(text.contains("Am") && text.contains("Em"), "{text}");
+            assert!(text.contains("Am") && text.contains("Bb"), "{text}");
             // Said before it was written, so it's on its way however soon the writer goes.
             turns(&mut pages, 40);
             // Whoever wrote it closes: the other writes from now on, and nothing is a copy.
             let writer = pages.iter().position(|page| page.1.room().keeps()).expect("a writer");
             drop(pages.remove(writer));
+            if put_back.is_some() {
+                drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
+            }
             turns(&mut pages, 9_000);
-            chord(&pages[0].1, 1, "Dm");
-            pages.iter().for_each(&written);
+            chord(&pages[0].1, put_back.unwrap_or(1), "Dm");
+            pages.iter().for_each(&written_or_copied);
             let text = text_of(&stored(&drive, HARBOR));
-            assert!(text.contains("Dm") && text.contains("Em") && !text.contains("Am"), "{text}");
             let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
+            if put_back == Some(1) {
+                assert_eq!(text, text_of(&first), "what was put back stays");
+                assert_eq!(songs.len(), entries.len() + 1, "the page's is a song of its own");
+                return;
+            }
+            assert!(
+                text.contains("Dm") && text.contains("Bb") != put_back.is_some() && !text.contains("Am"),
+                "{text}"
+            );
             assert_eq!(songs.len(), entries.len(), "no copy was made");
+        });
+    }
+
+    /// The room wrote the song twice; elsewhere the version before is put back.
+    #[test]
+    fn a_version_put_back_elsewhere_is_kept_by_the_next_edit() {
+        let (drive, account, entries) = account();
+        let meeting = Meeting::default();
+        in_a_window(entries.clone(), move |keyflow| {
+            let rooms = meeting.rooms(&account, 1);
+            let unsaved = Unsaved::default();
+            let entry = read(&account, &unsaved, &entries[1]);
+            let (together, _) = rooms.opened(&entry, 1_000.0).expect("it's shared");
+            let keeper = Keeper::new(
+                account,
+                keyflow,
+                unsaved.clone(),
+                unwritten(&Memory::default()),
+                Some(rooms.clone()),
+            );
+            let (mut place, mut now) = (Place::default(), 1_000.0);
+            for _ in 0..75 {
+                now += 40.0;
+                rooms.turn(&together, HARBOR, &mut place, now);
+            }
+            let writes = |bar: u32, chord: &str| {
+                let song = together.room().song();
+                let edit = chart::ChartAction::SetChord {
+                    bar,
+                    beat: 1,
+                    chord: chord.to_owned(),
+                };
+                song.execute_all(session_chart::edit(&song.state(), &edit).expect("the chart takes it"))
+                    .expect("the song takes it");
+                let mut chart = entry.opened();
+                chart.song = Some(Box::new(song.state()));
+                unsaved.changed(HARBOR, chart);
+                pollster::block_on(keeper.flush());
+                stored(&drive, HARBOR)
+            };
+            let first = writes(1, "Am");
+            assert!(text_of(&writes(2, "Bb")).contains("Bb"));
+            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
+            let text = text_of(&writes(1, "Dm"));
+            assert!(text.contains("Dm") && !text.contains("Bb"), "{text}");
+            let here = text_of(&together.room().song().state());
+            assert_eq!(here, text, "the page shows what is kept");
         });
     }
 
@@ -1095,7 +1179,7 @@ mod marks {
     use keyflow_drive::Account;
     use keyflow_pages::supply::MarksKept;
 
-    use super::super::marks::kept;
+    use super::super::marks::{apart, kept};
 
     const SONG: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 
@@ -1161,6 +1245,28 @@ mod marks {
         device.things.borrow_mut().insert(format!("{key}/unread"), marks);
         assert_eq!(keep(&here(), &drawn(&Annotations::default(), 2)).marks().len(), 2);
         assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), [&key], "in their place again");
+    }
+
+    #[test]
+    fn someone_signed_in_marks_a_chart_that_is_only_on_this_device() {
+        let (drive, device, org) = (FakeDrive::new(), Memory::default(), OrgId("band".to_owned()));
+        drive.add_org(org.clone());
+        let account = kept(device.clone(), Some((Account::new(drive, org), "ann".to_owned())));
+        let here = || kept::<FakeDrive, Memory>(device.clone(), None);
+        let marks = apart(["untitled.kf".to_owned()].into(), account, here());
+        let mine = drawn(&Annotations::default(), 1);
+        let on = |marks: &MarksKept, mine: &Annotations| pollster::block_on((marks.0)("untitled.kf", mine.clone()));
+        assert_eq!(on(&marks, &mine), Ok(mine.clone()), "nothing is said to be wrong");
+        assert_eq!(
+            on(&here(), &Annotations::default()),
+            Ok(mine),
+            "the device's own, which go along if it moves"
+        );
+        assert_eq!(
+            keep(&marks, &drawn(&Annotations::default(), 2)).marks().len(),
+            1,
+            "a song's are the account's"
+        );
     }
 
     #[test]

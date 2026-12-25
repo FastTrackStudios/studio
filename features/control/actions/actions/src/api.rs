@@ -52,6 +52,7 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("routing.set_send_output", ApiVersion::new(1, 13)),
     ("chart_view.type_frets", ApiVersion::new(1, 12)),
     ("chart_view.type_dynamic", ApiVersion::new(1, 12)),
     ("chart.set_pickup", ApiVersion::new(1, 12)),

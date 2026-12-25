@@ -570,3 +570,18 @@ fn a_chord_pushed_into_a_simile_bar_is_named() {
         .collect();
     assert_eq!(shown, ["C", "F"], "{out}");
 }
+
+#[test]
+fn a_number_before_a_key_change_in_its_bar_is_in_the_key_before() {
+    for (bar, meter) in [("1 // #G 1 //", "4/4"), ("1 // #G '1 //", "4/4"), ("1 /// #G 1 ///", "6/8")] {
+        let text = format!("Song - Nobody\n#C 100bpm {meter}\n\nVS\n{bar}\n");
+        assert_eq!(texts(&text, "root-step"), ["C", "G"], "{bar}");
+    }
+}
+
+#[test]
+fn a_tune_in_numbers_changes_key_where_its_chords_do() {
+    let text = "Song - Nobody\n#C 100bpm 4/4\n\nVS\n<< 1 // #G 1 // ; m{ 1:4_2 1:4_2 } >>\n";
+    assert_eq!(texts(text, "root-step"), ["C", "G"]);
+    assert_eq!(texts(text, "step"), ["C", "G"]);
+}

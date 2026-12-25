@@ -16,21 +16,35 @@ use time::SampleRate;
 
 /// The built-in that plays a sampled instrument.
 const SAMPLER: &str = "sampler";
+/// The built-in effects made here: the desktop's, less those that read
+/// files (a capture, a microphone's model) or follow notes (pitch
+/// correction, the drum trigger).
+const EFFECTS: [&str; 12] = [
+    "saturation",
+    "eq",
+    "gate",
+    "comp",
+    "de-esser",
+    "limiter",
+    "transient",
+    "pitch",
+    "unison",
+    "delay",
+    "reverb",
+    "modulation",
+];
 
 pub fn takes(block: &Block) -> Option<Takes> {
     let BlockKind::Signal(name) = &block.kind else { return None };
-    if name == SAMPLER {
+    // The guide's own voices are synthesized; a folder of them isn't here.
+    if name == SAMPLER || name == "synth" || (name == "guide" && block.state.is_none()) {
         return Some(Takes::Midi);
     }
-    matches!(
-        name.as_str(),
-        "saturation" | "eq" | "gate" | "comp" | "limiter" | "delay" | "reverb" | "modulation"
-    )
-    .then_some(Takes::Audio)
+    EFFECTS.contains(&name.as_str()).then_some(Takes::Audio)
 }
 
 pub fn takes_key(block: &Block) -> bool {
-    matches!(&block.kind,BlockKind::Signal(n) if matches!(n.as_str(),"saturation"|"gate"))
+    matches!(&block.kind,BlockKind::Signal(n) if matches!(n.as_str(), "gate" | "eq" | "comp" | "de-esser" | "saturation"))
 }
 
 type Apply = Box<dyn Fn(&[(u32, Normalized)]) -> u32>;
@@ -68,10 +82,11 @@ impl Insert {
                     ParameterId::Number(n) => *n,
                     key => self.contract.iter().position(|p| p.id == *key)? as u32,
                 };
-                Some((index, super::automate::played(project, e)))
+                Some((index, strip_fader::strips::played(project, e)))
             })
             .collect();
-        if lanes != self.lanes && self.slot.play(Lanes::new(lanes.clone())).is_ok() {
+        if lanes != self.lanes {
+            self.slot.play(Lanes::new(lanes.clone()));
             self.lanes = lanes;
         }
         if self.last.as_ref() == Some(&run.block.params) {
@@ -137,7 +152,34 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             (Box::new(processor) as Box<dyn Processor>, latency, apply, sampler::parameters())
         }
         "saturation" => variable!(saturation_engine::Saturation::new(rate, MAX_FRAMES), saturation::parameters()),
-        "eq" => variable!(eq_engine::Eq::new(rate, MAX_FRAMES), eq::parameters()),
+        "eq" => {
+            let (controller, processor) = eq_engine::Eq::from_slot(&run.block.params, rate, MAX_FRAMES);
+            variable!((controller, processor.with_sidechain()), eq::parameters())
+        }
+        "de-esser" => variable!(deesser_engine::Deesser::new(rate), deesser::parameters()),
+        "unison" => variable!(unison_engine::Unison::new(rate, MAX_FRAMES), unison::parameters()),
+        "pitch" => {
+            let (controller, processor) = pitch_engine::Pitch::new(rate, MAX_FRAMES);
+            let max = controller.most_latency();
+            let apply: Apply = Box::new(move |values| {
+                let _ = controller.set_all(values.iter().copied());
+                controller.collect();
+                controller.latency()
+            });
+            (Box::new(processor) as Box<dyn Processor>, max, apply, pitch::parameters())
+        }
+        "transient" => fixed!(transient_engine::Transient::new(rate), transient::parameters()),
+        "synth" => {
+            let (controller, processor) = synth_engine::Synth::new(MAX_FRAMES, rate.hz() as f32);
+            // Its first generator: the queue is empty, so it's always taken.
+            let _ = controller.play(Box::new(synth_dsp::NativeOscillator::new(rate.hz())));
+            fixed!((controller, processor), synth::parameters(), collect)
+        }
+        "guide" => {
+            let processor = guide_instrument::GuideInstrument::new(guide_instrument::Kit::synthesized(rate.hz()));
+            let apply: Apply = Box::new(|_| 0);
+            (Box::new(processor) as Box<dyn Processor>, 0, apply, Vec::new())
+        }
         "comp" => variable!(comp_engine::Comp::new(rate, MAX_FRAMES), comp::parameters()),
         "gate" => variable!(gate_engine::Gate::new(rate), gate::parameters()),
         "limiter" => fixed!(limiter_engine::Limiter::new(rate, MAX_FRAMES), limiter::parameters()),

@@ -6,7 +6,7 @@ use std::{
 use setlist::{Details, NotHere, SetlistAction, SetlistError, SetlistId};
 use setlist_fake::MemoryStore;
 use song::{LibraryAction, Song, SongId};
-use song_key::Key;
+use song_key::{Key, KeyChange, SongKeyAction};
 
 use super::*;
 
@@ -684,21 +684,6 @@ fn with_the_song_playing_taken_out_next_is_the_one_after_it() {
     performer.perform(PerformAction::NextSong).unwrap();
     remove(EntryId(5));
     assert_eq!(performer.perform(PerformAction::NextSong), Err(PerformError::AtTheEnd));
-}
-
-// ── the pure rules ──────────────────────────────────────────────────────
-
-#[test]
-fn the_key_moves_from_the_session_s_key_or_the_song_s() {
-    let in_e = session(1.0, Some(Key::major(4)));
-    assert_eq!(key_actions(&in_e, None, Key::major(4)), vec![], "already in it");
-    assert_eq!(
-        key_actions(&in_e, None, Key::major(2)),
-        vec![ProjectAction::SongKey(SongKeyAction::ChangeSongKey { root: 2, sharps: false })]
-    );
-    let keyless = session(1.0, None);
-    assert_eq!(key_actions(&keyless, None, Key::major(2)), vec![], "nothing to move from");
-    assert_eq!(key_actions(&keyless, Some(Key::major(4)), Key::major(2)).len(), 2);
 }
 
 // ── set playback's promises, kept by the performer ──────────────────────

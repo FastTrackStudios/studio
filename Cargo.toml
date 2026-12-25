@@ -286,6 +286,7 @@ silence-watch = { path = "features/engine/plugin-hosting/silence-watch" }
 song-arrangement = { path = "features/project/timeline/song-arrangement" }
 song-base = { path = "features/session/song-base/song-base" }
 song-base-project = { path = "features/session/song-base/song-base-project" }
+song-fixture = { path = "features/project/document/song-fixture" }
 song-room = { path = "features/session/sync/song-room" }
 song-structure = { path = "features/project/structure/song-structure" }
 song-template = { path = "features/project/track-templates/song-template" }

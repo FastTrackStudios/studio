@@ -14,6 +14,8 @@ gain-staging.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
+# The mixes kept, from the master's list.
+mix-snapshot.workspace = true
 # A strip's groups: its button and its list.
 group.workspace = true
 routing.workspace = true
@@ -33,5 +35,10 @@ tool.workspace = true
 value-drag.workspace = true
 
 [dev-dependencies]
+# What each effect calls the parameter that has it listen to its key.
+comp.workspace = true
+deesser.workspace = true
+eq.workspace = true
+gate.workspace = true
 key-bindings.workspace = true
 tool-conformance.workspace = true

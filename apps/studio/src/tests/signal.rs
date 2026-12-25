@@ -146,6 +146,37 @@ fn a_chain_saved_in_one_window_is_listed_in_anothers() {
     );
 }
 
+/// A preset loaded over a chain is this person's step: undo puts back what
+/// was there.
+#[test]
+fn a_preset_loaded_is_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut room, cody, _ana, chain) = live_room(dir.path());
+    let replace = |chain| {
+        Action::Effects(EffectsAction {
+            owner: Owner::Track(GUITAR),
+            action: ChainAction::ReplaceChain { chain },
+        })
+    };
+    let there = || cody.borrow().project().effects.chain(Owner::Track(GUITAR)).cloned();
+    run(&cody, replace(chain)).expect("the chain");
+    room.pump();
+    let id = signal::PresetId::new("my-tone");
+    let owner = signal::Owner::Track(GUITAR.0);
+    let save = PresetAction::SaveChainPreset {
+        id: id.clone(),
+        name: "My tone".into(),
+        owner,
+    };
+    run(&cody, Action::Presets(save)).expect("the engine keeps it");
+    run(&cody, replace(Chain::serial("Guitar", Vec::new()))).expect("emptied");
+    let empty = there();
+    run(&cody, Action::Presets(PresetAction::LoadChainPreset { id, owner })).expect("loads");
+    assert_eq!(there().map(|chain| chain.lanes[0].blocks.len()), Some(3), "here at once");
+    run(&cody, project::HistoryAction::Undo).expect("a step to undo");
+    assert_eq!(there(), empty);
+}
+
 /// Two windows on the same chain as it's built block by block (each
 /// opening and closing the engine's taps as their copy changes): both keep
 /// their meters, every block heard once it's in.

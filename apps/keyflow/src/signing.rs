@@ -20,6 +20,16 @@ fn folder() -> Option<PathBuf> {
     Some(data?.join("FastTrackStudio/keyflow-account"))
 }
 
+/// Where the account's songs' recordings are played from: with what the
+/// system may take back when it needs the room, being on Drive too.
+pub fn recordings() -> Option<PathBuf> {
+    #[cfg(target_os = "ios")]
+    let caches = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Caches"));
+    #[cfg(not(target_os = "ios"))]
+    let caches = dirs::cache_dir();
+    Some(caches?.join("FastTrackStudio/keyflow-recordings"))
+}
+
 /// The window is there: its account, opened if someone is signed in.
 pub fn open(keyflow: Keyflow, sets: AccountSets) {
     let Some(folder) = folder() else {
@@ -49,6 +59,7 @@ pub fn open(keyflow: Keyflow, sets: AccountSets) {
     };
     let app = App {
         folder,
+        recordings: recordings(),
         charts: crate::desktop::home_folder(),
         entry: crate::desktop::entry,
         settled,

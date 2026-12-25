@@ -557,6 +557,7 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
     let search_field = rsx! {
         label { style: "flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: {R}; background: {FILL};",
             SearchGlyph { size: 15, colour: INK_3 }
+            crate::KeysBack {}
             input {
                 autofocus: true,
                 onmounted: move |e| {

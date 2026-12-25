@@ -68,6 +68,7 @@ fn s_goes_to_the_window_whose_split_cuts_the_selected_item_at_the_edit_cursor() 
     let (project, timeline) = (view.project(), view.timeline());
     let now = timeline_view_model::commands::Now {
         held: &[],
+        held_from: None,
         project: &project,
         timeline: &timeline,
         playing: false,
@@ -173,10 +174,22 @@ fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
         owner: Owner::Track(song::VOCAL),
         action: comping::CompingAction::AddCompArea {
             comp: song::COMP,
-            area: Area::new(30.0, 34.0, song::LANE_2),
+            area: Area {
+                fade_in: 0.01,
+                fade_out: 0.01,
+                ..Area::new(30.0, 34.0, song::LANE_2)
+            },
         },
     };
-    assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
+    let selected = timeline::TimelineAction::SelectTracks {
+        tracks: vec![song::VOCAL],
+        how: timeline::Pick::Only,
+    };
+    assert_eq!(
+        view.applied(),
+        [Edit::Project(swiped.into()), selected.into()],
+        "the track is the selected one too"
+    );
     let areas = view
         .project()
         .comping(Owner::Track(song::VOCAL))

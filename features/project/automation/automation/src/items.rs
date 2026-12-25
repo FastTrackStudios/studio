@@ -36,6 +36,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Automation, AutomationError, Envelope, EnvelopeId, check_point};
 use curve::{Point, value_at};
+use tempo_map::TempoMap;
+use time::Seconds;
 
 /// A pool: one curve, shared by every item of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -286,6 +288,26 @@ impl AutomationItems {
     pub fn retain_envelopes(&self, keep: impl Fn(EnvelopeId) -> bool) -> AutomationItems {
         let mut next = self.clone();
         next.items.retain(|item| keep(item.envelope));
+        next
+    }
+
+    /// The items on the envelopes `on` takes, counted in seconds, on the
+    /// beats they were on once the tempo went from `was` to `now`: as long in
+    /// beats, playing all of their curve in it. Their envelopes' points move
+    /// with them ([`Automation::retimed`]).
+    #[must_use]
+    pub fn retimed(&self, was: &TempoMap, now: &TempoMap, on: impl Fn(EnvelopeId) -> bool) -> AutomationItems {
+        let to = |at: f64| now.seconds_at(was.beats_at(Seconds(at))).0;
+        let mut next = self.clone();
+        for item in next.items.iter_mut().filter(|item| on(item.envelope)) {
+            let (at, end) = (to(item.at), to(item.at + item.length));
+            if end > at {
+                let faster = item.length / (end - at);
+                item.rate = (item.rate * faster).clamp(1.0 / MOST_RATE, MOST_RATE);
+                item.length = end - at;
+            }
+            item.at = at;
+        }
         next
     }
 

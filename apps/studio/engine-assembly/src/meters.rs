@@ -6,6 +6,7 @@
 //! the engine's, and never waits on the audio thread.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use mixer::Levels;
@@ -16,6 +17,8 @@ use track::TrackId;
 #[derive(Clone, Default)]
 pub struct Meters {
     bank: Arc<RwLock<Bank>>,
+    /// How many times the master was measured afresh.
+    afresh: Arc<AtomicU64>,
 }
 
 #[derive(Default)]
@@ -71,6 +74,14 @@ impl Meters {
         if let Some(master) = &self.bank.read().unwrap_or_else(PoisonError::into_inner).master {
             master.measure_afresh();
         }
+        self.afresh.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many times [`measure_master_afresh`](Self::measure_master_afresh)
+    /// was asked, by anyone: one who keeps what was heard forgets it then.
+    #[must_use]
+    pub fn measured_afresh(&self) -> u64 {
+        self.afresh.load(Ordering::Relaxed)
     }
 
     /// The master hears a reference in the mix's place, or the mix again.

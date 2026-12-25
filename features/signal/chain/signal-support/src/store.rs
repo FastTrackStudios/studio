@@ -196,7 +196,13 @@ impl StyxDir {
         }
         match facet_styx::to_string(value) {
             Ok(text) => {
-                if let Err(e) = std::fs::write(self.dir.join(file), text) {
+                // Beside it first: a full disk must not leave the file empty.
+                let file_path = self.dir.join(file);
+                let part = file_path.with_extension("part");
+                if let Err(e) = std::fs::write(&part, text)
+                    .and_then(|()| std::fs::rename(&part, &file_path))
+                    .inspect_err(|_| _ = std::fs::remove_file(&part))
+                {
                     tracing::warn!("rig store: write {file} failed: {e}");
                 }
             }

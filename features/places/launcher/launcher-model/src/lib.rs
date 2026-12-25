@@ -107,6 +107,19 @@ impl Recents {
         }
     }
 
+    /// Each path as `now` says it is by now, one twice kept as the latest.
+    #[must_use]
+    pub fn moved(&self, now: impl Fn(&str) -> String) -> Recents {
+        let mut recent: Vec<Recent> = Vec::new();
+        for each in &self.recent {
+            let path = now(&each.path);
+            if recent.iter().all(|before| before.path != path) {
+                recent.push(Recent { path, ..each.clone() });
+            }
+        }
+        Recents { recent }
+    }
+
     /// The file's text.
     pub fn text(&self) -> String {
         serde_json::to_string_pretty(self).expect("plain strings and numbers always serialise")

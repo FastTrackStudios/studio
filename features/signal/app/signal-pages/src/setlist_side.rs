@@ -275,6 +275,16 @@ pub struct SetlistActions {
 /// profile's name; nothing: the set's rig).
 const PLAYS: &str = "plays:";
 
+/// The rig a song is played on when it isn't the set's: the one `picked`
+/// for it, else the one its session brings.
+fn own_rig(picked: Option<&str>, session: Option<&SongRig>) -> Option<String> {
+    let brought = match session {
+        Some(SongRig::Rig { profile, .. }) => Some(profile.as_str()),
+        Some(SongRig::NoRig) | None => None,
+    };
+    picked.or(brought).map(str::to_owned)
+}
+
 /// A song's menu's profile choices: the set's rig, then each of `rigs`,
 /// the one it plays (`chosen`; none: the set's) checked.
 fn profile_items(rigs: &[String], chosen: Option<&str>) -> Vec<Item> {
@@ -727,6 +737,7 @@ fn SongSearch(query: Signal<String>) -> Element {
                     circle { cx: "7", cy: "7", r: "4.8", fill: "none", stroke: INK_3, stroke_width: "1.6" }
                     path { d: "M10.6 10.6 14 14", stroke: INK_3, stroke_width: "1.6", stroke_linecap: "round" }
                 }
+                signal_live_view::KeysBack {}
                 input {
                     "data-testid": "setlist-search",
                     "aria-label": "Find a song",
@@ -841,11 +852,7 @@ fn SongRow(
         .first()
         .map(|section| section.patch.clone())
         .filter(|patch| !patch.is_empty());
-    // Its own rig: its session's, else the one its overrides name.
-    let own_rig = match &song.rig {
-        Some(SongRig::Rig { profile, .. }) => Some(profile.clone()),
-        Some(SongRig::NoRig) | None => song.profile.clone(),
-    };
+    let own_rig = own_rig(song.profile.as_deref(), song.rig.as_ref());
     let sections = song.sections.len();
     let has_more = start.is_some() || own_rig.is_some() || (!open && sections > 0);
     let entry = song.entry;
@@ -1127,6 +1134,18 @@ fn SectionRow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rig_picked_for_a_song_is_named_over_the_one_its_session_brings() {
+        let brings = SongRig::Rig {
+            profile: "Its own".to_owned(),
+            patches: Default::default(),
+        };
+        assert_eq!(own_rig(Some("Bass"), Some(&brings)).as_deref(), Some("Bass"));
+        assert_eq!(own_rig(None, Some(&brings)).as_deref(), Some("Its own"));
+        assert_eq!(own_rig(Some("Bass"), Some(&SongRig::NoRig)).as_deref(), Some("Bass"));
+        assert_eq!(own_rig(None, None), None);
+    }
 
     #[test]
     fn a_songs_menu_offers_the_sets_rig_and_each_profile_its_own_checked() {

@@ -177,3 +177,61 @@ fn two_paths_stay_aligned_when_a_lookahead_changes_while_playing_without_allocat
     assert!(!before.is_empty() && !after.is_empty());
     assert_eq!(player.latency(), 300);
 }
+
+/// An effect with a latency, resting while nobody hears it: it isn't run,
+/// and what is heard beside it stays on the same frame, asleep and awake.
+/// One parked (another song's, made ready) doesn't hold the graph back.
+#[test]
+fn an_effect_at_rest_leaves_what_is_heard_where_it_was() {
+    let (mut graph, mut player) = graph(FORMAT, 8);
+    let clicks = graph.add(Clicks).unwrap();
+    let lookahead = graph
+        .add(Lookahead {
+            wanted: Arc::new(AtomicU32::new(100)),
+            granted: None,
+            line: vec![0.0; 2_048],
+            at: 0,
+        })
+        .unwrap();
+    let heard = graph.add_outlet::<Audio>().unwrap();
+    graph.connect(clicks, "out", lookahead, "in").unwrap();
+    graph.connect(lookahead, "out", heard, "in").unwrap();
+    graph.connect(clicks, "out", heard, "in").unwrap();
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut clicks_in = |player: &mut crate::GraphProcessor| {
+        let mut clicks = Vec::new();
+        for _ in 0..40 {
+            player.process(&block).unwrap();
+            let sound = player.output::<Audio>(heard, 0).unwrap();
+            let at = |k: usize| (block.start + k as u64) % EVERY;
+            clicks.extend(
+                (0..FRAMES as usize)
+                    .filter(|k| sound.channel(0)[*k] != 0.0)
+                    .map(|k| (at(k), sound.channel(0)[k])),
+            );
+            block = block.next();
+        }
+        clicks.dedup();
+        clicks
+    };
+    graph.commit().unwrap();
+    assert_eq!(
+        (clicks_in(&mut player), player.latency()),
+        (vec![(100, 2.0)], 100),
+        "both, together"
+    );
+    graph.rest(lookahead, true).unwrap();
+    graph.commit().unwrap();
+    assert_eq!(
+        (clicks_in(&mut player), player.latency()),
+        (vec![(100, 1.0)], 100),
+        "the other, where it was"
+    );
+    graph.rest(lookahead, false).unwrap();
+    graph.commit().unwrap();
+    assert_eq!(clicks_in(&mut player).last(), Some(&(100, 2.0)), "both again");
+    graph.park(lookahead, true).unwrap();
+    graph.commit().unwrap();
+    clicks_in(&mut player);
+    assert_eq!(player.latency(), 0, "parked: nothing waits for it");
+}

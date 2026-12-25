@@ -41,7 +41,7 @@ pub mod song;
 pub use agents::{ANSWER_WITHIN, Agents};
 pub use card::{Held, HoldCard, Made, MakeRig, SharedCard, choose_interface};
 pub use host::{CUE_SHEET, Desktop, LAST_RIG, Plan, RIG_PORT, SHOW_PORT, VIEW_PREFS, web_port};
-pub use own_song::{Asked, Now, SongPlayer};
+pub use own_song::{Asked, InKey, Now, SongPlayer};
 pub use relay::ShowRelay;
 #[cfg(unix)]
 pub use served::{WindowHost, serve_agents};

@@ -20,17 +20,15 @@
     )
 )]
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use launcher_model::device_mode::Mode;
-use project::ProjectAction;
+use project::{ProjectAction, ProjectState};
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
 
 use crate::library::Library;
 use crate::show::ClockPlayer;
-#[cfg(target_arch = "wasm32")]
 use crate::show::now_ms;
 
 /// Where the engine's module and scripts are served.
@@ -82,6 +80,39 @@ pub fn rename_media(project: &mut serde_json::Value, id: &dyn Fn(&str) -> String
     }
 }
 
+/// What is heard of `song` in `store`, as the desktop's engine hears it: its
+/// project in the key its set plays it in, by its reference alone when that is
+/// what `hears` or the set says, and the folder it's in. `None`: its session
+/// isn't here yet.
+pub fn heard_of(store: &studio_web_assembly::Store, song: &SongOf, hears: Hears) -> Option<(ProjectState, String)> {
+    use setlist::SetlistStore as _;
+    let id = setlist::SetlistId(song.setlist.clone());
+    let order = crate::library::running_order(store, &id)?;
+    let read = crate::library::read_song(store, &order, song.song)?;
+    // With no reading of it at all, its file hasn't come.
+    if read.none.is_some() && read.project == ProjectState::default() {
+        return None;
+    }
+    let songs = order.songs();
+    let folder = match &songs.get(song.song)?.what {
+        launcher_model::RowKind::Song { folder: Some(folder), .. } => crate::library::doc_path(std::path::Path::new(folder))
+            .map(|path| path.0)
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    let project = crate::library::in_its_sets_key(store, &order, &read).unwrap_or(read.project);
+    let hear = match hears {
+        Hears::Tracks => setlist::Hearing::Stems,
+        Hears::References => setlist::Hearing::Reference,
+        Hears::AsTheSetSays => store.setlists().get(&id).map(|set| set.details.hear).unwrap_or_default(),
+    };
+    let heard = match hear.is_reference() {
+        true => reference_playback::reference_playback(&project, |kind| matches!(kind, "audio" | "midi"), hear.guide()),
+        false => project,
+    };
+    Some((heard, folder))
+}
+
 /// How the engine reaches its media.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Media {
@@ -113,8 +144,20 @@ struct Engine {
     draining: bool,
     /// The song whose session the engine holds.
     loaded: Option<SongOf>,
-    /// What to do once open and loaded, latest last.
+    /// The song that didn't load, until something is asked again.
+    refused: Option<SongOf>,
+    /// The song on has no session here yet.
+    waiting: Option<Waits>,
+    /// Its session is being fetched again.
+    #[cfg(target_arch = "wasm32")]
+    fetching: bool,
+    /// What the set said of the song loaded: a change of it is heard.
+    said: Option<Said>,
+    /// What to do on the song loaded, latest last.
     queued: Vec<ShowAction>,
+    /// The queue is being done: one at a time.
+    #[cfg(target_arch = "wasm32")]
+    draining: bool,
     /// Edits made on every session loaded: the page's inputs (Signal's track).
     inputs: Vec<ProjectAction>,
     /// Let go: nothing more is done.
@@ -141,6 +184,127 @@ fn astray((at, plays): (f64, bool), sound: Option<(f64, bool)>) -> bool {
     }
 }
 
+/// How long until a session that wasn't here is looked for again, ms.
+const LOOKED_FOR: f64 = 500.0;
+/// How long a session is waited for before it's fetched again, and between
+/// two times, ms.
+const FETCHED_AGAIN: f64 = 5_000.0;
+/// How long a song stands waiting for its session before the set goes on
+/// without its sound, ms. It's still looked for, and joins in when it comes.
+const STANDS_FOR: f64 = 10_000.0;
+
+/// A song whose session isn't here yet. Times on the page's clock, ms.
+#[derive(Debug, Clone, PartialEq)]
+struct Waits {
+    song: SongOf,
+    since: f64,
+    looked: f64,
+    fetched: f64,
+    /// It stood long enough: the set goes on without its sound.
+    goes_on: bool,
+}
+
+/// What a session that isn't here asks for now.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Missing {
+    fetch: bool,
+    /// From this moment the set goes on without it.
+    goes_on: bool,
+}
+
+/// What a set says of how one of its songs is heard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Said {
+    entry: setlist::EntryId,
+    key: Option<song_key::Key>,
+    hear: Option<setlist::Hearing>,
+}
+
+/// What of a set's songs is heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hears {
+    /// All of each song's tracks.
+    Tracks,
+    /// Only each song's reference: the lights and the lyrics go by the
+    /// page's clock, and the sound is brought to it.
+    References,
+    /// What the set says (`Details::hear`), beside a rig.
+    AsTheSetSays,
+}
+
+/// What the engine does next.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// The session of the song the set is on.
+    Load(SongOf),
+    /// Asked of the song it holds.
+    Do(ShowAction),
+    Rest,
+}
+
+impl Engine {
+    /// The set being on `song`: its session first, whatever was asked of
+    /// another is over.
+    fn next(&mut self, song: Option<&SongOf>) -> Next {
+        match song {
+            Some(song) if self.loaded.as_ref() != Some(song) => {
+                self.queued.clear();
+                match self.refused.as_ref() == Some(song) {
+                    true => Next::Rest,
+                    false => Next::Load(song.clone()),
+                }
+            }
+            _ if self.queued.is_empty() => Next::Rest,
+            _ => Next::Do(self.queued.remove(0)),
+        }
+    }
+
+    /// Whether the session of `song` is on its way, or being loaded.
+    fn comes(&self, song: Option<&SongOf>) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        let open = self.js.is_some() || self.opening;
+        #[cfg(not(target_arch = "wasm32"))]
+        let open = self.waiting.is_some();
+        open && song.is_some() && self.loaded.as_ref() != song && self.refused.as_ref() != song && !self.goes_on(song)
+    }
+
+    /// Whether the set goes on without the sound of `song`.
+    fn goes_on(&self, song: Option<&SongOf>) -> bool {
+        self.waiting
+            .as_ref()
+            .is_some_and(|waits| waits.goes_on && Some(&waits.song) == song)
+    }
+
+    /// The session of `song` was looked for `now`, and isn't here.
+    fn missing(&mut self, song: &SongOf, now: f64) -> Missing {
+        let waits = match &mut self.waiting {
+            Some(waits) if waits.song == *song => waits,
+            other => other.insert(Waits {
+                song: song.clone(),
+                since: now,
+                looked: now,
+                fetched: now,
+                goes_on: false,
+            }),
+        };
+        waits.looked = now;
+        let missing = Missing {
+            fetch: now - waits.fetched >= FETCHED_AGAIN,
+            goes_on: !waits.goes_on && now - waits.since >= STANDS_FOR,
+        };
+        if missing.fetch {
+            waits.fetched = now;
+        }
+        waits.goes_on |= missing.goes_on;
+        missing
+    }
+
+    /// Whether the session `song` waits for is to be looked for again.
+    fn looks_again(&self, song: Option<&SongOf>, now: f64) -> bool {
+        song.is_some() && self.loaded.as_ref() != song && self.waiting.as_ref().is_some_and(|waits| now - waits.looked >= LOOKED_FOR)
+    }
+}
+
 /// The engine, as the set's player.
 #[derive(Clone)]
 pub struct EnginePlayer {
@@ -149,19 +313,18 @@ pub struct EnginePlayer {
     library: Library,
     media: Media,
     follow: Option<String>,
-    /// Only each song's reference is heard, never its stems.
-    references: bool,
+    hears: Hears,
 }
 
 impl EnginePlayer {
-    pub fn new(library: Library, media: Media, follow: Option<String>, references: bool) -> EnginePlayer {
+    pub fn new(library: Library, media: Media, follow: Option<String>, hears: Hears) -> EnginePlayer {
         EnginePlayer {
             clock: Rc::default(),
             engine: Rc::default(),
             library,
             media,
             follow,
-            references,
+            hears,
         }
     }
 
@@ -189,36 +352,70 @@ impl EnginePlayer {
     }
 
     /// The session of `song`, as JSON for the engine, each item's media
-    /// named by its id ([`media_id`]).
+    /// named by its id ([`media_id`]). `None`: it isn't here yet.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine loads it"))]
     fn project_json(&self, song: &SongOf) -> Option<String> {
-        let store = &self.library.store;
-        let order = crate::library::running_order(store, &setlist::SetlistId(song.setlist.clone()))?;
-        let read = crate::library::read_song(store, &order, song.song)?;
-        let at = match &order.songs().get(song.song)?.what {
-            launcher_model::RowKind::Song { folder: Some(folder), .. } => Some(std::path::Path::new(folder)),
-            _ => None,
-        };
-        if read.project == project::ProjectState::default()
-            && (self.references || at.is_some_and(|folder| crate::library::is_coming(store, folder)))
-        {
-            // Its session hasn't come yet: asked for again until it has.
-            return None;
-        }
-        let folder = at.and_then(crate::library::doc_path).map(|path| path.0).unwrap_or_default();
         let plain = matches!(self.media, Media::Plain(_));
-        let song = if self.references {
-            Cow::Owned(reference_playback::reference_playback(
-                &read.project,
-                |kind| matches!(kind, "audio" | "midi"),
-                false,
-            ))
-        } else {
-            Cow::Borrowed(&read.project)
-        };
-        let mut project = serde_json::to_value(&*song).ok()?;
+        let (heard, folder) = heard_of(&self.library.store, song, self.hears)?;
+        let mut project = serde_json::to_value(&heard).ok()?;
         rename_media(&mut project, &|source| media_id(&folder, source, plain));
         serde_json::to_string(&project).ok()
+    }
+
+    /// Where the song stands while its session is on its way: it starts from
+    /// there when it comes, so nobody misses its beginning.
+    fn stands(&self) -> Option<f64> {
+        let clock = self.clock.position();
+        let on_its_way = self.hears != Hears::References && self.engine.borrow().comes(clock.song.as_ref());
+        on_its_way.then_some(clock.seconds)
+    }
+
+    /// What the set says of `song` now.
+    fn said_of(&self, song: &SongOf) -> Option<Said> {
+        use setlist::SetlistStore as _;
+        let sets = self.library.store.setlists();
+        let id = setlist::SetlistId(song.setlist.clone());
+        let order = crate::library::running_order(&self.library.store, &id)?;
+        let entry = order.songs().get(song.song)?.entry;
+        let set = sets.get(&id)?;
+        let piece = set.entries.iter().find(|each| each.id == entry).map(|each| &each.piece);
+        let key = match piece {
+            Some(setlist::Piece::Song { key, .. }) => *key,
+            _ => None,
+        };
+        // Only what plays as the set says listens to it.
+        let hear = (self.hears == Hears::AsTheSetSays).then_some(set.details.hear);
+        Some(Said { entry, key, hear })
+    }
+
+    /// The set may have changed: a song it says otherwise of (its key, what
+    /// is heard) is loaded again, and goes on from where it is.
+    pub fn refreshed(&self) {
+        let (loaded, said) = {
+            let engine = self.engine.borrow();
+            (engine.loaded.clone(), engine.said)
+        };
+        let Some(song) = loaded.filter(|song| self.said_of(song) != said) else {
+            return;
+        };
+        let at = self.position();
+        if at.song.as_ref() == Some(&song) {
+            // Where it's heard is where it goes on: never a press refused.
+            let _ = self.clock.act(&ShowAction::Seek { seconds: at.at(now_ms()) });
+        }
+        self.engine.borrow_mut().loaded = None;
+        #[cfg(target_arch = "wasm32")]
+        match self.hears {
+            Hears::References => web::bring(self.clone()),
+            Hears::Tracks | Hears::AsTheSetSays => web::drain(self.clone()),
+        }
+    }
+
+    /// The clock goes on from where the song stood.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser waits for a session"))]
+    fn goes_on(&self) {
+        let seconds = self.clock.position().seconds;
+        let _ = self.clock.act(&ShowAction::Seek { seconds });
     }
 
     /// The engine let go: stopped, its context closed.
@@ -281,11 +478,22 @@ impl EnginePlayer {
 
 impl ShowPlayer for EnginePlayer {
     fn act(&self, action: &ShowAction) -> Result<(), ShowError> {
+        if self.engine.borrow().refused.is_some() {
+            // It went on without its sound; asked for again, it's from here.
+            let seconds = self.clock.position().at(now_ms());
+            let _ = self.clock.act(&ShowAction::Seek { seconds });
+        }
+        let stands = self.stands();
         self.clock.act(action)?;
+        if let (Some(seconds), ShowAction::Pause | ShowAction::Play) = (stands, action) {
+            // Not heard yet: it hasn't moved from there.
+            self.clock.act(&ShowAction::Seek { seconds })?;
+        }
         let opened = {
             let mut engine = self.engine.borrow_mut();
+            engine.refused = None;
             // A reference goes by the clock, which has done it.
-            if !self.references {
+            if self.hears != Hears::References {
                 engine.queued.push(action.clone());
             }
             #[cfg(target_arch = "wasm32")]
@@ -308,7 +516,7 @@ impl ShowPlayer for EnginePlayer {
         }
         #[cfg(target_arch = "wasm32")]
         match opened {
-            (true, _) if self.references => web::bring(self.clone()),
+            (true, _) if self.hears == Hears::References => web::bring(self.clone()),
             (true, _) => web::drain(self.clone()),
             (false, true) => web::open(self.clone()),
             _ => {}
@@ -328,9 +536,13 @@ impl ShowPlayer for EnginePlayer {
         }
         let kept = self.clock.position();
         #[cfg(target_arch = "wasm32")]
-        if self.references {
+        if self.hears == Hears::References {
             web::keep_up(self, &kept);
         } else {
+            let again = self.engine.borrow().looks_again(kept.song.as_ref(), now_ms());
+            if again {
+                web::drain(self.clone());
+            }
             let engine = self.engine.borrow();
             if let (Some(js), true) = (&engine.js, engine.loaded.is_some() && engine.loaded == kept.song)
                 && let Some((seconds, playing)) = web::playhead(js)
@@ -343,7 +555,14 @@ impl ShowPlayer for EnginePlayer {
                 };
             }
         }
-        kept
+        match self.stands() {
+            Some(seconds) => ShowPosition {
+                seconds,
+                stamp: now_ms(),
+                ..kept
+            },
+            None => kept,
+        }
     }
 
     fn renumbered(&self, to: usize) {
@@ -370,7 +589,7 @@ mod web {
     /// The longest a place's sound is waited for before it plays with what is here.
     const FETCHING: std::time::Duration = std::time::Duration::from_secs(4);
 
-    use super::{EnginePlayer, Media, SETTLING, astray, engine_base, now_ms};
+    use super::{EnginePlayer, Hears, Media, Next, SETTLING, astray, engine_base, now_ms};
 
     fn words(why: JsValue) -> String {
         why.as_string()
@@ -453,6 +672,9 @@ mod web {
                 }
                 Err(why) => {
                     said(&format!("failed: {why}"));
+                    if player.stands().is_some() {
+                        player.goes_on();
+                    }
                     let mut engine = player.engine.borrow_mut();
                     engine.opening = false;
                     engine.failed = Some(why);
@@ -460,9 +682,9 @@ mod web {
                     return;
                 }
             }
-            match player.references {
-                true => bring(player),
-                false => drain(player),
+            match player.hears {
+                Hears::References => bring(player),
+                Hears::Tracks | Hears::AsTheSetSays => drain(player),
             }
         });
     }
@@ -644,10 +866,12 @@ mod web {
             let Some(project) = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok()) else {
                 return;
             };
-            if ask(js, "load", &[project]).await.is_err() {
+            let heard_as = player.said_of(&song);
+            if load(js, project).await.is_err() {
                 return;
             }
-            player.engine.borrow_mut().loaded = Some(song.clone());
+            let mut engine = player.engine.borrow_mut();
+            (engine.loaded, engine.said) = (Some(song.clone()), heard_as);
         }
         let _ = metronome(js, wanted.guide).await;
         if !clock().playing {
@@ -672,6 +896,31 @@ mod web {
         }
     }
 
+    /// `project` loaded, or why not: a refusal is an answer, not a throw.
+    async fn load(js: &JsValue, project: JsValue) -> Result<(), String> {
+        let refused = ask(js, "load", &[project]).await?;
+        match refused.is_null() || refused.is_undefined() {
+            true => Ok(()),
+            false => Err(js_sys::JSON::stringify(&refused).map_or_else(words, String::from)),
+        }
+    }
+
+    /// The sessions of the set `song` is in fetched, those not read yet.
+    fn fetch(player: &EnginePlayer, song: &SongOf) {
+        let id = setlist::SetlistId(song.setlist.clone());
+        let Some(order) = crate::library::running_order(&player.library.store, &id) else {
+            return;
+        };
+        if std::mem::replace(&mut player.engine.borrow_mut().fetching, true) {
+            return;
+        }
+        let player = player.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            crate::library::fetch_sessions(&player.library, &order).await;
+            player.engine.borrow_mut().fetching = false;
+        });
+    }
+
     /// The click, on or off.
     async fn metronome(js: &JsValue, on: bool) -> Result<JsValue, String> {
         let command = Object::new();
@@ -682,98 +931,116 @@ mod web {
         ask(js, "command", &[command.into()]).await
     }
 
-    /// What was asked while it opened or loaded, done in order; one at a
-    /// time, so a song loaded late never plays over the one gone on to.
+    /// What was asked while it opened or loaded, done in order, the session
+    /// of the song the set is on loaded first. One at a time.
     pub fn drain(player: EnginePlayer) {
-        if std::mem::replace(&mut player.engine.borrow_mut().draining, true) {
-            return;
-        }
+        let js = {
+            let mut engine = player.engine.borrow_mut();
+            let Some(js) = engine.js.clone() else { return };
+            if std::mem::replace(&mut engine.draining, true) {
+                return;
+            }
+            js
+        };
         wasm_bindgen_futures::spawn_local(async move {
-            while !player.engine.borrow().closed {
-                let Some(js) = player.engine.borrow().js.clone() else { break };
-                // The song the set is on now, its session loaded first.
+            loop {
                 let song = player.clock.position().song;
-                if let Some(song) = song
-                    && !player.engine.borrow().queued.is_empty()
-                    && player.engine.borrow().loaded.as_ref() != Some(&song)
-                {
-                    load(&player, &js, song).await;
-                    continue;
-                }
                 let next = {
                     let mut engine = player.engine.borrow_mut();
-                    if engine.queued.is_empty() {
-                        break;
-                    }
-                    engine.queued.remove(0)
+                    let next = match engine.closed {
+                        true => Next::Rest,
+                        false => engine.next(song.as_ref()),
+                    };
+                    engine.draining = next != Next::Rest;
+                    next
                 };
-                let _ = match next {
-                    ShowAction::PlayFrom { seconds, .. } => {
-                        let _ = ask(&js, "seek", &[seconds.into()]).await;
-                        ask(&js, "play", &[]).await
+                match next {
+                    Next::Rest => return,
+                    Next::Do(asked) => done(&js, asked).await,
+                    Next::Load(song) => {
+                        if !loaded(&player, &js, &song).await {
+                            player.engine.borrow_mut().draining = false;
+                            return;
+                        }
                     }
-                    ShowAction::Cue { seconds, .. } | ShowAction::Seek { seconds } => ask(&js, "seek", &[seconds.into()]).await,
-                    ShowAction::Play => ask(&js, "play", &[]).await,
-                    ShowAction::Pause => ask(&js, "stop", &[]).await,
-                    ShowAction::Guide { on } => metronome(&js, on).await,
-                    ShowAction::Ended { .. } => Ok(JsValue::NULL),
-                };
+                }
             }
-            player.engine.borrow_mut().draining = false;
         });
     }
 
-    /// `song`'s session in the engine, as the set stands once it's there:
-    /// what was asked for until then is in that.
-    async fn load(player: &EnginePlayer, js: &JsValue, song: SongOf) {
-        /// How often the set is looked at for having gone on.
-        const LOOKED: std::time::Duration = std::time::Duration::from_millis(200);
+    /// `song`'s session loaded, and the song put where the set has it. Not
+    /// so when it isn't here yet: looked for again ([`super::Engine::looks_again`]).
+    async fn loaded(player: &EnginePlayer, js: &JsValue, song: &SongOf) -> bool {
         // The song before is over, however long this one takes to come.
-        let _ = ask(js, "stop", &[]).await;
-        player.engine.borrow_mut().loaded = None;
-        let on_it = || !player.engine.borrow().closed && player.clock.position().song.as_ref() == Some(&song);
-        // Its session still on its way, it's heard once that's here.
-        let project = loop {
-            let project = player.project_json(&song).and_then(|json| js_sys::JSON::parse(&json).ok());
-            if project.is_some() || !on_it() {
-                break project;
-            }
-            futures_timer::Delay::new(LOOKED).await;
-        };
-        let loaded = match project {
-            Some(project) => {
-                // Gone on from while it still loads, it isn't waited for.
-                let args = [project];
-                let loading = std::pin::pin!(ask(js, "load", &args));
-                let left = std::pin::pin!(async {
-                    while on_it() {
-                        futures_timer::Delay::new(LOOKED).await;
-                    }
-                });
-                match futures_util::future::select(loading, left).await {
-                    futures_util::future::Either::Left((loaded, _)) => loaded.is_ok(),
-                    futures_util::future::Either::Right(_) => return,
-                }
-            }
-            None => false,
-        };
-        let now = player.clock.position();
-        if now.song.as_ref() != Some(&song) {
-            return;
+        if player.engine.borrow_mut().loaded.take().is_some() {
+            let _ = ask(js, "stop", &[]).await;
         }
-        player.engine.borrow_mut().queued.clear();
-        if !loaded {
-            return;
+        let project = player.project_json(song).and_then(|json| js_sys::JSON::parse(&json).ok());
+        let Some(project) = project else {
+            let missing = player.engine.borrow_mut().missing(song, now_ms());
+            if missing.fetch {
+                fetch(player, song);
+            }
+            if missing.goes_on {
+                said("failed: the song's session isn't here");
+                player.goes_on();
+            }
+            return false;
+        };
+        let heard_as = player.said_of(song);
+        let took = load(js, project).await;
+        let went_on = player.engine.borrow().goes_on(Some(song));
+        // Where it's played from: before it's no longer waited for.
+        let wanted = player.clock.position();
+        let from = match went_on {
+            true => wanted.at(now_ms()),
+            false => wanted.seconds,
+        };
+        if let Err(why) = &took {
+            said(&format!("failed: {why}"));
+            if !went_on && wanted.song.as_ref() == Some(song) {
+                player.goes_on();
+            }
         }
-        player.engine.borrow_mut().loaded = Some(song);
-        let inputs = player.engine.borrow().inputs.clone();
+        {
+            let mut engine = player.engine.borrow_mut();
+            engine.waiting = None;
+            if took.is_err() {
+                engine.refused = Some(song.clone());
+            }
+        }
+        if took.is_err() || wanted.song.as_ref() != Some(song) {
+            return true;
+        }
+        said("open");
+        let inputs = {
+            let mut engine = player.engine.borrow_mut();
+            (engine.loaded, engine.said) = (Some(song.clone()), heard_as);
+            // Where the set has it says all that was asked meanwhile.
+            engine.queued.clear();
+            engine.inputs.clone()
+        };
         inputs.iter().for_each(|action| act(js, action));
-        let _ = metronome(js, now.guide).await;
-        let _ = ask(js, "seek", &[now.seconds.into()]).await;
-        // Paused, or gone on, meanwhile: that is queued.
-        if now.playing {
+        let _ = metronome(js, wanted.guide).await;
+        let _ = ask(js, "seek", &[from.into()]).await;
+        if wanted.playing {
             let _ = ask(js, "play", &[]).await;
         }
+        true
+    }
+
+    async fn done(js: &JsValue, asked: ShowAction) {
+        let _ = match asked {
+            ShowAction::PlayFrom { seconds, .. } => {
+                let _ = ask(js, "seek", &[seconds.into()]).await;
+                ask(js, "play", &[]).await
+            }
+            ShowAction::Cue { seconds, .. } | ShowAction::Seek { seconds } => ask(js, "seek", &[seconds.into()]).await,
+            ShowAction::Play => ask(js, "play", &[]).await,
+            ShowAction::Pause => ask(js, "stop", &[]).await,
+            ShowAction::Guide { on } => metronome(js, on).await,
+            ShowAction::Ended { .. } => Ok(JsValue::NULL),
+        };
     }
 
     /// The engine stopped and its context closed.
@@ -845,6 +1112,199 @@ mod tests {
             .opens_audio()
         };
         assert!(!opens(Mode::Control) && opens(Mode::Full));
+    }
+
+    fn song(n: usize) -> SongOf {
+        SongOf {
+            setlist: "sunday-morning".into(),
+            song: n,
+        }
+    }
+
+    /// The made-up library as a page opens it: its sets listed, its songs'
+    /// sessions not fetched yet.
+    fn made_up() -> Library {
+        let drive = crate::fixture::drive(20_000).unwrap();
+        pollster::block_on(crate::library::open(
+            studio_web_assembly::AnyDrive::Fake(drive),
+            crate::fixture::org(),
+            Rc::new(|_| {}),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_song_is_heard_as_its_set_has_it_once_its_session_is_here() {
+        use setlist::SetlistStore as _;
+        let library = made_up();
+        let store = &library.store;
+        let id = crate::library::setlist_named(store, crate::fixture::MADE_UP_SET).unwrap();
+        let on = SongOf {
+            setlist: id.0.clone(),
+            song: 0,
+        };
+        assert!(heard_of(store, &on, Hears::Tracks).is_none(), "not here: nothing to load");
+
+        let order = crate::library::running_order(store, &id).unwrap();
+        pollster::block_on(crate::library::fetch_sessions(&library, &order));
+        let read = crate::library::read_song(store, &order, 0).unwrap();
+        let heard = |hears| heard_of(store, &on, hears).expect("it's here").0;
+        assert_eq!(heard(Hears::Tracks), read.project, "all of it, as its file has it");
+        let sounding = |project: &ProjectState| project.items.all().iter().filter(|item| item.kind == "audio").count();
+        assert!(sounding(&heard(Hears::References)) < sounding(&read.project), "the reference alone");
+
+        // Beside a rig: what the set says, and in its key.
+        assert_eq!(heard(Hears::AsTheSetSays), read.project);
+        let set = store.setlists().get(&id).unwrap().clone();
+        let details = setlist::Details {
+            hear: setlist::Hearing::Reference,
+            ..set.details
+        };
+        store
+            .execute(setlist::SetlistAction::SetDetails {
+                setlist: id.clone(),
+                details: details.clone(),
+            })
+            .unwrap();
+        assert_eq!(heard(Hears::AsTheSetSays), heard(Hears::References));
+        let details = setlist::Details {
+            hear: setlist::Hearing::ReferenceWithGuide,
+            ..details
+        };
+        store
+            .execute(setlist::SetlistAction::SetDetails {
+                setlist: id.clone(),
+                details,
+            })
+            .unwrap();
+        assert!(
+            sounding(&heard(Hears::AsTheSetSays)) < sounding(&read.project),
+            "with its guide, not every track"
+        );
+        let from = read.project.key.key().expect("the song says its key");
+        let key = from.moved(2);
+        store
+            .execute(setlist::SetlistAction::SetEntryKey {
+                setlist: id,
+                entry: read.entry.unwrap(),
+                key: Some(key),
+            })
+            .unwrap();
+        assert_eq!(heard(Hears::Tracks).key.key(), Some(key));
+        let shown = crate::library::charted_in_its_sets_key(store, &crate::library::running_order(store, &order.id).unwrap(), read.clone());
+        assert_ne!(shown.text, read.text, "the chart is in the key that's heard");
+        assert_eq!(shown.project, read.project, "and its file's own is left alone");
+    }
+
+    #[test]
+    fn a_songs_session_is_loaded_before_anything_is_done_and_the_song_before_is_over() {
+        let play = |seconds| ShowAction::PlayFrom { song: song(0), seconds };
+        let mut engine = Engine {
+            queued: vec![play(4.0)],
+            ..Engine::default()
+        };
+        assert_eq!(engine.next(None), Next::Do(play(4.0)));
+        engine.queued.push(play(0.0));
+        assert_eq!(engine.next(Some(&song(0))), Next::Load(song(0)));
+        assert!(engine.queued.is_empty(), "where the set is says it");
+        engine.loaded = Some(song(0));
+        assert_eq!(engine.next(Some(&song(0))), Next::Rest);
+        engine.queued.push(ShowAction::Pause);
+        assert_eq!(engine.next(Some(&song(0))), Next::Do(ShowAction::Pause));
+        // On to a song that isn't here: nothing asked is done on the one before.
+        engine.queued.push(ShowAction::Play);
+        assert_eq!(engine.next(Some(&song(1))), Next::Load(song(1)));
+        engine.refused = Some(song(1));
+        assert_eq!(engine.next(Some(&song(1))), Next::Rest, "not over and over");
+    }
+
+    #[test]
+    fn a_session_that_isnt_here_is_looked_for_again_and_the_song_stands_until_it_comes() {
+        let (mut engine, on) = (Engine::default(), song(0));
+        assert_eq!(engine.missing(&on, 1_000.0), Missing::default());
+        assert!(engine.comes(Some(&on)) && !engine.comes(None));
+        assert!(!engine.looks_again(Some(&on), 1_100.0));
+        assert!(engine.looks_again(Some(&on), 1_000.0 + LOOKED_FOR));
+        // Never here: fetched again now and then, and the set goes on without it.
+        let fetched = Missing {
+            fetch: true,
+            goes_on: false,
+        };
+        assert_eq!(engine.missing(&on, 1_000.0 + FETCHED_AGAIN), fetched);
+        assert_eq!(
+            engine.missing(&on, 1_500.0 + FETCHED_AGAIN),
+            Missing::default(),
+            "not with every look"
+        );
+        assert!(engine.comes(Some(&on)));
+        assert!(engine.missing(&on, 1_000.0 + STANDS_FOR).goes_on);
+        assert!(!engine.comes(Some(&on)) && engine.goes_on(Some(&on)));
+        assert!(
+            engine.looks_again(Some(&on), 1_000.0 + STANDS_FOR + LOOKED_FOR),
+            "it joins in when it comes"
+        );
+        assert!(!engine.missing(&on, 1_500.0 + STANDS_FOR).goes_on, "said once");
+        // Another song waits a time of its own.
+        assert_eq!(engine.missing(&song(1), 2_000.0 + STANDS_FOR), Missing::default());
+        assert!(engine.comes(Some(&song(1))));
+
+        engine.loaded = Some(on.clone());
+        assert!(!engine.comes(Some(&on)) && !engine.looks_again(Some(&on), 90_000.0));
+    }
+
+    #[test]
+    fn pressed_while_its_session_comes_a_song_hasnt_moved() {
+        let library = made_up();
+        let player = EnginePlayer::new(library, Media::Plain(String::new()), None, Hears::Tracks);
+        player
+            .act(&ShowAction::PlayFrom {
+                song: song(0),
+                seconds: 7.0,
+            })
+            .unwrap();
+        player.engine.borrow_mut().missing(&song(0), now_ms());
+        assert_eq!(player.position().seconds, 7.0);
+        assert!(player.position().playing, "Play is lit: it was pressed");
+        player.act(&ShowAction::Pause).unwrap();
+        assert_eq!((player.position().seconds, player.position().playing), (7.0, false));
+    }
+
+    #[test]
+    fn a_key_the_set_gives_the_song_playing_is_heard_from_where_it_is() {
+        use setlist::SetlistStore as _;
+        let library = made_up();
+        let id = crate::library::setlist_named(&library.store, crate::fixture::MADE_UP_SET).unwrap();
+        let on = SongOf {
+            setlist: id.0.clone(),
+            song: 0,
+        };
+        let player = EnginePlayer::new(library.clone(), Media::Plain(String::new()), None, Hears::Tracks);
+        player
+            .act(&ShowAction::PlayFrom {
+                song: on.clone(),
+                seconds: 7.0,
+            })
+            .unwrap();
+        let said = player.said_of(&on);
+        {
+            let mut engine = player.engine.borrow_mut();
+            (engine.loaded, engine.said) = (Some(on.clone()), said);
+        }
+        player.refreshed();
+        assert_eq!(player.engine.borrow().loaded.as_ref(), Some(&on), "nothing said otherwise");
+        let entry = said.expect("its place in the set").entry;
+        library
+            .store
+            .execute(setlist::SetlistAction::SetEntryKey {
+                setlist: id,
+                entry,
+                key: Some(song_key::Key::major(1)),
+            })
+            .unwrap();
+        player.refreshed();
+        assert_eq!(player.engine.borrow().loaded, None, "to be loaded again");
+        let at = player.position();
+        assert!(at.playing && (7.0..8.0).contains(&at.seconds), "{at:?}");
     }
 
     #[test]

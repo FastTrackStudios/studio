@@ -217,6 +217,7 @@ impl Engine {
             Action::Edit(_) | Action::Arrange(_) => {
                 let worked = worked_out(&action, || self.project.state(), |song| self.work_out(song, &action))?;
                 if !worked.actions.is_empty() {
+                    unless_compared(&self.project.state(), &worked.actions)?;
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
@@ -246,7 +247,9 @@ impl Engine {
         if let EngineAction::Transport(action) = action {
             return Ok(self.move_transport(action)?);
         }
-        let mut actions = document_actions(&self.parts(), &self.project.state(), &action)?;
+        let state = self.project.state();
+        let mut actions = document_actions(&self.parts(), &state, &action)?;
+        unless_compared(&state, &actions).map_err(|why| EngineError::Refused(Box::new(why)))?;
         match actions.len() {
             1 => Ok(self.project.execute(actions.remove(0))?),
             _ => Ok(self.project.execute_all(actions)?),
@@ -279,6 +282,7 @@ impl Engine {
             // A batch comes from outside the app only (`parts::outside`).
             self.check_effects(&state, action).map_err(|why| refused(step, why))?;
             let mine = document_actions(&self.parts(), &state, &engine_action).map_err(|why| refused(step, why.into()))?;
+            unless_compared(&state, &mine).map_err(|why| refused(step, why))?;
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);
         }
@@ -349,6 +353,7 @@ impl Engine {
                     actions: outcome.items.into_iter().map(ProjectAction::Item).chain(outcome.carried).collect(),
                 });
             }
+            actions::Action::Presets(preset) if preset.loads() => return self.preset_loaded(&project, preset),
             actions::Action::Edit(edit) => edit,
             other => {
                 return Err(actions::ActionError::NotServed {
@@ -452,6 +457,17 @@ fn cut_alike(before: &ProjectState, after: &ProjectState) -> bool {
         && before.marks == after.marks
         && before.automation == after.automation
         && before.automation_items == after.automation_items
+        && effects(before).eq(effects(after))
+}
+
+/// Every effect's id, which a copy's must not have, with an item's whole
+/// chain, which its copies get. A knob turned on a track's changes none.
+fn effects(project: &ProjectState) -> impl Iterator<Item = (Vec<&str>, Option<&effect_chains::OwnedChain>)> {
+    project.effects.chains().iter().map(|owned| {
+        let blocks = owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter());
+        let items = matches!(owned.owner, effect_chains::Owner::Item(_));
+        (blocks.map(|block| block.id.as_str()).collect(), items.then_some(owned))
+    })
 }
 
 /// What the editing engine doesn't work out yet is refused by name (each
@@ -581,6 +597,19 @@ pub(crate) fn drop_changed(actions: &mut Vec<TuningAction>, before: &ProjectStat
         same
     });
     changed
+}
+
+/// Refused when one of `actions` would change a recording that is on only to
+/// compare a kit's edit with it: the edit wouldn't have it.
+///
+/// # Errors
+/// That one.
+pub fn unless_compared(state: &ProjectState, actions: &[ProjectAction]) -> Result<(), actions::Refusal> {
+    if actions.iter().any(|action| state.changes_compared(action)) {
+        let why = "the drums are heard as recorded: turn the drum editor back to Edited to edit them".to_owned();
+        return Err(editing::RequestError::Refused { why }.into());
+    }
+    Ok(())
 }
 
 /// The document actions an engine action is, against `state`: an item

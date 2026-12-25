@@ -26,12 +26,11 @@
 //! The worklet drives it through [`abi`] (plain exported functions over
 //! the module's memory: no bindings, so the worklet's scope needs nothing
 //! but `WebAssembly`). Natively it's the same code, which is how its tests
-//! run, and how the null test (`tests/null.rs`) holds it to the desktop
+//! run, and how the null tests (`src/tests/null.rs`) holds it to the desktop
 //! engine's sound.
 
 #[cfg(target_arch = "wasm32")]
 mod abi;
-mod automate;
 mod follow;
 mod inserts;
 mod instruments;
@@ -45,7 +44,6 @@ use std::{
 
 use audio::{Audio, AudioBuffer};
 use audio_item_player::AudioItems;
-use automate::Fader;
 use effect_chains::Owner;
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::{GraphController, GraphProcessor};
@@ -58,10 +56,11 @@ use project_graph::{Makes, Plays, Role};
 use routing::SendId;
 use serde::{Deserialize, Serialize};
 use strip_fader::StripFader;
+use strip_fader::strips::{self, Fader};
 use strip_meter::{StripMeter, StripMeterController};
 use time::{Block, SampleRate};
 use track::TrackId;
-use transport::{MAX_BPM, MIN_BPM, TransportAction, TransportError, TransportState};
+use transport::{MAX_BPM, MIN_BPM, Meter, TransportAction, TransportError, TransportState};
 use transport_engine::TransportController;
 
 pub use follow::{Exchange, Leader};
@@ -172,6 +171,9 @@ pub struct WebEngine {
     instruments: instruments::Instruments,
     pub media: Arc<WebMedia>,
     project: ProjectState,
+    /// The tempo and the meter the transport was told: the song's at its
+    /// start, which effects in note values play at.
+    opens: Option<(f64, Meter)>,
     /// Following another device's transport; its recordings' pitch kept by a person.
     following: bool,
     practising: bool,
@@ -207,6 +209,21 @@ fn input_hearing(strip: &mixer::Strip) -> device_input::Hearing {
         mixer::Monitoring::Off => Heard::Never,
     };
     device_input::Hearing { channel, pair, heard }
+}
+
+/// The song's tempo and meter at its start, as the transport takes them: the
+/// desktop's (`song_transport`).
+fn opening(project: &ProjectState) -> (f64, Meter) {
+    let start = time::Seconds(0.0);
+    let signature = project.tempo.signature_at(start);
+    let meter = Meter {
+        numerator: u16::try_from(signature.numerator).unwrap_or(0),
+        denominator: u16::try_from(signature.denominator).unwrap_or(0),
+    };
+    (
+        project.tempo.tempo_at(start).clamp(MIN_BPM, MAX_BPM),
+        if meter.is_playable() { meter } else { Meter::COMMON },
+    )
 }
 
 impl WebEngine {
@@ -274,6 +291,7 @@ impl WebEngine {
             instruments: instruments::Instruments::new(rate.hz()),
             media,
             project: ProjectState::default(),
+            opens: None,
             following: false,
             practising: false,
             strikes: Arc::default(),
@@ -420,15 +438,6 @@ impl WebEngine {
     ///
     /// The graph refused what the project describes.
     pub fn load(&mut self, project: ProjectState) -> Result<(), Refused> {
-        // The song's tempo is the transport's, as on the desktop: what
-        // follows its changes goes from there.
-        let opening = |project: &ProjectState| project.tempo.tempo_at(time::Seconds(0.0)).clamp(MIN_BPM, MAX_BPM);
-        let bpm = opening(&project);
-        if bpm != self.transport.state().bpm && bpm != opening(&self.project) {
-            self.transport
-                .execute(TransportAction::SetTempo { bpm })
-                .map_err(|why| Refused::Transport { why })?;
-        }
         self.project = project;
         self.follow().map_err(|why| Refused::Graph { why: why.to_string() })?;
         self.decode_unless_playing();
@@ -496,25 +505,35 @@ impl WebEngine {
         }
         let project = &self.project;
         self.metronome.follow(&project.tempo);
+        let opens = opening(project);
+        if self.opens != Some(opens) {
+            self.opens = Some(opens);
+            let (bpm, Meter { numerator, denominator }) = opens;
+            // In the transport's range: only a full queue refuses them, and then the next load tells it.
+            let told = self.transport.execute(TransportAction::SetTempo { bpm });
+            let told = told.and(self.transport.execute(TransportAction::SetMeter { numerator, denominator }));
+            if told.is_err() {
+                self.opens = None;
+            }
+        }
         self.transport.follow(&project.tempo);
-        self.master
-            .follow(automate::master_settings(project), automate::master_lanes(project));
+        self.master.follow(strips::master_settings(project), strips::master_lanes(project));
         for (id, fader) in &mut self.faders {
-            fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
+            fader.follow(strips::track_settings(project, *id), strips::track_lanes(project, *id));
         }
         for (id, fader) in &mut self.pre_faders {
-            fader.follow(automate::PRE_FX, automate::pre_fx_lanes(project, *id));
+            fader.follow(strips::PRE_FX, strips::pre_fx_lanes(project, *id));
         }
         for (id, trim) in &mut self.trims {
-            trim.follow(automate::trim_settings(project, *id), strip_fader::Lanes::default());
+            trim.follow(strips::trim_settings(project, *id), strip_fader::Lanes::default());
         }
         for (id, send) in &mut self.sends {
-            send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
+            send.follow(strips::send_settings(project, *id), strips::send_lanes(project, *id));
         }
         for (id, input) in &self.inputs {
             input.follow(input_hearing(&project.mixer.strip(*id)));
         }
-        let envelopes = automate::item_envelopes(project);
+        let envelopes = strips::item_envelopes(project);
         let song = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
@@ -540,17 +559,20 @@ impl WebEngine {
     }
 
     fn change(&mut self, changes: &Changes<Role>) -> Result<(), GraphError> {
+        // One refused leaves the rest to be made: what can play, plays.
+        let mut refused: Option<GraphError> = None;
         for connection in &changes.disconnect {
-            self.graph.disconnect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.disconnect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
         for role in &changes.remove {
-            if let Some(node) = self.nodes.remove(role) {
-                self.graph.remove(node)?;
+            if let Some(node) = self.nodes.remove(role)
+                && let Err(why) = self.graph.remove(node)
+            {
+                refused.get_or_insert(why);
             }
             match *role {
                 Role::Effect(id) => {
@@ -573,18 +595,19 @@ impl WebEngine {
             }
         }
         for role in &changes.add {
-            let node = self.make(*role)?;
-            self.nodes.insert(*role, node);
+            match self.make(*role) {
+                Ok(node) => drop(self.nodes.insert(*role, node)),
+                Err(why) => drop(refused.get_or_insert(why)),
+            }
         }
         for connection in &changes.connect {
-            self.graph.connect(
-                self.nodes[&connection.from],
-                connection.output,
-                self.nodes[&connection.to],
-                connection.input,
-            )?;
+            if let (Some(&from), Some(&to)) = (self.nodes.get(&connection.from), self.nodes.get(&connection.to))
+                && let Err(why) = self.graph.connect(from, connection.output, to, connection.input)
+            {
+                refused.get_or_insert(why);
+            }
         }
-        Ok(())
+        refused.map_or(Ok(()), Err)
     }
 
     /// The processor for `role`, added to the graph: the desktop's
@@ -609,17 +632,17 @@ impl WebEngine {
                 self.graph.add(processor)
             }
             Role::PreFx(track) => {
-                let (controller, processor) = fader(automate::PRE_FX);
+                let (controller, processor) = fader(strips::PRE_FX);
                 self.pre_faders.insert(track, Fader::new(controller));
                 self.graph.add(processor)
             }
             Role::Trim(track) => {
-                let (controller, processor) = fader(automate::trim_settings(&self.project, track));
+                let (controller, processor) = fader(strips::trim_settings(&self.project, track));
                 self.trims.insert(track, Fader::new(controller));
                 self.graph.add(processor)
             }
             Role::Send(send) => {
-                let (controller, processor) = fader(automate::send_settings(&self.project, send));
+                let (controller, processor) = fader(strips::send_settings(&self.project, send));
                 self.sends.insert(send, Fader::new(controller));
                 self.graph.add(processor)
             }
@@ -753,7 +776,8 @@ fn made_here(described: &Description<Role>, project: &ProjectState) -> Descripti
     filter_roles(described, made)
 }
 
-/// Its nodes that are `made`, and the connections between them. A keyboard's
+/// Its nodes that are `made`, and the connections between them, but a wide
+/// chain's lanes: the page's effects run over its first pair. A keyboard's
 /// come first: of events at one time the first connected's are first, and a
 /// note let go as the song starts mustn't end the song's own.
 fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> Description<Role> {
@@ -761,7 +785,12 @@ fn filter_roles(described: &Description<Role>, made: impl Fn(&Role) -> bool) -> 
     for role in described.nodes().iter().filter(|role| made(role)) {
         kept.node_ordered(*role);
     }
-    let mut connections: Vec<_> = described.connections().iter().filter(|c| made(&c.from) && made(&c.to)).collect();
+    let lane = |port: &str| project_graph::LANES.contains(&port);
+    let mut connections: Vec<_> = described
+        .connections()
+        .iter()
+        .filter(|c| made(&c.from) && made(&c.to) && !lane(c.output) && !lane(c.input))
+        .collect();
     connections.sort_by_key(|connection| !matches!(connection.from, Role::MidiInput(_)));
     for connection in connections {
         kept.connect_ordered(connection.from, connection.output, connection.to, connection.input);

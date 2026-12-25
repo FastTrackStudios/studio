@@ -216,6 +216,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_send_mono` | Sum a send to mono, or not. | changes | `id`, `mono` | 1.0 |
 | `set_send_polarity` | Invert a send's polarity, or not. | changes | `id`, `inverted` | 1.0 |
 | `set_send_tap` | Where a send takes its sound: post-fader, pre-fader (post-FX) or pre-FX. | changes | `id`, `tap` | 1.0 |
+| `set_send_output` | Whether a send is its track's way out (what its output button says), not one beside it. | changes | `id`, `output` | 1.13 |
 | `set_send_channels` | The channels a send takes (none: MIDI only), and those it lands on (left as they are when not given). | changes | `audio`?, `id`, `to`? | 1.0 |
 | `set_send_midi` | The MIDI a send carries, or none. | changes | `id`, `midi`? | 1.0 |
 | `set_parent_send` | Whether a track goes to its folder (or the master) as well as its sends. | changes | `on`, `track` | 1.0 |
@@ -253,6 +254,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_shown_in_mixer` | A track shown in the mixer, or left out of it: REAPER's "show in mixer". | changes | `id`, `shown` | 1.0 |
 | `set_notes` | A track's notes, or none (empty text is none). | changes | `id`, `notes`? | 1.0 |
 | `set_master_outputs` | Where the master goes: its hardware outputs, each with its gain and mute. | changes | `outputs` | 1.0 |
+| `set_reference` | The track the mix is compared with, or (none) the song's own reference tracks. | changes | `track`? | 1.0 |
 
 ## automation
 
@@ -531,7 +533,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `level` | Even each class out toward its median. | changes | `classes`?, `consistency`?, `group`, `range_db`?, `where`?, `whole_song`? | 1.0 |
 | `find_zones` | Propose fill zones where the player leaves the groove. | changes | `group`, `span`? | 1.0 |
 | `grid_from_notes` | Propose grid zones where the written part is on a triplet grid. | changes | `group`, `span`? | 1.0 |
-| `events_to_notes` | Write the events as MIDI, each class on its note, on `track`, and keep it so. | changes | `classes`?, `group`, `track` | 1.0 |
+| `events_to_notes` | Write the events as MIDI, each class on its note, on `track`. | changes | `classes`?, `group`, `track` | 1.0 |
 | `key_from_events` | Where a class's key track heard nothing, make it from its signal tracks' sure events, as MIDI notes (the trigger is MIDI). | changes | `classes`?, `group` | 1.0 |
 | `renew_ids` | Give every event its take's own id. | changes | `group` | 1.0 |
 | `bench` | Time the pipeline from a stage, `repeat` times; back to the mark after unless `keep`. | changes | `from`, `group`, `keep`?, `list`?, `repeat`? | 1.0 |
@@ -681,6 +683,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `note_input_by_name` | Note input by note name (N; MuseScore's): a duration, then a letter. | changes |  | 1.0 |
 | `note_input_by_duration` | Note input by duration (M, Shift+N): the pitch, then the duration. | changes |  | 1.0 |
 | `note_input_via_syntax` | Keyflow's syntax typed at the cursor (Ctrl+T). | changes |  | 1.0 |
+| `note_input_by_degree` | Duration mode (Shift+M): a length chosen, then the key's degrees, 1 to 7, entered as notes or chords; or the lengths alone, as rhythms. | changes | `enters` | 1.0 |
+| `enter_degree` | In duration mode a degree of the key, 1 to 7, in the octave closest to the note before, or `octave` octaves from it. | changes | `degree`, `octave`? | 1.0 |
+| `choose_length` | The duration by its digit (1 a 64th, 5 a quarter, 7 a whole), in every mode: in duration mode too, where a digit alone is a degree. | changes | `digit` | 1.0 |
 | `leave_chart_input` | Out of note input; in Normal mode, nothing selected (Escape). | changes |  | 1.0 |
 | `step_chart` | The input's cursor `by` notes on (back below zero); in Normal mode the selection by beat, bar or section (→, ←). | changes | `by` | 1.0 |
 | `step_chart_bar` | By bar (Ctrl+→, Ctrl+←). | changes | `by` | 1.0 |

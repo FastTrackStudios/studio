@@ -14,11 +14,9 @@
 //!
 //! What it needs of the engine is [`Engine`], which the assembly gives it.
 //! What it decides is the contracts': `setlist::Stage::apply`,
-//! `SetState::apply` and `tick`, and one pure rule here, [`key_actions`]
-//! (an entry's key applied to the song: `song_key`'s change of the whole
-//! song's key, which moves the pitched items and the chart with it). What
-//! the engine plays of a song heard by its reference alone (reference mode)
-//! is `reference-playback`'s.
+//! `SetState::apply` and `tick`. What an entry's key does to its song, and
+//! what the engine plays of a song heard by its reference alone (reference
+//! mode), are `reference-playback`'s, the same for every app.
 //!
 //! The key is a step in the open song's own history: undoable there, and
 //! saved only if someone saves that song. Hearing is the engine's, never a
@@ -32,12 +30,13 @@ use std::{
 };
 
 use project::{ProjectAction, ProjectState};
+use reference_playback::key_actions;
 use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
 use setlist::{
     Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,
     SetlistStoreRef, Stage, Transition,
 };
-use song_key::{Key, KeyChange, SongKeyAction};
+use song_key::Key;
 
 /// The engine, as playing a setlist needs it. Every method is the
 /// engine's own, done now.
@@ -88,34 +87,6 @@ pub trait Engine: Send + Sync {
     fn hearing(&self) -> Hearing {
         Hearing::Stems
     }
-}
-
-/// The actions that put `project` in `key`: none when it's in it already;
-/// the whole song's key changed (its items and chart moved with it) when
-/// it has a key; when it has none, `own` (the song's key, from its file)
-/// set first as its key from the start. None at all when neither says
-/// what key the song is in: there's nothing to move from.
-pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<ProjectAction> {
-    let mut actions = Vec::new();
-    let from = match project.key.key() {
-        Some(from) => from,
-        None => match own {
-            Some(own) => {
-                actions.push(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
-                    change: KeyChange { at: 0.0, key: own },
-                }));
-                own
-            }
-            None => return Vec::new(),
-        },
-    };
-    if from.root != key.root {
-        actions.push(ProjectAction::SongKey(SongKeyAction::ChangeSongKey {
-            root: key.root,
-            sharps: key.sharps,
-        }));
-    }
-    actions
 }
 
 struct Inner {

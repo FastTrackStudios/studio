@@ -324,11 +324,13 @@ fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Ve
 
 /// What makes the copy hear `hears`.
 fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, String> {
-    let mut actions = Vec::new();
+    let mut actions = match hears {
+        Hears::Master => Vec::new(),
+        Hears::Solo { .. } | Hears::Point { .. } => nothing_soloed(state),
+    };
     match hears {
         Hears::Master => {}
         Hears::Solo { tracks } => {
-            actions.push(ProjectAction::Mixer(MixerAction::ClearSolo));
             actions.extend(
                 tracks
                     .iter()
@@ -372,6 +374,24 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
         }
     }
     Ok(actions)
+}
+
+/// What the person soloed, kept safe from solos or set about them, undone: a
+/// stem has in it what was asked for, whatever they were listening to (a
+/// track kept safe was in every one).
+fn nothing_soloed(state: &ProjectState) -> Vec<ProjectAction> {
+    let safe = state.tracks.all().iter().filter(|track| state.mixer.strip(track.id).solo_safe);
+    let mut actions: Vec<MixerAction> = safe.map(|track| MixerAction::SetSoloSafe { id: track.id, safe: false }).collect();
+    if state.mixer.exclusive_solo {
+        actions.push(MixerAction::SetExclusiveSolo { on: false });
+    }
+    if state.mixer.solo_mode != mixer::SoloMode::InPlace {
+        actions.push(MixerAction::SetSoloMode {
+            mode: mixer::SoloMode::InPlace,
+        });
+    }
+    actions.push(MixerAction::ClearSolo);
+    actions.into_iter().map(ProjectAction::Mixer).collect()
 }
 
 /// How far either side of what is rendered an item is still loaded,
@@ -545,7 +565,11 @@ impl EngineMixdown {
         // wait for every picture of the song.
         copy.engine.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
-        let heard = hearing(&state, hears)?;
+        let mut heard = hearing(&state, hears)?;
+        if !tapped.is_empty() {
+            // A point asked for is written whatever is soloed.
+            heard.extend(nothing_soloed(&state));
+        }
         actions.extend(silent_items(&state, &heard, tapped));
         actions.extend(heard);
         copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
@@ -592,6 +616,11 @@ impl Mixdown for EngineMixdown {
     /// own (nothing loaded into playback's).
     fn stems(&self, rate: u32) -> Result<render::Stems, String> {
         crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
+    }
+
+    fn soloed(&self) -> bool {
+        let state = self.project.state();
+        state.tracks.all().iter().any(|track| state.mixer.strip(track.id).soloed)
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {

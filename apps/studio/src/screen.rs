@@ -279,6 +279,8 @@ pub struct Screen {
     pub hearing: Signal<setlist::Hearing>,
     /// The mix against its reference, as the engine has it.
     pub compared: Signal<reference_compare::Compared>,
+    /// How many times the master's loudness was measured afresh.
+    pub measured_afresh: Signal<u64>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -366,6 +368,8 @@ pub struct Screen {
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// The song's effects that aren't running, as the engine last said.
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
+    /// How the song imported differs from its file, a line each.
+    pub not_imported: Signal<std::sync::Arc<Vec<String>>>,
     /// Why the song's edits aren't being written to disk, while they aren't.
     pub unwritten: Signal<Option<String>>,
     /// What last happened to the song by itself (a recording that stopped),
@@ -479,8 +483,9 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
-    /// What was copied or cut last, for the next paste.
-    held_items: Rc<RefCell<crate::held::Held>>,
+    /// What was copied or cut last, for the next paste, the project it was
+    /// in then, and which of the songs opened here that was.
+    held_items: Rc<RefCell<(crate::held::Held, Option<(ProjectState, u64)>)>>,
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
@@ -490,11 +495,20 @@ pub struct Screen {
     /// How many of those change the song when they're done: until then it
     /// isn't undone, saved or exported.
     working: Rc<Cell<usize>>,
+    /// Held once more by each edit an agent has worked out on this window's
+    /// copy, until it's done ([`Screen::agent_at_work`]).
+    agents_at_work: Rc<RefCell<std::sync::Arc<()>>>,
+    /// The song all of those are of ([`Studio::song`]).
+    asked_on: Rc<Cell<u64>>,
     /// How many times the audio editor has asked for a change: whether a key
     /// of its did anything.
     audio_asked: Rc<Cell<u64>>,
     /// What the engine last said to the Clean Up window.
     pub clean_up_said: Signal<clean_up_view::Said>,
+    /// Its page and settings, as they were left.
+    pub clean_up: clean_up_view::Kept,
+    /// What it wants worked out next, once it has stopped changing.
+    clean_up_wanted: Rc<RefCell<Option<PreviewWanted>>>,
     /// The places it lists, drawn on their tracks.
     pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
@@ -615,6 +629,7 @@ impl Screen {
             )
         };
         let version = platform.studio.borrow().version();
+        let song = platform.studio.borrow().song();
         let mode = platform.studio.borrow().workspace().mode;
         Screen {
             freezes: Rc::new(RefCell::new(crate::freezes::Freezes::watching())),
@@ -640,6 +655,7 @@ impl Screen {
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
             compared: Signal::new(reference_compare::Compared::default()),
+            measured_afresh: Signal::new(0),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -682,6 +698,7 @@ impl Screen {
             look_history: Rc::default(),
             missing_media: Signal::new(None),
             effects_not_running: Signal::new(Vec::new()),
+            not_imported: Signal::default(),
             unwritten: Signal::new(None),
             told: Signal::new(None),
             keeping: Rc::default(),
@@ -728,10 +745,14 @@ impl Screen {
             deferred: Rc::default(),
             held_items: Rc::default(),
             clean_up_said: Signal::new(clean_up_view::Said::default()),
+            clean_up: clean_up_view::Kept::default(),
+            clean_up_wanted: Rc::default(),
             found_places: Signal::new(Vec::new()),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             working: Rc::default(),
+            agents_at_work: Rc::default(),
+            asked_on: Rc::new(Cell::new(song)),
             audio_asked: Rc::default(),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
@@ -1099,6 +1120,14 @@ impl Screen {
         }
     }
 
+    /// `run`, and the refusal it said on the window's line, for the control
+    /// that asked: it shows what's there again.
+    pub(crate) fn answered(&self, run: impl FnOnce(&Self)) -> Result<(), String> {
+        self.unrefuse();
+        run(self);
+        self.refused.peek().clone().map_or(Ok(()), Err)
+    }
+
     /// Nothing refused now.
     fn unrefuse(&self) {
         let mut refused = self.refused;
@@ -1111,7 +1140,44 @@ impl Screen {
     /// the last thing refused: what a caller outside waits on
     /// (`crate::control`).
     pub(crate) fn still_working(&self) -> (usize, Option<String>) {
-        (self.working.get(), self.refused.peek().clone())
+        self.follow_open_song();
+        let agents = std::sync::Arc::strong_count(&self.agents_at_work.borrow()) - 1;
+        (self.working.get() + agents, self.refused.peek().clone())
+    }
+
+    /// An agent's edit begins to be worked out on this window's copy: it's
+    /// counted until what this answers is dropped.
+    pub(crate) fn agent_at_work(&self) -> std::sync::Arc<()> {
+        self.follow_open_song();
+        self.agents_at_work.borrow().clone()
+    }
+
+    /// Another song opened in this window: what was asked for the last one
+    /// is waited for no more, and its answers are dropped as they come.
+    fn follow_open_song(&self) {
+        let song = self.platform.studio.borrow().song();
+        if self.asked_on.replace(song) == song {
+            return;
+        }
+        self.working.set(0);
+        self.agents_at_work.take();
+        let (mut busy, mut hearing) = (self.engine_busy, self.tuning_hearing);
+        busy.set(0);
+        hearing.set(0);
+        self.clean_up_wanted.take();
+        self.clean_up.forget_song();
+        // Named by the last song's tracks: this one's have the same numbers.
+        let next = {
+            let shown = self.audio_shown.peek();
+            let mut next = shown.clone();
+            (next.folder, next.quantise.groove) = (None, None);
+            next.alone.clear();
+            (next != *shown).then_some(next)
+        };
+        if let Some(next) = next {
+            let mut shown = self.audio_shown;
+            shown.set(next);
+        }
     }
 
     /// Why `action` waits for an edit still being worked out: an undo would
@@ -1124,7 +1190,7 @@ impl Screen {
             Action::AudioEditor(key) => key.edits(),
             _ => false,
         };
-        if self.working.get() == 0 || !after_it {
+        if !after_it || self.still_working().0 == 0 {
             return Ok(());
         }
         Err(actions::Refusal::Action(actions::ActionError::BadArguments {
@@ -1309,10 +1375,8 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks
-                .borrow_mut()
-                .get_or_insert_with(|| EngineAsks::start(apart))
-                .ask(action, AskedFor::Done);
+            let asked = AskedFor::step_of(&action);
+            self.send_asks(&apart, vec![(action, asked)]);
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -1924,7 +1988,7 @@ impl Screen {
         if let Some(kind) = command.panel() {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
         }
-        let actions = {
+        let (asks, actions) = {
             use key_bindings::Command::{CopyItems, CutItems, PasteItems};
             let here = matches!(command, CopyItems | CutItems | PasteItems)
                 .then(|| self.media_folder())
@@ -1934,13 +1998,18 @@ impl Screen {
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
-            let pasted = if command == PasteItems {
-                self.held_items.borrow().items_in(here.as_deref())
+            let (pasted, held_from) = if command == PasteItems {
+                let held = self.held_items.borrow();
+                (held.0.items_in(here.as_deref()), held.1.clone())
             } else {
-                Vec::new()
+                (Vec::new(), None)
             };
             let now = timeline_view_model::commands::Now {
                 held: &pasted,
+                held_from: held_from.as_ref().map(|(project, song)| item_editing::CopiedFrom {
+                    project,
+                    elsewhere: *song != studio.songs() && !self.held_items.borrow().0.is_from(here.as_deref()),
+                }),
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1954,12 +2023,16 @@ impl Screen {
             let copied = matches!(command, CopyItems | CutItems)
                 .then(|| timeline_view_model::by_hand::held(&now))
                 .filter(|copied| !copied.is_empty());
-            let asked = timeline_view_model::commands::resolve(command, &now);
+            let mut asked = timeline_view_model::commands::resolve(command, &now);
             if let Some(copied) = copied {
-                *self.held_items.borrow_mut() = crate::held::Held::new(copied, here);
+                *self.held_items.borrow_mut() = (crate::held::Held::new(copied, here), Some((project.clone(), studio.songs())));
             }
-            crate::keys::actions(asked)
+            let asks = crate::keys::engine_asks(&mut asked);
+            (asks, crate::keys::actions(asked))
         };
+        if !asks.is_empty() {
+            self.ask_engine(asks);
+        }
         // Nothing to do it to (no track past the last, nothing selected): nothing.
         if !actions.is_empty() {
             self.run_actions(actions);
@@ -2038,12 +2111,26 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
-        if let Asked::Items(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+        if let Asked::Items(_) | Asked::Slipped(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
             self.audio_asked.set(self.audio_asked.get() + 1);
         }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Slipped(items) => {
+                let mut actions: Vec<project::ProjectAction> = items.into_iter().map(project::ProjectAction::Item).collect();
+                let project = self.project.peek().clone();
+                // One that's refused is refused below, as a whole.
+                if let Ok(slid) = project.apply_all(&actions) {
+                    // Before the first cut, they're where the recording is.
+                    let along = item_editing::hits_go_along(&project, &slid.items);
+                    let slid = slid.apply_all(&along).unwrap_or(slid);
+                    actions.extend(along);
+                    let placed = audio_editor_view::model::hits::placed(&project, &slid);
+                    actions.extend(placed.into_iter().map(project::ProjectAction::Editing));
+                }
+                self.run(Edit::Together(actions));
+            }
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(
                 asks.into_iter()
@@ -2456,45 +2543,70 @@ impl Screen {
     /// Asks of the engine, in order (each on its own copy, so the next sees
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
-        use timeline_view_model::editing_ui::EngineAsk;
-        self.ask_apart(
-            asks.into_iter()
-                .map(|ask| match ask {
-                    EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
-                    EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
-                    EngineAsk::Arrange(request) => (Action::Arrange(request), AskedFor::Done),
-                    EngineAsk::NextAttack { tracks, at, back } => (
-                        Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
-                        AskedFor::Cursor,
-                    ),
-                    EngineAsk::CompAnalysis { group, action } => (
-                        Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
-                        AskedFor::BestComp(group),
-                    ),
-                })
-                .collect(),
-        );
+        use timeline_view_model::editing_ui::{EngineAsk, steps};
+        let action = |ask: EngineAsk| match ask {
+            EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
+            EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+            EngineAsk::Arrange(request) => {
+                let action = Action::Arrange(request);
+                let asked = AskedFor::step_of(&action);
+                (action, asked)
+            }
+            EngineAsk::NextAttack { tracks, at, back } => (
+                Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
+                AskedFor::Cursor,
+            ),
+            EngineAsk::CompAnalysis { group, action } => (
+                Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
+                AskedFor::BestComp(group),
+            ),
+        };
+        let step = |step: Vec<EngineAsk>| {
+            let (actions, asked): (Vec<Action>, Vec<AskedFor>) = step.into_iter().map(action).unzip();
+            Some((actions, asked.into_iter().next()?))
+        };
+        self.ask_steps(steps(asks).into_iter().filter_map(step).collect());
     }
 
     /// Each of `asks` run by the engine in order, on a thread of its own;
     /// answered in [`take_engine_answers`](Self::take_engine_answers). False
     /// when there's no engine here to ask.
     fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
+        self.ask_steps(asks.into_iter().map(|(action, asked)| (vec![action], asked)).collect())
+    }
+
+    /// [`ask_apart`](Self::ask_apart), each ask's edits one step.
+    fn ask_steps(&self, asks: Vec<(Vec<Action>, AskedFor)>) -> bool {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to do it".into()));
             return false;
         };
-        let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
-        let mut busy = self.engine_busy;
-        *busy.write() += asks.len();
+        self.send_steps(&apart, asks);
+        true
+    }
+
+    /// `asks` given to the engine's thread, each for the song open now, and
+    /// counted until they're answered.
+    fn send_asks(&self, apart: &crate::studio::Apart, asks: Vec<(Action, AskedFor)>) {
+        self.send_steps(apart, asks.into_iter().map(|(action, asked)| (vec![action], asked)).collect());
+    }
+
+    /// [`send_asks`](Self::send_asks), each ask's edits one step.
+    fn send_steps(&self, apart: &crate::studio::Apart, asks: Vec<(Vec<Action>, AskedFor)>) {
+        self.follow_open_song();
+        let waited = asks.iter().filter(|(_, asked)| asked.is_waited_for()).count();
+        if waited > 0 {
+            let mut busy = self.engine_busy;
+            *busy.write() += waited;
+        }
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
-        for (action, asked) in asks {
-            asking.ask(action, asked);
+        let mut held = self.engine_asks.borrow_mut();
+        let asking = held.get_or_insert_with(EngineAsks::start);
+        for (actions, asked) in asks {
+            asking.ask(apart.clone(), actions, asked);
         }
-        true
     }
 
     /// A read for the audio editor, on the same thread, in its turn: what's
@@ -2508,22 +2620,52 @@ impl Screen {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             return;
         };
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(Action::EditRead(query), wanted);
+        self.send_asks(&apart, vec![(Action::EditRead(query), wanted)]);
     }
 
-    /// What an edit would do, worked out for the Clean Up window.
+    /// What an edit would do, worked out for the Clean Up window once it has
+    /// asked for nothing else for a moment ([`ask_clean_up`](Self::ask_clean_up)).
     pub(crate) fn preview_clean_up(&self, number: u64, request: item_editing::ArrangeRequest) {
+        let due = self.now() + PREVIEW_AFTER_MS;
+        self.clean_up_wanted.replace(Some(PreviewWanted { due, number, request }));
+    }
+
+    /// The Clean Up window's ask, sent when its moment has come: never while
+    /// an edit is worked out, which is about to change what it hears.
+    fn ask_clean_up(&self) {
+        let due = self
+            .clean_up_wanted
+            .borrow()
+            .as_ref()
+            .is_some_and(|wanted| self.now() >= wanted.due);
+        if !due || self.still_working().0 > 0 {
+            return;
+        }
+        let Some(PreviewWanted { number, request, .. }) = self.clean_up_wanted.take() else {
+            return;
+        };
         let Some(apart) = self.platform.studio.borrow().apart() else {
             return;
         };
         let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(query, AskedFor::CleanUp(number));
+        self.send_asks(&apart, vec![(query, AskedFor::CleanUp(number))]);
+    }
+
+    /// What an edit of the `named` items made is selected with them, as its
+    /// key does: the next edit reaches all of it (Put Back joins the pieces).
+    fn select_made(&self, named: &[item::ItemId], answer: serde_json::Value) {
+        let Ok(report) = serde_json::from_value::<item_editing::Report>(answer) else {
+            return;
+        };
+        let items = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let selected = &studio.timeline().presence.items;
+            with_made(named, report.made, selected, |id| project.items.get(id).is_some())
+        };
+        if let Some((items, how)) = items {
+            self.run(timeline::TimelineAction::SelectItems { items, how }.into());
+        }
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -2541,11 +2683,11 @@ impl Screen {
     /// best proposed is applied as one step, a refusal said.
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
-        let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        let done = answers
-            .iter()
-            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_)))
-            .count();
+        self.follow_open_song();
+        let mut answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        // Of a song no longer open: nobody's now.
+        answers.retain(|(ran, _)| ran.song == self.asked_on.get());
+        let done = answers.iter().filter(|(_, asked)| asked.is_waited_for()).count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
@@ -2595,7 +2737,7 @@ impl Screen {
                 continue;
             }
             if let Some(before) = ran.stepped_from {
-                self.platform.studio.borrow_mut().stepped_apart(before);
+                self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
             }
             if let AskedFor::Notes = asked {
                 let mut hearing = self.tuning_hearing;
@@ -2629,15 +2771,24 @@ impl Screen {
                         self.run(timeline::TimelineAction::SetEditCursor { at }.into());
                     }
                 }
-                (Ok(Some(value)), AskedFor::Staging) => {
+                // Another song opened while the engine listened.
+                (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+                    let mut refused = self.refused;
+                    refused.set(Some("Another song is open now: no gain was staged".into()));
+                }
+                (Ok(Some(value)), AskedFor::Staging(_)) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
                         if let Some(peak) = staged.peak_that_held_all() {
                             let mut refused = self.refused;
                             let most = staged.target.max_true_peak;
                             refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                        } else if staged.none_in_reach() {
+                            let mut refused = self.refused;
+                            refused.set(Some("A trim isn't on what other tracks send here: stage the fader".into()));
                         }
-                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                        let made = studio_engine::gain_staged(&staged, &self.platform.studio.borrow().project());
+                        self.run_actions(made.into_iter().filter_map(named).collect());
                     }
                 }
                 (Ok(Some(value)), AskedFor::MissingMedia) => {
@@ -2645,6 +2796,7 @@ impl Screen {
                         self.media_looked_for(finding);
                     }
                 }
+                (Ok(Some(value)), AskedFor::Pieces(named)) => self.select_made(&named, value),
                 (Ok(Some(value)), AskedFor::Notes) => {
                     if let Some(why) = unheard(&value) {
                         let mut refused = self.refused;
@@ -2680,6 +2832,17 @@ impl Screen {
         };
         let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
         let mut shown = self.effects_not_running;
+        if *shown.peek() != now {
+            shown.set(now);
+        }
+    }
+
+    /// How the song imported differs from its file.
+    fn follow_import(&self) {
+        let Some(now) = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().not_imported()) else {
+            return;
+        };
+        let mut shown = self.not_imported;
         if *shown.peek() != now {
             shown.set(now);
         }
@@ -2791,8 +2954,16 @@ impl Screen {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
         self.ask_apart(vec![(
             gain_staging::GainStagingAction::MatchLoudness(measured).into(),
-            AskedFor::Staging,
+            AskedFor::Staging(self.song_file()),
         )]);
+    }
+
+    /// Where the open song is: its session's folder and the file it came
+    /// from. Another song is another of them.
+    fn song_file(&self) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+        let hub = self.platform.hub.as_ref().map(|hub| hub.borrow());
+        hub.map(|hub| (hub.session_folder(), hub.engine().imported_from()))
+            .unwrap_or_default()
     }
 
     /// The song's missing files looked for, in `folder` or beside the song,
@@ -3024,6 +3195,11 @@ impl Screen {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
+        // Before the answers: an edit that lands is drawn first, and what
+        // the Clean Up window wants of the song after it asked then.
+        self.ask_clean_up();
+        // What the engine is done with is the song's that is open still.
+        self.take_engine_answers();
         // First: the engine moved to another song (or session), every
         // window follows before any takes in what arrived.
         self.follow_sets(now);
@@ -3107,6 +3283,7 @@ impl Screen {
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
             self.follow_effects();
+            self.follow_import();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -3213,6 +3390,15 @@ impl Screen {
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
+        }
+    }
+
+    /// The audio editor is shut: a kit heard as it was recorded, to compare
+    /// there, plays its edit again.
+    pub fn stop_comparing(&self) {
+        let lanes = self.project.peek().no_longer_compared();
+        if !lanes.is_empty() {
+            self.run_audio_edit(audio_editor_view::Edit::Lanes(lanes));
         }
     }
 
@@ -3407,6 +3593,10 @@ impl Screen {
         self.meter_pace.set((pace, if due { now_ms } else { last }));
         if !due {
             return;
+        }
+        let (afresh, mut known) = (meters.measured_afresh(), self.measured_afresh);
+        if *known.peek() != afresh {
+            known.set(afresh);
         }
         let now = meters.levels();
         let read: Vec<(mixer::StripId, mixer::Levels)> = std::iter::once((mixer::StripId::MASTER, now.master))
@@ -3796,6 +3986,7 @@ pub fn App() -> Element {
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
             crate::effects_not_running::EffectsNotRunningHere {}
+            crate::listed_line::NotImportedHere {}
             crate::unwritten::UnwrittenHere {}
             crate::unwritten::ToldHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
@@ -4981,6 +5172,8 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
 enum AskedFor {
     /// Nothing: the engine did it.
     Done,
+    /// The engine did it to these items: what it made is selected with them.
+    Pieces(Vec<item::ItemId>),
     /// The best comp proposed is made, of this editing group.
     BestComp(track::TrackId),
     /// The Clean Up window shows what an edit would do, by its number.
@@ -4989,8 +5182,9 @@ enum AskedFor {
     Cursor,
     /// The files found are played from where they are.
     MissingMedia,
-    /// The gains proposed are set.
-    Staging,
+    /// The gains proposed are set, in the song they were asked for
+    /// ([`Screen::song_file`]).
+    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>)),
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -5009,10 +5203,27 @@ enum AskedFor {
 }
 
 impl AskedFor {
+    /// What an edit the engine makes itself is asked for.
+    fn step_of(action: &Action) -> AskedFor {
+        match action {
+            Action::Arrange(request) => match named_items(request) {
+                [] => AskedFor::Done,
+                named => AskedFor::Pieces(named.to_vec()),
+            },
+            _ => AskedFor::Done,
+        }
+    }
+
+    /// Whether the window says it's busy until it's answered: not for what
+    /// a panel only draws.
+    fn is_waited_for(&self) -> bool {
+        !matches!(self, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_))
+    }
+
     /// Whether a step of the song's comes of it.
     fn changes_the_song(&self) -> bool {
         match self {
-            AskedFor::Done | AskedFor::BestComp(_) | AskedFor::Staging => true,
+            AskedFor::Done | AskedFor::Pieces(_) | AskedFor::BestComp(_) | AskedFor::Staging(_) => true,
             AskedFor::CleanUp(_)
             | AskedFor::Cursor
             | AskedFor::MissingMedia
@@ -5022,6 +5233,65 @@ impl AskedFor {
             | AskedFor::Sung { .. } => false,
         }
     }
+}
+
+/// The items an edit cuts or changes by name. None for what makes copies:
+/// a copy isn't a piece of what it was made from.
+fn named_items(request: &item_editing::ArrangeRequest) -> &[item::ItemId] {
+    use item_editing::ArrangeRequest as R;
+    match request {
+        R::SplitItems { on, .. }
+        | R::TrimItems { on, .. }
+        | R::NudgeItems { on, .. }
+        | R::SlipItems { on, .. }
+        | R::RemoveItems { on, .. }
+        | R::CrossfadeItems { on, .. }
+        | R::FadeItems { on, .. }
+        | R::JoinPieces { on, .. }
+        | R::CloseGaps { on, .. }
+        | R::ChangeGain { on, .. }
+        | R::SetGain { on, .. }
+        | R::ReverseItems { on }
+        | R::RestoreItems { on, .. }
+        | R::NormalizeItems { on, .. }
+        | R::SplitAtAttacks { on, .. }
+        | R::StripSilence { on, .. }
+        | R::CleanUp { on, .. }
+        | R::Tighten { on, .. } => &on.items,
+        _ => &[],
+    }
+}
+
+/// What's selected once an edit of `named` has `made` items, and how: they
+/// join what's `selected`, or with nothing selected, the named still there
+/// with them. None when it stays as it is: nothing was made, or something
+/// else was selected while it was worked out.
+pub(crate) fn with_made(
+    named: &[item::ItemId],
+    made: Vec<item::ItemId>,
+    selected: &[item::ItemId],
+    there: impl Fn(item::ItemId) -> bool,
+) -> Option<(Vec<item::ItemId>, timeline::Pick)> {
+    let elsewhere = !selected.is_empty() && !selected.iter().any(|id| named.contains(id));
+    if made.is_empty() || elsewhere {
+        return None;
+    }
+    if !selected.is_empty() {
+        return Some((made, timeline::Pick::Add));
+    }
+    let both = named.iter().copied().filter(|id| there(*id)).chain(made).collect();
+    Some((both, timeline::Pick::Only))
+}
+
+/// How long the Clean Up window has asked for nothing else before the engine
+/// listens for it, in milliseconds: a drag is one ask, not one a frame.
+const PREVIEW_AFTER_MS: f64 = 250.0;
+
+/// What the Clean Up window wants worked out, and when it's sent.
+struct PreviewWanted {
+    due: f64,
+    number: u64,
+    request: item_editing::ArrangeRequest,
 }
 
 /// Which takes `tuner.analyse_takes` heard no notes for, in words; none when
@@ -5071,20 +5341,28 @@ type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
-/// window's thread for as long as it took.
+/// window's thread for as long as it took. Each ask brings the copy it's
+/// for: the window may have another song open by the next.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
+    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
-    fn start(apart: crate::studio::Apart) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
+    fn start() -> EngineAsks {
+        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, wanted) in asked {
+            for (apart, mut actions, wanted) in asked {
+                let ran = match actions.pop() {
+                    Some(action) if actions.is_empty() => apart.run(action),
+                    last => {
+                        actions.extend(last);
+                        apart.run_together(&actions)
+                    }
+                };
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((apart.run(action), wanted));
+                let _ = answer.send((ran, wanted));
             }
         });
         if let Err(why) = started {
@@ -5093,9 +5371,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, asked: AskedFor) {
+    fn ask(&self, apart: crate::studio::Apart, actions: Vec<Action>, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, asked));
+        let _ = self.asks.send((apart, actions, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
@@ -5705,15 +5983,111 @@ fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
     (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
 }
 
+/// The knobs of an effect's face this window's hand holds while the song
+/// plays, each its touch on the engine's automation writer.
+#[derive(Default)]
+struct KnobTouches {
+    holds: bool,
+    open: Vec<(parameters::Address, automation_writing::Touch)>,
+}
+
+impl KnobTouches {
+    /// The hand took hold of the face, or let go of it.
+    fn hold(&mut self, screen: &Screen, holds: bool) {
+        if std::mem::replace(&mut self.holds, holds) != holds {
+            screen.platform.studio.borrow_mut().drag(holds);
+        }
+        if !holds {
+            for (_, touch) in self.open.drain(..) {
+                let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+            }
+        }
+    }
+
+    /// `value` for the knob at `address`, written on its envelope as it's
+    /// heard: false where it isn't (its track doesn't write, someone else
+    /// holds it, no engine here). A wheel's or a key's, with no button held,
+    /// ends by itself.
+    fn ride(&mut self, screen: &Screen, address: parameters::Address, value: f64) -> bool {
+        let Some(hub) = &screen.platform.hub else { return false };
+        if !hub.borrow().engine().rides(&address) {
+            return false;
+        }
+        let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
+        let touch = known.or_else(|| {
+            if !self.holds {
+                return None;
+            }
+            let begin = WritingAction::BeginTouch {
+                address: address.clone(),
+                at: None,
+            };
+            let touch = serde_json::from_value(tell(screen, begin)?).ok()?;
+            self.open.push((address.clone(), touch));
+            Some(touch)
+        });
+        let ride = match touch {
+            Some(touch) => WritingAction::TouchValue { touch, value, at: None },
+            None => WritingAction::UntouchedValue { address, value, at: None },
+        };
+        // A hold whose ride ended under it (another song opened) moves nothing
+        // more till it's let go of: least of all what the next song has there.
+        screen.run_on_engine(Action::AutomationWriting(ride)).is_ok() || known.is_some()
+    }
+}
+
+/// An effect's face's edit: a knob turned while the song plays, on a track
+/// that writes, goes on its envelope instead of on the block.
+fn turn_signal(screen: &Screen, touches: &std::cell::RefCell<KnobTouches>, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+    thread_local! {
+        static CATALOG: signal_view_model::Catalog = signal_view::builtin::catalog(Vec::new());
+    }
+    let edits = match edit {
+        signal_view_model::SignalEdit::Effects(action) if screen.transport.peek().playing => vec![action],
+        signal_view_model::SignalEdit::Together(actions) if screen.transport.peek().playing => actions,
+        edit => return run_signal(screen, edit),
+    };
+    let project = screen.project.peek().clone();
+    let parameters = |block: u64| {
+        let known = project
+            .effects
+            .block(block)
+            .map(|(_, _, block)| signal_view_model::processor_of(block));
+        known
+            .and_then(|id| CATALOG.with(|catalog| Some(catalog.get(&id)?.parameters.clone())))
+            .unwrap_or_default()
+    };
+    let mut ride = |address, value| touches.borrow_mut().ride(screen, address, value);
+    let mut left = mixer_view_model::effect_rides::ridden(&project, edits, &parameters, &mut ride);
+    match left.len() {
+        0 => Ok(()),
+        1 => run_signal(screen, signal_view_model::SignalEdit::Effects(left.remove(0))),
+        _ => run_signal(screen, signal_view_model::SignalEdit::Together(left)),
+    }
+}
+
+/// What an effect's face does under this window's hand: its edits
+/// ([`turn_signal`]), and what's told of its being held. All a hand turns
+/// between taking hold and letting go is one undo.
+fn use_face_hand(screen: &Screen) -> (Callback<signal_view_model::SignalEdit, Result<(), String>>, Callback<bool>) {
+    let touches = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(KnobTouches::default())));
+    let (turning, turned) = (screen.clone(), touches.clone());
+    let turn = use_callback(move |edit: signal_view_model::SignalEdit| turn_signal(&turning, &turned, edit));
+    let (holding, held) = (screen.clone(), touches.clone());
+    let hold = use_callback(move |holds: bool| held.borrow_mut().hold(&holding, holds));
+    let leaving = screen.clone();
+    use_drop(move || touches.borrow_mut().hold(&leaving, false));
+    (turn, hold)
+}
+
 /// A chain editor's edit, as the named action it is.
 fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
-    match edit {
+    screen.answered(|screen| match edit {
         signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
         signal_view_model::SignalEdit::Together(actions) => screen.run_actions(actions.into_iter().map(actions::Action::Effects).collect()),
         signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
         signal_view_model::SignalEdit::Plugin(query) => screen.run_action(actions::Action::PluginQuery(query)),
-    }
-    Ok(())
+    })
 }
 
 /// The selected track's signal chain (the first track's when none is
@@ -5732,8 +6106,8 @@ pub(crate) fn SignalPanelHere() -> Element {
         .copied()
         .or_else(|| project.tracks.all().first().map(|track| track.id));
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
-    let running = screen.clone();
-    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let (execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     // The chain shown, for the taps: a plain chain is tapped out of each
     // block; one the engine runs as one node only before its effects.
     let shown = track.map(|track| {
@@ -5788,6 +6162,7 @@ pub(crate) fn SignalPanelHere() -> Element {
                 form: face_form::FormFactor::Pedal,
                 execute,
                 presets,
+                next_block: project.next_block(),
             }
         }
     }
@@ -5810,6 +6185,17 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let project = screen.project.read();
     let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
     drop(project);
+    // Its knobs where their envelopes have them, as the song plays.
+    let (moved, playhead) = (screen.project, screen.playhead);
+    let moving = use_memo(move || mixer_view_model::effect_rides::Moving::on(&moved.read(), block()));
+    let played = use_memo(move || {
+        let moving = moving.read();
+        if moving.is_empty() {
+            Vec::new()
+        } else {
+            moving.at(f64::from(playhead()))
+        }
+    });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
     let track = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
@@ -5823,6 +6209,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
     let (registry, catalog) = use_hook(signal_parts);
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    let (turn, hold) = use_face_hand(&screen);
     if screen.platform.hub.is_some() {
         let reading = screen.clone();
         let of = use_callback(move |block: String| {
@@ -5833,7 +6220,11 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
     rsx! {
-        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        // Listed, though there's one: only a list's keys are heeded, and what
+        // one effect's window holds (its other setting) isn't the next one's.
+        for id in [block()] {
+            signal_view::window::EffectWindow { key: "{id}", chains: chains.clone(), block: id, track: track.clone(), registry: registry.clone(), catalog: catalog.clone(), execute, turn, hold, played, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+        }
     }
 }
 
@@ -6028,14 +6419,25 @@ fn BrowserHere() -> Element {
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
     // effects), the selection and the presets.
+    let drawn = use_hook(|| {
+        Rc::new(std::cell::RefCell::new((
+            0_u64,
+            effect_chains::EffectChains::default(),
+            Vec::new(),
+            Vec::new(),
+        )))
+    });
     let revision = {
-        let project = screen.project.read();
-        let timeline = screen.timeline.read();
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&format!("{:?}", project.effects), &mut hasher);
-        std::hash::Hash::hash(&format!("{:?}", timeline.presence.tracks), &mut hasher);
-        std::hash::Hash::hash(&format!("{:?}", screen.presets.read().blocks), &mut hasher);
-        std::hash::Hasher::finish(&hasher)
+        let (project, timeline, presets) = (screen.project.read(), screen.timeline.read(), screen.presets.read());
+        let mut drawn = drawn.borrow_mut();
+        let (revision, effects, tracks, blocks) = &mut *drawn;
+        if *effects != project.effects || *tracks != timeline.presence.tracks || *blocks != presets.blocks {
+            *revision += 1;
+            effects.clone_from(&project.effects);
+            tracks.clone_from(&timeline.presence.tracks);
+            blocks.clone_from(&presets.blocks);
+        }
+        *revision
     };
     rsx! { browser::Browser { revision
         }
@@ -6060,6 +6462,7 @@ pub fn MixerPanelHere() -> Element {
             effects: project.effects.clone(),
             groups: project.groups.clone(),
             automation: project.automation.modes_alone(),
+            snapshots: project.snapshots.clone(),
             ..project::ProjectState::default()
         }
     });
@@ -6073,14 +6476,16 @@ pub fn MixerPanelHere() -> Element {
     let (project, timeline) = (project.read().clone(), timeline.read().clone());
     let running = screen.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| {
-        running.run(edit.into());
-        Ok(())
+        let edit = mixer_view_model::modes::armed(&running.project.peek(), edit);
+        running
+            .answered(|screen| screen.run(edit.into()))
+            .map_err(mixer_view_model::Refusal::Said)
     });
     // Each FX slot's embedded face: its block in the strip form.
     let chains = use_memo(move || screen.project.read().effects.clone());
     let (registry, catalog) = use_hook(signal_parts);
-    let signal_running = screen.clone();
-    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
+    let (signal_execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     use_context_provider(|| signal_view::strip::StripFaces {
         chains: chains.into(),
         registry,
@@ -6105,10 +6510,14 @@ pub fn MixerPanelHere() -> Element {
         screen.clone(),
         use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))),
     );
-    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
+    // What the faders are: the tracks' own levels, or the sends to one.
+    let faders = use_signal(|| None::<track::TrackId>);
+    use_context_provider(|| mixer_view::FadersShown(faders));
+    let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
+    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
-    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project_now.read(), sends_to()));
     let playhead = screen.playhead;
     let rides = use_memo(move || moves.read().at(f64::from(playhead())));
     use_context_provider(|| mixer_view::RidesHost(rides.into()));
@@ -6231,6 +6640,8 @@ fn AudioEditorPanel() -> Element {
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    let leaving = screen.clone();
+    use_drop(move || leaving.stop_comparing());
     let shown = screen.tuning_shown;
     let notes = use_callback(move |()| {
         let mut shown = shown;
@@ -6263,29 +6674,33 @@ fn AudioEditorPanel() -> Element {
 #[derive(Default)]
 struct FaderTouches {
     open: Vec<(parameters::Address, automation_writing::Touch)>,
-    /// This hand's drag has been written to envelopes: a stop under it
-    /// doesn't make it the strip's own level when it's let go.
-    wrote: bool,
+    /// The strips on whose envelopes this hand's drag has been written: a
+    /// stop under it doesn't make it their own level when it's let go.
+    wrote: Vec<mixer::StripId>,
 }
 
 impl FaderTouches {
-    /// What the hand did, told to the engine; whether what's held is being
-    /// written to envelopes (the strip it holds is in a writing mode). Only
+    /// What the hand did, told to the engine; the strips it holds on whose
+    /// envelopes it's being written (they are in a writing mode). Only
     /// while it plays: stopped, a level is set once, when it's let go.
-    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> bool {
+    ///
+    /// `sends_to`: the faders are the sends to that track.
+    fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
         let held = match what {
             mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
             mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
                 for (_, touch) in self.open.drain(..) {
                     let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
                 }
-                self.wrote &= !matches!(what, mixer_view::Touching::LetGo);
-                return self.wrote;
+                if matches!(what, mixer_view::Touching::LetGo) {
+                    self.wrote.clear();
+                }
+                return self.wrote.clone();
             }
         };
-        let mut writing = false;
         for (id, drag, value) in held {
-            let Some(address) = touched(id, drag) else { continue };
+            let held = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag);
+            let Some(address) = held else { continue };
             let known = self.open.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
             let touch = known.or_else(|| {
                 let answer = tell(
@@ -6301,10 +6716,11 @@ impl FaderTouches {
             });
             let Some(touch) = touch else { continue };
             let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
-            writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
+            if !self.wrote.contains(&id) && mixer_view_model::modes::is_written(&screen.project.peek(), &address) {
+                self.wrote.push(id);
+            }
         }
-        self.wrote |= writing;
-        writing
+        self.wrote.clone()
     }
 }
 
@@ -6312,22 +6728,6 @@ impl FaderTouches {
 /// here, or someone else's hand is on the control).
 fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
     screen.run_on_engine(Action::AutomationWriting(action)).ok().flatten()
-}
-
-/// The parameter a strip's held control is, if the writer holds it: its
-/// volume or its pan.
-fn touched(id: mixer::StripId, drag: mixer_view_model::hit::Drag) -> Option<parameters::Address> {
-    use mixer_view_model::hit::Drag;
-    let holder = match id {
-        mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
-        mixer::StripId::Master(_) => parameters::Holder::Master,
-    };
-    let parameter = match drag {
-        Drag::Volume => parameters::strip::VOLUME,
-        Drag::Pan => parameters::strip::PAN,
-        Drag::Width | Drag::Trim => return None,
-    };
-    Some(parameters::Address::new(holder, parameters::ParameterId::from(parameter)))
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its

@@ -41,6 +41,8 @@
 //! the event as it delays the audio, so the splice is where the jump is
 //! heard, latency and all.
 
+pub mod strips;
+
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::{Audio, AudioBuffer};
 use curve::Point;
@@ -683,6 +685,9 @@ impl StripFaderProcessor {
                     Held::Trim(by) => Some(if n == 0 { under * by } else { (under + by).clamp(-1.0, 1.0) }),
                     Held::Free => match self.gliding[n].as_mut() {
                         Some((from, left)) => {
+                            // Never longer than it's to take now: a song left
+                            // cuts short the glide of a hand let go before.
+                            *left = (*left).min(hold.return_frames.max(1));
                             let f = 1.0 - f64::from(*left) / f64::from(hold.return_frames.max(1));
                             *left -= 1;
                             let value = *from + (under - *from) * f;

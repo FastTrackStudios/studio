@@ -97,6 +97,8 @@ pub struct WebDrive {
     began: Option<String>,
     /// Drive's `/sync`, once something needs it.
     live: Rc<RefCell<Option<live::Live>>>,
+    /// The node said it lets share links' holders in where people meet.
+    meets: Rc<std::cell::Cell<Option<bool>>>,
 }
 
 /// How long until a page whose sign-in ran out tries again to hear of changes.
@@ -112,6 +114,7 @@ impl WebDrive {
             whose: Rc::default(),
             began: sign_in::signed_in(),
             live: Rc::default(),
+            meets: Rc::default(),
         }
     }
 
@@ -121,6 +124,16 @@ impl WebDrive {
         WebDrive {
             anonymous: true,
             ..WebDrive::new(base, None)
+        }
+    }
+
+    /// Drive for whoever opened `link`, whoever is signed in on this device:
+    /// their sign-in is neither used nor renewed.
+    #[must_use]
+    pub fn by_link(base: &str, link: ShareLink) -> WebDrive {
+        WebDrive {
+            anonymous: true,
+            ..WebDrive::new(base, Some(link))
         }
     }
 
@@ -177,7 +190,9 @@ impl WebDrive {
 
     async fn session_of(&self, token: Option<String>) -> Result<Session, DriveError> {
         let orgs = net::fetch("GET", self.url("/orgs"), None, None, token, "orgs".to_owned()).await?;
-        Ok(parsed::<Orgs>(&orgs)?.into())
+        let orgs = parsed::<Orgs>(&orgs)?;
+        self.meets.set(Some(orgs.meets));
+        Ok(orgs.into())
     }
 
     /// Drive's `/sync`, connected the first time it's asked for, with the
@@ -188,7 +203,11 @@ impl WebDrive {
                 why: "this app hasn't said how it reaches Drive".into(),
             });
         }
-        let token = self.token().await?;
+        // A link's guest is let in by the link.
+        let token = match &self.share {
+            Some((link, _)) if self.anonymous => Some(format!("link:{}:{}", link.org.0, link.token)),
+            _ => self.token().await?,
+        };
         if let Some(live) = self.live.borrow().clone() {
             live.set_token(token);
             return Ok(live);
@@ -196,6 +215,16 @@ impl WebDrive {
         let live = live::Live::connect(sync_url(&self.base, &net::origin()), token);
         *self.live.borrow_mut() = Some(live.clone());
         Ok(live)
+    }
+
+    /// Whether a share link's holder may [`meet`](WebDrive::meet) whoever has
+    /// the link's files open: as the node last said, or asked now. None: it
+    /// can't be asked.
+    pub async fn meets_guests(&self) -> Option<bool> {
+        if self.meets.get().is_none() {
+            let _ = self.session().await;
+        }
+        self.meets.get()
     }
 
     /// Whoever was signed in has left: nothing more is asked of Drive for
@@ -392,6 +421,8 @@ struct Orgs {
     default: String,
     #[serde(default)]
     auth: Option<SignIn>,
+    #[serde(default)]
+    meets: bool,
 }
 
 impl From<Orgs> for Session {
@@ -452,6 +483,8 @@ struct Grant {
     /// ms since the epoch; 0 or none: never.
     #[serde(default)]
     expires: Option<i64>,
+    #[serde(default)]
+    meets: bool,
     #[serde(default)]
     files: Vec<GrantFile>,
 }
@@ -816,7 +849,9 @@ impl WebDrive {
     /// What `link` opens, its files' parts kept when it's this page's link.
     async fn open_share_here(&self, link: &ShareLink) -> Result<Shared, DriveError> {
         let route = format!("/s/{}/{}/grant", encode(&link.org.0), encode(&link.token));
-        let shared: Shared = parsed::<Grant>(&self.get(&route, None, "share link").await?)?.into();
+        let grant = parsed::<Grant>(&self.get(&route, None, "share link").await?)?;
+        self.meets.set(Some(grant.meets));
+        let shared: Shared = grant.into();
         if let Some((mine, parts)) = &self.share
             && mine == link
         {

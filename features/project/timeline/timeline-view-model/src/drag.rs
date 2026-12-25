@@ -12,10 +12,12 @@
 //! window and everyone else's by the same theme pages), and [`tool_of`]
 //! which tool a press would take up.
 
+use std::collections::HashMap;
+
 use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
-use item::{Item, ItemAction, ItemId};
-use item_editing::{Landed, go_along};
-use project::{ProjectState, lanes::LaneAction, lanes::Owner};
+use item::{Item, ItemAction, ItemId, Items};
+use item_editing::{ArrangeError, Edited, Landed, go_along};
+use project::{ProjectAction, ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
 
@@ -33,7 +35,7 @@ pub mod neighbours;
 mod pull;
 
 use joins::{Join, Part};
-use lanes::TakeLanes;
+pub(crate) use lanes::TakeLanes;
 
 /// How close to an item's edge a press trims it instead of moving it, in pixels.
 pub const EDGE_PX: f64 = 6.0;
@@ -392,11 +394,7 @@ fn seam_to(areas: &[Area], index: u32, edge: Edge, to: f64) -> f64 {
 /// The crossfade a seam pulled `length` seconds gives, at `edge` of area
 /// `index` and at the edge it shares with the next: each side's fade, no
 /// longer than its area has left beside its other fade.
-fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, edge: Edge, length: f64) -> Vec<CompingAction> {
-    let comping = project.comping(Owner::Track(track));
-    let Some(areas) = comping.comp(comp).map(|comp| &comp.areas) else {
-        return Vec::new();
-    };
+fn seam_fades(areas: &[Area], comp: CompId, index: u32, edge: Edge, length: f64) -> Vec<CompingAction> {
     let Some(area) = areas.get(index as usize) else { return Vec::new() };
     let (at, beside) = match edge {
         Edge::Start => (area.start, index.checked_sub(1)),
@@ -427,27 +425,52 @@ fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, 
         .collect()
 }
 
-/// A click on a take: the comp's area there comes from `lane`; where the
-/// comp has none, `lane`'s item there is put in, as far as the areas beside
-/// it. Empty when it's this lane's already, or nothing of it is there.
-fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at: f64) -> Vec<CompingAction> {
+/// `lane` from `start` to `end` in a comp, as a hand puts it there: ten
+/// milliseconds of crossfade at each end, as REAPER gives a comp's, so no
+/// seam clicks.
+pub(crate) fn seamed(start: f64, end: f64, lane: LaneId) -> Area {
+    let fade = f64::min(SEAM, (end - start).max(0.0) / 2.0);
+    Area {
+        fade_in: fade,
+        fade_out: fade,
+        ..Area::new(start, end, lane)
+    }
+}
+
+/// How long a comp's takes cross at a seam made by hand, s.
+const SEAM: f64 = 0.01;
+
+/// A click on a take: the comp's area there comes from `lane`, as far as
+/// what's recorded on it goes (the rest stays with the take that plays);
+/// where the comp has none, `lane`'s item there is put in, as far as the
+/// areas beside it. Empty when it's this lane's already, or nothing of it
+/// is there.
+pub(crate) fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at: f64) -> Vec<CompingAction> {
     let comping = project.comping(Owner::Track(track));
     let made = comping.comp(comp);
     let areas = made.map_or(&[][..], |comp| &comp.areas);
-    if let Some((area, index)) = areas.iter().zip(0_u32..).find(|(area, _)| (area.start..area.end).contains(&at)) {
-        return if area.lane == lane {
-            Vec::new()
-        } else {
-            vec![CompingAction::SetCompAreaLane { comp, index, lane }]
-        };
-    }
-    let Some(item) = project
-        .items
-        .on(track)
-        .find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&at))
-    else {
+    let on_lane = || project.items.on(track).filter(move |item| item.lane == Some(lane));
+    let Some(item) = on_lane().find(|item| (item.position..item.end()).contains(&at)) else {
         return Vec::new();
     };
+    if let Some((area, index)) = areas.iter().zip(0_u32..).find(|(area, _)| (area.start..area.end).contains(&at)) {
+        if area.lane == lane {
+            return Vec::new();
+        }
+        let (from, to) = goes_on(item, on_lane);
+        // Half a crossfade inside the recording's own ends, so all of it is on it.
+        let start = if from > area.start { from + SEAM / 2.0 } else { area.start };
+        let end = if to < area.end { to - SEAM / 2.0 } else { area.end };
+        return if (start, end) == (area.start, area.end) {
+            let taken = CompingAction::SetCompAreaLane { comp, index, lane };
+            crossed(&comping, comp, index, &[Edge::Start, Edge::End], taken)
+        } else if end - start > SHORTEST {
+            let area = seamed(start, end, lane);
+            vec![CompingAction::AddCompArea { comp, area }]
+        } else {
+            Vec::new()
+        };
+    }
     let start = areas
         .iter()
         .map(|area| area.end)
@@ -460,25 +483,96 @@ fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at
         .fold(item.end(), f64::min);
     let area = CompingAction::AddCompArea {
         comp,
-        area: Area::new(start, end, lane),
+        area: seamed(start, end, lane),
     };
     match made {
         Some(_) => vec![area],
-        None => first_comp(comp, area),
+        None => first_comp(&comping, comp, area),
     }
 }
 
-/// The takes' first comp, made and chosen, then `area` put in it.
-fn first_comp(comp: CompId, area: CompingAction) -> Vec<CompingAction> {
+/// From where to where there is sound on a lane about `item`: it, and what
+/// touches or overlaps it.
+fn goes_on<'i, I: Iterator<Item = &'i Item>>(item: &Item, on_lane: impl Fn() -> I) -> (f64, f64) {
+    let (mut from, mut to) = (item.position, item.end());
+    loop {
+        let touching = on_lane().filter(|other| other.position <= to + HOLE && other.end() >= from - HOLE);
+        let wider = touching.fold((from, to), |(from, to), other| (from.min(other.position), to.max(other.end())));
+        if wider == (from, to) {
+            return wider;
+        }
+        (from, to) = wider;
+    }
+}
+
+/// The comp's area under `at` from the next lane down (or, `back`, up) that
+/// has something recorded there, round the end. Empty when no other has.
+pub(crate) fn swapped(project: &ProjectState, track: TrackId, comp: CompId, index: u32, at: f64, back: bool) -> Vec<CompingAction> {
+    let comping = project.comping(Owner::Track(track));
+    let lanes = comping.lanes();
+    let area = comping.comp(comp).and_then(|comp| comp.areas.get(index as usize));
+    let Some(playing) = area.and_then(|area| comping.lane_index(area.lane)) else {
+        return Vec::new();
+    };
+    let count = lanes.len();
+    let next = |by: usize| lanes[(playing + if back { count - by } else { by }) % count].id;
+    (1..count)
+        .map(|by| choose(project, track, comp, next(by), at))
+        .find(|actions| !actions.is_empty())
+        .unwrap_or_default()
+}
+
+/// `action` on area `index` of a comp, then a crossfade at each of `edges`
+/// where a side of its seam has none: a punch begins hard where its file
+/// does, and moved, or another take put there, it would begin mid-word.
+fn crossed(comping: &comping::Comping, comp: CompId, index: u32, edges: &[Edge], action: CompingAction) -> Vec<CompingAction> {
+    let Ok(mut after) = comping.apply(&action) else {
+        return vec![action];
+    };
+    let mut actions = vec![action];
+    for edge in edges {
+        let areas = after.comp(comp).map_or(&[][..], |comp| &comp.areas);
+        let Some(area) = areas.get(index as usize) else { continue };
+        let beside = match edge {
+            Edge::Start => index
+                .checked_sub(1)
+                .and_then(|n| areas.get(n as usize))
+                .filter(|other| other.end == area.start),
+            Edge::End => areas.get(index as usize + 1).filter(|other| other.start == area.end),
+        };
+        let hard = match edge {
+            Edge::Start => area.fade_in == 0.0 || beside.is_some_and(|other| other.fade_out == 0.0),
+            Edge::End => area.fade_out == 0.0 || beside.is_some_and(|other| other.fade_in == 0.0),
+        };
+        if !hard {
+            continue;
+        }
+        let half = beside.map_or(f64::MAX, comping::Area::length).min(area.length()) / 2.0;
+        for faded in seam_fades(areas, comp, index, *edge, SEAM.min(half)) {
+            if let Ok(next) = after.apply(&faded) {
+                after = next;
+                actions.push(faded);
+            }
+        }
+    }
+    actions
+}
+
+/// The takes' first comp, or the next after others, made and chosen, then
+/// `area` put in it.
+fn first_comp(comping: &comping::Comping, comp: CompId, area: CompingAction) -> Vec<CompingAction> {
     vec![
         CompingAction::CreateComp {
             id: comp,
-            name: "Comp".into(),
+            name: comping.unused_comp_name("Comp"),
         },
         CompingAction::SetActiveComp { id: Some(comp) },
         area,
     ]
 }
+
+/// Shorter than this is a rounding, not a hole, s.
+const HOLE: f64 = 1e-4;
 
 /// `actions` on `comp` of `track`, and the comp heard after them. Where one
 /// of its lanes plays instead (a recording's last take, REAPER's rendered
@@ -486,15 +580,19 @@ fn first_comp(comp: CompId, area: CompingAction) -> Vec<CompingAction> {
 /// taken into the comp wherever the comp has nothing, and the comp plays.
 /// Only what was edited sounds different.
 pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut actions: Vec<CompingAction>) -> Vec<CompingAction> {
-    /// Shorter than this is a rounding, not a hole.
-    const HOLE: f64 = 1e-4;
     let was = project.comping(Owner::Track(track));
-    let Some(Choice::Lane(lane)) = was.active() else {
-        return actions;
-    };
     if actions.is_empty() {
         return actions;
     }
+    let Some(Choice::Lane(lane)) = was.choice() else {
+        // Another take is auditioned over the comp, or nothing is chosen
+        // (the comp that played deleted): what's edited is heard.
+        let made = actions.iter().any(|action| matches!(action, CompingAction::SetActiveComp { .. }));
+        if was.auditioned().is_some() || (was.choice().is_none() && !made) {
+            actions.push(CompingAction::SetActiveComp { id: Some(comp) });
+        }
+        return actions;
+    };
     let edited = actions.iter().try_fold(was.clone(), |comping, action| comping.apply(action));
     let Ok(edited) = edited else { return actions };
     let areas = edited.comp(comp).map_or(&[][..], |comp| &comp.areas);
@@ -513,7 +611,7 @@ pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut ac
             if area.start - from > HOLE {
                 actions.push(CompingAction::AddCompArea {
                     comp,
-                    area: Area::new(from, area.start, lane),
+                    area: seamed(from, area.start, lane),
                 });
             }
             from = from.max(area.end);
@@ -521,7 +619,7 @@ pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut ac
         if end - from > HOLE {
             actions.push(CompingAction::AddCompArea {
                 comp,
-                area: Area::new(from, end, lane),
+                area: seamed(from, end, lane),
             });
         }
     }
@@ -641,12 +739,13 @@ pub fn grab(does: Does, under: &Under<'_>, at: PointerAt) -> Option<Grab> {
     })
 }
 
-/// The comp a swipe on `track`'s take lanes goes into: the one that plays
-/// (or its first), or a new one, made when the swipe is let go.
+/// The comp a swipe on `track`'s take lanes goes into
+/// ([`comping::Comping::comp_to_edit`]), or a new one, made when the swipe is
+/// let go.
 #[must_use]
 pub fn swipe_comp(project: &ProjectState, track: TrackId) -> CompId {
     let comping = project.comping(Owner::Track(track));
-    comping.active_comp().or_else(|| comping.comps().first()).map_or_else(
+    comping.comp_to_edit().map_or_else(
         || CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1),
         |comp| comp.id,
     )
@@ -747,7 +846,7 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
     let spread: Vec<LaneAction> = project.comped_across_group(track, actions).unwrap_or_else(|_| alone());
     match <[LaneAction; 1]>::try_from(spread) {
         Ok([one]) => Edit::Project(one.into()),
-        Err(many) => Edit::Together(many.into_iter().map(project::ProjectAction::from).collect()),
+        Err(many) => Edit::Together(many.into_iter().map(ProjectAction::from).collect()),
     }
 }
 
@@ -768,12 +867,13 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 Some(Range { start, end }) => {
                     let swiped = CompingAction::AddCompArea {
                         comp,
-                        area: Area::new(start, end, lane),
+                        area: seamed(start, end, lane),
                     };
-                    if project.comping(Owner::Track(track)).comp(comp).is_some() {
+                    let comping = project.comping(Owner::Track(track));
+                    if comping.comp(comp).is_some() {
                         vec![swiped]
                     } else {
-                        first_comp(comp, swiped)
+                        first_comp(&comping, comp, swiped)
                     }
                 }
                 // Not dragged: a click chooses the take there.
@@ -801,11 +901,17 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             };
             let to = seam_to(areas, index, edge, at.seconds);
             let actions = if held.ctrl {
-                seam_fades(project, track, comp, index, edge, (at.seconds - was).abs())
+                seam_fades(areas, comp, index, edge, (at.seconds - was).abs())
             } else if to == was {
                 Vec::new()
             } else {
-                vec![CompingAction::MoveCompAreaEdge { comp, index, edge, to }]
+                crossed(
+                    &comping,
+                    comp,
+                    index,
+                    &[edge],
+                    CompingAction::MoveCompAreaEdge { comp, index, edge, to },
+                )
             };
             let actions = heard(project, track, comp, actions);
             if actions.is_empty() {
@@ -819,11 +925,11 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 return Vec::new();
             };
             let items = marqueed(project, timeline, from, at, range);
-            one(TimelineAction::SelectItems {
+            let select = TimelineAction::SelectItems {
                 items,
                 how: if add { Pick::Add } else { Pick::Only },
-            }
-            .into())
+            };
+            std::iter::once(select.into()).chain(razor_gone(timeline, add)).collect()
         }
         Grab::Razor { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else {
@@ -840,8 +946,37 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             .into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
-        _ => land::edit(land::land(project, timeline, grab, at, held, bindings)),
+        _ => with_hits(project, land::edit(land::land(project, timeline, grab, at, held, bindings))),
     }
+}
+
+/// `edits` of items, and with them the hits of a kit whose recordings they
+/// take somewhere else.
+fn with_hits(project: &ProjectState, edits: Vec<Edit>) -> Vec<Edit> {
+    let actions = match edits.as_slice() {
+        [Edit::Project(action)] => vec![action.clone()],
+        [Edit::Together(actions)] => actions.clone(),
+        _ => return edits,
+    };
+    let moves_items = |action: &ProjectAction| matches!(action, ProjectAction::Item(_));
+    if project.editing.groups().is_empty() || !actions.iter().any(moves_items) {
+        return edits;
+    }
+    let Ok(after) = project.apply_all(&actions) else {
+        return edits;
+    };
+    let hits = item_editing::hits_go_along(project, &after.items);
+    if hits.is_empty() {
+        return edits;
+    }
+    vec![Edit::Together(actions.into_iter().chain(hits).collect())]
+}
+
+/// This person's razor areas let go of, as something else is selected in
+/// their place (not `add`ed): the keys act on what was picked last.
+#[must_use]
+pub fn razor_gone(timeline: &Timeline, add: bool) -> Option<Edit> {
+    (!add && !timeline.presence.razor.is_empty()).then(|| TimelineAction::ClearRazor.into())
 }
 
 /// The items a marquee from `from` to `at`, across `range`, takes: those on
@@ -897,91 +1032,54 @@ fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
     over
 }
 
+/// Shorter than this isn't inside a razor area: a cut leaves no less.
+const SLIVER: f64 = 0.001;
+
+/// Razor areas by the stretch of time they're over, each with its tracks,
+/// in the order they were made: an area drawn down several tracks is one.
+#[must_use]
+pub fn razor_stretches(areas: &[RazorArea]) -> Vec<(Range, Vec<TrackId>)> {
+    let mut stretches: Vec<(Range, Vec<TrackId>)> = Vec::new();
+    for area in areas {
+        match stretches.iter_mut().find(|(range, _)| *range == area.range) {
+            Some((_, tracks)) => tracks.push(area.track),
+            None => stretches.push((area.range, vec![area.track])),
+        }
+    }
+    stretches
+}
+
+/// How far razor areas dragged `by` seconds go: all alike, none before the
+/// song's start.
+#[must_use]
+pub fn razor_by(areas: &[RazorArea], by: f64) -> f64 {
+    by.max(-areas.iter().map(|area| area.range.start).fold(f64::INFINITY, f64::min))
+}
+
 /// What's in this person's razor areas, moved `by` seconds (or copied):
 /// each item split where an area's edge crosses it, the part inside moved
 /// (a copy of the part inside added, the original left whole), all as one
-/// step; then the areas follow.
+/// step; then the areas follow. Nothing when an item refuses it.
 pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Vec<Edit> {
     let areas = &timeline.presence.razor;
+    let by = razor_by(areas, by);
     if by == 0.0 || areas.is_empty() {
         return Vec::new();
     }
-    let mut next = next_item_id(project);
-    let mut fresh = || {
-        let id = ItemId(next);
-        next += 1;
-        id
-    };
-    let mut actions = Vec::new();
-    let mut landed = Vec::new();
-    let lanes = TakeLanes::of(project, timeline);
-    for area in &over_kits(project, areas) {
-        let Range { start, end } = area.range;
-        for item in project
-            .items
-            .all()
-            .iter()
-            .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
-        {
-            let (from, to) = (item.position.max(start), item.end().min(end));
-            let Some(part) = project.in_beats().part(item, from, to) else {
-                continue;
-            };
-            let was = Item {
-                fade_in: Default::default(),
-                fade_out: Default::default(),
-                ..part
-            };
-            let position = (from + by).max(0.0);
-            let now = project.in_beats().moved(&was, position);
-            if copy {
-                landed.push(Landed::copied(&was, &now));
-                let piece = Item { id: fresh(), ..now };
-                actions.push(ItemAction::AddItem { item: piece }.into());
-                continue;
-            }
-            landed.push(Landed::moved(&was, &now));
-            let mut inside = item.id;
-            if start > item.position {
-                let id = fresh();
-                actions.push(
-                    ItemAction::SplitItem {
-                        id: inside,
-                        at: start,
-                        new_id: id,
-                    }
-                    .into(),
-                );
-                inside = id;
-            }
-            if end < item.end() {
-                actions.push(
-                    ItemAction::SplitItem {
-                        id: inside,
-                        at: end,
-                        new_id: fresh(),
-                    }
-                    .into(),
-                );
-            }
-            actions.push(
-                ItemAction::MoveItem {
-                    id: inside,
-                    track: area.track,
-                    position,
-                }
-                .into(),
-            );
+    let actions = match razored(project, timeline, by, copy) {
+        Ok(actions) => actions,
+        Err(why) => {
+            tracing::info!(%why, "a razor area's drag came to nothing");
+            return Vec::new();
         }
-    }
-    actions.extend(go_along(project, &landed));
+    };
     let moved: Vec<RazorArea> = areas
         .iter()
         .map(|area| RazorArea {
             track: area.track,
             range: Range {
                 start: (area.range.start + by).max(0.0),
-                end: (area.range.end + by).max(SHORTEST),
+                end: area.range.end + by,
             },
         })
         .collect();
@@ -997,6 +1095,85 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
         .into(),
     );
     edits
+}
+
+/// What takes the parts of items inside the razor areas `by` seconds on, or
+/// puts copies of them there, with what hangs on them.
+fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Result<Vec<ProjectAction>, ArrangeError> {
+    let lanes = TakeLanes::of(project, timeline);
+    let stretches = razor_stretches(&over_kits(project, &timeline.presence.razor));
+    let mut edited = Edited::new(project);
+    if copy {
+        for (range, tracks) in &stretches {
+            let crossed = razor_items(&project.items, &lanes, *range, tracks);
+            copy_inside(project, &mut edited, &crossed, *range, by)?;
+        }
+    } else {
+        for (range, tracks) in &stretches {
+            let crossed = razor_items(&edited.items, &lanes, *range, tracks);
+            item_editing::cut(&mut edited, &crossed, &[range.start, range.end])?;
+        }
+        let inside: Vec<Item> = stretches
+            .iter()
+            .flat_map(|(range, tracks)| razor_items(&edited.items, &lanes, *range, tracks))
+            .collect();
+        // What of each went where, for the comps that play them.
+        let went = stretches.iter().flat_map(|(range, tracks)| {
+            let crossed = razor_items(&project.items, &lanes, *range, tracks);
+            let to = |part: Item| Landed::moved(&part, &project.in_beats().moved(&part, (part.position + by).max(0.0)));
+            crossed.into_iter().filter_map(move |item| {
+                let (start, end) = (item.position.max(range.start), item.end().min(range.end));
+                project.in_beats().part(&item, start, end).map(to)
+            })
+        });
+        edited.landed.extend(went);
+        for piece in inside {
+            edited.make(ItemAction::MoveItem {
+                id: piece.id,
+                track: piece.track,
+                position: (piece.position + by).max(0.0),
+            })?;
+        }
+    }
+    let along = go_along(project, &edited.landed);
+    edited.carried.extend(along);
+    let outcome = edited.outcome();
+    Ok(outcome.items.into_iter().map(ProjectAction::from).chain(outcome.carried).collect())
+}
+
+/// The items on `tracks` that a razor area over `range` takes, but locked ones.
+fn razor_items(items: &Items, lanes: &TakeLanes<'_>, range: Range, tracks: &[TrackId]) -> Vec<Item> {
+    let within = |item: &Item| item.end().min(range.end) - item.position.max(range.start) > SLIVER;
+    items
+        .all()
+        .iter()
+        .filter(|item| !item.locked && tracks.contains(&item.track) && within(item) && lanes.razored(item, range))
+        .cloned()
+        .collect()
+}
+
+/// Add copies of what of `items` is inside `range`, `by` seconds on, their
+/// groups groups of their own.
+fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: Range, by: f64) -> Result<(), ArrangeError> {
+    let mut cropped = Edited::new(project);
+    let mut groups: HashMap<u32, u32> = HashMap::new();
+    for item in items {
+        let start = item.position.max(range.start);
+        let Some(piece) = cropped.crop(item.id, start, item.end().min(range.end))? else {
+            continue;
+        };
+        let id = to.fresh();
+        to.copied(id, item.id, start - item.position);
+        let copy = Item {
+            id,
+            group: item.group.map(|own| *groups.entry(own).or_insert_with(|| to.fresh_group())),
+            beats: None,
+            ..project.in_beats().moved(&piece, (piece.position + by).max(0.0))
+        };
+        to.landed.push(Landed::copied(&piece, &copy));
+        to.make(ItemAction::AddItem { item: copy })?;
+    }
+    Ok(())
 }
 
 /// The tracks from `a` to `b` in the project's order, both included.
@@ -1513,7 +1690,7 @@ mod tests {
         .expect("grabs");
         let action = CompingAction::AddCompArea {
             comp: COMP,
-            area: Area::new(1.0, 3.0, TAKE_2),
+            area: seamed(1.0, 3.0, TAKE_2),
         };
         assert_eq!(
             release(
@@ -1539,7 +1716,10 @@ mod tests {
     /// The guitar's comp after `drags` on its lanes, each from, to, the lane
     /// and what's held, one after another.
     fn comped(drags: &[(f64, f64, LaneId, Held)]) -> Vec<Area> {
-        let mut project = project();
+        comped_in(project(), drags)
+    }
+
+    fn comped_in(mut project: ProjectState, drags: &[(f64, f64, LaneId, Held)]) -> Vec<Area> {
         for &(from, to, lane, held) in drags {
             let grab = press(
                 &project,
@@ -1572,7 +1752,7 @@ mod tests {
         // The second starts on the first's end: off the seam, so it swipes.
         let two = [swiped[0], (5.0, 3.0, TAKE_2, Held::NONE)];
         let seam = |to, held| comped(&[two[0], two[1], (3.0, to, TAKE_2, held)]);
-        assert_eq!(seam(3.5, Held::NONE), [Area::new(1.0, 3.5, one), Area::new(3.5, 5.0, TAKE_2)]);
+        assert_eq!(seam(3.5, Held::NONE), [seamed(1.0, 3.5, one), seamed(3.5, 5.0, TAKE_2)]);
         assert_eq!(
             seam(9.0, Held::NONE)[1].length(),
             5.0 - (5.0 - SHORTEST),
@@ -1586,15 +1766,72 @@ mod tests {
         assert_eq!((faded[0].end, faded[1].start), (3.0, 3.0));
     }
 
+    /// A punch starts hard where its file does: its seam moved, or another
+    /// take put there, it crosses into the take beside it.
+    #[test]
+    fn a_hard_seam_moved_or_a_take_swapped_beside_it_crossfades() {
+        let one = LaneId(1);
+        let add = |start, end, lane| CompingAction::AddCompArea {
+            comp: COMP,
+            area: Area::new(start, end, lane),
+        };
+        let hard = project().comping(Owner::Track(GUITAR));
+        let hard = [add(1.0, 3.0, one), add(3.0, 5.0, TAKE_2)]
+            .iter()
+            .try_fold(hard, |comping, action| comping.apply(action))
+            .expect("two areas");
+        let after = |edges: &[Edge], action| {
+            let actions = crossed(&hard, COMP, 1, edges, action);
+            let after = actions.iter().try_fold(hard.clone(), |comping, action| comping.apply(action));
+            let areas = after.expect("applies").comp(COMP).expect("the comp").areas.clone();
+            (areas[0].fade_out, areas[1].fade_in, areas[1].fade_out)
+        };
+        let moved = CompingAction::MoveCompAreaEdge {
+            comp: COMP,
+            index: 1,
+            edge: Edge::Start,
+            to: 3.5,
+        };
+        assert_eq!(after(&[Edge::Start], moved), (SEAM, SEAM, 0.0));
+        let swapped = CompingAction::SetCompAreaLane {
+            comp: COMP,
+            index: 1,
+            lane: LaneId(1),
+        };
+        assert_eq!(after(&[Edge::Start, Edge::End], swapped), (SEAM, SEAM, SEAM));
+    }
+
+    #[test]
+    fn a_swiped_area_crossfades_at_its_ends_however_short() {
+        let area = seamed(1.0, 3.0, TAKE_2);
+        assert_eq!((area.fade_in, area.fade_out), (0.01, 0.01));
+        let short = seamed(1.0, 1.004, TAKE_2);
+        assert!(short.fade_in + short.fade_out <= short.length() && short.fade_in > 0.001);
+    }
+
+    /// The take clicked is heard as far as it was recorded, crossing with
+    /// the one that plays round it; where nothing was, nothing changes.
     #[test]
     fn a_click_on_a_take_chooses_it_there() {
         let one = LaneId(1);
-        let chosen = comped(&[(1.0, 3.0, one, Held::NONE), (2.0, 2.0, TAKE_2, Held::NONE)]);
-        assert_eq!(chosen, [Area::new(1.0, 3.0, TAKE_2)]);
+        let recorded = |start: f64, end: f64| {
+            let item = Item {
+                lane: Some(TAKE_2),
+                ..Item::new(ItemId(902), GUITAR, audio_item::KIND, start, end - start)
+            };
+            project().apply(&ItemAction::AddItem { item }.into()).expect("adds")
+        };
+        let click = |project, at| comped_in(project, &[(1.0, 9.0, one, Held::NONE), (at, at, TAKE_2, Held::NONE)]);
+        assert_eq!(click(recorded(0.0, 10.0), 2.0), [seamed(1.0, 9.0, TAKE_2)]);
+        assert_eq!(
+            click(recorded(3.0, 5.0), 4.0),
+            [seamed(1.0, 3.005, one), seamed(3.005, 4.995, TAKE_2), seamed(4.995, 9.0, one)]
+        );
+        assert_eq!(click(recorded(3.0, 5.0), 6.0), [seamed(1.0, 9.0, one)], "nothing recorded there");
     }
 
     /// REAPER leaves a comped track playing the lane it rendered the comp
-    /// to. Takes swiped there are heard, and the lane still is everywhere
+    /// to, named as the comp is. Takes swiped there are heard, and the lane still is everywhere
     /// else, where the comp has nothing included.
     #[test]
     fn a_swipe_while_a_lane_plays_is_heard_and_nothing_else_changes() {
@@ -1627,7 +1864,7 @@ mod tests {
         };
         let project = project()
             .apply_all(&[
-                lane(RENDERED, "C1"),
+                lane(RENDERED, "Comp"),
                 lane(TAKE, "1"),
                 item(901, RENDERED, 10.0, 20.0),
                 item(902, RENDERED, 30.0, 40.0),
@@ -1653,13 +1890,61 @@ mod tests {
         assert_eq!(
             playing.areas,
             [
-                Area::new(10.0, 15.0, TAKE),
-                Area::new(15.0, 20.0, RENDERED),
-                Area::new(30.0, 32.0, RENDERED),
-                Area::new(32.0, 34.0, TAKE),
-                Area::new(34.0, 40.0, RENDERED),
+                Area {
+                    fade_out: 0.01,
+                    ..Area::new(10.0, 15.0, TAKE)
+                },
+                seamed(15.0, 20.0, RENDERED),
+                seamed(30.0, 32.0, RENDERED),
+                seamed(32.0, 34.0, TAKE),
+                seamed(34.0, 40.0, RENDERED),
             ]
         );
+    }
+
+    /// Two comps, the lane named as the second heard: a swipe goes into the
+    /// second; behind a lane no comp is named as (a comp flattened, a take
+    /// recorded since), into a new one, made of what plays.
+    /// While another take is auditioned it goes into the comp chosen, and
+    /// that's what is heard after.
+    #[test]
+    fn a_swipe_goes_into_the_comp_thats_worked_on() {
+        let on_guitar = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(GUITAR),
+                action,
+            })
+        };
+        let second = CompId(COMP.0 + 1);
+        let two = project()
+            .apply(&on_guitar(CompingAction::CreateComp {
+                id: second,
+                name: "Take 2".into(),
+            }))
+            .expect("makes");
+        let first = CompingAction::SetActiveComp { id: Some(COMP) };
+        for (action, comp) in [
+            (CompingAction::PlayLane { lane: TAKE_2 }, second),
+            (CompingAction::PlayLane { lane: LaneId(1) }, CompId(second.0 + 1)),
+            (first.clone(), COMP),
+        ] {
+            let playing = two.apply(&on_guitar(action)).expect("chooses");
+            assert_eq!(swipe_comp(&playing, GUITAR), comp);
+        }
+        let auditioned = two
+            .apply_all(&[on_guitar(first), on_guitar(CompingAction::AuditionLane { lane: Some(TAKE_2) })])
+            .expect("auditions");
+        assert_eq!(swipe_comp(&auditioned, GUITAR), COMP);
+        let area = CompingAction::AddCompArea {
+            comp: COMP,
+            area: seamed(1.0, 2.0, TAKE_2),
+        };
+        let after = heard(&auditioned, GUITAR, COMP, vec![area]).into_iter().map(on_guitar);
+        let after = auditioned
+            .apply_all(&after.collect::<Vec<_>>())
+            .expect("applies")
+            .comping(Owner::Track(GUITAR));
+        assert_eq!((after.active(), after.auditioned()), (Some(Choice::Comp(COMP)), None));
     }
 
     /// The seam held is the one that moves, though someone comped before it
@@ -1698,10 +1983,10 @@ mod tests {
 
         let theirs = pressed.apply_all(&[area(30.0, 32.0)]).expect("theirs");
         let edits = let_go(&theirs);
-        let [Edit::Project(action)] = &edits[..] else {
-            panic!("the seam alone: {edits:?}")
+        let [Edit::Together(actions)] = &edits[..] else {
+            panic!("the seam, in one step: {edits:?}")
         };
-        let done = areas(&theirs.apply(action).expect("applies")).expect("the comp");
+        let done = areas(&theirs.apply_all(actions).expect("applies")).expect("the comp");
         let ours = done.iter().find(|area| area.start == 40.0).expect("ours");
         assert_eq!(ours.end, 46.0, "{done:?}");
         assert!(done.contains(&Area::new(30.0, 32.0, TAKE_2)), "theirs as it was: {done:?}");
@@ -1753,7 +2038,7 @@ mod tests {
         let done = grouped.apply_all(actions).expect("applies");
         let bass = done.comping(Owner::Track(BASS));
         let comp = bass.comps().iter().find(|comp| comp.name == "Comp").expect("the bass has the comp");
-        assert_eq!(comp.areas, [Area::new(1.0, 3.0, LaneId(7))], "from its own Take 2");
+        assert_eq!(comp.areas, [seamed(1.0, 3.0, LaneId(7))], "from its own Take 2");
     }
 
     #[test]
@@ -1865,6 +2150,12 @@ mod tests {
                 items: vec![RIFF],
                 how: Pick::Only
             })]
+        );
+        let over_a_razor = let_go(&razored(7.0, 8.0), at(9.0, BASS), at(3.0, GUITAR), Held::NONE);
+        assert_eq!(
+            over_a_razor.last(),
+            Some(&Edit::Timeline(TimelineAction::ClearRazor)),
+            "the items are what's picked now"
         );
         let added = let_go(&Timeline::default(), at(9.0, BASS), at(3.0, GUITAR), Held::SHIFT);
         assert_eq!(

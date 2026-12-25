@@ -323,3 +323,21 @@ fn the_setup_lists_past_renders_only_when_one_was_kept() {
         "the one kept, listed"
     );
 }
+
+/// Something soloed is all a master render has: said on the setup.
+#[test]
+fn a_solo_is_said_before_the_master_is_rendered() {
+    fn setup_with(soloed: Vec<String>) -> String {
+        #[allow(non_snake_case)]
+        fn Host(soloed: Vec<String>) -> Element {
+            rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), soloed, close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(Host, soloed);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    assert!(!setup_with(Vec::new()).contains("data-render-soloed"));
+    assert!(setup_with(names(&["Kick", "Snare"])).contains("Solo: Kick, Snare<"));
+    assert!(setup_with(names(&["Kick", "Snare", "Bass", "Vox"])).contains("Solo: Kick, Snare and 2 more"));
+}

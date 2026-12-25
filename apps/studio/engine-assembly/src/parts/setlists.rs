@@ -993,12 +993,8 @@ impl set_performance::Engine for SetStage {
         self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
         self.song_transport.opens(true);
-        {
-            use transport::Transport as _;
-            let state = self.transport.sent();
-            let at = state.rate.seconds(state.position_at(self.transport.now())).0;
-            self.writing.end_rides(&self.project, &self.mix, at);
-        }
+        self.writing
+            .end_rides(&self.project, &self.mix, super::transport::playhead_of(&*self.transport));
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
         self.loading

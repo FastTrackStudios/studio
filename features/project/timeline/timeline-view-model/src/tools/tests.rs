@@ -250,6 +250,119 @@ fn a_click_moves_and_trims_nothing_however_the_hand_shakes() {
     assert_ne!(back, picked, "a drag that comes back is still one");
 }
 
+/// The grid at bars (2 s), and the riff from 2.3 s to 6.3 s, off it.
+fn off_the_grid() -> SceneRef {
+    let scene = scene();
+    {
+        let mut scene = scene.borrow_mut();
+        let off = ItemAction::MoveItem {
+            id: RIFF,
+            track: GUITAR,
+            position: 2.3,
+        };
+        scene.project = scene.project.apply(&off.into()).expect("moves");
+        scene.timeline.view.snap = true;
+        scene.timeline.view.grid = timeline::Grid::Bar;
+    }
+    scene
+}
+
+/// What a drag from `from` to `to` says it would do on the way, and does.
+fn dragged(scene: &SceneRef, (from, to): (f64, f64), keys: tool::Held) -> (Vec<Act>, Vec<Act>) {
+    let (geometry, mut tool) = (geometry(), Drag::new(scene.clone()));
+    let on = |x| Point { x, y: 30.0 };
+    tool.input(&geometry, &press(on(from), keys));
+    let Out::Preview { actions: going, .. } = tool.input(&geometry, &Input::Move { at: on(to), held: keys }) else {
+        panic!("drawn on the way")
+    };
+    match tool.input(&geometry, &Input::Release { at: on(to), held: keys }) {
+        Out::Commit(done) => (going, done),
+        other => panic!("done: {other:?}"),
+    }
+}
+
+/// Its own end, 4 pixels off, isn't an edge to snap to.
+#[test]
+fn an_edge_alt_dragged_a_little_stretches_to_the_grid() {
+    let alt = tool::Held {
+        alt: true,
+        ..tool::Held::default()
+    };
+    let (going, done) = dragged(&off_the_grid(), (597.0, 626.0), alt);
+    assert_eq!(going, done);
+    let rate = done.iter().find_map(|act| match act {
+        Act::Edit(Edit::Together(actions)) => actions.iter().find_map(|action| match action {
+            ProjectAction::Item(ItemAction::SetRate { rate, .. }) => Some(*rate),
+            _ => None,
+        }),
+        Act::Edit(Edit::Project(ProjectAction::Item(ItemAction::SetRate { rate, .. }))) => Some(*rate),
+        _ => None,
+    });
+    let rate = rate.unwrap_or_else(|| panic!("stretched: {done:?}"));
+    assert!((rate - 4.0 / 3.7).abs() < 1e-9, "its end at 6 s: {rate}");
+}
+
+#[test]
+fn a_note_pulled_goes_where_its_drawn_going_the_grid_on_or_not() {
+    let shift = tool::Held {
+        shift: true,
+        ..tool::Held::default()
+    };
+    let (going, done) = dragged(&off_the_grid(), (400.0, 408.0), shift);
+    assert_eq!(going, done);
+    let [Act::Edit(Edit::Together(actions))] = &done[..] else {
+        panic!("one step: {done:?}")
+    };
+    // The riff starts at 2.3 s: the note there at 4 s goes to 4.08 s.
+    let pulled = actions.iter().any(|action| {
+        matches!(action, ProjectAction::Item(ItemAction::AddStretchMarker { marker, .. })
+            if (marker.position - 1.78).abs() < 1e-9 && (marker.source - 1.7).abs() < 1e-9)
+    });
+    assert!(pulled, "8 pixels on, not to the grid: {actions:?}");
+}
+
+#[test]
+fn a_plain_click_lets_go_of_the_razor_and_an_adding_one_keeps_it() {
+    let scene = scene();
+    scene.borrow_mut().timeline.presence.razor = vec![timeline::RazorArea {
+        track: BASS,
+        range: timeline::Range { start: 1.0, end: 2.0 },
+    }];
+    let (geometry, at) = (geometry(), Point { x: 300.0, y: 30.0 });
+    let click = |keys: tool::Held| {
+        let mut tool = Drag::new(scene.clone());
+        tool.input(&geometry, &press(at, keys));
+        tool.input(&geometry, &Input::Release { at, held: keys })
+    };
+    let none = tool::Held::default();
+    let riff = |add| crate::gesture::select_item(Some(RIFF), add);
+    assert_eq!(click(none), commit(vec![riff(false), timeline::TimelineAction::ClearRazor.into()]));
+    assert_eq!(click(tool::Held { ctrl: true, ..none }), commit(vec![riff(true)]));
+}
+
+#[test]
+fn a_razor_area_dragged_where_it_cant_go_stays() {
+    let scene = scene();
+    scene.borrow_mut().timeline.presence.razor = vec![timeline::RazorArea {
+        track: GUITAR,
+        range: timeline::Range { start: 0.0, end: 2.0 },
+    }];
+    let (mut geometry, held) = (geometry(), tool::Held::default());
+    let area = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 200.0,
+        h: 70.0,
+    };
+    geometry.anchors.push(Anchor::new("razor:0", "razor", area).inside("lane:1"));
+    let mut tool = Drag::new(scene.clone());
+    tool.input(&geometry, &press(Point { x: 100.0, y: 30.0 }, held));
+    let at = Point { x: 40.0, y: 30.0 };
+    tool.input(&geometry, &Input::Move { at, held });
+    assert_eq!(scene.borrow().gesture, None, "drawn where it is");
+    assert_eq!(tool.input(&geometry, &Input::Release { at, held }), Out::Nothing);
+}
+
 #[test]
 fn a_click_on_a_take_chooses_it_even_off_the_grid_and_a_hair_from_the_press() {
     use comping::{CompingAction, Lane, LaneId};

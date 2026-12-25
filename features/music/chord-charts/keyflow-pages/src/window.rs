@@ -209,9 +209,17 @@ pub fn KeyflowWindow(
     crate::tabs::use_chart_after_reload(keyflow);
     // Asked to open on a new chart: once it's known whether this is a phone,
     // which has gone Home by then, and the chart of before a reload is back.
+    let mut open_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.open_first));
     let mut new_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.new_first));
     use_effect(move || {
         let measured = keyflow.viewport.read().is_some();
+        if measured && *open_first.peek() {
+            open_first.set(false);
+            let first = keyflow.library.peek().first().cloned();
+            if let Some(first) = first {
+                keyflow.open(&first);
+            }
+        }
         if measured && *new_first.peek() {
             new_first.set(false);
             keyflow.run(Action::NewChart);
@@ -746,13 +754,6 @@ fn ChartCentre() -> Element {
                     *presses.write() += 1;
                 }
             },
-            // Chosen by hand, a place is that place: no longer the one after the chord just written.
-            onclick: move |_| {
-                let mut touch = keyflow.touch;
-                if touch.peek().wrote.is_some() {
-                    touch.write().wrote = None;
-                }
-            },
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -999,7 +1000,7 @@ fn LibraryRow(entry: Entry) -> Element {
 pub(crate) const NOTE_KEYS: [(&str, &str); 42] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Pitch first: a digit writes the note"),
-    ("Shift+M", "Duration mode: 1 – 7 are the key's notes"),
+    ("Shift+M", "By degree: 1 – 7 are the key's notes"),
     ("Shift+1 – 7", "There, the length: 64th to whole"),
     ("A – G", "The note (H is B)"),
     ("Shift+A – G", "Added to the chord"),

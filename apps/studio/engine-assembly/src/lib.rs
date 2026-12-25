@@ -65,7 +65,7 @@ pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
-pub use parts::project::{WorkedOut, worked_out};
+pub use parts::project::{WorkedOut, unless_compared, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
@@ -134,8 +134,8 @@ use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
 pub fn output_rate(output: &str) -> Option<u32> {
     sound_card::output_rate(output)
 }
-use automate::Fader;
 use strip_fader::StripFader;
+use strip_fader::strips::{self, Fader};
 use time::{Block, ClockRef, SampleRate};
 use track::TrackId;
 use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
@@ -384,6 +384,8 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// What that file holds that the project doesn't, in words.
+    not_imported: Mutex<Arc<Vec<String>>>,
     /// The song open, while it plays media from the folder it was brought from.
     brought: Mutex<Option<parts::session::Brought>>,
     /// What a song keeps as it's left, and where one with no folder goes.
@@ -926,6 +928,8 @@ fn start_shared(
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
+        hands: automate::Hands::new(),
+        carried: BTreeMap::new(),
         hosting,
         built_ins: if matches!(config.output, Output::Offline) {
             built_ins.offline().unwrap_or(built_ins)
@@ -1013,9 +1017,12 @@ fn start_shared(
     // followed to the song they open, once what's recorded into this one is
     // in it.
     let recording_step: Arc<Mutex<()>> = Arc::default();
+    let writing: Arc<parts::writing::Writing> = Arc::default();
     let session_host = {
         let (tagged, taking, following) = (session.clone(), session.clone(), session.clone());
         let (step, recorder) = (recording_step.clone(), recorder.clone());
+        let (writing, mix, transport) = (writing.clone(), Arc::clone(&mix), transport.clone());
+        let project: ProjectRef = Arc::new(session.clone());
         session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0)
             .with_document(move || tagged.which().1)
             .with_documents(
@@ -1026,7 +1033,14 @@ fn start_shared(
                         Err(TryLockError::Poisoned(step)) => step.into_inner(),
                         Err(TryLockError::WouldBlock) => return false,
                     };
-                    !recorder.state().recording() && following.follow(document)
+                    if recorder.state().recording() {
+                        return false;
+                    }
+                    // What's in the hand here is this song's.
+                    if following.which().1 != Some(document) {
+                        writing.end_rides(&project, &mix, parts::transport::playhead_of(&transport));
+                    }
+                    following.follow(document)
                 },
             )
     };
@@ -1091,6 +1105,7 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        not_imported: Mutex::default(),
         brought: Mutex::default(),
         leaving: parts::leaving::Leaving::default(),
         media,
@@ -1106,7 +1121,7 @@ fn start_shared(
         audio_priority,
         guard,
         mix,
-        writing: Arc::default(),
+        writing,
         meters,
         device: warmed(device),
         setlists: warmed(None),
