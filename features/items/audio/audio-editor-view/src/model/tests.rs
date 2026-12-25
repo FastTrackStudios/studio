@@ -108,6 +108,22 @@ fn a_folder_opened_shows_the_audio_in_it_until_something_outside_it_is_picked() 
 }
 
 #[test]
+fn a_track_in_the_folder_that_is_not_the_kits_is_edited_on_its_own() {
+    let mut project = song();
+    let mut kit = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
+    let kick = shown(&project, &[ItemId(30)], &AudioView::default()).expect("the kit").mics[0].track;
+    kit.tracks = vec![editing::GroupTrack::new(kick, [ClassLabel::new("Kick")])];
+    project.editing = editing::Editing::from_groups([kit]);
+    let view = AudioView {
+        folder: Some(TrackId(1)),
+        ..AudioView::default()
+    };
+    let open = shown(&project, &[], &view).expect("the folder");
+    assert!(open.mics.len() > 1);
+    assert!(open.mics.iter().all(|mic| mic.alone == (mic.track != kick)), "{:?}", open.mics);
+}
+
+#[test]
 fn an_edit_group_opens_whole_with_the_drums_it_says() {
     let mut project = song();
     let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
@@ -258,6 +274,7 @@ fn hand() -> (Hand, Aim) {
             track: TrackId(n),
             alone: n == 3,
             class: [Some("Kick"), Some("Snare"), None, None][n as usize].map(ClassLabel::new),
+            kit: None,
             slices: slices(n * 10),
         })
         .collect();
@@ -649,7 +666,7 @@ fn cutter(tool: EditTool) -> Hand {
 fn cuts(out: Out<Act>) -> Vec<ItemAction> {
     match out {
         Out::Commit(acts) => match &acts[..] {
-            [Act::Edit(Edit::Items(actions))] => actions.clone(),
+            [Act::Edit(Edit::Items(actions) | Edit::Slipped(actions))] => actions.clone(),
             other => panic!("no edit of the audio: {other:?}"),
         },
         other => panic!("nothing done: {other:?}"),
@@ -723,6 +740,51 @@ fn a_tool_dragged_is_drawn_as_it_goes_and_done_once() {
 }
 
 #[test]
+fn a_slice_slid_by_hand_holds_the_hits_that_went_with_it_until_theyre_let_go() {
+    use editing::{EditGroupId, EditingAction, Event};
+    let mut project = cut(LaneId(2));
+    let mut kit = project.editing.group(EditGroupId(1)).expect("the kit").clone();
+    kit.tracks[0].classes = [ClassLabel::new("Kick")].into();
+    kit.events = [0.1, 2.0, 7.0]
+        .map(|at| Event::new(EventId(format!("k{at}")), ClassLabel::new("Kick"), at))
+        .to_vec();
+    project.editing = editing::Editing::from_groups([kit]);
+    // The edit plays its first 4 s from 0.5 s on; now heard 0.2 s earlier.
+    let slip = ItemAction::SlipItem { id: ItemId(20), by: 0.2 };
+    let slid = project.apply_all(&[slip.into()]).expect("slid");
+    let held = hits::placed(&project, &slid);
+    let [EditingAction::SetPlaced { placed, .. }] = &held[..] else {
+        panic!("{held:?}")
+    };
+    // The one at 7 s plays nowhere, and the one at 0.1 went past the start.
+    assert_eq!(placed.keys().collect::<Vec<_>>(), [&EventId::new("k2")]);
+    assert!((placed[&EventId::new("k2")].expect("a place") - 2.3).abs() < 1e-6, "{placed:?}");
+    assert!(hits::placed(&project, &project).is_empty());
+    // Before the first cut they're where the recording is, held nowhere.
+    let uncut = |project: &ProjectState| {
+        let mut project = project.clone();
+        let mut kit = project.editing.group(EditGroupId(1)).expect("the kit").clone();
+        kit.tracks.iter_mut().for_each(|mic| mic.lanes = None);
+        project.editing = editing::Editing::from_groups([kit]);
+        project
+    };
+    assert!(hits::placed(&uncut(&project), &uncut(&slid)).is_empty());
+
+    let done = slid.apply_all(&held.into_iter().map(Into::into).collect::<Vec<_>>()).expect("held");
+    let kit = done.editing.group(EditGroupId(1)).expect("the kit");
+    let picked = ids(&["k2"]);
+    assert!(hits::all_locked(kit, &picked), "drawn as held");
+    let free = done
+        .apply_all(&hits::locked(kit, &picked).into_iter().map(Into::into).collect::<Vec<_>>())
+        .expect("let go");
+    let event = free
+        .editing
+        .group(EditGroupId(1))
+        .and_then(|kit| kit.event(&EventId::new("k2")).cloned());
+    assert_eq!(event.expect("it").placed, None);
+}
+
+#[test]
 fn the_recording_on_show_is_never_cut() {
     let place = geometry(HEAD, (1000.0, 450.0));
     let mut hand = cutter(EditTool::Slice);
@@ -761,7 +823,7 @@ fn a_piece_of_a_comp_is_never_slipped_trimmed_or_faded() {
         hand.input(&place, &press(x, HEAD + 50.0, Button::Left));
         hand.input(&place, &moved(x + 40.0, HEAD + 50.0));
         let out = hand.input(&place, &let_go(x + 40.0, HEAD + 50.0));
-        let cut = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Edit(Edit::Items(_))));
+        let cut = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Edit(Edit::Items(_) | Edit::Slipped(_))));
         assert!(matches!(&out, Out::Commit(acts) if !cut(acts)), "{tool:?}: {out:?}");
         assert!(hand.scene().borrow().taken_out(0, 2.5).is_empty(), "nor taken out");
     }
@@ -919,4 +981,27 @@ fn filling_the_gaps_leaves_the_recordings_own_stops_silent() {
     let edit_of_two = vec![half(3, 0.0, 5.0, 0.0), half(4, 5.02, 5.0, 5.0)];
     assert!(filled(edit_of_two).is_empty(), "it stopped there itself");
     assert!(filled(Vec::new()).is_empty(), "cut from nothing known");
+}
+
+/// An edit made while the recording is heard would be missing once the edit
+/// is again.
+#[test]
+fn a_recording_heard_to_compare_is_not_for_editing() {
+    let edited = cut(LaneId(2));
+    let kit = edited.editing.group(editing::EditGroupId(1)).expect("the kit").clone();
+    let turned: Vec<_> = turned_to(&edited, &kit, Side::Recorded).into_iter().map(Into::into).collect();
+    let compared = edited.apply_all(&turned).expect("heard");
+    let split = |id| {
+        project::ProjectAction::from(ItemAction::SplitItem {
+            id: ItemId(id),
+            at: 2.0,
+            new_id: ItemId(99),
+        })
+    };
+    let remove = project::ProjectAction::from(ItemAction::RemoveItem { id: ItemId(10) });
+    assert!(compared.changes_compared(&split(10)) && compared.changes_compared(&remove));
+    assert!(!compared.changes_compared(&split(20)), "the edit, on its own lane");
+    assert!(!edited.changes_compared(&split(10)), "nothing is compared");
+    // The recording chosen in the song itself is what's being edited.
+    assert!(!cut(LaneId(1)).changes_compared(&split(10)));
 }

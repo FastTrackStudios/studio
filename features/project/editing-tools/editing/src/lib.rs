@@ -422,6 +422,23 @@ impl EditGroup {
     /// event, what was accepted). What was in a stretch that went goes.
     #[must_use]
     pub fn retimed(&self, recorded: impl Fn(f64) -> Moment, played: impl Fn(f64) -> Moment) -> EditGroup {
+        // A stretch lasts from where its start is now to where its end is.
+        let span = |from: f64, to: f64| {
+            let (from, to) = (recorded(from).at(), recorded(to).at());
+            (to - from >= events::SAME_STROKE).then_some((from, to))
+        };
+        self.retimed_with(&recorded, played, span)
+    }
+
+    /// [`retimed`](Self::retimed), where a recorded stretch is now said by
+    /// `span`; none where it went.
+    #[must_use]
+    pub fn retimed_with(
+        &self,
+        recorded: impl Fn(f64) -> Moment,
+        played: impl Fn(f64) -> Moment,
+        span: impl Fn(f64, f64) -> Option<(f64, f64)>,
+    ) -> EditGroup {
         let events: Vec<Event> = self
             .events
             .iter()
@@ -437,11 +454,6 @@ impl EditGroup {
         let left: BTreeSet<&EventId> = events.iter().map(|event| &event.id).collect();
         let stays = |ride: &Ride| left.contains(&ride.leader);
         let rides: Vec<Option<Ride>> = events.iter().map(|event| event.ride.clone().filter(stays)).collect();
-        // A stretch lasts from where its start is now to where its end is.
-        let span = |from: f64, to: f64| {
-            let (from, to) = (recorded(from).at(), recorded(to).at());
-            (to - from >= events::SAME_STROKE).then_some((from, to))
-        };
         let mut next = EditGroup {
             events: events.into_iter().zip(rides).map(|(event, ride)| Event { ride, ..event }).collect(),
             zones: self
@@ -736,6 +748,39 @@ pub enum EditingAction {
         span: Option<Span>,
         zones: Vec<Zone>,
     },
+}
+
+impl EditingAction {
+    /// The group it edits.
+    #[must_use]
+    pub fn group(&self) -> EditGroupId {
+        match self {
+            EditingAction::AddEditGroup { group } => group.id,
+            EditingAction::RemoveEditGroup { id }
+            | EditingAction::RenameEditGroup { id, .. }
+            | EditingAction::SetGroupTracks { id, .. }
+            | EditingAction::SetTrackLanes { id, .. }
+            | EditingAction::SetTrackKind { id, .. }
+            | EditingAction::LinkGroup { id, .. }
+            | EditingAction::SetPreset { id, .. }
+            | EditingAction::SetSettings { id, .. }
+            | EditingAction::SetDetectSettings { id, .. }
+            | EditingAction::SetNoteMap { id, .. }
+            | EditingAction::SetPlan { id, .. }
+            | EditingAction::AcceptPlaces { id, .. }
+            | EditingAction::AddEvent { id, .. }
+            | EditingAction::RemoveEditEvents { id, .. }
+            | EditingAction::MoveEvent { id, .. }
+            | EditingAction::MarkEvents { id, .. }
+            | EditingAction::RenameEvents { id, .. }
+            | EditingAction::ReplaceFound { id, .. }
+            | EditingAction::SetPlaced { id, .. }
+            | EditingAction::AddZone { id, .. }
+            | EditingAction::EditZone { id, .. }
+            | EditingAction::RemoveZone { id, .. }
+            | EditingAction::ReplaceFoundZones { id, .. } => *id,
+        }
+    }
 }
 
 /// Why an editing action was refused.
@@ -1091,7 +1136,10 @@ impl Editing {
                 check_time(at)?;
                 e.found_at.get_or_insert(e.at);
                 e.at = at;
-                e.origin = Origin::Manual;
+                // One approved stays so: moved, it's still held.
+                if e.origin != Origin::Approved {
+                    e.origin = Origin::Manual;
+                }
                 group.sort();
             }
             EditingAction::MarkEvents { id, ids, mark } => {
@@ -1107,7 +1155,16 @@ impl Editing {
                 for event in ids {
                     let e = group.event_mut(event)?;
                     if let Some(approve) = mark.approve {
-                        e.origin = if approve { Origin::Approved } else { Origin::Auto };
+                        // One a hand added or moved is the hand's again
+                        // after: the next detection would take a found one.
+                        if approve && e.origin == Origin::Manual {
+                            e.found_at.get_or_insert(e.at);
+                        }
+                        e.origin = match (approve, e.origin, e.found_at) {
+                            (true, ..) => Origin::Approved,
+                            (false, Origin::Manual, _) | (false, _, Some(_)) => Origin::Manual,
+                            (false, ..) => Origin::Auto,
+                        };
                     }
                     set_flag(&mut e.flags, Flag::Ghost, mark.ghost);
                     set_flag(&mut e.flags, Flag::Bleed, mark.bleed);

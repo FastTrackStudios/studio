@@ -1,4 +1,4 @@
-use crate::{Found, Kind, Settings, attacks, between_phrases, sounding, zero_near};
+use crate::{Found, Kind, Settings, attacks, between_phrases, played, sounding, zero_near};
 
 const RATE: f64 = 48_000.0;
 
@@ -247,4 +247,20 @@ fn nothing_and_nonsense_are_answered() {
             let _ = zero_near(&samples, rate, 0.5, 0.01);
         }
     }
+}
+
+#[test]
+fn a_microphone_nobody_hit_is_not_played() {
+    let song = song().samples;
+    let hiss = Take::new(6.0).samples;
+    let louder: Vec<f32> = hiss.iter().map(|x| x * 30.0).collect();
+    let quieter: Vec<f32> = song.iter().map(|x| x * 0.05).collect();
+    let parts = [&song, &hiss, &louder, &quieter].map(|samples| (samples.as_slice(), RATE));
+    assert_eq!(played(&parts), [true, false, false, true]);
+    assert_eq!(played(&parts[1..2]), [true], "alone, it is all there is");
+    // Hit once in three minutes.
+    let mut once = Take::new(180.0);
+    once.vowel(90.0, 90.1, -20.0);
+    assert_eq!(played(&[(&song, RATE), (&once.samples, RATE)]), [true, true]);
+    assert_eq!(played(&[(&[0.0; 48_000], RATE)]), [false]);
 }

@@ -7,7 +7,6 @@
 
 use comping::CompingAction;
 use item::ItemAction;
-use item_editing::{Landed, go_along};
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
@@ -21,6 +20,7 @@ use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 use transport::TransportAction;
 
+use crate::drag::TakeLanes;
 use crate::{Edit, gesture, ruler};
 
 /// What a command needs to know of the window: the document, this
@@ -38,6 +38,9 @@ pub struct Now<'a> {
     pub loop_range: Option<(f64, f64)>,
     /// What was copied or cut last, for a paste.
     pub held: &'a [item::Item],
+    /// The project it was copied or cut from: what hangs on those items is
+    /// there, wherever they are by now.
+    pub held_from: Option<item_editing::CopiedFrom<'a>>,
 }
 
 /// One thing a command asks for, in order.
@@ -67,9 +70,30 @@ impl From<Edit> for Asked {
 /// What `command` asks for now, in order; empty when there's nothing to do
 /// it to (no track to step to, nothing selected to delete).
 pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
-    if let Some(asked) = crate::by_hand::resolve(command, now) {
-        return asked;
+    let mut asked = crate::by_hand::resolve(command, now).unwrap_or_else(|| the_rest(command, now));
+    if !now.timeline.presence.razor.is_empty() && ends_razor(command, &asked) {
+        asked.push(Asked::Edit(TimelineAction::ClearRazor.into()));
     }
+    asked
+}
+
+/// Whether the razor areas go with `command`: nothing is selected any more,
+/// what was in them is gone, or something else is selected in their place.
+fn ends_razor(command: Command, asked: &[Asked]) -> bool {
+    match command {
+        Command::ClearSelection => true,
+        Command::CutItems | Command::DeleteSelectedItems | Command::RippleDelete => !asked.is_empty(),
+        _ => asked.iter().any(|asked| {
+            matches!(
+                asked,
+                Asked::Edit(Edit::Timeline(TimelineAction::SelectItems { how: Pick::Only, .. }))
+            )
+        }),
+    }
+}
+
+/// What a command that isn't an edit by hand asks for.
+fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
     let presence = &now.timeline.presence;
     let cursor = presence.edit_cursor;
     let edit = |edit: Edit| vec![Asked::Edit(edit)];
@@ -120,20 +144,20 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::StepTrack { by, extend } => step_track(now.project, now.timeline, by, extend).map_or_else(Vec::new, edit),
         Command::SelectAllItems => edit(
             TimelineAction::SelectItems {
-                items: now.project.items.all().iter().map(|item| item.id).collect(),
+                items: seen(now, None, |_| true),
                 how: Pick::Only,
             }
             .into(),
         ),
         Command::SelectItemsOnSelectedTracks => edit(
             TimelineAction::SelectItems {
-                items: now.project.items.all().iter().filter(|item| presence.tracks.contains(&item.track)).map(|item| item.id).collect(),
+                items: seen(now, None, |item| presence.tracks.contains(&item.track)),
                 how: Pick::Only,
             }
             .into(),
         ),
         Command::SelectItemsInTimeSelection => presence.time_selection.map_or_else(Vec::new, |range| {
-            let items = now.project.items.all().iter().filter(|item| item.position < range.end && item.end() > range.start).map(|item| item.id).collect();
+            let items = seen(now, Some(range), |item| item.position < range.end && item.end() > range.start);
             edit(TimelineAction::SelectItems { items, how: Pick::Only }.into())
         }),
         Command::TimeSelectionToItems => {
@@ -145,19 +169,14 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             Asked::Edit(TimelineAction::ClearSelection.into()),
             Asked::Edit(TimelineAction::SetTimeSelection { range: None }.into()),
         ],
-        // The items selected, or with none, the tracks selected (Logic's
-        // Delete: what was picked last). One undo step either way.
-        Command::DeleteSelectedItems if presence.items.is_empty() => {
+        // The tracks selected, with no item, razor area or stretch of time
+        // to delete (that's `by_hand`'s, above). One undo step.
+        Command::DeleteSelectedItems => {
             let mut asked = together(gesture::remove_tracks(now.project, &presence.tracks));
             if !asked.is_empty() {
                 asked.extend(edit(TimelineAction::SelectTracks { tracks: presence.tracks.clone(), how: Pick::Remove }.into()));
             }
             asked
-        }
-        Command::DeleteSelectedItems => {
-            let going: Vec<Landed> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).map(Landed::gone).collect();
-            let removed = presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into());
-            together(removed.chain(go_along(now.project, &going)).collect())
         }
         // `by_hand`'s, above.
         Command::SplitAtCursor
@@ -260,6 +279,24 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
             }
         },
     }
+}
+
+/// The items of `takes` on show: every lane's where a track shows its
+/// lanes, else what plays (inside `range`), never a take or a kit's
+/// recordings nobody sees.
+fn seen(now: &Now<'_>, range: Option<timeline::Range>, takes: impl Fn(&item::Item) -> bool) -> Vec<item::ItemId> {
+    let lanes = TakeLanes::of(now.project, now.timeline);
+    let all = now.project.items.all().iter();
+    all.filter(|item| takes(item))
+        .filter(|item| {
+            let whole = timeline::Range {
+                start: item.position,
+                end: item.end(),
+            };
+            lanes.razored(item, range.unwrap_or(whole))
+        })
+        .map(|item| item.id)
+        .collect()
 }
 
 /// Where the song ends: its last item, region or marker, a second at least.
@@ -605,6 +642,7 @@ mod tests {
             command,
             &Now {
                 held: &[],
+                held_from: None,
                 project,
                 timeline,
                 playing: false,
@@ -711,6 +749,7 @@ mod tests {
         let (project, none) = (project(), Timeline::default());
         let now = |playing, looping| Now {
             held: &[],
+            held_from: None,
             project: &project,
             timeline: &none,
             playing,
@@ -741,6 +780,7 @@ mod tests {
                 Command::ToggleRepeat,
                 &Now {
                     held: &[],
+                    held_from: None,
                     timeline: &selected,
                     ..now(false, false)
                 }
@@ -798,6 +838,70 @@ mod tests {
     }
 
     #[test]
+    fn selecting_everything_leaves_a_hidden_take_alone() {
+        use comping::{Lane, LaneId};
+        let lane = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(BASS),
+                action,
+            })
+        };
+        let add = |id, name: &str| {
+            lane(CompingAction::AddLane {
+                lane: Lane::new(LaneId(id), name),
+                at: None,
+            })
+        };
+        let hidden = ItemId(77);
+        let taken = |id, on| {
+            ProjectAction::from(ItemAction::AddItem {
+                item: item::Item {
+                    lane: Some(LaneId(on)),
+                    ..AudioItem::new("take.wav").item(id, BASS, 6.0, 1.0)
+                },
+            })
+        };
+        let heard = ItemId(78);
+        let project = project()
+            .apply_all(&[
+                add(1, "Source"),
+                add(2, "Edit"),
+                lane(CompingAction::PlayLane { lane: LaneId(2) }),
+                taken(hidden, 1),
+                taken(heard, 2),
+            ])
+            .expect("builds");
+        let here = [
+            TimelineAction::SetTimeSelection {
+                range: Some(timeline::Range { start: 5.0, end: 9.0 }),
+            },
+            TimelineAction::SelectTracks {
+                tracks: vec![BASS],
+                how: Pick::Only,
+            },
+        ];
+        let timeline = timeline(&here);
+        let picked = |command, timeline: &Timeline| match asked(command, &project, timeline).remove(0) {
+            Asked::Edit(Edit::Timeline(TimelineAction::SelectItems { items, .. })) => items,
+            other => panic!("{other:?}"),
+        };
+        for command in [
+            Command::SelectAllItems,
+            Command::SelectItemsOnSelectedTracks,
+            Command::SelectItemsInTimeSelection,
+        ] {
+            let items = picked(command, &timeline);
+            assert!(items.contains(&heard) && !items.contains(&hidden), "{command:?}: {items:?}");
+        }
+        let mut shown = timeline.clone();
+        shown.view.lanes_shown = vec![BASS];
+        assert!(
+            picked(Command::SelectAllItems, &shown).contains(&hidden),
+            "on show, it's one of them"
+        );
+    }
+
+    #[test]
     fn item_commands_act_on_the_selection_as_one_step() {
         let project = project();
         let both = timeline(&[
@@ -830,6 +934,32 @@ mod tests {
             panic!("selects")
         };
         assert_eq!(items, [LOOP, RIFF]);
+    }
+
+    #[test]
+    fn the_razor_goes_on_escape_with_what_it_deletes_and_when_items_are_selected() {
+        let project = project();
+        let razored = timeline(&[TimelineAction::SetRazor {
+            areas: vec![timeline::RazorArea {
+                track: BASS,
+                range: timeline::Range { start: 3.0, end: 4.0 },
+            }],
+            how: Pick::Only,
+        }]);
+        let clear = Asked::Edit(TimelineAction::ClearRazor.into());
+        for command in [
+            Command::ClearSelection,
+            Command::DeleteSelectedItems,
+            Command::CutItems,
+            Command::RippleDelete,
+            Command::SelectAllItems,
+        ] {
+            assert_eq!(asked(command, &project, &razored).last(), Some(&clear), "{command:?}");
+        }
+        assert!(
+            !asked(Command::SplitAtCursor, &project, &razored).contains(&clear),
+            "still there to move after a split"
+        );
     }
 
     #[test]
@@ -1332,6 +1462,7 @@ mod tests {
         let (project, none) = (project(), Timeline::default());
         let now = |playing| Now {
             held: &[],
+            held_from: None,
             project: &project,
             timeline: &none,
             playing,
@@ -1367,6 +1498,7 @@ mod tests {
                 Command::GoToLoopEnd,
                 &Now {
                     held: &[],
+                    held_from: None,
                     loop_range: None,
                     ..now(false)
                 }
