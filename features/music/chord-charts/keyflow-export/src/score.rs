@@ -74,6 +74,8 @@ pub struct Bar<'c> {
 pub struct Sounding<'c> {
     pub chord: &'c ChordInstance,
     pub key: Option<&'c Key>,
+    /// Its own bar is written `%`, which may not be the bar it's heard in.
+    pub simile: bool,
     /// From the start of the bar it's heard in.
     pub start: Ticks,
     /// Until the next one, or a rest: past the bar's end when it's held over it.
@@ -276,6 +278,7 @@ impl<'c> Score<'c> {
                         chords.push(Sounding {
                             chord,
                             key: bar.key,
+                            simile: bar.measure.simile,
                             start: place.start,
                             end: place.end,
                         });

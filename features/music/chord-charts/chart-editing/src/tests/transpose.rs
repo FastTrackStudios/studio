@@ -296,3 +296,11 @@ mod to_a_key {
         assert_eq!(run("#G", "VS 3\nG\n%\nC\n", &by(2, 2, 3)).as_deref(), Ok("#G\n\nVS 3\nG\nA\nD\n"));
     }
 }
+
+#[test]
+fn a_grace_note_moves_with_its_note() {
+    assert_eq!(
+        bars("#C", "<< C ; m{ C:54-grace:B4 E_4-grace:D5.F#5-. G:54 r } >>", 2).1,
+        "<< D ; m{ D:54-grace:C#5 F#_4-grace:E5.G#5-. A:54 r } >>"
+    );
+}

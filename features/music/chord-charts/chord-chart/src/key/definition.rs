@@ -151,10 +151,8 @@ impl Key {
         // Detect minor key suffix: "Dm", "Bbm", "Amin", "F#min"
         let (root_str, is_minor) = if let Some(root) = after_prefix.strip_suffix("min") {
             (root, true)
-        } else if after_prefix.ends_with('m') && !after_prefix.eq_ignore_ascii_case("abm") && after_prefix.len() > 1 {
-            // "m" suffix indicates minor, but avoid false positive on note "Abm"
-            // which could be confused with Ab-minor vs the note Ab + stray m.
-            // We check: is the part before "m" a valid note?
+        } else if after_prefix.ends_with('m') && after_prefix.len() > 1 {
+            // Minor, when the part before the "m" is a note.
             let candidate = &after_prefix[..after_prefix.len() - 1];
             if MusicalNote::from_string(candidate).is_some() {
                 (candidate, true)

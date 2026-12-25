@@ -12,6 +12,7 @@
 //!   `%` is a measure repeat, its chords there but hidden.
 
 use chord_chart::Chart;
+use chord_chart::chart::melody::grace_pitches;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
 use chord_chart::chart::types::Measure;
@@ -198,9 +199,24 @@ struct Stretch<'b> {
     slur_stops: bool,
     beam: (bool, bool),
     marks: Vec<&'static str>,
+    /// The notes struck just before it, in no time of their own.
+    graces: Vec<(Spelling, u8)>,
+    /// How many strokes its stem has: a roll.
+    tremolo: Option<u8>,
+    /// A head of its own: `cross` or `ghost`.
+    shape: Option<Shape>,
+    /// The way its stem was asked to go.
+    stem: Option<&'static str>,
     /// Another player's, to read and not to play.
     cue: bool,
     sung: Vec<&'b Sung>,
+}
+
+/// A note's head, when it isn't the plain one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Cross,
+    Ghost,
 }
 
 impl Writer<'_, '_> {
@@ -704,7 +720,7 @@ impl Writer<'_, '_> {
                     sounding.start,
                     Mark::Harmony {
                         harmony,
-                        hidden: bar.measure.simile,
+                        hidden: sounding.simile,
                     },
                 ));
             }
@@ -846,6 +862,9 @@ impl Writer<'_, '_> {
         };
         let sounds = note.head != Head::Rest;
         let shown = sounds && !note.hidden;
+        if written.first {
+            self.graces(voice, note, accidentals);
+        }
         for (nth, pitch) in pitches.into_iter().enumerate() {
             let on = |side: fn(&(Vec<(Spelling, u8)>, Vec<(Spelling, u8)>)) -> &Vec<(Spelling, u8)>| {
                 let slash = note.head == Head::Slash;
@@ -901,11 +920,16 @@ impl Writer<'_, '_> {
             }
             if note.stemless {
                 self.xml.text("stem", &[], "none");
+            } else if let Some(way) = note.stem {
+                self.xml.text("stem", &[], way);
             } else if bar.voices.len() > 1 && sounds && !note.hidden {
                 self.xml.text("stem", &[], if voice % 2 == 1 { "up" } else { "down" });
             }
-            if note.head == Head::Slash {
-                self.xml.text("notehead", &[], "slash");
+            match note.shape {
+                Some(Shape::Cross) => self.xml.text("notehead", &[], "x"),
+                Some(Shape::Ghost) => self.xml.text("notehead", &[("parentheses", "yes")], "normal"),
+                None if note.head == Head::Slash => self.xml.text("notehead", &[], "slash"),
+                None => {}
             }
             // A chord has one stem, so its first note's beams.
             for (level, beam) in (1..).zip(beams.iter().filter(|_| nth == 0)) {
@@ -916,6 +940,22 @@ impl Writer<'_, '_> {
                 for sung in &note.sung {
                     self.lyric(sung);
                 }
+            }
+            self.xml.close();
+        }
+    }
+
+    /// The small notes before `note`.
+    fn graces(&mut self, voice: usize, note: &Stretch, accidentals: &mut Accidentals) {
+        for &(name, octave) in &note.graces {
+            self.xml.open("note", &[]);
+            self.xml
+                .empty("grace", &[("slash", if note.graces.len() == 1 { "yes" } else { "no" })]);
+            self.pitch(name, octave);
+            self.xml.number("voice", voice);
+            self.xml.text("type", &[], if note.graces.len() == 1 { "eighth" } else { "16th" });
+            if let Some(accidental) = accidentals.needed(name, octave, false) {
+                self.xml.text("accidental", &[], accidental);
             }
             self.xml.close();
         }
@@ -939,7 +979,8 @@ impl Writer<'_, '_> {
         let slur_starts = first && note.slur_starts && written.first;
         let marks: &[&str] = if first && written.first { &note.marks } else { &[] };
         let rings = note.rings && written.last;
-        if !(stops || starts || rings || tuplet.is_some() || slur_stops || slur_starts || !marks.is_empty()) {
+        let tremolo = note.tremolo.filter(|_| first);
+        if !(stops || starts || rings || tremolo.is_some() || tuplet.is_some() || slur_stops || slur_starts || !marks.is_empty()) {
             return;
         }
         let xml = &mut self.xml;
@@ -971,6 +1012,11 @@ impl Writer<'_, '_> {
             if tuplet.stops {
                 xml.empty("tuplet", &[("type", "stop")]);
             }
+        }
+        if let Some(strokes) = tremolo {
+            xml.open("ornaments", &[]);
+            xml.text("tremolo", &[("type", "single")], &strokes.to_string());
+            xml.close();
         }
         if marks.iter().any(|mark| *mark != "fermata") {
             xml.open("articulations", &[]);
@@ -1285,24 +1331,52 @@ fn stretch<'b>(start: Ticks, end: Ticks, head: Head) -> Stretch<'b> {
         slur_stops: false,
         beam: (false, false),
         marks: Vec::new(),
+        graces: Vec::new(),
+        tremolo: None,
+        shape: None,
+        stem: None,
         cue: false,
         sung: Vec::new(),
     }
 }
 
 fn tone_stretch<'b>(tone: &Tone) -> Stretch<'b> {
+    let has = |name: &str| tone.marks.iter().any(|mark| mark == name);
+    // A drum's flam and drag are strokes on the note's own line.
+    let own = match &tone.head {
+        Head::Pitches(pitches) => pitches.first().copied(),
+        Head::Slash | Head::Rest | Head::Space => None,
+    };
+    let strokes = if has("drag") { 2 } else { usize::from(has("flam")) };
+    let written = tone.marks.iter().filter_map(|mark| grace_pitches(mark)).flatten();
+    let graces = written
+        .filter_map(|(name, octave)| Some((Spelling::parse(name.trim_end_matches('n'))?, octave)))
+        .chain(own.into_iter().cycle().take(strokes))
+        .collect();
     let marks = tone.marks.iter().filter_map(|mark| articulation(mark)).collect();
     Stretch {
         tied_from: tone.tied_from,
         tied: tone.tied && !tone.rings,
         held: Some((tone.held_from.clone(), tone.held_on.clone())),
         tuplet: tone.tuplet,
-        rings: tone.rings,
+        rings: tone.rings || has("let-ring"),
         slur_starts: tone.slur_starts,
         slur_stops: tone.slur_stops,
         beam: tone.beam,
         marks,
         cue: tone.cue,
+        graces,
+        tremolo: (1..=3).find(|strokes| has(&format!("tremolo{strokes}"))),
+        shape: if has("cross") {
+            Some(Shape::Cross)
+        } else {
+            has("ghost").then_some(Shape::Ghost)
+        },
+        stem: if has("stem-up") {
+            Some("up")
+        } else {
+            has("stem-down").then_some("down")
+        },
         ..stretch(tone.start, tone.end, tone.head.clone())
     }
 }

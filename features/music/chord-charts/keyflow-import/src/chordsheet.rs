@@ -298,17 +298,26 @@ fn heads(line: &str) -> Option<(Head, usize, &str)> {
 /// when it's a chord, or more than a heading.
 pub(crate) fn bracketed_head(name: &str, after: &str) -> Option<Head> {
     // `H7`, `X/Y`: a chord nobody here reads, and no section's name.
-    let odd_chord = heading_of(name).is_none()
-        && !name.contains(char::is_whitespace)
-        && name
-            .find(|c: char| c.is_ascii_digit() || matches!(c, '/' | '#'))
-            .unwrap_or(name.len())
-            <= 3;
+    let odd_chord = heading_of(name).is_none() && !name.contains(char::is_whitespace) && looks_like_a_chord(name);
     if after.trim().is_empty() && !odd_chord && !matches!(mark(name).as_deref(), Some([Mark::NoChord])) {
         heads(&format!("[{name}]")).map(|(head, _, _)| head)
     } else {
         None
     }
+}
+
+/// `H7`, `Hm`, `X/Y`, but not `End`, `V1` or `Ch2`.
+fn looks_like_a_chord(name: &str) -> bool {
+    if name.find(['/', '#']).is_some_and(|at| at <= 3) {
+        return true;
+    }
+    let Some(rest) = name.strip_prefix(|c| matches!(c, 'A'..='H')) else {
+        return false;
+    };
+    let size = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let kind = &rest[..rest.len() - size.len()];
+    let known = matches!(kind, "" | "b" | "m" | "M" | "maj" | "min" | "sus" | "dim" | "aug" | "add");
+    known && !size.starts_with(['1', '3', '8']) || known && size.starts_with("11") || known && size.starts_with("13")
 }
 
 /// `Guitar Solo`, `Last Chorus`: words that end in a section's kind, or begin with one.

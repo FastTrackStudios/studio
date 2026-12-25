@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chart::{BarRange, ChartRefusal, Way};
 use chord_chart::chart::Chart;
-use chord_chart::chart::melody::{Melody, MelodyNote};
+use chord_chart::chart::melody::{Melody, MelodyNote, grace_pitches};
 use chord_chart::chart::track::Track;
 use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
 use chord_chart::chord::{Chord, ChordQuality};
@@ -815,8 +815,12 @@ fn notes(content: &str) -> Vec<(usize, usize, Named)> {
     let bytes = content.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
+    // Inside a `-grace:B3.C4`, whose octaves stand straight after the names.
+    let mut grace = false;
     while at < bytes.len() {
-        let begins = at == 0 || bytes[at - 1].is_ascii_whitespace() || b"<~',".contains(&bytes[at - 1]);
+        grace = bytes[..at].ends_with(b"-grace:") || (grace && !b"- \t".contains(&bytes[at - 1]));
+        let begins =
+            (grace && b":.".contains(&bytes[at - 1])) || at == 0 || bytes[at - 1].is_ascii_whitespace() || b"<~',".contains(&bytes[at - 1]);
         let Some((mut to, note)) = letter_at(content, at).filter(|_| begins) else {
             at += 1;
             continue;
@@ -835,7 +839,7 @@ fn notes(content: &str) -> Vec<(usize, usize, Named)> {
         } else {
             // `C5_4`: an octave only when a duration is set off after it.
             digit(to)
-                .filter(|_| bytes.get(to + 1) == Some(&b'_'))
+                .filter(|_| grace || bytes.get(to + 1) == Some(&b'_'))
                 .map(|octave| (1, (false, octave)))
         };
         if let Some((len, _)) = octave {
@@ -864,8 +868,10 @@ fn pitches(content: &str) -> Option<Vec<i16>> {
         melody
             .notes
             .iter()
-            .filter(|note| note.scale_degree.is_none())
-            .flat_map(sounding)
+            .flat_map(|note| {
+                let own = if note.scale_degree.is_none() { sounding(note) } else { Vec::new() };
+                own.into_iter().chain(graces(note))
+            })
             .collect(),
     )
 }
@@ -876,8 +882,17 @@ fn sounding(written: &MelodyNote) -> Vec<i16> {
     let all = own
         .into_iter()
         .chain(written.extra_pitches.iter().map(|(name, octave)| (name.as_str(), *octave)));
-    all.filter_map(|(name, octave)| Some(i16::from(octave?) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?)))
-        .collect()
+    all.filter_map(|(name, octave)| height(name, octave?)).collect()
+}
+
+/// The pitches of the grace notes before it.
+fn graces(written: &MelodyNote) -> Vec<i16> {
+    let named = written.articulations.iter().filter_map(|mark| grace_pitches(mark)).flatten();
+    named.filter_map(|(name, octave)| height(&name, octave)).collect()
+}
+
+fn height(name: &str, octave: u8) -> Option<i16> {
+    Some(i16::from(octave) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?))
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,10 +1062,15 @@ fn put_melody_back(a: &mut Melody, b: &Melody, by: i8) -> Result<(), String> {
         return Err("its notes would be counted differently in another key".to_owned());
     }
     for (a, b) in a.notes.iter_mut().zip(&b.notes) {
-        let by = if b.scale_degree.is_some() { 0 } else { i16::from(by) };
-        let (now, was) = (sounding(a), sounding(b));
-        if now.len() != was.len() || now.iter().zip(&was).any(|(now, was)| *now != was + by) {
+        let own = if b.scale_degree.is_some() { 0 } else { i16::from(by) };
+        let went = |now: &[i16], was: &[i16], by: i16| now.len() == was.len() && now.iter().zip(was).all(|(now, was)| *now == was + by);
+        if !went(&sounding(a), &sounding(b), own) || !went(&graces(a), &graces(b), i16::from(by)) {
             return Err(format!("the note {b} would come out as {a}"));
+        }
+        for (now, was) in a.articulations.iter_mut().zip(&b.articulations) {
+            if grace_pitches(now).is_some() && grace_pitches(was).is_some() {
+                now.clone_from(was);
+            }
         }
         a.pitch.clone_from(&b.pitch);
         a.octave = b.octave;

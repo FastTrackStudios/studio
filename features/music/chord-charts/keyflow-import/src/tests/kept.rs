@@ -354,3 +354,19 @@ fn a_chord_nobody_reads_is_said_and_no_heading() {
     assert_eq!(bars_of(&done.text), [3], "{}", done.text);
     assert!(done.losses.iter().any(|loss| loss.contains("H7")), "{:?}", done.losses);
 }
+
+#[test]
+fn a_short_heading_that_is_no_chord_opens_its_section() {
+    for name in ["End", "Out", "V1", "Ch2"] {
+        let done = imported("a.cho", format!("[C]a\n[{name}]\n[G]b\n").as_bytes());
+        assert_eq!(bars_of(&done.text), [1, 1], "{name}: {}", done.text);
+        assert_eq!(done.losses, Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_flat_minor_is_minor() {
+    let text = text_of("a.cho", "{key: C}\n{c: Verse}\n[C]a\n{key: Abm}\n{c: Chorus}\n[Abm]b\n");
+    let chart = keyflow_lang::text::chart::parse_chart(&text).unwrap();
+    assert_eq!(chart.key_changes[0].to_key.short_name(), "Abm", "{text}");
+}
