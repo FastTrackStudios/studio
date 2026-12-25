@@ -9,7 +9,7 @@
 //!
 //! Slide sideways anywhere on a cell to turn it (a full sweep is 2.5
 //! cells); double-tap puts it back to rest (the starter's value for that
-//! scene, else the middle). A glow rises behind a knob while its effect
+//! scene, else the middle); Alt and a double-click, its value typed. A glow rises behind a knob while its effect
 //! works, from the rig's output peak.
 //!
 //! Cut: the sub-macro panels (▾), the live level of a level knob's param
@@ -19,8 +19,10 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use signal_widgets::PopupHost;
 use signal_widgets::drag_bus::{DragBus, DragEvent};
 
+use super::menu::{Item, Picked, open_naming};
 use super::tokens::*;
 use crate::adapter::Rig;
 
@@ -248,6 +250,7 @@ fn Cell(
 ) -> Element {
     let rig = use_context::<Rig>();
     let bus = DragBus::try_use();
+    let popups = PopupHost::try_use();
     let height = if tall { "flex: 1; min-height: 44px;" } else { "height: 44px;" };
     let active = use_signal(|| false);
     // While a finger turns it, the cell shows where the finger is (the rig
@@ -318,6 +321,8 @@ fn Cell(
             role: "slider",
             "aria-label": "{label}",
             "aria-valuetext": "{readout}",
+            "data-macro": "{name}",
+            "data-macro-value": "{readout}",
             style: "position: relative; {height} overflow: hidden; background: {bg}; touch-action: none; user-select: none; cursor: ew-resize;",
             onmounted: move |e| {
                 let el = e.data();
@@ -330,7 +335,7 @@ fn Cell(
             onpointerdown: {
                 let send = send.clone();
                 let rig = rig.clone();
-                let name = name.clone();
+                let (name, label, readout, scale) = (name.clone(), label.clone(), readout.clone(), scale.clone());
                 move |e: PointerEvent| {
                     // The press is the cell's to drag: no panning under it.
                     e.prevent_default();
@@ -338,10 +343,23 @@ fn Cell(
                     // A second press within 300 ms of the last: back to rest.
                     let mine = presses() + 1;
                     presses.set(mine);
+                    // With Alt, its value typed.
                     if recent() {
                         recent.set(false);
                         live.set(None);
-                        rig.set_macro(&name, rest);
+                        if e.modifiers().alt() {
+                            let at = e.client_coordinates();
+                            let item = Item::name("value", format!("{label} · {readout}"), "", "Set", Vec::new());
+                            let (rig, name, scale) = (rig.clone(), name.clone(), scale.clone());
+                            let typed = EventHandler::new(move |picked: Picked| {
+                                if let Some(to) = typed_value(&picked.text, &scale, rest) {
+                                    rig.set_macro(&name, to);
+                                }
+                            });
+                            open_naming(popups, at.x, at.y, item, typed);
+                        } else {
+                            rig.set_macro(&name, rest);
+                        }
                         return;
                     }
                     recent.set(true);
@@ -434,6 +452,25 @@ fn Cell(
     }
 }
 
+/// What's typed for a macro of `scale` resting at `rest`, as the cell reads
+/// it out ("50", "50%", "off", "wet", "-20"), as the knob's 0..1. None when
+/// it's no value.
+fn typed_value(text: &str, scale: &str, rest: f64) -> Option<f64> {
+    let text = text.trim().trim_end_matches('%').trim();
+    let number = match text.to_ascii_lowercase().as_str() {
+        "off" => 0.0,
+        "wet" if scale == "wet" => 200.0,
+        // A minus as a phone's keyboard may write it.
+        _ => text.replace('\u{2212}', "-").parse::<f64>().ok().filter(|n| n.is_finite())?,
+    };
+    let to = match scale {
+        "relative" => rest + number / 200.0,
+        "wet" => number / 200.0,
+        _ => number / 100.0,
+    };
+    Some(to.clamp(0.0, 1.0))
+}
+
 /// 0..1 as a whole percentage, for a style.
 fn pct_of(x: f64) -> f64 {
     (x.clamp(0.0, 1.0) * 1000.0).round() / 10.0
@@ -442,3 +479,22 @@ fn pct_of(x: f64) -> f64 {
 const ROTATED: &str = "transform: rotate(180deg);";
 /// The gate's level while it is shut.
 const GATE_SHUT: &str = "#52525b";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_typed_as_the_cell_reads_it_out() {
+        assert_eq!(typed_value("50%", "level", 0.0), Some(0.5));
+        assert_eq!(typed_value(" 140 ", "level", 0.0), Some(1.0), "no further than it turns");
+        assert_eq!(typed_value("100", "wet", 0.5), Some(0.5), "its normal level is the middle");
+        assert_eq!(typed_value("wet", "wet", 0.5), Some(1.0));
+        assert_eq!(typed_value("off", "level", 0.3), Some(0.0));
+        assert_eq!(typed_value("-20", "relative", 0.5), Some(0.4));
+        assert_eq!(typed_value("+20", "relative", 0.5), Some(0.6));
+        assert_eq!(typed_value("loud", "level", 0.0), None);
+        assert_eq!(typed_value("", "level", 0.0), None);
+        assert_eq!(typed_value("nan", "level", 0.0), None);
+    }
+}

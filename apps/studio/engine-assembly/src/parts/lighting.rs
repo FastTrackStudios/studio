@@ -474,6 +474,13 @@ impl Engine {
         }
         self.hold_tested();
         self.drums_opened();
+        // Left on when the song was last shut: a comparison is over by now.
+        let over = self.project.state().no_longer_compared();
+        if !over.is_empty()
+            && let Err(why) = self.project.execute_all(over.into_iter().map(Into::into).collect())
+        {
+            tracing::warn!(%why, "a kit still plays as it was recorded");
+        }
         self.heard_afresh();
     }
 

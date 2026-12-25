@@ -21,13 +21,21 @@ pub const TOLD_MS: f64 = 500.0;
 /// The most of a name that's taken.
 const NAME: usize = 60;
 
+/// `name` as the others see it: a guest's always says so.
+fn shown(name: &str) -> String {
+    match name.trim() {
+        "" | "Guest" => "Guest".to_owned(),
+        name => format!("{} (guest)", name.chars().take(NAME).collect::<String>()),
+    }
+}
+
 /// What a guest does in the session: come, go and say where they are, in the
 /// role their link gives, as one person, named and shown as a guest.
 pub fn held(standing: Standing, from: PeerId, said: Said) -> Said {
     let role = if standing == Standing::Edits { Role::Member } else { Role::Guest };
     let actions = said.actions.into_iter().filter_map(|action| match action {
         SessionAction::Join { name, device, at_ms, .. } => Some(SessionAction::Join {
-            name: format!("{} (guest)", name.trim().chars().take(NAME).collect::<String>()),
+            name: shown(&name),
             kind: PersonKind::Human,
             role,
             device,
@@ -42,5 +50,17 @@ pub fn held(standing: Standing, from: PeerId, said: Said) -> Said {
             device: DeviceId(from.0),
         },
         actions: actions.collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown;
+
+    #[test]
+    fn a_guests_name_always_says_so() {
+        assert_eq!(shown(" Guest "), "Guest");
+        assert_eq!(shown(""), "Guest");
+        assert_eq!(shown("Person 1"), "Person 1 (guest)");
     }
 }

@@ -710,6 +710,11 @@ impl Writer<'_, '_> {
     fn harmonies(&mut self, bar: &Bar, out: &mut Vec<(Ticks, Mark)>) {
         let always = self.score.chart.settings.get(ChartSetting::RepeatChordSymbols).is_some()
             && self.score.chart.settings.repeat_chord_symbols() == RepeatChordSymbols::Always;
+        // A bar the tune rests in would read as a silent one without its chord.
+        let rests = bar
+            .lanes()
+            .0
+            .is_some_and(|lane| lane.iter().all(|tone| matches!(tone.head, Head::Rest)));
         for (nth, sounding) in bar.chords.iter().enumerate() {
             let chord = sounding.chord;
             self.said.pushes += usize::from(chord.push_pull.is_some());
@@ -724,7 +729,7 @@ impl Writer<'_, '_> {
                 .is_some_and(|(before, ends)| *before == harmony && *ends >= bar.at + sounding.start);
             let opens = nth == 0 && bar.opens.is_some();
             self.current = Some((harmony.clone(), bar.at + sounding.end));
-            if !still || opens || always {
+            if !still || opens || always || (nth == 0 && rests) {
                 out.push((
                     sounding.start,
                     Mark::Harmony {
@@ -1122,18 +1127,23 @@ impl Writer<'_, '_> {
                 xml.close();
             }
             Mark::Swing(Some(swing)) => {
-                // In twelfths of the beat: 2:1 is a triplet's.
-                let first = (swing * 12.0).round() as i64;
-                let by = match first {
-                    8 => 4,
-                    9 => 3,
-                    10 => 2,
+                // In twelfths of the beat, where it is so many: 2:1 is a triplet's.
+                let twelfths = (swing * 12.0).round();
+                let (first, whole) = if (swing * 12.0 - twelfths).abs() < 0.01 {
+                    (twelfths as i64, 12)
+                } else {
+                    ((swing * 100.0).round() as i64, 100)
+                };
+                let by = match (first, whole) {
+                    (8, 12) => 4,
+                    (9, 12) => 3,
+                    (10, 12) => 2,
                     _ => 1,
                 };
                 xml.open("sound", &[]);
                 xml.open("swing", &[]);
                 xml.number("first", first / by);
-                xml.number("second", (12 - first) / by);
+                xml.number("second", (whole - first) / by);
                 xml.text("swing-type", &[], "eighth");
                 xml.close();
                 xml.close();

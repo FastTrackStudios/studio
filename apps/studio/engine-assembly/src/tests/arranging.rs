@@ -272,3 +272,102 @@ fn levels_are_matched_and_notes_split() {
     run(&engine, "arrange.split_at_attacks", json!({"on": on(2)})).unwrap();
     assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 13);
 }
+
+fn edit(engine: &Engine, action: impl Into<ProjectAction>) {
+    engine.execute(EngineAction::Project(action.into())).unwrap();
+}
+
+#[test]
+fn levels_turned_together_keep_the_balance_between_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    run(&engine, "arrange.set_gain", json!({"on": on(2), "db": -12.0})).unwrap();
+    run(
+        &engine,
+        "arrange.normalize_items",
+        json!({"on": {"tracks": [1, 2]}, "db": -1.0, "together": true}),
+    )
+    .unwrap();
+    let state = engine.project.state();
+    let [voice_gain, kick_gain] = [1, 2].map(|id| item_editing::gain_of(state.items.get(ItemId(id)).unwrap()));
+    assert!((kick_gain / voice_gain - item_editing::from_db(-12.0)).abs() < 1e-9);
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs())));
+    let loudest = (voice_gain * peak(&voice())).max(kick_gain * peak(&struck(&kicks(), 60.0)));
+    assert!((20.0 * loudest.log10() + 1.0).abs() < 0.05, "{loudest}");
+}
+
+#[test]
+fn a_breath_turned_down_in_a_group_is_a_group_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    put(&engine, dir.path(), 4, "Second mic", &voice());
+    for id in [1, 4] {
+        edit(
+            &engine,
+            ItemAction::SetItemGroup {
+                id: ItemId(id),
+                group: Some(7),
+            },
+        );
+    }
+    run(
+        &engine,
+        "arrange.clean_up",
+        json!({"on": on(1), "breaths": {"lower": 12.0}, "leave": [5.25]}),
+    )
+    .unwrap();
+    let state = engine.project.state();
+    let groups = |track: u64| {
+        let mut items: Vec<_> = state.items.on(TrackId(track)).collect();
+        items.sort_by(|a, b| a.position.total_cmp(&b.position));
+        items.iter().map(|item| item.group.unwrap()).collect::<Vec<u32>>()
+    };
+    assert_eq!(groups(1), [7, 8, 9], "before it, the breath, after it");
+    assert_eq!(groups(4), groups(1), "both mics alike");
+}
+
+#[test]
+fn a_part_with_stretch_markers_and_a_ride_is_sliced_in_place() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    // Markers that change nothing: each piece must still play its own place.
+    for at in [0.0, LENGTH] {
+        let marker = item::StretchMarker::new(at, at);
+        edit(&engine, ItemAction::AddStretchMarker { id: ItemId(3), marker });
+    }
+    let mut ride = Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(3)));
+    ride.points = vec![curve::Point::new(0.0, 0.0), curve::Point::new(LENGTH, 1.0)];
+    edit(&engine, AutomationAction::AddEnvelope { envelope: ride });
+    run(&engine, "arrange.tighten", json!({"on": on(3), "to": {"hits": [2]}})).unwrap();
+    let state = engine.project.state();
+    let pieces: Vec<_> = state.items.on(TrackId(3)).collect();
+    assert!(pieces.len() > 6, "{}", pieces.len());
+    for piece in pieces {
+        let starts = audio_item::warp::Warp::of(piece).at(0.0);
+        assert!((starts - piece.offset).abs() < 1e-6, "plays {starts}, not {}", piece.offset);
+        assert!((starts - piece.position).abs() < 0.05, "moved by milliseconds");
+        let ride = state.automation.on(&Target::ItemVolume(piece.id).address()).unwrap();
+        assert!((ride.points[0].value - piece.offset / LENGTH).abs() < 1e-3, "the ride goes with it");
+    }
+}
+
+#[test]
+fn a_part_that_plays_backwards_isnt_sliced() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    edit(
+        &engine,
+        ItemAction::SetReverse {
+            id: ItemId(3),
+            reversed: true,
+        },
+    );
+    let before = engine.project.state();
+    let refused = run(&engine, "arrange.tighten", json!({"on": on(3), "to": {"hits": [2]}})).unwrap_err();
+    assert!(
+        matches!(&refused, Refusal::Arrange(item_editing::ArrangeError::NothingToDo { why }) if why.contains("backwards")),
+        "{refused:?}"
+    );
+    assert!(engine.project.state() == before);
+}

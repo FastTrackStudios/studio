@@ -12,8 +12,10 @@ kind = "ui"
 [dependencies]
 # The toolbar's button and number, one look for every audio tool.
 audio-editor-view.workspace = true
+item.workspace = true
 item-editing.workspace = true
 project.workspace = true
+tempo-map.workspace = true
 theme.workspace = true
 time.workspace = true
 track.workspace = true
@@ -21,4 +23,3 @@ dioxus.workspace = true
 
 [dev-dependencies]
 audio-item.workspace = true
-item.workspace = true

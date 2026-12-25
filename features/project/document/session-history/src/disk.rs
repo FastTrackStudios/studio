@@ -74,6 +74,7 @@ impl OnDisk {
         }
         let (name, text) = light_show::chosen(&raw);
         let (show, show_stamp) = match name {
+            Some(name) if !light_show::is_name(&name) => return Err(unread(light_show::no_name(text_file))),
             Some(name) => {
                 let file = light_show::file(folder, &name);
                 let stamp = stamp(&file);

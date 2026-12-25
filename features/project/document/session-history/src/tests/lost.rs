@@ -600,3 +600,24 @@ fn a_later_version_is_newer() {
     assert!(crate::newer("26.12.10", "26.12.9") && crate::newer("27.1.0", "26.12.9"));
     assert!(!crate::newer("26.12.9", "26.12.9") && !crate::newer("26.11.5", "26.12.0"));
 }
+
+/// A song's text from somebody else names its light show as a file of
+/// another song: it isn't read, and never written.
+#[test]
+fn a_song_never_plays_or_writes_another_songs_light_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let theirs = dir.path().join("Other/Ignition/Main.ignition");
+    fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    let show = session_text::to_text(&ProjectState::default());
+    fs::write(&theirs, &show).unwrap();
+    let folder = dir.path().join("Song");
+    drop(saved(&folder));
+    let file = folder.join("Song.session");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, session_text::light_show::choosing(&text, "../../Other/Ignition/Main")).unwrap();
+    let session = SessionHistory::new(2);
+    assert!(session.open(&folder).is_err());
+    let _ = session.save(); // Nothing is open: whatever it says, nothing is written.
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), show);
+    assert!(session_text::light_show::read_whole(&file).is_err());
+}
