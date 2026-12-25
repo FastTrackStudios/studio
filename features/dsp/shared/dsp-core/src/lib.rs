@@ -13,12 +13,14 @@
 //!   [`channel`] makes an out-of-range channel unconstructible instead, so the
 //!   clamp happens once and the accesses are total.
 //!
-//! `no_std`, no dependencies, no allocation: these must work on native, in an
+//! `no_std`, and no allocation but in [`resample`] (a file as it loads): these must work on native, in an
 //! `AudioWorklet`, and on an embedded target alike.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // Ported as it was: `golden::golden` is the old layout, kept so paths match.
 #![allow(clippy::module_inception)]
+
+extern crate alloc;
 
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -33,6 +35,7 @@ pub mod time;
 pub mod broken;
 pub mod channel;
 pub mod num;
+pub mod resample;
 
 pub use broken::playable;
 pub use channel::{Channel, PerChannel};

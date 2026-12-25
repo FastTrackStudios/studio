@@ -142,6 +142,13 @@ pub fn make() -> MakeBlock {
     Arc::new(|block: &signal::Block, _making: Making| {
         let start = match block.kind.processor().to_string().trim_start_matches("fts:") {
             "keyed" => return Ok(plain(Box::new(Keyed { held: false }))),
+            "ahead" => {
+                return Ok(plain(Box::new(Ahead {
+                    line: vec![0.0; AHEAD],
+                    at: 0,
+                })));
+            }
+            "tempo" => return Ok(plain(Box::new(Tempo))),
             "drone" => return Ok(plain(Box::new(Drone))),
             "echo" => {
                 return Ok(plain(Box::new(Echo {
@@ -178,4 +185,62 @@ pub fn making() -> Making {
 /// A patch of these blocks, in order: `(id, kind)`.
 pub fn chain(blocks: &[(&str, &str)]) -> signal::Chain {
     signal::Chain::serial("patch", blocks.iter().map(|(id, kind)| signal::Block::signal(*id, *kind)).collect())
+}
+
+/// What [`Ahead`] holds its sound back by, frames.
+pub const AHEAD: usize = 100;
+
+/// The sound [`AHEAD`] frames late, as a lookahead's is, and says so.
+struct Ahead {
+    line: Vec<f32>,
+    at: usize,
+}
+
+impl Processor for Ahead {
+    fn name(&self) -> &'static str {
+        "ahead"
+    }
+    fn ports(&self) -> &[Port] {
+        SOUND
+    }
+    fn latency(&self) -> u32 {
+        AHEAD as u32
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        for n in 0..block.frames as usize {
+            let late = std::mem::replace(&mut self.line[self.at], input.channel(0)[n]);
+            self.at = (self.at + 1) % AHEAD;
+            output.channels_mut().for_each(|channel| channel[n] = late);
+        }
+    }
+}
+
+/// Says the tempo it's told, a thousandth of it; nothing when it's told none.
+struct Tempo;
+
+impl Processor for Tempo {
+    fn name(&self) -> &'static str {
+        "tempo"
+    }
+    fn ports(&self) -> &[Port] {
+        const {
+            &[
+                Port::input::<Audio>("in"),
+                Port::input::<transport::Timeline>("timeline"),
+                Port::output::<Audio>("out"),
+            ]
+        }
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let told = inputs.get::<transport::Timeline>(1).and_then(|events| events.iter().next());
+        let bpm = told.filter(|event| event.playing).map_or(0.0, |event| event.bpm);
+        if let Some(output) = outputs.get_mut::<Audio>(0) {
+            for channel in output.channels_mut() {
+                channel[..block.frames as usize].fill((bpm / 1_000.0) as f32);
+            }
+        }
+    }
 }

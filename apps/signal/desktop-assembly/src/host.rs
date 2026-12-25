@@ -467,6 +467,7 @@ impl Desktop {
             }) else {
                 continue;
             };
+            playing.rig.follow_tempo(tempo.bpm);
             for each in &times {
                 playing.rig.set(&id, &each.block, each.parameter, each.ms);
             }

@@ -184,6 +184,13 @@ pub trait LiveRig: Send + Sync {
     fn health(&self) -> DeviceHealth;
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
+    /// Follow a song's tempo, or a tapped one: what turns in time (a
+    /// tremolo, a wah) keeps to it. The synced delays' times are written
+    /// besides ([`set`](Self::set)). One that plays elsewhere follows the
+    /// transport there, and needn't heed this.
+    fn follow_tempo(&self, bpm: f64) {
+        let _ = bpm;
+    }
     /// Let the rig be heard, or not, beside the others open on its device:
     /// one let go of rings on. A rig alone on its device is always heard,
     /// and needn't heed this.
@@ -392,6 +399,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn rate(&self) -> u32 {
         (**self).rate()
+    }
+    fn follow_tempo(&self, bpm: f64) {
+        (**self).follow_tempo(bpm);
     }
     fn sound(&self, on: bool) {
         (**self).sound(on);

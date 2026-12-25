@@ -145,3 +145,57 @@ fn running_parallel_lanes_allocates_nothing() {
     assert!((levels[120] - 0.2).abs() < 1e-5, "Amp R switched off: {}", levels[120]);
     assert!((levels[199] - 0.4).abs() < 1e-5, "and on again: {}", levels[199]);
 }
+
+/// Two amps side by side, one with a lookahead: they arrive together, as
+/// one sound, and stay so when the lookahead is switched off.
+#[test]
+fn a_lane_waits_for_the_one_that_is_late() {
+    use super::blocks::AHEAD;
+    let late = layer("Late", true, vec![SignalBlock::signal("ahead", "ahead")]);
+    let mut chain = split_and_sum();
+    chain.lanes = vec![layer("Dry", true, vec![gain("dry", 1.0)]), late];
+    let (control, mut rig) = rig(chain);
+    let mut buffers = Rig::new(&rig, &FORMAT);
+    let mut n = 0;
+    let mut click = |rig: &mut PatchesProcessor| {
+        let mut heard = Vec::new();
+        for k in 0..4 {
+            if let Some(input) = buffers.input::<Audio>(0) {
+                for channel in input.channels_mut() {
+                    channel[..128].fill(0.0);
+                    channel[0] = if k == 0 { 0.5 } else { 0.0 };
+                }
+            }
+            buffers.run(rig, &Block::new(n * 128, 128, making().rate));
+            n += 1;
+            heard.extend_from_slice(&buffers.output::<Audio>(0).expect("an output").channel(0)[..128]);
+        }
+        heard
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.abs() > 1e-4)
+            .map(|(at, s)| (at, *s))
+            .collect::<Vec<_>>()
+    };
+    // The patch's own fade in is over first.
+    for _ in 0..10 {
+        click(&mut rig);
+    }
+    assert_eq!(click(&mut rig), [(AHEAD, 1.0)], "one click, both lanes in it");
+    assert!(control.bypass("a/1", "ahead", true));
+    for _ in 0..40 {
+        click(&mut rig);
+    }
+    assert_eq!(click(&mut rig), [(0, 1.0)], "nothing to wait for any more");
+}
+
+#[test]
+fn a_block_in_time_is_told_the_tempo_followed() {
+    let (control, mut rig) = rig(Chain::serial("one", vec![SignalBlock::signal("t", "tempo")]));
+    let mut buffers = Rig::new(&rig, &FORMAT);
+    assert_eq!(play(&mut rig, &mut buffers, 20, 0.5), [0.0, 0.0], "none followed: its own times");
+    control.follow_tempo(90.0);
+    control.follow_tempo(f64::NAN);
+    let told = play(&mut rig, &mut buffers, 1, 0.5);
+    assert!((told[0] - 0.09).abs() < 1e-6, "{told:?}");
+}

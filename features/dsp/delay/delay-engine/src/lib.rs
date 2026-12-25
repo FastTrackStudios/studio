@@ -269,26 +269,30 @@ fn taps(values: &Values) -> (Placed, [Placed; PLACED_TAPS]) {
 }
 
 /// A time in ms: `free_ms`, or (synced) note value `note` at `tempo` (bpm;
-/// without one, the free time). Within the contract's range.
-fn time_ms(sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
-    SyncedTime {
+/// without one, the free time: a host with no transport writes the note's
+/// time there). Within the contract's range; a synced one is halved or
+/// doubled into the machine's own.
+fn time_ms(style: DelayStyle, sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
+    let ms = SyncedTime {
         mode: if sync { TimeMode::Synced } else { TimeMode::Free },
         free_ms,
         division: MusicalTime::from_param(note.round() as i32),
     }
-    .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
+    .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS);
+    if sync { style.note_in_range_ms(ms) } else { ms }
 }
 
 /// Both sides' times, ms.
 fn times(values: &Values, tempo: Option<f64>) -> [f64; 2] {
     let v = &values.0;
     let sync = v[TIME_SYNC] >= 0.5;
-    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
+    let style = values.profile().style;
+    let left = time_ms(style, sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
     // Link mirrors the left time onto the right, note value included.
     let right = if v[LINK] >= 0.5 {
         left
     } else {
-        time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
+        time_ms(style, sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo)
     };
     [left, right]
 }

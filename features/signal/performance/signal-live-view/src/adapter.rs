@@ -641,6 +641,7 @@ impl Rig {
     /// playing: at a tap, and whenever the patch is another or is built again.
     fn keep_tapped(&self) {
         let Some(bpm) = self.live.tapped.get() else { return };
+        self.live.rig.follow_tempo(bpm);
         let profile = self.profile.peek();
         let id = profile.playing_id();
         for each in signal_cues::synced_times(&profile.playing_patch().chain, bpm) {
@@ -2147,7 +2148,7 @@ mod tests {
                 on_edit: Callback::new(|_| Ok(())),
             }));
             assert_eq!(rig.as_preset("delay").expect("a delay").params["mix"], 0.8);
-            let mix = Parameter::new("mix", "Mix").range(0.0, 1.0);
+            let mix = Parameter::new("mix", "Mix", parameters::Unit::Percent, 0.0, 1.0, 0.5);
             rig.nudge("delay", &mix, 0.05);
         });
         let mix = shown.blocks().into_iter().find(|b| b.id == "delay").map(|b| b.params["mix"]);

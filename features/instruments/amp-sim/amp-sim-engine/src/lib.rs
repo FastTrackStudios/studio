@@ -74,7 +74,12 @@ impl Models {
     pub fn load(rig: &amp_sim::Rig, rate: SampleRate, max_frames: u32) -> Result<Models, AmpSimError> {
         let not_a_model = |why| AmpSimError::NotAModel { why };
         let amp = NamProcessor::load(&rig.amp, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
-        let cab = rig.cab.as_ref().map(Convolver::load).transpose().map_err(not_a_model)?;
+        let cab = rig
+            .cab
+            .as_ref()
+            .map(|path| Convolver::load(path, f64::from(rate.hz())))
+            .transpose()
+            .map_err(not_a_model)?;
         Ok(Models { amp, cab })
     }
 
@@ -88,7 +93,7 @@ impl Models {
         let not_a_model = |why| AmpSimError::NotAModel { why };
         let amp = NamProcessor::from_bytes(amp.0, amp.1, f64::from(rate.hz()), max_frames as usize).map_err(not_a_model)?;
         let cab = cab
-            .map(|(bytes, name)| Convolver::from_bytes(bytes, name))
+            .map(|(bytes, name)| Convolver::from_bytes(bytes, name, f64::from(rate.hz())))
             .transpose()
             .map_err(not_a_model)?;
         Ok(Models { amp, cab })

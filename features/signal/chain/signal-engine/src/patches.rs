@@ -9,7 +9,8 @@
 //! ([`processor::Rig`]), their buffers made here, on the control side. A
 //! chain of one lane runs in place; several run side by side, routed by
 //! each lane's `to` and `sends` and summed at the output at their gains
-//! (two amps in parallel). A send by a block's port isn't run here.
+//! (two amps in parallel), each waiting for the latest where they meet
+//! ([`crate::align`]). A send by a block's port isn't run here.
 //!
 //! **A switch** ([`PatchesControl::play`], or the block's
 //! [`signal::PATCH`] value) fades the input out of the patch that was
@@ -25,6 +26,9 @@
 //! **Its blocks' values** go to each block's own controller from the
 //! control side ([`PatchesControl::set`]), every value of the block at once
 //! (as a slot sends them); bypass is an atomic the audio thread reads.
+//! **The tempo** ([`PatchesControl::follow_tempo`]) goes to every block that
+//! takes a timeline, as a transport that always plays: a synced tremolo
+//! turns with the song, not at a stand.
 //! Moved here from Signal Live's rig (`signal-live`, then `studio-engine`).
 
 use std::{
@@ -42,8 +46,10 @@ use audio::{Audio, AudioBuffer};
 use midi::{Midi, MidiEvent};
 use processor::{Direction, Event as _, Format, Inputs, Kind, Outputs, Port, Processor};
 use signal::{Chain, HEARD_FRAMES, Patches, PatchesError};
-use time::{Block, SampleRate};
+use time::{Block, SampleRate, Samples};
+use transport::{Timeline, TimelineEvent};
 
+use crate::align::Wait;
 use crate::ringing::{Lengths, Ringing, equal_power};
 
 /// How many patches left ring on at once: each costs what a patch playing
@@ -88,6 +94,8 @@ pub struct Making {
 struct Told<'a> {
     midi: &'a [MidiEvent],
     at: u32,
+    /// The tempo followed, bpm, when there's one.
+    tempo: Option<f64>,
 }
 
 const ALL_NOTES_OFF: MidiEvent = MidiEvent {
@@ -104,6 +112,11 @@ struct Stage {
     output: usize,
     /// Its MIDI input, among its inputs, when it has one.
     midi: Option<usize>,
+    /// Its timeline input, among its inputs, when it has one.
+    timeline: Option<usize>,
+    /// The tempo it's told while none is followed. Only what stands still
+    /// without one has it: a delay plays the time it's set to instead.
+    unled: Option<f64>,
     /// The engine's frame it has heard MIDI up to.
     heard_to: u64,
     bypass: Arc<AtomicBool>,
@@ -146,12 +159,29 @@ struct Lane {
     mute: bool,
     /// The lane it feeds, by place, instead of the output.
     to: Option<usize>,
-    /// Copies into other lanes: `(lane, gain, taken before its blocks)`.
-    sends: Vec<(usize, f32, bool)>,
+    /// Copies into other lanes.
+    sends: Vec<SendTo>,
+    /// How late the sound is as it goes into its blocks, and as it comes
+    /// out of them, frames after the instrument.
+    starts: usize,
+    ends: usize,
+    /// The instrument waiting for the lanes that feed it, and it for the
+    /// lanes it's summed with.
+    instrument: Wait,
+    summed: Wait,
     /// What runs through it.
     work: AudioBuffer,
     /// What other lanes routed into it this block.
     fed: AudioBuffer,
+}
+
+/// A copy of a lane's sound into another lane.
+struct SendTo {
+    to: usize,
+    gain: f32,
+    /// Taken before its blocks.
+    pre: bool,
+    wait: Wait,
 }
 
 /// What a patch sounds through: the instrument as it goes into the chain,
@@ -198,6 +228,17 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
                 heard.push(event.at(event.offset - told.at));
             }
         }
+        if let Some(timeline) = stage.timeline.and_then(|port| stage.buffers.input::<Timeline>(port)) {
+            timeline.clear();
+            if let Some(bpm) = told.tempo.or(stage.unled) {
+                timeline.push(TimelineEvent {
+                    position: Samples(i64::try_from(block.start).unwrap_or(0)),
+                    playing: true,
+                    bpm,
+                    ..TimelineEvent::default()
+                });
+            }
+        }
         if let Some(input) = stage.buffers.input::<Audio>(stage.input) {
             for (n, to) in input.channels_mut().enumerate() {
                 let from = work.channel(n.min(work.channels().saturating_sub(1)));
@@ -239,30 +280,39 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
     }
 }
 
-/// `from` times `gain` added into `into`, `frames` of each channel.
-fn add(from: &AudioBuffer, into: &mut AudioBuffer, gain: f32, frames: usize) {
-    let last = from.channels().saturating_sub(1);
-    for (n, to) in into.channels_mut().enumerate() {
-        for (to, from) in to[..frames].iter_mut().zip(&from.channel(n.min(last))[..frames]) {
-            *to += from * gain;
+/// Lanes `from` and `to`: `None` when they're the same lane.
+fn both(lanes: &mut [Lane], from: usize, to: usize) -> Option<(&mut Lane, &mut Lane)> {
+    lanes.get_disjoint_mut([from, to]).ok().map(|[from, to]| (from, to))
+}
+
+/// Lane `from`'s sends taken before its blocks (`pre`) or after them, into
+/// the lanes they go to, each as late as that lane's sound is.
+fn send(lanes: &mut [Lane], from: usize, pre: bool, frames: usize) {
+    for s in 0..lanes[from].sends.len() {
+        let to = lanes[from].sends[s].to;
+        let Some((source, target)) = both(lanes, from, to) else { continue };
+        let Lane {
+            sends,
+            work,
+            gain,
+            starts,
+            ends,
+            ..
+        } = source;
+        let send = &mut sends[s];
+        if send.pre != pre {
+            continue;
         }
+        let (late, gain) = if pre { (*starts, send.gain) } else { (*ends, send.gain * *gain) };
+        send.wait
+            .add(target.starts.saturating_sub(late), work, &mut target.fed, gain, frames);
     }
 }
 
-/// Lane `from`'s work (or its input, `pre`) times `gain` into lane `to`'s
-/// feed. Nothing when they're the same lane.
-fn feed(lanes: &mut [Lane], from: usize, to: usize, gain: f32, frames: usize) {
-    if from == to || to >= lanes.len() {
-        return;
-    }
-    let (source, target) = if from < to {
-        let (a, b) = lanes.split_at_mut(to);
-        (&a[from], &mut b[0])
-    } else {
-        let (a, b) = lanes.split_at_mut(from);
-        (&b[0], &mut a[to])
-    };
-    add(&source.work, &mut target.fed, gain, frames);
+/// How many frames `stages` hold the sound back, those switched on.
+fn latency(stages: &[Stage]) -> usize {
+    let on = stages.iter().filter(|stage| !stage.bypass.load(Relaxed));
+    on.map(|stage| stage.processor.latency() as usize).sum()
 }
 
 fn silence(buffer: &mut AudioBuffer, frames: usize) {
@@ -286,7 +336,14 @@ impl Patch {
         let frames = block.frames as usize;
         for lane in &mut self.lanes {
             silence(&mut lane.fed, frames);
+            lane.starts = 0;
+            if run.fresh {
+                lane.instrument.clear();
+                lane.summed.clear();
+                lane.sends.iter_mut().for_each(|send| send.wait.clear());
+            }
         }
+        let latest = self.line_up();
         silence(&mut self.out, frames);
         for at in 0..self.order.len() {
             let i = self.order[at];
@@ -295,40 +352,67 @@ impl Patch {
                     work: lane_work,
                     fed,
                     takes_input,
+                    starts,
+                    instrument,
                     ..
                 } = &mut self.lanes[i];
                 silence(lane_work, frames);
                 if *takes_input {
-                    add(work, lane_work, 1.0, frames);
+                    instrument.add(*starts, work, lane_work, 1.0, frames);
                 }
-                add(fed, lane_work, 1.0, frames);
+                for (n, to) in lane_work.channels_mut().enumerate() {
+                    let fed = &fed.channel(n)[..frames];
+                    to[..frames].iter_mut().zip(fed).for_each(|(to, fed)| *to += fed);
+                }
             }
             if self.lanes[i].mute {
                 continue;
             }
-            for s in 0..self.lanes[i].sends.len() {
-                let (to, gain, pre) = self.lanes[i].sends[s];
-                if pre {
-                    feed(&mut self.lanes, i, to, gain, frames);
-                }
-            }
+            send(&mut self.lanes, i, true, frames);
             let lane = &mut self.lanes[i];
             run_stages(&mut lane.stages, block, told, run, &mut lane.work);
-            let gain = lane.gain;
-            for s in 0..self.lanes[i].sends.len() {
-                let (to, send, pre) = self.lanes[i].sends[s];
-                if !pre {
-                    feed(&mut self.lanes, i, to, send * gain, frames);
-                }
-            }
+            send(&mut self.lanes, i, false, frames);
             match self.lanes[i].to {
-                Some(to) => feed(&mut self.lanes, i, to, gain, frames),
-                None => add(&self.lanes[i].work, &mut self.out, gain, frames),
+                Some(to) => {
+                    if let Some((lane, target)) = both(&mut self.lanes, i, to) {
+                        let wait = target.starts.saturating_sub(lane.ends);
+                        lane.summed.add(wait, &lane.work, &mut target.fed, lane.gain, frames);
+                    }
+                }
+                None => {
+                    let lane = &mut self.lanes[i];
+                    let wait = latest.saturating_sub(lane.ends);
+                    lane.summed.add(wait, &lane.work, &mut self.out, lane.gain, frames);
+                }
             }
         }
         for (n, to) in work.channels_mut().enumerate() {
             to[..frames].copy_from_slice(&self.out.channel(n.min(1))[..frames]);
         }
+    }
+
+    /// How late each lane's sound is as this block starts: a lane starts
+    /// with the latest that feeds it. How late the output is.
+    fn line_up(&mut self) -> usize {
+        let mut latest = 0;
+        for &i in &self.order {
+            let lane = &mut self.lanes[i];
+            if lane.mute {
+                continue;
+            }
+            lane.ends = lane.starts + latency(&lane.stages);
+            let (starts, ends, to) = (lane.starts, lane.ends, lane.to);
+            for s in 0..lane.sends.len() {
+                let SendTo { to, pre, .. } = self.lanes[i].sends[s];
+                let late = if pre { starts } else { ends };
+                self.lanes[to].starts = self.lanes[to].starts.max(late);
+            }
+            match to {
+                Some(to) => self.lanes[to].starts = self.lanes[to].starts.max(ends),
+                None => latest = latest.max(ends),
+            }
+        }
+        latest
     }
 
     /// `through`'s instrument (for `block`) through it, faded in or out as
@@ -408,7 +492,7 @@ fn run_order(lanes: &mut [Lane]) -> Vec<usize> {
                 continue;
             }
             let fed_by_waiting =
-                (0..n).any(|j| !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|(to, _, _)| *to == i)));
+                (0..n).any(|j| !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|send| send.to == i)));
             if !fed_by_waiting {
                 done[i] = true;
                 order.push(i);
@@ -446,6 +530,8 @@ pub struct PatchesControl {
     blocks: Arc<AtomicU64>,
     /// The instrument muted into the chain (the tuner's), tails ringing on.
     muted: Arc<AtomicBool>,
+    /// The tempo followed, bpm, as `f64` bits: 0 while there's none.
+    tempo: Arc<AtomicU64>,
     /// The panics asked for, and those whose patches are built again.
     panics: Arc<Panics>,
     /// What the instrument plays (its first channel, before the mute), and
@@ -454,6 +540,15 @@ pub struct PatchesControl {
 }
 
 impl PatchesControl {
+    /// Follow a song (or a tapped tempo) at `bpm`: every synced block of
+    /// every patch, from the next block on. One that makes no sense is
+    /// ignored.
+    pub fn follow_tempo(&self, bpm: f64) {
+        if bpm.is_finite() && bpm > 0.0 {
+            self.tempo.store(bpm.to_bits(), Relaxed);
+        }
+    }
+
     /// The patches, as `stack/patch` ids, in the rig's order.
     pub fn patches(&self) -> Vec<String> {
         self.tables().iter().map(|built| built.id.clone()).collect()
@@ -724,8 +819,19 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
                 .sends
                 .iter()
                 .filter(|send| send.port.is_none())
-                .filter_map(|send| Some((place(&send.to)?, 10f32.powf(send.gain_db / 20.0), send.pre)))
+                .filter_map(|send| {
+                    Some(SendTo {
+                        to: place(&send.to).filter(|to| *to != at)?,
+                        gain: 10f32.powf(send.gain_db / 20.0),
+                        pre: send.pre,
+                        wait: Wait::new(),
+                    })
+                })
                 .collect(),
+            starts: 0,
+            ends: 0,
+            instrument: Wait::new(),
+            summed: Wait::new(),
             work: AudioBuffer::new(2, making.max_frames),
             fed: AudioBuffer::new(2, making.max_frames),
         });
@@ -805,6 +911,8 @@ fn build_stages(
         let midi = first(Direction::Input, Kind::of::<Midi>());
         stages.push(Stage {
             midi,
+            timeline: first(Direction::Input, Kind::of::<Timeline>()),
+            unled: (block.kind == signal::BlockKind::Signal("modulation".into())).then_some(120.0),
             heard_to: 0,
             buffers: processor::Rig::new(processor.as_ref(), format),
             processor,
@@ -856,6 +964,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
     let (give, swaps) = rtrb::RingBuffer::new(16);
     let (returns, taken_back) = rtrb::RingBuffer::new(64);
+    let tempo = Arc::new(AtomicU64::new(0));
     let control = Arc::new(PatchesControl {
         wanted: wanted.clone(),
         tables: Mutex::new(tables),
@@ -866,6 +975,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         peak: peak.clone(),
         blocks: blocks.clone(),
         muted: muted.clone(),
+        tempo: tempo.clone(),
         panics: panics.clone(),
         heard: Mutex::new((ring, Vec::with_capacity(2 * HEARD_FRAMES))),
     });
@@ -879,6 +989,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         wanted,
         peak,
         blocks,
+        tempo,
         instrument: AudioBuffer::new(2, making.max_frames),
         work: AudioBuffer::new(2, making.max_frames),
         muted,
@@ -907,6 +1018,7 @@ pub struct PatchesProcessor {
     wanted: Arc<AtomicUsize>,
     peak: Arc<AtomicU32>,
     blocks: Arc<AtomicU64>,
+    tempo: Arc<AtomicU64>,
     /// The instrument into the patches, and a patch's sound.
     instrument: AudioBuffer,
     work: AudioBuffer,
@@ -1047,13 +1159,20 @@ impl Processor for PatchesProcessor {
             return;
         };
         let midi = inputs.get::<Midi>(1).map_or(&[][..], |events| events.as_slice());
+        let followed = f64::from_bits(self.tempo.load(Relaxed));
+        let tempo = (followed > 0.0).then_some(followed);
         let split = self
             .pending
             .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
         let peak = match split {
             Some((k, place)) if k < frames => {
                 let before = if k > 0 {
-                    self.render(&Block::new(block.start, k as u32, block.rate), Told { midi, at: 0 }, input, out)
+                    self.render(
+                        &Block::new(block.start, k as u32, block.rate),
+                        Told { midi, at: 0, tempo },
+                        input,
+                        out,
+                    )
                 } else {
                     0.0
                 };
@@ -1061,13 +1180,13 @@ impl Processor for PatchesProcessor {
                 self.wanted.store(place, Relaxed);
                 let after = self.render(
                     &Block::new(block.start + k as u64, (frames - k) as u32, block.rate),
-                    Told { midi, at: k as u32 },
+                    Told { midi, at: k as u32, tempo },
                     input,
                     out,
                 );
                 before.max(after)
             }
-            _ => self.render(block, Told { midi, at: 0 }, input, out),
+            _ => self.render(block, Told { midi, at: 0, tempo }, input, out),
         };
         let peak = if silent || self.out_level < 1.0 {
             self.fade_out(silent, frames, out)

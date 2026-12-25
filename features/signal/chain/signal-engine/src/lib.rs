@@ -27,6 +27,7 @@
 //! Host values cross to the audio thread through atomics and a changed
 //! mask; block values as the chain controller's commands.
 
+mod align;
 pub mod patches;
 pub mod rack;
 mod ringing;

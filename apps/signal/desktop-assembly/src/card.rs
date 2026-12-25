@@ -353,6 +353,9 @@ impl LiveRig for CardRig {
     fn rate(&self) -> u32 {
         rate_and_block(&self.card.setup).0
     }
+    fn follow_tempo(&self, bpm: f64) {
+        self.control.follow_tempo(bpm);
+    }
     fn sound(&self, on: bool) {
         self.seat.sound(on);
     }
