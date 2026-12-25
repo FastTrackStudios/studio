@@ -983,7 +983,7 @@ impl Desktop {
                 Some(setlist::Piece::Song { part, .. }) => part.map(|part| part.end),
                 _ => None,
             };
-            let hear = set.map(|set| set.hear).unwrap_or_default();
+            let hear = set.map(|set| set.details.hear).unwrap_or_default();
             (entry, session_file(Path::new(folder.as_deref()?))?, hear, end)
         };
         let start = self.entry_start(entry).max(0.0);

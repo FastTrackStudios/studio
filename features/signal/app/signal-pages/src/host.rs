@@ -166,7 +166,9 @@ pub struct Tick {
 pub enum Transport {
     /// From where the bar stands, seconds into the song (a show followed
     /// plays from where it is itself).
-    Play { from: f64 },
+    Play {
+        from: f64,
+    },
     Stop,
     /// To this many seconds into the song playing.
     Seek(f64),

@@ -131,7 +131,11 @@ impl Beside {
             };
             self.taken += 1;
             // Cut, it goes; else it comes.
-            let step = if self.taken <= self.counts.cut.load(Acquire) { -1.0 / FADE } else { 1.0 / FADE };
+            let step = if self.taken <= self.counts.cut.load(Acquire) {
+                -1.0 / FADE
+            } else {
+                1.0 / FADE
+            };
             self.gain = (self.gain + step).clamp(0.0, 1.0);
             *left += l * self.gain;
             *right += r * self.gain;

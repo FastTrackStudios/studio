@@ -53,10 +53,18 @@ fn open(home: &std::path::Path, song: Option<Kept>) -> (Desktop, Vec<EntryId>) {
     for title in ["Paper Boats", "Harbor"] {
         let folder = home.join("songs").join(title);
         std::fs::create_dir_all(&folder).expect("the song's folder");
-        std::fs::write(folder.join(format!("{title}.session")), session_text::to_text(&project::ProjectState::default())).expect("its session");
+        std::fs::write(
+            folder.join(format!("{title}.session")),
+            session_text::to_text(&project::ProjectState::default()),
+        )
+        .expect("its session");
     }
     std::fs::create_dir_all(home.join("setlists")).expect("the sets' folder");
-    std::fs::write(home.join("setlists/Sunday.setlist"), "# Sunday\n\n../songs/Paper Boats\n../songs/Harbor\n").expect("the set");
+    std::fs::write(
+        home.join("setlists/Sunday.setlist"),
+        "# Sunday\n\n../songs/Paper Boats\n../songs/Harbor\n",
+    )
+    .expect("the set");
     let desktop = Desktop::open(Plan {
         mode: Mode::Standalone,
         songs: home.join("songs"),
@@ -93,7 +101,10 @@ fn play_with_no_show_plays_the_sets_song_and_the_bar_goes_by_it() {
     assert_eq!(kept.asked(), ["play Paper Boats.session from 0"], "the first, before any is chosen");
     kept.0.1.set(kept.now().map(|now| Now { seconds: 12.0, ..now }));
     let tick = desktop.tick();
-    assert_eq!((tick.transport, tick.seconds, tick.following), (Some(true), Some(12.0), Some((entries[0], true))));
+    assert_eq!(
+        (tick.transport, tick.seconds, tick.following),
+        (Some(true), Some(12.0), Some((entries[0], true)))
+    );
 
     assert!(desktop.transport(Transport::Seek(3.0)) && desktop.transport(Transport::Stop));
     assert_eq!(kept.asked(), ["seek 3", "stop"]);

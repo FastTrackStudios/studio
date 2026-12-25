@@ -85,8 +85,10 @@ fn rigs_on(card: Arc<SharedCard>, home: &Path) -> MakeRig {
 }
 
 /// The interface the setup in Signal's home `home` chooses.
-fn interface_in(home: &Path) -> signal_performance::RigSetup {
-    choose_interface(&signal_performance_store::open_setup(&signal_performance_store::setup_path_in(home)))
+fn interface_in(home: &Path) -> signal_performance::setup::RigSetup {
+    choose_interface(&signal_performance_store::open_setup(&signal_performance_store::setup_path_in(
+        home,
+    )))
 }
 
 /// Signal's home: where the profiles, the setup, the captures and the

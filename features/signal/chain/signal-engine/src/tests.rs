@@ -3,9 +3,9 @@
 architect::rt::count_allocations!();
 
 // The made-up blocks the patches' tests run.
+mod beside;
 #[path = "tests/patches/blocks.rs"]
 mod blocks;
-mod beside;
 mod conformance;
 mod no_alloc;
 mod parallel;

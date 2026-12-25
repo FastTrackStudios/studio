@@ -106,7 +106,9 @@ impl Feed {
             answered: 0,
             ringing: 0.0,
         };
-        let started = std::thread::Builder::new().name("signal song".into()).spawn(move || desk.run(&asked));
+        let started = std::thread::Builder::new()
+            .name("signal song".into())
+            .spawn(move || desk.run(&asked));
         if let Err(why) = started {
             tracing::warn!(%why, "signal: songs aren't played here");
         }
@@ -444,7 +446,11 @@ fn engine(rate: u32) -> Result<Engine, String> {
 
 /// Where the last thing that sounds ends, seconds.
 fn end_of(song: &ProjectState) -> f64 {
-    let sounds = song.items.all().iter().filter(|item| matches!(item.kind.as_str(), "audio" | "midi"));
+    let sounds = song
+        .items
+        .all()
+        .iter()
+        .filter(|item| matches!(item.kind.as_str(), "audio" | "midi"));
     sounds.map(item::Item::end).fold(0.0, f64::max)
 }
 

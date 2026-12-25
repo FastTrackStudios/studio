@@ -140,7 +140,9 @@ fn at_its_end_a_song_stops_and_plays_again_from_its_start() {
     let ended = song.now().expect("still on");
     assert!((ended.seconds - 1.0).abs() < 1e-6, "{ended:?}");
     song.play(asked(&session, ended.seconds, Hearing::Stems));
-    until(&mut card, "its start", |_| song.now().is_some_and(|now| now.playing && now.seconds > 0.0 && now.seconds < 0.5));
+    until(&mut card, "its start", |_| {
+        song.now().is_some_and(|now| now.playing && now.seconds > 0.0 && now.seconds < 0.5)
+    });
 }
 
 #[test]
@@ -160,7 +162,9 @@ fn a_part_of_a_session_ends_at_its_end_and_starts_again_at_its_start() {
     song.seek(ended - 1e-4);
     assert!(!song.now().expect("still on").playing);
     song.play(part(ended - 1e-4));
-    until(&mut card, "the part's start", |_| song.now().is_some_and(|now| now.playing && now.seconds > 1.0 && now.seconds < 1.5));
+    until(&mut card, "the part's start", |_| {
+        song.now().is_some_and(|now| now.playing && now.seconds > 1.0 && now.seconds < 1.5)
+    });
 }
 
 #[test]
