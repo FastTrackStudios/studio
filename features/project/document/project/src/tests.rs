@@ -1941,9 +1941,12 @@ mod edit_groups {
         }
     }
 
+    /// The snare has no Take 2 (it is named something else): the gesture
+    /// leaves it as it plays, and where a later one takes from a take it has,
+    /// it follows, playing what it played wherever it can't.
     #[test]
-    fn a_track_of_the_group_without_the_take_is_refused_and_one_outside_a_group_comps_alone() {
-        use comping::{Area, CompId};
+    fn a_track_of_the_group_without_the_take_keeps_what_it_plays_there_and_one_outside_a_group_comps_alone() {
+        use comping::{Area, Choice, CompId};
         let mut kit = kit();
         let rename = LaneAction {
             owner: Owner::Track(TrackId(2)),
@@ -1963,13 +1966,23 @@ mod edit_groups {
                 area: Area::new(0.0, 1.0, LaneId(2)),
             },
         ];
-        assert_eq!(
-            kit.comped_across_group(TrackId(1), &swipe),
-            Err(ProjectError::Project(ProjectRefusal::LanesDiffer {
-                lane: "Take 2".into(),
-                tracks: vec![TrackId(2)]
-            }))
-        );
+        let swiped = done(&kit, &kit.comped_across_group(TrackId(1), &swipe).unwrap());
+        let snare = |project: &ProjectState| project.comping(Owner::Track(TrackId(2)));
+        assert_eq!(snare(&swiped), snare(&kit), "left alone");
+        let plays = LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: C::PlayLane { lane: LaneId(12) },
+        };
+        let swiped = done(&swiped, &[plays]);
+        let more = [C::AddCompArea {
+            comp: CompId(1),
+            area: Area::new(1.0, 3.0, LaneId(1)),
+        }];
+        let more = done(&swiped, &swiped.comped_across_group(TrackId(1), &more).unwrap());
+        let snare = snare(&more);
+        let comp = snare.comps().iter().find(|comp| comp.name == "Comp").expect("the snare's");
+        assert_eq!(comp.areas, [Area::new(0.0, 1.0, LaneId(12)), Area::new(1.0, 3.0, LaneId(11))]);
+        assert_eq!(snare.active(), Some(Choice::Comp(comp.id)));
         let alone = [
             C::CreateComp {
                 id: CompId(1),

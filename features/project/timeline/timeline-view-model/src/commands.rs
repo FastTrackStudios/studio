@@ -350,7 +350,16 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         if comping.apply(&action).is_err() {
             continue;
         }
-        let actions = crate::drag::heard(project, *track, comp.id, vec![action]);
+        let actions = if crate::drag::finished(project, *track).is_some() {
+            // Swapped in a new comp of the edit, not in the one behind it.
+            let Some(area) = comping.apply(&action).ok().and_then(|swapped| Some(swapped.comp(comp.id)?.areas[index as usize])) else {
+                continue;
+            };
+            let comp = crate::drag::swipe_comp(project, *track);
+            crate::drag::first_comp(project, *track, comp, CompingAction::AddCompArea { comp, area })
+        } else {
+            crate::drag::heard(project, *track, comp.id, vec![action])
+        };
         let follows = !group.is_some_and(|group| apart.contains(&group));
         let spread = follows.then(|| project.comped_across_group(*track, &actions).ok()).flatten();
         if let Some(spread) = spread {
