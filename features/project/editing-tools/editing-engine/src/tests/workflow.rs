@@ -782,6 +782,16 @@ fn a_fix_by_bar_and_beat_moves_the_event_there() {
     );
     assert!(group(&without).event(&first.id).is_none());
     assert_eq!(without.items, song.items, "the sound stays");
+    let decided = EditRequest::Apply {
+        group: GROUP,
+        decisions: editing::request::Decisions {
+            remove: vec![first.id.clone()],
+            ..Default::default()
+        },
+        list: None,
+    };
+    let (decided, ..) = run(&engine, &song, decided);
+    assert!(group(&decided).event(&first.id).is_none(), "a decision takes a marker away too");
     let nowhere = engine.edit(
         song,
         EditRequest::Fix {

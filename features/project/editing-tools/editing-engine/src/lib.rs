@@ -381,7 +381,9 @@ impl EditingEngine {
                     let matched = slip_dsp::list::match_list(&slip_dsp::list::EditList::from_contract(list), &strokes);
                     edit.targets.extend(matched.targets);
                 }
-                cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
+                let mut outcome = cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?;
+                outcome.editing.extend(markers_gone(&group, &edit));
+                outcome
             }
             EditRequest::Fix { fixes, .. } => {
                 let mut edit = Self::fix(song, &group, fixes)?;
@@ -407,12 +409,7 @@ impl EditingEngine {
                         placed: edit.targets.iter().map(|(id, at)| (EventId(id.clone()), Some(*at))).collect(),
                     });
                 }
-                if !edit.remove.is_empty() {
-                    outcome.editing.push(EditingAction::RemoveEditEvents {
-                        id: group.id,
-                        ids: edit.remove.iter().cloned().map(EventId).collect(),
-                    });
-                }
+                outcome.editing.extend(markers_gone(&group, &edit));
                 outcome
             }
             EditRequest::QuantizeEvents {
@@ -748,6 +745,13 @@ impl EditingEngine {
 
 /// Says on a MIDI item which edit group's hits it was written from.
 const WRITTEN_FROM: &str = "written_from";
+
+/// The markers `edit` takes away gone from the group, so the next quantize
+/// finds none there.
+fn markers_gone(group: &EditGroup, edit: &Edit) -> Option<EditingAction> {
+    let ids: Vec<EventId> = edit.remove.iter().cloned().map(EventId).collect();
+    (!ids.is_empty()).then_some(EditingAction::RemoveEditEvents { id: group.id, ids })
+}
 
 /// What `event` rides, when that plays and is no quieter: it moves with that
 /// alone (the solve's rule).
