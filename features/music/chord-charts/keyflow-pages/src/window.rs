@@ -82,13 +82,13 @@ pub fn KeyflowWindow(
             });
         }
     });
-    // With no page to have the keyboard (Home), the window has it: what had
+    // With no page to have the keyboard (Home, the setlists), the window has it: what had
     // it is gone with the page, or with the field just closed.
     let mut frame = use_signal(|| None::<std::rc::Rc<MountedData>>);
     use_effect(move || {
         let _asked = keyflow.keys_asked.read();
         let field = keyflow.naming.read().is_some() || *keyflow.transposing.read();
-        if keyflow.space() == SpaceId::Home
+        if keyflow.space() != SpaceId::Chart
             && !field
             && let Some(frame) = frame.read().clone()
         {
