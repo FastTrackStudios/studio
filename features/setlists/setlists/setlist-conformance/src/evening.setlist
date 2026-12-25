@@ -1,5 +1,5 @@
 // A setlist: Studio reads and writes it. Songs are named by their id.
-version 1
+version 2
 id evening_2026-12-27
 name "Evening"
 date 2026-12-27
