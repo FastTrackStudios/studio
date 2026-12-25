@@ -359,6 +359,8 @@ pub struct Reverb {
     /// The block in `f64`, left and right.
     /// The tempo the playing values are resolved at (`None` before any).
     tempo: Option<f64>,
+    /// It has played a block: something may ring in it.
+    has_played: bool,
     /// The block's runs of the timeline (room for [`RUNS`]).
     follow: Follow,
     runs: Vec<Run>,
@@ -418,6 +420,7 @@ impl Reverb {
             chain,
             values,
             None,
+            false,
             Follow::default(),
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
@@ -606,7 +609,7 @@ impl Processor for ReverbProcessor {
                 (run.offset + run.frames) as usize
             };
             if self.tempo != Some(run.bpm) {
-                let first = self.tempo.is_none();
+                let first = self.tempo.is_none() && !self.has_played;
                 self.tempo = Some(run.bpm);
                 self.playing_at.set(run.bpm);
                 if first {
@@ -628,6 +631,7 @@ impl Processor for ReverbProcessor {
         if at < frames {
             self.chain.process(&mut self.left[at..frames], &mut self.right[at..frames]);
         }
+        self.has_played = true;
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

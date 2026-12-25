@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 transient.workspace = true
 transient-dsp.workspace = true
+dsp-core.workspace = true
 parameters.workspace = true
 processor.workspace = true
 audio.workspace = true

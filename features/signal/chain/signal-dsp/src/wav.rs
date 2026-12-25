@@ -14,12 +14,12 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([*s.first()?, *s.get(1)?, *s.get(2)?, *s.get(3)?]))
 }
 
-/// The first channel of a WAV file, as `f32` in −1…1.
+/// The first channel of a WAV file, as `f32` in −1…1, and its sample rate.
 ///
 /// # Errors
 ///
 /// A short description when it isn't a WAV this reads.
-pub fn first_channel(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
+pub fn first_channel(bytes: &[u8]) -> Result<(Vec<f32>, u32), &'static str> {
     if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
         return Err("not a RIFF/WAVE file");
     }
@@ -33,6 +33,7 @@ pub fn first_channel(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
             b"fmt " => {
                 let tag = u16_at(bytes, body).ok_or("short fmt chunk")?;
                 let channels = u16_at(bytes, body.saturating_add(2)).ok_or("short fmt chunk")?;
+                let rate = u32_at(bytes, body.saturating_add(4)).ok_or("short fmt chunk")?;
                 let bits = u16_at(bytes, body.saturating_add(14)).ok_or("short fmt chunk")?;
                 // WAVE_FORMAT_EXTENSIBLE: the real tag is the sub-format's first two bytes.
                 let tag = if tag == 0xfffe {
@@ -40,12 +41,12 @@ pub fn first_channel(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
                 } else {
                     tag
                 };
-                format = Some((tag, channels.max(1), bits));
+                format = Some((tag, channels.max(1), bits, rate));
             }
             b"data" => {
-                let (tag, channels, bits) = format.ok_or("data before fmt")?;
+                let (tag, channels, bits, rate) = format.ok_or("data before fmt")?;
                 let data = bytes.get(body..end.min(bytes.len())).ok_or("short data chunk")?;
-                return decode(data, tag, usize::from(channels), bits);
+                return Ok((decode(data, tag, usize::from(channels), bits)?, rate));
             }
             _ => {}
         }
@@ -110,7 +111,7 @@ mod tests {
     fn reads_what_it_writes() {
         let ir = [1.0_f32, 0.5, -0.25, 0.0];
         let back = first_channel(&write_mono_f32(&ir, 48_000));
-        assert_eq!(back.as_deref(), Ok(&ir[..]));
+        assert_eq!(back, Ok((ir.to_vec(), 48_000)));
         assert!(first_channel(b"nope").is_err());
     }
 }

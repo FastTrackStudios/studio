@@ -57,7 +57,7 @@ impl SampleEngine {
             rr: rr_idx,
         }) else {
             self.sample_misses.set(self.sample_misses.get().saturating_add(1));
-            self.record_sample_miss(format!(
+            self.record_sample_miss(format_args!(
                 "section={section} artic={artic_id} mic={mic} dynamic={dynamic} note={note} direction={direction:?} rr={rr_idx}"
             ));
             tracing::debug!(
@@ -227,12 +227,12 @@ impl SampleEngine {
     pub(crate) fn record_cache_miss(&self, path: &Path) {
         push_recent(
             &mut self.recent_cache_misses.borrow_mut(),
-            path.display().to_string(),
+            format_args!("{}", path.display()),
             RECENT_MISS_LIMIT,
         );
     }
 
-    pub(crate) fn record_sample_miss(&self, label: String) {
+    pub(crate) fn record_sample_miss(&self, label: std::fmt::Arguments<'_>) {
         push_recent(&mut self.recent_sample_misses.borrow_mut(), label, RECENT_MISS_LIMIT);
     }
 

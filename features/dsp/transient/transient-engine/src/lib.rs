@@ -15,6 +15,7 @@
 //! signal chain, is where keying lives).
 
 use audio::Audio;
+use dsp_core::Glide;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -127,6 +128,8 @@ pub struct Transient {
     shaper: TransientDesigner,
     /// The output gain, as a factor.
     output: f64,
+    /// The output gain, on its way there.
+    level: Glide,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -148,7 +151,12 @@ impl Transient {
     pub fn with_values(values: Values, rate: SampleRate) -> (TransientController, TransientProcessor) {
         let mut shaper = TransientDesigner::new(f64::from(rate.hz()));
         sync(&mut shaper, &values);
-        Transient::pair((values, transient::parameters()), shaper, values.output())
+        Transient::pair(
+            (values, transient::parameters()),
+            shaper,
+            values.output(),
+            Glide::new(f64::from(rate.hz())),
+        )
     }
 }
 
@@ -234,7 +242,12 @@ impl Processor for TransientProcessor {
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);
         for k in 0..frames {
-            let (left, right) = tick(&mut self.shaper, self.output, input.channel(0)[k], input.channel(1.min(last))[k]);
+            let (left, right) = tick(
+                &mut self.shaper,
+                self.level.next(self.output),
+                input.channel(0)[k],
+                input.channel(1.min(last))[k],
+            );
             out.channel_mut(0)[k] = left;
             if out.channels() > 1 {
                 out.channel_mut(1)[k] = right;

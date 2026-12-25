@@ -340,6 +340,31 @@ impl PresetFiles {
             .expect("a free name")
     }
 
+    /// Old Studio's presets each in a file of its own, and its files put
+    /// aside (`.json.old`): one of its files holds several presets, and its
+    /// modules name its blocks, so none can be renamed or deleted alone.
+    fn part_with_old(&self, user: &Path, kept: &mut Kept) -> Result<(), SignalError> {
+        let is_old = |path: &Path| path.extension().is_some_and(|e| e == "json");
+        let old: Vec<(PresetId, PathBuf)> = kept
+            .files
+            .iter()
+            .filter(|(_, path)| is_old(path))
+            .map(|(id, path)| (id.clone(), path.clone()))
+            .collect();
+        for (id, _) in &old {
+            let Some(one) = One::find(&kept.user, id) else { continue };
+            let path = self.new_path(user, &one, &kept.files);
+            Self::write(&path, &one)?;
+            kept.files.insert(id.clone(), path);
+        }
+        for (_, path) in &old {
+            if path.exists() {
+                fs::rename(path, path.with_extension("json.old")).map_err(|why| files_error(format!("{}: {why}", path.display())))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Write `one` to `path`, whole or not at all.
     fn write(path: &Path, one: &One) -> Result<(), SignalError> {
         if let Some(dir) = path.parent() {
@@ -363,6 +388,11 @@ impl PresetLibrary for PresetFiles {
         let (all, chain) = kept.factory.with(&kept.user).apply(&chain, &action)?;
         let user = all.without(&kept.factory);
         if let Some(folder) = self.user.clone() {
+            if let PresetAction::RenamePreset { id, .. } | PresetAction::DeletePreset { id } = &action
+                && kept.files.get(id).and_then(|path| path.extension()).is_some_and(|e| e == "json")
+            {
+                self.part_with_old(&folder, &mut kept)?;
+            }
             match &action {
                 PresetAction::SaveBlockPreset { id, .. }
                 | PresetAction::SaveModulePreset { id, .. }

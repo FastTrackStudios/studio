@@ -54,9 +54,15 @@ impl Held {
     /// End it from `offset`; what doesn't fit in `out` stays held. Whether
     /// it all fitted.
     pub fn end(&mut self, offset: u32, out: &mut Events<MidiEvent>) -> bool {
+        self.let_go(offset, |event| out.push(event))
+    }
+
+    /// End it from `offset`; what `each` doesn't take (false) stays held.
+    /// Whether it took it all.
+    pub fn let_go(&mut self, offset: u32, mut each: impl FnMut(MidiEvent) -> bool) -> bool {
         for (channel, notes) in self.notes.iter_mut().enumerate() {
             while *notes != 0 {
-                if !out.push(MidiEvent::note_off(offset, channel as u8, notes.trailing_zeros() as u8)) {
+                if !each(MidiEvent::note_off(offset, channel as u8, notes.trailing_zeros() as u8)) {
                     return false;
                 }
                 *notes &= *notes - 1;
@@ -65,7 +71,7 @@ impl Held {
         for (controller, channels) in LEANED_ON.iter().zip(&mut self.leaned) {
             while *channels != 0 {
                 let bytes = [0xb0 | channels.trailing_zeros() as u8, *controller, 0];
-                if !out.push(MidiEvent { offset, bytes }) {
+                if !each(MidiEvent { offset, bytes }) {
                     return false;
                 }
                 *channels &= *channels - 1;
@@ -73,25 +79,12 @@ impl Held {
         }
         while self.bent != 0 {
             let bytes = [0xe0 | self.bent.trailing_zeros() as u8, 0, 0x40];
-            if !out.push(MidiEvent { offset, bytes }) {
+            if !each(MidiEvent { offset, bytes }) {
                 return false;
             }
             self.bent &= self.bent - 1;
         }
         true
-    }
-
-    /// This and what `other` holds.
-    #[must_use]
-    pub fn with(mut self, other: &Held) -> Held {
-        for (notes, more) in self.notes.iter_mut().zip(&other.notes) {
-            *notes |= more;
-        }
-        for (channels, more) in self.leaned.iter_mut().zip(&other.leaned) {
-            *channels |= more;
-        }
-        self.bent |= other.bent;
-        self
     }
 }
 

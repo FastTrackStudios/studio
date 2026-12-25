@@ -501,6 +501,15 @@ pub fn device_names() -> (Vec<String>, Vec<String>) {
     )
 }
 
+impl SoundCard {
+    /// Whether the output's device, and the input's, has gone since they were
+    /// opened (unplugged), to be read without the card: until it's opened again.
+    #[must_use]
+    pub fn losses(&self) -> [Arc<AtomicBool>; 2] {
+        [self.lost.output.clone(), self.lost.input.clone()]
+    }
+}
+
 impl AudioDevice for SoundCard {
     fn name(&self) -> String {
         let device = output_device(&self.choice);

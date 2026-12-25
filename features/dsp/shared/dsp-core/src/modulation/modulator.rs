@@ -36,6 +36,10 @@ pub struct Modulator {
     /// Whether to invert the pattern output (1 - y).
     pub invert: bool,
 
+    /// How far the cycle's middle is moved, -1 to 1 ([`groove_warp`]): the
+    /// same cycles, swung.
+    pub groove: f64,
+
     /// Stereo offset in phase units (-0.5..0.5).
     pub stereo_offset: f64,
 
@@ -61,6 +65,7 @@ impl Modulator {
             max: 1.0,
             offset: 0.0,
             invert: false,
+            groove: 0.0,
             stereo_offset: 0.0,
             raw_y: 0.5,
             output: 0.5,
@@ -95,7 +100,8 @@ impl Modulator {
         }
 
         // Advance phase
-        let phase = self.trigger.tick(transport);
+        let played = self.trigger.tick(transport);
+        let phase = groove_warp(played, self.groove);
 
         // Evaluate pattern
         let pattern = self.patterns.active();
@@ -117,8 +123,9 @@ impl Modulator {
 
         // Stereo offset calculation
         if self.stereo_offset.abs() > 1e-10 {
-            let phase2 = (phase + self.stereo_offset).fract();
-            let raw2 = pattern.get_y(if phase2 < 0.0 { phase2 + 1.0 } else { phase2 });
+            let phase2 = (played + self.stereo_offset).fract();
+            let phase2 = if phase2 < 0.0 { phase2 + 1.0 } else { phase2 };
+            let raw2 = pattern.get_y(groove_warp(phase2, self.groove));
             let inv2 = if self.invert { 1.0 - raw2 } else { raw2 };
             let scaled2 = (self.min + (self.max - self.min) * inv2 + self.offset).clamp(0.0, 1.0);
             // Use a separate smoother instance would be ideal, but for simplicity
@@ -236,6 +243,35 @@ impl DualModulator {
 impl Default for DualModulator {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Apply groove (swing/shuffle) warp to a modulation phase.
+///
+/// `groove` in -1..1:
+/// - 0 = even (50/50 split)
+/// - +1 = swing (first beat gets 2/3 duration, triplet feel)
+/// - -1 = shuffle (first beat gets 1/3 duration)
+///
+/// The phase is assumed to be in [0, 1) representing one full modulation cycle.
+#[inline]
+pub fn groove_warp(phase: f64, groove: f64) -> f64 {
+    if groove.abs() < 1e-10 {
+        return phase;
+    }
+
+    // Split point: where beat 2 starts.
+    // At groove=0: split=0.5 (even)
+    // At groove=+1 (swing): split=2/3 (first beat longer)
+    // At groove=-1 (shuffle): split=1/3 (first beat shorter)
+    let split = groove.mul_add(1.0 / 6.0, 0.5); // maps -1..1 to 1/3..2/3
+
+    if phase < split {
+        // First half: remap [0, split) -> [0, 0.5)
+        phase * 0.5 / split
+    } else {
+        // Second half: remap [split, 1.0) -> [0.5, 1.0)
+        0.5 + (phase - split) * 0.5 / (1.0 - split)
     }
 }
 

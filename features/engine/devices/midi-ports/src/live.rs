@@ -6,8 +6,9 @@
 //!   it reads every input ([`InputReader::read_block`]) and hands each
 //!   message to every [`Tap`] whose [`Route`] takes it.
 //! - [`LiveInput`] is a tap's node in the graph: what its tap was handed
-//!   this block, on its `out`, while it's [`Heard`]. A note it let through
-//!   is ended when hearing stops, so nothing hangs.
+//!   this block, on its `out`, while it's [`Heard`]. A note or a sustain
+//!   pedal it let through is ended when hearing stops or its route is
+//!   another, so nothing hangs.
 //! - [`MidiInControl`] is the control side: it gives the audio thread the
 //!   reader once the ports are open, and makes, re-routes and drops taps.
 //!   Whatever the audio thread stops using comes back here to be freed.
@@ -33,10 +34,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
 
-use crate::{
-    Clock, InputReader, OutputWriter,
-    queues::{INPUT_SLOTS, RESET},
-};
+use crate::{Clock, InputReader, OutputWriter};
 
 /// Tracks whose input can be heard at once.
 pub const TAPS: usize = 64;
@@ -113,21 +111,7 @@ pub struct TapId(usize);
 
 struct Tap {
     route: Route,
-    to: Producer<Handed>,
-}
-
-/// A message on its way to a tap, and the input slot it came in on (none:
-/// every slot's, a [`RESET`] alone).
-struct Handed {
-    slot: Option<u8>,
-    event: MidiEvent,
-}
-
-impl Tap {
-    /// What it let through ends: nothing after says so.
-    fn end(&mut self) {
-        let _ = self.to.push(Handed { slot: None, event: RESET });
-    }
+    to: Producer<MidiEvent>,
 }
 
 #[expect(
@@ -139,7 +123,7 @@ enum ToAudio {
     Writer(OutputWriter),
     Out(usize, Consumer<ToPort>),
     Unout(usize),
-    Tap(usize, Route, Producer<Handed>),
+    Tap(usize, Route, Producer<MidiEvent>),
     Route(usize, Route),
     Untap(usize),
 }
@@ -149,7 +133,7 @@ enum ToAudio {
     reason = "handed back from the audio thread whole through a queue; boxing here would allocate there"
 )]
 enum FromAudio {
-    Tap(#[allow(dead_code)] Producer<Handed>),
+    Tap(#[allow(dead_code)] Producer<MidiEvent>),
     Out(#[allow(dead_code)] Consumer<ToPort>),
     Writer(#[allow(dead_code)] OutputWriter),
     Reader(#[allow(dead_code)] InputReader, #[allow(dead_code)] Clock),
@@ -226,8 +210,9 @@ impl MidiIn {
                 }
                 ToAudio::Route(at, route) => {
                     if let Some(Some(tap)) = self.taps.get_mut(at) {
+                        // The keys down there won't be heard coming up.
                         if tap.route != route {
-                            tap.end();
+                            let _ = tap.to.push(LET_GO);
                         }
                         tap.route = route;
                     }
@@ -262,10 +247,8 @@ impl MidiIn {
                 also(slot, event);
             }
             for tap in taps.iter_mut().flatten() {
-                let over = event.bytes[0] == RESET.bytes[0] && tap.route.slot.is_none_or(|only| only == slot);
-                if over || tap.route.takes(slot, &event) {
-                    let slot = u8::try_from(slot).ok();
-                    let _ = tap.to.push(Handed { slot, event });
+                if tap.route.takes(slot, &event) {
+                    let _ = tap.to.push(event);
                 }
             }
         });
@@ -362,29 +345,36 @@ pub fn set_heard(hearing: &AtomicU8, heard: Heard) {
     hearing.store(heard as u8, Ordering::Release);
 }
 
+/// Between a tap and its node: let go of all that was let through. A
+/// system message, which no route takes, so none that came in reads so.
+const LET_GO: MidiEvent = MidiEvent {
+    offset: 0,
+    bytes: [0xff, 0, 0],
+};
+
 /// A track's MIDI input in the graph: what its tap was handed this block,
 /// on `out`, while heard.
 pub struct LiveInput {
-    from: Consumer<Handed>,
+    from: Consumer<MidiEvent>,
     hearing: Arc<AtomicU8>,
-    /// What each input slot has let through and not ended…
-    held: [Held; INPUT_SLOTS],
-    /// The slots whose hold is over and didn't fit the block it ended in.
-    ending: u16,
-    /// …and all of it, for what ends it once this has left the graph.
+    /// Notes, pedals and wheels let through, still held…
+    held: Held,
+    /// …the same, for what ends it once this has left the graph.
     shared: Arc<Shared>,
     told: Held,
+    /// Its hold is over and didn't fit the block it ended in.
+    ending: bool,
 }
 
 impl LiveInput {
-    fn new(from: Consumer<Handed>, hearing: Arc<AtomicU8>) -> LiveInput {
+    fn new(from: Consumer<MidiEvent>, hearing: Arc<AtomicU8>) -> LiveInput {
         LiveInput {
             from,
             hearing,
-            held: [Held::default(); INPUT_SLOTS],
-            ending: 0,
+            held: Held::default(),
             shared: Arc::default(),
             told: Held::default(),
+            ending: false,
         }
     }
 
@@ -394,24 +384,9 @@ impl LiveInput {
     }
 
     fn tell(&mut self) {
-        let held = self.held.iter().fold(Held::default(), |all, held| all.with(held));
-        if held != self.told {
-            self.told = held;
-            self.shared.store(&held);
-        }
-    }
-
-    /// End what the slots of `ending` hold, those that don't fit next block.
-    fn end(&mut self, ending: u16, offset: u32, out: &mut Events<MidiEvent>) {
-        for (slot, held) in self.held.iter_mut().enumerate() {
-            let slot = 1u16 << slot;
-            if ending & slot != 0 {
-                if held.end(offset, out) {
-                    self.ending &= !slot;
-                } else {
-                    self.ending |= slot;
-                }
-            }
+        if self.held != self.told {
+            self.told = self.held;
+            self.shared.store(&self.held);
         }
     }
 }
@@ -441,18 +416,18 @@ impl Processor for LiveInput {
         if !heard {
             while self.from.pop().is_ok() {}
             // What it let through ends as hearing stops.
-            self.end(u16::MAX, 0, out);
+            self.ending = !self.held.end(0, out);
             self.tell();
             return;
         }
-        self.end(self.ending, 0, out);
-        while let Ok(Handed { slot, event }) = self.from.pop() {
-            if event.bytes[0] == RESET.bytes[0] {
-                self.end(slot.map_or(u16::MAX, |slot| 1 << slot), event.offset, out);
-            } else if out.push(event)
-                && let Some(held) = slot.and_then(|slot| self.held.get_mut(usize::from(slot)))
-            {
-                held.heard(&event);
+        if self.ending {
+            self.ending = !self.held.end(0, out);
+        }
+        while let Ok(event) = self.from.pop() {
+            if event == LET_GO {
+                self.ending = !self.held.end(0, out);
+            } else if out.push(event) {
+                self.held.heard(&event);
             }
         }
         self.tell();
@@ -495,6 +470,79 @@ mod tests {
             bytes: [0xf8, 0, 0],
         };
         assert!(!Route { slot: None, channel: None }.takes(3, &clock), "the transport link's");
+    }
+
+    /// What a tap's node put out for `events`, one block of them at a time.
+    fn heard(node: &mut LiveInput, rig: &mut processor::Rig) -> Vec<[u8; 3]> {
+        rig.run(node, &Block::new(0, 64, time::SampleRate::constant(48_000)));
+        let out = rig.output::<Midi>(0).expect("an output");
+        out.iter().map(|event| event.bytes).collect()
+    }
+
+    #[test]
+    fn keys_and_pedal_are_let_go_of_when_hearing_stops_or_the_route_is_another() {
+        let format = processor::Format {
+            max_frames: 64,
+            channels: 2,
+            events: 64,
+        };
+        let on_1 = Route {
+            slot: Some(0),
+            channel: Some(1),
+        };
+        let (key, pedal) = (MidiEvent::note_on(0, 0, 60, 100).bytes, [0xb0, 64, 127]);
+        let (up, pedal_up) = (MidiEvent::note_off(0, 0, 60).bytes, [0xb0, 64, 0]);
+        for route_changes in [true, false] {
+            let (mut audio, mut control) = midi_in();
+            let clock = Clock::manual(1_000);
+            let (reader, mut handing) = crate::queues::reader();
+            let (mut to, queue) = RingBuffer::new(8);
+            assert!(handing.to_audio.push(crate::queues::Handoff { slot: 0, queue }).is_ok());
+            assert!(control.give_reader(reader, clock.clone()));
+            let (tap, mut node, hearing) = control.tap(on_1, Heard::Always).unwrap();
+            let mut rig = processor::Rig::new(&node, &format);
+            for bytes in [pedal, key] {
+                to.push(crate::Stamped { at_us: 900, bytes }).unwrap();
+            }
+            audio.block(64, 48_000);
+            assert_eq!(heard(&mut node, &mut rig), [pedal, key]);
+            if route_changes {
+                assert!(control.route(
+                    tap,
+                    Route {
+                        slot: Some(0),
+                        channel: Some(2)
+                    }
+                ));
+            } else {
+                set_heard(&hearing, Heard::Never);
+            }
+            audio.block(64, 48_000);
+            assert_eq!(heard(&mut node, &mut rig), [up, pedal_up], "route changed: {route_changes}");
+            audio.block(64, 48_000);
+            assert!(heard(&mut node, &mut rig).is_empty(), "once");
+        }
+    }
+
+    /// Its cable pulled with a key and the pedal down.
+    #[test]
+    fn an_input_that_is_gone_lets_go_of_its_keys() {
+        let (mut reader, mut handing) = crate::queues::reader();
+        let (mut to, queue) = RingBuffer::new(8);
+        assert!(handing.to_audio.push(crate::queues::Handoff { slot: 3, queue }).is_ok());
+        for bytes in [[0xb1, 64, 100], [0x91, 60, 90], [0x91, 64, 90], [0x81, 64, 0]] {
+            to.push(crate::Stamped { at_us: 10, bytes }).unwrap();
+        }
+        let mut block = |now| {
+            let mut out = Vec::new();
+            reader.read_block(now, 64, 48_000, |slot, event| out.push((slot, event.bytes)));
+            out
+        };
+        assert_eq!(block(1_000).len(), 4);
+        assert!(block(2_000).is_empty(), "still there");
+        drop(to);
+        assert_eq!(block(3_000), [(3, [0x81, 60, 0]), (3, [0xb1, 64, 0])]);
+        assert!(block(4_000).is_empty(), "once");
     }
 
     #[test]

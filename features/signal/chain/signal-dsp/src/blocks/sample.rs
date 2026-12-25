@@ -43,13 +43,13 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// From a WAV file's bytes (its first channel).
+    /// From a WAV file's bytes (its first channel), brought to `sample_rate`.
     ///
     /// # Errors
     ///
     /// When the bytes aren't a WAV this reads, or hold no samples.
-    pub fn from_wav(bytes: &[u8]) -> Result<Self, Unavailable> {
-        let data = crate::wav::first_channel(bytes).map_err(|why| Unavailable::Failed {
+    pub fn from_wav(bytes: &[u8], sample_rate: f64) -> Result<Self, Unavailable> {
+        let (data, recorded_at) = crate::wav::first_channel(bytes).map_err(|why| Unavailable::Failed {
             why: alloc::format!("sample: {why}"),
         })?;
         if data.is_empty() {
@@ -57,7 +57,11 @@ impl Sample {
                 why: "sample has no audio".into(),
             });
         }
-        Ok(Self::from_samples(data))
+        Ok(Self::from_samples(dsp_core::resample::resample(
+            data,
+            f64::from(recorded_at),
+            sample_rate,
+        )))
     }
 
     #[must_use]

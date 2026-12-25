@@ -9,6 +9,8 @@ use std::sync::{
 };
 
 use midi::MidiEvent;
+
+use held_notes::Held;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{Clock, settings, stamp};
@@ -36,7 +38,15 @@ pub struct Arrivals {
     pub(crate) clock: Clock,
     pub(crate) dropped: Arc<AtomicU64>,
     pub(crate) arrived: Arc<AtomicU64>,
+    /// The channel each key that is down was sent on, by the channel and key
+    /// it came in on ([`UP`]: none).
+    pub(crate) sent_on: Box<[[u8; 128]; 16]>,
+    /// The same, of each channel's sustain pedal.
+    pub(crate) pedal_on: [u8; 16],
 }
+
+/// No key is down there.
+pub(crate) const UP: u8 = 0xff;
 
 impl Arrivals {
     /// A message came in: run through the input's settings
@@ -51,9 +61,8 @@ impl Arrivals {
         let mut message = [0; 3];
         message[..len].copy_from_slice(&bytes[..len]);
         let event = MidiEvent { offset: 0, bytes: message };
-        let Some(passed) = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event) else {
-            return;
-        };
+        let passed = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event);
+        let Some(passed) = self.with_its_key(event, passed) else { return };
         let stamped = Stamped {
             at_us: self.clock.now_us(),
             bytes: passed.bytes,
@@ -62,6 +71,36 @@ impl Arrivals {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         } else {
             self.arrived.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// `passed` as `event` goes on: a key-up goes where its key-down went, and
+    /// a sustain pedal's where it went down, whatever the settings are by
+    /// then, so a channel changed or shut under a hand leaves no note on.
+    fn with_its_key(&mut self, event: MidiEvent, passed: Option<MidiEvent>) -> Option<MidiEvent> {
+        let [status, key, value] = event.bytes;
+        let channel = usize::from(status & 0x0f);
+        let (sent_on, down, up) = match (status & 0xf0, key) {
+            (0x90, _) => (&mut self.sent_on[channel][usize::from(key & 0x7f)], value > 0, value == 0),
+            (0x80, _) => (&mut self.sent_on[channel][usize::from(key & 0x7f)], false, true),
+            (0xb0, 64) => (&mut self.pedal_on[channel], value >= 64, value < 64),
+            _ => return passed,
+        };
+        match (down, up) {
+            (true, _) => {
+                if let Some(passed) = passed {
+                    *sent_on = passed.bytes[0] & 0x0f;
+                }
+                passed
+            }
+            (_, true) => match std::mem::replace(sent_on, UP) {
+                UP => passed,
+                channel => Some(MidiEvent {
+                    bytes: [(status & 0xf0) | channel, key, value],
+                    ..event
+                }),
+            },
+            _ => passed,
         }
     }
 }
@@ -81,6 +120,8 @@ pub(crate) fn input_queue(
             clock,
             dropped,
             arrived,
+            sent_on: Box::new([[UP; 128]; 16]),
+            pedal_on: [UP; 16],
         },
         read,
     )
@@ -102,6 +143,8 @@ pub(crate) struct Handing {
 /// What the audio thread reads MIDI coming in through, block by block.
 pub struct InputReader {
     queues: [Option<Consumer<Stamped>>; INPUT_SLOTS],
+    /// What is down on each input: let go of when it's unplugged or turned off.
+    held: [Held; INPUT_SLOTS],
     handed: Consumer<Handoff>,
     back: Producer<Consumer<Stamped>>,
     window_us: Option<u64>,
@@ -113,6 +156,7 @@ pub(crate) fn reader() -> (InputReader, Handing) {
     (
         InputReader {
             queues: std::array::from_fn(|_| None),
+            held: [Held::default(); INPUT_SLOTS],
             handed,
             back,
             window_us: None,
@@ -129,19 +173,12 @@ pub(crate) fn reader() -> (InputReader, Handing) {
 /// it's back, µs. What ends one, a pedal and a wheel are still said.
 const TOO_LATE_US: u64 = 1_000_000;
 
-/// Handed on when what a slot held is over: its port went, or another took
-/// its place. A device's system reset, which says the same.
-pub(crate) const RESET: MidiEvent = MidiEvent {
-    offset: 0,
-    bytes: [0xff, 0, 0],
-};
-
 impl InputReader {
     /// Every message that arrived before `now_us` (when this block of
     /// `frames` at `rate` starts), each with the input slot it came in on,
     /// at the frame the stamping rule ([`crate::stamp`]) gives. Call it at
-    /// every block's start. A slot whose notes nothing will end says
-    /// [`RESET`]. Never allocates, locks or waits.
+    /// every block's start. An input that is gone ends its keys and pedals
+    /// first. Never allocates, locks or waits.
     pub fn read_block(&mut self, now_us: u64, frames: u32, rate: u32, mut each: impl FnMut(usize, MidiEvent)) {
         while let Ok(Handoff { slot, queue }) = self.handed.pop() {
             if let Some(old) = self.queues.get_mut(slot).and_then(|held| held.replace(queue)) {
@@ -149,14 +186,17 @@ impl InputReader {
                 // full (it's drained before every hand-over), kept rather
                 // than freed here.
                 let _ = self.back.push(old);
-                each(slot, RESET);
+                self.held[slot].let_go(0, |event| {
+                    each(slot, event);
+                    true
+                });
             }
         }
         let window = self
             .window_us
             .unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
-        for (slot, held) in self.queues.iter_mut().enumerate() {
-            let Some(queue) = held else { continue };
+        for (slot, (port, held)) in self.queues.iter_mut().zip(&mut self.held).enumerate() {
+            let Some(queue) = port else { continue };
             // Its port closed: seen before it's emptied, so nothing after.
             let closed = queue.is_abandoned();
             while let Ok(message) = queue.peek() {
@@ -169,24 +209,20 @@ impl InputReader {
                 if starts && message.at_us.saturating_add(TOO_LATE_US) < now_us {
                     continue;
                 }
-                each(
-                    slot,
-                    MidiEvent {
-                        offset: stamp::offset_in_block(message.at_us, window, frames, rate),
-                        bytes: message.bytes,
-                    },
-                );
+                let event = MidiEvent {
+                    offset: stamp::offset_in_block(message.at_us, window, frames, rate),
+                    bytes: message.bytes,
+                };
+                held.heard(&event);
+                each(slot, event);
             }
-            if closed && let Some(queue) = held.take() {
+            if closed && let Some(queue) = port.take() {
                 let _ = self.back.push(queue);
                 // After what it said in this block.
-                each(
-                    slot,
-                    MidiEvent {
-                        offset: frames.saturating_sub(1),
-                        ..RESET
-                    },
-                );
+                held.let_go(frames.saturating_sub(1), |event| {
+                    each(slot, event);
+                    true
+                });
             }
         }
         self.window_us = Some(now_us);
@@ -327,5 +363,34 @@ mod tests {
         }
         assert!(!writer.send(0, 0, 480, 48_000, MidiEvent::note_on(0, 0, 60, 100)));
         assert_eq!(dropped.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_key_up_goes_where_its_key_down_went() {
+        let clock = Clock::manual(0);
+        let (mut arrivals, mut read) = arrivals(InputSettings { map_to: Some(10), ..ON }, &clock);
+        arrivals.arrive(&[0x90, 60, 100]);
+        let now = arrivals.settings.clone();
+        let set = |settings| now.store(settings::pack(settings), Ordering::Release);
+        set(ON);
+        arrivals.arrive(&[0x80, 60, 0]);
+        arrivals.arrive(&[0x90, 60, 100]);
+        arrivals.arrive(&[0xb0, 64, 127]);
+        set(InputSettings { enabled: false, ..ON });
+        arrivals.arrive(&[0xb0, 64, 0]);
+        arrivals.arrive(&[0x90, 60, 0]);
+        arrivals.arrive(&[0x90, 62, 100]);
+        let heard: Vec<[u8; 3]> = std::iter::from_fn(|| read.pop().ok()).map(|each| each.bytes).collect();
+        assert_eq!(
+            heard,
+            [
+                [0x99, 60, 100],
+                [0x89, 60, 0],
+                [0x90, 60, 100],
+                [0xb0, 64, 127],
+                [0xb0, 64, 0],
+                [0x90, 60, 0]
+            ]
+        );
     }
 }
