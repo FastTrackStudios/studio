@@ -275,6 +275,14 @@ impl SongRoom {
         self.inner().includes(number(text))
     }
 
+    /// Whether `state` is what the file was last known to say. When what this
+    /// device read or wrote last isn't, another wrote it since: it's to be read
+    /// again before it's written.
+    #[must_use]
+    pub fn is_filed(&self, state: &ProjectState) -> bool {
+        self.inner().filed == number_of(state)
+    }
+
     /// The last version of the file our copy is known to hold whole.
     #[must_use]
     pub fn base(&self) -> ProjectState {
@@ -325,10 +333,11 @@ impl SongRoom {
         inner.looked = Version::NOTHING;
         inner.knows(number);
         if let Some(at) = inner.writing.iter().rposition(|(writing, _)| *writing == number) {
-            let version = inner.writing.swap_remove(at).1;
             // Those before it are over too, however they went.
-            inner.writing.truncate(at);
-            inner.wrote = version;
+            let done = inner.writing.drain(..=at).next_back();
+            if let Some((_, version)) = done {
+                inner.wrote = version;
+            }
         }
         inner.say(&self.song);
     }
@@ -438,7 +447,7 @@ impl SongRoom {
                 inner.was = theirs.was;
                 inner.begun = theirs.begun;
                 inner.known = theirs.known;
-                inner.filed = theirs.base;
+                inner.filed = theirs.filed.unwrap_or(theirs.base);
                 inner.wrote = theirs.wrote.unwrap_or(Version::NOTHING);
                 inner.writing.clear();
                 inner.coming.clear();
@@ -541,7 +550,7 @@ impl Inner {
                 }
             }
             if says.keeps && !self.keeps && self.is_member(from) {
-                self.filed = says.base;
+                self.filed = says.filed.unwrap_or(says.base);
                 if let Some(wrote) = &says.wrote {
                     self.wrote.clone_from(wrote);
                 }
@@ -660,7 +669,8 @@ impl Inner {
         let version = song.version();
         // Changed and changed back (an undo), it's what the file says: there
         // is nothing to write, and whoever did it waits to hear that it's there.
-        if self.keeps && version != self.wrote && version != self.looked {
+        // (Not while a write is under way: the file may be that by now.)
+        if self.keeps && self.writing.is_empty() && version != self.wrote && version != self.looked {
             if number_of(&song.state()) == self.filed {
                 self.wrote = version.clone();
             }
@@ -671,6 +681,7 @@ impl Inner {
             was: self.was.clone(),
             begun: self.begun,
             base: number_of(&self.base),
+            filed: Some(self.filed),
             known: self.known.clone(),
             version,
             wrote: Some(self.wrote.clone()),

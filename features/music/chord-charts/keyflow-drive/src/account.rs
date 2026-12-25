@@ -246,12 +246,19 @@ impl<D: DriveAccess> Account<D> {
         holds: &dyn Fn(&str) -> bool,
         merged: &mut Merges<'_>,
     ) -> Result<bool, ReadError> {
-        let fresh = read(&self.drive, &self.org, path).await?;
+        let before = self.held.borrow().get(path).map(|held| held.hash.clone());
+        let fresh = read_through(&self.drive, &self.org, path).await?;
+        let text = session_text::to_text(&fresh.state);
         let mut all = self.held.borrow_mut();
-        let Some(held) = all.get_mut(path).filter(|held| held.hash != fresh.hash) else {
+        // Written from here meanwhile, what was read may be from before that.
+        let Some(held) = all.get_mut(path).filter(|held| before.as_ref() == Some(&held.hash)) else {
             return Ok(false);
         };
-        let Some((_, actions)) = told(&held.state, mine, &session_text::to_text(&fresh.state), holds) else {
+        // (The one held, which others wrote over since, may have been put back.)
+        if held.hash == fresh.hash && holds(&text) {
+            return Ok(false);
+        }
+        let Some((_, actions)) = told(&held.state, mine, &text, holds) else {
             return Ok(false);
         };
         let news = !actions.is_empty();

@@ -80,7 +80,7 @@ async fn changed_elsewhere<D: DriveAccess>(
 ) -> Result<Saved, DriveError> {
     // A song not on Drive when this page began is somebody else's: never merged into.
     if held.hash.is_some() {
-        let theirs = drive.read(org, &held.path).await?;
+        let theirs = drive.read_through(org, &held.path).await?;
         let now = drive.hash_of(&theirs);
         if now != is_now {
             // What this device kept, in place of Drive's newer one: asked for again later. (An older

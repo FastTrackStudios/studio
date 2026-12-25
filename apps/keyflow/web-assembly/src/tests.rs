@@ -469,8 +469,19 @@ mod account {
 
     #[test]
     fn a_song_open_in_two_pages_is_edited_in_both_and_written_by_one() {
+        two_pages(false);
+    }
+
+    /// As the one who wrote it goes, the version the other opened is put back elsewhere.
+    #[test]
+    fn a_version_put_back_as_the_writer_leaves_is_kept_by_the_next() {
+        two_pages(true);
+    }
+
+    fn two_pages(put_back: bool) {
         let (drive, _, entries) = account();
         let meeting = Meeting::default();
+        let first = stored(&drive, HARBOR);
         in_a_window(entries.clone(), move |keyflow| {
             let mut now = 1_000.0;
             let mut pages: Vec<_> = [1, 2]
@@ -519,7 +530,7 @@ mod account {
             };
             turns(&mut pages, 3_000);
             chord(&pages[0].1, 1, "Am");
-            chord(&pages[1].1, 2, "Em");
+            chord(&pages[1].1, 2, "Bb");
             turns(&mut pages, 400);
             assert_eq!(
                 session_text::to_text(&pages[0].1.room().song().state()),
@@ -536,17 +547,23 @@ mod account {
             turns(&mut pages, 200);
             written(&pages[1]);
             let text = text_of(&stored(&drive, HARBOR));
-            assert!(text.contains("Am") && text.contains("Em"), "{text}");
+            assert!(text.contains("Am") && text.contains("Bb"), "{text}");
             // Said before it was written, so it's on its way however soon the writer goes.
             turns(&mut pages, 40);
             // Whoever wrote it closes: the other writes from now on, and nothing is a copy.
             let writer = pages.iter().position(|page| page.1.room().keeps()).expect("a writer");
             drop(pages.remove(writer));
+            if put_back {
+                drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&first));
+            }
             turns(&mut pages, 9_000);
             chord(&pages[0].1, 1, "Dm");
             pages.iter().for_each(&written);
             let text = text_of(&stored(&drive, HARBOR));
-            assert!(text.contains("Dm") && text.contains("Em") && !text.contains("Am"), "{text}");
+            assert!(
+                text.contains("Dm") && text.contains("Bb") != put_back && !text.contains("Am"),
+                "{text}"
+            );
             let songs = pollster::block_on(Account::new(drive.clone(), org()).songs(|_| {})).expect("listed");
             assert_eq!(songs.len(), entries.len(), "no copy was made");
         });
