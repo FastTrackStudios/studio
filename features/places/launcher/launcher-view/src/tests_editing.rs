@@ -233,7 +233,11 @@ impl Person {
     fn press_song(&mut self, title: &str) {
         let tree = self.window.tree();
         let called = |(name, value): &(String, String)| name == "data-home-song" && value == title;
-        let row = tree.elements.iter().rfind(|element| element.attrs.iter().any(called)).expect("its row");
+        let row = tree
+            .elements
+            .iter()
+            .rfind(|element| element.attrs.iter().any(called))
+            .expect("its row");
         let (x, y, _, height) = row.shown;
         let spot = (x + 110.0, y + height / 2.0);
         self.window.down(spot, self.at);

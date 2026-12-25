@@ -42,7 +42,8 @@ pub fn SetView(
     order: Option<RunningOrder>,
     today: Option<Date>,
     phone: bool,
-    /// Whether it has Listen: Keyflow has not, a song of it opens there.
+    /// Whether it has Listen and the set's other pages (More): Keyflow has
+    /// not, a song of it opens there.
     #[props(default = true)]
     listens: bool,
     #[props(default)] wide: bool,
@@ -110,12 +111,17 @@ pub fn SetView(
                 Tool { label: "Add songs", press: "add-songs", icon: I::Plus, onclick: move |_| sheets.open(Sheet::AddSongs(adding.clone())) }
                 Hair {}
                 Tool { label: "The set's details", press: "set-details", icon: I::Pencil, onclick: move |_| sheets.open(Sheet::Details(detailing.clone())) }
-                Hair {}
             }
-            Tool {
-                label: "More",
-                icon: I::More,
-                onclick: move |_| on_press.call(Press::Tab(Tab::More)),
+            // Its other pages, where it has them.
+            if listens {
+                if edits.is_some() {
+                    Hair {}
+                }
+                Tool {
+                    label: "More",
+                    icon: I::More,
+                    onclick: move |_| on_press.call(Press::Tab(Tab::More)),
+                }
             }
         }
     };

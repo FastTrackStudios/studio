@@ -41,6 +41,7 @@ mod pages {
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod set_over;
     pub mod set_sheets;
     pub mod shared;
     pub mod shows;

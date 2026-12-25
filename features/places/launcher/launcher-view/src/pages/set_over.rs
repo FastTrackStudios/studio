@@ -41,7 +41,6 @@ pub fn SetOver(
             }
             on_close.call(());
         }
-        Press::Tab(_) if !is_open => {}
         Press::Back => on_close.call(()),
         _ => {
             on_press.call(press);
