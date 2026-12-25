@@ -2814,7 +2814,8 @@ fn blend<'a>(
 }
 
 /// Crossfades two frames of colour intents. Both sides present and
-/// expressible in xyY, the chromaticity and luminance interpolate; at
+/// expressible in xyY, the chromaticity and luminance interpolate (two
+/// whites through the whites between, [`Intent::between`]); at
 /// either end the stored intent passes through untouched, so a settled
 /// `Cct` is still a `Cct`. A gel with no table entry cannot be blended
 /// and switches at half-way.
@@ -2841,17 +2842,8 @@ fn blend_intents<'a>(
                 if t <= 0.0 {
                     from.clone()
                 } else {
-                    match (from.xyy(), to.xyy()) {
-                        (Some(a), Some(b)) => Intent::Xy {
-                            x: (b.x - a.x).mul_add(t, a.x),
-                            y: (b.y - a.y).mul_add(t, a.y),
-                            // As bright as each is, not as its colour looks: a
-                            // deep red at full has a fifth of a white's.
-                            luminance: (to.brightness() - from.brightness()).mul_add(t, from.brightness()),
-                        },
-                        _ if t < 0.5 => from.clone(),
-                        _ => to.clone(),
-                    }
+                    let nearer = if t < 0.5 { from } else { to };
+                    from.between(to, t).unwrap_or_else(|| nearer.clone())
                 }
             }
             _ => to.clone(),
@@ -6219,14 +6211,13 @@ mod arrival_tests {
         );
         player.go(&show);
         player.tick(1.0);
-        let warm = Intent::Cct { kelvin: 3200.0, tint: 0.0 }.xyy().unwrap();
-        let cool = Intent::Cct { kelvin: 6500.0, tint: 0.0 }.xyy().unwrap();
+        // Never the orange a warm white is as light: a white all the way.
         match player.output_intents(&show).get(&1) {
-            Some(Intent::Xy { x, .. }) => {
-                let mid = f32::midpoint(warm.x, cool.x);
-                assert!((x - mid).abs() < 1e-3, "mid-fade in xyY: {x} vs {mid}");
+            Some(Intent::Cct { kelvin, .. }) => {
+                let mid = 2.0 / (1.0 / 3200.0 + 1.0 / 6500.0);
+                assert!((kelvin - mid).abs() < 1.0, "mid-fade, a white between: {kelvin} vs {mid}");
             }
-            other => panic!("expected an xyY crossfade, got {other:?}"),
+            other => panic!("expected a white between, got {other:?}"),
         }
         player.tick(1.0);
         assert!(matches!(

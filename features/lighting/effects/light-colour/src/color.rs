@@ -582,6 +582,30 @@ impl Intent {
             _ => self.xyy(),
         }
     }
+
+    /// The intent `t` of the way from this one to `to`: between two whites
+    /// (CCTs) a white, else the chromaticity and brightness between the
+    /// colours each is solved to make, so a fade starts and ends where the
+    /// settled colours are. `None` for a gel with no table entry.
+    #[must_use]
+    pub fn between(&self, to: &Self, t: f32) -> Option<Self> {
+        if let (Self::Cct { kelvin, tint }, Self::Cct { kelvin: k, tint: d }) = (self, to) {
+            // By mireds, as an eye counts a white's steps.
+            let mired = |k: f32| 1.0e6 / k.max(1.0);
+            return Some(Self::Cct {
+                kelvin: 1.0e6 / (mired(*k) - mired(*kelvin)).mul_add(t, mired(*kelvin)),
+                tint: (d - tint).mul_add(t, *tint),
+            });
+        }
+        let (a, b) = (self.target()?, to.target()?);
+        Some(Self::Xy {
+            x: (b.x - a.x).mul_add(t, a.x),
+            y: (b.y - a.y).mul_add(t, a.y),
+            // As bright as each is, not as its colour looks: a deep red at
+            // full has a fifth of a white's.
+            luminance: (to.brightness() - self.brightness()).mul_add(t, self.brightness()),
+        })
+    }
 }
 
 impl Intent {
@@ -1300,6 +1324,25 @@ mod tests {
         assert!(w[3] * 1.0 > w[0] * 0.25, "white carries the light: {w:?}");
         assert!(w[0] > w[2], "3200 K needs more red than blue: {w:?}");
         assert!((w.iter().copied().fold(0.0f32, f32::max) - 1.0).abs() < 1e-4, "at full");
+    }
+
+    /// A white fading to another, or to a colour, starts where it stands: no
+    /// jump to the orange a warm white is as light, on emitters or a wheel.
+    #[test]
+    fn a_fade_from_a_warm_white_starts_at_that_white() {
+        let warm = Intent::Cct { kelvin: 3200.0, tint: 0.0 };
+        let cool = Intent::Cct { kelvin: 6500.0, tint: 0.0 };
+        let still = solve(&warm, &rgbw(), DEFAULT_QUALITY);
+        for to in [&cool, &Intent::Rgb(Rgb::new(1.0, 0.0, 0.0))] {
+            let begun = solve(&warm.between(to, 0.01).unwrap(), &rgbw(), DEFAULT_QUALITY);
+            let most = begun.iter().zip(&still).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(most < 0.05, "{to:?}: {still:?} then {begun:?}");
+        }
+        let half = warm.between(&cool, 0.5).unwrap();
+        assert!(
+            matches!(half, Intent::Cct { kelvin, .. } if (4000.0..4500.0).contains(&kelvin)),
+            "{half:?}"
+        );
     }
 
     #[test]
