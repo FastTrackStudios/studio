@@ -98,9 +98,14 @@ pub struct MidiPorts {
     listened: Arc<AtomicU64>,
 }
 
+/// Everyone who hears one port: a footswitch, a surface and a followed
+/// clock may be one box. One whose receiver is dropped goes at the next
+/// message.
+type Hearers = Arc<Mutex<Vec<std::sync::mpsc::Sender<(u64, Vec<u8>)>>>>;
+
 /// Who hears an input on the control side.
 struct Listener {
-    to: std::sync::mpsc::Sender<(u64, Vec<u8>)>,
+    to: Hearers,
     /// Its connection, and the handle it was made by; none while the port
     /// is unplugged.
     open: Option<(String, OpenInput)>,
@@ -304,7 +309,7 @@ impl MidiPorts {
     /// with the clock as it arrives, sent to `to`. Apart from the audio
     /// thread's inputs, and whatever the input's settings say: a control
     /// surface, a clock followed. This path allocates (it isn't the
-    /// audio thread's). Listening again replaces the listener.
+    /// audio thread's). Whoever listens to it already goes on hearing it.
     pub fn listen(&self, port: &PortId, to: std::sync::mpsc::Sender<(u64, Vec<u8>)>) -> Result<(), MidiDeviceError> {
         let listed = self.list()?;
         let (_, found) = listed
@@ -313,23 +318,33 @@ impl MidiPorts {
             .find(|(info, _)| info.id == *port)
             .ok_or_else(|| MidiDeviceError::NoSuchPort { port: port.clone() })?;
         let handle = handle_of(&lock(&self.inner).present.0, port).unwrap_or_default();
-        let connection = self.open_listener(found.as_ref(), to.clone())?;
-        lock(&self.listening).insert(
+        let mut listening = lock(&self.listening);
+        if let Some(listener) = listening.get(port).filter(|listener| listener.open.is_some()) {
+            lock(&listener.to).push(to);
+            return Ok(());
+        }
+        // One waiting for its port to be opened again hears it from here.
+        let hearers = listening.get(port).map(|listener| listener.to.clone()).unwrap_or_default();
+        let connection = self.open_listener(found.as_ref(), hearers.clone())?;
+        lock(&hearers).push(to);
+        listening.insert(
             port.clone(),
             Listener {
-                to,
+                to: hearers,
                 open: Some((handle, connection)),
             },
         );
         Ok(())
     }
 
-    /// `port` opened, each message stamped and sent to `to`.
-    fn open_listener(&self, port: &dyn InputPort, to: std::sync::mpsc::Sender<(u64, Vec<u8>)>) -> Result<OpenInput, MidiDeviceError> {
+    /// `port` opened, each message stamped and sent to each of `to`.
+    fn open_listener(&self, port: &dyn InputPort, to: Hearers) -> Result<OpenInput, MidiDeviceError> {
         let (clock, count) = (self.clock.clone(), self.listened.clone());
         let hear = move |bytes: &[u8]| {
             let at = clock.now_us();
-            if to.send((at, bytes.to_vec())).is_ok() {
+            let mut to = lock(&to);
+            to.retain(|to| to.send((at, bytes.to_vec())).is_ok());
+            if !to.is_empty() {
                 count.fetch_add(1, Ordering::Release);
             }
         };
@@ -362,9 +377,14 @@ impl MidiPorts {
         handle_of(&inner.present.0, port).or_else(|| handle_of(&inner.present.1, port))
     }
 
-    /// Stop hearing `port` on the control side.
+    /// Stop hearing `port` on the control side (the receiver is dropped
+    /// with it). Heard by others too, it stays open for them.
     pub fn unlisten(&self, port: &PortId) {
-        lock(&self.listening).remove(port);
+        let mut listening = lock(&self.listening);
+        if listening.get(port).is_some_and(|listener| lock(&listener.to).len() > 1) {
+            return;
+        }
+        listening.remove(port);
     }
 
     /// Messages heard by control-side listeners since the start.

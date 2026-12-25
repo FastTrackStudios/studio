@@ -356,6 +356,28 @@ fn a_listener_hears_its_port_again_after_a_replug() {
     assert_eq!(heard(), [vec![0xb0, 81, 127]], "knocked out and back, never seen gone");
 }
 
+/// A clock followed from the box a surface or a pedal is on: each hears
+/// it, and one letting go leaves the other.
+#[test]
+fn everyone_listening_to_a_port_hears_it() {
+    let rig = Rig::with_clock(Clock::manual(0));
+    let port = rig.plug(PortInfo::input("", "Desk"));
+    let (to, surface) = std::sync::mpsc::channel();
+    rig.ports.listen(&port, to).unwrap();
+    let (to, clock) = std::sync::mpsc::channel();
+    rig.ports.listen(&port, to).unwrap();
+    rig.play(&port, &[0xf8]);
+    assert_eq!((surface.try_iter().count(), clock.try_iter().count()), (1, 1));
+    rig.ports.unlisten(&port);
+    drop(clock);
+    rig.play(&port, &[0x90, 94, 127]);
+    assert_eq!(surface.try_iter().count(), 1, "the surface still hears it");
+    rig.unplug(&port);
+    assert_eq!(rig.plug(PortInfo::input("", "Desk")), port);
+    rig.play(&port, &[0x90, 94, 127]);
+    assert_eq!(surface.try_iter().count(), 1, "and after a replug");
+}
+
 /// The same of an input that's on: the track hears the keyboard put back.
 #[test]
 fn an_input_knocked_out_and_back_between_two_listings_is_opened_again() {
