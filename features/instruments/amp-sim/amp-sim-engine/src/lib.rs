@@ -301,6 +301,10 @@ impl Processor for AmpSimProcessor {
         PORTS
     }
 
+    fn latency(&self) -> u32 {
+        self.playing.as_ref().map_or(0, |models| models.amp.latency_frames())
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut swapped = false;

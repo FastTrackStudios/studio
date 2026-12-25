@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use signal_performance::{Profile, ProfileDocument, RigError, free_name};
+use signal_performance_store::Places;
 
 /// The folder in Signal's home the changes not saved are kept in.
 pub(super) const OPEN: &str = "open";
@@ -63,7 +64,7 @@ impl WorkingCopy {
         let saved =
             signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
         let kept = home.join(OPEN).join(format!("{name}.json"));
-        let now = match read_kept(&kept) {
+        let now = match read_kept(&kept, home) {
             Some(was) if was.unsaved => was.profile,
             Some(was) => playing_as(&saved, &was.profile),
             None => saved.clone(),
@@ -87,7 +88,7 @@ impl WorkingCopy {
     /// and not saved.
     pub fn of_song(home: &Path, profile: Profile) -> Self {
         let kept = home.join(OPEN).join(SONGS).join(format!("{:016x}.json", mark(&profile)));
-        let now = read_kept(&kept).map_or_else(|| profile.clone(), |was| was.profile);
+        let now = read_kept(&kept, home).map_or_else(|| profile.clone(), |was| was.profile);
         Self {
             home: home.to_owned(),
             file: RefCell::default(),
@@ -193,7 +194,7 @@ impl WorkingCopy {
         let path = &*self.kept.borrow();
         let kept = Kept {
             unsaved: self.unsaved.get(),
-            profile: self.now(),
+            profile: placed(self.now(), &self.home, Places::portable),
         };
         // A song's rig as the song has it: nothing to keep.
         let written = if kept.unsaved || self.is_librarys() {
@@ -270,12 +271,24 @@ impl ProfileDocument for WorkingCopy {
     }
 }
 
+/// `profile` with the files it names as `named` says: by Signal's home where
+/// they're under it when it's written, on this machine when it's read, as
+/// the library's rigs are. The home can be another at the next launch (a
+/// backup put back, a phone's app updated).
+fn placed(mut profile: Profile, home: &Path, named: fn(&Places, &str) -> String) -> Profile {
+    Places::with_home(home.to_owned()).map_profile(&mut profile, named);
+    profile
+}
+
 /// The working copy kept at `path`, if it reads.
-fn read_kept(path: &Path) -> Option<Kept> {
+fn read_kept(path: &Path, home: &Path) -> Option<Kept> {
     let text = std::fs::read(path).ok()?;
     let read = serde_json::from_slice::<Kept>(&text).map_err(|why| why.to_string());
     match read.and_then(|was| was.profile.validate().map(|_| was).map_err(|why| why.to_string())) {
-        Ok(was) => Some(was),
+        Ok(was) => Some(Kept {
+            profile: placed(was.profile, home, Places::resolve),
+            ..was
+        }),
         Err(why) => {
             // The next edit is written there.
             let aside = signal_performance_store::aside(path);
@@ -371,6 +384,25 @@ mod tests {
         let mut profile = copy.now();
         profile.tempo_bpm = 61.0;
         profile
+    }
+
+    /// Signal's home is another folder at the next launch: a rig edited and
+    /// not saved still finds its captures.
+    #[test]
+    fn unsaved_edits_find_their_captures_in_a_home_that_moved() {
+        let parent = tempfile::tempdir().expect("a folder");
+        let (was, is) = (parent.path().join("was"), parent.path().join("is"));
+        let copy = WorkingCopy::open(&was, "Worship Guitar");
+        let mut edited = slower(&copy);
+        let mut amp = signal::Block::signal("captured", "nam");
+        amp.state = Some(was.join("captures/Klon.nam").display().to_string());
+        edited.stacks[0].patches[0].chain.lanes[0].blocks.push(amp);
+        copy.edit(&edited).expect("edited");
+        drop(copy);
+        std::fs::rename(&was, &is).expect("moved");
+        let now = WorkingCopy::open(&is, "Worship Guitar").now();
+        let amp = now.stacks[0].patches[0].chain.lanes[0].blocks.last().expect("the amp");
+        assert_eq!(amp.state, Some(is.join("captures/Klon.nam").display().to_string()));
     }
 
     #[test]

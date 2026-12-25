@@ -396,11 +396,29 @@ fn convert(kind: &str, params: &[(&str, f32)]) -> (&'static str, std::collection
 }
 
 #[test]
-fn a_compressors_style_is_the_same_detector_by_the_same_number() {
-    let (kind, values, report) = convert("compressor", &[("style", 3.0), ("threshold", -20.0)]);
-    assert_eq!(kind, "comp");
-    assert_eq!(values["style"], 3.0, "Opto");
-    assert!(!report.mentions("style"), "{}", report.text());
+fn a_compressors_style_is_the_nearest_new_one() {
+    for (old, new) in [(0.0, "Clean"), (1.0, "Smash"), (2.0, "Bus"), (3.0, "Opto")] {
+        let (kind, values, report) = convert("compressor", &[("style", old), ("threshold", -20.0)]);
+        assert_eq!(kind, "comp");
+        #[expect(clippy::cast_possible_truncation, reason = "a style's number")]
+        let style = comp::CompressionStyle::from_id(values["style"] as i32);
+        assert_eq!(format!("{style:?}"), new);
+        assert!(!report.mentions("style"), "{}", report.text());
+    }
+}
+
+/// An old equaliser's bands were bells; a new one's first two are shelves
+/// unless it's said.
+#[test]
+fn an_equalisers_first_bands_are_bells() {
+    let (_, values, _) = convert("eq", &[("b2_freq", 212.0), ("b2_gain", 1.5), ("b2_on", 1.0)]);
+    let shape = |band: usize| {
+        let id = eq::band_id("type", band);
+        assert!(eq::position(&id).is_some(), "{id} is the equaliser's");
+        values.get(&id).copied()
+    };
+    assert_eq!(shape(1), Some(0.0), "a bell");
+    assert_eq!(shape(0), None, "not one it set");
 }
 
 #[test]

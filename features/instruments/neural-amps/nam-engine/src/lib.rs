@@ -1,7 +1,8 @@
 //! The NAM on the engine: a Neural Amp Modeler capture
 //! (`amp-sim-dsp`'s [`NamProcessor`]) as a [`processor::Processor`], ports
 //! `in` and `out` (stereo sound: the capture hears their mono sum and plays
-//! the same on both sides), latency none (a capture is causal).
+//! the same on both sides), latency none (a capture is causal) at the capture's
+//! own rate; at another, the way to it and back.
 //!
 //! A controller/processor pair. Its parameters are the `nam` contract's
 //! (`nam::parameters()`: the input and output trims; a parameter's place
@@ -248,6 +249,10 @@ impl Processor for NeuralAmpProcessor {
 
     fn ports(&self) -> &[Port] {
         PORTS
+    }
+
+    fn latency(&self) -> u32 {
+        self.playing.as_ref().map_or(0, |capture| capture.latency_frames())
     }
 
     /// One block. Real-time safe.

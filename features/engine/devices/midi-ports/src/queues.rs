@@ -9,6 +9,8 @@ use std::sync::{
 };
 
 use midi::MidiEvent;
+
+use crate::held::Held;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{Clock, settings, stamp};
@@ -102,6 +104,8 @@ pub(crate) struct Handing {
 /// What the audio thread reads MIDI coming in through, block by block.
 pub struct InputReader {
     queues: [Option<Consumer<Stamped>>; INPUT_SLOTS],
+    /// What is down on each input: let go of when it's unplugged or turned off.
+    held: [Held; INPUT_SLOTS],
     handed: Consumer<Handoff>,
     back: Producer<Consumer<Stamped>>,
     window_us: Option<u64>,
@@ -113,6 +117,7 @@ pub(crate) fn reader() -> (InputReader, Handing) {
     (
         InputReader {
             queues: std::array::from_fn(|_| None),
+            held: [Held::default(); INPUT_SLOTS],
             handed,
             back,
             window_us: None,
@@ -128,7 +133,8 @@ impl InputReader {
     /// Every message that arrived before `now_us` (when this block of
     /// `frames` at `rate` starts), each with the input slot it came in on,
     /// at the frame the stamping rule ([`crate::stamp`]) gives. Call it at
-    /// every block's start. Never allocates, locks or waits.
+    /// every block's start. An input that is gone ends its keys and pedals
+    /// first. Never allocates, locks or waits.
     pub fn read_block(&mut self, now_us: u64, frames: u32, rate: u32, mut each: impl FnMut(usize, MidiEvent)) {
         while let Ok(Handoff { slot, queue }) = self.handed.pop() {
             if let Some(old) = self.queues.get_mut(slot).and_then(|held| held.replace(queue)) {
@@ -136,26 +142,37 @@ impl InputReader {
                 // full (it's drained before every hand-over), kept rather
                 // than freed here.
                 let _ = self.back.push(old);
+                self.held[slot].let_go(0, |event| {
+                    each(slot, event);
+                    true
+                });
             }
         }
         let window = self
             .window_us
             .unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
-        for (slot, queue) in self.queues.iter_mut().enumerate() {
+        for (slot, (queue, held)) in self.queues.iter_mut().zip(&mut self.held).enumerate() {
             let Some(queue) = queue else { continue };
+            // Asked before it's read: what it sent last is read below.
+            let gone = queue.is_abandoned();
             while let Ok(message) = queue.peek() {
                 if message.at_us > now_us {
                     break;
                 }
                 let message = *message;
                 let _ = queue.pop();
-                each(
-                    slot,
-                    MidiEvent {
-                        offset: stamp::offset_in_block(message.at_us, window, frames, rate),
-                        bytes: message.bytes,
-                    },
-                );
+                let event = MidiEvent {
+                    offset: stamp::offset_in_block(message.at_us, window, frames, rate),
+                    bytes: message.bytes,
+                };
+                held.hear(&event);
+                each(slot, event);
+            }
+            if gone && queue.is_empty() {
+                held.let_go(frames.saturating_sub(1), |event| {
+                    each(slot, event);
+                    true
+                });
             }
         }
         self.window_us = Some(now_us);
