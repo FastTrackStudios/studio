@@ -862,14 +862,15 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
             .filter(|item| item.track == area.track && item.position < end && item.end() > start && lanes.razored(item, area.range))
         {
             let (from, to) = (item.position.max(start), item.end().min(end));
-            let mut was = Item {
+            let Some(part) = project.part_of(item, from, to) else { continue };
+            let was = Item {
                 fade_in: Default::default(),
                 fade_out: Default::default(),
-                ..item.clone()
+                ..part
             };
-            was.cut_to(from, to);
             let position = (from + by).max(0.0);
-            let now = Item { position, ..was.clone() };
+            let mut now = Item { position, ..was.clone() };
+            now.on_the_same_beat(project.bpm_at(from), project.bpm_at(position));
             if copy {
                 landed.push(Landed::copied(&was, &now));
                 let piece = Item { id: fresh(), ..now };

@@ -38,7 +38,7 @@ use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use song_chart::SongChartAction;
 use song_key::SongKeyAction;
 use tempo_map::{TempoAction, TempoMap};
-use timebase::TimebaseAction;
+use timebase::{Ruler, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
 use vocal_leveling::LevelerAction;
 
@@ -1556,6 +1556,11 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
             track: to.track,
             position: to.position,
         });
+    }
+    if (now.ruler, to.ruler) != (Ruler::Time, Ruler::Time) && (now.offset, to.offset) != (0.0, 0.0) {
+        // Counted in beats, a trim or a move over a tempo change leaves it
+        // starting elsewhere in its content than seconds say.
+        edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
     }
     if now.fade_in.seconds != to.fade_in.seconds || now.fade_out.seconds != to.fade_out.seconds || now.rate != to.rate {
         edits.push(ItemAction::SetFades {

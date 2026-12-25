@@ -253,6 +253,7 @@ pub(super) fn moved(project: &ProjectState, items: &[&Item], (to, onto): (f64, T
         .map(|item| {
             let mut landed = (*item).clone();
             landed.position = (item.position + by).max(0.0);
+            landed.on_the_same_beat(project.bpm_at(item.position), project.bpm_at(landed.position));
             landed.track = row_of
                 .get(&item.track)
                 .and_then(|row| order.get(usize::try_from(row + down).ok()?))

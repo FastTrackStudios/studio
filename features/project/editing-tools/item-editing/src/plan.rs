@@ -229,7 +229,7 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         let lane = landing_lane(project, item, track, item.position + by);
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
-        let landed = Item {
+        let mut landed = Item {
             id,
             track,
             lane,
@@ -239,6 +239,7 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
             locked: false,
             ..item.clone()
         };
+        landed.on_the_same_beat(project.bpm_at(item.position), project.bpm_at(landed.position));
         to.landed.push(Landed::copied(item, &landed));
         to.make(ItemAction::AddItem { item: landed })?;
         to.report.made.push(id);

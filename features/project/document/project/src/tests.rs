@@ -2781,3 +2781,150 @@ mod rides {
         alike(&before.apply(&split.into()).unwrap(), 11, &before, &[6.5, 6.9, 7.5]);
     }
 }
+
+/// Notes from 1 to 9 s, a beat a beat, in a song at 120 that goes to 60 at 5 s.
+fn notes_through_a_slower_part() -> ProjectState {
+    let mut notes = item(10, 1);
+    (notes.length, notes.ruler) = (8.0, timebase::Ruler::Project);
+    ProjectState::from_parts([track(1), track(2)], [])
+        .apply_all(&[
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(0.0, 120.0),
+            }
+            .into(),
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(5.0, 60.0),
+            }
+            .into(),
+            TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+            ItemAction::AddItem { item: notes }.into(),
+        ])
+        .unwrap()
+}
+
+/// The beat of its content that plays at `at` seconds, from whichever item is there.
+fn beat_heard(project: &ProjectState, at: f64) -> f64 {
+    let item = project
+        .items
+        .all()
+        .iter()
+        .find(|item| (item.position..item.end()).contains(&at))
+        .expect("an item there");
+    let placed = item.placed(project.timebases.resolve(item.timebase, item.track));
+    placed
+        .content_beats_at(&project.tempo, time::Seconds(at))
+        .expect("counted in beats")
+        .0
+}
+
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+#[test]
+fn notes_cut_after_a_tempo_change_play_on_as_they_did() {
+    let whole = notes_through_a_slower_part();
+    let split = |project: &ProjectState, at, new_id| {
+        let split = ItemAction::SplitItem {
+            id: ItemId(10),
+            at,
+            new_id: ItemId(new_id),
+        };
+        project.apply(&split.into()).unwrap()
+    };
+    let cut = split(&split(&whole, 7.0, 20), 3.0, 21);
+    for at in [1.5, 3.5, 4.5, 6.5, 7.5, 8.5] {
+        assert!(same(beat_heard(&cut, at), beat_heard(&whole, at)), "at {at}");
+    }
+
+    let trim = |project: &ProjectState, start| {
+        project.apply(
+            &ItemAction::TrimItem {
+                id: ItemId(10),
+                start,
+                end: 9.0,
+            }
+            .into(),
+        )
+    };
+    let trimmed = trim(&whole, 6.0).unwrap();
+    assert!(same(beat_heard(&trimmed, 8.0), beat_heard(&whole, 8.0)));
+    // Pulled out again it's all there, and no further than it goes.
+    let back = trim(&trimmed, 1.0).unwrap();
+    assert!(same(beat_heard(&back, 2.0), beat_heard(&whole, 2.0)));
+    assert!(same(back.items.get(ItemId(10)).unwrap().offset, 0.0));
+    let too_far = trim(&trimmed, 0.5);
+    assert_eq!(too_far, Err(ProjectError::Item(ItemError::BeforeItsContent { id: ItemId(10) })));
+}
+
+/// The other way: a slow part first, whose beats are more seconds than the
+/// offset is where the piece starts.
+#[test]
+fn notes_cut_in_a_faster_part_are_pulled_out_again() {
+    let whole = notes_through_a_slower_part()
+        .apply_all(&[
+            TempoAction::SetTempoAt { at: 0.0, bpm: 60.0 }.into(),
+            TempoAction::SetTempoAt { at: 10.0, bpm: 120.0 }.into(),
+        ])
+        .unwrap();
+    let item = whole.items.get(ItemId(10)).unwrap().clone();
+    let trim = |project: &ProjectState, start| {
+        let trim = ItemAction::TrimItem {
+            id: item.id,
+            start,
+            end: item.end(),
+        };
+        project.apply(&trim.into()).unwrap()
+    };
+    let near_its_end = item.end() - 0.25;
+    let trimmed = trim(&whole, item.end() - 0.5);
+    assert!(same(beat_heard(&trimmed, near_its_end), beat_heard(&whole, near_its_end)));
+    let back = trim(&trimmed, item.position);
+    assert!(same(beat_heard(&back, near_its_end), beat_heard(&whole, near_its_end)));
+}
+
+#[test]
+fn cut_notes_keep_their_place_through_a_tempo_change_and_a_move() {
+    let split = ItemAction::SplitItem {
+        id: ItemId(10),
+        at: 7.0,
+        new_id: ItemId(20),
+    };
+    let cut = notes_through_a_slower_part().apply(&split.into()).unwrap();
+    let first_beat = beat_heard(&cut, 7.0);
+    let start = |project: &ProjectState, id: u64| project.items.get(ItemId(id)).unwrap().position;
+
+    // The song made slower: the piece still starts with the same note.
+    let slower = TempoAction::SetTempoAt { at: 5.0, bpm: 45.0 };
+    let slower = cut.apply(&slower.into()).unwrap();
+    assert!(start(&slower, 20) > 7.1);
+    assert!(same(beat_heard(&slower, start(&slower, 20)), first_beat));
+
+    // Moved to the part at 120, and copied there.
+    let moved = ItemAction::MoveItem {
+        id: ItemId(20),
+        track: TrackId(2),
+        position: 0.25,
+    };
+    let moved = cut.apply(&moved.into()).unwrap();
+    assert!(same(beat_heard(&moved, 0.25), first_beat));
+    let copied = ItemAction::PlaceItem {
+        id: ItemId(20),
+        track: TrackId(2),
+        position: 0.25,
+        copy: Some(ItemId(21)),
+    };
+    let copied = cut.apply(&copied.into()).unwrap();
+    assert!(same(beat_heard(&copied, 0.25), first_beat));
+    // And back again it's what it was.
+    let back = ItemAction::MoveItem {
+        id: ItemId(20),
+        track: TrackId(1),
+        position: 7.0,
+    };
+    let (back, was) = (moved.apply(&back.into()).unwrap(), &cut);
+    assert!(same(
+        back.items.get(ItemId(20)).unwrap().offset,
+        was.items.get(ItemId(20)).unwrap().offset
+    ));
+}
