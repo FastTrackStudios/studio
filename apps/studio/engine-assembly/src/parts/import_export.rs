@@ -74,6 +74,16 @@ impl Engine {
         let unwritable = |why: std::io::Error| project_export::ExportError::Unwritable { why: why.to_string() };
         // An export is written again over itself; any other project there is somebody's.
         let ours = request.name.is_none();
+        // One that REAPER saved since has somebody's work in it: kept beside. Its first line says who wrote it.
+        let written_by = written.text.lines().next().unwrap_or_default();
+        if ours && path.exists() && !std::fs::read(&path).map_err(unwritable)?.starts_with(written_by.as_bytes()) {
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let aside = (1..)
+                .map(|n| folder.join(format!("{stem} changed in REAPER {n}.RPP")))
+                .find(|aside| !aside.exists())
+                .expect("a free name");
+            std::fs::rename(&path, aside).map_err(unwritable)?;
+        }
         let mut into = std::fs::OpenOptions::new()
             .write(true)
             .create(ours)
@@ -119,6 +129,8 @@ impl Engine {
             .importing()
             .ok_or_else(|| unread("this app doesn't import old Studio's songs".into()))?;
         let opened = importing.import_old(from, to).map_err(unread)?;
+        // All of it goes in, or nothing is moved.
+        project::ProjectState::default().apply_all(&opened.actions)?;
         self.leave_song()?;
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
