@@ -64,6 +64,12 @@ pub enum Edit {
     Items(Vec<ItemAction>),
     /// What the project keeps of the hits, one undo step.
     Editing(Vec<EditingAction>),
+    /// A slice slid by hand, and that its hits are where a hand put them,
+    /// one undo step.
+    Slipped {
+        items: Vec<ItemAction>,
+        hits: EditingAction,
+    },
     /// In order, off the window's thread.
     Engine(Vec<Ask>),
     /// Asked the same way, nothing changed: its answer comes back in

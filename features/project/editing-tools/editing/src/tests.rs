@@ -446,6 +446,24 @@ fn a_moved_event_is_hand_placed_and_kept_in_order() {
         .expect("moved");
     let a = g(&moved).event(&id("a")).expect("a");
     assert_eq!((a.at, a.origin), (3.0, Origin::Manual));
+    // One approved is still held once it's nudged.
+    let held = e
+        .apply(&EditingAction::MarkEvents {
+            id: G,
+            ids: vec![id("a")],
+            mark: EventMark {
+                approve: Some(true),
+                ..EventMark::default()
+            },
+        })
+        .expect("approved")
+        .apply(&EditingAction::MoveEvent {
+            id: G,
+            event: id("a"),
+            to: Shift::To { seconds: 1.001 },
+        })
+        .expect("nudged");
+    assert_eq!(g(&held).event(&id("a")).expect("a").origin, Origin::Approved);
     assert_eq!(g(&moved).events[0].id, id("b"));
     let by = e
         .apply(&EditingAction::MoveEvent {

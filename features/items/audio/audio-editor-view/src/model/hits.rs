@@ -181,6 +181,14 @@ pub fn group(project: &ProjectState, shown: &Shown) -> EditGroup {
         .then(|| preset.classes.first().map(|class: &ClassSpec| class.label.clone()))
         .flatten();
     let mut made = EditGroup::new(next_id(project), shown.name.clone(), preset);
+    // Quantized as a kit the engine sets up is.
+    if shown.is_kit() {
+        made.settings = made.settings.with(&editing::Patch {
+            target: Some(editing::Target::Planned),
+            grid: Some(16),
+            ..editing::Patch::default()
+        });
+    }
     made.tracks = shown
         .mics
         .iter()

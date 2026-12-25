@@ -79,8 +79,7 @@ pub fn asks(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Vec<Ask>
 /// That, tried and nothing changed; none for a group with nothing to move.
 #[must_use]
 pub fn preview(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Option<EditQuery> {
-    let ready = !group.events.is_empty() && group.tracks.iter().any(|track| track.lanes.is_some());
-    ready.then(|| EditQuery::Preview {
+    (!group.events.is_empty()).then(|| EditQuery::Preview {
         request: Box::new(request(group, picked, quantise)),
         items: false,
         limit: Some(0),
