@@ -7,7 +7,7 @@
 /// The setlist's name, its day, and the file it's kept in.
 pub const NAME: &str = "Evening";
 pub const DAY: &str = "2026-12-27";
-pub const FILE: &str = "evening_2026-12-27.setlist";
+pub const FILE: &str = "Evening.setlist";
 pub const ID: &str = "evening_2026-12-27";
 
 /// Its songs, by id and title, in order; the second is played in D.
